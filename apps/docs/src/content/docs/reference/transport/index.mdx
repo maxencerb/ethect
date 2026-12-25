@@ -7,16 +7,13 @@ A transport carries JSON-RPC calls to a node or a wallet. It is said for a chain
 `base.pipe(Transport.http(url))` is Base, reached at that URL. The layer of that chain provides
 the `Transport` service, and the `Subscriptions` service when its connection can push.
 
-```ts {7-9}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {6}
+import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Base = Transport.layer(
-  base.pipe(Transport.http("https://base.example")),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Base = Transport.layer(base.pipe(Transport.http("https://base.example")));
 
 const chainId = await Eth.chainId().pipe(
   Effect.provide(Base),

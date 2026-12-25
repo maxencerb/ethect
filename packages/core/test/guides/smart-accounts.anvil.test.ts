@@ -1,6 +1,5 @@
 import { assert, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer, ManagedRuntime, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { vi } from "vite-plus/test";
 import { base } from "../../src/chains.ts";
 import {
@@ -253,7 +252,6 @@ it.live("the route: a thief gets nothing paid, signed in or not", () =>
         Paymaster.layer(route, { context: { sponsorshipPolicyId: "sp_the_big_one" } }),
         Bundler.layer(route),
       ]),
-      Layer.provide(FetchHttpClient.layer),
     );
     yield* Effect.gen(function* () {
       const me = yield* Signer.address;

@@ -24,19 +24,19 @@ type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
 
 class NonexistentToken extends Err.make("ERC721NonexistentToken", { tokenId: Abi.uint256 }) {}
 
-const symbol = Fn.view()("symbol", { inputs: [], output: Abi.string });
+const symbol = Fn.view("symbol", { outputs: Abi.string });
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 const transfer = Fn.nonpayable<[to: _, value: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
+  outputs: Abi.bool,
 });
 
 // --- Call.all -------------------------------------------------------------------

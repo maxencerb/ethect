@@ -8,9 +8,8 @@ the new blocks you name.
 
 ## Usage
 
-```ts {12-14}
+```ts {11-13}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -31,7 +30,6 @@ const program = Effect.gen(function* () {
 
 const result = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // { head: 4n, transactions: 1 }

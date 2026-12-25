@@ -13,7 +13,6 @@ a message or typed data, [`verifyMessage`](/reference/signature/verify-message/)
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Signature, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -30,7 +29,6 @@ const program = Signature.verify({
 
 const signed = await program.pipe(
   Effect.provide(Transport.bare(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 ); // true
 ```

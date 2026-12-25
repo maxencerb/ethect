@@ -19,7 +19,7 @@ describe("Fn.parse", () => {
       assert.strictEqual(balanceOf.mutability, "view");
       assert.deepStrictEqual(
         shapeOfFunction(balanceOf),
-        shapeOfFunction(Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 })),
+        shapeOfFunction(Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 })),
       );
       const abi = parseAbi([signature]);
       const node = Reader.make(() => encodeFunctionResult({ abi, result: 7n }));

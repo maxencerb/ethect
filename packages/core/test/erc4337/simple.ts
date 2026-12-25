@@ -14,11 +14,11 @@ import { initCode } from "../harness/entryPoints.ts";
 const Factory = Contract.make({
   createAccount: Fn.nonpayable<[owner: _, salt: _]>()("createAccount", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.address,
+    outputs: Abi.address,
   }),
   getAddress: Fn.view<[owner: _, salt: _]>()("getAddress", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.address,
+    outputs: Abi.address,
   }),
 });
 

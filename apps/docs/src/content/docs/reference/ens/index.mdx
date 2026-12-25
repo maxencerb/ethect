@@ -9,18 +9,14 @@ own. [The layer](/reference/ens/layer/) takes a transport of its own, to a mainn
 on mainnet, whatever chain your app reads.
 A lookup that finds nothing gives `Option.none`: it is not a failure.
 
-```ts {8-11}
+```ts {7}
 import { Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 // A mainnet node, for the names alone.
-const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
-);
+const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
 
 const program = Effect.gen(function* () {
   const address = yield* Ens.address("vitalik.eth"); // Option<Address>
@@ -186,9 +182,8 @@ And it is bounded:
 
 `hosts` names the only servers that are asked, for the names and for the metadata of an NFT avatar.
 
-```ts {8}
+```ts {7}
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -196,7 +191,6 @@ import { Ens } from "@ethect/core/ens";
 // the gateway of *.base.eth, and no other
 const Names = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
   Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

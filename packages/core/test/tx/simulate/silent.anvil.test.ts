@@ -29,7 +29,7 @@ const ways: ReadonlyArray<Pick<Tx.SimulateOptions, "method">> = [
   { method: "simulateV1" },
 ];
 
-const mint = Fn.nonpayable()("mint", { inputs: [Abi.address, Abi.uint256] });
+const mint = Fn.nonpayable("mint", { inputs: [Abi.address, Abi.uint256] });
 
 /** The params of each `eth_getCode` a program sent: an address in lowercase, and a block. */
 const codesOf = (counting: ReturnType<typeof Counting.make>) =>

@@ -175,24 +175,23 @@ describe("Abi.fromJson: what each item becomes", () => {
 
   it("a function is the one a definer builds by hand", () => {
     const TooLate = Err.make("TooLate", { deadline: Abi.uint256, arg1: Abi.uint48 });
-    const Paused = Err.make("Paused", {});
+    const Paused = Err.make("Paused");
     const Order = Abi.struct({ maker: Abi.address, amounts: Abi.array(Abi.uint256, 2) });
     const errors = [TooLate, Paused];
     const byHand = {
-      balanceOf: Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256, errors }),
-      wrap: Fn.payable()("wrap", { inputs: [Abi.address], errors }),
-      reserves: Fn.view()("reserves", {
-        inputs: [],
+      balanceOf: Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256, errors }),
+      wrap: Fn.payable("wrap", { inputs: [Abi.address], errors }),
+      reserves: Fn.view("reserves", {
         outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, at: Abi.uint32 },
         errors,
       }),
-      fill: Fn.nonpayable()("fill", {
+      fill: Fn.nonpayable("fill", {
         inputs: [
           Order,
           Abi.array(Abi.tuple([Abi.uint8, Abi.bool])),
           Abi.array(Abi.array(Abi.int24, 2)),
         ],
-        output: Order,
+        outputs: Order,
         errors,
       }),
     };

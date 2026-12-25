@@ -104,23 +104,23 @@ const functionNames = (value: unknown): ReadonlyArray<string> => {
   // the definitions of ERC-20 by hand, as `src/standards/Erc20.ts` writes them
   const define = () =>
     Contract.make({
-      name: Fn.view()("name", { inputs: [], output: Abi.string }),
-      symbol: Fn.view()("symbol", { inputs: [], output: Abi.string }),
-      decimals: Fn.view()("decimals", { inputs: [], output: Abi.uint8 }),
-      totalSupply: Fn.view()("totalSupply", { inputs: [], output: Abi.uint256 }),
-      balanceOf: Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
-      allowance: Fn.view()("allowance", {
+      name: Fn.view("name", { outputs: Abi.string }),
+      symbol: Fn.view("symbol", { outputs: Abi.string }),
+      decimals: Fn.view("decimals", { outputs: Abi.uint8 }),
+      totalSupply: Fn.view("totalSupply", { outputs: Abi.uint256 }),
+      balanceOf: Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 }),
+      allowance: Fn.view("allowance", {
         inputs: [Abi.address, Abi.address],
-        output: Abi.uint256,
+        outputs: Abi.uint256,
       }),
-      transfer: Fn.nonpayable()("transfer", {
+      transfer: Fn.nonpayable("transfer", {
         inputs: [Abi.address, Abi.uint256],
-        output: Abi.bool,
+        outputs: Abi.bool,
       }),
-      approve: Fn.nonpayable()("approve", { inputs: [Abi.address, Abi.uint256], output: Abi.bool }),
-      transferFrom: Fn.nonpayable()("transferFrom", {
+      approve: Fn.nonpayable("approve", { inputs: [Abi.address, Abi.uint256], outputs: Abi.bool }),
+      transferFrom: Fn.nonpayable("transferFrom", {
         inputs: [Abi.address, Abi.address, Abi.uint256],
-        output: Abi.bool,
+        outputs: Abi.bool,
       }),
       Transfer: Ev.make("Transfer", {
         from: Abi.indexed(Abi.address),
@@ -162,9 +162,9 @@ const functionNames = (value: unknown): ReadonlyArray<string> => {
       "Fn.view (2 inputs)": () => {
         let last: unknown;
         for (let index = 0; index < 100; index++) {
-          last = Fn.view()("allowance", {
+          last = Fn.view("allowance", {
             inputs: [Abi.address, Abi.address],
-            output: Abi.uint256,
+            outputs: Abi.uint256,
           });
         }
         return last;

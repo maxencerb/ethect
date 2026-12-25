@@ -17,8 +17,8 @@ import { mainnet } from "@ethect/core/chains";
 import { TOKENS, URL } from "./constants.ts";
 
 const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
-  balanceOf: Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
+  deposit: Fn.payable("deposit"),
+  balanceOf: Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 }),
 });
 const weth = Weth(Address.makeUnsafe(TOKENS[3]));
 

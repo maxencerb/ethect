@@ -6,16 +6,14 @@ description: The net namespace. The node's place in the peer-to-peer network, as
 The `net_` namespace: the node's place in the peer-to-peer network. Its network id, whether it
 listens for peers, and how many it has.
 
-```ts {8}
+```ts {7}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Net } from "@ethect/core/rpc";
 
 const networkId = await Net.version().pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // 31337

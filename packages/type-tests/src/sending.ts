@@ -39,14 +39,14 @@ class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance", {
 const Token = Contract.make({
   approve: Fn.nonpayable<[spender: _, amount: _]>()("approve", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
   InsufficientAllowance,
 });
 const Vault = Contract.make({
   deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
     inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   ExceededMaxDeposit,
 });

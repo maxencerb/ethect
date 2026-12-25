@@ -89,7 +89,7 @@ const Order = TypedData.make("Order", {
   amount: Abi.uint256,
 });
 // function fill(Order order, bytes signature)
-const fill = Fn.nonpayable()("fill", { inputs: [Order, Abi.bytes] });
+const fill = Fn.nonpayable("fill", { inputs: [Order, Abi.bytes] });
 
 const program = (exchange: Address.Address, amount: bigint) =>
   Effect.gen(function* () {

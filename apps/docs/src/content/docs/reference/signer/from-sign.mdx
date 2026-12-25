@@ -71,18 +71,13 @@ fees, the gas and the nonce are asked of the `Transport` of whoever calls it.
 [`Signer.all`](/reference/signer/all/) makes one signer of several. The sender of a
 transaction says which key signs it.
 
-```ts {6-10}
-import { Config, Effect, Layer } from "effect";
+```ts {4-6}
 import { Signer } from "@ethect/core";
 import { Treasury } from "./treasury";
 
-const Team = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    // the first account is the one of the key:
-    // the sender when no `from` is given
-    Signer.all(Signer.privateKey(key), Treasury),
-  ),
-);
+const Team = // the first account is the one of the key:
+  // the sender when no `from` is given
+  Signer.all(Signer.privateKeyFromEnv("PRIVATE_KEY"), Treasury);
 ```
 
 ## Returns
