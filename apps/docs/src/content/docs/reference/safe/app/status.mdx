@@ -72,8 +72,8 @@ const follow = (pending: Tx.Pending, show: (text: string) => void) =>
 // "Executed, 2 of 2"
 ```
 
-`interval` is how often it is asked. The default is 5 seconds. Safe\{Wallet} tells a page nothing by
-itself, so it has to be asked.
+`interval` is how often it is asked. By default it is every 5 seconds, then less and less often: every
+15 after some minutes. Safe\{Wallet} tells a page nothing by itself, so it has to be asked.
 
 ## Behavior
 
@@ -127,7 +127,7 @@ itself, so it has to be asked.
   </Phase>
   <Phase when="`SafeApp.changes(pending)`">
     <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo">the same, once</Request>
-    <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 5 s">a state that did not change is not said again</Request>
+    <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="every 5 s, and every 15 after some minutes">a state that did not change is not said again</Request>
     <Case when="refused, or no answer in 10 s">
       <Request to="wallet" label="Safe{Wallet}" method="getTxBySafeTxHash" repeat="after 0.5 s, then twice as long, up to 1 min">until it answers</Request>
     </Case>

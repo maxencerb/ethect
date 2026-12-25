@@ -58,7 +58,7 @@ import { notSent } from "../../signer/refusals.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
-import { isOver } from "../waiting.ts";
+import { isOver, pause } from "../waiting.ts";
 import { hash as messageHash } from "../message.ts";
 import { asking, type Identity, identity, signed, versioned } from "./answers.ts";
 import { node } from "./node.ts";
@@ -266,8 +266,7 @@ export const make: (
       const asked = yield* now;
       const { since, turn } = turns.get(id) ?? { since: asked, turn: asked };
       const next = Math.max(turn, asked);
-      const pause = Math.min(Math.max((next - since) / 30, 2_000), 15_000);
-      turns.set(id, { since, turn: next + pause });
+      turns.set(id, { since, turn: next + pause(next - since, 2_000) });
       yield* Effect.sleep(next - asked);
       return yield* patiently(safe, id);
     });

@@ -475,6 +475,38 @@ describe("where a transaction stands", () => {
     }),
   );
 
+  it.effect("is asked less often while the owners take their time, or as the app says", () =>
+    Effect.gen(function* () {
+      /** The questions of the first quarter of an hour, and of the minute after it. */
+      const questions = Effect.fnUntraced(function* (options?: { readonly interval: "5 seconds" }) {
+        const page = saying({
+          getTxBySafeTxHash: () => details("AWAITING_CONFIRMATIONS", [bob]),
+        });
+        const following = yield* SafeApp.changes(pending, options).pipe(
+          Stream.runDrain,
+          inside(page),
+          Effect.forkChild,
+        );
+        const seconds = Effect.fnUntraced(function* (count: number) {
+          for (let i = 0; i < count; i += 5) {
+            yield* turn;
+            yield* TestClock.adjust("5 seconds");
+          }
+          yield* turn;
+          return page.asked().length;
+        });
+        const quarter = yield* seconds(15 * 60);
+        const last = (yield* seconds(60)) - quarter;
+        yield* Fiber.interrupt(following);
+        return [quarter, last] as const;
+      });
+      const [quarter, last] = yield* questions();
+      assert.isBelow(quarter, 110);
+      assert.strictEqual(last, 4);
+      assert.deepStrictEqual(yield* questions({ interval: "5 seconds" }), [181, 12]);
+    }),
+  );
+
   it.effect("is not followed in no Safe, nor when nothing it hears can be read", () =>
     Effect.gen(function* () {
       const follow = (page: Around) =>
