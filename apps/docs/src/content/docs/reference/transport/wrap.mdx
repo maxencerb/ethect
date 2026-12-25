@@ -393,9 +393,9 @@ What `request` is told, as its third argument. The `subscribe` of a
 - **As a member, it comes with its transport.** `flow(Transport.http(url), logged)` is a
   member. A wrap alone in the list of a merged transport does not compile: it is no
   `Transport.Connector`, and the error is on that entry of the list.
-- **A program that names no wrap ships none.** One wrap around `Transport.http` adds 0.9 kB
+- **A program that names no wrap ships none.** One wrap around `Transport.http` adds 1.0 kB
   to a minified bundle, 0.3 kB gzipped, and nothing of streams. Around a `Transport.fallback`
-  it adds 0.6 kB.
+  it adds 0.7 kB.
 
 ## Errors
 

@@ -224,9 +224,9 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 
 ## Size
 
-An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.hosted` add 56 kB to
+An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.hosted` add 58 kB to
 a program that signs with a key, 21 kB compressed. A page whose wallet signs also gets the curve that
-checks signatures: 113 kB with `Safe.info` and `Safe.changes`, 42 kB compressed. Both are bundled for the
+checks signatures: 107 kB with `Safe.info` and `Safe.changes`, 40 kB compressed. Both are bundled for the
 browser and minified with rolldown.
 
 ## Failures
