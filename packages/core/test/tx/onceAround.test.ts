@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer } from "effect";
+import { Deferred, Effect, Fiber, Layer, Struct } from "effect";
 import { TestClock } from "effect/testing";
 import { type Hash, Signer, Tx } from "../../src/index.ts";
 import * as MockPool from "../harness/mockPool.ts";
@@ -21,8 +21,8 @@ const around = () => {
   const { rows, Table } = table();
   const relayer = { asked: 0, answers: Deferred.makeUnsafe<void>() };
   const Around = Layer.effect(Signer.Sender)(
-    Effect.map(Signer.Sender, ({ signsHere: _, ...inner }) => ({
-      ...inner,
+    Effect.map(Signer.Sender, (inner) => ({
+      ...Struct.omit(inner, ["signsHere"]),
       submit: (request) =>
         Effect.catch(inner.submit(request), () =>
           Effect.gen(function* () {
