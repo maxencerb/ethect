@@ -162,11 +162,13 @@ To follow it anyway with `FetchHttpClient.layer`, set the options of its `fetch`
 The layer of the chain [asks a read again](/reference/transport/retries/).
 
 :::caution[Not on the HTTP client]
-Do not add `HttpClient.retryTransient`. It multiplies the tries of the layer, and it repeats
-`eth_sendRawTransaction`: the first answer to a payment is lost, the second says "nonce too low", and
-nothing says that the first one was taken. A key then has to
-[look for it in a block](/reference/signer/nonces/#nonce-too-low). The signer sends the same bytes
-again by itself.
+Do not add `HttpClient.retryTransient`. It multiplies the tries of the layer, and it repeats what
+sends: the first answer to a payment is lost, and the last one, "nonce too low" or HTTP 429, says
+nothing of it. A signer with a key sends the same bytes again by itself.
+
+When the client did send a payment more than once and the last answer is a failure, the call fails
+with `Unreachable`, and the message says that the node may have it: `Tx.isUnsent` is `false`. A client
+that asks again inside its own `HttpClient.make` cannot be seen from here.
 :::
 
 A browser may send a request again by itself, when the connection closes before the answer. An

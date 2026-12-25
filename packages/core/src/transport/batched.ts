@@ -2,6 +2,7 @@
  * The calls made close to each other as one JSON-RPC batch: what `batch` of `Transport.http` asks for.
  */
 import { type Context, Effect, Exit, Option } from "effect";
+import type { Sent } from "../internal/client.ts";
 import type { Answer } from "./http.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import type { Error, Transport } from "./service.ts";
@@ -28,7 +29,10 @@ export interface Wire {
   /** The id of the next call, a batch or not. */
   readonly nextId: () => number;
   readonly write: (message: JsonRpc.Request) => Effect.Effect<string, Error>;
-  readonly exchange: (body: string) => Effect.Effect<Answer, Error>;
+  /** Sends a body, and tells `sent` of each time it left. */
+  readonly exchange: (body: string, sent: Sent) => Effect.Effect<Answer, Error>;
+  /** What a method fails with, once its request was `sent` as many times. */
+  readonly failing: (method: string, sent: Sent, failure: Error) => Error;
   /** Takes what is secret out of a failure. */
   readonly seal: (error: Error) => Error;
 }
@@ -42,7 +46,7 @@ export type Batching = (
 /** Sends the calls of a window as one request, and gives each its own outcome. */
 export const batched: Batching = (
   { window, maxSize = 1000 },
-  { exchange, nextId, seal, write },
+  { exchange, failing, nextId, seal, write },
 ) => {
   // The outcome of each call of a batch, by its id as text.
   const outcomes = ({ read, json, unanswered }: Answer) => {
@@ -92,10 +96,13 @@ export const batched: Batching = (
       }
     }
     if (texts.length === 0) return;
-    const answer = yield* Effect.exit(Effect.map(exchange(`[${texts.join(",")}]`), outcomes));
-    const ended = written.map(([id, { resume }]) => ({
+    const sent: Sent = { times: 0 };
+    const answer = yield* Effect.exit(Effect.map(exchange(`[${texts.join(",")}]`, sent), outcomes));
+    const ended = written.map(([id, { method, resume }]) => ({
       resume,
-      outcome: Exit.isFailure(answer) ? answer : answer.value(id),
+      outcome: Exit.mapError(Exit.isFailure(answer) ? answer : answer.value(id), (failure) =>
+        failing(method, sent, failure),
+      ),
     }));
     // Said before a call goes on: it may be asked again at once.
     oneAnswer(ended.flatMap(({ outcome }) => Option.toArray(Exit.findErrorOption(outcome))));

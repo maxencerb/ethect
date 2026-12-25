@@ -112,13 +112,19 @@ export interface Answer {
   readonly text: string;
 }
 
+/** How many times a request left. A client may send one again by itself, and says it nowhere. */
+export interface Sent {
+  times: number;
+}
+
 /**
  * Sends a request and reads its answer, by `read` when it says how. The request is aborted when
- * nobody waits for it any more, its body included.
+ * nobody waits for it any more, its body included. `sent` is told each time it leaves.
  */
 export type Ask = <E = never>(
   request: Request,
   read?: (response: HttpClientResponse) => Effect.Effect<string, HttpClientError | E>,
+  sent?: Sent,
 ) => Effect.Effect<Answer, HttpClientError | E>;
 
 /** What `fetch` is told beside a request, from what the program has it told. */
@@ -141,6 +147,17 @@ const answering = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
       ({ reason }) => Effect.succeed((reason as StatusCodeError).response),
     ),
   );
+
+/** The client, which tells `sent` of each try: one that asks again prepares the request again. */
+const counting = (client: HttpClient.HttpClient, sent: Sent | undefined) =>
+  sent === undefined
+    ? client
+    : HttpClient.mapRequestInputEffect(client, (request) =>
+        Effect.sync(() => {
+          sent.times++;
+          return request;
+        }),
+      );
 
 const isTraced = () => true;
 
@@ -174,18 +191,20 @@ export const asking = (
           return Effect.succeed(request);
         }),
     );
-    const ask: Ask = (request, read = ({ text }) => text) =>
-      client.execute(request).pipe(
-        Effect.flatMap((response) => {
-          const { headers, status } = response;
-          const elsewhere = leadsTo(status, headers["location"], request.url);
-          const answer = (text: string): Answer => ({ status, headers, elsewhere, text });
-          return elsewhere === undefined
-            ? Effect.map(read(response), answer)
-            : Effect.as(letGo(response), answer(""));
-        }),
-        Effect.provideService(HttpClient.TracerDisabledWhen, isTraced),
-      );
+    const ask: Ask = (request, read = ({ text }) => text, sent) =>
+      counting(client, sent)
+        .execute(request)
+        .pipe(
+          Effect.flatMap((response) => {
+            const { headers, status } = response;
+            const elsewhere = leadsTo(status, headers["location"], request.url);
+            const answer = (text: string): Answer => ({ status, headers, elsewhere, text });
+            return elsewhere === undefined
+              ? Effect.map(read(response), answer)
+              : Effect.as(letGo(response), answer(""));
+          }),
+          Effect.provideService(HttpClient.TracerDisabledWhen, isTraced),
+        );
     return Effect.succeed(ask);
   });
 
