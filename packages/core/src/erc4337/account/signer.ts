@@ -181,7 +181,7 @@ const make = Effect.fnUntraced(function* (
           : `The account ${address} is not there yet: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
     });
 
-  const { arrival, inTurn, over } = First.make({
+  const { arrival, begun, inTurn, over } = First.make({
     read: arrivalOf(account, bundler.chainId),
     stays: deployment !== undefined,
     refused: (error) => Predicate.isTagged(error, "UserOperationRefused"),
@@ -230,10 +230,17 @@ const make = Effect.fnUntraced(function* (
             { concurrency: "unbounded" },
           );
           const operation = yield* sign(account, unsigned);
-          const { hash, doubt } = yield* sent(entryPoint, operation, Effect.succeed(since));
           const first = deploys(operation);
-          if (first && doubt) doubted = { hash, operation };
-          lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
+          const { hash } = yield* sent(
+            entryPoint,
+            operation,
+            Effect.succeed(since),
+            ({ hash, doubt }) => {
+              if (first) begun(hash);
+              if (first && doubt) doubted = { hash, operation };
+              lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
+            },
+          );
           return hash;
         }),
         passing,

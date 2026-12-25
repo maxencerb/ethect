@@ -1106,6 +1106,111 @@ anvil("A payment is made once", (it) => {
   );
 });
 
+anvil("A send that is cut while the bundler has its operation", (it) => {
+  /** A bundler that takes operations, and does not answer while it is mute. */
+  const muted = () => {
+    const says = { isMute: true, taken: 0 };
+    const provide = between((request) => (method, params) => {
+      if (method !== "eth_sendUserOperation") return request(method, params);
+      return Effect.tap(request(method, params), () => {
+        says.taken += 1;
+        return says.isMute ? Effect.never : Effect.void;
+      });
+    });
+    return { says, provide };
+  };
+
+  /** Begins a send, and cuts it once the bundler has its operation. */
+  const cut = Effect.fnUntraced(function* (
+    calls: Parameters<typeof Tx.submit>[0],
+    taken: () => boolean,
+  ) {
+    const send = yield* Effect.forkChild(Tx.submit(calls as never));
+    yield* eventually(taken);
+    yield* Fiber.interrupt(send);
+  });
+
+  it.effect("does not hold the next one, which goes beside it: both run", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      const { said, layer } = warnings();
+      const mute = muted();
+      yield* Effect.gen(function* () {
+        yield* deployed();
+        yield* funded;
+        const mint = Token(token).mint(bob, 4n);
+        yield* cut(mint, () => mute.says.taken === 1).pipe(Effect.provide(layer));
+        mute.says.isMute = false;
+        const next = yield* Tx.submit(Token(token).mint(bob, 1n));
+        yield* bundled;
+        yield* Tx.wait(next);
+      }).pipe(Effect.provide(Mine()), mute.provide, provide);
+      assert.strictEqual(operations.length, 2);
+      assert.notStrictEqual(operations[1]!.nonce, operations[0]!.nonce);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+      assert.lengthOf(said, 1);
+      assert.match(said[0]!, /the operation 0x[0-9a-f]{64} is on its way \(the send was cut\)/);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and is waited for by the next one when it deploys the account", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      const mute = muted();
+      yield* Effect.gen(function* () {
+        const me = yield* funded;
+        yield* cut(giving(token, me), () => mute.says.taken === 1);
+        mute.says.isMute = false;
+        const next = yield* Effect.forkChild(Tx.submit(Token(token).transfer(bob, 1n)));
+        // it hands the first one over again, in case nobody has it
+        yield* eventually(() => operations.length === 2);
+        yield* bundled;
+        const pending = yield* Fiber.join(next);
+        yield* bundled;
+        yield* Tx.wait(pending);
+      }).pipe(Effect.provide(Mine()), mute.provide, provide, quickly);
+      const [first, again, next] = operations;
+      assert.deepStrictEqual(again, first);
+      assert.strictEqual(next!.initCode, "0x");
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and leaves its nonce to the next one when the bundler was not given it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const { operations, provide } = recorded();
+      let isBusy = true;
+      let asked = 0;
+      yield* Effect.gen(function* () {
+        yield* deployed();
+        yield* funded;
+        const mint = Token(token).mint(bob, 4n);
+        yield* cut(mint, () => asked > 1);
+        isBusy = false;
+        // the calls are free to be sent again: nothing of the first send runs
+        yield* Tx.send(mint);
+      }).pipe(
+        Effect.provide(Mine()),
+        between((request) => (method, params) => {
+          if (method !== "eth_sendUserOperation" || !isBusy) return request(method, params);
+          asked += 1;
+          return httpStatus(429);
+        }),
+        provide,
+        Effect.provide(TestBundler.layer()),
+      );
+      assert.deepStrictEqual(
+        operations.map(({ nonce }) => nonce),
+        ["0x0"],
+      );
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }),
+  );
+});
+
 anvil("UserOperation.send, for an operation whose nonce another one used", (it) => {
   /** Two operations with one nonce. The first one runs, and so many blocks pass. */
   const overtaken = Effect.fnUntraced(function* (blocks: number) {

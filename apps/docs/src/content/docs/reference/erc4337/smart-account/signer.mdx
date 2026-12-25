@@ -119,6 +119,9 @@ sent by both can be the same operation, which runs once.
   says what became of it. So it is when the operation is refused after an answer that was lost,
   even if another program used the nonce meanwhile: a reorg can undo that one, and this one then
   runs.
+- **A send that you interrupt may still run**, once the bundler was given its operation. A warning
+  in the log has its hash. The next send goes beside it, on another nonce, or after it when it
+  deploys the account. So do not send the same calls again before you looked.
 - **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing.
 - **It signs again once, on a proof.** When the bundler never had the operation, and the chain shows
   that another program used the nonce, or created the account first, it is prepared and signed

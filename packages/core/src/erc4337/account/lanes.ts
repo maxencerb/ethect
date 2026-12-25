@@ -47,7 +47,10 @@ export interface Flight extends Pick<Given, "deploys"> {
 type Asked<A> = Effect.Effect<A, AbiError | Error, Transport>;
 
 export interface Lanes {
-  /** Runs `use` on a free lane, other than `passing`. The lane is free again if it fails. */
+  /**
+   * Runs `use` on a free lane, other than `passing`. The lane is free again if it fails, unless an
+   * operation left on it: one whose send was interrupted.
+   */
   readonly on: <A, E, R>(
     use: (lane: Lane) => Effect.Effect<A, E, R>,
     passing?: Lane,
@@ -157,7 +160,7 @@ export const make = (account: SmartAccount, first: bigint): Lanes => {
         Effect.flatMap(take(passing, restore), (lane) =>
           Effect.onError(restore(use(lane)), () =>
             Effect.sync(() => {
-              lane.taken = false;
+              if (![...holding.values()].some((flight) => flight.lane === lane)) lane.taken = false;
             }),
           ),
         ),

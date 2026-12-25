@@ -31,7 +31,10 @@ export class Away extends Data.TaggedError("Away") {}
 export interface First<E, R> {
   /** What puts the account on the chain: nothing once it is there. */
   readonly arrival: Effect.Effect<Arrival, E, R>;
-  /** Runs a send when its turn comes, with what it has to carry. */
+  /**
+   * Runs a send when its turn comes, with what it has to carry. One that carries something says so
+   * with `begun` once its operation is on its way.
+   */
   readonly inTurn: <E2, R2>(
     send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<Hash.Hash, E2 | Away, R2>,
   ) => Effect.Effect<Hash.Hash, E | E2, R | R2>;
@@ -40,6 +43,8 @@ export interface First<E, R> {
    * there without it. One that ran did so in an account that is there.
    */
   readonly over: (hash: Hash.Hash, ran: boolean) => void;
+  /** An operation that puts the account there is on its way: the others wait for its end. */
+  readonly begun: (hash: Hash.Hash) => void;
 }
 
 export const make = <E, R>({
@@ -95,9 +100,14 @@ export const make = <E, R>({
     there = ran;
   };
 
+  const begun = (hash: Hash.Hash) => {
+    first = { hash, isOver: Deferred.makeUnsafe() };
+  };
+
   return {
     arrival,
     over,
+    begun,
     inTurn: <E2, R2>(
       send: (
         arrival: Effect.Effect<Arrival, E | Away, R>,
@@ -110,9 +120,7 @@ export const make = <E, R>({
           if (there || first !== undefined) return undefined;
           const found = yield* arrival;
           if (found.factory === undefined) return undefined;
-          const hash = yield* send(Effect.succeed(found));
-          first = { hash, isOver: Deferred.makeUnsafe() };
-          return hash;
+          return yield* send(Effect.succeed(found));
         }),
       );
       /** A send of an account that is there, beside the others. Nothing when it is no more. */

@@ -15,12 +15,13 @@
  *                                                  nonce may be undone by a reorganization
  * it does not say: no answer in the end, one       the hash, in doubt, and a warning in the log
  * that cannot be read, an error of its own
+ * the program is interrupted before it says        the same warning: nobody is there for the hash
  * ```
  *
  * A failure says that nothing was sent. In doubt the hash is given, and who waits for it finds
  * out what became of the operation: it is never signed again on a guess.
  */
-import { Clock, Effect } from "effect";
+import { Cause, Clock, Effect, Exit } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
@@ -97,11 +98,16 @@ export interface Sent {
   readonly doubt: boolean;
 }
 
-/** Hands over an operation that was prepared at the block `since`, when that is known. */
+/**
+ * Hands over an operation that was prepared at the block `since`, when that is known. `left` is told
+ * of one that the bundler has, or may have, once and before anything else runs: also of one whose
+ * send is interrupted, which gives nothing to who sent it.
+ */
 export const sent = (
   entryPoint: EntryPoint,
   operation: UserOperation,
   since: Effect.Effect<bigint, Transport.Error, Transport.Transport> = ask(blockNumber()),
+  left: (sent: Sent) => void = () => undefined,
 ): Effect.Effect<Sent, Failure, Bundler | Transport.Transport> =>
   Effect.gen(function* () {
     const { chainId } = yield* Bundler;
@@ -111,9 +117,11 @@ export const sent = (
     const sure: Sent = { hash: id, doubt: false };
     const wire = yield* signed(operation, entryPoint);
     const end = (yield* Clock.currentTimeMillis) + PATIENCE;
-    const left = Effect.map(Clock.currentTimeMillis, (now) => end - now);
+    const time = Effect.map(Clock.currentTimeMillis, (now) => end - now);
     /** Whether the bundler may have taken it one of the times before. */
     let lost = false;
+    /** Whether it is asked right now. */
+    let isAsked = false;
 
     /** The hash of an operation that may be on its way, or not. */
     const maybe = (why: string) =>
@@ -151,11 +159,13 @@ export const sent = (
         }),
       );
 
-    const once = Effect.flatMap(left, (left) =>
-      within(Math.min(ATTEMPT, left), ask(sendUserOperation(wire, entryPoint.address))),
-    ).pipe(
+    const once = Effect.flatMap(time, (left) => {
+      isAsked = true;
+      return within(Math.min(ATTEMPT, left), ask(sendUserOperation(wire, entryPoint.address)));
+    }).pipe(
       Effect.tapError((error) =>
         Effect.sync(() => {
+          isAsked = false;
           lost ||= isLost(error);
         }),
       ),
@@ -163,7 +173,7 @@ export const sent = (
 
     return yield* asked(once, operation, on, heldBy(sender, entryPoint)).pipe(
       Effect.retry({
-        while: (error) => Effect.map(left, (left) => isPassing(error) && left > PAUSE),
+        while: (error) => Effect.map(time, (left) => isPassing(error) && left > PAUSE),
         schedule: again,
       }),
       Effect.as(sure),
@@ -178,6 +188,12 @@ export const sent = (
           !(isUntaken(answer) && isUnsent(answer))
           ? maybe(`the bundler said: ${answer.message}`)
           : unlessItRan(error);
+      }),
+      Effect.onExit((exit) => {
+        if (Exit.isSuccess(exit)) return Effect.sync(() => left(exit.value));
+        return Cause.hasInterrupts(exit.cause) && (isAsked || lost)
+          ? Effect.map(maybe("the send was cut"), left)
+          : Effect.void;
       }),
     );
   });
