@@ -35,9 +35,10 @@
  * each failure holds the receipts of all that is in a block
  * ```
  */
-import { Clock, Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
+import { Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
+import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -185,7 +186,7 @@ const heard = Effect.fnUntraced(function* (
   SignerError | TxLost | Transport.Error,
   Transport.Transport
 > {
-  const now = yield* Clock.currentTimeMillis;
+  const now = yield* Now.now;
   const notSaid = (why: SignerError | Transport.Error) => {
     const unsaid = seen(before.unsaid, now);
     return isSure(unsaid, now, UNSAID)

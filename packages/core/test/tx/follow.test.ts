@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Option } from "effect";
+import { Clock, Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type Address,
@@ -792,6 +792,41 @@ describe("Tx.wait: a hash the node has never heard of", () => {
       }).pipe(node.provide);
     }),
   );
+
+  for (const [to, hours] of [
+    ["an hour ahead", 1],
+    ["an hour back", -1],
+  ] as const) {
+    it.effect(`a machine whose date is set ${to}: two minutes stay two minutes`, () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const clock = yield* Clock.Clock;
+        let skew = 0;
+        const date = () => clock.currentTimeMillisUnsafe() + skew;
+        const wall: Clock.Clock = Object.create(clock, {
+          currentTimeMillisUnsafe: { value: date },
+          currentTimeMillis: { value: Effect.sync(date) },
+          currentTimeNanos: { value: Effect.sync(() => BigInt(date()) * 1_000_000n) },
+        });
+        yield* Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(Tx.wait(A));
+          yield* until(() => looks(node) === 1);
+          yield* nextHead(node, () => looks(node) === 2);
+          skew = hours * 3_600_000;
+          yield* nextHead(node, () => looks(node) === 3);
+          yield* nextHead(node, () => looks(node) === 4);
+          yield* settle;
+          assert.isUndefined(waiting.pollUnsafe(), "a few seconds into the wait");
+          yield* TestClock.adjust("2 minutes");
+          node.chain.mine();
+          yield* TestClock.adjust("1 second");
+          yield* settle;
+          assert.isDefined(waiting.pollUnsafe(), "two minutes into the wait");
+          assert.instanceOf(yield* Effect.flip(Fiber.join(waiting)), Tx.Lost);
+        }).pipe(node.provide, Effect.provideService(Clock.Clock, wall));
+      }),
+    );
+  }
 
   /** A wait on a transaction the node has, once its nonce was seen free. */
   const heardOf = (node: Node, pending: Tx.Transactions | Hash.Hash) =>

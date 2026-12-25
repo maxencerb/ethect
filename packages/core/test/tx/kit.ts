@@ -170,8 +170,11 @@ export const aheadOfTime = () => {
           currentTimeNanos: Effect.sync(
             () => real.currentTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
           ),
-          monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
-          monotonicTimeNanos: real.monotonicTimeNanos,
+          monotonicTimeNanosUnsafe: () =>
+            real.monotonicTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
+          monotonicTimeNanos: Effect.sync(
+            () => real.monotonicTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
+          ),
           sleep: (duration) => real.sleep(duration),
         }),
       ),
