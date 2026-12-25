@@ -32,6 +32,8 @@
  * the wait gives the receipts     what is there stays: asked again, the same receipts. A wallet may
  *                                 forget its batch, or another one be connected: the transactions of
  *                                 a handle are written beside it, and the node gives them then
+ *   of the same call, under       two payments alike took one nonce, and the other one was mined. The
+ *   another key                   fees of what was mined say it: internal/mark.ts. → TxDropped
  *   nothing of it was made        → TxReverted, TxDropped. It is removed
  *   anything else                 it stays
  *
@@ -57,14 +59,18 @@ import {
 } from "effect";
 import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
+import { TransportError } from "../errors/TransportError.ts";
+import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
 import { isOurs, type Left, leaves, type Listener } from "../internal/limit.ts";
+import * as Mark from "../internal/mark.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
+import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Broadcast } from "../signer/local/broadcast.ts";
@@ -72,7 +78,7 @@ import { sender } from "../signer/local/sender.ts";
 import { Sender, type Signed } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
-import { isOutcome, TxLost, TxOnceError, TxReverted, TxUnsupported } from "./errors.ts";
+import { isOutcome, TxDropped, TxLost, TxOnceError, TxReverted, TxUnsupported } from "./errors.ts";
 import { durationOf, limited, timedOut } from "./limited.ts";
 import * as Kept from "./once/kept.ts";
 import { Once } from "./once/service.ts";
@@ -295,6 +301,7 @@ const asking = Effect.fnUntraced(function* (
     ...(timeout && { timeout }),
   }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
   const pending = yield* restore(submitted).pipe(
+    Effect.provideService(Mark.Marking, (fees) => Mark.write(Mark.of(key), fees)),
     Effect.tap(write),
     Effect.tapError((error) => {
       if (error._tag !== "TxLost" || error.pending === undefined) return refused(error);
@@ -399,6 +406,36 @@ const again = ({ pending, raw }: Sent): Effect.Effect<void, never, Transport.Tra
 };
 
 /**
+ * Fails when what was mined is the payment of another key. A wait takes the transaction that took a
+ * nonce and does the same for the same one, sped up. It is another payment when its fees have the mark
+ * of another key: this one was signed at that nonce, and can never be mined.
+ */
+const ownOf = Effect.fnUntraced(function* (
+  key: string,
+  pending: Pending,
+  receipts: ReadonlyArray<Receipt.Receipt>,
+) {
+  // a signer that signs here says the nonce. The fees of a wallet are its own
+  if (pending._tag !== "Transactions" || pending.nonces === undefined) return;
+  const replacedBy = receipts.find(
+    ({ transactionHash }) => !pending.hashes.includes(transactionHash),
+  )?.transactionHash;
+  if (replacedBy === undefined) return;
+  const taker = yield* ask(getTransactionByHash(replacedBy));
+  if (taker === null) {
+    return yield* new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message: `The node has a receipt of the transaction ${replacedBy}, and not the transaction: nothing says whether it is this payment`,
+    });
+  }
+  const mark = "maxFeePerGas" in taker ? Mark.read(taker) : undefined;
+  if (mark === undefined || mark === Mark.of(key)) return;
+  const reason = { _tag: "Replaced" } as const;
+  const transaction = pending.hashes[0]!;
+  return yield* new TxDropped({ reason, transaction, replacedBy, receipts: [] });
+});
+
+/**
  * Whether a failure of a wait leaves nothing that was made: the calls may be signed again. Of calls
  * that run as one, the transaction may be a success: a smart account or a Safe reverts inside it, and
  * an account that lost its code runs none of its batch.
@@ -421,6 +458,9 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pend
  *
  * With a key of the program, what is signed is kept before it leaves: a program that stopped, wherever
  * it did, finds its payment, and sends the same bytes again when the node has them not.
+ *
+ * Two payments alike stay two: with no fees given, a signer of this library ends both fees with digits
+ * that come from the key. One that lost its nonce to the other fails with a `Tx.Dropped`.
  *
  * `onSent` has what was sent before the wait, to show its hash. It fails nothing, and costs no payment.
  *
@@ -468,6 +508,7 @@ export const sendOnce: <
       onSent === undefined || isAsked ? Effect.void : Effect.suspend(() => onSent(pending)),
     ),
     Effect.andThen(settled(pending, { calls }, options)),
+    Effect.tap((receipts) => ownOf(key, pending, receipts)),
     Effect.catchTag("TxLost", (lost) =>
       mined === undefined || lost.reason._tag !== "UnknownBatch"
         ? Effect.fail(lost)
