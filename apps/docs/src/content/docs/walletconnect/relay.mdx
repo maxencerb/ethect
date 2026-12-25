@@ -102,6 +102,9 @@ client: with a socket in each tab, the answer to one tab could go to another, an
   still want. A message no tab had read comes again.
 - **A tab that the browser stops gives its place at once,** and asks for all it listens to when it is back. If it was not
   told, it does not answer: 3 seconds later, the tab that asked takes its place.
+- **"Nothing was sent" is only said when it is certain.** When the tab that had the socket is closed or stopped with a
+  message under way, it may have sent it. The next one sends it again, the same message. If no relay answers until its
+  time is over, it fails with `Unconfirmed`, and not with `Unreachable`.
 - **Only sealed messages go between tabs**, and no key.
 
 It takes `navigator.locks` and `BroadcastChannel`, which every browser has since 2022, on a page served
