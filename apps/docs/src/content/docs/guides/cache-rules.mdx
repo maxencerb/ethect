@@ -653,8 +653,9 @@ test that starts its own anvil keeps its answers apart without any of these: see
 
 ## What a kept answer changes
 
-- **A read that starts while the same one is on its way waits for it.** At `"latest"`, it gets
-  the answer of the block the first read saw.
+- **A read that starts while the same one is on its way with its transport waits for it.** At
+  `"latest"`, it gets the answer of the block the first read saw. Another transport asks its own
+  node.
 - **The calls a `Call.all` sends are of one block.** One taken from memory, or from a read on its
   way, can be of an earlier block at a tag that moves.
 - **The hex of an answer is checked once**, as the read that asked checks it. A read that joins

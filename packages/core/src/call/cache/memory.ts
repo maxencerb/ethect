@@ -5,6 +5,8 @@
  * ```text
  * the key         <block>:<to>:<data>, and :<from> with a sender; no block for "Infinity"
  * a wallet        given for no chain: read past it, unless at a block hash
+ * on its way      a read is joined by those of its transport alone. Another transport asks its
+ *                 own node aside, and what it answers is kept here all the same
  * a local chain   anvil: a memory per transport, as under shared: false
  * the lookup      the store, when the rule can keep and the read is not fresh, then the node
  * what is kept    the answer decoded; a revert as the node gave it, which each reader decodes
@@ -14,7 +16,18 @@
  *                 no such block: a reorg changes what the node says
  * ```
  */
-import { Cache, Cause, Clock, Context, Duration, Effect, Exit, Fiber } from "effect";
+import {
+  Cache,
+  Cause,
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  MutableHashMap,
+  Option,
+} from "effect";
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { decode as revertOf } from "../../contract/internal/error.ts";
 import { asked, decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
@@ -82,20 +95,15 @@ export const isOfNode = (error: unknown): boolean => {
   return tag === "RpcError" || tag === "TransportError";
 };
 
-/** Who asks a node: which one, through its transport, and how long it is waited for. */
-export interface Asker {
-  readonly transport: Node["Service"];
-  readonly patience: ReturnType<typeof patienceOf>;
-}
+/** The time a failure of a node was given: another read of its transport may have waited for it. */
+export const under = new WeakMap<object, ReturnType<typeof patienceOf>>();
 
-/** Who a fiber asks. */
-export const askerOf = (fiber: Fiber.Fiber<unknown, unknown>): Asker => ({
-  transport: Context.getUnsafe(fiber.context as Context.Context<Node>, Transport),
-  patience: patienceOf(fiber.context),
-});
+/** The transport each lookup asks: a read of another one does not wait for it. */
+const asking = new WeakMap<Fiber.Fiber<unknown, unknown>, Node["Service"]>();
 
-/** Who asked the node a failure came from: others may have waited for it. */
-export const under = new WeakMap<object, Asker>();
+/** The transport a fiber reads with. */
+const transportOf = (fiber: Fiber.Fiber<unknown, unknown>): Node["Service"] =>
+  Context.getUnsafe(fiber.context as Context.Context<Node>, Transport);
 
 /** Whether a contract asked for an offchain lookup that has no answer: the next read asks again. */
 const unanswered = (exit: Exit.Exit<unknown, unknown>): boolean => {
@@ -178,12 +186,37 @@ const decodedWith = (
   return failed?._tag === "RevertUnknown" ? Exit.fail(revertOf(errors, failed.data)) : exit;
 };
 
+type Reads = Cache.Cache<string, unknown, unknown, Node | Reader>;
+
 /**
- * Makes the memory of a function. Its cache is made in a fiber of its own, with no context, so
- * that the context of the read that made it reaches no later lookup. Making it never waits: a
- * version of Effect where it did would make the read die with a message that says so, the
- * fiber of the making interrupted. A read, a `Call.all` and `Call.cacheOf` die; none throws.
+ * Makes a cache in a fiber of its own, with no context: `Cache.makeWith` keeps the context it is
+ * made in, and gives it to every lookup (`Effect.runSync` would add its scheduler of one step).
+ * Making it never waits: a version of Effect where it did would make the read die with a message
+ * that says so, the fiber of the making interrupted. A read, a `Call.all` and `Call.cacheOf` die;
+ * none throws.
  */
+const cacheWith = (
+  lookup: Reads["lookup"],
+  options: {
+    readonly capacity: number;
+    readonly timeToLive: (exit: Exit.Exit<unknown, unknown>, key: string) => Duration.Input;
+  },
+): Reads => {
+  const making = Effect.runForkWith(Context.empty())(
+    Cache.makeWith(lookup, { ...options, requireServicesAt: "lookup" }),
+  );
+  const exit = making.pollUnsafe();
+  if (exit?._tag !== "Success") {
+    // a making that waits is not left running
+    making.interruptUnsafe();
+    throw new Error(
+      "@ethect/core: Cache.makeWith did not end at once: an Effect version not supported",
+    );
+  }
+  return exit.value;
+};
+
+/** Makes the memory of a function. */
 const make = (
   configuration: Configuration,
   fn: Fn.Any,
@@ -225,11 +258,22 @@ const make = (
     );
   };
 
+  /** The read under a key in the context of a fiber: another lookup's read can be there. */
+  const readIn = (fiber: Fiber.Fiber<unknown, unknown>, key: string): Pending | undefined => {
+    const given = fiber.getRef(Pending);
+    return given?.memory === memory && given.key === key ? given : undefined;
+  };
+
   const lookup = (key: string): Effect.Effect<unknown, unknown, Node | Reader> =>
     Effect.withFiber((fiber) => {
-      const given = fiber.getRef(Pending);
-      // only a read of this memory and this key: another lookup's read can be in the context
-      const pending = given?.memory === memory && given.key === key ? given : undefined;
+      const pending = readIn(fiber, key);
+      const answered = pending?.answered;
+      if (answered !== undefined) {
+        const until = ends.get(answered.by);
+        if (until !== undefined) ends.set(fiber, until);
+        return answered.exit;
+      }
+      asking.set(fiber, transportOf(fiber));
       const keep = fiber.getRef(Caching).keep;
       // none: a program's own `Cache.get` on `Call.cacheOf`, which says how to read a key
       const served =
@@ -237,7 +281,7 @@ const make = (
           ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, fiber))
           : serve(pending, keep, fiber);
       return Effect.mapError(served, (error) => {
-        under.set(error as object, askerOf(fiber));
+        under.set(error as object, patienceOf(fiber.context));
         return error;
       });
     });
@@ -253,10 +297,10 @@ const make = (
             typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
           );
 
-  const made = Cache.makeWith(lookup, {
-    // what is on its way counts against the capacity: with none kept, room for it
-    capacity: never ? 1000 : rule.capacity,
-    requireServicesAt: "lookup",
+  // what is on its way counts against the capacity: with none kept, room for it
+  const capacity = never ? 1000 : rule.capacity;
+  const cache = cacheWith(lookup, {
+    capacity,
     // asked in the fiber of the lookup, or of `Cache.set`
     timeToLive: (exit, key) => {
       const fiber = Fiber.getCurrent()!;
@@ -271,19 +315,39 @@ const make = (
           );
     },
   });
-  // in a fiber of its own with no context: `Cache.makeWith` keeps the context it is made in,
-  // and gives it to every lookup (`Effect.runSync` would add its scheduler of one step)
-  const making = Effect.runForkWith(Context.empty())(made);
-  const exit = making.pollUnsafe();
-  if (exit?._tag !== "Success") {
-    // a making that waits is not left running
-    making.interruptUnsafe();
-    throw new Error(
-      "@ethect/core: Cache.makeWith did not end at once: an Effect version not supported",
-    );
-  }
+
+  /**
+   * A read asked aside, while the one of another transport is on its way. What the contract
+   * answered is kept in the memory, unless the key changed hands meanwhile: another answer came
+   * after this read began, or the program set or invalidated the key.
+   */
+  const lookAside = (key: string): Effect.Effect<unknown, unknown, Node | Reader> =>
+    Effect.withFiber((fiber) => {
+      const before = entryOf(memory, key);
+      return Effect.flatMap(Effect.exit(lookup(key)), (exit) => {
+        const pending = readIn(fiber, key);
+        return pending === undefined || ofNode(exit) || entryOf(memory, key) !== before
+          ? exit
+          : Effect.provideService(Cache.refresh(cache, key), Pending, {
+              ...pending,
+              answered: { exit, by: fiber },
+            });
+      });
+    });
+  const asides = new WeakMap<Node["Service"], Reads>();
+  const aside = (transport: Node["Service"]): Reads => {
+    let reads = asides.get(transport);
+    if (reads === undefined) {
+      asides.set(
+        transport,
+        (reads = cacheWith(lookAside, { capacity: Infinity, timeToLive: () => zero })),
+      );
+    }
+    return reads;
+  };
+
   const sent = store === false ? undefined : chainId;
-  const memory: Memory = { cache: exit.value, fn, blockless, chainId: sent, unasked: undefined };
+  const memory: Memory = { cache, aside, fn, blockless, chainId: sent, unasked: undefined };
   // what `Call.dehydrate` walks and `Call.hydrate` looks in: a memory that is sent, where
   // there is a `WeakRef`. At each power of two, the refs whose memory is gone leave
   if (sent !== undefined && typeof WeakRef === "function") {
@@ -293,6 +357,27 @@ const make = (
   }
   return memory;
 };
+
+/** What a memory holds under a key: an answer, or a read on its way. */
+const entryOf = (memory: Memory, key: string): Cache.Entry<unknown, unknown> | undefined =>
+  Option.getOrUndefined(MutableHashMap.get(memory.cache.map, key));
+
+/**
+ * The answer of a read: asked again when it is fresh, else kept, or the one of the same read on
+ * its way with this transport, or looked up. While another transport is asked, this one is asked
+ * aside: a request waits for the node of no other request.
+ */
+export const answerOf = ({ memory, key, fresh }: Pending) =>
+  Effect.withFiber((fiber: Fiber.Fiber<unknown, unknown>) => {
+    if (fresh) return Cache.refresh(memory.cache, key);
+    const reading = entryOf(memory, key)?.fiber;
+    const transport = transportOf(fiber);
+    return reading === undefined ||
+      reading.pollUnsafe() !== undefined ||
+      asking.get(reading) === transport
+      ? Cache.get(memory.cache, key)
+      : Cache.get(memory.aside(transport), key);
+  });
 
 /** The map at a key of a registry, made empty at its first use. */
 const within = <K>(

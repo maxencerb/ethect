@@ -92,6 +92,10 @@ export interface Pending {
   readonly fresh: boolean;
   /** How its request leaves. */
   readonly sink: Sink;
+  /** What a read asked aside was answered, and the fiber it was in: nobody is asked again. */
+  readonly answered?:
+    | { readonly exit: Exit.Exit<unknown, unknown>; readonly by: Fiber.Fiber<unknown, unknown> }
+    | undefined;
 }
 
 /**
@@ -106,6 +110,8 @@ export type Note = (memory: Memory, key: string) => void;
  */
 export interface Memory {
   readonly cache: Cache.Cache<string, unknown, unknown, Transport.Transport | Reader>;
+  /** The reads a transport makes while the same read of another one is on its way: none is kept. */
+  readonly aside: (transport: Transport.Transport["Service"]) => Memory["cache"];
   /** The function it was made for: its outputs decode every answer kept. */
   readonly fn: Fn.Any;
   /** Whether its keys have no block: the rule is the constant `"Infinity"`. */

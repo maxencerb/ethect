@@ -80,9 +80,8 @@ joins the same read on its way, and a read at a block hash is asked too. For one
 [`Call.rule(fn, false)`](#rule).
 
 Reads that join the same read keep their own [`Timeout`](/reference/transport/retries/#timeout) and
-[`Retries`](/reference/transport/retries/). When the read on its way fails for the node of another
-transport, or under the time limit of another reader, the others ask again: their own node, under
-their own.
+[`Retries`](/reference/transport/retries/). When the read on its way fails under the time limit of
+another reader, the others ask again under their own.
 
 To keep nothing for a function and still let a read join the same read on its way, give it a
 capacity of 0: [`Call.rule(fn, { capacity: 0 })`](#rule). `Call.caching({ capacity: 0 })` does
@@ -123,6 +122,10 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
   [`Transport.layer(chain)`](/reference/transport/layer/),
   [`Transport.chains`](/reference/transport/chains/) and `Transport.on(chain)`. The answers of
   `decimals` read on mainnet are not those of Base.
+- **A read on its way is shared by one transport.** What is kept is everyone's, and a request
+  waits for no other request's node. A server that builds the layer in each request, as a
+  Cloudflare Worker does, needs no option. Visitors who read the same call at once then ask
+  once each: one layer for the process asks once for all.
 - **`shared: false` gives each transport its own.** A fork that says it is chain 1 then keeps its
   answers apart from those of the real chain. A transport given for no chain always has its own,
   and so does one given for a [local chain](/reference/chain/#a-local-chain), as `anvil`: every
@@ -469,7 +472,7 @@ goes straight to the reader.
     <Request to="node" label="Call.Reader" method="eth_call(…)">past the cache: no memory, no store</Request>
   </Phase>
   <Phase when="a read through the memory of its function">
-    <Request to="program" label="memory">`Cache.get` on the key. Kept: answered here. On its way: waits for it. No request</Request>
+    <Request to="program" label="memory">`Cache.get` on the key. Kept: answered here. On its way with this transport: waits for it. No request</Request>
     <Case when="a miss, a rule that can keep, a store given, a memory shared by chain, the read not fresh">
       <Request to="program" label="store">`store.get("<chain id>:<key>")`. Found, decoded and younger than the rule: kept for what is left, and no request</Request>
     </Case>
