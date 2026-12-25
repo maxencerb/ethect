@@ -168,6 +168,11 @@ describe("an answer that is none", () => {
       'node.test answered with HTTP status 403: a web page, "Just a moment..."',
     ],
     [
+      "a web page whose title is far from its start",
+      () => new Response(`<html>${" ".repeat(1024)}<title>Hello</title>`, { status: 502 }),
+      "node.test answered with HTTP status 502: <html>",
+    ],
+    [
       "what the server says of its refusal",
       () => new Response('{"error":"invalid api key"}', { status: 401 }),
       'node.test answered with HTTP status 401: {"error":"invalid api key"}',
@@ -190,6 +195,16 @@ describe("an answer that is none", () => {
   ] as const)("%s", ([, answer, message]) =>
     Effect.gen(function* () {
       assert.strictEqual(yield* failed(answer), message);
+    }),
+  );
+
+  it.effect("holds the thread no longer than it takes to read, whatever is in it", () =>
+    Effect.gen(function* () {
+      const body = `<${"<title".repeat(660)}${"a".repeat(3_000_000)}`;
+      const before = process.threadCpuUsage().user;
+      yield* failed(() => new Response(body, { status: 502 }));
+      // more than a second and a half, when the title is looked for in all of it
+      assert.isBelow((process.threadCpuUsage().user - before) / 1000, 500);
     }),
   );
 });
