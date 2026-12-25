@@ -937,8 +937,8 @@ export const guides = {
           ],
           [
             "Program",
-            "Wait for each receipt outside the lock and return the 20 hashes.",
-            "20 hashes",
+            "Wait for each receipt outside the lock, and give a line for each payment.",
+            "20 lines",
           ],
         ],
       },

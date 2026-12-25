@@ -149,7 +149,7 @@ paid: `blobGasUsed` and `blobGasPrice`.
 | Signer | a key. A wallet takes no blobs from a program: `Tx.Unsupported` `Signing` |
 | Chain | Ethereum and its testnets. Most other chains take none |
 | The account | **use a key that sends blobs only.** Nodes hold one kind of transaction at a time for an account. The other kind waits, for up to two minutes |
-| Nonces | keep the default, one at a time. [Several at once](/guides/nonces/#an-account-that-sends-blobs) work too, until one is refused |
+| Nonces | keep the default, one at a time. [Several at once](/reference/signer/nonces/#an-account-that-sends-blobs) work too, until one is refused |
 | Several calls | each is a transaction of its own. Give `fields` as a list as long as the calls, with the sidecar at the place of its call |
 | Deployments | cannot carry blobs |
 | Delegation | a transaction carries blobs or [authorizations](/reference/tx/submit/#authorizations), one of the two |
