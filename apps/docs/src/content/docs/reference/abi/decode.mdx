@@ -60,9 +60,27 @@ const flag = Abi.decode(Abi.bool, `0x${"00".repeat(31)}02`).pipe(
 // "Cannot decode bool: The word at byte 0 is not bool: 0x0000…0002"
 ```
 
+## decodeResult
+
+`Abi.decodeResult(type, data)` is the same decoding as a `Result`, for code that is no effect: a value
+shown while a page renders.
+
+```ts
+import { Result } from "effect";
+import { Abi, type Hex } from "@ethect/core";
+
+/** The text a contract gave, or a dash when it is no text. */
+const label = (data: Hex.Hex) =>
+  Result.getOrElse(Abi.decodeResult(Abi.string, data), () => "-");
+```
+
+It is as strict, and fails with the same errors. It can throw in one case: when a function you gave
+to [`Abi.map`](/reference/abi/#abimap) throws. `Abi.decode` turns that into a defect of the effect.
+
 ## Returns
 
-`Effect<T, AbiError | E>`, or `Effect<readonly [A, B, …], AbiError | E>` for a list
+`Effect<T, AbiError | E>`, or `Effect<readonly [A, B, …], AbiError | E>` for a list. `decodeResult`
+gives a `Result` of the same types.
 
 The value, or for a list of types a readonly tuple of the values. What `T` is for each type
 is in [this table](/reference/abi/types/#what-each-type-is). It needs no service: no node is

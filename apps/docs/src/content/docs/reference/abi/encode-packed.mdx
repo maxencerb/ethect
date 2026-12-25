@@ -49,9 +49,28 @@ const packed = Abi.encodePacked(
 
 Pick the type the contract has. `1` packed as a `uint8` and as a `uint256` give two hashes.
 
+## encodePackedResult
+
+`Abi.encodePackedResult(types, values)` is the same packing as a `Result`, for code that is no effect:
+the leaves of a tree, made in a loop.
+
+```ts
+import { Result } from "effect";
+import { Abi, Hash, Hex, type Address } from "@ethect/core";
+
+const leaf = (account: Address.Address, amount: bigint) =>
+  Abi.encodePackedResult([Abi.address, Abi.uint256], [account, amount]).pipe(
+    Result.flatMap(Hex.toBytesResult),
+    Result.map(Hash.keccak256),
+  );
+```
+
+It fails with the same errors. It can throw in one case: when a function you gave to
+[`Abi.map`](/reference/abi/#abimap) throws.
+
 ## Returns
 
-`Effect<Hex.Hex, AbiError | E>`
+`Effect<Hex.Hex, AbiError | E>`, and `Result<Hex.Hex, AbiError | E>` for `encodePackedResult`
 
 The bytes, as lowercase [hex](/reference/primitives/hex/). It needs no service: no node is
 asked. `E` is what a [type of your own](/reference/abi/#abimaporfail) fails with, `never` for

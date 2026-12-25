@@ -156,6 +156,23 @@ export const encodePacked = <const Items extends Types>(
   effectOf(() => packed(types, values)) as Effect.Effect<Hex.Hex, AbiError | ErrorOf<Items>>;
 
 /**
+ * {@link encodePacked} as a `Result`, for code that is no effect: the leaves of a tree, made in a
+ * loop. A function you gave to `Abi.map` that throws throws here.
+ */
+export const encodePackedResult = <const Items extends Types>(
+  types: Items,
+  values: NoInfer<Values<Items>>,
+): Result.Result<Hex.Hex, AbiError | ErrorOf<Items>> =>
+  resultOf(packed(types, values)) as Result.Result<Hex.Hex, AbiError | ErrorOf<Items>>;
+
+const decoded = (types: Type<any, any> | Types, data: Hex.Hex) =>
+  Result.flatMap(bytesOf(data), (bytes) =>
+    isList(types)
+      ? decodeParameters(types, bytes)
+      : Result.map(decodeParameters([types], bytes), ([value]) => value),
+  );
+
+/**
  * The value ABI-encoded bytes hold, or the values, as `abi.decode` reads them.
  *
  * ```text
@@ -170,10 +187,23 @@ export const decode: {
     data: Hex.Hex,
   ): Effect.Effect<Values<Items>, AbiError | ErrorOf<Items>>;
 } = (types: Type<any, any> | Types, data: Hex.Hex): Effect.Effect<any, any> =>
-  effectOf(() =>
-    Result.flatMap(bytesOf(data), (bytes) =>
-      isList(types)
-        ? decodeParameters(types, bytes)
-        : Result.map(decodeParameters([types], bytes), ([value]) => value),
-    ),
-  );
+  effectOf(() => decoded(types, data));
+
+/**
+ * {@link decode} as a `Result`, for code that is no effect: a value shown in a render, a list of
+ * logs read in a loop. It reads as strictly, and fails with the same errors.
+ *
+ * ```ts
+ * const name = Abi.decodeResult(Abi.string, data) // Result<string, AbiError>
+ * ```
+ *
+ * A function you gave to `Abi.map` that throws throws here: there is no effect to hold it.
+ */
+export const decodeResult: {
+  <T, E>(type: Type<T, E>, data: Hex.Hex): Result.Result<T, AbiError | E>;
+  <const Items extends Types>(
+    types: Items,
+    data: Hex.Hex,
+  ): Result.Result<Values<Items>, AbiError | ErrorOf<Items>>;
+} = (types: Type<any, any> | Types, data: Hex.Hex): Result.Result<any, any> =>
+  resultOf(decoded(types, data));
