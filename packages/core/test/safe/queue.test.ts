@@ -475,6 +475,49 @@ describe("The queue of a service", () => {
     }),
   );
 
+  it.effect("may have what it took, when it cannot be asked for it", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const busy = new Response("{}", {
+        status: 429,
+        headers: { "x-ratelimit-reset": "3600" },
+      });
+      const answers = {
+        "too many requests": () => busy.clone(),
+        "it is away": () => new Response("{}", { status: 503 }),
+        "a key that only writes": () => new Response("{}", { status: 403 }),
+      };
+      const taken = {
+        "it has it already": () => new Response("{}", { status: 409 }),
+        "it says nothing of it": () => new Response(null, { status: 204 }),
+      };
+      for (const [name, answer] of Object.entries(answers)) {
+        for (const [what, took] of Object.entries(taken)) {
+          const service = Service.make(owners, {
+            before: ({ method }) => (method === "POST" ? took() : answer()),
+          });
+          const proposed = yield* Safe.propose(transaction).pipe(patiently, over(service));
+          expect(proposed.queued, `${what}, then ${name}`).toBe("Unknown");
+          // the signer of a program said that nothing was sent, and the next click proposed it again
+          expect(proposed.id).toContain(transaction.safeTxHash);
+        }
+      }
+      // it has it, and refuses what it is given beside it
+      const kept = Service.make(owners);
+      yield* Safe.propose(transaction).pipe(over(kept));
+      const both = yield* signedBy([alice, bob]);
+      const closed = Service.make(owners, {
+        before: ({ method, path }) =>
+          method === "GET"
+            ? new Response(JSON.stringify(kept.kept.get(transaction.safeTxHash)))
+            : path.endsWith("/signatures")
+              ? busy.clone()
+              : new Response("{}", { status: 409 }),
+      });
+      expect((yield* Safe.propose(both).pipe(patiently, over(closed))).queued).toBe("Unknown");
+    }),
+  );
+
   it.live("goes to the service it was given, and not where that one points", () =>
     Effect.gen(function* () {
       const elsewhere: Array<string> = [];

@@ -25,7 +25,8 @@
  *
  * A post that is asked again may have arrived the first time: the service then says that it has it,
  * and that is what was asked. Once one answer was lost, whatever comes after it, a failure says
- * that the service may have the transaction (`mayHaveIt`). The API key goes to the service of
+ * that the service may have the transaction (`mayHaveIt`). So does one of reading back what it took.
+ * The API key goes to the service of
  * Safe{Wallet} alone. It is in no failure, and neither is a header or a secret URL. No trace header
  * is added: it would tell the service about the program, and a browser refuses a request that has
  * one.
@@ -417,6 +418,10 @@ const plainOf = ({ reason, message, cause }: SafeQueueError) => ({
   ...(cause !== undefined && { cause }),
 });
 
+/** It took a transaction, and cannot be asked whether it has it. */
+const unsaid = (error: SafeQueueError) =>
+  new SafeQueueError({ ...plainOf(error), mayHaveIt: true });
+
 /** How many times the signatures it lacks are added, when other owners sign meanwhile. */
 const ROUNDS = 3;
 
@@ -454,16 +459,13 @@ const layer = (options: Service): Layer.Layer<SafeQueue, never, HttpClient.HttpC
       /** The signatures of an entry that the service does not have, or has a false one for. */
       const lacking = Effect.fnUntraced(function* ({ confirmations, ...entry }: Entry) {
         const { safeTxHash } = entry;
-        const told = yield* Effect.catchIf(
-          ofHash(safeTxHash),
-          ({ reason }) => reason._tag === "NotFound",
-          () =>
-            Effect.fail(
-              failed(
+        const told = yield* Effect.mapError(ofHash(safeTxHash), (error) =>
+          error.reason._tag === "NotFound"
+            ? failed(
                 { _tag: "Unreadable" },
                 `The queue service of the Safe was given ${safeTxHash}, and does not have it: is this the address of the service?`,
-              ),
-            ),
+              )
+            : unsaid(error),
         );
         const unreadable = ({ message }: { readonly message: string }) =>
           failed({ _tag: "Unreadable" }, message);
@@ -491,9 +493,9 @@ const layer = (options: Service): Layer.Layer<SafeQueue, never, HttpClient.HttpC
         for (let round = 0; round < ROUNDS; round++) {
           const more = yield* lacking(entry);
           if (more.length === 0) return round === 0 ? "Unchanged" : "Signed";
-          const answer = yield* post(`/${entry.safeTxHash}/signatures`, {
-            signatures: yield* Effect.forEach(more, signatureOf),
-          });
+          const signatures = yield* Effect.forEach(more, signatureOf);
+          const added = post(`/${entry.safeTxHash}/signatures`, { signatures });
+          const answer = yield* Effect.mapError(added, unsaid);
           if (answer.status !== 409 && keepsAll(answer, more)) return "Signed";
         }
         const left = yield* lacking(entry);
@@ -518,11 +520,7 @@ const layer = (options: Service): Layer.Layer<SafeQueue, never, HttpClient.HttpC
             const queued = isNew ? "Added" : yield* complete(entry);
             // the post whose answer was lost may be the one that added it
             return isLost && !isNew ? "Unknown" : queued;
-          }).pipe(
-            Effect.mapError((error) =>
-              isLost ? new SafeQueueError({ ...plainOf(error), mayHaveIt: true }) : error,
-            ),
-          );
+          }).pipe(Effect.mapError((error) => (isLost ? unsaid(error) : error)));
         });
 
       const after = (
