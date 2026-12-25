@@ -224,7 +224,8 @@ export const rainbow: Extension = {
       facts: { atomic: "ready" },
     },
     batchReverts: {
-      because: "The same: it is not sent, and the user can only refuse.",
+      because:
+        "It estimates a batch too, and does not send one that reverts: its user can only refuse.",
       facts: { ended: "SignerRejected" },
     },
     elsewhere: {
