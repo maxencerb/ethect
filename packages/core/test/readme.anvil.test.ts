@@ -23,7 +23,7 @@ import { setup } from "./tx/kit.ts";
 // the token differ: an anvil started for the test, its first key, and the fixture token.
 const withAnvil = <A, E>(
   body: (node: AnvilNode.AnvilNode["Service"]) => Effect.Effect<A, E>,
-): Effect.Effect<A, E | AnvilNode.AnvilError> =>
+): Effect.Effect<A, E | AnvilNode.Error> =>
   AnvilNode.AnvilNode.use(body).pipe(Effect.provide(Leased.layer()));
 
 // anvil's second account. An address written in the source is checked when the file loads.

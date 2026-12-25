@@ -6,15 +6,23 @@
  * ```text
  * every member is asked, side by side
  *   one has it                       → its answer, whatever the others say
- *   none has it, and one failed      → that failure: it may be the one
+ *   none has it, and one failed, or  → that failure: it may be the one
+ *   said nothing for three seconds
  *   none has it                      → the answer of the first that said so
- *   none takes the question          → the refusal of the first
+ *   none knows the method            → the refusal of the first
  * ```
+ *
+ * One that does not know the method is passed over, and no other: HTTP 401, 402 and 403 are what a
+ * member says of a key that was turned off, and it may have taken the operation before.
  */
-import { Context, Deferred, Effect, Result } from "effect";
-import { isUnasked } from "../signer/refusals.ts";
+import { Context, Deferred, Duration, Effect, Result } from "effect";
+import { isUnknownMethod } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
+import { within } from "./timeout.ts";
 import type { Member, Request } from "./Transport.ts";
+
+/** How long each member has: one that hangs holds up what the others say. */
+const LIMIT = Duration.seconds(3);
 
 interface OfOne {
   readonly method: string;
@@ -31,10 +39,10 @@ export const OfOne: Context.Reference<OfOne | undefined> = Context.Reference<OfO
 /** What the members say together. */
 const together = (
   said: ReadonlyArray<Result.Result<unknown, Error>>,
-  { method, isThere }: OfOne,
+  { isThere }: OfOne,
 ): Result.Result<unknown, Error> | undefined =>
   said.find((one) => Result.isSuccess(one) && isThere(one.success)) ??
-  said.find((one) => Result.isFailure(one) && !isUnasked(one.failure, method)) ??
+  said.find((one) => Result.isFailure(one) && !isUnknownMethod(one.failure)) ??
   said.find(Result.isSuccess) ??
   said[0];
 
@@ -49,10 +57,13 @@ export const askEach = (
     const all = Effect.forEach(
       members,
       (member) =>
-        Effect.tap(Effect.result(member.request(request)), (said) =>
-          Result.isSuccess(said) && question.isThere(said.success)
-            ? Deferred.succeed(found, said.success)
-            : Effect.void,
+        within({ name: member.name, timeout: LIMIT }, request.method, member.request(request)).pipe(
+          Effect.result,
+          Effect.tap((said) =>
+            Result.isSuccess(said) && question.isThere(said.success)
+              ? Deferred.succeed(found, said.success)
+              : Effect.void,
+          ),
         ),
       { concurrency: "unbounded" },
     );

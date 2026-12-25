@@ -35,13 +35,13 @@ import type { Through } from "./through.ts";
 import { type Node, within } from "./timeout.ts";
 
 /** Whether a node answered, with an error: it was reached, and spoke for itself. */
-const spoke = (error: Error): boolean => error._tag === "RpcError" && !refusesAll(error);
+export const spoke = (error: Error): boolean => error._tag === "RpcError" && !refusesAll(error);
 
 /**
  * Whether a node says that it has no `eth_chainId`: it is used unchecked, as a relay is that
  * takes transactions and nothing else. One in trouble says nothing of its chain.
  */
-const cannotSay = (error: Error): boolean =>
+export const cannotSay = (error: Error): boolean =>
   error._tag === "RpcError" &&
   (error.reason._tag === "MethodNotFound" ||
     error.reason._tag === "MethodNotSupported" ||
@@ -49,16 +49,6 @@ const cannotSay = (error: Error): boolean =>
 
 /** What the node said when it was asked. */
 type Said = Result.Result<number, Error>;
-
-/** Why nothing passes to the node given for `chain`, after what it said of its own. */
-export const refusalOf =
-  (chain: Chain.Any, node: Node) =>
-  (said: Said): Error | undefined => {
-    if (Result.isSuccess(said)) {
-      return said.success === chain.id ? undefined : mismatch(chain, node.name, said.success);
-    }
-    return cannotSay(said.failure) ? undefined : said.failure;
-  };
 
 /**
  * The check of the transport to `node`, given for `chain`, whose node is asked its chain with
@@ -74,7 +64,13 @@ export const checked = Effect.fnUntraced(function* (
   /** Whether the node said the right chain, or said that it cannot: it is not asked again. */
   let known = false;
 
-  const refusal = refusalOf(chain, node);
+  /** Why nothing passes, after what the node said. */
+  const refusal = (said: Said): Error | undefined => {
+    if (Result.isSuccess(said)) {
+      return said.success === chain.id ? undefined : mismatch(chain, node.name, said.success);
+    }
+    return cannotSay(said.failure) ? undefined : said.failure;
+  };
 
   const asked = shared(
     ask(ethChainId()).pipe(

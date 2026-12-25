@@ -179,7 +179,7 @@ anvil("guides/batch-from-a-key", (it) => {
       }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("a batch behind a revoke of the same key is a success that did nothing", () =>
+  it.effect("a batch behind a revoke of the same key fails, and none of its calls ran", () =>
     Effect.gen(function* () {
       const { token, alice } = yield* ready;
       yield* Delegation.set(Delegation.simple7702.address);
@@ -189,7 +189,10 @@ anvil("guides/batch-from-a-key", (it) => {
       // the revoke takes two nonces, and the batch is signed for the one after
       const signed = yield* Signer.signTransaction(batch, { fields: { nonce: nonce + 2 } });
       yield* Delegation.revoke;
-      const receipt = yield* settle(signed, [batch]);
+      const failed = yield* Effect.flip(settle(signed, [batch]));
+      assert(failed._tag === "TxReverted");
+      assert.include(failed.undone, "None of the calls ran");
+      const [receipt] = failed.receipts;
       assert.strictEqual(receipt!.status, "success");
       assert.lengthOf(transfersIn(receipt), 0);
       const ran = yield* Delegation.of(alice).pipe(Call.block(receipt!.blockNumber));

@@ -162,8 +162,9 @@ anvil("An operation that was stored", (it) => {
           { ...pending, signed: other.signed! },
           { ...pending, signed: "" },
           { ...pending, signed: "{" },
-          { ...pending, signed: text.replace('"0.6"', '"0.7"') },
-          { ...pending, signed: text.replace('"nonce":"0x0"', '"nonce":"0x1"') },
+          { ...pending, signed: text.replace(/^6/, "7") },
+          // the nonce comes after the version and the entry point
+          { ...pending, signed: text.replace(/^(6\.[^.]+)\.[^.]+/, "$1.AQ") },
           { ...pending, kind: "erc5792" },
           // another chain gives another hash
           { ...pending, chainId: 1 },

@@ -464,7 +464,7 @@ a fork, the contracts of the account are already there.
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { Address, Erc20, Transport, Tx } from "@ethect/core";
+import { Address, Erc20, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
 import {
@@ -481,11 +481,7 @@ const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const Node = AnvilNode.layer({
   args: ["--fork-url", "https://mainnet.base.org"],
 }).pipe(Layer.provide(NodeServices.layer));
-const Fork = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
-    Transport.layer(base.pipe(Transport.http(httpUrl))),
-  ),
-).pipe(Layer.provideMerge(Node));
+const Fork = AnvilNode.http(base).pipe(Layer.provideMerge(Node));
 const Chain = Layer.mergeAll(
   TestBundler.layer(),
   TestPaymaster.layer(),

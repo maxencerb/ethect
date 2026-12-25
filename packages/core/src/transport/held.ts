@@ -17,6 +17,7 @@
 import { Effect, Stream } from "effect";
 import { type Here, onceHere } from "./here.ts";
 import * as Liveness from "./liveness.ts";
+import { isAway } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import type { Error, Opened, Subscriptions } from "./service.ts";
 import { remade, remaking } from "./through.ts";
@@ -66,9 +67,9 @@ export const heldBy = (
           return pusher.opened(params).pipe(
             Stream.interruptWhen(Liveness.of(pusher).down),
             Stream.catch((error) => {
-              // What another node answers the same way is the answer, and a member on another
+              // What another node answers the same way is the answer, and a node on another
               // chain is a mistake.
-              if (!isNodeFailure(error)) return Stream.fail(error);
+              if (!isNodeFailure(error) && !isAway(error)) return Stream.fail(error);
               closed.set(index, error);
               last = error;
               return Stream.empty;

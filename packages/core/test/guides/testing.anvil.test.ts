@@ -1,7 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, it, layer } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
-import { anvil } from "../../src/chains.ts";
 import {
   Abi,
   type Address,
@@ -12,7 +11,6 @@ import {
   Erc20,
   type Hex,
   Signer,
-  Transport,
   Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -34,11 +32,7 @@ const pay = (to: Address.Address) =>
 // A fresh anvil, and an HTTP transport that reaches it wherever it listens. Each test keeps
 // its own answers: a node made for one test is not the node of the next.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
+const Http = AnvilNode.http();
 const Chain = Layer.provideMerge(Http, Node);
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(

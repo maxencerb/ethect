@@ -331,7 +331,7 @@ An id only its signer can resolve: a wallet batch, or the user operation of a
 | `id` | `string` | the id |
 | `hashes` | `ReadonlyArray<Hash.Hash>`, optional | the transactions of the batch, when the wallet said them as it took it |
 | `from` | `Address.Address` | the account that sent the calls |
-| `signed` | `string`, optional | what was signed, as its signer reads it. A smart account holds its operation there, for [`UserOperation.send`](/reference/erc4337/user-operation/prepare/#send). It is no secret: who has it can send it, and change nothing. It takes up to 4,000 characters or so, too many for a cookie |
+| `signed` | `string`, optional | what was signed, as its signer reads it. A smart account holds its operation there, for [`UserOperation.send`](/reference/erc4337/user-operation/prepare/#send). Who has it can send it, so [keep it as a signed cheque](/reference/tx/storing/#what-a-smart-account-signed) |
 | `chainId` | `number` | the chain they are on |
 
 Its signer says where it stands, as a
@@ -566,7 +566,7 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
   </Phase>
   <Phase when="the signer: first without `hashes`, beside the node with them">
     <Request to="signer" method="status(handle)">a wallet: `wallet_getCallsStatus(id)`</Request>
-    <Case when="Included">its hashes are waited for on the node, as above: their receipts first</Case>
+    <Case when="Included">its hashes are waited for on the node, as above: their receipts first, unless the signer gave them</Case>
     <Case when="Reverted" fails="`TxReverted`">the same, then the reason the signer gave, or the transaction run again</Case>
     <Case when="reverted, every receipt is a success, and the signer gives no reason" fails="`TxLost`">with the receipts</Case>
     <Case when="the signer does not know the handle, or gave up on it" fails="`TxLost`">it may still be mined</Case>

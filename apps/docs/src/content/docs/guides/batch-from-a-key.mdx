@@ -171,10 +171,10 @@ For one call, with a table and a lock, see
 A call to an account without code is a success that does nothing. That happens to a batch when a
 [`Delegation.revoke`](/reference/delegation/set/#revoke) of the same key is mined just before it.
 
-Look at what moved when it matters. Each token payment has a
-[`Transfer` log](/reference/ev/decode/) in the receipt. Ether leaves none: there,
-`Delegation.of(me).pipe(Call.block(receipt.blockNumber))` says what the account ran at the end of that
-block. Any other answer than your contract is a doubt.
+`Tx.wait` sees it and fails with a `TxReverted`: none of the calls ran, and they can be signed again.
+Arbitrum, Monad and zkSync count gas in another way: there it is a success. Look at what moved then:
+each token payment has a [`Transfer` log](/reference/ev/decode/) in the receipt. Ether leaves none, and
+[`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt tells.
 
 ## When a call reverts
 

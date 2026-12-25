@@ -29,7 +29,10 @@ export interface Around extends Frame {
   readonly listeners: () => number;
 }
 
-/** What the page around answers by itself, by method. What is not here waits for the test. */
+/**
+ * What the page around answers by itself, by method, now or with a promise. What is not here waits for the
+ * test.
+ */
 export type Script = Readonly<Record<string, (params: any) => unknown>>;
 
 /** Thrown by an answer of a script: the page refuses, and says this. */
@@ -61,9 +64,9 @@ export const around = (parent?: string, script: Script = {}): Around => {
       sent.push({ ...question, to });
       const scripted = script[question.method];
       if (scripted === undefined) return;
-      queueMicrotask(() => {
+      queueMicrotask(async () => {
         try {
-          say({ id: question.id, success: true, data: scripted(question.params) });
+          say({ id: question.id, success: true, data: await scripted(question.params) });
         } catch (thrown) {
           if (!(thrown instanceof Refusal)) throw thrown;
           say({ id: question.id, success: false, error: thrown.error });
@@ -88,6 +91,8 @@ export interface Executed {
   /** The hash its owners signed. */
   readonly of: Hash.Hash;
   readonly fails?: boolean;
+  /** The transaction that ran it. Default: one of its own, {@link ranIn}. */
+  readonly run?: Hash.Hash;
   /** Its hash is in the data, as a Safe 1.3.0 writes it. */
   readonly isOld?: boolean;
 }
@@ -111,7 +116,7 @@ export const history = (
     }
     const [from, to] = [Number(params[0].fromBlock), Number(params[0].toBlock)];
     if (call !== "eth_getLogs" || to - from >= widest) throw new Refusal("Request failed");
-    return executions.flatMap(({ block, fails, isOld, of }, index) =>
+    return executions.flatMap(({ block, fails, isOld, of, run = ranIn(of) }, index) =>
       block < from || block > to
         ? []
         : [
@@ -121,7 +126,7 @@ export const history = (
               data: `0x${isOld ? of.slice(2) : ""}${word(0)}`,
               blockNumber: hex(block),
               blockHash: Hash.keccak256Utf8(`block ${block}`),
-              transactionHash: ranIn(of),
+              transactionHash: run,
               transactionIndex: hex(index),
               logIndex: hex(index),
               removed: false,

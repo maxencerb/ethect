@@ -42,7 +42,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.speedUp(pending, options?)`](/reference/tx/speed-up/#txspeedup) | function | Sends what is not mined yet again, with more fees, at the same nonce. |
 | [`Tx.cancel(pending, options?)`](/reference/tx/speed-up/#txcancel) | function | Sends an empty transaction in the place of what is not mined yet. `Tx.wait` says which one was mined. |
 | [`Tx.receipt(hash, options?)`](/reference/tx/receipt/) | function | Where one transaction stands now, in one request: its receipt, or none when it is in no block. Waits for nothing. |
-| [`Tx.toJson(pending)`](/reference/tx/storing/#txtojson) | function | What a signer answered, as text: for local storage, a cookie, a database. |
+| [`Tx.toJson(pending)`](/reference/tx/storing/#txtojson) | function | What a signer answered, as text: for local storage, a database, a [small cookie](/reference/tx/storing/#in-a-cookie). |
 | [`Tx.fromJson(text)`](/reference/tx/storing/#txfromjson) | function | The pending a text holds, or none. It never throws. |
 | [`Tx.id(pending)`](/reference/tx/storing/#txid) | function | What to show of a pending, and to look it up by: a transaction hash, or the id the signer gave. |
 | [`Tx.fromSigned(signed)`](/reference/tx/storing/#txfromsigned) | function | What `Signer.signTransaction` gave, as a pending: to wait for a transaction you send yourself. |

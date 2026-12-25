@@ -9,7 +9,7 @@ import { Effect, Layer, Result } from "effect";
 import { base } from "../../src/chains.ts";
 import { fromV06 } from "../../src/erc4337/operation/forms.ts";
 import { Bundler, EntryPoint, type Paymaster } from "../../src/erc4337.ts";
-import { Address, Hex, Transport } from "../../src/index.ts";
+import { Address, Hex } from "../../src/index.ts";
 import { Anvil, Eth, PaymasterRpc } from "../../src/rpc.ts";
 import type { V06 } from "../../src/rpc/shapes/bundler/UserOperation.ts";
 import { AnvilNode, MockProvider, TestBundler, TestPasskey } from "../../src/testing.ts";
@@ -23,11 +23,7 @@ import { sendNow } from "../tx/kit.ts";
 export const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 
 const Node = Leased.layer({ args: ["--chain-id", String(base.id)] });
-const Base = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
-    Transport.layer(base.pipe(Transport.http(httpUrl))),
-  ),
-).pipe(Layer.provideMerge(Node));
+const Base = AnvilNode.http(base).pipe(Layer.provideMerge(Node));
 /** An anvil that is Base, a bundler that sends at once, and the passkeys of a person. */
 export const World = Layer.merge(TestBundler.layer(), TestPasskey.layer()).pipe(
   Layer.provideMerge(Base),

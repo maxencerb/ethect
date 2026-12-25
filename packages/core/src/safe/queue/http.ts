@@ -13,7 +13,8 @@
  * get       GET …/{hash}
  * waiting   GET …/queue?safes={safe}:{chainId}&nonceOrder=asc&limit=100, and the pages after it
  *
- * 3xx                Refused: the service is at another address
+ * 3xx                Refused, with the host it points to. It is not followed: that host would be given
+ *                    the transaction, the note and the headers
  * 401, 403           Unauthorized
  * 404                NotFound
  * 429                it says in how many seconds it takes more: waited for when that is 30 or fewer,
@@ -182,6 +183,8 @@ const bodyOf = (
 interface Answer {
   readonly status: number;
   readonly body: unknown;
+  /** The host it points to, when it redirects. Empty when that is not said. */
+  readonly elsewhere: string | undefined;
   /** In how many seconds it takes more requests, when it says so. */
   readonly reset: number | undefined;
 }
@@ -225,6 +228,21 @@ const absolute = (url: string): string | undefined => {
   }
 };
 
+/**
+ * The host a redirect points to, and no more of its address. A page is not told that it was one but
+ * by the type of the answer, nor where it leads.
+ */
+const elsewhereOf = ({ headers, status, type }: Response, at: string): string | undefined => {
+  if (type !== "opaqueredirect" && (status < 300 || status >= 400)) return undefined;
+  const location = headers.get("location");
+  if (location === null) return "";
+  try {
+    return new URL(location, at).host;
+  } catch {
+    return "";
+  }
+};
+
 /** A request to the service: a post when it has a body. */
 interface Requested {
   readonly at: string;
@@ -249,6 +267,7 @@ const asking = (
   /** What every request is made of: a post has a body, and nothing else has. */
   const requested = ({ body }: Requested): RequestInit => ({
     method: body === undefined ? "GET" : "POST",
+    redirect: "manual",
     headers: {
       ...(body !== undefined && { "content-type": "application/json" }),
       ...(key !== undefined && { authorization: `Bearer ${Redacted.value(key)}` }),
@@ -284,6 +303,7 @@ const asking = (
         return {
           status: response.status,
           body: Option.getOrElse(parsed(text), () => text),
+          elsewhere: elsewhereOf(response, `${path}${request.at}`),
           reset: Number.isFinite(reset) && reset >= 0 ? reset : undefined,
         };
       }),
@@ -341,15 +361,15 @@ const asking = (
     });
 
   const refusals = (answer: Answer): Effect.Effect<Answer, SafeQueueError> => {
-    if (answer.status < 300 || answer.status === 409) return Effect.succeed(answer);
-    if (answer.status < 400) {
+    if (answer.elsewhere !== undefined) {
       return Effect.fail(
         failed(
           { _tag: "Refused" },
-          `The queue service of the Safe answered with HTTP status ${answer.status}: it is at another address than the one it was asked at`,
+          `The queue service of the Safe redirects${answer.status === 0 ? "" : ` with HTTP status ${answer.status}`}${answer.elsewhere && ` to ${answer.elsewhere}`}: it is at another address than the one it was asked at, and nothing is sent there`,
         ),
       );
     }
+    if (answer.status < 300 || answer.status === 409) return Effect.succeed(answer);
     const said = wordsOf(answer.body, hidden);
     if (answer.status === 401 || answer.status === 403) {
       return Effect.fail(

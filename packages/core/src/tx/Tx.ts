@@ -393,15 +393,17 @@ export interface Handle {
   readonly chainId: number;
   /**
    * What was signed, as text that its signer reads: with it, the very same thing is sent again, and
-   * runs once. A smart account writes its operation there, for `UserOperation.send`. It is no
-   * secret: who has it can send it, and nothing else.
+   * runs once. A smart account writes its operation there, for `UserOperation.send`. Keep
+   * it as you keep a signed cheque: who has it can send it. They cannot change it. The first one of
+   * a key that is upgraded (EIP-7702) also holds the authorization, which can be used alone.
    */
   readonly signed?: string;
 }
 export declare namespace Handle {
   /**
-   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to
-   * give.
+   * Where a handle stands, as its signer says. It gives hashes, and the wait asks the node for
+   * their receipts. A signer that has just read some gives them too, as `receipts`: those are not
+   * asked for again, unless the wait is for more blocks on top.
    *
    * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
@@ -433,11 +435,13 @@ export declare namespace Handle {
     | {
         readonly _tag: "Included";
         readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly receipts?: ReadonlyArray<Shape.Receipt>;
         readonly logs?: { readonly from: number; readonly to: number };
       }
     | {
         readonly _tag: "Reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly receipts?: ReadonlyArray<Shape.Receipt>;
         readonly call?: number;
         readonly data?: Hex.Hex;
         readonly undone?: string;
