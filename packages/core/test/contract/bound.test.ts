@@ -21,7 +21,7 @@ const OTHER = "0x00000000000000000000000000000000000000aa" as Address.Address;
 
 /** A view that takes a number and gives it back, as every function of the fake node does. */
 const view = (name: string) =>
-  Fn.view<[value: bigint]>()(name, { inputs: [Abi.uint256], output: Abi.uint256 });
+  Fn.view<[value: bigint]>()(name, { inputs: [Abi.uint256], outputs: Abi.uint256 });
 
 /** The names a JS function has of its own, or inherits: a contract is a function. */
 const colliding = [

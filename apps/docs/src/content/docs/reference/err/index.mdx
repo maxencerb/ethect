@@ -19,7 +19,7 @@ class NonexistentToken extends Err.make("ERC721NonexistentToken", {
 // function ownerOf(uint256 tokenId) view returns (address)
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 

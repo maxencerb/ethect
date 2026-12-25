@@ -23,7 +23,7 @@ class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
 // function previewDeposit(uint256 assets) view returns (uint256)
 const previewDeposit = Fn.view<[assets: _]>()("previewDeposit", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
 

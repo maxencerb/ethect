@@ -25,14 +25,14 @@ export class Deposit extends Ev.make("Deposit", {
 }) {}
 
 export const Vault = Contract.make({
-  totalAssets: Fn.view("totalAssets", { output: Abi.uint256 }),
+  totalAssets: Fn.view("totalAssets", { outputs: Abi.uint256 }),
   maxDeposit: Fn.view<[receiver: _]>()("maxDeposit", {
     inputs: [Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
     inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   Deposit, // an event
   ExceededMaxDeposit, // an error
@@ -316,7 +316,7 @@ import { Abi, Contract, Fn, type _ } from "@ethect/core";
 
 const then = Fn.view<[id: _]>()("then", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 const Odd = Contract.make({ then });
 

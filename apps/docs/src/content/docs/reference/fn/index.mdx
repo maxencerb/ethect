@@ -18,7 +18,7 @@ import { Abi, Address, Fn, type _ } from "@ethect/core";
 // function balanceOf(address owner) view returns (uint256)
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -74,7 +74,7 @@ import { Abi, Fn, type _ } from "@ethect/core";
 // function deposit(uint256 assets, address receiver) returns (uint256)
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 deposit.name; // "deposit"

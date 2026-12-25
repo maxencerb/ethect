@@ -150,6 +150,17 @@ export const one = (type: Type<any, any>): Outputs => ({
   refused: undefined,
 });
 
+/** Returned values by their place, a single one too. None in an empty list. */
+export const listed = (types: ReadonlyArray<Type<any, any>>): Outputs =>
+  types.length === 0
+    ? nothing
+    : {
+        types,
+        result: (values) => values,
+        values: (result) => (Array.isArray(result) ? result : []),
+        refused: undefined,
+      };
+
 /** Several returned values, by name. */
 export const several = (outputs: Written): Outputs => {
   const { names, types, refused } = fieldsOf(outputs);

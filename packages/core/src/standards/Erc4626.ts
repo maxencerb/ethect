@@ -49,74 +49,77 @@ export {
  * runs.
  */
 export const asset = Fn.view("asset", {
-  output: address,
+  outputs: address,
   cache: { timeToLive: "Infinity" },
 });
 
-export const totalAssets = Fn.view("totalAssets", { output: uint256 });
+export const totalAssets = Fn.view("totalAssets", { outputs: uint256 });
 
 export const convertToShares = Fn.view<[assets: _]>()("convertToShares", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const convertToAssets = Fn.view<[shares: _]>()("convertToAssets", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const maxDeposit = Fn.view<[receiver: _]>()("maxDeposit", {
   inputs: [address],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const previewDeposit = Fn.view<[assets: _]>()("previewDeposit", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [uint256, address],
-  output: uint256,
+  outputs: uint256,
 });
 
-export const maxMint = Fn.view<[receiver: _]>()("maxMint", { inputs: [address], output: uint256 });
+export const maxMint = Fn.view<[receiver: _]>()("maxMint", { inputs: [address], outputs: uint256 });
 
 export const previewMint = Fn.view<[shares: _]>()("previewMint", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const mint = Fn.nonpayable<[shares: _, receiver: _]>()("mint", {
   inputs: [uint256, address],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const maxWithdraw = Fn.view<[owner: _]>()("maxWithdraw", {
   inputs: [address],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const previewWithdraw = Fn.view<[assets: _]>()("previewWithdraw", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const withdraw = Fn.nonpayable<[assets: _, receiver: _, owner: _]>()("withdraw", {
   inputs: [uint256, address, address],
-  output: uint256,
+  outputs: uint256,
 });
 
-export const maxRedeem = Fn.view<[owner: _]>()("maxRedeem", { inputs: [address], output: uint256 });
+export const maxRedeem = Fn.view<[owner: _]>()("maxRedeem", {
+  inputs: [address],
+  outputs: uint256,
+});
 
 export const previewRedeem = Fn.view<[shares: _]>()("previewRedeem", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const redeem = Fn.nonpayable<[shares: _, receiver: _, owner: _]>()("redeem", {
   inputs: [uint256, address, address],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const Deposit = Ev.make("Deposit", {

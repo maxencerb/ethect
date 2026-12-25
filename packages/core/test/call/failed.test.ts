@@ -148,7 +148,7 @@ describe("a read that fails says which read it was", () => {
       const Oracle = Contract.make({
         read: Fn.view<[proof: Hex.Hex, id: Hex.Hex]>()("read", {
           inputs: [Abi.bytes, Abi.bytes32],
-          output: Abi.uint256,
+          outputs: Abi.uint256,
         }),
       });
       const proof = `0x${"ab".repeat(500)}` as const;
@@ -231,7 +231,7 @@ describe("Call.callOf", () => {
         }),
       );
       const Registry = Contract.make({
-        first: Fn.view()("first", { inputs: [], output: Listed }),
+        first: Fn.view("first", { outputs: Listed }),
       });
       const reader = FakeReader.make(() => `0x${"0".repeat(64)}`);
       const error = yield* Effect.flip(reader.provide(Registry(TOKEN).first()));
@@ -252,12 +252,12 @@ describe("Call.callOf", () => {
             Result.fail(mine),
         }),
       );
-      const definition = { inputs: [], output: Listed } as const;
+      const definition = { outputs: Listed } as const;
       const Registry = Contract.make({
-        first: Fn.view()("first", definition),
+        first: Fn.view("first", definition),
         // through a memory too, where the answer is decoded once for every reader
-        kept: Fn.rules(Fn.view()("kept", definition), { cache: { timeToLive: "1 minute" } }),
-        named: Fn.view<[name: string]>()("named", { inputs: [Listed], output: Abi.uint256 }),
+        kept: Fn.rules(Fn.view("kept", definition), { cache: { timeToLive: "1 minute" } }),
+        named: Fn.view<[name: string]>()("named", { inputs: [Listed], outputs: Abi.uint256 }),
       });
       const reader = FakeReader.make(() => `0x${"0".repeat(64)}`);
       const reads: ReadonlyArray<
@@ -305,7 +305,7 @@ describe("what the read adds to a failure", () => {
       assert.instanceOf(deep, Deep);
       assert.strictEqual<unknown>(deep.stack, 1024n);
       assert.strictEqual(deep.message, `symbol() at ${TOKEN} reverted: Deep(stack: 1024)`);
-      class Frozen extends Err.make("Frozen", {}) {
+      class Frozen extends Err.make("Frozen") {
         constructor(fields: {}) {
           super(fields);
           Object.freeze(this);
@@ -358,7 +358,7 @@ describe("what the read adds to a failure", () => {
   it.effect("is written when it is read: a failure that is caught writes nothing", () =>
     Effect.gen(function* () {
       let written = 0;
-      class Counted extends Err.make("Counted", {}) {
+      class Counted extends Err.make("Counted") {
         override get message(): string {
           written++;
           return "counted";
@@ -380,7 +380,7 @@ describe("what the read adds to a failure", () => {
     Effect.gen(function* () {
       const frame = "x\n    at transfer(0xdead) (/app/x.ts:1:1)";
       const Names = Contract.make({
-        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], output: Abi.uint256 }),
+        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], outputs: Abi.uint256 }),
       });
       const error = yield* failed(Names(TOKEN).take(frame));
       assert.strictEqual(
@@ -407,7 +407,7 @@ describe("what the read adds to a failure", () => {
   it.effect("cuts a long text between two characters", () =>
     Effect.gen(function* () {
       const Names = Contract.make({
-        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], output: Abi.uint256 }),
+        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], outputs: Abi.uint256 }),
       });
       for (const before of [62, 63, 64]) {
         const { message } = yield* failed(

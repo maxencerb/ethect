@@ -36,7 +36,7 @@ const text = oneOf(string, text32);
  * Asked once per token and chain, then kept for as long as the program runs.
  */
 export const name = Fn.view("name", {
-  output: text,
+  outputs: text,
   cache: { timeToLive: "Infinity" },
 });
 
@@ -45,7 +45,7 @@ export const name = Fn.view("name", {
  * Asked once per token and chain, then kept for as long as the program runs.
  */
 export const symbol = Fn.view("symbol", {
-  output: text,
+  outputs: text,
   cache: { timeToLive: "Infinity" },
 });
 
@@ -54,41 +54,41 @@ export const symbol = Fn.view("symbol", {
  * kept for as long as the program runs.
  */
 export const decimals = Fn.view("decimals", {
-  output: uint8,
+  outputs: uint8,
   cache: { timeToLive: "Infinity" },
 });
 
-export const totalSupply = Fn.view("totalSupply", { output: uint256 });
+export const totalSupply = Fn.view("totalSupply", { outputs: uint256 });
 
 export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [address],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const allowance = Fn.view<[owner: _, spender: _]>()("allowance", {
   inputs: [address, address],
-  output: uint256,
+  outputs: uint256,
 });
 
 // USDT and others return nothing where the EIP says `bool`: a program sends any token one way.
 export const transfer = orNothing(
   Fn.nonpayable<[to: _, value: _]>()("transfer", {
     inputs: [address, uint256],
-    output: bool,
+    outputs: bool,
   }),
 );
 
 export const approve = orNothing(
   Fn.nonpayable<[spender: _, value: _]>()("approve", {
     inputs: [address, uint256],
-    output: bool,
+    outputs: bool,
   }),
 );
 
 export const transferFrom = orNothing(
   Fn.nonpayable<[from: _, to: _, value: _]>()("transferFrom", {
     inputs: [address, address, uint256],
-    output: bool,
+    outputs: bool,
   }),
 );
 

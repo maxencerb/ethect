@@ -105,7 +105,7 @@ describe("Fn.encodeOutput", () => {
         assert.deepStrictEqual(yield* Fn.decode(several, all), written(valuesOf(given)) as never);
 
         const [first] = given;
-        const one = Fn.view("read", { output: first!.type });
+        const one = Fn.view("read", { outputs: first!.type });
         const data = yield* Fn.encodeOutput(one, first!.value);
         assert.strictEqual(data, encodeAbiParameters([first!.parameter], [first!.value]));
         assert.deepStrictEqual(yield* Fn.decode(one, data), written(first!.value) as never);
@@ -115,7 +115,7 @@ describe("Fn.encodeOutput", () => {
 
   it.effect("takes what the function returns, and fails with what its types fail with", () =>
     Effect.gen(function* () {
-      const share = Fn.view("share", { output: Percent });
+      const share = Fn.view("share", { outputs: Percent });
       const encoded = Fn.encodeOutput(share, 200);
       expectTypeOf(encoded).toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError | TooMuch>>();
       assert.deepStrictEqual(yield* Effect.flip(encoded), new TooMuch({ value: 200 }));
@@ -181,7 +181,7 @@ describe("Fn.encodeOutput", () => {
 
   it.effect("dies with what a function of a type of one's own throws", () =>
     Effect.gen(function* () {
-      const share = Fn.view("share", { output: Throwing });
+      const share = Fn.view("share", { outputs: Throwing });
       assert.strictEqual(yield* defectOf(() => Fn.encodeOutput(share, 1)), bug);
     }),
   );
@@ -199,8 +199,8 @@ describe("Fn.encodeOutput", () => {
         assert.strictEqual(failure.message, "symbol: Expected an Option");
       }
       // over a function that says itself how an answer is written
-      const text = Fn.view("symbol", { output: Abi.string });
-      const number = Fn.view("symbol", { output: Abi.uint8 });
+      const text = Fn.view("symbol", { outputs: Abi.string });
+      const number = Fn.view("symbol", { outputs: Abi.uint8 });
       const either = Fn.optional(Fn.firstOf([text, number]));
       const data = yield* Fn.encodeOutput(either, Option.some(18));
       assert.strictEqual(data, word("12"));
@@ -210,8 +210,8 @@ describe("Fn.encodeOutput", () => {
 
   it.effect("encodes for Fn.firstOf with the first function that can return the value", () =>
     Effect.gen(function* () {
-      const text = Fn.view("symbol", { output: Abi.string });
-      const bytes = Fn.view("symbol", { output: Abi.uint8 });
+      const text = Fn.view("symbol", { outputs: Abi.string });
+      const bytes = Fn.view("symbol", { outputs: Abi.uint8 });
       const either = Fn.firstOf([text, bytes]);
       for (const answer of ["DAI", 18]) {
         const data = yield* Fn.encodeOutput(either, answer);

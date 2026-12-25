@@ -40,16 +40,16 @@ class Position extends Abi.Class<Position>("Position")({
 
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
 const maxWithdraw = Fn.view<[owner: _]>()("maxWithdraw", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 const getReserves = Fn.view("getReserves", {
@@ -57,10 +57,10 @@ const getReserves = Fn.view("getReserves", {
 });
 const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
-  output: Position,
+  outputs: Position,
 });
 const wrap = Fn.payable("deposit");
-const version = Fn.pure("version", { output: Abi.string });
+const version = Fn.pure("version", { outputs: Abi.string });
 
 /** What a read can fail with, beyond the errors of its function. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
@@ -100,18 +100,55 @@ describe("the types of Fn", () => {
     expectTypeOf(wrap).toEqualTypeOf<Fn.Fn<"deposit", readonly [], void, never, "payable">>();
     const { deposit, count } = Contract.make({
       deposit: Fn.payable("deposit"),
-      count: Fn.view("count", { output: Abi.uint256, cache: { timeToLive: "Infinity" } }),
+      count: Fn.view("count", { outputs: Abi.uint256, cache: { timeToLive: "Infinity" } }),
     });
     expectTypeOf(deposit).toEqualTypeOf(wrap);
     expectTypeOf(count).toEqualTypeOf<Fn.Fn<"count", readonly [], bigint, never, "view">>();
     // @ts-expect-error it takes nothing
     void (() => count(1n));
     // the call that names the inputs may name none
-    expectTypeOf(Fn.payable()("deposit")).toEqualTypeOf(wrap);
+    const named = Fn.payable();
+    expectTypeOf(named("deposit")).toEqualTypeOf(wrap);
     // @ts-expect-error the names are those of inputs that are there
     void (() => Fn.view<[owner: _]>()("balanceOf", { inputs: [] }));
     // @ts-expect-error a definition is no list of types
     void (() => Fn.view("balanceOf", [Abi.address]));
+  });
+
+  it("what a function returns is what its `outputs` say", () => {
+    type Returns<F> = F extends Fn.Fn<any, any, infer A, any, any, any> ? A : never;
+    const one = Fn.view("f", { outputs: Abi.uint256 });
+    const struct = Fn.view("f", { outputs: Abi.struct({ a: Abi.uint256 }) });
+    const named = Fn.view("f", { outputs: { a: Abi.uint256, b: Abi.bool } });
+    const listed = Fn.view("f", { outputs: [Abi.uint256, Abi.bool] });
+    const alone = Fn.view("f", { outputs: [Abi.uint256] });
+    expectTypeOf<Returns<typeof one>>().toEqualTypeOf<bigint>();
+    expectTypeOf<Returns<typeof struct>>().toEqualTypeOf<{ readonly a: bigint }>();
+    expectTypeOf<Returns<typeof named>>().toEqualTypeOf<{
+      readonly a: bigint;
+      readonly b: boolean;
+    }>();
+    expectTypeOf<Returns<typeof listed>>().toEqualTypeOf<readonly [bigint, boolean]>();
+    expectTypeOf<Returns<typeof alone>>().toEqualTypeOf<readonly [bigint]>();
+
+    const empty = Fn.view("f", { outputs: [] });
+    const nameless = Fn.view("f", { outputs: {} });
+    const absent = Fn.view("f", { outputs: undefined });
+    expectTypeOf<Returns<typeof empty>>().toEqualTypeOf<void>();
+    expectTypeOf<Returns<typeof nameless>>().toEqualTypeOf<void>();
+    expectTypeOf<Returns<typeof absent>>().toEqualTypeOf<void>();
+  });
+
+  it("`output` is refused by name, in a definition and in a variable", () => {
+    // @ts-expect-error It is `outputs`, for one value too
+    void (() => Fn.view("f", { output: Abi.uint256 }));
+    // @ts-expect-error It is `outputs`, for one value too
+    void (() => Fn.view<[owner: _]>()("f", { inputs: [Abi.address], output: Abi.uint256 }));
+    // @ts-expect-error It is `outputs`, for one value too
+    void (() => Contract.make({ f: Fn.view("f", { output: Abi.uint256 }) }));
+    const old = { inputs: [], output: Abi.uint256 } as const;
+    // @ts-expect-error It is `outputs`, for one value too
+    void (() => Fn.view("f", old));
   });
 
   it("a function's own name is its name, as it was written", () => {
@@ -330,7 +367,7 @@ describe("the types of Contract", () => {
       mint: Fn.nonpayable<[to: _, value: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
       wrap: Fn.payable("deposit"),
       sync: Fn.view("sync"),
-      pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], output: Abi.bool }),
+      pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], outputs: Abi.bool }),
       getReserves: Fn.view("getReserves", {
         outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
       }),
@@ -338,7 +375,7 @@ describe("the types of Contract", () => {
         inputs: [Abi.uint256],
         outputs: { assets: Abi.uint256, shares: Abi.uint256 },
       }),
-      position: Fn.view<[id: _]>()("position", { inputs: [Abi.bytes32], output: Position }),
+      position: Fn.view<[id: _]>()("position", { inputs: [Abi.bytes32], outputs: Position }),
       ExceededMaxDeposit,
     });
     expectTypeOf(Token.mint(user, 1n)).toEqualTypeOf<
@@ -389,7 +426,7 @@ describe("the types of Contract", () => {
   });
 
   it("a definition under then is under its kind and its signature: the record has no then", () => {
-    const then = Fn.view<[amount: _]>()("then", { inputs: [Abi.uint256], output: Abi.uint256 });
+    const then = Fn.view<[amount: _]>()("then", { inputs: [Abi.uint256], outputs: Abi.uint256 });
     // oxlint-disable-next-line unicorn/no-thenable
     const Odd = Contract.make({ then, ExceededMaxDeposit });
     expectTypeOf<keyof typeof Odd>().toEqualTypeOf<

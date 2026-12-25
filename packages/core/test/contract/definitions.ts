@@ -36,26 +36,26 @@ export class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance"
 export class InvalidSpender extends Err.make("ERC20InvalidSpender", { spender: Abi.address }) {}
 
 const erc20 = {
-  name: Fn.view("name", { output: Abi.string }),
-  symbol: Fn.view("symbol", { output: Abi.string }),
-  decimals: Fn.view("decimals", { output: Abi.uint8 }),
-  totalSupply: Fn.view("totalSupply", { output: Abi.uint256 }),
-  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
+  name: Fn.view("name", { outputs: Abi.string }),
+  symbol: Fn.view("symbol", { outputs: Abi.string }),
+  decimals: Fn.view("decimals", { outputs: Abi.uint8 }),
+  totalSupply: Fn.view("totalSupply", { outputs: Abi.uint256 }),
+  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 }),
   allowance: Fn.view<[owner: _, spender: _]>()("allowance", {
     inputs: [Abi.address, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   transfer: Fn.nonpayable<[to: _, value: _]>()("transfer", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
   approve: Fn.nonpayable<[spender: _, value: _]>()("approve", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
   transferFrom: Fn.nonpayable<[from: _, to: _, value: _]>()("transferFrom", {
     inputs: [Abi.address, Abi.address, Abi.uint256],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
   Transfer,
   Approval,
@@ -103,24 +103,24 @@ export class ExceededMaxWithdraw extends Err.make("ERC4626ExceededMaxWithdraw", 
 /** `Vault.sol`: a small ERC-4626, one share per asset, with a cap. */
 export const Vault = Contract.make({
   ...erc20,
-  asset: Fn.view("asset", { output: Abi.address }),
-  cap: Fn.view("cap", { output: Abi.uint256 }),
-  totalAssets: Fn.view("totalAssets", { output: Abi.uint256 }),
+  asset: Fn.view("asset", { outputs: Abi.address }),
+  cap: Fn.view("cap", { outputs: Abi.uint256 }),
+  totalAssets: Fn.view("totalAssets", { outputs: Abi.uint256 }),
   maxDeposit: Fn.view<[receiver: _]>()("maxDeposit", {
     inputs: [Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   maxWithdraw: Fn.view<[owner: _]>()("maxWithdraw", {
     inputs: [Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
     inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   withdraw: Fn.nonpayable<[assets: _, receiver: _, owner: _]>()("withdraw", {
     inputs: [Abi.uint256, Abi.address, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   Deposit,
   Withdraw,
@@ -172,17 +172,17 @@ export class InsufficientApproval extends Err.make("ERC721InsufficientApproval",
 
 /** `Nft.sol`: an ERC-721 anyone mints. Its two `safeTransferFrom` are left out: one name, one function here. */
 export const Nft = Contract.make({
-  name: Fn.view("name", { output: Abi.string }),
-  symbol: Fn.view("symbol", { output: Abi.string }),
-  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
-  ownerOf: Fn.view<[tokenId: _]>()("ownerOf", { inputs: [Abi.uint256], output: Abi.address }),
+  name: Fn.view("name", { outputs: Abi.string }),
+  symbol: Fn.view("symbol", { outputs: Abi.string }),
+  balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 }),
+  ownerOf: Fn.view<[tokenId: _]>()("ownerOf", { inputs: [Abi.uint256], outputs: Abi.address }),
   getApproved: Fn.view<[tokenId: _]>()("getApproved", {
     inputs: [Abi.uint256],
-    output: Abi.address,
+    outputs: Abi.address,
   }),
   isApprovedForAll: Fn.view<[owner: _, operator: _]>()("isApprovedForAll", {
     inputs: [Abi.address, Abi.address],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
   mint: Fn.nonpayable<[to: _, tokenId: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
   approve: Fn.nonpayable<[approved: _, tokenId: _]>()("approve", {
@@ -215,19 +215,19 @@ export class Failed extends Err.make("Failed", { sender: Abi.address, value: Abi
 
 /** `Probe.sol`: who calls, a value the next call sees, a function that always reverts, one that takes ether. */
 export const Probe = Contract.make({
-  value: Fn.view("value", { output: Abi.uint256 }),
+  value: Fn.view("value", { outputs: Abi.uint256 }),
   who: Fn.view("who", {
     outputs: { sender: Abi.address, origin: Abi.address },
   }),
-  set: Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256], output: Abi.uint256 }),
+  set: Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256], outputs: Abi.uint256 }),
   fail: Fn.view("fail"),
-  pay: Fn.payable("pay", { output: Abi.uint256 }),
+  pay: Fn.payable("pay", { outputs: Abi.uint256 }),
   hook: Fn.nonpayable("hook", {
     outputs: { erc721: Abi.bool, erc1155: Abi.bool, erc1155Batch: Abi.bool },
   }),
   signed: Fn.view<[hash: _, signature: _]>()("signed", {
     inputs: [Abi.bytes32, Abi.bytes],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
   poke: Fn.nonpayable("poke", { outputs: { ok: Abi.bool, answer: Abi.bytes } }),
   Set: ProbeSet,
@@ -246,7 +246,7 @@ export class Taken extends Err.make("Taken") {}
 
 /** `Window.sol`: a contract that looks at the block it runs in. */
 export const Window = Contract.make({
-  entered: Fn.view("entered", { output: Abi.uint256 }),
+  entered: Fn.view("entered", { outputs: Abi.uint256 }),
   look: Fn.view("look", { outputs: { number: Abi.uint256, time: Abi.uint256 } }),
   enter: Fn.nonpayable<[closedAt: _]>()("enter", { inputs: [Abi.uint256] }),
   enterFirst: Fn.nonpayable("enterFirst"),

@@ -15,7 +15,7 @@ import { Abi, Address, Fn, type _ } from "@ethect/core";
 // function deposit(uint256 assets, address receiver) returns (uint256)
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 const RECEIVER = Address.makeUnsafe(

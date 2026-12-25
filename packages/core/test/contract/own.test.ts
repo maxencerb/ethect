@@ -35,9 +35,9 @@ const Percent = Abi.uint8.pipe(
   }),
 );
 
-const quote = Fn.view<[fee: _]>()("quote", { inputs: [Percent], output: Percent });
+const quote = Fn.view<[fee: _]>()("quote", { inputs: [Percent], outputs: Percent });
 const setFee = Fn.nonpayable<[fee: _]>()("setFee", { inputs: [Percent] });
-const owner = Fn.view("owner", { output: Abi.address });
+const owner = Fn.view("owner", { outputs: Abi.address });
 
 const POOL = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
 const word = (digits: string) => `0x${digits.padStart(64, "0")}` as Hex.Hex;
