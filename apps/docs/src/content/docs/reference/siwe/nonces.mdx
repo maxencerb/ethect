@@ -72,7 +72,7 @@ them over a restart, is a layer of two functions.
 
 This one is for your SQL database. Copy it: it is the same for Postgres and for SQLite.
 
-```ts title="NoncesInSql.ts" {29-31}
+```ts title="nonces-in-sql.ts" {29-31}
 import { Clock, Duration, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { Siwe } from "@ethect/core/siwe";
@@ -118,7 +118,7 @@ message then opens two sessions.
 
 And this one is for Redis. `GETDEL` is the one step, and `EX` the lifetime, in seconds:
 
-```ts title="NoncesInRedis.ts"
+```ts title="nonces-in-redis.ts"
 import { Effect, Layer } from "effect";
 import { Redis } from "effect/persistence/Redis";
 import { Siwe } from "@ethect/core/siwe";

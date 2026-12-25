@@ -24,7 +24,7 @@ const visit = Effect.gen(function* () {
     [
       "app.ts",
       "pay.ts",
-      "testWallets.ts",
+      "test-wallets.ts",
       "guides/wallet-selection/wallet.ts",
       "guides/wallet-selection/ethect.tsx",
       "guides/wallet-selection/Account.tsx",

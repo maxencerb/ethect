@@ -44,7 +44,7 @@ interface Guide {
 const guide = (nft: Address.Address) =>
   programs<Guide>(
     "guides/errors",
-    ["nft.ts", "ownerOf.ts", "give.ts", "wire.ts"],
+    ["nft.ts", "owner-of.ts", "give.ts", "wire.ts"],
     undefined,
     {},
     (code) =>
@@ -163,7 +163,7 @@ anvil("guides/errors", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("ownerOf.ts: the error of the contract is caught by its tag", () =>
+  it.effect("owner-of.ts: the error of the contract is caught by its tag", () =>
     Effect.gen(function* () {
       const { alice, nft } = yield* minted;
       const { ownerOf } = yield* guide(nft);

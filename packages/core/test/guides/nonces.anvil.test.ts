@@ -46,7 +46,7 @@ const filled = (code: string) => THREE.reduce((code, one) => code.replace("0x…
 const guideWith = (limit: string) =>
   programs<Guide>(
     "guides/nonces",
-    ["payouts.ts", "payAll.ts", "raise.ts", "oneCount.ts"],
+    ["payouts.ts", "pay-all.ts", "raise.ts", "one-count.ts"],
     undefined,
     {},
     (code) => filled(code).replaceAll("5 minutes", limit),
@@ -111,7 +111,7 @@ const together = Effect.gen(function* () {
 });
 
 anvil("guides/nonces", (it) => {
-  it.effect("payAll.ts: the payouts at once, from one key, their nonces in a row", () =>
+  it.effect("pay-all.ts: the payouts at once, from one key, their nonces in a row", () =>
     Effect.gen(function* () {
       const { payouts, payAll } = yield* guide;
       const requests = Counting.make();
@@ -139,7 +139,7 @@ anvil("guides/nonces", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("payAll.ts: one that is refused has its line, and stops none of the others", () =>
+  it.effect("pay-all.ts: one that is refused has its line, and stops none of the others", () =>
     Effect.gen(function* () {
       const { payouts, payAll } = yield* guide;
       // more ether than the account has
@@ -258,7 +258,7 @@ anvil("guides/nonces", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("oneCount.ts: two transports, and every payment is made", () =>
+  it.effect("one-count.ts: two transports, and every payment is made", () =>
     Effect.gen(function* () {
       const { oneCount } = yield* guide;
       const Key = Signer.privateKey(keyOf(alice), { nonces: oneCount });

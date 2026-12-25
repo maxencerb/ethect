@@ -13,11 +13,11 @@ const Alice = SignOnly.privateKey(keyOf(alice));
 const fields = { domain: "app.example.com", uri: "https://app.example.com" };
 
 describe("reference/siwe", () => {
-  it.effect("NoncesInRedis.ts gives a nonce once, to whichever server asks", () =>
+  it.effect("nonces-in-redis.ts gives a nonce once, to whichever server asks", () =>
     Effect.gen(function* () {
       const { NoncesInRedis } = yield* programs<{
         readonly NoncesInRedis: Layer.Layer<Siwe.Nonces, never, Redis>;
-      }>("reference/siwe/nonces", ["NoncesInRedis.ts"]);
+      }>("reference/siwe/nonces", ["nonces-in-redis.ts"]);
       const kept = new Map<string, string>();
       const sent: Array<ReadonlyArray<string>> = [];
       const answers: Record<string, (key: string, value?: string) => unknown> = {

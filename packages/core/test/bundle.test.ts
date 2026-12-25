@@ -982,7 +982,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
   });
 
   it("a page that loads the test wallet in development has none of it in production", async () => {
-    // `main.tsx` and `testWallets.ts` of the guide `guides/browser-wallet`, without React
+    // `main.tsx` and `test-wallets.ts` of the guide `guides/browser-wallet`, without React
     const page = `if (import.meta.env.DEV) void import("testWallets"); console.log("the page");`;
     const modules = {
       testWallets: `import { Effect } from "effect";

@@ -36,7 +36,7 @@ export const payouts: ReadonlyArray<Payout> = [
 Twenty are under way at most, and each payment ends in a line of its own. Without `Effect.match`, the first failure
 would stop the others. Without `timeout`, one that hangs would never end.
 
-```ts title="payAll.ts"
+```ts title="pay-all.ts"
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import type { Payout } from "./payouts.ts";
@@ -61,7 +61,7 @@ export const payAll = (payouts: ReadonlyArray<Payout>) =>
 import { Effect, Layer } from "effect";
 import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { payAll } from "./payAll.ts";
+import { payAll } from "./pay-all.ts";
 import { payouts } from "./payouts.ts";
 
 const Script = Layer.merge(
@@ -129,7 +129,7 @@ Two that send at once take the same nonce, and **only one payment is made**.
 
 Give each process a key, and build [one transport](/guides/transports/#provide-it-once). With two in one process:
 
-```ts title="oneCount.ts"
+```ts title="one-count.ts"
 import { Effect, Semaphore } from "effect";
 import type { Signer } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -155,7 +155,7 @@ export const oneCount: Signer.Nonces = {
 
 ```ts
 import { Signer } from "@ethect/core";
-import { oneCount } from "./oneCount.ts";
+import { oneCount } from "./one-count.ts";
 
 const Key = Signer.privateKeyFromEnv("PRIVATE_KEY", { nonces: oneCount });
 ```

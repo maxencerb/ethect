@@ -224,7 +224,7 @@ const start = Effect.fnUntraced(function* (database: string, at = Number.POSITIV
   Object.assign(globalThis, { [name]: one.statement });
   const { payAll, Payments } = yield* programs<Server>(
     "guides/send-once",
-    ["payments.ts", "payAll.ts"],
+    ["payments.ts", "pay-all.ts"],
     undefined,
     {},
     (code) => code.replaceAll("Effect.try(", `(globalThis as any).${name}(`),
