@@ -73,6 +73,8 @@ both yours.
 - **A message that went out is never given up as lost.** The same message is sent again on the next
   connection, until the relay says that it has it or its time is over. It then fails with `Unconfirmed`:
   the other side may have it.
+- **A message is never sent after its time.** A computer that slept for an hour does not send, when it wakes, what was
+  asked before.
 - **An identity is made once**, and kept in the `KeyValueStore`. The relay knows your app by it.
 
 ## memory
@@ -96,13 +98,13 @@ client: with a socket in each tab, the answer to one tab could go to another, an
 
 - **A tab that closes loses nothing.** Another one opens the socket, and listens to what the others
   still want. A message no tab had read comes again.
-- **A tab that sleeps is replaced.** If it does not answer in 3 seconds, the tab that asked takes its
-  place.
+- **A tab that the browser stops gives its place at once,** and asks for all it listens to when it is back. If it was not
+  told, it does not answer: 3 seconds later, the tab that asked takes its place.
 - **Only sealed messages go between tabs**, and no key.
 
 It takes `navigator.locks` and `BroadcastChannel`, which every browser has since 2022, on a page served
 over `https` or from `localhost`. Without them, on an older version of Node for instance, it changes
-nothing. A recent Node has both: there, the layers of a process that share a store share a socket.
+nothing, and an answer may then go to the wrong tab. A recent Node has both: there, the layers of a process that share a store share a socket.
 
 ## A relay of your own
 
@@ -150,12 +152,13 @@ A message may come twice, and so may one this program published. `receive` tells
   <Phase when="the first topic, or the first message">
     <Request to="program">reads its identity in the store, or makes one, and signs a token with it</Request>
     <Request to="other" label="the relay">the socket opens, with the token and the project id</Request>
-    <Case when="it closes with 3000" fails="`ProjectId` or `Refused`">the next call tries again</Case>
+    <Case when="it closes with 3000" fails="`ProjectId` or `Refused`">the next call tries again, and so does a machine that wakes</Case>
   </Phase>
   <Phase when="`subscribe`">
     <Request to="other" label="the relay" method="irn_subscribe">one topic. Several go in `irn_batchSubscribe`, up to 500 in one request</Request>
     <Case when="it is refused">asked again, for as long as the connection lasts</Case>
     <Request to="other" label="the relay" method="irn_subscription">a message: `receive` runs, and then it is acknowledged</Request>
+    <Request to="other" label="the relay" method="irn_unsubscribe">once nobody listens to the topic: what comes later is kept there</Request>
   </Phase>
   <Phase when="`publish`">
     <Request to="other" label="the relay" method="irn_publish">`topic`, `message`, `tag`, `ttl` and `prompt`: nothing else is said of it</Request>
@@ -166,6 +169,9 @@ A message may come twice, and so may one this program published. `receive` tells
   </Phase>
   <Phase when="the machine slept, or the network is back">
     <Request to="other" label="the relay">a new socket at once: the old one may be dead</Request>
+  </Phase>
+  <Phase when="the browser stops the page">
+    <Request to="other" label="the relay">the socket closes, and opens again when the page goes on</Request>
   </Phase>
   <Phase when="the socket is lost">
     <Request to="other" label="the relay">opened again: at once if it had lasted 5 seconds, else after a pause of 5 seconds at most</Request>

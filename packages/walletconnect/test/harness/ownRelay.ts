@@ -32,7 +32,14 @@ export const served = (
     server.on("connection", (wire: Wire) => wires.push(wire));
     yield* Layer.build(
       HttpRouter.serve(RelayServer.layer(options), { disableListenLog: true }).pipe(
-        Layer.provide(NodeHttpServer.layer(() => server, { port, host: "127.0.0.1" })),
+        Layer.provide(
+          NodeHttpServer.layer(() => server, {
+            port,
+            host: "127.0.0.1",
+            // how long a client has to answer a goodbye, in milliseconds: many here do not
+            websocket: { closeTimeout: 50 },
+          }),
+        ),
         Layer.provide(around),
       ),
     ).pipe(Effect.orDie);

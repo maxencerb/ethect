@@ -15,6 +15,7 @@
  *                nobody was ever there to read them. When that is not enough, a message for a side
  *                that is away is refused. One whose reader is there passes all the same: it is here
  *                for as long as that socket has it, and is kept after that if there is room by then
+ * too many       a topic that is new is refused, and those there are go on
  * ```
  *
  * A socket is given a megabyte at most before it says what it read. What it does not read waits
@@ -77,15 +78,15 @@ export interface Problem {
 const AHEAD = 1_000_000;
 /** What a message counts for beside its text: many short ones fill a memory too. */
 const OVERHEAD = 1000;
-/** How many topics are known: above, those that nobody follows are forgotten, the oldest first. */
-const TOPICS = 100_000;
-
 export const make = (limits: {
   readonly keptFor: number;
   readonly messagesPerTopic: number;
   readonly size: number;
+  readonly topics: number;
   readonly topicsPerSocket: number;
 }) => {
+  /** How many topics are remembered: above, those that nobody uses are forgotten. */
+  const remembered = limits.topics / 5;
   const topics = new Map<string, Topic>();
   /** How much each client has here for others: a twentieth of the whole at most. */
   const sizes = new Map<string, number>();
@@ -108,6 +109,11 @@ export const make = (limits: {
     if (topic.kept.length === 0) lone.delete(message.topic);
     if (message.isCounted) counted(message.from, -message.size);
   };
+
+  /** Whether so many of these names are new that there is no place for them. */
+  const isFull = (names: ReadonlyArray<string>) =>
+    topics.size + names.length > limits.topics &&
+    topics.size + new Set(names.filter((name) => !topics.has(name))).size > limits.topics;
 
   /** A topic for a client. There is none when it is of two others. */
   const enter = (name: string, client: string): Topic | undefined => {
@@ -217,7 +223,7 @@ export const make = (limits: {
   /** Forgets a topic that nobody uses, when there are many. */
   const tidy = (name: string) => {
     const { kept, peers } = topics.get(name)!;
-    if (topics.size > TOPICS && kept.length + peers.size === 0) topics.delete(name);
+    if (topics.size > remembered && kept.length + peers.size === 0) topics.delete(name);
   };
 
   const leave = (peer: Peer, name: string, now: number) => {
@@ -248,6 +254,9 @@ export const make = (limits: {
         const message = `A socket follows ${limits.topicsPerSocket} topics at most`;
         return { code: -32600, message, data: "TopicLimitExceeded" };
       }
+      if (isFull(names)) {
+        return { code: -32000, message: "This relay has too many topics", data: "RelayFull" };
+      }
       for (const name of names) {
         const topic = enter(name, peer.id);
         if (topic === undefined) continue;
@@ -265,6 +274,9 @@ export const make = (limits: {
     },
 
     publish: ({ id: from }: Peer, post: Post, ttl: number, now: number): Problem | undefined => {
+      if (isFull([post.topic])) {
+        return { code: -32000, message: "This relay has too many topics", data: "RelayFull" };
+      }
       const topic = enter(post.topic, from);
       if (topic === undefined) {
         return { code: -32000, message: "Topic service: Topic(NotParticipant)" };
