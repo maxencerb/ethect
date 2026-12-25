@@ -1124,6 +1124,21 @@ describe("the state of the chain, in a group", () => {
     }),
   );
 
+  it.effect("is told from a call of the same bytes, whichever is first", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ arbos: true });
+      const seen = seenByMulticall3("getBlockNumber");
+      const both = Effect.all([
+        Call.all([seen, Call.blockNumber]),
+        Call.all([Call.blockNumber, seen]),
+      ]);
+      assert.deepStrictEqual(yield* both.pipe(node.provide), [
+        [1009n, 9n],
+        [9n, 1009n],
+      ]);
+    }),
+  );
+
   it.effect("asks ArbSys the block number on ArbOS, where a contract sees an L1 number", () =>
     Effect.gen(function* () {
       const node = FakeNode.make({ arbos: true, moving: true });

@@ -32,8 +32,11 @@ type Outcomes = Effect.Effect<ReadonlyArray<Outcome>, never, Transport.Transport
 /** Answers requests that are all at one block: an outcome for each, in order. */
 export type Group = (requests: ReadonlyArray<Request>) => Outcomes;
 
-/** What tells two calls apart in a group: where they go, and with which bytes. */
-const keyOf = ({ to, data }: Request) => `${to}${data}`;
+/**
+ * What tells two calls apart in a group: where they go, with which bytes, and whether it is the
+ * state of the chain that is read, which is not always what a call with these bytes returns.
+ */
+const keyOf = ({ to, data, state }: Request) => `${to}${data}${state?._tag ?? ""}`;
 
 /** The requests, each once, and the place among them of each one given. */
 const onceOf = (requests: ReadonlyArray<Request>) => {
