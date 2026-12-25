@@ -1,6 +1,6 @@
 /**
- * The sizes written on the pages of the documentation, to copy there: installation, signing,
- * mnemonic and sign-in. A row that adds is a program minus the one it is compared with.
+ * The sizes written on the pages of the documentation, to copy there. A row that adds is a program
+ * minus the one it is compared with.
  *
  *   vpx src/size/pages.ts
  */
@@ -33,23 +33,32 @@ const suite = (path: string, bundler: Bundler = "rolldown") => bundle(bundler, j
 type Row = readonly [title: string, program: Promise<Size>, comparedWith?: Promise<Size>];
 
 const http = page("httpAlone");
+const two = page("fallbackAlone");
 const socket = page("socketAlone");
 const sends = page("sendPrivateKey");
 const mnemonic = page("sendMnemonic");
 const signs = page("pageSigns");
+const pays = page("pagePays");
+const reads = page("read");
 
 const tables: Readonly<Record<string, ReadonlyArray<Row>>> = {
   "installation: one eth_getBalance": [
     ["Effect alone", suite("docs/effect.ts")],
     ["Transport.bare", suite("docs/balance-bare.ts")],
     ["Transport.layer", suite("programs/balance/ethect.ts")],
-    ["+ Transport.fallback over two URLs", page("httpFallback"), http],
+    ["+ Transport.fallback over two URLs", two, http],
   ],
   "installation: around Transport.http": [
     ["+ Transport.wrap", page("httpWrap"), http],
     ["+ Transport.measured", page("httpMeasured"), http],
     ["+ Transport.wrapSubscriptions", page("httpWrapSubscriptions"), http],
     ["+ Transport.measuredSubscriptions", page("httpMeasuredSubscriptions"), http],
+  ],
+  "transport: around Transport.fallback": [
+    ["+ Transport.wrap", page("fallbackWrap"), two],
+    ["+ Transport.measured", page("fallbackMeasured"), two],
+    ["+ Transport.wrapSubscriptions", page("fallbackWrapSubscriptions"), two],
+    ["+ Transport.measuredSubscriptions", page("fallbackMeasuredSubscriptions"), two],
   ],
   "installation: around Transport.webSocket": [
     ["+ Transport.wrapSubscriptions", page("socketWrapSubscriptions"), socket],
@@ -82,6 +91,32 @@ const tables: Readonly<Record<string, ReadonlyArray<Row>>> = {
       page("serverVerifiesSiwe"),
       page("serverVerifies"),
     ],
+  ],
+  "installation, connect: @ethect/walletconnect": [
+    ["+ a phone, to a page that connects and pays", page("pagePaysWithPhone"), pays],
+    ["+ a phone, to a page that connects", page("pageConnectsPhone"), page("pageConnects")],
+    ["a wallet that sends with a key", sends],
+    ["the same, that apps connect to", page("walletAnswers")],
+  ],
+  "safe: beside a payment": [
+    ["+ Safe.signer and SafeQueue.hosted, to a key", page("sendFromSafe"), sends],
+    ["+ those, Safe.info and Safe.changes, to a page", page("pagePaysFromSafe"), pays],
+    ["+ SafeApp, to a page of two lists", page("pageInSafe"), page("pageOfTwoLists")],
+  ],
+  "erc4337: a sponsored account, to a payment with a key": [
+    ["+ with an owner of SignOnly", page("sponsoredSignOnly"), sends],
+    ["+ with Signer.privateKey", page("sponsoredSigner"), sends],
+  ],
+  "call: one balance of a token": [
+    ["alone", reads],
+    ["+ Call.hydrate", page("readHydrated"), reads],
+    ["+ Call.dehydrate", page("readDehydrated"), reads],
+    ["+ Call.recorded", page("readRecorded"), reads],
+    ["+ Call.ccipRead", page("readCcip"), reads],
+  ],
+  ens: [
+    ["one lookup, alone", page("lookUp")],
+    ["+ a lookup, to a read of a contract", page("readAndLookUp"), reads],
   ],
 };
 
