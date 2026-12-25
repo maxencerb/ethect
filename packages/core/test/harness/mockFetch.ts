@@ -48,3 +48,10 @@ export const make = (
       }),
     ),
   );
+
+/** The answer of a page to a redirect: it is told that there was one, and nothing of it. */
+export const opaque = () =>
+  Object.defineProperties(new Response(null), {
+    status: { value: 0 },
+    type: { value: "opaqueredirect" },
+  });

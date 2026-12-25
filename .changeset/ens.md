@@ -32,6 +32,7 @@ To have every avatar on IPFS go through one gateway, as before: `Ens.layer({ gat
 **Repaired**
 
 - A record could be written where no lookup reads it, for a name nobody made under one of ENSv2. `Ens.records` fails before anything is sent.
+- The metadata of an NFT avatar was followed wherever its server redirected, even to an address or a machine of your server's own network. Each redirect is now checked as the first address is (`https`, on a domain name), and five at most are followed.
 - On a server that stops a request when its visitor leaves, as Cloudflare Workers do, every offchain name stopped resolving after sixteen lookups were cut.
 - No name with a gateway could be read on Cloudflare Workers, which refuse the way redirects were turned off.
 - A text of tens of thousands of labels, such as a book pasted in a form, ended the program with a `RangeError`. It is an `Ens.Error`.

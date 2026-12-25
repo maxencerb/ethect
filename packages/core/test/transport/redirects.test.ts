@@ -32,13 +32,6 @@ const moved = (status: number) =>
 
 const sending = Transport.Transport.use(({ request }) => request("eth_sendRawTransaction", [raw]));
 
-/** The answer of a page: it is told that there was a redirect, and nothing of it. */
-const opaque = () =>
-  Object.defineProperties(new Response(null), {
-    status: { value: 0 },
-    type: { value: "opaqueredirect" },
-  });
-
 /** What a call fails with when a server that nobody listens to answers with `answer`. */
 const failed = (url: Transport.Url, answer: () => Response) =>
   Eth.chainId().pipe(
@@ -131,7 +124,11 @@ describe("a node that redirects", () => {
   );
 
   it.effect.each([
-    ["in a page, which is not told where to", opaque, "node.test redirects, and is not followed: "],
+    [
+      "in a page, which is not told where to",
+      MockFetch.opaque,
+      "node.test redirects, and is not followed: ",
+    ],
     ["to nowhere", () => new Response(null, { status: 302 }), "node.test redirects, and is not"],
     ["to what is no URL", to("http://["), "node.test redirects, and is not followed: "],
     [
