@@ -549,9 +549,11 @@ what each call used.
 On a chain that runs the Glamsterdam fork, the calls are simulated again with these limits, on the
 same block. A call that fills a slot and empties it gets that gas back, so it needs far more than it
 uses. Each limit that falls short is doubled and tried again, until every call does what it did at
-first. A call whose limit no longer fits in the block is tried with all the gas that is left there.
-If it fails with that, the simulation fails. If it goes through and does another thing than at first,
-no limit is known to be enough, and it gets that of a whole block.
+first.
+
+A call whose limit no longer fits in the block is tried with all the gas that is left there. If it
+fails with that, the simulation fails. If it goes through and does another thing than at first, no
+limit is known to be enough, and it gets that of a whole block.
 
 | `eth_simulateV1` on that chain | Requests |
 | --- | --- |
