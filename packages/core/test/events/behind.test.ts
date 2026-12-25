@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream } from "effect";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
@@ -6,7 +6,7 @@ import { told } from "./kit.ts";
 import * as Gateway from "./gateway.ts";
 import * as MockNode from "./mockNode.ts";
 import { random } from "./store.ts";
-import { noting, over, poll } from "./unit.ts";
+import { inMemory, it, noting, over, poll } from "./unit.ts";
 
 /** Every log of the chain as it is, by its block and what it holds. */
 const onChain = (node: MockNode.MockNode) =>
@@ -121,7 +121,7 @@ describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
       const bad: Array<string> = [];
       for (const { lags, seeds } of gateways) {
         for (const seed of seeds) {
-          const wrong = yield* run(seed, source, over, lags);
+          const wrong = yield* run(seed, source, over, lags).pipe(inMemory);
           if (wrong.length > 0)
             bad.push(`${lags.join(" ")}, seed ${seed}: ${wrong.slice(0, 3).join(", ")}`);
         }

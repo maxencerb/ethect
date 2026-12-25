@@ -1,10 +1,10 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { Ev, type Hash, type Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
-import { noting, over, poll } from "./unit.ts";
+import { it, noting, over, poll } from "./unit.ts";
 
 const shown = (page: Ev.Page<typeof Transfer>) =>
   `${page.fromBlock}..${page.toBlock} ${page.events.map(told).join(" ")}`.trim();

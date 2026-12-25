@@ -1,11 +1,11 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import * as MockNode from "./mockNode.ts";
 import { onChain, random, storing } from "./store.ts";
-import { noting, over, poll, until } from "./unit.ts";
+import { it, noting, over, poll, until } from "./unit.ts";
 
 type Page = Ev.Page<typeof Transfer>;
 

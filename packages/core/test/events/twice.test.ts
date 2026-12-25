@@ -1,10 +1,10 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { Ev, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
-import { over } from "./unit.ts";
+import { it, over } from "./unit.ts";
 
 /** A node whose answers for logs a test rewrites. */
 const answering = (

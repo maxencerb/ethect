@@ -1,9 +1,10 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { RpcError, Transport, TransportError } from "../../src/index.ts";
 import * as Blocks from "../../src/events/blocks.ts";
 import * as MockChain from "../harness/mockChain.ts";
+import { it } from "./unit.ts";
 
 const over = (node: MockChain.MockChain) =>
   Effect.provideService(Transport.Transport, node.transport);

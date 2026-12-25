@@ -1,8 +1,9 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Layer, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Transport, TransportError } from "../../src/index.ts";
 import * as MockChain from "../harness/mockChain.ts";
+import { it } from "../events/unit.ts";
 
 const until = (condition: () => boolean) =>
   Effect.repeat(Effect.yieldNow, { until: () => condition() });

@@ -1,11 +1,11 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Ev } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
-import { noting, over, poll, until } from "./unit.ts";
+import { it, noting, over, poll, until } from "./unit.ts";
 
 const methods = (node: MockNode.MockNode) => node.calls.map(([method]) => method);
 
