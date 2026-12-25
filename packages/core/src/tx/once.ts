@@ -19,7 +19,8 @@
  *                                 signer said that it asks somebody, or that something leaves
  *     the signer did not say      what is there stays, with what it was asked for when that has a name
  *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
- *                                 the node has them not, are sent again
+ *                                 the node has them not, are sent again. The operation of a smart
+ *                                 account too, "Asked" or "Sent", when no bundler has it
  *     of other calls              → TxUnsupported OtherCalls
  *   "Unsigned"                    nothing was sent, and whoever wrote it may still be about to. Each
  *                                 signs, and one of them finds it there: the others take what that one sent
@@ -68,6 +69,7 @@ import * as Mark from "../internal/mark.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
+import { Resends } from "../internal/resends.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
@@ -457,7 +459,8 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pend
  * looks in it, then {@link forget} frees the key.
  *
  * With a key of the program, what is signed is kept before it leaves: a program that stopped, wherever
- * it did, finds its payment, and sends the same bytes again when the node has them not.
+ * it did, finds its payment, and sends the same bytes again when the node has them not. So it is with the
+ * operation of a smart account, when its bundler has it not.
  *
  * Two payments alike stay two: with no fees given, a signer of this library ends both fees with digits
  * that come from the key. One that lost its nonce to the other fails with a `Tx.Dropped`.
@@ -507,7 +510,8 @@ export const sendOnce: <
     Effect.andThen(
       onSent === undefined || isAsked ? Effect.void : Effect.suspend(() => onSent(pending)),
     ),
-    Effect.andThen(settled(pending, { calls }, options)),
+    // a smart account gives its operation to a bundler that has it not
+    Effect.andThen(Effect.provideService(settled(pending, { calls }, options), Resends, true)),
     Effect.tap((receipts) => ownOf(key, pending, receipts)),
     Effect.catchTag("TxLost", (lost) =>
       mined === undefined || lost.reason._tag !== "UnknownBatch"

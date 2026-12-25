@@ -74,7 +74,8 @@ Call it again with the same key. What it does depends on how far the last visit 
 | sent nothing | asks the signer, and keeps its answer before the wait |
 | sent it | waits for it. Nothing is signed |
 | closed while the wallet was asking | fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `Unanswered` |
-| closed while a batch, a Safe or a smart account was asked | waits for that. What it is was kept before it left |
+| closed while a batch or a Safe was asked | waits for that. What it is was kept before it left |
+| closed while a smart account was asked | waits for the operation, and gives it again when the bundler has it not |
 | stopped while a key of the program signed | sends it, once |
 
 ### A prompt that outlives the call
@@ -288,8 +289,12 @@ export const resume = (usdc: Address.Address, begun: ReadonlyArray<Payout>) =>
   });
 ```
 
-A wallet, a Safe and a [smart account](/reference/erc4337/smart-account/) sign and send in one step. A program
-that stops there finds the key asked for, and somebody has to look.
+A [smart account](/reference/erc4337/smart-account/) does the same: its signed operation is under the key. It is
+given to the bundler again when that does not know it, at once after a start, or after two minutes of a
+wait. It is one operation, and runs once.
+
+A wallet and a Safe sign and send in one step. A program that stops there finds the key asked for, and
+somebody has to look.
 
 ### Two payments alike
 
@@ -406,6 +411,9 @@ silent for ten seconds, fails nothing: the log has a warning, and the receipt is
   </Phase>
   <Phase when="what was signed is under the key">
     <Request to="node">`eth_getTransactionByHash`. When the node has it not, `eth_sendRawTransaction` with the same bytes</Request>
+  </Phase>
+  <Phase when="the operation of a smart account is under the key, and the bundler does not know it">
+    <Request to="other" label="the bundler" method="eth_sendUserOperation">the same bytes, at the first look of a program that did not send it, and each time it was unknown for two minutes. Refused: `Tx.Lost`, and the key stays</Request>
   </Phase>
   <Phase when="then, each time">
     <Request to="program">`onSent`, with what was sent</Request>

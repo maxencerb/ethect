@@ -28,6 +28,11 @@
  *                                                   no answer: nobody can say           → the failure
  *                                                   it does not, or is another bundler  → unknown
  *   unknown for two minutes, and at 3 looks in a row since both are asked               → UnknownBatch
+ *
+ * for Tx.sendOnce, when the bundler does not know it: at the first look of a program that did not send
+ * it, and in the place of UnknownBatch
+ * bundler   eth_sendUserOperation, the same bytes   it has it now                       → pending
+ *                                                   it does not take it                 → as above
  * ```
  *
  * An operation this program did not send is one of a page that was opened again. Its handle holds it,
@@ -43,6 +48,7 @@ import type { CodecError } from "../../errors/CodecError.ts";
 import { ask as answered } from "../../internal/ask.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { now } from "../../internal/now.ts";
+import { Resends } from "../../internal/resends.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import {
@@ -63,6 +69,7 @@ import { fateOf, FURTHER, type Given, type Unread, unreadBecause } from "../oper
 import { deploys } from "../operation/forms.ts";
 import { type Outcome, outcomeOf } from "../operation/logs.ts";
 import { heldIn } from "../operation/pending.ts";
+import { given } from "../operation/send.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
 import type { First } from "./first.ts";
 import type { Lanes } from "./lanes.ts";
@@ -246,6 +253,15 @@ const readIn = (handle: Tx.Handle, { entryPoint }: SmartAccount): Effect.Effect<
     }),
   );
 
+/** Gives the operation of a handle to the bundler again, for who wants that. Whether it has it now. */
+const givenAgain = Effect.fnUntraced(function* (
+  handle: Tx.Handle,
+): Effect.fn.Return<boolean, never, Bundler | Transport> {
+  if (!(yield* Resends)) return false;
+  const held = Option.getOrUndefined(yield* heldIn(handle));
+  return held !== undefined && (yield* given(held.entryPoint, held.operation));
+});
+
 /** What a signer keeps of its operations: each look at one of them is told to it. */
 export interface Kept extends Pick<First<unknown, unknown>, "over"> {
   readonly lanes: Lanes;
@@ -309,9 +325,15 @@ export const statusOf: (
     // the node has nothing of it yet: what the bundler could not say may be the reason
     if (named !== undefined) return pending;
     if (Result.isFailure(said)) return yield* said.failure;
+    const isFirst = flight === undefined && !unknown.has(hash);
     const { isKnown, isForgotten, transaction } = yield* lookUp(hash, unknown);
     const late = transaction && (yield* within(transaction));
     if (late !== undefined) return told(late);
+    if ((isForgotten || (isFirst && isKnown === false)) && (yield* givenAgain(handle))) {
+      // Alto takes it, and goes on saying that it does not know it: the two minutes begin again
+      unknown.set(hash, { times: 0, since: yield* now });
+      return pending;
+    }
     // it may be in a block all the same: that nobody knows it is not said before the node is heard
     if (!isKnown && unread !== undefined && !unread.isRefused) {
       const { why } = unread;

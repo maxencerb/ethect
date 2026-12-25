@@ -11,6 +11,7 @@ import { hurriedAnvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import { alice, nobody, signerOf } from "../safe/owners.ts";
 import { eventually, quickly } from "./kit.ts";
+import { table } from "./table.ts";
 
 // Two payments alike: the same person and the same amount, under two keys. The first one is signed and
 // kept, and the program is killed before the bytes leave. The next program pays the second one first,
@@ -42,22 +43,7 @@ const programs = <R>(
     bundler: Layer.Layer<Bundler.Bundler, never, Bundler.Bundler>,
   ) => Layer.Layer<Signer.Sender, unknown, R>,
 ) => {
-  const rows = new Map<string, string>();
-  const Table = Tx.Once.make({
-    claim: (key, text) =>
-      Effect.sync(() => {
-        const there = rows.get(key);
-        if (there === undefined) rows.set(key, text);
-        return there;
-      }),
-    swap: (key, was, text) =>
-      Effect.sync(() => {
-        if (rows.get(key) !== was) return false;
-        if (text === undefined) rows.delete(key);
-        else rows.set(key, text);
-        return true;
-      }),
-  });
+  const { rows, Table } = table();
   const run = (key: string, options: Options = {}, reached?: () => void) => {
     const asked = asks(reached);
     const bundler = Layer.effect(Bundler.Bundler)(between(asked)(Bundler.Bundler));
