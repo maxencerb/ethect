@@ -193,6 +193,7 @@ A code that is [closed](/walletconnect/wallets/#code) is no failure: `approval` 
   <Phase when="`approval`, once the wallet scanned the code">
     <Request to="wallet" method="wc_sessionPropose">its answer holds its public key. With yours, it gives the key and the mailbox of the session</Request>
     <Case when="it refuses" fails="`SignerRejected`" />
+    <Request to="program">writes that key to the store, for a page that closes before the accounts come</Request>
     <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the session</Request>
     <Request to="wallet" method="wc_sessionSettle">the accounts, chains, methods and events it approved</Request>
     <Case when="no account on a chain that was asked" fails="`Unsupported`">the wallet is told so</Case>
