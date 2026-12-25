@@ -24,6 +24,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import { address as multicall3 } from "./batching/multicall3.ts";
 import type { Read, View } from "./Call.ts";
 import type { OfState } from "./read.ts";
+import { reads } from "./stateReads.ts";
 
 /** The call of a getter of Multicall3, with the state it reads. */
 const reading = <A>(data: View<A>["data"], state: OfState["state"]): Read<A> & OfState =>
@@ -53,30 +54,30 @@ const getBlockHash = Fn.view<[blockNumber: _]>()("getBlockHash", {
 });
 
 /** Reads the number of the block the read is at. */
-export const blockNumber: Read<bigint> = reading(getBlockNumber(), {
-  _tag: "blockNumber",
-});
+export const blockNumber: Read<bigint> = reading(getBlockNumber(), { _tag: "blockNumber", reads });
 
 /** Reads the time of that block, in seconds. */
 export const timestamp: Read<bigint> = reading(getCurrentBlockTimestamp(), {
   _tag: "timestamp",
+  reads,
 });
 
 /** Reads the id of the chain. */
-export const chainId: Read<number> = reading(getChainId(), { _tag: "chainId" });
+export const chainId: Read<number> = reading(getChainId(), { _tag: "chainId", reads });
 
 /** Reads the base fee of that block, in wei per gas. It reverts on a chain that has none. */
-export const baseFee: Read<bigint> = reading(getBasefee(), { _tag: "baseFee" });
+export const baseFee: Read<bigint> = reading(getBasefee(), { _tag: "baseFee", reads });
 
 /** Reads the gas limit of that block. */
 export const gasLimit: Read<bigint> = reading(getCurrentBlockGasLimit(), {
   _tag: "gasLimit",
+  reads,
 });
 
 /** Reads the ether an account holds, in wei. */
 export const balance = (account: Address.Address): Read<bigint> =>
-  reading(getEthBalance(account), { _tag: "balance", account });
+  reading(getEthBalance(account), { _tag: "balance", account, reads });
 
 /** Reads the hash of a block, by its number. */
 export const blockHash = (block: bigint): Read<Hash.Hash> =>
-  reading(getBlockHash(block), { _tag: "blockHash", block });
+  reading(getBlockHash(block), { _tag: "blockHash", block, reads });

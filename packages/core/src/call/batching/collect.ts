@@ -8,7 +8,8 @@
  * a read before then    joins it: those of fibers started together, and of programs run together
  * one with another      opens a batch of its own: it does not wait as long as the others, or is
  * `Timeout`, `Retries`  not asked again as they are
- * a read that gives up  leaves it; a batch that every read left sends nothing
+ * a read that gives up  leaves it; a batch that every read left is closed: it sends nothing, and
+ *                       stops its clock
  * the batch             is asked in the context of its first read, in the span of its readers
  *                       when they share one, else in none with a link to each (`spans.ts`)
  * ```
@@ -43,7 +44,7 @@ interface Batch {
   readonly context: Context.Context<Transport>;
   readonly patience: ReturnType<typeof patienceOf>;
   readonly waiting: Set<Waiting>;
-  /** Interrupts what answers it, once it has left. */
+  /** Interrupts its window, then what answers it once it has left. */
   stop?: () => void;
 }
 
@@ -83,7 +84,7 @@ export const collector = (
     const leave = () => send(batch);
     if (Duration.isZero(window)) queueMicrotask(leave);
     // on the clock of the first read, and in no fiber of a read: any of them can give up
-    else Effect.runCallbackWith(context)(Effect.sleep(window), { onExit: leave });
+    else batch.stop = Effect.runCallbackWith(context)(Effect.sleep(window), { onExit: leave });
     return batch;
   };
 
@@ -99,7 +100,10 @@ export const collector = (
       waiting.add(entry);
       return Effect.sync(() => {
         waiting.delete(entry);
-        if (stops && waiting.size === 0) batch.stop?.();
+        if (waiting.size > 0) return;
+        const waits = open.includes(batch);
+        open = open.filter((other) => other !== batch);
+        if (waits || stops) batch.stop?.();
       });
     });
 };

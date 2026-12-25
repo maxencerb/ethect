@@ -308,7 +308,11 @@ of one group and `Multicall3` is the aggregator’s address.
       <Case when="not answered">
         <Request to="node" method="eth_call({ to: Multicall3, data: getChainId() }, block)" />
         <Case when="answered">it refuses overrides. Remembered, then tier 3</Case>
-        <Case when="not answered">it runs no call at that block. Every read fails with that failure, and nothing is remembered</Case>
+        <Case when="not answered">
+          <Request to="node">one read of the piece, alone</Request>
+          <Case when="answered">every read alone, this time. Nothing is remembered</Case>
+          <Case when="not answered, in the same words">it runs no call at that block. Every read fails with that failure, and nothing is remembered</Case>
+        </Case>
       </Case>
     </Case>
   </Phase>
@@ -390,8 +394,10 @@ A page of fifty reads at `"latest"`, as requests:
 - **A piece that fails as a whole is halved**, and each half is tried, down to one call, which
   is sent alone. A gas cap or a response too large fails fewer calls each time. At worst this is
   twice the requests of reading unbatched, and two more.
-- **Before the first half, one small call is asked.** A node that refuses it too has not that
-  block, or has counted enough requests: every read of the piece fails with what it said.
+- **Before the first half, one small call is asked, then one read alone.** When the node refuses
+  both in the words it refused the piece with, it has not that block, or has counted enough
+  requests: every read of the piece fails with what it said. Any other answer, and the piece is
+  halved.
 - **A node that does not answer is not asked for less.** Every read of the piece fails with that
   one failure. So does a request the server refuses with a status of 401, 403, 429 or 5xx.
 - **Reads are merged with those that have the same settings.** One with a

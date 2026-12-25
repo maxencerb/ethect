@@ -12,7 +12,7 @@ import {
   test,
 } from "./app.ts";
 
-describe.concurrent("devices", () => {
+describe.runIf(process.env["NIGHT"]).concurrent("devices", () => {
   test("finds the account another day, and with the passkey alone", async ({ person }) => {
     const { laptop } = person;
     const { page } = laptop;
