@@ -12,6 +12,28 @@ server it does nothing, so the same layers serve every page.
 
 ```ts
 import { Layer } from "effect";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { SafeApp } from "@ethect/core/safe";
+
+const App = Connection.page({
+  wallets: Wallets.all([SafeApp.wallets, Wallets.browser]),
+}).pipe(
+  Layer.provideMerge(SafeApp.layer()),
+  Layer.provideMerge(Transport.layer(mainnet)),
+);
+```
+
+Give it with `Layer.provideMerge`, so that your own code can call
+[`SafeApp.info`](/reference/safe/app/info/) and [`SafeApp.changes`](/reference/safe/app/status/#changes).
+
+### With the layers written out
+
+[`Connection.page`](/reference/connection/page/) is three layers. Write them out to keep the wallet in
+another store than a cookie:
+
+```ts
+import { Layer } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
@@ -23,9 +45,6 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Transport.layer(mainnet)),
 );
 ```
-
-Give it with `Layer.provideMerge`, so that your own code can call
-[`SafeApp.info`](/reference/safe/app/info/) and [`SafeApp.changes`](/reference/safe/app/status/#changes).
 
 ### A Safe\{Wallet} of your own
 

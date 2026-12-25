@@ -12,17 +12,20 @@ they ask nothing and wait for nothing, and the wallets of the browser are listed
 
 ```ts
 import { Layer } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
 
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
+const App = Connection.page({
+  wallets: Wallets.all([SafeApp.wallets, Wallets.browser]),
+}).pipe(
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(base)),
 );
 ```
+
+With [`Signer.connected`](/reference/signer/connected/) in the place of `Connection.page`, you write
+[the three layers of a page](/reference/safe/app/layer/#with-the-layers-written-out) yourself.
 
 **What is sent is a proposal.** `Tx.submit` answers when this owner has signed: keep what it gives, and
 show [`SafeApp.changes`](/reference/safe/app/status/#changes) until the others have. `Tx.send` waits for
