@@ -5,8 +5,11 @@ description: Makes a code for a wallet to scan. It gives the text of the code, a
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Makes a code for a wallet to scan. It gives the text of the code, `uri`, and `approval`, an effect that
-waits for the wallet's answer.
+Makes a code for a wallet to scan. It gives two things: `uri`, the text you draw as a QR code, and
+`approval`, an effect that waits until the user approves on the phone.
+
+The code is good for five minutes. It is kept in your store meanwhile, for a page that closes. Interrupt
+`approval`, and the code is over.
 
 ## Usage
 

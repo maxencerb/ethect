@@ -59,17 +59,22 @@ export interface Options extends ConnectOptions {
 
 /** A code to show, and the wallet's answer to it. */
 export interface Pairing {
-  /** What the person scans, or opens on a phone. Good for five minutes, and for one wallet. */
+  /**
+   * The text of the code, `wc:…`: draw it as a QR code, or open it on a phone with
+   * `WalletConnect.link`. Good for five minutes, and for one wallet. It has a key in it: keep it
+   * nowhere.
+   */
   readonly uri: string;
   /**
-   * Interrupted, the code is given up, and a wallet that approves it is told so. Of several who
-   * wait for it, the last one gives it up.
+   * Waits until the person approves in the wallet, and gives the session. Interrupted, the code is
+   * given up: a wallet that shows it is told so. Of several who wait, the last one gives it up.
    */
   readonly approval: Effect.Effect<Session, Signer.Rejected | WalletConnectError | RelayError>;
 }
 
 /** The code to show now. */
 export interface Code {
+  /** The text of the code: draw it as a QR code. */
   readonly uri: string;
   /**
    * The person closed it. It is no refusal, and nothing fails: what waits for the wallet is
@@ -95,8 +100,10 @@ export interface Session extends Eip1193.Provider {
 }
 
 /**
- * Makes a code for a wallet to scan, and gives what waits for its answer. The wallet is asked for
- * what the layer says, and for what `options` says in its place, this once.
+ * Makes a code for a wallet to scan: `uri` is what to draw, and `approval` waits for the person to
+ * approve. The wallet is asked for what the layer says, and for what `options` says in its place,
+ * this once. The code is kept in the `KeyValueStore` for its five minutes, so that the next page goes
+ * on with it.
  */
 export const connect = (
   options?: ConnectOptions,
@@ -134,8 +141,9 @@ export const onRelay = (
 
 /**
  * WalletConnect on Reown's relay, the one every wallet is on. Its project id is made on
- * https://dashboard.reown.com. The tabs of an app have one socket between them:
- * see `Relay.acrossTabs`.
+ * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. A socket
+ * is open while there is something to listen to, one for all the tabs of an app: see
+ * `Relay.acrossTabs`.
  */
 export const layer = (
   options: Options & { readonly projectId: string },

@@ -9,9 +9,12 @@ Connects an app to the wallet on a phone. Your page shows a code, the wallet sca
 wallet that works like any other in ethect. It is the package `@ethect/walletconnect`. The guide is
 [Connect with WalletConnect](/guides/walletconnect/).
 
-```ts {12,14,17-26}
+The layer keeps the sessions and their keys in your store, and finds them again at the next visit. It opens
+a socket to Reown's relay only when there is a session or a code to listen to. The tabs of a browser
+share one.
+
+```ts {11,13,16-25}
 import { Effect, Layer, ManagedRuntime } from "effect";
-import { Socket } from "effect/socket";
 import { Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -83,10 +86,45 @@ It needs one service:
 
 | Service | In a browser | On Node |
 | --- | --- | --- |
-| `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | `KeyValueStore.layerFileSystem(directory)` |
+| `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | [`KeyValueStore.layerFileSystem(directory)`](#on-node) |
 
 The socket is the `WebSocket` of the platform, or what
 [`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor) opens.
+
+### On Node
+
+The sessions go to a directory. It needs the file system of the platform, from `@effect/platform-node`:
+
+```bash
+npm install @effect/platform-node
+```
+
+```ts {7-10}
+import { NodeServices } from "@effect/platform-node";
+import { Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const Sessions = KeyValueStore.layerFileSystem("./sessions").pipe(
+  // a file system that cannot be used stops the program as it starts
+  Layer.orDie,
+  Layer.provide(NodeServices.layer),
+);
+
+const WalletConnectLive = WalletConnect.layer({
+  projectId: "…",
+  metadata: {
+    name: "Example",
+    description: "",
+    url: "https://example.com",
+    icons: [],
+  },
+  chains: [mainnet],
+}).pipe(Layer.provide(Sessions));
+```
+
+Whoever reads that directory can use the sessions: keep it out of your repository.
 
 :::caution[The store holds keys]
 The keys of the sessions are in the store as text. In memory they are `Redacted`, and no failure, log
