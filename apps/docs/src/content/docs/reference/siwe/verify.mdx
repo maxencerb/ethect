@@ -92,6 +92,31 @@ const verify = (signed: Siwe.Signed, recap: Recap.Recap) =>
   });
 ```
 
+### Several hosts
+
+Look up the host of `Origin` in your own list, and expect that one host:
+
+```ts
+import { Siwe } from "@ethect/core/siwe";
+
+const hosts = ["app.example.com", "www.example.com"];
+
+const verify = (request: Request, signed: Siwe.Signed) => {
+  const origin = request.headers.get("origin");
+  const domain = hosts.find((host) => origin === `https://${host}`);
+  // Nothing to expect: it is no site of yours.
+  return domain === undefined ? undefined : Siwe.verify(signed, { domain });
+};
+```
+
+**List only the hosts you trust as much as this one.** A program can write any `Origin`, so what is signed on
+one host of the list signs in to all of them. A preview, or `localhost`, has a server and a list of its own.
+
+### Several chains
+
+Expect one `chainId`, whatever chain the user is on. Or keep `chainId` beside `address` in every session, and
+compare both: at the same address, a contract of another chain can be somebody else's.
+
 ## Returns
 
 `Effect<Siwe.Message, Siwe.Malformed | Siwe.Refused | Siwe.NoncesError | Transport.Error, Siwe.Nonces | Transport.Transport>`

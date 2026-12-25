@@ -11,7 +11,7 @@ message that names your site and holds a nonce, and a server checks it. The impo
 [the guide](/guides/sign-in/).
 
 ```ts
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Layer, ManagedRuntime } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
@@ -31,12 +31,19 @@ const server = ManagedRuntime.make(
 );
 // Before the user signs, and after.
 const giveNonce = () => server.runPromise(Siwe.nonce);
-const accountOf = (signed: Siwe.Signed) =>
-  Siwe.verify(signed, { domain: "app.example.com" }).pipe(
-    Effect.map(({ address }) => address), // who signed in
-    server.runPromise,
+const signInRoute = async (request: Request) => {
+  if (request.headers.get("origin") !== "https://app.example.com") {
+    return new Response(null, { status: 403 });
+  }
+  const { address } = await server.runPromise(
+    Siwe.verify(await request.json(), { domain: "app.example.com" }),
   );
+  return Response.json({ address }); // who signed in: open their session here
+};
 ```
+
+**Check `Origin`, as this route does.** The signature does not say which browser sent it. Without the check,
+another site can sign its visitor in to somebody else's account.
 
 ## The message
 

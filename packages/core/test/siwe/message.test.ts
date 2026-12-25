@@ -312,6 +312,7 @@ describe("Siwe.parse", () => {
     assert.strictEqual(change(/Issued At: .*/, "Issued At: 2021-02-30T00:00:00Z"), "issuedAt");
     assert.strictEqual(change(/Issued At: .*/, "Issued At: 2016-12-31T23:59:60Z"), "issuedAt");
     assert.strictEqual(change("0xC02aaA", "0xC02aAA"), "address");
+    assert.strictEqual(change(/URI: .*/, "URI: https://example.com/^"), "uri");
     assert.strictEqual(change("URI: ", "URL: "), "message");
     assert.strictEqual(change(/$/, "\n"), "message");
     assert.strictEqual(change(/\n/g, "\r\n"), "message");
