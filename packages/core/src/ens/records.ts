@@ -87,12 +87,12 @@ export interface Resolver {
 /** A call that writes a record, or several. */
 type Write<A = void> = Call.Write<A, InstanceType<typeof EACUnauthorizedAccountRoles>>;
 
-/** What to change of a name: what is left out stays as it is. */
+/** What to change of a name: what is left out, or `undefined`, stays as it is. */
 export interface Changes {
   /** The address of the name on Ethereum. The zero address removes it. */
   readonly address?: Address.Address | undefined;
   /** The text records to write, by key. An empty value removes the record. */
-  readonly text?: { readonly [key: string]: string } | undefined;
+  readonly text?: { readonly [key: string]: string | undefined } | undefined;
 }
 
 /** The calls that write the records of a name, for `Tx.send`. */
@@ -231,7 +231,9 @@ export const recordsOf = Effect.fnUntraced(function* (
     set: ({ address, text = {} }) => {
       const calls = [
         ...(address === undefined ? [] : [write.setAddress(address)]),
-        ...Object.entries(text).map(([key, value]) => write.setText(key, value)),
+        ...Object.entries(text).flatMap(([key, value]) =>
+          value === undefined ? [] : [write.setText(key, value)],
+        ),
       ];
       if (calls.length < 2 || !found.value.multicall) return calls;
       const data = Result.all(calls.map((call) => encodeData(call.data)));

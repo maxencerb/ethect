@@ -8,11 +8,16 @@
  *     a wallet                    "Asked" is there until it answers, and what it gives is written in
  *                                 its place, before the wait. What has a name before it leaves, a
  *                                 batch, an operation or a transaction of a Safe, is there by then
+ *       nobody waits any more     the limit or an interruption ended this, and its prompt is open.
+ *                                 What it answers is written all the same, while the page or the
+ *                                 program is there: what it sent, or nothing once it refused. So it is
+ *                                 of a wallet that is asked for these calls. One that pays for a Safe,
+ *                                 or that a signer of a program asks, is not heard
  *     a key of the program        "Unsigned" is there until it signs. What it signed is written in its
  *                                 place, and leaves only then
  *     refused: nothing was sent   what is there is removed. So it is when this is interrupted before the
  *                                 signer said that it asks somebody, or that something leaves
- *     the signer did not say      what is there stays
+ *     the signer did not say      what is there stays, with what it was asked for when that has a name
  *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
  *                                 the node has them not, are sent again
  *     of other calls              → TxUnsupported OtherCalls
@@ -31,8 +36,8 @@
  * ```
  *
  * What is under a key is only replaced, or removed, as this run wrote it or read it there: another
- * one may have paid again since. Until the signer has answered, the scope of the claim is open, and
- * others who claim the key wait where the layer can make them.
+ * one may have paid again since. Until the signer has answered, or this gave up, the scope of the claim
+ * is open, and others who claim the key wait where the layer can make them.
  *
  * The fibers of one program that ask for a key together share one answer, a refusal too.
  */
@@ -41,7 +46,7 @@ import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { lone } from "../internal/beside.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
-import { isOurs, type Left, leaves } from "../internal/limit.ts";
+import { isOurs, type Left, leaves, type Listener } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
@@ -118,7 +123,7 @@ const later = (key: string, write: Effect.Effect<boolean, TxOnceError>): Effect.
       done
         ? Effect.void
         : Effect.logWarning(
-            `Something else is under "${key}" since: what became of this payment is not written there`,
+            `"${key}" was freed, or something else is under it: what became of this payment is not written there`,
           ),
     onFailure: (error) =>
       Effect.logWarning(
@@ -134,7 +139,7 @@ const unsure = (key: string) =>
     receipts: [],
     cause: new SignerError({
       reason: { _tag: "Unknown" },
-      message: `The wallet was asked for "${key}" already, and what it answered was not kept: the program stopped before, or it is being asked now. Once somebody looked and it was not sent, Tx.forget frees that key`,
+      message: `The wallet was asked for "${key}" already, and no answer of it is there: its prompt may still be open, or the program stopped before it answered. Once somebody looked and it was not sent, Tx.forget frees that key`,
     }),
   });
 
@@ -239,6 +244,10 @@ const asking = Effect.fnUntraced(function* (
     yield* name({ _tag: "Handle", kind: "eip5792", id, from, chainId });
   }
 
+  /** What the wallet answers. It comes once nobody waits for it too: its prompt stays open. */
+  const answer = Deferred.makeUnsafe<Pending, { readonly _tag: string }>();
+  const hears: Listener["hears"] = (said) => Deferred.done(answer, said);
+
   /** The last transaction that was signed, and is there with its bytes. */
   let signed: Hash.Hash | undefined;
   /** What was signed is there before it leaves. Something else is: it does not leave. */
@@ -253,22 +262,32 @@ const asking = Effect.fnUntraced(function* (
     sent._tag === "Transactions" && sent.hashes.some((hash) => hash === signed)
       ? Effect.void
       : later(key, put(Kept.toJson({ _tag: "Sent", calls, sent })));
+  /** Nothing was sent, but for the failures that say that something may have been. */
+  const refused = ({ _tag }: { readonly _tag: string }) =>
+    ["TxLost", "TxPartial", "Overtaken"].includes(_tag)
+      ? Effect.void
+      : later(key, Effect.as(put(undefined), true));
+  const late = Deferred.await(answer).pipe(Effect.tap(write), Effect.tapError(refused));
   const timeout = yield* left;
   const submitted = submit(step, {
     ...options,
     id,
-    ...(signsHere ? { onSigned } : { keeps }),
+    ...(signsHere ? { onSigned } : { once: { keeps, hears } }),
     ...(timeout && { timeout }),
   }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
   const pending = yield* restore(submitted).pipe(
     Effect.tap(write),
     Effect.tapError((error) => {
-      if (error._tag === "TxPartial" || error._tag === "Overtaken") return Effect.void;
-      if (error._tag !== "TxLost") return later(key, Effect.as(put(undefined), true));
-      return error.pending === undefined ? Effect.void : write(error.pending);
+      if (error._tag !== "TxLost" || error.pending === undefined) return refused(error);
+      // a handle here is what the signer was asked for, and not what it said that it sent
+      return error.pending._tag === "Handle" ? name(error.pending) : write(error.pending);
     }),
-    // a page that is left, or a component that is taken away, before the wallet was asked
+    // a page that is left, or a component that is taken away, before the wallet was asked. After, its
+    // person may still answer
     Effect.onError((cause) => {
+      if (isAsked && gaveUp(cause)) {
+        return Effect.asVoid(Effect.forkDetach(Effect.exit(late), { startImmediately: true }));
+      }
       if (signsHere || isAsked || Cause.hasFails(cause)) return Effect.void;
       isCut = true;
       return free;
@@ -303,15 +322,14 @@ const under = Effect.fnUntraced(function* (
 type Answer = Deferred.Deferred<Exit.Exit<Sent, Refusal> | undefined>;
 
 /** Whether it was cut, or its time was over: that is about itself, and not about the key. */
-const gaveUp = (exit: Exit.Exit<Sent, Refusal>): boolean =>
-  Exit.hasInterrupts(exit) ||
-  (Exit.isFailure(exit) &&
-    exit.cause.reasons.some(
-      (reason) =>
-        Cause.isFailReason(reason) &&
-        (reason.error._tag === "SignerError" || reason.error._tag === "TxLost") &&
-        reason.error.reason._tag === "TimedOut",
-    ));
+const gaveUp = (cause: Cause.Cause<Refusal | Overtaken>): boolean =>
+  Cause.hasInterrupts(cause) ||
+  cause.reasons.some(
+    (reason) =>
+      Cause.isFailReason(reason) &&
+      (reason.error._tag === "SignerError" || reason.error._tag === "TxLost") &&
+      reason.error.reason._tag === "TimedOut",
+  );
 
 /** The answers that are on their way, by service, and by the calls and their key. */
 const going = new WeakMap<Service, Map<string, Answer>>();
@@ -336,7 +354,8 @@ const alone = (once: Service, options: Asked, input: Input): Effect.Effect<Sent,
       all.set(key, answer);
       return Effect.onExit(restore(under(once, options, input)), (exit) => {
         all.delete(key);
-        return Deferred.succeed(answer, gaveUp(exit) ? undefined : exit);
+        const isNoAnswer = Exit.isFailure(exit) && gaveUp(exit.cause);
+        return Deferred.succeed(answer, isNoAnswer ? undefined : exit);
       });
     }),
   );

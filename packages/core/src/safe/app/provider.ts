@@ -26,7 +26,10 @@
  *   another one is open          -32002, and nothing is posted: see `prompt`
  * a status               100 until it is executed, 200 executed, 400 replaced, 500 failed or reverted.
  *                        Asked every 2 seconds at most for one id, and every 15 once it has been 7 minutes:
- *                        a question that comes sooner waits its turn. Asked again for ten minutes while Safe{Wallet} cannot say
+ *                        a question that comes sooner waits its turn
+ *   Safe{Wallet} cannot  asked again for ten minutes. For one minute when it never said anything of this
+ *   say                  id to this page: one of the page before, whose prompt was closed with it, is
+ *                        known to nobody. Then it fails, and says to look in the queue of the Safe
  *   by the id of the app 100 while the prompt is open, then that of the safeTxHash it was answered with
  * a message              refused before anyone is asked, when Safe{Wallet} would sign another one:
  *                        bytes that are no text, and a text that is itself the hex of a text
@@ -252,9 +255,12 @@ export const make: (
         return yield* refuse(codes.InvalidParams, "A Safe deploys nothing: a call needs a `to`");
       }
       const { safeTxHash } = yield* prompt(sendTransactions({ txs }, { timeout: "Infinity" }));
+      heardOf.add(safeTxHash);
       return safeTxHash;
     });
 
+    /** What Safe{Wallet} gave this page as an id, or has answered about. */
+    const heardOf = new Set<string>();
     /** Since when each batch is asked about, and when it may be again. */
     const turns = new Map<string, { readonly since: number; readonly turn: number }>();
     /**
@@ -269,7 +275,17 @@ export const make: (
       const next = Math.max(turn, asked);
       turns.set(id, { since, turn: next + pause(next - since, 2_000) });
       yield* Effect.sleep(next - asked);
-      return yield* patiently(safe, id);
+      const limit = heardOf.has(id) ? "10 minutes" : "1 minute";
+      const status = yield* Effect.mapError(patiently(safe, id, limit), (error) => {
+        const { code, message } = refusalOf(error);
+        const why = "it does not know it, or the service of Safe is away";
+        return {
+          code,
+          message: `Safe{Wallet} cannot say where ${id} stands: ${why}. Look in the queue of the Safe before you send it again (${message})`,
+        };
+      });
+      heardOf.add(id);
+      return status;
     });
 
     const statusCodes = {
@@ -294,7 +310,7 @@ export const make: (
       if (!Schema.is(Hash.schema)(hash)) {
         return yield* refuse(codes.UnknownBundleId, `${id} is no transaction of a Safe`);
       }
-      const status = yield* Effect.mapError(paced(hash), refusalOf);
+      const status = yield* paced(hash);
       const code = statusCodes[status._tag];
       if (!("hash" in status)) return { ...known, status: code, receipts: [] };
       const receipt = yield* getTransactionReceipt(status.hash).pipe(

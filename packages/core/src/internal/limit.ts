@@ -16,9 +16,10 @@
  * A send inside a send is not heard either: one in an `onSigned`, or in the signer of a program.
  *
  * With no limit nobody listens, and nothing is kept. `Tx.sendOnce` always listens: it writes what a
- * signer names under its key before that leaves, so that a program that stops finds it again.
+ * signer names under its key before that leaves, so that a program that stops finds it again. It hears
+ * what a wallet answered too: the prompt stays open when nobody waits for it any more.
  */
-import { Context, Effect } from "effect";
+import { Context, Effect, type Exit } from "effect";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Tx from "../tx/Tx.ts";
@@ -34,6 +35,11 @@ interface Request {
   readonly atomic?: boolean;
 }
 
+/** What a wallet that was asked to send answers in the place of what it sent. */
+interface Refusal {
+  readonly _tag: string;
+}
+
 export interface Listener {
   /** Whether the time is over. */
   readonly isOver: () => boolean;
@@ -43,6 +49,8 @@ export interface Listener {
   readonly mined: (receipts: ReadonlyArray<Receipt.Receipt>) => void;
   /** Writes what is about to leave, before it does. Only `Tx.sendOnce` has it. */
   readonly keeps?: ((left: Left) => Effect.Effect<void>) | undefined;
+  /** Hears what a wallet answered, also once the time is over. Only `Tx.sendOnce` has it. */
+  readonly hears?: ((answer: Exit.Exit<Tx.Pending, Refusal>) => Effect.Effect<unknown>) | undefined;
   /** Who listens to a signer of this library that is asked for this. */
   readonly within: (request: Request) => Listener;
 }
@@ -59,6 +67,12 @@ export const leaves = (left: Left): Effect.Effect<void> =>
     const goes = Effect.suspend(() => (limit.leaves(left) ? Effect.void : Effect.interrupt));
     return limit.keeps === undefined ? goes : Effect.andThen(limit.keeps(left), goes);
   });
+
+/** Says what a wallet answered, in time or not: `signer/wallet/chain.ts` waits for it either way. */
+export const answered = <A extends Tx.Pending, E extends Refusal, R>(
+  request: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.flatMap(Limit, (limit) => (limit?.hears ? Effect.onExit(request, limit.hears) : request));
 
 /** Says which receipts a wait has so far. */
 export const mined = (
@@ -143,7 +157,10 @@ export const asking = <V extends "submit" | "replace">(
     return isKnown ? asked : Effect.andThen(leaves("unnamed"), asked);
   }) as never;
 
-/** For a signer that sends through another one: what that one says leaves is `named` as its own. */
+/**
+ * For a signer that sends through another one: what that one says leaves is `named` as its own. What
+ * its wallet answers is of another payment, and is not heard.
+ */
 export const relaying =
   (named: (left: "unnamed" | Tx.Pending) => Left) =>
   <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
@@ -155,6 +172,7 @@ export const relaying =
           ...limit,
           leaves: (left) => limit.leaves(own(left)),
           keeps: keeps && ((left) => keeps(own(left))),
+          hears: undefined,
         }
       );
     });

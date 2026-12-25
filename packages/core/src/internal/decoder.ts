@@ -13,6 +13,9 @@
  * hold themselves, and transformations between them. A schema with another
  * node, such as a class or a record, is decoded by Schema alone.
  *
+ * The params of a request are written by it too: to encode is to decode with
+ * the schema turned around (`SchemaAST.flip`), and theirs is a tuple.
+ *
  * Schema's interpreter is the reference, read in effect 4.1.7 and 4.2.1, and
  * held by the tests since: what a struct does with a key that is absent, an
  * array with an element that is, a union with its members, a transformation
@@ -100,16 +103,6 @@ const encoded = (
       if (value === invalid || value === missing) return value;
       if (typeof value !== type) return invalid;
       return test === undefined || test(value) ? value : invalid;
-    };
-  }
-  if (last === 0) {
-    const source = from[0]!;
-    const transform = transforms[0]!;
-    return (input) => {
-      const value = source(input);
-      if (value === invalid) return invalid;
-      const transformed = transform(value);
-      return transformed === invalid ? invalid : own(transformed);
     };
   }
   return (input) => {
@@ -342,16 +335,23 @@ const struct = (ast: SchemaAST.Objects, check: Check): Step => {
   };
 };
 
+/**
+ * A list: a schema for each of the first places, and one for all after them. An answer has the
+ * second alone, and the params of a method the first, where the last ones may be absent. A place
+ * whose schema this module does not read is left to Schema, with its list, when it is given.
+ */
 const array = (ast: SchemaAST.Arrays, check: Check): Step => {
-  if (ast.elements.length > 0 || ast.rest.length !== 1) throw new Unsupported();
-  const element = step(ast.rest[0]!, check);
+  if (ast.rest.length > 1) throw new Unsupported();
+  const places = ast.elements.map((place) => read(place, check));
+  const least = ast.elements.filter((place) => !SchemaAST.isOptional(place)).length;
+  const [others = () => invalid] = ast.rest.map((other) => step(other, check));
   return (input) => {
     if (input === missing) return missing;
-    if (!Array.isArray(input)) return invalid;
+    if (!Array.isArray(input) || input.length < least) return invalid;
     // a copy, at its length from the start: each element is replaced by what it decodes to
     const out: Array<unknown> = [...input];
     for (let index = 0; index < out.length; index++) {
-      const value = element(out[index]);
+      const value = (index < places.length ? places[index]! : others)(out[index]);
       // an element that decodes to nothing leaves a hole, or fails: Schema says which
       if (value === invalid || value === missing) return invalid;
       out[index] = value;
@@ -507,3 +507,7 @@ export const compile = (ast: SchemaAST.AST, check: Check): Decoder | undefined =
     }
   };
 };
+
+/** The decoder of `ast`. Where there is none, one that leaves every value to Schema. */
+export const read = (ast: SchemaAST.AST, check: Check): Decoder =>
+  compile(ast, check) ?? (() => invalid);

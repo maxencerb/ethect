@@ -214,6 +214,19 @@ describe("Safe.describe", () => {
     }),
   );
 
+  it.effect("says that an empty call of the Safe to itself cancels", () =>
+    Effect.gen(function* () {
+      const paid = yield* made({ to: nobody, value: 3n, nonce: 41 });
+      const [only, ...more] = Safe.describe(yield* Safe.rejection(paid));
+      expect(only!.text).toBe(
+        "Cancels what else has the number 41: an empty call of the Safe to itself",
+      );
+      expect(more).toEqual([]);
+      const elsewhere = Safe.describe(yield* made({ to: nobody }));
+      expect(elsewhere[0]!.text).toBe(`An empty call to ${Address.checksum(nobody)}`);
+    }),
+  );
+
   it.effect("names nothing that is not exactly what the function writes", () =>
     Effect.gen(function* () {
       const data = transfer(nobody, 5n);
