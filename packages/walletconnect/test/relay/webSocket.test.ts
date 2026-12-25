@@ -386,6 +386,27 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
+  for (const requestTimeout of ["120", 0, Number.NaN, -1, "0 seconds"] as const) {
+    it.effect(
+      `with a \`requestTimeout\` of ${requestTimeout} fails each call, and opens nothing`,
+      () =>
+        Effect.gen(function* () {
+          const live = yield* LiveRelay.make;
+          const relay = yield* client(live, { requestTimeout: requestTimeout as "1 minute" });
+          for (const asked of [
+            relay.publish(message("one")),
+            relay.refresh(topic),
+            Effect.scoped(listening(relay)),
+          ]) {
+            const error = yield* Effect.flip(asked);
+            assert.deepStrictEqual(error.reason, { _tag: "InvalidOption" });
+            assert.include(error.message, "`requestTimeout` is a duration above zero");
+          }
+          assert.lengthOf(live.dialed, 0);
+        }),
+    );
+  }
+
   it.effect("goes on after a reader that died", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

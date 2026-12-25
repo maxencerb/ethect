@@ -64,7 +64,7 @@ name it only to change what is around it.
 | --- | --- | --- |
 | `url` | `string \| Redacted<string>` | `wss://relay.example.com`. `Redacted` when it holds a secret: then no failure shows it. |
 | `projectId` | `string`, optional | Sent when the socket opens, for a relay that asks for one. |
-| `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. |
+| `requestTimeout` | a `Duration` input | How long a call waits for the relay before it fails with `Unreachable`, with nothing sent. By default, `"30 seconds"`. With one that is no duration, or none above zero, each call fails with `InvalidOption`. |
 
 Such a relay is one file away: [`RelayServer`](/walletconnect/server/), for tests, or for an app and a wallet that are
 both yours.
@@ -199,6 +199,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `ProjectId` | The relay does not know the project id, or does not allow it on this site. |
 | `Refused` | The relay answered with an error, or refused the token. The message says why: often, the clock of the machine is wrong. |
 | `TooLong` | The message is longer than the relay takes. Reown's takes 399,000 characters for a request, once sealed, and 106,496 for anything else, the answer to a request included. |
+| `InvalidOption` | The `requestTimeout` is no duration, as `"120"`, or none above zero. Nothing was sent. |
 | `Closed` | The layer of the relay is closed. |
 | `Storage` | The identity of this program could not be read or kept. |
 

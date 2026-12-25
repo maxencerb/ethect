@@ -37,6 +37,7 @@ import { WebSocketConstructor } from "@ethect/core/Transport";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
+import { lasting } from "../protocol/lasting.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf } from "./address.ts";
 import { BATCH, endOf, LONGEST, UNWANTED } from "./bounds.ts";
@@ -122,9 +123,26 @@ export const make = (
     const nextId = yield* Ids.make;
     const clock = yield* Clock.clockWith(Effect.succeed);
     const subject = bytesToHex(randomBytes(32));
-    const timeout = Duration.fromInputUnsafe(options.requestTimeout ?? "30 seconds");
     const name = nameOf(options.url);
     const states = yield* States.make;
+    const id = Effect.map(identity, ({ id }) => id);
+    const lasts = lasting("requestTimeout", options.requestTimeout ?? "30 seconds", "30 seconds");
+    if (Result.isFailure(lasts)) {
+      const invalid = Effect.fail(
+        new RelayError({
+          reason: { _tag: "InvalidOption" },
+          message: `${lasts.failure}: the relay ${name} is not used, and nothing was sent`,
+        }),
+      );
+      return {
+        id,
+        state: states.stream,
+        publish: () => invalid,
+        refresh: () => invalid,
+        subscribe: () => invalid,
+      };
+    }
+    const timeout = lasts.success;
 
     const topics = new Map<string, Topic>();
     const calls = new Map<string, Call>();
@@ -172,7 +190,8 @@ export const make = (
     });
 
     const late = () => {
-      const error = trouble ?? unreachable(`no answer within ${Duration.format(timeout)}`);
+      const error =
+        trouble ?? unreachable(`no answer within ${Duration.format(Duration.millis(timeout))}`);
       return error.reason._tag === "Unreachable"
         ? new RelayError({ reason: error.reason, message: `${error.message}. Nothing was sent` })
         : error;
@@ -233,7 +252,7 @@ export const make = (
               Effect.suspend(() => (link === undefined ? Effect.void : send(link, call))),
               Effect.raceFirst(
                 Deferred.await(call.answer),
-                until === Infinity ? Effect.never : lasting(call),
+                until === Infinity ? Effect.never : ends(call),
               ),
             ),
           () =>
@@ -245,10 +264,10 @@ export const make = (
       });
 
     /** The end of a message nobody has yet, or that the relay does not say it has. */
-    const lasting = (call: Call) =>
+    const ends = (call: Call) =>
       Effect.gen(function* () {
         const left = Effect.map(Clock.currentTimeMillis, (now) => Math.max(0, call.until - now));
-        yield* Effect.sleep(Math.min(Duration.toMillis(timeout), yield* left));
+        yield* Effect.sleep(Math.min(timeout, yield* left));
         if (call.first === undefined) {
           // given up as it is said: from here on nothing writes it
           calls.delete(call.id);
@@ -628,7 +647,7 @@ export const make = (
 
     return {
       state: states.stream,
-      id: Effect.map(identity, ({ id }) => id),
+      id,
       publish: (outgoing) => {
         const { topic, message, tag, ttl, prompt = false } = outgoing;
         return message.length > LONGEST
@@ -686,5 +705,5 @@ export const make = (
           );
           yield* within(Effect.suspend(() => Deferred.await(followed.heard)));
         }),
-    };
+    } satisfies Relay["Service"];
   });
