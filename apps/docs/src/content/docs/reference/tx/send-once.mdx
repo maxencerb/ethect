@@ -192,7 +192,8 @@ export const payAgain = (
 after its window is closed. A server that signs with its own key never needs it.
 
 A batch of a wallet needs it less often. Its id is kept before the wallet is asked, so the next call
-asks the wallet what became of it.
+asks the wallet what became of it. Once it gave its receipts, their transactions are kept too: the same
+receipts come from the node when the wallet forgot its batch, or when another one is connected.
 
 ## When the key is free again
 

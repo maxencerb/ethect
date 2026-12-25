@@ -19,7 +19,9 @@
  *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With a batch
  *   these                         in it, the wallet is asked what became of that
  *
- * the wait gives the receipts     what is there stays: asked again, the same receipts
+ * the wait gives the receipts     what is there stays: asked again, the same receipts. A wallet may
+ *                                 forget its batch, or another one be connected: the transactions of
+ *                                 a handle are written beside it, and the node gives them then
  *   nothing of it was made        → TxReverted, TxDropped. It is removed
  *   anything else                 it stays
  *
@@ -80,6 +82,8 @@ interface Sent {
   readonly pending: Pending;
   /** Its bytes, when they may not have left. */
   readonly raw?: Hex.Hex | undefined;
+  /** The transactions its receipts were of, when it is a handle that gave some. */
+  readonly mined?: ReadonlyArray<Hash.Hash> | undefined;
 }
 
 /** What is left of a time limit that begins here, each time it is asked. */
@@ -153,7 +157,7 @@ const read = (
   return Effect.succeed({
     text,
     pending: kept.sent,
-    raw: kept._tag === "Sent" ? kept.raw : undefined,
+    ...(kept._tag === "Sent" && { raw: kept.raw, mined: kept.mined }),
   });
 };
 
@@ -387,10 +391,20 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
   const left = yield* leftOf(timeout);
   const contents = yield* Kept.contentsOf(calls);
   const sent = yield* alone(once, { ...options, left, contents }, input);
-  const { pending, text } = sent;
-  const waiting = onChain(pending.chainId, `What was sent for "${key}"`, "wait for it").pipe(
+  const { mined, pending, text } = sent;
+  const { from, chainId } = pending;
+  const waiting = onChain(chainId, `What was sent for "${key}"`, "wait for it").pipe(
     Effect.andThen(again(sent)),
     Effect.andThen(settled(pending, { calls }, options)),
+    Effect.catchTag("TxLost", (lost) =>
+      mined === undefined || lost.reason._tag !== "UnknownBatch"
+        ? Effect.fail(lost)
+        : // its signer knows nothing of it any more, and it gave receipts before: the node has them
+          Effect.mapError(
+            settled({ _tag: "Transactions", hashes: mined, from, chainId }, { calls }, options),
+            () => lost,
+          ),
+    ),
   );
   const receipts: ReadonlyArray<Receipt.Receipt> = yield* limited(
     waiting,
@@ -422,6 +436,12 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
         : Effect.void,
     ),
   );
+  // the receipt of an operation is a part of one of its bundler: its signer alone tells which
+  if (pending._tag === "Handle" && pending.signed === undefined && mined === undefined) {
+    const hashes = receipts.map(({ transactionHash }) => transactionHash);
+    const known = Kept.toJson({ _tag: "Sent", calls: contents, sent: pending, mined: hashes });
+    yield* later(key, Effect.as(once.swap(key, text, known), true));
+  }
   return isCalls(input) ? receipts : receipts[0];
 }) as never;
 

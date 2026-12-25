@@ -9,6 +9,7 @@
  *                                                   signs is written here before that
  * {"_tag":"Sent","calls":"0x…","sent":{…}}          what is waited for, as `Tx.toJson` writes it. With the
  *   "raw":"0x…"                                     bytes, when a key of the program signed them
+ *   "mined":["0x…"]                                 the transactions of a handle, once it gave receipts
  * ```
  *
  * `calls` says which calls these are, as one hash. `id` is of one run: what it wrote is told from what
@@ -27,7 +28,12 @@ import { schema as pending } from "../json.ts";
 const Kept = Schema.Union([
   Schema.TaggedStruct("Asked", { id: Hash.schema, calls: Hash.schema, sent: absent(pending) }),
   Schema.TaggedStruct("Unsigned", { id: Hash.schema, calls: Hash.schema }),
-  Schema.TaggedStruct("Sent", { calls: Hash.schema, sent: pending, raw: absent(Hex.schema) }),
+  Schema.TaggedStruct("Sent", {
+    calls: Hash.schema,
+    sent: pending,
+    raw: absent(Hex.schema),
+    mined: absent(Schema.Array(Hash.schema)),
+  }),
 ]);
 
 export type Kept = typeof Kept.Type;
