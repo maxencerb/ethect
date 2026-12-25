@@ -4,10 +4,13 @@
  */
 import { Clock, Duration, Effect, Layer } from "effect";
 
-/** The longest pause that is made short. Longer ones are time limits: a node has all of theirs. */
-const SHORT = 5_000;
+/**
+ * The longest pause that is made short, in ms. Longer ones are time limits: a node has all of
+ * theirs.
+ */
+const LONGEST = 5_000;
 
-const ahead = (real: Clock.Clock): Clock.Clock => {
+const ahead = (real: Clock.Clock, longest = LONGEST): Clock.Clock => {
   let ahead = 0;
   const millis = () => real.currentTimeMillisUnsafe() + Math.round(ahead);
   const nanos = () => BigInt(Math.round(ahead)) * 1_000_000n;
@@ -20,7 +23,7 @@ const ahead = (real: Clock.Clock): Clock.Clock => {
     monotonicTimeNanos: Effect.sync(() => real.monotonicTimeNanosUnsafe() + nanos()),
     sleep: (duration) => {
       const all = Duration.toMillis(duration);
-      if (all > SHORT) return real.sleep(duration);
+      if (all > longest) return real.sleep(duration);
       // the clock is moved to the end of the pause: several at the same time end together
       return Effect.suspend(() => {
         const end = real.currentTimeMillisUnsafe() + ahead + all;
@@ -38,12 +41,14 @@ const ahead = (real: Clock.Clock): Clock.Clock => {
  * Runs an effect on a clock where a pause of five seconds or less takes a tenth of it, and the
  * clock then says that all of it went by. The node is a real one, and its answers take their time:
  * what is asked, and in which order, stays as it is. A time limit of five seconds or less is one of
- * those pauses: not for a test that has one.
+ * those pauses: a test that has one says its own `longest`.
  */
 export const hurry = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Clock.clockWith((real) => Effect.provideService(effect, Clock.Clock, ahead(real)));
 
-/** {@link hurry}, for every test of a suite: each has a clock of its own. */
-export const hurried = Layer.effect(Clock.Clock)(
-  Clock.clockWith((real) => Effect.sync(() => ahead(real))),
-);
+/**
+ * {@link hurry}, for every test of a suite: each has a clock of its own. `longest` is the longest
+ * pause that is made short, in ms.
+ */
+export const hurried = (longest?: number) =>
+  Layer.effect(Clock.Clock)(Clock.clockWith((real) => Effect.sync(() => ahead(real, longest))));
