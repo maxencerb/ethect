@@ -106,8 +106,9 @@ sent by both can be the same operation, which runs once.
 - **Then sends run side by side.** A smart account has many series of nonces. Each operation takes
   a free one, so a slow operation does not hold the next. Nor does one that a reorg took out of its
   block, and that nobody may send again: the next send takes another series. An operation that was
-  already on its way behind it, in the same series, cannot run without it, and is lost, as below. The
-  same can happen to one you send right after the reorg, while the chain is shorter than it was.
+  already on its way behind it, in the same series, cannot run without it: its wait goes on for as
+  long as the bundler has it. The same can happen to one you send right after the reorg, while the
+  chain is shorter than it was.
 - **It gives a [`Tx.Handle`](/reference/tx/wait/#txhandle)** of kind `"erc4337"`: its `id` is the
   hash of the operation. The hash of the transaction is known once a bundler has sent it.
 - **The receipts hold your logs only.** A bundle has the operations of several accounts in one
@@ -134,11 +135,9 @@ sent by both can be the same operation, which runs once.
   account that somebody deployed with no operation has none to name, and a node that refuses its logs
   does not say it: `TxDropped` then comes once the account has been there for 10 blocks, whatever
   `confirmations` is.
-- **One that is lost ends the wait with [`TxLost`](/reference/tx/failures/#txlost)**, reason
-  `UnknownBatch`, after two minutes: the bundler does not know it any more, or a reorg took out the
-  one before it in its series. It may still run: look at the balance before you send again. While
-  the bundler says that it has it, and nothing is missing before it, the wait goes on, as for a
-  transaction.
+- **One that the bundler lost ends the wait with [`TxLost`](/reference/tx/failures/#txlost)**, reason
+  `UnknownBatch`, once the bundler has not known it for two minutes. It may still run: look at the
+  balance before you send again. While the bundler has it, the wait goes on, as for a transaction.
 - **A first operation in doubt is given again.** Each send behind it first hands the bundler the
   same signed operation. It has the same hash, so it runs once. If that is no use, the send is
   refused, and the message says that nobody knows whether the first one is on its way.
@@ -216,11 +215,9 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
       <Request to="node" method="eth_getCode">when no log says it: was it there 10 blocks ago? This one is then `dropped`, and `pending` until then</Request>
     </Case>
     <Case when="the chain says nothing of it either">
-      <Request to="other" label="the bundler" method="eth_getUserOperationByHash">does it still have it? It is not asked when a reorg took out the one before it in its series</Request>
-      <Case when="it does not, or that one is gone: at three looks in a row, and for two minutes">
-        <Request to="other" label="the bundler" method="pimlico_getUserOperationStatus">Alto answers nothing to the one above for an operation that waits. Here it says that it has it, and the two minutes start again. It is not asked when that one is gone</Request>
-        <Case when="it does not say so" fails="`TxLost`">nobody can say whether it will run</Case>
-      </Case>
+      <Request to="other" label="the bundler" method="eth_getUserOperationByHash">does it still have it?</Request>
+      <Request to="other" label="the bundler" method="pimlico_getUserOperationStatus">once it has not for a minute. Alto gives nothing by the hash of an operation that waits, and says here that it has it: the two minutes start again. With no answer, nobody can say, and `Tx.wait` asks again</Request>
+      <Case when="it does not, at three looks in a row, and for two minutes" fails="`TxLost`">nobody can say whether it will run</Case>
     </Case>
     <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
   </Phase>

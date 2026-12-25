@@ -28,6 +28,8 @@ const listed: Readonly<Record<string, string>> = {
     "getBadBlocks|getRawBlock|getRawBlockAccessList|getRawHeader|getRawReceipts|" +
     "getRawTransactions?|storageRangeAt|traceBlock|traceBlockByHash|traceBlockByNumber|traceCall|" +
     "traceCallMany|traceTransaction",
+  pimlico: "getUserOperationGasPrice|getUserOperationStatus",
+  rundler: "getUserOperationGasPrice",
 };
 
 const reads = new RegExp(
