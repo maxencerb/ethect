@@ -16,6 +16,7 @@ import {
 } from "viem";
 import { verifyHash } from "viem/actions";
 import * as Message from "../../src/crypto/Message.ts";
+import * as Account1271 from "../../src/crypto/signature/account.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import {
   Address,
@@ -406,6 +407,54 @@ oneAnvil("Signature.verify on a node", (it) => {
     }),
   );
 
+  it.effect("says no for an account that crashes, and asks the node once more", () =>
+    Effect.gen(function* () {
+      const { deployed, wrapped, ofAlice } = yield* world;
+      const crashes = {
+        "an opcode that does not exist": "0xfe",
+        "a loop with no end": "0x5b600056",
+        "nothing on the stack": "0x01",
+        "a jump to nowhere": "0x600056",
+      } as const;
+      for (const [name, code] of Object.entries(crashes)) {
+        yield* Anvil.setCode(deployed, code);
+        for (const signature of [ofAlice, "0x", wrapped(ofAlice)] as const) {
+          const counting = Counting.make();
+          const claim = { address: deployed, message, signature };
+          assert.isFalse(
+            yield* Signature.verifyMessage(claim).pipe(counting.provide),
+            `${name}: ${signature}`,
+          );
+          const asked = signature === ofAlice ? [undefined] : [deployed, undefined];
+          assert.deepStrictEqual(
+            calls(counting).map((to) => to?.toLowerCase()),
+            asked,
+          );
+        }
+      }
+    }),
+  );
+
+  it.effect("tells a call that ends well from one that reverts or crashes", () =>
+    Effect.gen(function* () {
+      const { deployed } = yield* world;
+      const ended = (code: Hex.Hex, data: Hex.Hex = "0x") =>
+        Effect.andThen(
+          Anvil.setCode(deployed, code),
+          Eth.call({ data: Account1271.attempt(deployed, data) }, "latest"),
+        );
+      assert.strictEqual(yield* ended("0x00"), "0x01");
+      assert.strictEqual(yield* ended("0x"), "0x01");
+      assert.strictEqual(yield* ended("0x60006000fd"), "0x00");
+      assert.strictEqual(yield* ended("0xfe"), "0x00");
+      // ends well for the 32 bytes `5c…5c` alone, and crashes when it is sent anything else
+      const picky = `0x7f${"5c".repeat(32)}5f3514602857fe5b36602014603157fe5b00` as const;
+      assert.strictEqual(yield* ended(picky, `0x${"5c".repeat(32)}`), "0x01");
+      assert.strictEqual(yield* ended(picky, `0x${"5c".repeat(33)}`), "0x00");
+      assert.strictEqual(yield* ended(picky), "0x00");
+    }),
+  );
+
   it.effect("fails when the node does not say whether the account is there", () =>
     Effect.gen(function* () {
       const { deployed, wrapped, ofAlice } = yield* world;
@@ -507,11 +556,10 @@ oneAnvil("Signature.verify on a node", (it) => {
       );
       for (const signature of [...short, ...whole]) {
         for (const address of [...precompiles, half]) {
-          const signed = yield* Signature.verifyMessage({ address, message, signature }).pipe(
-            // a precompile given what it does not take: the node fails, and says yes to nothing
-            Effect.catchTag("RpcError", () => Effect.succeed(false)),
+          assert.isFalse(
+            yield* Signature.verifyMessage({ address, message, signature }),
+            `${address} ${signature}`,
           );
-          assert.isFalse(signed, `${address} ${signature}`);
         }
         assert.isTrue(yield* Signature.verifyMessage({ address: yes, message, signature }));
       }

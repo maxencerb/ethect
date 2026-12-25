@@ -74,7 +74,7 @@ const callback = (lookup: OffchainLookup, response: Hex.Hex): Effect.Effect<Hex.
  * A batch answered here tells the contract which of its queries failed, and
  * the contract judges. When a gateway did not answer and the contract then
  * reverts, the read fails with what the gateway did: a gateway that is down is
- * not a contract that says no. A gateway that refused, with a 4xx, did
+ * not a contract that says no. A gateway that refused, with a 4xx but no 429, did
  * answer: the read then fails with the revert of the contract.
  */
 export const following = ({ call }: Pick<Reader, "call">, servers: Servers): Following => {

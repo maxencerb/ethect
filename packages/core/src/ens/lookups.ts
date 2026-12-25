@@ -7,6 +7,7 @@ import type * as Call from "../call/Call.ts";
 import { LOCAL_BATCH } from "../call/ccip/batch.ts";
 import * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
+import { quoted } from "../internal/quoted.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
@@ -56,6 +57,15 @@ const NO_NAME = "Not a valid name: 64 hex digits, which may be a private key. No
  */
 const ADDRESS = /^(?:0x[^.]*|[0-9a-f]{40,})$/i;
 
+/**
+ * A name with nothing before or after one of its dots, as each is while it is typed. It is answered
+ * before `normalize` is asked, which reads its tables to say so.
+ */
+const UNFINISHED = /^\.|\.\.|\.$/;
+
+const MISSING =
+  "Not a valid name: a part of it is missing, before or after a dot. A name reads as alice.eth";
+
 /** What is wrong with an address typed where a name goes, as `Address.make` says it. */
 const noName = (typed: string): string =>
   Result.match(Address.makeResult(typed), {
@@ -70,6 +80,7 @@ const noName = (typed: string): string =>
  * who mistyped one would read that the name is fine.
  */
 const spelled = (name: string): Result.Result<string, EnsError> => {
+  if (UNFINISHED.test(name)) return Result.fail(invalidName(MISSING));
   const normal = normalize(name);
   // full width letters are normalised to those of an address
   const read = Result.getOrElse(normal, () => name);
@@ -101,15 +112,14 @@ export const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
       );
 
 /**
- * What the resolver of a name answers to a call of one of its functions, given
+ * What the resolver of a normalised name answers to a call of one of its functions, given
  * the node of the name: the bytes it returned, or none.
  */
 const record = Effect.fnUntraced(function* (
   { resolver: universal, read }: Pick<Resolving, "resolver" | "read">,
-  name: string,
+  normal: string,
   call: (node: Hex.Hex) => Effect.Effect<Hex.Hex, AbiError>,
 ): Effect.fn.Return<Option.Option<Hex.Hex>, EnsError | Transport.Error> {
-  const normal = yield* normalized(name);
   // what is asked of the resolver does not encode: a key that is no text
   const data = yield* Effect.mapError(call(namehash(normal)), ({ message }) => resolver(message));
   const resolve = Resolver.resolve(dnsEncoded(normal), data, [LOCAL_BATCH]);
@@ -154,9 +164,18 @@ const addressOf = (data: Hex.Hex) =>
     Effect.map((bytes) => bytes.toLowerCase() as Address.Address),
   );
 
+/** The address a normalised name is written with: `0xd8da…6045.eth`, or the same without `0x`. */
+const writtenWith = (name: string): string | undefined => {
+  const digits = /^(?:0x)?([0-9a-f]{40})\./.exec(name)?.[1];
+  return digits && `0x${digits}`;
+};
+
 /**
  * The address a name points to: `addr(node)`, or `addr(node, coinType)` for
  * its address on the chain asked for. None when the record is empty or zero.
+ *
+ * Anybody can register `0xd8da…6045.eth`, and strangers hold those of well known accounts. Somebody
+ * who typed it means the address: a name written with one that leads elsewhere is refused.
  */
 export const address: (
   ens: Resolving,
@@ -164,22 +183,35 @@ export const address: (
   Effect.fnUntraced(function* (name, options) {
     const chainId = options?.chainId;
     const coinType = chainId === undefined ? undefined : yield* coinTypeOf(chainId);
-    const answer = yield* record(ens, name, (node) =>
+    const normal = yield* normalized(name);
+    const answer = yield* record(ens, normal, (node) =>
       coinType === undefined
         ? Fn.encode(Resolver.addr(node))
         : Fn.encode(Resolver.addrOf(node, coinType)),
     );
-    if (Option.isNone(answer)) return Option.none();
-    const found = yield* coinType === undefined
-      ? decoded(Resolver.addr, answer.value)
-      : addressOf(answer.value);
-    return isZero(found) ? Option.none() : Option.some(found);
+    const found = Option.isNone(answer)
+      ? Option.none()
+      : Option.some(
+          yield* coinType === undefined
+            ? decoded(Resolver.addr, answer.value)
+            : addressOf(answer.value),
+        ).pipe(Option.filter((to) => !isZero(to)));
+    const meant = writtenWith(normal);
+    if (meant !== undefined && Option.getOrUndefined(found) !== meant) {
+      const leads = Option.isNone(found) ? "nowhere" : `to another account, ${found.value}`;
+      const what = `${quoted(name)} is an address with ${quoted(normal.slice(normal.indexOf(".")))} after it`;
+      return yield* Effect.fail(
+        invalidName(`${what}. As a name it leads ${leads}: write the address alone`),
+      );
+    }
+    return found;
   });
 
 /**
  * The primary name of an address, on Ethereum or on the chain asked for. The
  * Universal Resolver checks that the name resolves back to the address. A name that is not in
- * normalised form is no answer either: it only looks like the name it would normalise to.
+ * normalised form is no answer either: it only looks like the name it would normalise to. Nor is
+ * one written with the address of somebody else, which would be shown in place of this one.
  */
 export const name: (
   ens: Resolving,
@@ -193,14 +225,18 @@ export const name: (
     const answer = yield* answered(ens.read({ to: ens.resolver, data: reverse }));
     return Option.filter(
       Option.map(answer, (primary) => primary.name),
-      (primary) => primary !== "" && Result.getOrUndefined(spelled(primary)) === primary,
+      (primary) =>
+        primary !== "" &&
+        Result.getOrUndefined(spelled(primary)) === primary &&
+        (writtenWith(primary) ?? address) === address,
     );
   });
 
 /** A text record of a name. None when the record is empty. */
 export const text: (ens: Resolving) => (name: string, key: string) => Lookup<string> = (ens) =>
   Effect.fnUntraced(function* (name, key) {
-    const answer = yield* record(ens, name, (node) => Fn.encode(Resolver.text(node, key)));
+    const normal = yield* normalized(name);
+    const answer = yield* record(ens, normal, (node) => Fn.encode(Resolver.text(node, key)));
     if (Option.isNone(answer)) return answer;
     const value = yield* decoded(Resolver.text, answer.value);
     return value === "" ? Option.none() : Option.some(value);

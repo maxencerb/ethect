@@ -52,8 +52,9 @@ const SUFFIX = 32;
  * `Call.block` or the latest. Asked of the node itself: no reader is needed.
  *
  * A call that reverts is a no: the account refused, could not be deployed, or
- * has no code and the bytes are no signature of a key. Anything else the node
- * answers is a failure, since it says nothing of the signature.
+ * has no code and the bytes are no signature of a key. So is an account that crashes, which the
+ * validator sees by itself. Anything else the node answers is a failure, since it says nothing
+ * of the signature.
  */
 export const ask: (
   address: Address.Address,
