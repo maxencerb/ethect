@@ -53,6 +53,34 @@ Call it again with the same key. What it does depends on how far the last visit 
 | closed while the wallet was asking | fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `Unanswered` |
 | stopped while a key of the program signed | sends it, once |
 
+### Other calls under the key
+
+One key is one payment. Other calls under it are not sent, and fail with a
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `OtherCalls`. Its `sent` is what was sent, and
+`Tx.wait` takes it.
+
+A call that holds a date is another call at each click. Take a deadline from the order, and not from
+the clock: the call is then the same after a reload.
+
+```ts title="swap.ts"
+import { type Address, Fn, Tx } from "@ethect/core";
+
+const swap = Fn.make("function swap(uint256 amount, uint256 deadline)");
+
+interface Order {
+  readonly id: string;
+  readonly amount: bigint;
+  /** When it was made, in seconds. */
+  readonly madeAt: bigint;
+}
+
+export const fill = (router: Address.Address, order: Order) =>
+  Tx.sendOnce(
+    { to: router, data: swap(order.amount, order.madeAt + 3600n) },
+    { key: `order-${order.id}` },
+  );
+```
+
 ## Tx.Once
 
 The service that keeps what was sent, and says who may write it. Give one of its layers.

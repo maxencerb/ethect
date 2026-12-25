@@ -13,6 +13,7 @@
  *     the signer did not say      what is there stays
  *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
  *                                 the node has them not, are sent again
+ *     of other calls              → TxUnsupported OtherCalls
  *   "Unsigned"                    nothing was sent, and whoever wrote it may still be about to. Each
  *                                 signs, and one of them finds it there: the others take what that one sent
  *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With a batch
@@ -49,7 +50,7 @@ import { sender } from "../signer/local/sender.ts";
 import { Sender, type Signed } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
-import { isOutcome, TxLost, TxOnceError, TxReverted } from "./errors.ts";
+import { isOutcome, TxLost, TxOnceError, TxReverted, TxUnsupported } from "./errors.ts";
 import { limited, timedOut } from "./limited.ts";
 import * as Kept from "./once/kept.ts";
 import { Once } from "./once/service.ts";
@@ -131,14 +132,24 @@ const unsure = (key: string) =>
     }),
   });
 
+const otherCalls = (key: string, sent: Pending) =>
+  new TxUnsupported({
+    reason: { _tag: "OtherCalls", sent },
+    message: `Other calls were sent under the key "${key}", and these were not. One key is one payment: another payment takes another key. Calls that hold a date, such as a deadline, are other calls each time they are made: make them once, and keep them`,
+  });
+
 /** Somebody else signed under the key first. What was signed here did not leave. */
 class Overtaken extends Data.TaggedError("Overtaken")<{}> {}
 
 /** What was under a key, of these calls. `undefined`: nothing was sent, and they may be signed. */
-const read = ({ key }: Asked, text: string): Effect.Effect<Sent | undefined, TxLost> => {
+const read = (
+  { key, contents }: Asked,
+  text: string,
+): Effect.Effect<Sent | undefined, TxLost | TxUnsupported> => {
   const kept = Option.getOrUndefined(Kept.fromJson(text));
   if (kept?._tag === "Unsigned") return Effect.undefined;
   if (kept?.sent === undefined) return Effect.fail(unsure(key));
+  if (kept.calls !== contents) return Effect.fail(otherCalls(key, kept.sent));
   return Effect.succeed({
     text,
     pending: kept.sent,
@@ -328,7 +339,7 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain): boolean =>
 /**
  * Sends calls once under a key, through a double click, a reload or a crash. What was sent under the
  * key already is waited for, and nothing is signed. The key names the payment, an invoice for one,
- * and not the click.
+ * and not the click: other calls under it are not sent, and fail with a `Tx.Unsupported` `OtherCalls`.
  *
  * The receipts are given as `Tx.send` gives them, each time. A key is free again when nothing was
  * sent, or when all of it reverted or was dropped. After a {@link TxLost} with a wallet, somebody

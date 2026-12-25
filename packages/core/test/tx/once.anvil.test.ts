@@ -1,15 +1,26 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
 import { Alice, carol } from "../signer/local/kit.ts";
 import { quickly } from "./kit.ts";
 
 const key = "invoice-7";
 const pay = Tx.sendOnce({ to: carol.address, value: 7n }, { key }).pipe(quickly);
 const Stored = Layer.provideMerge(Tx.Once.stored, KeyValueStore.layerMemory);
+
+/** What is under the key once something was sent. */
+const sent = Effect.gen(function* () {
+  const store = yield* KeyValueStore.KeyValueStore;
+  let text: string | undefined;
+  const look = Effect.map(store.get(key), (there) => void (text = there));
+  yield* Effect.repeat(Effect.andThen(Effect.sleep("5 millis"), look), {
+    until: () => text?.includes('"Sent"') === true,
+  });
+});
 
 anvil("Tx.sendOnce", (it) => {
   it.effect("the money moves once: many clicks, then a page that knows only the store", () =>
@@ -27,6 +38,31 @@ anvil("Tx.sendOnce", (it) => {
       const again = yield* Effect.provide(pay, Alice);
       assert.notStrictEqual(again.transactionHash, reloaded.transactionHash);
       assert.strictEqual(yield* Eth.getBalance(carol.address), before + 14n);
+    }).pipe(Effect.provide(Stored)),
+  );
+
+  it.effect("sped up by its owner: the next one finds what took its place, and pays nothing", () =>
+    Effect.gen(function* () {
+      const before = yield* Eth.getBalance(carol.address);
+      yield* Chain.automine(false);
+      // the page stops waiting, and has what was sent
+      const waiting = yield* Effect.forkChild(Effect.flip(Effect.provide(pay, Alice)));
+      yield* sent;
+      yield* Fiber.interrupt(waiting);
+      const late = yield* Effect.flip(
+        Effect.provide(Tx.sendOnce({ to: carol.address, value: 8n }, { key }), Alice),
+      );
+      if (late._tag !== "TxUnsupported" || late.reason._tag !== "OtherCalls") {
+        return assert.fail(`${late._tag}: ${late.message}`);
+      }
+      const faster = yield* Effect.provide(Tx.speedUp(late.reason.sent), Alice);
+      yield* Chain.automine(true);
+      yield* Chain.mine();
+
+      const receipt = yield* Effect.provide(pay, Alice);
+      if (faster._tag !== "Transactions") return assert.fail(faster._tag);
+      assert.deepStrictEqual([receipt.transactionHash], [...faster.hashes]);
+      assert.strictEqual(yield* Eth.getBalance(carol.address), before + 7n);
     }).pipe(Effect.provide(Stored)),
   );
 });

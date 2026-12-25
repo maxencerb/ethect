@@ -73,6 +73,14 @@ const failure = <E extends Failure>(
 
 const bare = [[{}]] as const;
 const message = "What went wrong";
+/** What was sent, with no address that JSON writes in another case. */
+const batch = {
+  _tag: "Handle",
+  kind: "eip5792",
+  id: "0x1",
+  from: Address.makeUnsafe(`0x${"11".repeat(20)}`),
+  chainId: 1,
+} as const;
 const other = `0x${"cd".repeat(32)}` as const;
 const at = "2026-12-24T09:30:00.000Z";
 
@@ -126,6 +134,7 @@ failure<Tx.Unsupported>(
     Simulation: bare,
     Creation: bare,
     Replacement: bare,
+    OtherCalls: [[{ sent: batch }]],
   },
   Err.schema(Tx.Unsupported),
 );

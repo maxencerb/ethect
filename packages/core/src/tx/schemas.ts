@@ -109,15 +109,18 @@ export const txLost = once<typeof TxLost>(() =>
 
 export const txUnsupported = once<typeof TxUnsupported>(() =>
   ofClass(TxUnsupported, "TxUnsupported", {
-    reason: bare<TxUnsupported["reason"]["_tag"]>([
-      "Atomic",
-      "UpgradeRejected",
-      "Capability",
-      "Gas",
-      "Signing",
-      "Simulation",
-      "Creation",
-      "Replacement",
+    reason: Schema.Union([
+      Schema.TaggedStruct("OtherCalls", { sent: pendingSchema }),
+      bare<TxUnsupported["reason"]["_tag"]>([
+        "Atomic",
+        "UpgradeRejected",
+        "Capability",
+        "Gas",
+        "Signing",
+        "Simulation",
+        "Creation",
+        "Replacement",
+      ]),
     ]),
     message: Schema.String,
   }),

@@ -622,6 +622,64 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
     );
   });
 
+  it.effect("other calls under the key are not sent, and the failure has what was", () =>
+    Effect.gen(function* () {
+      const node = MockPool.make();
+      const { send, asked, store, provide } = page(mined(node), { node });
+      yield* send();
+      const text = store.held.get(key);
+      const others = [
+        { ...pay, value: 2n },
+        { ...pay, to: alice },
+        { ...pay, data: "0x01" },
+        [pay, pay],
+      ] as const;
+      for (const calls of others) {
+        const error = yield* Effect.flip(send(calls));
+        assert(error._tag === "TxUnsupported" && error.reason._tag === "OtherCalls");
+        assert.include(error.message, key);
+        const { sent } = error.reason;
+        assert.deepStrictEqual(sent, pending);
+        const [receipt] = yield* provide(Tx.wait(sent));
+        assert.strictEqual(receipt!.transactionHash, hash);
+      }
+      assert.strictEqual(asked(), 1);
+      assert.strictEqual(store.held.get(key), text);
+      // a list of the same call is the same payment
+      assert.strictEqual(
+        ((yield* send([pay])) as Array<Receipt.Receipt>)[0]!.transactionHash,
+        hash,
+      );
+    }),
+  );
+
+  it.effect("other calls at the same time wait for the first, and fail", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const { provide, asked } = page(() => Effect.as(Deferred.await(answer), pending));
+      const first = yield* Effect.forkChild(provide(Tx.sendOnce(pay, { key })));
+      while (asked() === 0) yield* Effect.yieldNow;
+      const second = yield* Effect.forkChild(
+        Effect.flip(provide(Tx.sendOnce({ to: alice }, { key }))),
+      );
+      yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+      assert.isUndefined(second.pollUnsafe());
+      yield* Deferred.succeed(answer, undefined);
+      assert.strictEqual((yield* Fiber.join(second))._tag, "TxUnsupported");
+      assert.strictEqual(asked(), 1);
+      yield* Fiber.interrupt(first);
+    }),
+  );
+
+  it.effect("other calls, where a wallet did not answer: somebody has to look first", () =>
+    Effect.gen(function* () {
+      const { send, asked } = page(() => Effect.fail(lost(unknown)));
+      yield* Effect.flip(send());
+      assert.strictEqual((yield* Effect.flip(send({ to: alice, value: 1n })))._tag, "TxLost");
+      assert.strictEqual(asked(), 1);
+    }),
+  );
+
   it.effect("sent on another chain: it says so, and signs nothing", () =>
     Effect.gen(function* () {
       const first = page(() => Effect.succeed({ ...pending, chainId: 10 }));
