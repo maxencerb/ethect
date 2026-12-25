@@ -624,7 +624,10 @@ describe("a wallet given for a chain, which its user moves with no word", () => 
     );
   });
 
-  it.effect("one that refuses to say its chain is believed, and its answers are not kept", () =>
+  it.effect.each([
+    { capacity: undefined, kept: "in memory and in a store" },
+    { capacity: 0, kept: "in a store alone" },
+  ])("one that refuses to say its chain is believed, and not kept: $kept", ({ capacity }) =>
     Effect.gen(function* () {
       const refused = RpcError.fromWire({ code: 4001, message: "User rejected the request." });
       const { base, current, layer } = moved(
@@ -633,6 +636,8 @@ describe("a wallet given for a chain, which its user moves with no word", () => 
       );
       const store = new Map<string, string>();
       const caching = Call.caching({
+        capacity,
+        functions: [Call.rule(Erc20.decimals, { capacity })],
         store: Effect.succeed({
           get: (key: string) => Effect.sync(() => store.get(key)),
           set: (key: string, value: string) => Effect.sync(() => void store.set(key, value)),

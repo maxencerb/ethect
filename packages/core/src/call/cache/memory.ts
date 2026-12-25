@@ -250,7 +250,7 @@ const make = (
   // at a block hash, an answer the contract gave holds for good, as the function keeps it
   const atHash = kept?.("Infinity") ?? "Infinity";
   const never = rule.capacity <= 0;
-  const mayKeep = !never && keeps(timeToLive);
+  const mayKeep = keeps(timeToLive);
 
   const serve = (
     pending: Pending,
@@ -301,8 +301,9 @@ const make = (
           ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, fiber))
           : serve(pending, keep, fiber);
       const kept: Kept = { doubted: false };
-      // at a block hash, the answer is of the chain that has the block
-      const isSure = !mayKeep || (!blockless && atSettled(key));
+      // kept nowhere: with no room, unless there is a store. At a block hash, the answer is of the
+      // chain that has the block
+      const isSure = !mayKeep || (never && keep === undefined) || (!blockless && atSettled(key));
       return Effect.onExit(
         isSure ? served : Effect.provideService(served, Keeping, kept),
         (exit) => {
