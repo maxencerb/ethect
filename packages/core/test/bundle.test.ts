@@ -24,6 +24,24 @@ const entries = [
 /** Where a module of a test is served from: a path in `src`, which the build marks as it marks the package. */
 const served = (name: string) => `/virtual/src/${name}.ts`;
 
+type Transform = (this: any, code: string, id: string) => unknown;
+
+/** The plugin, with what it made of each module: a hundred programs here are of the same sources. */
+const remembering = <P extends { readonly transform: Transform }>(plugin: P): P => {
+  const made = new Map<string, { readonly code: string; readonly output: unknown }>();
+  return {
+    ...plugin,
+    transform(this: unknown, code: string, id: string) {
+      const before = made.get(id);
+      if (before?.code === code) return before.output;
+      const output = plugin.transform.call(this, code, id);
+      made.set(id, { code, output });
+      return output;
+    },
+  };
+};
+const plugins = [remembering(effectByModule), remembering(pureDefinitions)];
+
 /**
  * What a bundler keeps of a program: the sources go through the marks the build puts on what
  * a module defines as it loads, so this is what an application gets of the built package.
@@ -44,8 +62,7 @@ const bundled = async (
     logLevel: "silent",
     define: { "import.meta.env.DEV": JSON.stringify(dev) },
     plugins: [
-      effectByModule,
-      pureDefinitions,
+      ...plugins,
       {
         name: "program",
         resolveId: (id) => (id === "program" ? "\0program" : id in modules ? served(id) : null),
@@ -73,7 +90,7 @@ const bundled = async (
 };
 
 // A bundler runs in each test: it is given time, since the whole suite runs beside it.
-describe("bundle", { timeout: 60_000 }, () => {
+describe("bundle", { timeout: 60_000, concurrent: true }, () => {
   it("an application that imports nothing ships zero bytes", async () => {
     const forEffects = entries.map((from) => `import ${from};`).join("\n");
     const unused = entries.map((from, index) => `import * as Entry${index} from ${from};`);

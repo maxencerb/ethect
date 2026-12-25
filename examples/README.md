@@ -31,7 +31,16 @@ the variables of your shell from a script. The commands of the READMEs that take
 and `wallet`.
 The script `dev` of an app does it for you.
 
-From the root, `vp run examples` builds the library, then type checks and tests all of them.
+## Tests
+
+From the root, `vp run examples` builds the library, then type checks and tests all the apps.
+
+In an app, `vp test` runs its main path and the failures that matter most. The rest runs at night: it
+is in blocks that start with `describe.runIf(process.env["NIGHT"])`. `NIGHT=1 vp test` runs it all, and
+from the root `vp run examples:night` does so for every app.
+
+A page is tested as `vp build` makes it, in Chromium, on a chain of its own. Where an app waits for ten
+seconds, its test calls `app.faster(5)` and waits for two.
 
 ## How they are written
 
@@ -49,7 +58,8 @@ What runs the apps for development and tests. An app never imports it from `src/
 | `@ethect/examples-devnet/vite`    | `devnet()`: `vp dev` with a chain, its contracts, and two wallets in the page                                       |
 | `@ethect/examples-devnet/browser` | `appTest(root)`: a `test` whose `app` is the page in Chromium, on a chain of its own                                |
 |                                   | `pageTest(root)`: the same without the chain and the wallets                                                        |
-|                                   | `serve(config, onCleanup)`: the server of one more page, for one test file                                          |
+|                                   | `serve(config)`: the address of one more app, built and served                                                      |
+|                                   | `app.faster(5)`: from now on, time goes five times faster in the page                                               |
 | `@ethect/examples-devnet`         | `Devnet`: the contracts below on a chain. `Local`: an empty chain, several, or a fork                               |
 |                                   | `deploy`, `deployToken`, `deployNames` for ENS, `Addresses`, and `eventually`, that waits for an answer to be right |
 

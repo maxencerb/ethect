@@ -22,7 +22,7 @@ export const devnet = <E = never>(options: Pick<Devnet.Options<E>, "contracts"> 
   let testing = false;
   return {
     name: "devnet",
-    apply: "serve",
+    apply: (_, { command, mode }) => command === "serve" || mode === "test",
     config: async (_, { mode }) => {
       testing = mode === "test"; // each test starts a chain of its own: see `browser.ts`
       if (testing) return;

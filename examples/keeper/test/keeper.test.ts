@@ -4,7 +4,7 @@ import { Effect, Layer, Logger, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, Hash, Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
+import { Anvil, Eth } from "@ethect/core/rpc";
 import { Addresses } from "@ethect/examples-devnet";
 import { createMarket, ether, usd } from "../contracts/deploy.ts";
 import { Alerts } from "../src/Alerts.ts";
@@ -30,7 +30,7 @@ const liquidatesAliceAlone = Effect.fnUntraced(function* (existing?: Address.Add
   yield* world.borrow(BOB, { ether: 1, dollars: 1_000 });
   yield* Effect.gen(function* () {
     yield* world.setPrice(2_800);
-    yield* debtOf(world, ALICE).pipe(isGone);
+    yield* Anvil.mine().pipe(Effect.andThen(debtOf(world, ALICE)), isGone);
   }).pipe(Effect.provide(keeping({ ...world, file: yield* temporaryFile })));
 
   assert.isAbove(Number(yield* debtOf(world, BOB)), 0);
@@ -44,19 +44,6 @@ const liquidatesAliceAlone = Effect.fnUntraced(function* (existing?: Address.Add
 layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", (it) => {
   it.effect("liquidates a position when the price falls, and leaves the others", () =>
     liquidatesAliceAlone(),
-  );
-
-  it.effect("takes all of the collateral when it is worth less than the debt", () =>
-    Effect.gen(function* () {
-      const world = yield* setUp();
-      yield* world.borrow(ALICE, { ether: 1, dollars: 2_500 });
-      yield* Effect.gen(function* () {
-        yield* world.setPrice(2_000);
-        yield* debtOf(world, ALICE).pipe(isGone);
-      }).pipe(Effect.provide(keeping(world)));
-      const collateral = yield* Erc20(world.params.collateralToken).balanceOf(KEEPER);
-      assert.strictEqual(collateral, ether(1));
-    }),
   );
 
   it.effect("says that a market does not exist", () =>
@@ -133,6 +120,23 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
       ]);
     }),
   );
+});
+
+describe.runIf(process.env["NIGHT"])("at night", () => {
+  layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", (it) => {
+    it.effect("takes all of the collateral when it is worth less than the debt", () =>
+      Effect.gen(function* () {
+        const world = yield* setUp();
+        yield* world.borrow(ALICE, { ether: 1, dollars: 2_500 });
+        yield* Effect.gen(function* () {
+          yield* world.setPrice(2_000);
+          yield* Anvil.mine().pipe(Effect.andThen(debtOf(world, ALICE)), isGone);
+        }).pipe(Effect.provide(keeping(world)));
+        const collateral = yield* Erc20(world.params.collateralToken).balanceOf(KEEPER);
+        assert.strictEqual(collateral, ether(1));
+      }),
+    );
+  });
 });
 
 const fork = process.env["MAINNET_RPC_URL"];

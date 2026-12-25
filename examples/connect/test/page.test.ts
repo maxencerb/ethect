@@ -61,37 +61,6 @@ describe.concurrent("every kind of wallet, in one list", () => {
     await expect.poll(() => standIns.run(standIns.sessions)).toHaveLength(0);
   });
 
-  test("asks the phone from two tabs", async ({ app }) => {
-    const { page } = app;
-    await pick(page, PHONE);
-    await code(page).click();
-    await expect(account(page, "Test phone")).toBeVisible();
-    const tab = await page.context().newPage();
-    await tab.goto("/");
-    await expect(account(tab, "Test phone")).toBeVisible();
-    await use(tab);
-    await page.bringToFront();
-    await use(page);
-    await tab.close();
-    await button(page, "Sign a message").click();
-    await expect(status(page)).toHaveText(/^Signed: 0x[0-9a-f]{100}/);
-  });
-
-  test("connects a passkey in a popup, and finds it after a reload", async ({ app, standIns }) => {
-    const { page } = app;
-    await pick(page, PASSKEY);
-    await expect(account(page, PASSKEY)).toBeVisible();
-    await use(page);
-    const opened = await standIns.run(standIns.coinbase.opened);
-    // the node it reads from is the one of the test, and no request leaves the machine
-    const { httpUrl } = await app.run(AnvilNode.AnvilNode);
-    const kept = await page.evaluate(() => JSON.stringify(Object.values(localStorage)));
-    expect(kept).toContain(new URL(httpUrl).host);
-    await page.reload();
-    await expect(account(page, PASSKEY)).toBeVisible();
-    expect(await standIns.run(standIns.coinbase.opened)).toBe(opened);
-  });
-
   test("connects the Safe around the page, with no click", async ({ app, standIns }) => {
     await app.page.goto("/stand-ins/safe.html");
     const page = app.page.frameLocator("iframe");
@@ -108,45 +77,83 @@ describe.concurrent("every kind of wallet, in one list", () => {
     await button(page, "Safe").click();
     await expect(account(page, "Safe")).toBeVisible();
   });
-
-  test("connects the app around the page, after its user agreed", async ({ app }) => {
-    const { page } = app;
-    // What the browser of Coinbase Wallet has: one provider, with this flag and no name, and no
-    // extension that announces itself.
-    await page.addInitScript(() => {
-      const event = "eip6963:announceProvider";
-      window.addEventListener(event, (announced) => announced.stopImmediatePropagation(), true);
-      let accounts: ReadonlyArray<string> = [];
-      const answers = {
-        eth_accounts: () => accounts,
-        eth_requestAccounts: () => (accounts = ["0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"]),
-        eth_chainId: () => "0x7a69",
-      };
-      Object.assign(window, {
-        ethereum: {
-          isCoinbaseBrowser: true,
-          request: async ({ method }: { method: keyof typeof answers }) => answers[method](),
-          on: () => {},
-          removeListener: () => {},
-        },
-      });
-    });
-    await page.reload();
-    await expect(account(page, "Coinbase Wallet")).toBeVisible();
-    await expect(button(page, "Change wallet")).toBeHidden();
-    await button(page, "Disconnect").click();
-    await button(page, "Connect a wallet").click();
-    await expect(list(page)).toHaveText(["Close", "Coinbase Wallet"]);
-  });
-
-  test("connects a key of the local node, with no prompt", async ({ app }) => {
-    await pick(app.page, "Local key");
-    await expect(account(app.page, "Local key")).toBeVisible();
-    await use(app.page);
-  });
 });
 
-describe.concurrent("what a user does in the middle", () => {
+describe
+  .runIf(process.env["NIGHT"])
+  .concurrent("every kind of wallet, in one list, at night", () => {
+    test("asks the phone from two tabs", async ({ app }) => {
+      const { page } = app;
+      await pick(page, PHONE);
+      await code(page).click();
+      await expect(account(page, "Test phone")).toBeVisible();
+      const tab = await page.context().newPage();
+      await tab.goto("/");
+      await expect(account(tab, "Test phone")).toBeVisible();
+      await use(tab);
+      await page.bringToFront();
+      await use(page);
+      await tab.close();
+      await button(page, "Sign a message").click();
+      await expect(status(page)).toHaveText(/^Signed: 0x[0-9a-f]{100}/);
+    });
+
+    test("connects a passkey in a popup, and finds it after a reload", async ({
+      app,
+      standIns,
+    }) => {
+      const { page } = app;
+      await pick(page, PASSKEY);
+      await expect(account(page, PASSKEY)).toBeVisible();
+      await use(page);
+      const opened = await standIns.run(standIns.coinbase.opened);
+      // the node it reads from is the one of the test, and no request leaves the machine
+      const { httpUrl } = await app.run(AnvilNode.AnvilNode);
+      const kept = await page.evaluate(() => JSON.stringify(Object.values(localStorage)));
+      expect(kept).toContain(new URL(httpUrl).host);
+      await page.reload();
+      await expect(account(page, PASSKEY)).toBeVisible();
+      expect(await standIns.run(standIns.coinbase.opened)).toBe(opened);
+    });
+
+    test("connects the app around the page, after its user agreed", async ({ app }) => {
+      const { page } = app;
+      // What the browser of Coinbase Wallet has: one provider, with this flag and no name, and no
+      // extension that announces itself.
+      await page.addInitScript(() => {
+        const event = "eip6963:announceProvider";
+        window.addEventListener(event, (announced) => announced.stopImmediatePropagation(), true);
+        let accounts: ReadonlyArray<string> = [];
+        const answers = {
+          eth_accounts: () => accounts,
+          eth_requestAccounts: () => (accounts = ["0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"]),
+          eth_chainId: () => "0x7a69",
+        };
+        Object.assign(window, {
+          ethereum: {
+            isCoinbaseBrowser: true,
+            request: async ({ method }: { method: keyof typeof answers }) => answers[method](),
+            on: () => {},
+            removeListener: () => {},
+          },
+        });
+      });
+      await page.reload();
+      await expect(account(page, "Coinbase Wallet")).toBeVisible();
+      await expect(button(page, "Change wallet")).toBeHidden();
+      await button(page, "Disconnect").click();
+      await button(page, "Connect a wallet").click();
+      await expect(list(page)).toHaveText(["Close", "Coinbase Wallet"]);
+    });
+
+    test("connects a key of the local node, with no prompt", async ({ app }) => {
+      await pick(app.page, "Local key");
+      await expect(account(app.page, "Local key")).toBeVisible();
+      await use(app.page);
+    });
+  });
+
+describe.runIf(process.env["NIGHT"]).concurrent("what a user does in the middle", () => {
   test("goes back from each wallet, with nothing left behind", async ({ app, standIns }) => {
     const { page } = app;
     await button(page, "Connect a wallet").click();
@@ -224,7 +231,7 @@ describe.concurrent("what a user does in the middle", () => {
   });
 });
 
-describe.concurrent("other browsers", () => {
+describe.runIf(process.env["NIGHT"]).concurrent("other browsers", () => {
   test("offers links to wallets on a phone, and no code", async ({ app }) => {
     const { page } = app;
     await page.addInitScript(() => {
@@ -258,6 +265,7 @@ describe.concurrent("other browsers", () => {
 
 test("takes no account from a node that is away, and says so", async ({ app }) => {
   const { page } = app;
+  await app.faster(5);
   app.node("down");
   await pick(page, "Local key");
   await expect(page.getByRole("alert")).toHaveText(/could not connect: .* failed$/);
