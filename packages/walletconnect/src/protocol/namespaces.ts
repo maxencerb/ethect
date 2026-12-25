@@ -17,6 +17,7 @@ import { Option, Result, Schema } from "effect";
 import * as Address from "@ethect/core/Address";
 import * as Read from "./read.ts";
 
+/** An account of a session, on one of its chains. */
 export interface Account {
   readonly address: Address.Address;
   readonly chainId: number;
