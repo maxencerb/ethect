@@ -43,8 +43,8 @@
     "@adraffy/ens-normalize": "^1.11.1",
     "@changesets/changelog-github": "^1.0.1",
     "@changesets/cli": "^3.0.3",
-    "@effect/platform-node": "4.2.1",
-    "@effect/vitest": "4.2.1",
+    "@effect/platform-node": "4.2.2",
+    "@effect/vitest": "4.2.2",
     "@noble/ciphers": "^2.4.0",
     "@noble/curves": "^2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -58,7 +58,7 @@
     "@scure/bip39": "^2.5.0",
     "@signinwithethereum/siwe": "^4.2.2",
     "@types/node": "^26.6.11",
-    "effect": "^4.2.1",
+    "effect": "^4.2.2",
     "entry-point-0.6": "npm:@account-abstraction/contracts@0.6.0",
     "entry-point-0.7": "npm:@account-abstraction/contracts@0.7.0",
     "entry-point-0.8": "npm:@account-abstraction/contracts@0.8.0",
@@ -84,7 +84,7 @@
       "starlight-links-validator": "^0.27.2"
     },
     "examples": {
-      "@effect/sql-sqlite-node": "4.2.1",
+      "@effect/sql-sqlite-node": "4.2.2",
       "@types/react": "^19.3.3",
       "@types/react-dom": "^19.3.0",
       "@vitejs/plugin-react": "^6.4.0",

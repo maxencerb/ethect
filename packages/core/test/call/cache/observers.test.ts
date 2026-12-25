@@ -3,7 +3,7 @@ import { Cache, Deferred, Effect, Fiber, MutableHashMap, Option } from "effect";
 
 // `Call.hydrate` brings the end of an entry Cache made down to the `until` it was sent with, in
 // an observer of the lookup's fiber: it runs after Cache's own, which gives the entry its end.
-// That is the order of Effect 4.2.1, not a promise of `Fiber.addObserver`. These tests say it
+// That is the order of Effect 4.2.2, not a promise of `Fiber.addObserver`. These tests say it
 // as Effect does: one that goes red after an upgrade of Effect is the cause of the others in
 // `hydrate.test.ts` and `across.test.ts`.
 describe("what Call.hydrate relies on in Effect", () => {

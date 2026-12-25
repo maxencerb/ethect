@@ -24,7 +24,7 @@ import { Caching, type Dehydrated, type Hydrated } from "./configuration.ts";
  * the lookup ends, and an observer of the lookup's fiber, told after, brings that end down to
  * the entry's `until`. A lookup interrupted keeps nothing, and the observer finds nothing.
  *
- * "Told after" is Effect 4.2.1's order, not a promise of `Fiber.addObserver`: a fiber calls its
+ * "Told after" is Effect 4.2.2's order, not a promise of `Fiber.addObserver`: a fiber calls its
  * observers in the order they were added, and `Cache`'s `runLookup` adds its own before the
  * lookup runs. Should that change, the tests of "what Call.hydrate relies on in Effect" go red,
  * which say it as Effect does, and so does the table's "served 40 s, then asked". Under
