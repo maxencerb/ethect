@@ -111,7 +111,7 @@ export const tip = (session: WalletConnect.Session, to: Address.Address) =>
 
 ## 3. Wire it
 
-A session works while its layer is open, so a page has one runtime. `Login` shows the code, or why the login failed:
+A session works while its layer is open, so the page builds one runtime and keeps it. `Login` shows the code, or why the login failed:
 
 <Files>
 ```ts title="page.ts"

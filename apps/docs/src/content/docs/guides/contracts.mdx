@@ -163,8 +163,8 @@ const rows = (owner: Address.Address, tokens: ReadonlyArray<Address.Address>) =>
   );
 ```
 
-**A list anyone can add to.** One address may be no token. With `mode: "result"` each balance is a `Result`, a success
-or the reason there is none. A node that is away still fails the whole, so it never reads as "holds nothing".
+**A list anyone can add to.** One address may be no token. With `mode: "result"` each balance is a `Result`: the value, or
+why that token gave none. When the node does not answer, the whole read fails: nobody takes that for an empty account.
 
 ```ts title="known.ts"
 import { Call, Erc20, type Address } from "@ethect/core";

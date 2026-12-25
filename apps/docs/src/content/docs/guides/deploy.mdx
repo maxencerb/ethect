@@ -131,8 +131,8 @@ export const ensure = Deploy.find(deployment).pipe(
 );
 ```
 
-In the constructor, `msg.sender` is then the factory. A contract that belongs to `msg.sender` is lost: pass its owner
-as an argument.
+In the constructor, `msg.sender` is then the factory. A contract that takes `msg.sender` as its owner belongs to the
+factory for good, and nobody can manage it. Pass the owner as an argument.
 
 **With other calls, in one signature.** A wallet that batches takes a deterministic deployment, and the calls that use
 the contract after it:

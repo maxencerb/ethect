@@ -46,8 +46,8 @@ export const allowed = Effect.map(Wallet.getPermissions(), (permissions) =>
 
 ## 3. Wire it
 
-The provider stands where a node would. `Eip1193.bare` makes it a transport, bare since it leaves out what reads
-contracts:
+The provider stands where a node would. `Eip1193.bare` makes it a transport, without the code that
+reads contracts:
 
 ```ts title="main.ts"
 import { Effect } from "effect";
