@@ -65,7 +65,8 @@ the app, whose page may sleep behind your wallet.
 | `Ended` | The proposal was answered already, or its time is over. |
 | a `Relay.Error` | The app was not told. Nothing is kept, and `approve` can be called again. |
 
-Once called, `approve` finishes even if the screen that called it closes.
+Once called, `approve` finishes even if the screen that called it closes. If the whole wallet closes before the app was
+told, the next start tells it: the user is not asked again.
 
 ## reject
 

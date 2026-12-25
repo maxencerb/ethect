@@ -27,6 +27,14 @@ const refusalOf = <A>(exit: Exit.Exit<A, unknown>): any =>
     ? exit.cause.reasons.map((reason) => "error" in reason && reason.error)[0]
     : undefined;
 
+/** A store with what another one holds now. */
+const copyOf = (store: KeyValueStore.KeyValueStore) =>
+  Effect.gen(function* () {
+    const copy = yield* App.store;
+    for (const key of yield* store.keys) yield* copy.set(key, (yield* store.get(key))!);
+    return copy;
+  }).pipe(Effect.orDie);
+
 describe("a code", () => {
   it.effect("shows what its app asks for", () =>
     Effect.gen(function* () {
@@ -509,6 +517,61 @@ describe("a no", () => {
 });
 
 describe("the next start", () => {
+  it.effect("finishes a yes that was cut off, and does not ask for it again", () =>
+    Effect.gen(function* () {
+      // closed before the app has what was approved, and before it has the key to read it with
+      for (const tag of [1102, 1101]) {
+        const relay = yield* memory;
+        const store = yield* App.store;
+        const phone = yield* Scope.make();
+        const reached = yield* Deferred.make<void>();
+        const wallet = yield* Scope.provide(
+          Phone.open(
+            {
+              ...relay,
+              publish: (message) =>
+                message.tag === tag
+                  ? Effect.andThen(Deferred.succeed(reached, undefined), Effect.never)
+                  : relay.publish(message),
+            },
+            store,
+          ),
+          phone,
+        );
+        const { settle, uri } = yield* Dapp.show(relay);
+        yield* wallet.pair(uri);
+        const settling = yield* Effect.forkChild(settle());
+        const { approve } = yield* Phone.next(wallet.proposals);
+        const properties = { atomic: "supported" };
+        yield* Effect.forkScoped(
+          Effect.exit(
+            approve({ chains: App.chains, accounts: [alice], sessionProperties: properties }),
+          ),
+        );
+        yield* Deferred.await(reached);
+        // what a process that is gone leaves in its store
+        const left = yield* copyOf(store);
+        yield* Scope.close(phone, Exit.void);
+
+        const again = yield* Phone.open(relay, left);
+        const { params, room } = yield* Fiber.join(settling);
+        assert.deepStrictEqual(params["sessionProperties"], properties);
+        const waiting = yield* Effect.forkChild(Phone.next(again.proposals));
+        yield* TestClock.adjust("1 second");
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* Fiber.interrupt(waiting);
+        assert.deepStrictEqual(
+          (yield* again.sessions).map(({ topic }) => topic),
+          [room.topic],
+        );
+        assert.deepStrictEqual(
+          (yield* left.keys).filter((key) => key.includes("/code/")),
+          [],
+        );
+      }
+    }),
+  );
+
   it.effect("has the proposal nobody answered, though the relay gives it no more", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
