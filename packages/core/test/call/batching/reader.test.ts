@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -1637,6 +1638,50 @@ describe("the requests of a group", () => {
 });
 
 describe("a caller that gives up", () => {
+  it.effect("holds no clock for a window that nobody waits in any more", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const windowed = <A, E>(read: Effect.Effect<A, E, Call.Reader | Transport.Transport>) =>
+        read.pipe(Effect.provide(layer), node.provide);
+      const layer = Call.batching({ window: "10 seconds" });
+      const slept: Array<string> = [];
+      const clock = yield* Clock.Clock;
+      const counting = Object.assign(Object.create(clock) as Clock.Clock, {
+        sleep: () =>
+          Effect.never.pipe(
+            Effect.onInterrupt(() => Effect.sync(() => void slept.push("stopped"))),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const one = yield* Effect.forkChild(echo(1n).at(TOKEN));
+        const two = yield* Effect.forkChild(echo(2n).at(TOKEN));
+        yield* settle;
+        yield* Fiber.interrupt(one);
+        assert.deepStrictEqual(slept, []);
+        yield* Fiber.interrupt(two);
+      }).pipe(Effect.provideService(Clock.Clock, counting), windowed);
+      yield* settle;
+      assert.deepStrictEqual(slept, ["stopped"]);
+      assert.lengthOf(node.requests, 0);
+    }),
+  );
+
+  it.effect("leaves no window behind: a read after it waits for a whole one", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      yield* Effect.gen(function* () {
+        const given = yield* Effect.forkChild(echo(1n).at(TOKEN));
+        yield* TestClock.adjust("6 millis");
+        yield* Fiber.interrupt(given);
+        const read = yield* Effect.forkChild(echo(2n).at(TOKEN));
+        yield* TestClock.adjust("6 millis");
+        assert.lengthOf(node.requests, 0);
+        yield* TestClock.adjust("4 millis");
+        assert.strictEqual(yield* Fiber.join(read), 2n);
+      }).pipe(Effect.provide(Call.batching({ window: "10 millis" })), node.provide);
+    }),
+  );
+
   /** Reads that wait 5 ms for each other: what a caller gives up on is still waiting. */
   const windowed = Effect.provide(Call.batching({ window: "5 millis" }));
 
