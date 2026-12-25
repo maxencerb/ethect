@@ -274,7 +274,7 @@ and a crash cannot hide a payment. What it fails with, the submit fails with, an
 not sent. Its nonce is free again.
 
 - **Of several transactions, it runs before each one.** When it fails after the first, the submit fails
-  with `Tx.Partial`: `sent` holds what went out.
+  with `Tx.Partial`: `sent` holds what went out, and `cause` what [the program failed with](/reference/signer/#failures).
 - **It takes a signer with a key.** A wallet, a Safe and a smart account send by themselves: `Tx.Unsupported`
   `Signing`, and nothing is asked.
 - **It has the payments, and nothing else.** The empty transaction that

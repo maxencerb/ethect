@@ -7,7 +7,7 @@
  * Written, an error is its tag and its fields; read back, it is an instance of its class, so
  * `instanceof`, its message and `catchTag` work on both sides.
  */
-import { Schema } from "effect";
+import { Cause, Schema, SchemaGetter } from "effect";
 import { BlobError } from "../../blob/errors.ts";
 import { DelegationSkipped } from "../../delegation/errors.ts";
 import { EvReplaced } from "../../events/errors.ts";
@@ -50,6 +50,24 @@ export const revertUnknown = once<typeof Revert.Unknown>(() =>
   }),
 );
 
+/** What `onSigned` failed with: any value, which a wire carries as it carries a defect. */
+const unknownError = () =>
+  Schema.instanceOf(Cause.UnknownError).pipe(
+    Schema.encodeTo(
+      Schema.TaggedStruct("UnknownError", { message: Schema.String, cause: Schema.Defect() }),
+      {
+        decode: SchemaGetter.transform(
+          ({ cause, message }) => new Cause.UnknownError(cause, message),
+        ),
+        encode: SchemaGetter.transform(({ cause, message }) => ({
+          _tag: "UnknownError" as const,
+          message,
+          cause,
+        })),
+      },
+    ),
+  );
+
 export const signerError = once<typeof SignerError>(() =>
   ofClass(SignerError, "SignerError", {
     reason: Schema.Union([
@@ -74,7 +92,9 @@ export const signerError = once<typeof SignerError>(() =>
       ]),
     ]),
     message: Schema.String,
-    cause: Schema.optionalKey(Schema.Union([rpcError(), codecError(), safeQueueError()])),
+    cause: Schema.optionalKey(
+      Schema.Union([rpcError(), codecError(), safeQueueError(), unknownError()]),
+    ),
   }),
 );
 

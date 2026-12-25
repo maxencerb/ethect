@@ -158,13 +158,34 @@ describe("onSigned", () => {
       const failure = yield* Effect.flip(submitting(second));
       assert(failure._tag === "TxPartial");
       assert.deepStrictEqual([failure.failedAt, failure.sent.nonces], [1, [0]]);
-      assert.strictEqual(failure.cause._tag, "SignerError");
       assert.include(failure.message, "`onSigned` failed");
+      assert.instanceOf(whyOf(failure), Full);
       assert.deepStrictEqual(node.sends.map(valueOf), [1n]);
       yield* send();
       assert.deepStrictEqual(node.sends.map(nonceOf), [0, 1]);
     }).pipe(Effect.provide(Alice), node.provide);
   });
+
+  it.effect("a list: a bug of `onSigned` is said too, and is in what a log shows", () => {
+    const node = pool();
+    let count = 0;
+    const buggy = () =>
+      Effect.sync(() => {
+        if (++count === 2) throw new TypeError("a bug");
+      });
+    return Effect.gen(function* () {
+      const failure = yield* Effect.flip(submitting(buggy));
+      assert(failure._tag === "TxPartial");
+      assert.instanceOf(whyOf(failure), TypeError);
+      assert.include(Cause.pretty(Cause.fail(failure)), "TypeError: a bug");
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+
+  /** What `onSigned` failed with, where a part of a list was sent. */
+  const whyOf = ({ cause }: Tx.Partial) =>
+    cause._tag === "SignerError" && cause.cause?._tag === "UnknownError"
+      ? cause.cause.cause
+      : undefined;
 
   /** Three payments of one step, that need not go as one. */
   const submitting = <E>(onSigned: (signed: Signer.Signed) => Effect.Effect<unknown, E>) => {

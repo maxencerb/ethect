@@ -8,7 +8,8 @@
  * the transaction signed    its nonce is taken, and nobody else has it
  * onSigned(signed)          ends well: the bytes leave
  *                           fails: nothing is sent, the nonce is given back, and the verb fails with
- *                           that very failure. After other calls of a list went out: TxPartial
+ *                           that very failure. After other calls of a list went out: TxPartial,
+ *                           with that failure in its cause
  * ```
  *
  * A signer knows no failure of a program. It is given one of its own, a `SignerError`, that stands
@@ -43,6 +44,7 @@ export const saving = (
                 reason: { _tag: "Unknown" },
                 message:
                   "`onSigned` failed, so the transaction it was given was not sent, and its nonce is free",
+                cause: new Cause.UnknownError(Cause.squash(cause), "What `onSigned` failed with"),
               });
               causes.set(error, cause);
               return Effect.fail(error);

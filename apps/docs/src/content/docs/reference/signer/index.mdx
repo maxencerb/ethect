@@ -315,7 +315,9 @@ says that nothing was sent. A signer of your own that was not answered fails wit
 
 The `cause` of an `Unknown` is the refusal of the wallet, an `RpcError`. For an answer that
 cannot be read it is a `CodecError`, with the answer as its `value`. For
-[a Safe](/reference/safe/signer/#errors), it is a `SafeQueueError`.
+[a Safe](/reference/safe/signer/#errors), it is a `SafeQueueError`. For an
+[`onSigned`](/reference/tx/submit/#optionsonsigned-optional) that failed half way through a list, it is an
+`UnknownError` of Effect, whose own `cause` is what the program failed with.
 
 ## Under the hood
 
