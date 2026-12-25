@@ -301,7 +301,11 @@ of one group and `Multicall3` is the aggregator’s address.
     <Case when="an error, the first time">
       <Request to="node" method="eth_call({ to: Multicall3, data: aggregate3([getChainId()]) }, block, { … })" />
       <Case when="answered">the node takes overrides, the piece was too much. Halve it</Case>
-      <Case when="not answered">remembered, then tier 3</Case>
+      <Case when="not answered">
+        <Request to="node" method="eth_call({ to: Multicall3, data: getChainId() }, block)" />
+        <Case when="answered">it refuses overrides. Remembered, then tier 3</Case>
+        <Case when="not answered">it runs no call at that block. Every read fails with that failure, and nothing is remembered</Case>
+      </Case>
     </Case>
   </Phase>
   <Phase when="tier 3">
@@ -320,7 +324,7 @@ Call.blockHash(n)     { target: 0x0000F908…2935, callData: n }     the contrac
   on ArbOS            { target: ArbSys, callData: arbBlockHash(n) } in place of the second
 Call.baseFee          { target: Multicall3, callData: getBasefee() }
                       and on the eth_call: maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0,
-                      with { [0x0000…0000]: { balance: 2^200 } } added to its state override
+                      with { [0x0000…0000]: { balance: 2^128 } } added to its state override
 every other value     its getter of Multicall3
 ```
 
@@ -343,6 +347,7 @@ What a group has to know of its node for that is asked once per transport:
       <Request to="node" method="eth_getBlockByNumber(block, false)">its base fee, and its hash H</Request>
       <Request to="node">the group at `{ blockHash: H }`</Request>
     </Case>
+    <Case when="an error, and a plain call at that block fails too">not remembered: the node said nothing of the fee</Case>
   </Phase>
 </Requests>
 
@@ -366,7 +371,7 @@ A page of fifty reads at `"latest"`, as requests:
 | `Call.direct` | 50 | 50 |
 | Multicall3 is deployed | 1 | 1 |
 | it is not | 2 | 1 |
-| it is not, and the node refuses overrides | 54 | 51 |
+| it is not, and the node refuses overrides | 55 | 51 |
 
 </details>
 
@@ -377,8 +382,10 @@ A page of fifty reads at `"latest"`, as requests:
 - **The sender is the aggregator.** Inside a multicall, `msg.sender` is Multicall3. A view
   that depends on who asks takes `from`, which sends it alone.
 - **A piece that fails as a whole is halved**, and each half is tried, down to one call, which
-  is sent alone. A gas cap, a response too large or a timeout fails fewer calls each time. At
-  worst this is twice the requests of reading unbatched.
+  is sent alone. A gas cap or a response too large fails fewer calls each time. At worst this is
+  twice the requests of reading unbatched, and two more.
+- **Before the first half, one small call is asked.** A node that refuses it too has not that
+  block, or has counted enough requests: every read of the piece fails with what it said.
 - **A node that does not answer is not asked for less.** Every read of the piece fails with that
   one failure. So does a request the server refuses with a status of 401, 403, 429 or 5xx.
 - **Reads are merged with those that have the same settings.** One with a
