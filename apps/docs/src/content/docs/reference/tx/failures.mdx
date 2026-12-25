@@ -46,8 +46,8 @@ The `_tag` of each is its name without the dot: `"TxReverted"`, `"SignerRejected
 | [`Tx.Reverted`](#txreverted) | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | a call reverted |
 | [`Tx.Dropped`](#txdropped) | `wait`, `send` | another transaction took the nonce |
 | [`Tx.Partial`](#txpartial) | `submit`, `send`, `speedUp`, `cancel` | a list was stopped half way |
-| [`Tx.Lost`](#txlost) | `submit`, `wait`, `send` | nobody knows how it ended |
-| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `send`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this |
+| [`Tx.Lost`](#txlost) | `submit`, `wait`, `send`, `speedUp`, `cancel` | nobody knows how it ended |
+| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `wait`, `send`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this, or an option is not valid |
 | [`Tx.NoContract`](#txnocontract) | `plan`, `submit`, `send` | there is no contract at the address of the call, or where `Tx.delegate` says |
 | [`Signer.Rejected`](/reference/signer/) | `submit`, `send`, `speedUp`, `cancel` | the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait`, `send`, `speedUp`, `cancel` | the signer or the network refused, and `reason` says why |
@@ -481,7 +481,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `Unanswered` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` | |
 | `UnknownTransaction` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal | `nonce`, when a local key sent it: [send it again there](#sent-again-at-its-nonce) |
 | `NonceTaken` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other | `replacedBy`, when what took it was found. `sameCalls: false`, when that one does something else than the batch |
-| `TimedOut` | the `timeout` of a send, a submit or a wait was over, and something may have left. There is no `pending` when a wallet was asked for one transaction, or a [signer of your own](/reference/signer/#a-sender-of-your-own) for anything, and had not answered | |
+| `TimedOut` | the `timeout` of a send, a submit, a wait or a replacement was over, and something may have left. There is no `pending` when a wallet was asked for one transaction, or a [signer of your own](/reference/signer/#a-sender-of-your-own) for anything, and had not answered | |
 | `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes. [Send the same one again](/reference/erc4337/user-operation/prepare/#send) | |
 
 ```text wrap
