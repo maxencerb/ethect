@@ -308,7 +308,8 @@ const asking = Effect.fnUntraced(function* (
       : later(key, put(Kept.toJson({ _tag: "Sent", calls, sent })));
   /** What is there goes when nothing was sent. Of what was not kept, nothing left. */
   const refused = (error: { readonly _tag: string }) =>
-    isUnsent(error) || error._tag === "TxOnceError"
+    // a wallet that answers late says of a revert what it says to `Tx.submit`, which explains it
+    isUnsent(error) || error._tag === "TxOnceError" || error._tag === "EstimateReverted"
       ? later(key, Effect.as(put(undefined), true))
       : Effect.void;
   const late = Deferred.await(answer).pipe(Effect.tap(write), Effect.tapError(refused));

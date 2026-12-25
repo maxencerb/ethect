@@ -88,7 +88,7 @@ page is still there, what the person answers then is kept as well.
 | They answer late | The next call |
 | --- | --- |
 | yes | gives the receipts. Nothing is signed |
-| no | asks the wallet again |
+| no, or the wallet says that it would revert | asks the wallet again |
 | nothing yet | fails with a `Tx.Lost` `Unanswered`. For a batch, asks the wallet what became of it |
 
 - **Over [WalletConnect](/walletconnect/), a `timeout` ends the request too.** The wallet is told the limit, and
