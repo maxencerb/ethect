@@ -51,7 +51,7 @@ export const browser = (
   });
 ```
 
-`symbol` and `decimals` are kept for good by the standard, so the server sends both. `balanceOf`
+The standard keeps `decimals` for good and `symbol` for a day, so the server sends both. `balanceOf`
 has no rule: it is not kept, not sent, and the browser asks it.
 
 - **Service:** none. It reads the memories of the [`Call.caching`](/reference/call/caching/) in

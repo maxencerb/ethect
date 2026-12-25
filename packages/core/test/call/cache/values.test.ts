@@ -151,7 +151,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
       const [sent, there] = yield* server.run(Call.recorded(symbol()));
       assert.strictEqual(there, "MKR");
       assert.deepStrictEqual(Object.values(sent), [
-        { answer: encodeAbiParameters([{ type: "string" }], ["MKR"]), at: 0 },
+        { answer: encodeAbiParameters([{ type: "string" }], ["MKR"]), at: 0, until: 86_400_000 },
       ]);
       const browser = machine({ contract: () => ({ revert: "0x" }) });
       assert.strictEqual(

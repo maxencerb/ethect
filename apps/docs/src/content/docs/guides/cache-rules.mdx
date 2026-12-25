@@ -283,7 +283,7 @@ export const label = (token: Address.Address) =>
 ```
 
 - **A duration keeps a `Some`, never a `None`.** `Fn.optional(Erc20.symbol)` alone keeps the
-  symbol for good, and asks again where there was none: an address with no code yet answers
+  symbol for a day, and asks again where there was none: an address with no code yet answers
   nothing too.
 - **A rule `(exit) => …` is given the `Option`**, and decides for both, as here.
 - **Its memory is its own**, apart from the memory of `Erc20.symbol`. At a block hash, and in a

@@ -21,7 +21,7 @@ export const page = (token: Account, feed: Account, me: Account) =>
   Call.all([
     Erc20(token).balanceOf(me), // no rule: asked at each run
     Erc20(token).decimals(), // kept for good
-    Erc20(token).symbol(), // kept for good
+    Erc20(token).symbol(), // kept a day
     Feed(feed).latestAnswer(), // kept a minute
   ]);
 ```
@@ -66,7 +66,7 @@ await show(); // the balance and the price
 <CacheScene />
 
 - **`page.ts` says nothing of the cache.** Each function brings its rule: `Erc20` keeps
-  `decimals` and `symbol` for good, and the `cache` of `Feed` keeps the price a minute.
+  `decimals` for good and `symbol` a day, and the `cache` of `Feed` keeps the price a minute.
   `balanceOf` has no rule.
 - **Nothing to set up.** The memory belongs to the process: one per function and per chain, for
   every transport of that chain, on any reader. Any later read of `decimals` at that token gets
@@ -81,7 +81,8 @@ await show(); // the balance and the price
 
 | A function | Kept |
 | --- | --- |
-| `decimals`, `symbol` and `name` of `Erc20`, `asset` of `Erc4626` | for good: asked once per token and chain, or per transport on a local chain |
+| `decimals` of `Erc20`, `asset` of `Erc4626` | for good: asked once per token and chain, or per transport on a local chain |
+| `symbol` and `name` of `Erc20` | a day: a token can take another name |
 | every other function of a standard: `balanceOf`, `allowance`, `totalSupply` | nothing: asked at each read |
 | a function you define without `cache` | nothing: asked at each read |
 

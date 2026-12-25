@@ -54,8 +54,8 @@ export const label = (token: Address.Address) =>
     .pipe(Effect.map(Option.getOrElse(() => token)));
 ```
 
-`Fn.optional(Erc20.symbol)` alone keeps the rule of `symbol`, `"Infinity"`: a `Some` for good,
-and a `None` asked at each read.
+`Fn.optional(Erc20.symbol)` alone keeps the rule of `symbol`, `"1 day"`: a `Some` for a day, and a
+`None` asked at each read.
 
 ## Returns
 

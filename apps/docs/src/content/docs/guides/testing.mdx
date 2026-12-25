@@ -311,6 +311,9 @@ the second test reads its own token. Nothing is added beside the transport for t
 - **Only a function with a rule is kept.** `Erc20.decimals`, `symbol` and `name` ship one, and so
   does a function whose definition, `Fn.rules` or `Call.rule` says `cache`. A `balanceOf` is
   asked at each read, in every test.
+- **A test that changes the chain under a token** still reads the `decimals` it kept: after
+  [`Anvil.reset`](/rpc/anvil/fork/) or [`Anvil.setCode`](/rpc/anvil/), pipe
+  [`Call.fresh`](/reference/call/options/#fresh), or build the layer of the transport again.
 - **A test that mines and reads again** at `"latest"` gets a new answer for a function with no
   rule. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
   [`Call.fresh`](/reference/call/options/#fresh) on that read.

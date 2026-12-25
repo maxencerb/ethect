@@ -28,14 +28,15 @@ import { text32 } from "./internal/text32.ts";
 // way. A string is tried first: it is two words at least, so 32 bytes never decode as one.
 const text = oneOf(string, text32);
 
-// What never changes says so: each is asked once per token and chain, and kept for good.
+// A token can change its name: it is asked once a day per token and chain. What never changes says
+// so, and is kept for good.
 /**
  * The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string.
  */
 export const name = Fn.view()("name", {
   inputs: [],
   output: text,
-  cache: { timeToLive: "Infinity" },
+  cache: { timeToLive: "1 day" },
 });
 
 /**
@@ -44,7 +45,7 @@ export const name = Fn.view()("name", {
 export const symbol = Fn.view()("symbol", {
   inputs: [],
   output: text,
-  cache: { timeToLive: "Infinity" },
+  cache: { timeToLive: "1 day" },
 });
 
 export const decimals = Fn.view()("decimals", {

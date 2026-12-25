@@ -23,7 +23,7 @@ export const MORPHO = Address.makeUnsafe(
 );
 
 // A standard under the program's rules: `allowance` kept a minute.
-// `symbol` and `decimals` are kept for good by the standard itself.
+// The standard itself keeps `decimals` for good and `symbol` a day.
 export const Token = Contract.rules(Erc20, {
   allowance: { cache: { timeToLive: "1 minute" } },
 });
@@ -41,7 +41,7 @@ export const card = (
 ) =>
   Effect.gen(function* () {
     const [symbol, decimals, allowance, balance] = yield* Call.all([
-      Token(token).symbol(), // kept for good
+      Token(token).symbol(), // kept a day
       Token(token).decimals(), // kept for good
       Token(token).allowance(me, spender), // kept a minute
       Token(token).balanceOf(me), // not kept
@@ -121,7 +121,7 @@ export const MORPHO = Address.makeUnsafe(
 );
 
 // A standard under the program's rules: `allowance` kept a minute.
-// `symbol` and `decimals` are kept for good by the standard itself.
+// The standard itself keeps `decimals` for good and `symbol` a day.
 export const Token = Contract.rules(Erc20, {
   allowance: { cache: { timeToLive: "1 minute" } },
 });
@@ -577,8 +577,7 @@ One plain object, which `JSON.stringify` takes. 20 tokens are 1.2 kB gzipped. Se
 ## When an answer ends
 
 Each entry carries when its node was asked, `at`, and its own end, `until`, in milliseconds on
-the server's clock. An answer kept for
-good has none.
+the server's clock. An answer kept for good has no `until`.
 
 | On the server | In what is sent | In the browser |
 | --- | --- | --- |

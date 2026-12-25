@@ -7,7 +7,7 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 How a program keeps the answers of its reads: a layer beside the reader's. Without it, each
 function keeps what its definition says, in one memory per chain for the whole process:
-`Erc20.name`, `symbol` and `decimals` for as long as it runs. A function with no rule, from its
+`Erc20.decimals` for as long as it runs, `symbol` and `name` for a day. A function with no rule, from its
 definition or from `Call.rule`, always asks the node.
 [Cache reads](/guides/caching/) starts with the common case, and
 [Cache rules in depth](/guides/cache-rules/#who-decides) says who decides between the levels.
@@ -26,7 +26,7 @@ export const App = Layer.mergeAll(
   Call.caching({
     capacity: 10_000,
     functions: [
-      Call.rule(Erc20.symbol, { timeToLive: "1 day" }),
+      Call.rule(Erc20.symbol, { timeToLive: "1 hour" }),
       Call.rule(Erc20.allowance, { timeToLive: "30 seconds" }),
     ],
   }),
