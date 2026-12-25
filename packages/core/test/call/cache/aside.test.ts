@@ -93,6 +93,30 @@ describe("the same read at once, over transports of one chain", () => {
     }),
   );
 
+  it.effect("a read whose reader was cut keeps no later one waiting, on the same transport", () =>
+    Effect.gen(function* () {
+      const { read } = memory();
+      // what a request of a server asked is stopped with it, and never ends
+      let isCut = true;
+      const node = nodeOf(
+        4n,
+        Effect.suspend(() => (isCut ? Effect.never : Effect.void)),
+      );
+      yield* Effect.forkChild(read(node), { startImmediately: true });
+      yield* TestClock.adjust("4 seconds");
+      isCut = false;
+      const early = yield* Effect.forkChild(read(node), { startImmediately: true });
+      yield* TestClock.adjust("1 second");
+      assert.isUndefined(early.pollUnsafe());
+      assert.lengthOf(callsOf(node), 1);
+      assert.strictEqual(yield* read(node), 4n);
+      assert.lengthOf(callsOf(node), 2);
+      // and is kept, as any other
+      assert.strictEqual(yield* read(node), 4n);
+      assert.lengthOf(callsOf(node), 2);
+    }),
+  );
+
   /** A read of `aside` on its way while another transport's is, then `between`, then both end. */
   const crossed = (
     between: (

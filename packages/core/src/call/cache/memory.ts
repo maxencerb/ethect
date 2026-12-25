@@ -400,21 +400,28 @@ const make = (
 const entryOf = (memory: Memory, key: string): Cache.Entry<unknown, unknown> | undefined =>
   Option.getOrUndefined(MutableHashMap.get(memory.cache.map, key));
 
+/** How long a read is on its way before nobody joins it any more, in milliseconds. */
+const LATE = 5000;
+
 /**
  * The answer of a read: asked again when it is fresh, else kept, or the one of the same read on
  * its way with this transport, or looked up. While another transport is asked, this one is asked
  * aside: a request waits for the node of no other request.
+ *
+ * A read that is late may never end: a server that runs each request apart, as Cloudflare Workers
+ * do, stops what a request asked once it is over, its timers included. It is asked again too.
  */
 export const answerOf = ({ memory, key, fresh }: Pending) =>
   Effect.withFiber((fiber: Fiber.Fiber<unknown, unknown>) => {
     if (fresh) return Cache.refresh(memory.cache, key);
     const reading = entryOf(memory, key)?.fiber;
+    if (reading === undefined || reading.pollUnsafe() !== undefined) {
+      return Cache.get(memory.cache, key);
+    }
     const transport = transportOf(fiber);
-    return reading === undefined ||
-      reading.pollUnsafe() !== undefined ||
-      asking.get(reading) === transport
-      ? Cache.get(memory.cache, key)
-      : Cache.get(memory.aside(transport), key);
+    if (asking.get(reading) !== transport) return Cache.get(memory.aside(transport), key);
+    const since = fiber.getRef(Clock.Clock).currentTimeMillisUnsafe() - ages.get(reading)!.at;
+    return since < LATE ? Cache.get(memory.cache, key) : Cache.refresh(memory.cache, key);
   });
 
 /** The map at a key of a registry, made empty at its first use. */

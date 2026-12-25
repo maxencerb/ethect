@@ -130,8 +130,8 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
   [`Transport.layer(chain)`](/reference/transport/layer/),
   [`Transport.chains`](/reference/transport/chains/) and `Transport.on(chain)`. The answers of
   `decimals` read on mainnet are not those of Base.
-- **A read on its way is shared by one transport.** What is kept is everyone's, and a request
-  waits for no other request's node. A server that builds the layer in each request, as a
+- **A read on its way is shared by one transport**, for its first five seconds: a later reader
+  asks for itself. What is kept is everyone's, and a request waits for no other request's node. A server that builds the layer in each request, as a
   Cloudflare Worker does, needs no option. Visitors who read the same call at once then ask
   once each: one layer for the process asks once for all.
 - **`shared: false` gives each transport its own.** A fork that says it is chain 1 then keeps its
