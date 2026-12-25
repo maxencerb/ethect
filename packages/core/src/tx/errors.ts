@@ -284,6 +284,13 @@ const outOfTime = ({ pending, transaction, receipts }: TxLost): string => {
   if (receipts.some(({ status }) => status === "reverted")) {
     return `The time limit was over before the wait for ${what} was. One reverted in its block: wait ${again} again, and it says why`;
   }
+  if (pending?._tag === "Handle" && isOperation(pending)) {
+    const send =
+      pending.signed === undefined
+        ? ""
+        : ", or send the same one again with UserOperation.send(pending): it runs once";
+    return `The time limit was over before ${what} was. It may still run: wait ${again} again${send}`;
+  }
   if (pending?._tag === "Handle") {
     return `The time limit was over before ${what} was. Its prompt may still be open, or it may be mined: wait ${again} again, or look in the wallet, before you send again`;
   }

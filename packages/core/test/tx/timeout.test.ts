@@ -558,3 +558,18 @@ it.effect("what cannot be interrupted is waited for: it may send after its limit
     assert.strictEqual((yield* Fiber.join(fiber)).left, "unnamed");
   }),
 );
+
+it("an operation runs once: it is sent again, and no wallet is to be looked at", () => {
+  const operation = {
+    _tag: "Handle",
+    kind: "erc4337",
+    id: `0x${"0e".repeat(32)}`,
+    from: alice.address,
+    chainId: 31337,
+  } as const;
+  const text = (pending: Tx.Pending) =>
+    new Tx.Lost({ reason: { _tag: "TimedOut" }, pending, receipts: [] }).message;
+  assert.include(text({ ...operation, signed: "{}" }), "UserOperation.send(pending)");
+  assert.notInclude(text(operation), "UserOperation.send");
+  assert.notInclude(text({ ...operation, signed: "{}" }), "wallet");
+});
