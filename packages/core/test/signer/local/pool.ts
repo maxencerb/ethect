@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hex, RpcError, Transport, TransportError, type Tx } from "../../../src/index.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
+import * as MockChain from "../../harness/mockChain.ts";
 import { alice, bob, pay, sent } from "./kit.ts";
 
 const unreachable = new TransportError.TransportError({
@@ -30,12 +31,39 @@ export const valueOf = (raw: Hex.Hex) => parseTransaction(raw).value ?? 0n;
 export const send = (fields: Tx.Fields = set, value = 1n) =>
   sent(alice.address, [pay(bob.address, value)], { fields });
 
+/** A transaction of alice's that is in a block, as a node writes it. */
+export const inBlock = (hash: string, nonce: number) => ({
+  hash,
+  type: "0x2",
+  from: alice.address,
+  to: bob.address,
+  nonce: `0x${nonce.toString(16)}`,
+  value: "0x5",
+  input: "0x",
+  gas: "0x5208",
+  gasPrice: "0x1",
+  maxFeePerGas: "0x1",
+  maxPriorityFeePerGas: "0x1",
+  chainId: "0x7a69",
+  accessList: [],
+  blockHash: `0x${"b1".repeat(32)}`,
+  blockNumber: "0x1",
+  transactionIndex: "0x0",
+  yParity: "0x0",
+  v: "0x0",
+  r: "0x1",
+  s: "0x1",
+});
+
 /** A node with a pool: it counts up to the first nonce it has nothing at, and can forget. */
 export const pool = () => {
   /** What it has at each nonce. */
   const has = new Map<number, Hex.Hex>();
   const asked: Array<string> = [];
   const sends: Array<Hex.Hex> = [];
+  /** What is in a block at a nonce, and is not in the pool. */
+  const used = new Map<number, string>();
+  const chain = MockChain.make({ length: 3 });
   const logs: Array<string> = [];
   const state = {
     /** What it counts, when that is not what it has. */
@@ -80,6 +108,7 @@ export const pool = () => {
         refusing,
       );
     }
+    if (used.has(nonceOf(raw))) return Effect.fail(refusal("nonce too low"));
     if (state.silent) {
       has.set(nonceOf(raw), raw);
       return Effect.fail(unreachable);
@@ -111,14 +140,22 @@ export const pool = () => {
           case "eth_getTransactionCount":
             return late(() => {
               const isLatest = (params as ReadonlyArray<unknown>)[1] === "latest";
-              return `0x${(isLatest ? state.mined : count()).toString(16)}`;
+              const mined = Math.max(state.mined, ...[...used.keys()].map((nonce) => nonce + 1));
+              return `0x${(isLatest ? mined : count()).toString(16)}`;
             }, state.countsIn);
           case "eth_sendRawTransaction":
             return take((params as ReadonlyArray<Hex.Hex>)[0]!);
           // held until its block, which never comes here
           case "eth_sendRawTransactionSync":
             return Effect.andThen(take((params as ReadonlyArray<Hex.Hex>)[0]!), Effect.never);
+          case "eth_getTransactionBySenderAndNonce": {
+            const nonce = Number((params as ReadonlyArray<string>)[1]);
+            const hash = used.get(nonce);
+            return Effect.succeed(hash === undefined ? null : inBlock(hash, nonce));
+          }
           case "eth_getBlockByNumber":
+            if (used.size > 0) return Effect.sync(() => chain.answer(method, params as []));
+          // falls through
           case "eth_gasPrice":
             if (state.price !== undefined) {
               return Effect.succeed(method === "eth_gasPrice" ? state.price : null);
@@ -133,6 +170,10 @@ export const pool = () => {
     state,
     sends,
     has,
+    /** Something is in a block at a nonce: another program's, or what `hash` says. */
+    use: (nonce: number, hash = `0x${"e1".repeat(32)}`) => void used.set(nonce, hash),
+    /** A reorg takes that out. */
+    unuse: () => used.clear(),
     /** What was logged, and at a warning. */
     logs,
     warnings: () => logs.filter((line) => line.includes("level=WARN")),

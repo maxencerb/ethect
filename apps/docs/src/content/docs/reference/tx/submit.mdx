@@ -267,14 +267,17 @@ length fails with `Signing`.
 
 ### options.onSigned (optional)
 
-- **Type:** `(signed: Signer.Signed) => Effect<unknown, E, R>`
+- **Type:** `(signed: Signer.Signed, of: { call: number; kind: "send" | "raise" | "cancel" }) => Effect<unknown, E, R>`
 
 Has each transaction once it is signed, and before its bytes leave: [save it there](/reference/tx/storing/#before-it-leaves),
 and a crash cannot hide a payment. What it fails with, the submit fails with, and that transaction is
 not sent. Its nonce is free again.
 
-- **Of several transactions, it runs before each one.** When it fails after the first, the submit fails
-  with `Tx.Partial`: `sent` holds what went out.
+- **Of several transactions, it runs before each one.** `call` is the place in the list of the call it
+  makes, or of the first one of a batch. When it fails after the first, the submit fails
+  with `Tx.Partial`: `sent` holds what went out, and `cause` what [the program failed with](/reference/signer/#failures).
+- **`kind` says what it is for.** It is `send` here. [`Tx.speedUp`](/reference/tx/speed-up/) gives
+  `raise`, and `Tx.cancel` gives `cancel`: that one pays nobody.
 - **It takes a signer with a key.** A wallet, a Safe and a smart account send by themselves: `Tx.Unsupported`
   `Signing`, and nothing is asked.
 - **It has the payments, and nothing else.** The empty transaction that
@@ -285,7 +288,7 @@ has `batch` too, for calls.
 
 ### Tx.OnSigned
 
-The key `onSigned`, as a type: `{ readonly onSigned?: (signed: Signer.Signed) => Effect<unknown, E, R> }`.
+The key [`onSigned`](#optionsonsigned-optional), as a type of its own.
 `E` is what it fails with, and `R` what it needs. The verb that takes it then has both.
 
 ### Tx.Fields

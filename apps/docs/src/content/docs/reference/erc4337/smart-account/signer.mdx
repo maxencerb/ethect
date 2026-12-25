@@ -13,14 +13,12 @@ that as for any other gas, unless you use [`sponsored`](#sponsored).
 ## Usage
 
 ```ts title="account.ts"
-import { Config, Effect, Layer } from "effect";
+import { Layer } from "effect";
 import { SignOnly, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, SmartAccount } from "@ethect/core/erc4337";
 
-const Owner = Layer.unwrap(
-  Effect.map(Config.Redacted("OWNER_KEY"), SignOnly.privateKey),
-);
+const Owner = SignOnly.privateKeyFromEnv("OWNER_KEY");
 const Service = Bundler.layer(
   base.pipe(Transport.http("https://bundler.example.com")),
 );

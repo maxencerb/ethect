@@ -432,6 +432,15 @@ export const isUnknown = (error: Error): boolean =>
   !isRefusal(error, "") &&
   !says(error, LOST);
 
+/** What a node may say of a transaction that it has, or of a nonce that is used. */
+const TWICE = /\b(?:nonce|sequence|already|duplicate)\b/i;
+
+/**
+ * Whether words that nobody knows may be those for a transaction that arrives a second time. Cosmos
+ * chains say "invalid nonce; got 4, expected 5" and "account sequence mismatch".
+ */
+export const isMaybeTwice = (error: RpcError): boolean => isUnknown(error) && says(error, TWICE);
+
 /** What is said, under any code, of a method that a server does not have or does not pass on. */
 const NOT_SERVED = new RegExp(
   [

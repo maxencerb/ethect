@@ -779,10 +779,12 @@ describe("a payment that is lost, sent again at its nonce", () => {
             const at = yield* told(first.hashes[0]!, "lost");
             assert.strictEqual(at, nonce, where);
             if (words !== undefined) node.has.set(nonce!, raw!);
+            if (where === "was mined after all") node.use(nonce!, first.hashes[0]);
             node.state.refuses = (raw) => (nonceOf(raw) === nonce ? words : undefined);
-            // "nonce too low" may be said of these bytes: the node is asked for them for 3 seconds
             const again = yield* outcome(send({ ...open, nonce: nonce! }, 1000n));
-            assert.strictEqual(Exit.isSuccess(again), words === undefined, where);
+            // mined, it is these very bytes: the send gives the payment that is there
+            const isThere = where !== "is in the pool again";
+            assert.strictEqual(Exit.isSuccess(again), isThere, where);
             // no other nonce was tried, and one payment is there
             assert.deepStrictEqual(node.sends.map(nonceOf), [nonce, nonce], where);
             assert.deepStrictEqual([...node.has.values()].map(valueOf), [1000n], where);
@@ -860,11 +862,9 @@ describe("a counter", () => {
   it.effect('is past a nonce that is "too low", on a node that still counts it', () => {
     const node = pool();
     node.state.count = 0;
-    node.state.refuses = (raw) => (nonceOf(raw) === 0 ? "nonce too low" : undefined);
+    node.use(0);
     return Effect.gen(function* () {
-      const sending = yield* Effect.forkChild(send());
-      yield* TestClock.adjust("1 minute");
-      assert.deepStrictEqual((yield* Fiber.join(sending)).nonces, [1]);
+      assert.deepStrictEqual((yield* send()).nonces, [1]);
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
@@ -972,6 +972,37 @@ describe("a look at many nonces", () => {
       assert.deepStrictEqual(reason, { _tag: "MissingNonce", nonce: 1 });
     }).pipe(node.provide, Effect.provide(Alice));
   });
+
+  it.effect("does not end at what the program gave to a relay, however much that is", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      const given = Signer.Nonces.serial.use(alice.address, ANVIL, () => Effect.succeed("given"));
+      yield* Effect.repeat(given, { times: 299 });
+      const above = yield* send(set, 5n);
+      assert.deepStrictEqual(above.nonces, [301]);
+      yield* node.forget(301);
+      yield* send(open, 6n);
+      assert.strictEqual(valueOf(node.has.get(301)!), 5n);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect(
+    "does not end below what is known to be mined: the nonce missing above is found",
+    () => {
+      const node = pool();
+      return Effect.gen(function* () {
+        const counter = yield* Counter.of(alice.address, ANVIL);
+        yield* send();
+        // a wait saw one mined at 300, and the node is behind it
+        Counter.mined(counter, 300);
+        yield* send({ ...set, nonce: 305 });
+        node.state.count = 0;
+        const { reason } = yield* missing(send(open));
+        assert.deepStrictEqual(reason, { _tag: "MissingNonce", nonce: 301 });
+      }).pipe(node.provide, Effect.provide(Alice));
+    },
+  );
 });
 
 describe("a look that gets no answer", () => {

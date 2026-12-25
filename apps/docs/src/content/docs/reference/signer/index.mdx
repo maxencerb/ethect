@@ -163,7 +163,7 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 | `atomic: true` | the calls have to be one transaction | fails with `Atomic` |
 | `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate). It has the `address`, and `authorize(nonce)`, which signs for the nonce given | fails with `Signing` |
 | `fields.authorizationList` | the program gives signed authorizations | fails with `Signing` |
-| `onSigned(signed)` | the program saves what is signed, and your sender has `signsHere`. Run it before the bytes leave: when it fails, send nothing, and fail with what it gave | leaves `signsHere` out: it is never asked |
+| `onSigned(signed, call)` | the program saves what is signed, and your sender has `signsHere`. Run it before the bytes leave, with the place in `calls` of the first call it makes: when it fails, send nothing, and fail with what it gave | leaves `signsHere` out: it is never asked |
 | `fields.sidecar` | the program gives [blobs](/reference/blob/sidecar/#sidecar). It has the names to sign and the bytes to send | fails with `Signing` |
 
 Once your `submit` runs, a [time limit](/reference/tx/send/#a-time-limit) fails with `TxLost`, never with
@@ -252,7 +252,7 @@ One that decides them sends it:
 | `from`, `chainId` | the account, and the chain |
 | `fields` | the `nonce` to send it at, the `gas`, the fees, and the authorizations of the call, if it has some |
 | `replaces` | what may wait at that nonce, each as in the [`contents`](/reference/tx/wait/#txtransactions) of a pending. With something else there, send nothing |
-| `onSigned` | as for `submit` |
+| `onSigned(signed)` | as for `submit`, for the one call |
 
 It gives the hash of what it sent, or `undefined` when it sent nothing, because the nonce is used.
 Fail with `Signer.Error` `ReplacementUnderpriced` when the node asks for more: without `fees`, you
@@ -322,7 +322,9 @@ says that nothing was sent. A signer of your own that was not answered fails wit
 
 The `cause` of an `Unknown` is the refusal of the wallet, an `RpcError`. For an answer that
 cannot be read it is a `CodecError`, with the answer as its `value`. For
-[a Safe](/reference/safe/signer/#errors), it is a `SafeQueueError`.
+[a Safe](/reference/safe/signer/#errors), it is a `SafeQueueError`. For an
+[`onSigned`](/reference/tx/submit/#optionsonsigned-optional) that failed half way through a list, it is an
+`UnknownError` of Effect, whose own `cause` is what the program failed with.
 
 ## Under the hood
 

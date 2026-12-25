@@ -6,9 +6,10 @@
  * Sender.signsHere          asked first: a signer that sends by itself, such as a wallet, does not have
  *                           it, and nothing else is asked → TxUnsupported Signing
  * the transaction signed    its nonce is taken, and nobody else has it
- * onSigned(signed)          ends well: the bytes leave
+ * onSigned(signed, of)      ends well: the bytes leave
  *                           fails: nothing is sent, the nonce is given back, and the verb fails with
- *                           that very failure. After other calls of a list went out: TxPartial
+ *                           that very failure. After other calls of a list went out: TxPartial,
+ *                           with that failure in its cause
  * ```
  *
  * A signer knows no failure of a program. It is given one of its own, a `SignerError`, that stands
@@ -17,25 +18,25 @@
 import { Cause, type Context, Effect } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import { SignerError } from "../signer/errors.ts";
-import type { Sender, Signed } from "../signer/service.ts";
+import type { Sender } from "../signer/service.ts";
 import { TxUnsupported } from "./errors.ts";
+import type { OnSigned } from "./Tx.ts";
 
 /** What the program gave, and what a signer runs. */
-type Given = (signed: Signed) => Effect.Effect<unknown, unknown, any>;
-export type Saving = (signed: Signed) => Effect.Effect<void, SignerError>;
+type Given = NonNullable<OnSigned<unknown, any>["onSigned"]>;
+type Saving = (...given: Parameters<Given>) => Effect.Effect<void, SignerError>;
 
 /** What the program failed with, by the failure that stands for it. */
 const causes = new WeakMap<SignerError, Cause.Cause<unknown>>();
 
 /** What a signer runs in the place of what the program gave: with its services, and a failure it knows. */
-export const saving = (
-  onSigned: Given | undefined,
-): Effect.Effect<{ readonly onSigned?: Saving }> =>
+export const saving = (onSigned: Given | undefined): Effect.Effect<Saving | undefined> =>
   onSigned === undefined
-    ? Effect.succeed({})
-    : Effect.map(Effect.context<never>(), (context) => ({
-        onSigned: (signed) =>
-          Effect.suspend(() => onSigned(signed)).pipe(
+    ? Effect.undefined
+    : Effect.map(
+        Effect.context<never>(),
+        (context) => (signed, of) =>
+          Effect.suspend(() => onSigned(signed, of)).pipe(
             Effect.asVoid,
             Effect.provideContext(context as Context.Context<any>),
             Effect.catchCause((cause) => {
@@ -43,12 +44,13 @@ export const saving = (
                 reason: { _tag: "Unknown" },
                 message:
                   "`onSigned` failed, so the transaction it was given was not sent, and its nonce is free",
+                cause: new Cause.UnknownError(Cause.squash(cause), "What `onSigned` failed with"),
               });
               causes.set(error, cause);
               return Effect.fail(error);
             }),
           ),
-      }));
+      );
 
 /** Fails with what the program failed with, where nothing was sent. */
 export const raised = <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>

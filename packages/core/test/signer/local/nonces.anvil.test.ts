@@ -3,6 +3,7 @@ import { Effect, Layer, Logger } from "effect";
 import { anvil as local } from "../../../src/chains.ts";
 import { parseTransaction } from "viem";
 import {
+  Address,
   type Hash,
   type Hex,
   RpcError,
@@ -67,8 +68,9 @@ anvil("the nonces of a local signer", (it) => {
         assert.deepStrictEqual(pending.nonces, [0]);
         yield* receipts(pending);
       }).pipe(counter.provide);
-      // each send asked for the fees, and beside them whether an earlier nonce is missing
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
+      // each send asked for the fees, and beside them whether an earlier nonce is missing. The
+      // refusal asked whether the nonce is used
+      assert.strictEqual(counter.count("eth_getTransactionCount"), 3);
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 2);
     }).pipe(Effect.provide(Alice)),
   );
@@ -107,13 +109,52 @@ anvil("the nonces of a local signer", (it) => {
       }).pipe(counter.provide);
       // nonce 0, then nonce 1 refused, then nonce 2
       assert.strictEqual(counter.count("eth_sendRawTransaction"), 3);
-      // the refused one is not the signer's own, mined after an answer that was lost: a node may
-      // be late to show it, and is asked for three seconds
-      assert.strictEqual(counter.count("eth_getTransactionByHash"), 5);
+      // the refused one may be the signer's own, mined after an answer that nobody heard: the block
+      // that used the nonce has another one, and proves that it is not
+      assert.strictEqual(counter.count("eth_getTransactionByHash"), 1);
+      assert.strictEqual(counter.count("eth_getTransactionBySenderAndNonce"), 1);
       // the account's count was read at first, and again after the refusal
-      assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
+      const read = counter.requests.filter(
+        ({ method, params }) =>
+          method === "eth_getTransactionCount" && (params as [string, string])[1] === "pending",
+      );
+      assert.lengthOf(read, 2);
       assert.strictEqual(yield* mined(alice.address), 3);
     }).pipe(Effect.provide(Alice), hurry),
+  );
+
+  it.effect("sent twice by the platform, and a node that shows nothing: paid once", () =>
+    Effect.gen(function* () {
+      const nobody = Address.makeUnsafe(`0x${"c4".repeat(20)}`);
+      let isBehind = true;
+      // Chromium, when a connection closes before the answer: the program hears of the second copy
+      const chromium = Effect.updateService(Transport.Transport, (inner) => ({
+        ...inner,
+        request: (method: string, params: Transport.Params) =>
+          method === "eth_sendRawTransaction"
+            ? Effect.andThen(
+                Effect.exit(inner.request(method, params)),
+                Effect.suspend(() => inner.request(method, params)),
+              )
+            : method === "eth_getTransactionByHash" && isBehind
+              ? Effect.succeed(null)
+              : inner.request(method, params),
+      }));
+      const counter = Counting.make();
+      const pending = yield* sent(alice.address, [pay(nobody, 7n)]).pipe(chromium, counter.provide);
+      isBehind = false;
+      assert.deepStrictEqual(pending.nonces, [0]);
+      yield* receipts(pending);
+      assert.strictEqual(yield* Eth.getBalance(nobody), 7n);
+      assert.strictEqual(
+        new Set(
+          counter.requests
+            .filter(({ method }) => method === "eth_sendRawTransaction")
+            .map(({ params }) => (params as ReadonlyArray<string>)[0]),
+        ).size,
+        1,
+      );
+    }).pipe(Effect.provide(Alice)),
   );
 
   it.effect("a broadcast that fails twice, then works: the same bytes, one transaction", () =>
@@ -413,7 +454,8 @@ anvil("pipelined nonces", (it) => {
 
   it.effect("a refusal in the middle: the next send takes the hole first", () =>
     Effect.gen(function* () {
-      const { broadcast } = refusingOnce(20);
+      // early: the node is asked about the refused one while the others go on
+      const { broadcast } = refusingOnce(4);
       const outcomes = yield* Effect.forEach(
         Array.from({ length: 50 }, (_, index) => BigInt(index + 1)),
         (value) => Effect.result(sent(alice.address, [pay(bob.address, value)])),
