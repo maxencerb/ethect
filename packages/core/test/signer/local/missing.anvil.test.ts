@@ -18,7 +18,7 @@ import {
 import { Token } from "../../contract/definitions.ts";
 import * as TokenCode from "../../fixtures/contracts/Token.ts";
 import { deploy } from "../../harness/deploy.ts";
-import { hurry } from "./hurry.ts";
+import { hurry } from "../../harness/hurry.ts";
 import { Alice, alice, bob, carol, mined, pay, receipts, sent, submit } from "./kit.ts";
 
 // What a node loses of an account, on a real one: a reorg, a drop, another program on the key.

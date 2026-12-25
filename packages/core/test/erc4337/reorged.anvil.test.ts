@@ -8,7 +8,7 @@ import { Bundler } from "../../src/erc4337.ts";
 import { type Hash, Transport, Tx } from "../../src/index.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil as anvil } from "../harness/anvil.ts";
 import { aheadOfTime, eventually, TWO_MINUTES } from "../tx/kit.ts";
 import { between, betweenNode, bob, bundled, funded, giving, Mine, setup } from "./kit.ts";
 
@@ -32,9 +32,12 @@ anvil("A wait for an operation that a reorganization put in another bundle", (it
           });
           let followed: Hash.Hash | undefined;
           let looks = 0;
+          let isFollowing = false;
           let waiting: unknown;
           const remembering = betweenNode((request) => (method, params) => {
             const [asked] = (params ?? []) as ReadonlyArray<unknown>;
+            // the signer read the receipt, and the wait asks how deep that is
+            if (method === "eth_blockNumber" && looks > 0) isFollowing = true;
             // counted once answered: the wait has it before the clock moves
             if (method === "eth_getTransactionReceipt" && asked === followed)
               return Effect.tap(request(method, params), () =>
@@ -71,7 +74,7 @@ anvil("A wait for an operation that a reorganization put in another bundle", (it
               { startImmediately: true },
             );
             // the signer said which transaction it is in, and the wait follows that one
-            yield* Effect.sleep("50 millis").pipe(Effect.repeat({ until: () => looks > 1 }));
+            yield* Effect.sleep("50 millis").pipe(Effect.repeat({ until: () => isFollowing }));
 
             const before = looks;
             yield* node.request("anvil_rollback", [1]);

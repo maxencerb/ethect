@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Predicate, Result } from "effect";
+import { Effect, Fiber, Layer, Predicate, Result } from "effect";
+import { TestClock } from "effect/testing";
 import { RpcError, Transport, TransportError } from "../../src/index.ts";
 import { OfOne } from "../../src/transport/ofOne.ts";
 import { chain } from "../harness/chains.ts";
@@ -9,7 +10,7 @@ const http = (status: number) =>
     reason: { _tag: "HttpStatus", status, body: "" },
     message: `HTTP ${status}`,
   });
-const [busy, broken] = [http(429), http(502)];
+const [busy, broken, closed] = [http(429), http(502), http(403)];
 const without = RpcError.fromWire({ code: -32601, message: "Method not found" });
 const misread = RpcError.fromWire({ code: -32602, message: "invalid params" });
 
@@ -68,13 +69,18 @@ describe("a question that one member alone can answer", () => {
     ["none has it", [null, null], null],
     ["one has it not, and the other does not take the question", [null, without], null],
     ["the same, the other way round", [without, null], null],
-    ["nobody takes the question", [without, misread], without],
+    ["one is not let in: it may be the one", [null, http(401)], http(401)],
+    ["one is no longer paid for", [null, http(402)], http(402)],
+    ["one refuses everybody", [closed, null], closed],
+    ["one does not read the question", [null, misread], misread],
+    ["one has nothing at its address", [http(404), null], null],
+    ["nobody takes the question", [without, http(501)], without],
   ] as const) {
     it.effect(`${name}`, () =>
       Effect.gen(function* () {
         for (const merge of [Transport.fallback, evenly]) {
           const { list } = members(answers.map((answer) => Effect.succeed(answer)));
-          assert.strictEqual(yield* told(merge(list)).pipe(ofOne), expected);
+          assert.deepStrictEqual(yield* told(merge(list)).pipe(ofOne), expected);
         }
       }),
     );
@@ -84,6 +90,22 @@ describe("a question that one member alone can answer", () => {
     Effect.gen(function* () {
       const { list } = members([Effect.never, Effect.succeed("it")]);
       assert.strictEqual(yield* told(Transport.fallback(list)).pipe(ofOne), "it");
+    }),
+  );
+
+  it.effect("one that never answers is waited for three seconds: it may be the one", () =>
+    Effect.gen(function* () {
+      const { list } = members([Effect.succeed(null), Effect.never]);
+      const asked = yield* Effect.forkChild(told(Transport.fallback(list)).pipe(ofOne));
+      yield* TestClock.adjust("2900 millis");
+      assert.isUndefined(asked.pollUnsafe());
+      yield* TestClock.adjust("100 millis");
+      const said = yield* Fiber.join(asked);
+      assert(said instanceof TransportError.TransportError);
+      assert.deepStrictEqual(
+        [said.reason._tag, said.message],
+        ["Timeout", `custom did not answer ${method} within 3s`],
+      );
     }),
   );
 

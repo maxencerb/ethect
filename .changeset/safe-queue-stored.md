@@ -12,4 +12,5 @@ const Queue = SafeQueue.stored.pipe(
 );
 ```
 
-It has a row for each signature: two owners who sign at the same moment both keep theirs.
+It has a row for each signature: two owners who sign at the same moment both keep theirs. A row that
+cannot be read hides no other payment, and is written again when its transaction is proposed again.

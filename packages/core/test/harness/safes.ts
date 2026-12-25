@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { concat, encodeFunctionData, getContractAddress, pad } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
+import { AnvilNode } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
 import { abi } from "./safe.ts";
 
@@ -96,8 +97,15 @@ export const published = Effect.fnUntraced(function* (
   missing: ReadonlyArray<string> = [],
 ) {
   const [from] = (yield* Eth.accounts()) as [Address.Address];
-  yield* Anvil.setCode(PUBLISHER, yield* Eth.getCode(DEPLOYER, "latest"));
   const { name, ...paths } = packages[version];
+  // Safe 1.3.0 is only published here, and so is a chain that lacks a contract
+  if (version !== "1.3.0" && missing.length === 0) {
+    yield* AnvilNode.placeSafe(
+      (contract) => require(`${name}/build/artifacts/contracts/${contract}.json`).bytecode,
+      { version },
+    );
+  }
+  yield* Anvil.setCode(PUBLISHER, yield* Eth.getCode(DEPLOYER, "latest"));
   const at: Record<string, Address.Address> = {};
   for (const [key, path] of Object.entries({ ...paths, ...shared })) {
     if (!missing.includes(key)) at[key] = yield* publish(from, creationOf(name, path));
