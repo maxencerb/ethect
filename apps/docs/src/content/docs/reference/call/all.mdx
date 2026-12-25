@@ -1,14 +1,15 @@
 ---
 title: Call.all
-description: Reads several calls together, in one eth_call and at one block on the reader that batches. A tuple of calls gives a tuple, a record a record, an array an array.
+description: Reads several calls together, in one eth_call and at one block on the reader that batches. Lists and records of calls, nested as you like. The answer has the shape of the question.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-Read several calls together and keep the shape of the input: a tuple gives a tuple, a
-record a record, an array an array. What is kept is taken from memory. The other calls leave
-together, a call of a function with no rule among them, with the other reads of the wave: compatible
-reads that fit in a Multicall3 batch share one `eth_call` and one block. On
+Read several calls together: lists and records of them, nested as you like. The answer has the
+shape of the question.
+
+What is kept is taken from memory. The other calls leave with the reads run beside them, in one
+`eth_call` to Multicall3 and at one block. On
 [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own.
 
 ## Usage
@@ -123,46 +124,73 @@ const balances = (
 // Effect<ReadonlyArray<bigint>, …>
 ```
 
-### A list in a record
+### One row per token
 
-A value of a record may be a list of calls: the supply of a token beside the balances of its
-holders.
+Lists and records nest as you like, and the answer has the shape of the question. Every call is
+read with the others, in the same `eth_call`.
 
 ```ts
 import { Call, Erc20, type Address } from "@ethect/core";
 
-const holdings = (
-  token: Address.Address,
-  users: ReadonlyArray<Address.Address>,
+const portfolio = (
+  tokens: ReadonlyArray<Address.Address>,
+  user: Address.Address,
 ) =>
   Call.all({
-    supply: Erc20(token).totalSupply(),
-    balances: users.map((user) => Erc20(token).balanceOf(user)),
+    ether: Call.balance(user),
+    rows: tokens.map((token) => ({
+      symbol: Erc20(token).symbol(),
+      units: Erc20(token).balanceOf(user),
+    })),
   });
-// Effect<{ readonly supply: bigint;
-//   readonly balances: ReadonlyArray<bigint> }, …>
+// Effect<{
+//   readonly ether: bigint;
+//   readonly rows: ReadonlyArray<{
+//     readonly symbol: string; readonly units: bigint }>;
+// }, …>
 ```
 
-The list is read with the other calls, as if each had its own key. It holds calls only: a list,
-a `Call.all`, or an effect that is not a call, does not compile in it.
+A `Call.all`, or an effect that is not a call, does not compile in it: run it beside, with
+`Effect.all`.
 
 ### Each call with its own outcome
 
 By default the first call that fails fails the whole. With `mode: "result"` each call has a
-`Result` of its own, and a call that reverts fails nothing.
+`Result` in its place, and a call that reverts fails nothing.
 
 ```ts
 import { Effect, Result } from "effect";
-import { Call, Erc721, type Address } from "@ethect/core";
+import { Call, Erc20, type Address } from "@ethect/core";
 
-const owners = (nft: Address.Address, ids: ReadonlyArray<bigint>) =>
-  Call.all(ids.map(Erc721(nft).ownerOf), { mode: "result" }).pipe(
-    // a token that does not exist has no owner:
-    // its call reverted, the others did not
-    Effect.map((outcomes) =>
-      outcomes.map((outcome) => Result.getOrUndefined(outcome)),
+const labels = (tokens: ReadonlyArray<Address.Address>) =>
+  Call.all(
+    tokens.map((token) => ({
+      symbol: Erc20(token).symbol(),
+      decimals: Erc20(token).decimals(),
+    })),
+    { mode: "result" },
+  ).pipe(
+    // an old token has no `symbol()` that answers a string:
+    // its call failed, the others did not
+    Effect.map((rows) =>
+      rows.map(({ symbol, decimals }) => ({
+        symbol: Result.getOrElse(symbol, () => "?"),
+        decimals: Result.getOrUndefined(decimals),
+      })),
     ),
   );
+```
+
+### Over any calls
+
+A function of your own takes `Call.Calls`, and gives what `Call.all` gives for them.
+
+```ts
+import { Call } from "@ethect/core";
+
+// any calls, and the block they were read at
+const stamped = <const C extends Call.Calls>(calls: C) =>
+  Call.all({ calls, block: Call.blockNumber });
 ```
 
 ### With the state of the chain
@@ -229,24 +257,31 @@ const same = (token: Address.Address, user: Address.Address) =>
 | `calls` | Gives |
 | --- | --- |
 | a tuple `[a, b]` | `readonly [A, B]` |
-| a record `{ a, b }` | `{ readonly a: A; readonly b: B }` |
-| a record with a list `{ a, list: [b, c] }` | `{ readonly a: A; readonly list: readonly [B, C] }` |
 | an array | `ReadonlyArray<A>` |
+| a record `{ a, b }` | `{ readonly a: A; readonly b: B }` |
+| any nesting `{ a, rows: [{ b }] }` | `{ readonly a: A; readonly rows: readonly [{ readonly b: B }] }` |
 
 Raw bytes give a `Hex.Hex`: the bytes that came back. It fails with the errors every call
 declares, with what their [types of your own](/reference/abi/#abimaporfail) fail with, and with
 [`Call.Error`](/reference/call/#what-a-read-fails-with).
 
-With `mode: "result"`: `Effect<Results, Transport.Error, Call.Reader | Transport>`, where each value is a
-`Result<A, E | F | Revert.Revert | AbiError>`: what the call returned, or why it alone failed.
-`F` is what the types of your own of its function fail with.
+With `mode: "result"`: `Effect<Results, Transport.Error, Call.Reader | Transport>`, the same shape
+with a `Result<A, E | F | Revert.Revert | AbiError>` in the place of each call: what it returned,
+or why it alone failed. `F` is what the types of your own of its function fail with.
+
+A function over any calls names them with three types, where `C` is the type of the calls:
+
+| Type | Is |
+| --- | --- |
+| `Call.Answers<C>` | the same shape, with what each call returns |
+| `Call.Outcomes<C>` | the same shape, with the `Result` of each call: `mode: "result"` |
+| `Call.Failures<C>` | the errors the calls declare, at any depth |
 
 ## Parameters
 
 ### calls
 
-- **Type:** a tuple, an array or a record of `Call.View<A, E>` or `Call.Raw`. A value of a
-  record may be an array of them
+- **Type:** `Call.Calls`: a `Call.View<A, E>`, a `Call.Raw`, or a list or a record of `Call.Calls`
 
 Calls that read, `Erc20(token).balanceOf(owner)`, [raw bytes](/reference/call/raw/),
 and the [state of the chain](/reference/call/state/). A call of a function that writes is not
@@ -256,8 +291,7 @@ read: it does not compile.
 
 - **Type:** `"result"`
 
-Gives each call its own outcome. Only a failure of the node fails the whole. It takes a tuple
-or an array of calls.
+Gives each call its own outcome, in its place. Only a failure of the node fails the whole.
 
 ### options.block (optional)
 
@@ -314,7 +348,8 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
 - **The same call twice is asked once** for a function with a rule, and on the reader that
   batches for any function: both places get the answer. A function with no rule on
   `Call.direct` is asked twice.
-- **The first failure fails the whole**, in the order of the calls. A revert is decoded with
+- **The first failure fails the whole**, in the order the calls are written, whatever their
+  depth. A revert is decoded with
   the errors of the call that reverted, its own function's even when it shares the answer of
   another call or of a kept revert.
 - **In `mode: "result"`, a call that cannot be encoded fails alone too**, with an `AbiError`,
@@ -323,6 +358,8 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
   server that a contract names is no node: with [`Call.ccipRead`](/reference/call/ccip-read/#errors),
   one that is down fails its own call.
 - **Nothing is asked for no call.** `Call.all([])` gives `[]`.
+- **What is no call is refused before anything is asked.** The types refuse it. A program that
+  silenced them dies with an `Error` that says which entry it is.
 - **A reader that does not batch gets the calls concurrently.** With
   [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own,
   each at the block said. At a tag that moves, as `"latest"`, two calls can be read at two

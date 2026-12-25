@@ -33,3 +33,13 @@ export const readRecord = <const C extends Readonly<Record<string, Call.View<any
   calls: C,
 ) => Call.all(calls);
 export const readOne = <A, E>(read: Call.Read<A, E>) => read.pipe(Call.unbatched);
+
+// a row per token, a record of anything, in both modes, and a function over any nesting
+export const rows = Call.all([user].map((of) => ({ ether: Call.balance(of), read })));
+export const settledRows = Call.all(
+  { rows: [{ owner }], pair: [read, pooled] },
+  { mode: "result" },
+);
+export const readAny = <const C extends Call.Calls>(calls: C) => Call.all(calls);
+export const settleAny = <const C extends Call.Calls>(calls: C) =>
+  Call.all(calls, { mode: "result" });

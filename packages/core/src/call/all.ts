@@ -95,12 +95,85 @@ const outcomesOf = (
     }),
   );
 
+/** What `Call.all` takes: a call that reads, or a list or a record of them, nested as you like. */
+export type Calls =
+  | View<any, any, any>
+  | Raw
+  | ReadonlyArray<Calls>
+  | { readonly [key: string]: Calls };
+
 /**
- * Reads several calls together: a tuple or a record of them. Each is a call that reads,
- * `Erc20(USDC).balanceOf(owner)`, raw bytes (`Call.raw`), or a state read (`Call.blockNumber`).
- * A value of a record may be a list of them, which gives a list, one level deep: a `Call.all`,
- * or an effect that is not a call, does not compile in it. Its options are those of a read, as a
- * second argument or piped (`Call.block(n)`); its key wins.
+ * What `Call.all` gives for `C`: the same shape, with the answer of each call in its place. Where
+ * nothing is known of `C` but that it is `Calls`, `unknown`.
+ */
+export type Answers<C> = [Calls] extends [C]
+  ? unknown
+  : C extends View<infer A, any, any>
+    ? A
+    : C extends Raw
+      ? Hex.Hex
+      : { readonly [K in keyof C]: Answers<C[K]> };
+
+/** What `Call.all` gives for `C` in `mode: "result"`: each call has a `Result` in its place. */
+export type Outcomes<C> = [Calls] extends [C]
+  ? unknown
+  : C extends View<infer A, infer E, infer F>
+    ? Result.Result<A, E | F | Revert.Revert | AbiError>
+    : C extends Raw
+      ? Result.Result<Hex.Hex, Revert.Revert | AbiError>
+      : { readonly [K in keyof C]: Outcomes<C[K]> };
+
+/** The errors the calls of `C` declare, at any depth: what `Call.all` fails with, beside `Call.Error`. */
+export type Failures<C> = [Calls] extends [C]
+  ? unknown
+  : C extends View<any, infer E, infer F>
+    ? E | F
+    : C extends Raw
+      ? never
+      : C extends ReadonlyArray<infer U>
+        ? Failures<U>
+        : { [K in keyof C]: Failures<C[K]> }[keyof C];
+
+/**
+ * Whether an entry is a call. Raw bytes are `{ to, data }`, as a record of two calls may be: a call
+ * has a string there, an address or bytes, and a record has none.
+ */
+const isCall = (entry: Internal.Any) =>
+  typeof entry.to === "string" || typeof entry.data === "string";
+
+/**
+ * Puts the calls of `entry` in `flat`, in order. Gives where it met what is no call, no list and
+ * no record, as `[0].symbol`, and nothing when all is well.
+ */
+const gather = (entry: unknown, flat: Array<Internal.Any>): string | undefined => {
+  if (typeof entry !== "object" || entry === null) return "";
+  if (isCall(entry)) {
+    flat.push(entry);
+    return undefined;
+  }
+  if (Effect.isEffect(entry)) return "";
+  const list = Array.isArray(entry);
+  for (const [key, inner] of Object.entries(entry)) {
+    const wrong = gather(inner, flat);
+    if (wrong !== undefined) return `${list ? `[${key}]` : `.${key}`}${wrong}`;
+  }
+  return undefined;
+};
+
+/** `entry` with what `next` gives in the place of each call, taken in the order of {@link gather}. */
+const shaped = (entry: object, next: () => unknown): unknown =>
+  isCall(entry)
+    ? next()
+    : Array.isArray(entry)
+      ? entry.map((inner) => shaped(inner, next))
+      : Object.fromEntries(Object.entries(entry).map(([key, inner]) => [key, shaped(inner, next)]));
+
+/**
+ * Reads several calls together: lists and records of them, nested as you like. The answer has the
+ * shape of the question. Each call is one that reads, `Erc20(USDC).balanceOf(owner)`, raw bytes
+ * (`Call.raw`), or a state read (`Call.blockNumber`). A `Call.all`, or an effect that is not a
+ * call, does not compile in it. Its options are those of a read, as a second argument or piped
+ * (`Call.block(n)`); its key wins.
  *
  * What is kept is not asked: an answer from the memory of its function, or from the same read
  * already on its way, is taken as it is. The rest leaves together. With the reader that
@@ -130,73 +203,32 @@ const outcomesOf = (
  */
 export const all: {
   /** `mode: "result"`: each call has its own outcome, and one that reverts fails nothing. */
-  <const C extends ReadonlyArray<View<any, any, any> | Raw>>(
+  <const C extends Calls>(
     calls: C,
     options: ReadOptions & { readonly mode: "result" },
-  ): Effect.Effect<
-    {
-      readonly [I in keyof C]: C[I] extends View<infer A, infer E, infer F>
-        ? Result.Result<A, E | F | Revert.Revert | AbiError>
-        : Result.Result<Hex.Hex, Revert.Revert | AbiError>;
-    },
-    Transport.Error,
-    Transport.Transport | Reader
-  >;
-  <const C extends ReadonlyArray<View<any, any, any> | Raw>>(
+  ): Effect.Effect<Outcomes<C>, Transport.Error, Transport.Transport | Reader>;
+  <const C extends Calls>(
     calls: C,
     options?: ReadOptions,
-  ): Effect.Effect<
-    { readonly [I in keyof C]: C[I] extends View<infer A, any, any> ? A : Hex.Hex },
-    | { readonly [I in keyof C]: C[I] extends View<any, infer E, infer F> ? E | F : never }[number]
-    | ReadError,
-    Transport.Transport | Reader
-  >;
-  <
-    const C extends Readonly<
-      Record<string, View<any, any, any> | Raw | ReadonlyArray<View<any, any, any> | Raw>>
-    >,
-  >(
-    calls: C,
-    options?: ReadOptions,
-  ): Effect.Effect<
-    {
-      // over each member of a union: a value may be a call or a list, as `user ? call : []` is
-      readonly [K in keyof C]: C[K] extends infer V
-        ? V extends ReadonlyArray<unknown>
-          ? { readonly [I in keyof V]: V[I] extends View<infer A, any, any> ? A : Hex.Hex }
-          : V extends View<infer A, any, any>
-            ? A
-            : Hex.Hex
-        : never;
-    },
-    | {
-        readonly [K in keyof C]: (C[K] extends ReadonlyArray<infer U> ? U : C[K]) extends infer V
-          ? V extends View<any, infer E, infer F>
-            ? E | F
-            : never
-          : never;
-      }[keyof C]
-    | ReadError,
-    Transport.Transport | Reader
-  >;
+  ): Effect.Effect<Answers<C>, Failures<C> | ReadError, Transport.Transport | Reader>;
 } = Effect.fnUntraced(function* (
-  calls: Reads | Readonly<Record<string, Internal.Any | Reads>>,
+  calls: any,
   options?: ReadOptions & { readonly mode?: "result" },
 ): Effect.fn.Return<any, any, Transport.Transport | Reader> {
   const { mode, ...read } = options ?? {};
-  // the values of a record, one level deep: a list among them is read with the rest
-  const flat = Array.isArray(calls) ? calls : Object.values(calls).flat();
+  const flat: Array<Internal.Any> = [];
+  const wrong = gather(calls, flat);
+  // the types refuse it: a program that silenced them is told what it gave, before anyone is asked
+  if (wrong !== undefined) {
+    return yield* Effect.die(
+      new Error(
+        `Call.all takes calls that read, and lists and records of them: calls${wrong} is none of these. Run another effect beside it, with Effect.all`,
+      ),
+    );
+  }
   const outcomes = yield* outcomesOf(flat, read);
-  if (mode === "result") return outcomes;
   // in order: the first call that failed is the failure of the whole
-  const values = yield* Effect.forEach(outcomes, Effect.fromResult);
-  if (Array.isArray(calls)) return values;
+  const given = mode === "result" ? outcomes : yield* Effect.forEach(outcomes, Effect.fromResult);
   let index = 0;
-  const next = () => values[index++];
-  return Object.fromEntries(
-    Object.entries(calls).map(([key, call]) => [
-      key,
-      Array.isArray(call) ? call.map(next) : next(),
-    ]),
-  );
+  return shaped(calls, () => given[index++]);
 });
