@@ -1795,6 +1795,25 @@ describe("a caller that gives up", () => {
     return { gate, node: FakeNode.make({ before: () => Deferred.await(gate) }) };
   });
 
+  it.effect("the last of a group ends its request, which would hold a program for the node", () =>
+    Effect.gen(function* () {
+      let ended = 0;
+      const node = FakeNode.make({
+        before: () => Effect.onInterrupt(Effect.never, () => Effect.sync(() => void ended++)),
+      });
+      yield* Effect.gen(function* () {
+        const [one, two] = yield* Effect.forEach(reads(2), (read) => Effect.forkChild(read));
+        yield* settle;
+        assert.lengthOf(node.requests, 1);
+        yield* Fiber.interrupt(one!);
+        assert.strictEqual(ended, 0);
+        yield* Fiber.interrupt(two!);
+        yield* settle;
+        assert.strictEqual(ended, 1);
+      }).pipe(Effect.provide(Call.batching()), node.provide);
+    }),
+  );
+
   it.effect("mid-group takes nothing from the others", () =>
     Effect.gen(function* () {
       const { gate, node } = yield* held;

@@ -24,6 +24,7 @@ import {
   type Codec,
   codecOf,
   type Failure,
+  isFailure,
   isStop,
   isType,
   type Layout,
@@ -47,7 +48,7 @@ const messageOf = (error: unknown): string =>
 
 /** Why a codec gave no value: its refusal, or what the failure of a type of your own says. */
 const reasonOf = (stop: Refusal | Failure<unknown>): string =>
-  stop instanceof Refusal ? stop.message : messageOf(stop.error);
+  isFailure(stop) ? messageOf(stop.error) : stop.message;
 
 /** A whole number within bounds: Schema's arbitraries and JSON Schemas read the bounds. */
 const fits = <N extends bigint | number>(

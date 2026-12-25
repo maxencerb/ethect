@@ -21,7 +21,8 @@ import {
   type Codec,
   codecOf,
   type Component,
-  Failure,
+  type Failure,
+  isFailure,
   isStop,
   isType,
   type Type,
@@ -40,8 +41,7 @@ const fail = (message: string) => Result.fail(new AbiError({ message }));
 /**
  * What a failure of the codec is to its user: an `AbiError`, or the error a type of your own gave.
  */
-export const unwrap = (failed: Failed): unknown =>
-  failed instanceof Failure ? failed.error : failed;
+export const unwrap = (failed: Failed): unknown => (isFailure(failed) ? failed.error : failed);
 
 /** A result of the codec as an effect: the failure of a type of your own is the error it holds. */
 export const fromCodec = <A>(result: Result.Result<A, Failed>): Effect.Effect<A, unknown> =>
@@ -123,7 +123,7 @@ export const plainOf = (
   for (let index = 0; index < types.length; index++) {
     const value = parts.success[index]!.codec.toPlain(values[index]);
     if (isStop(value)) {
-      return value instanceof Failure
+      return isFailure(value)
         ? Result.fail(value)
         : fail(`Cannot encode ${valueAt(types, index)}: ${value.message}`);
     }
@@ -155,7 +155,7 @@ export const decodeParameters = (
     if (codec.same) continue;
     const value = codec.fromPlain(values[index] as Value);
     if (isStop(value)) {
-      return value instanceof Failure
+      return isFailure(value)
         ? Result.fail(value)
         : fail(`Cannot decode ${valueAt(types, index)}: ${value.message}`);
     }

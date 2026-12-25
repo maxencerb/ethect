@@ -103,6 +103,22 @@ Each of these is a feature of its own, and a program that does not import it doe
 | `@ethect/core/op-stack` | [deposits to an L2, and withdrawals](/guides/bridge/) |
 | `@ethect/walletconnect` | [the wallet on a phone](/walletconnect/guides/connect/). A package to install |
 
+## One copy of the package
+
+Install one version of `@ethect/core`. A library that has it in its `dependencies`, at another version
+than yours, brings a second copy. npm, pnpm and bun then install both, and none of them warns. List the versions:
+
+```sh
+npm ls @ethect/core   # pnpm why @ethect/core, bun why @ethect/core
+```
+
+With two copies, an `instanceof` check on an error of the other one is `false`: compare `_tag`. Each
+copy also [counts the nonces](/reference/signer/nonces/#one-key-two-transports-or-two-processes) of a key by
+itself. Sign with one copy only.
+
+If you publish a library, put `@ethect/core` and `effect` in its `peerDependencies`.
+`@ethect/walletconnect` does.
+
 ## Bundle size
 
 A program ships what it calls: one `eth_getBalance` is 52.4 kB gzipped, four fifths of them Effect.
