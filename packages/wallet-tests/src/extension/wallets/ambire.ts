@@ -138,6 +138,8 @@ export const ambire: Extension = {
     },
     lock: async () => {
       const page = await opened(browser, "dashboard");
+      // The lock is beside the list of the settings, out of a page that is as narrow as the popup.
+      await page.setViewportSize({ width: 1200, height: 800 });
       await byTestId(page, "dashboard-hamburger-btn").click();
       await byTestId(page, "lock-extension-button").click();
       await byTestId(page, "passphrase-field").waitFor();
