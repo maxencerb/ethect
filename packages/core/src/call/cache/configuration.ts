@@ -30,25 +30,25 @@ import type * as Transport from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 
 /**
- * Where answers go besides the memory: kept across restarts, or between processes. Its key is
- * `<chain id>:<key of the read>`, its value `<milliseconds>:<hex>`: when the node was asked, and
+ * Where answers go besides the memory: kept across restarts, or between processes. A `KeyValueStore`
+ * of Effect is one: this is what the cache calls of it, so that a store of your own is no more than
+ * that. Its key is `<chain id>:<key of the read>`, its value `<milliseconds>:<hex>`: when the node was asked, and
  * the bytes the contract answered. Asked only for a function whose rule can keep an answer, on a
  * memory shared by chain.
  *
  * An answer found is served while it is younger than the rule of the read, however long the store
  * held it: a store that lets nothing expire is right too.
  *
- * A `get` that fails or dies is a miss: the read asks the node. A `set` that fails or dies is
- * ignored: the read still gives what the node answered. An interruption stays one. A store
- * that hangs holds the read, and the reads that joined it: give it a timeout of its own
- * (`Effect.timeout`).
+ * A `get` that fails, dies or takes more than a second is a miss: the read asks the node. Such a
+ * `set` is ignored: the read still gives what the node answered. An interruption stays one.
  */
 export interface Store {
   /** The value kept under `key`, as it was given to `set`. None: `undefined` or `null`. */
   readonly get: (key: string) => Effect.Effect<string | null | undefined, unknown>;
   /**
    * Keeps `value` under `key`. After `timeToLive`, the rule's time for that answer, no read of
-   * that rule takes it: the store can let the key expire. Never called with `0`.
+   * that rule takes it: the store can let the key expire. A `KeyValueStore` takes no notice of it.
+   * Never called with `0`.
    */
   readonly set: (
     key: string,

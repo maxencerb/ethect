@@ -23,8 +23,10 @@ import {
   type _,
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { BigDecimal, Cache, Context, Duration, Effect, Exit, Layer, Stream } from "effect";
+import { BigDecimal, Cache, Duration, Effect, Exit, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { Redis } from "effect/persistence/Redis";
 import { expectType, type Same } from "../assert.js";
 
 declare const USDC: Address.Address;
@@ -335,11 +337,7 @@ declare const kv: Kv;
 
 // Kept across restarts, as long as each rule says. KV expires nothing sooner than 60 s.
 const Persistent = Effect.succeed<Call.Store>({
-  get: (key) =>
-    Effect.map(
-      Effect.tryPromise(() => kv.get(key)),
-      (value) => value ?? undefined,
-    ),
+  get: (key) => Effect.tryPromise(() => kv.get(key)),
   set: (key, value, timeToLive) =>
     Effect.tryPromise(() =>
       kv.put(
@@ -363,32 +361,26 @@ export const Persisted = Layer.merge(
 expectType<Same<typeof Persisted, Layer.Layer<Transport.Transport | Call.Reader>>>();
 
 // === config: redis.ts ==========================================================================
-/** A store that is a service of the program, shared by its processes. */
-class Redis extends Context.Service<
-  Redis,
-  {
-    readonly get: (key: string) => Effect.Effect<string | null>;
-    readonly set: (key: string, value: string, seconds?: number) => Effect.Effect<void>;
-  }
->()("app/Redis") {}
-
-// Layer<never, never, Redis>: what the store needs, the layer needs.
+// A store that is a service of the program, shared by its processes. What it needs, the layer needs.
 export const Shared = Call.caching({
-  store: Effect.gen(function* () {
-    const redis = yield* Redis;
-    const store: Call.Store = {
-      get: (key) => Effect.map(redis.get(key), (value) => value ?? undefined),
-      set: (key, value, timeToLive) =>
-        redis.set(
-          key,
-          value,
-          Duration.isFinite(timeToLive) ? Duration.toSeconds(timeToLive) : undefined,
-        ),
-    };
-    return store;
-  }),
+  store: Effect.map(Redis, (redis): Call.Store => ({
+    get: (key) => redis.send<string | null>("GET", key),
+    set: (key, value, timeToLive) =>
+      Duration.isFinite(timeToLive)
+        ? redis.send("SET", key, value, "PX", `${Math.ceil(Duration.toMillis(timeToLive))}`)
+        : redis.send("SET", key, value),
+  })),
 });
 expectType<Same<typeof Shared, Layer.Layer<never, never, Redis>>>();
+
+// === config: table.ts ==========================================================================
+// The KeyValueStore of Effect, as it is or under a prefix.
+export const Kept = Call.caching({ store: KeyValueStore.KeyValueStore });
+expectType<Same<typeof Kept, Layer.Layer<never, never, KeyValueStore.KeyValueStore>>>();
+export const KeptApart = Call.caching({
+  store: Effect.map(KeyValueStore.KeyValueStore, KeyValueStore.prefix("fork:")),
+});
+expectType<Same<typeof KeptApart, Layer.Layer<never, never, KeyValueStore.KeyValueStore>>>();
 
 // === config: read.ts ===========================================================================
 // One read past the cache: asked, and kept nowhere.

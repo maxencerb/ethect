@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Cache, Cause, Context, Duration, Effect, Exit, Fiber, Layer } from "effect";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Abi, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
 import { Caching } from "../../../src/call/cache/configuration.ts";
@@ -399,6 +400,45 @@ describe("the store", () => {
       // still kept in memory
       yield* read.pipe(Effect.provide(layer), node.provide);
       assert.strictEqual(ran(node), 1);
+    }),
+  );
+
+  it.effect("can be the KeyValueStore of Effect, which the layer then needs", () =>
+    Effect.gen(function* () {
+      const node = onChain();
+      const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
+      const store = KeyValueStore.KeyValueStore;
+      const fork = Effect.map(store, KeyValueStore.prefix("fork:"));
+      yield* read.pipe(node.provide, Effect.provide(Call.caching({ store })));
+      // after a restart: found there
+      yield* read.pipe(node.provide, Effect.provide(Call.caching({ store })));
+      assert.strictEqual(ran(node), 1);
+      // under a prefix, apart
+      yield* read.pipe(node.provide, Effect.provide(Call.caching({ store: fork })));
+      assert.strictEqual(ran(node), 2);
+      const key = `10:${yield* Call.keyOf(read)}`;
+      const kept = yield* store;
+      assert.deepStrictEqual((yield* kept.keys).toSorted(), [key, `fork:${key}`].toSorted());
+      assert.strictEqual(yield* kept.get(key), `0:${word(1n)}`);
+    }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+  );
+
+  it.effect("that hangs is waited for a second: get a miss, set ignored", () =>
+    Effect.gen(function* () {
+      const node = onChain();
+      const hanging: Call.Store = { get: () => Effect.never, set: () => Effect.never };
+      const layer = Call.caching({ store: Effect.succeed(hanging) });
+      const reading = yield* echo({ timeToLive: "Infinity" })(1n)
+        .at(TOKEN)
+        .pipe(Effect.provide(layer), node.provide, Effect.forkChild);
+      yield* TestClock.adjust("999 millis");
+      assert.strictEqual(ran(node), 0);
+      yield* TestClock.adjust("1 millis");
+      assert.strictEqual(ran(node), 1);
+      yield* TestClock.adjust("999 millis");
+      assert.isUndefined(reading.pollUnsafe());
+      yield* TestClock.adjust("1 millis");
+      assert.strictEqual(yield* Fiber.join(reading), 1n);
     }),
   );
 

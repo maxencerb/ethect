@@ -553,21 +553,21 @@ export const App = Layer.mergeAll(
 ## A store
 
 The store is opt-in, and sits behind the memory: the memory first, then the store, then the node.
-It keeps answers across restarts, or between the processes of a program.
+It keeps answers across restarts, or between the processes of a program. It is a `KeyValueStore` of
+Effect: a table of your database, a folder, the storage of the browser.
 
-```ts {4,6-12}
-import { Effect, Layer } from "effect";
+```ts
+import { Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
 import { Call, Erc20 } from "@ethect/core";
 
-declare const persistent: Call.Store; // on a key-value store of the platform
-
-export const Persisted: Layer.Layer<never> = Call.caching({
-  store: Effect.succeed(persistent),
+export const Persisted = Call.caching({
+  store: KeyValueStore.KeyValueStore,
   // a balance a minute old is worth no round trip to the store
   functions: [
     Call.rule(Erc20.balanceOf, { timeToLive: "1 minute", store: false }),
   ],
-});
+}).pipe(Layer.provide(KeyValueStore.layerSql()));
 ```
 
 It is asked only for a function whose rule can keep an answer: a duration above 0,
@@ -578,11 +578,9 @@ Only a memory shared by chain reaches the store. Under `shared: false`, through 
 for no chain, and on a [local chain](#on-a-local-chain) as `anvil`, it is neither asked nor
 written.
 
-A value says when its answer was read, so an answer found is never older than the rule of the read,
-however long the store held it. A `get` that fails, dies or throws when called is a
-miss, a `set` is awaited and its failure ignored. A store that hangs holds the read and every read
-that joined it: give its `get` and its `set` a timeout. A store of Cloudflare KV, one of Redis, and every rule of
-what a store is given: [the store](/reference/call/caching/#the-store).
+A value says when its answer was read: an answer found is never older than the rule of the read. A
+store that fails, or takes more than a second, never fails a read: the node is asked. Redis,
+Cloudflare KV, and every rule of what a store is given: [the store](/reference/call/caching/#the-store).
 
 A store saves the server's requests. The browser still asks. To send what a server read to the
 page it renders: [Send the cache to the browser](/guides/hydrate/).

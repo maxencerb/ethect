@@ -69,8 +69,9 @@ export interface Caching<E = never, R = never> {
    */
   readonly shared?: boolean | undefined;
   /**
-   * Where answers also go, behind the memory and in front of the node. Made when the layer is
-   * built: the layer needs what it needs. Default: the memory only.
+   * Where answers also go, behind the memory and in front of the node: `KeyValueStore.KeyValueStore`
+   * of Effect, or functions of your own. Made when the layer is built: the layer needs what it
+   * needs. Default: the memory only.
    */
   readonly store?: Effect.Effect<Store, E, R> | undefined;
   /** Rules for some functions, made with `Call.rule`: each takes the place of its definition's. */
@@ -101,16 +102,19 @@ export const rule = <A, E, F>(
 const made = (said: Omit<Configuration, "registry" | "keep">) =>
   Layer.succeed(Configured)({ ...said, registry: registry(), keep: undefined });
 
-/** A store's step, which gives nothing when it failed or died, unless it was interrupted. */
-const survived = <A>(step: Effect.Effect<A, unknown>) =>
-  Effect.catchCause(step, (cause) =>
+/**
+ * A store's step, which gives nothing when it failed, died or took more than a second, unless it was
+ * interrupted. A second is far above what a store takes, and what a reader waits for one that hangs.
+ */
+const survived = <A>(step: () => Effect.Effect<A, unknown>) =>
+  Effect.catchCause(Effect.timeout(Effect.suspend(step), "1 second"), (cause) =>
     Cause.hasInterrupts(cause) ? Effect.failCause(cause) : Effect.undefined,
   );
 
 /**
  * The store in a lookup: asked first unless the read is fresh, and what the node answers
- * written to it for the rule's time, when it is above 0. A store that fails or dies is a miss,
- * and a write that fails or dies is ignored. Bytes that do not decode are a miss.
+ * written to it for the rule's time, when it is above 0. A store that fails, dies or hangs is a miss,
+ * and such a write is ignored. Bytes that do not decode are a miss.
  *
  * A value is `<when the node was asked>:<bytes>`. It is served while it is younger than the rule
  * of this read, and kept in memory for what is left: how long the store held it, and the rule it
@@ -134,9 +138,7 @@ const keeping =
             life === 0 || current.getRef(Keeping)?.doubted
               ? Effect.succeed(value)
               : Effect.as(
-                  survived(
-                    Effect.suspend(() => store.set(where, `${at}:${bytes}`, Duration.millis(life))),
-                  ),
+                  survived(() => store.set(where, `${at}:${bytes}`, Duration.millis(life))),
                   value,
                 ),
           );
@@ -144,17 +146,20 @@ const keeping =
       );
     });
     if (fresh) return asked;
-    return Effect.flatMap(survived(Effect.suspend(() => store.get(where))), (held) => {
-      const [, at, bytes] = /^(\d+):(0x.*)$/.exec(held ?? "") ?? [];
-      // an answer of a time to come: a clock was wrong, there or here, and its age is not known
-      if (bytes === undefined || !(Number(at) <= now())) return asked;
-      const found = decode(bytes as Hex.Hex);
-      if (Result.isFailure(found)) return asked;
-      // too old for the rule of this read
-      if (Number(at) + lifeOf(rule, found.success) <= now()) return asked;
-      ages.set(fiber, { at: Number(at) });
-      return Effect.succeed(found.success);
-    });
+    return Effect.flatMap(
+      survived(() => store.get(where)),
+      (held) => {
+        const [, at, bytes] = /^(\d+):(0x.*)$/.exec(held ?? "") ?? [];
+        // an answer of a time to come: a clock was wrong, there or here, and its age is not known
+        if (bytes === undefined || !(Number(at) <= now())) return asked;
+        const found = decode(bytes as Hex.Hex);
+        if (Result.isFailure(found)) return asked;
+        // too old for the rule of this read
+        if (Number(at) + lifeOf(rule, found.success) <= now()) return asked;
+        ages.set(fiber, { at: Number(at) });
+        return Effect.succeed(found.success);
+      },
+    );
   };
 
 /**
