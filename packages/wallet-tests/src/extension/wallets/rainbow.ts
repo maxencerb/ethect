@@ -339,15 +339,20 @@ export const rainbow: Extension = {
     },
     answer: async (answer) => {
       for (const page of prompts(browser)) {
-        // What it could not send, it says in an alert, and the request stays: all that is left to
-        // do is to refuse it.
-        // The text can be longer than the window, its button out of reach: a key closes it.
-        if (await page.getByRole("button", { name: "Ok", exact: true }).isVisible()) {
+        // What it could not send, it says in an alert, and the request stays.
+        const ok = page.getByRole("button", { name: "Ok", exact: true });
+        if (await ok.isVisible()) {
           // Signed before the fee it shows has reached its background, a batch fails there with no
-          // reason of its own: it is signed again.
-          const again = await page.getByText("Internal server error", { exact: true }).isVisible();
+          // reason of its own: it is signed again. Its button closes the alert alone, where Escape
+          // refuses the request under it too.
+          if (await page.getByText("Internal server error", { exact: true }).isVisible()) {
+            await ok.click({ timeout: 2_000 });
+            continue;
+          }
+          // All that is left to do is to refuse it. The text can be longer than the window, its
+          // button out of reach: a key closes it.
           await page.keyboard.press("Escape");
-          if (!again) await clickAny(page, ["reject-request-button"]);
+          await clickAny(page, ["reject-request-button"]);
           continue;
         }
         // A request that comes while the window of the one before closes is not shown in it. It is
