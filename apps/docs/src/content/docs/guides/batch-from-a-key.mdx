@@ -125,11 +125,17 @@ It can move everything the account holds. Name one that you have read, or trust 
 The account keeps the contract after the script ends. This is how to stop, on each chain:
 
 ```ts title="stop.ts"
-import { Effect } from "effect";
-import { Delegation } from "@ethect/core";
+import { Effect, Option } from "effect";
+import { Delegation, Signer } from "@ethect/core";
 import { Script } from "./script.ts";
 
-await Delegation.revoke.pipe(Effect.provide(Script), Effect.runPromise);
+const stop = Effect.gen(function* () {
+  yield* Delegation.revoke;
+  return yield* Delegation.of(yield* Signer.address); // what it runs now
+});
+
+const left = await stop.pipe(Effect.provide(Script), Effect.runPromise);
+console.log(`The account runs ${Option.getOrElse(left, () => "no contract")}`);
 ```
 
 - **It does not save a leaked key.** Whoever has the key can delegate again.
@@ -138,16 +144,20 @@ await Delegation.revoke.pipe(Effect.provide(Script), Effect.runPromise);
 
 ## Run it
 
-Try it on a local copy of Ethereum, with a new key that `fund.ts` gives ether and USDC:
+Try it on a copy of Ethereum, by `anvil` of [Foundry](https://getfoundry.sh). `fund.ts` gives a new key ether and USDC:
 
 <Files>
 ```sh title="Terminal"
 anvil --fork-url https://ethereum-rpc.publicnode.com # in another terminal
 
+# in a new folder, with the .ts files of this page
+npm init -y && npm pkg set type=module
+npm install @ethect/core@alpha effect
 export RPC_URL=http://127.0.0.1:8545
 export PRIVATE_KEY=0x$(openssl rand -hex 32)
 node fund.ts
 node main.ts
+node stop.ts
 ```
 ```ts title="fund.ts"
 import { Effect } from "effect";
@@ -168,41 +178,56 @@ await fund.pipe(Effect.provide(Script), Effect.runPromise);
 
 ```text
 Deposited: 0x5cf83dbefb0a7a43a67ed2a8e00a9be9ee00d0b916054c81176f47ad266d1390
+The account runs no contract
 ```
 
 ## Variations
 
-**A test.** A new anvil has no contract to delegate to. Put it there first:
+**A test.** It makes its own copy of Ethereum, and its own key:
 
-```ts
-import { Effect } from "effect";
-import { Delegation } from "@ethect/core";
+<Files>
+```sh title="Terminal"
+npm install --save-dev vitest @effect/vitest @effect/platform-node
+npx vitest run --testTimeout=60000 # a public node is slow
+```
+```ts title="deposit.test.ts"
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { Delegation, Signer } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Anvil } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
+import { USDC, vault } from "./contracts.ts";
 import { deposit } from "./deposit.ts";
 
-const tested = Effect.gen(function* () {
-  yield* AnvilNode.placeDelegate(Delegation.simple7702);
-  return yield* deposit("100");
+const Node = AnvilNode.layer({
+  args: ["--fork-url", "https://ethereum-rpc.publicnode.com"],
+}).pipe(Layer.provide(NodeServices.layer));
+const Ethereum = AnvilNode.http(mainnet).pipe(Layer.provideMerge(Node));
+
+const NewKey = Layer.unwrap(
+  Effect.map(Signer.generatePrivateKey, Signer.privateKey),
+).pipe(Delegation.batching(Delegation.simple7702));
+
+layer(Ethereum, { excludeTestServices: true })("a deposit", (it) => {
+  it.effect("needs no approval before it", () =>
+    Effect.gen(function* () {
+      const me = yield* Signer.address;
+      yield* Anvil.setBalance(me, 10n ** 18n);
+      yield* Anvil.dealERC20(me, USDC, 100_000_000n);
+      yield* deposit("100");
+      assert.isTrue((yield* vault.balanceOf(me)) > 0n);
+    }).pipe(Effect.provide(NewKey)),
+  );
 });
 ```
+</Files>
+
+An anvil that copies no chain has no contract to run: [put it there](/reference/testing/place-delegate/) first.
 
 **One by one is fine.** Leave `batch` out. A signer that batches still sends one transaction, and any other sends two: the
 first can land and the second fail.
-
-```ts
-import { Effect } from "effect";
-import { Signer, Tx } from "@ethect/core";
-import { VAULT, usdc, vault } from "./contracts.ts";
-
-const either = (amount: bigint) =>
-  Effect.gen(function* () {
-    const me = yield* Signer.address;
-    return yield* Tx.send([
-      usdc.approve(VAULT, amount),
-      vault.deposit(amount, me),
-    ]);
-  });
-```
 
 ## When it fails
 

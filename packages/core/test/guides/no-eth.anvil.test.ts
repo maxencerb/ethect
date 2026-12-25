@@ -16,13 +16,25 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
-import { TestBundler, TestPaymaster, TestWallet } from "../../src/testing.ts";
+import { AnvilNode, TestBundler, TestPaymaster, TestWallet } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
 import { chain } from "../erc4337/delegated.ts";
 import { ether, key } from "../erc4337/kit.ts";
 import { page } from "../harness/browser.ts";
+import { environment } from "../harness/page.ts";
 import { browser } from "./browser.ts";
-import { edited, guide, paid, type Post, served, SHOP, USDC, usdc, World } from "./gasless.ts";
+import {
+  edited,
+  guide,
+  paid,
+  type Post,
+  route,
+  served,
+  SHOP,
+  USDC,
+  usdc,
+  World,
+} from "./gasless.ts";
 
 // The programs of `guides/no-eth`, taken from the page. The wallet that takes a paymaster is a
 // smart account that asks the URL it is given, as ERC-7677 has it.
@@ -153,7 +165,7 @@ it.live("a wallet that takes a paymaster: the person pays the price, and no gas"
     yield* usdc;
     const { address, asked: wallet, Wallet } = yield* Sponsored;
     const { asked, sponsor } = yield* app(address);
-    const { pay, way } = yield* files("payment.ts", "pay.ts", "way.ts");
+    const { pay, way } = yield* files("payment.ts", "pay-wallet.ts", "way.ts");
     yield* paid(address, 100n * USD);
 
     const found = yield* way(address).pipe(Effect.provide(Wallet));
@@ -179,7 +191,7 @@ it.live("a wallet that takes a paymaster: the person pays the price, and no gas"
       (code) => code.replace('import { run } from "./ethect";', ""),
       "guides/no-eth",
       "payment.ts",
-      "pay.ts",
+      "pay-wallet.ts",
       "PayButton.tsx",
     );
     yield* seen.render(createElement(PayButton, { sponsor }));
@@ -236,7 +248,7 @@ it.live("a wallet that takes none: they pay, or nobody can, and what is missing 
   Effect.gen(function* () {
     yield* usdc;
     const me = accounts[2]!.address;
-    const { pay, payment, way } = yield* files("payment.ts", "pay.ts", "way.ts");
+    const { pay, payment, way } = yield* files("payment.ts", "pay-wallet.ts", "way.ts");
     yield* paid(me, 100n * USD);
     const { provider } = yield* TestWallet.make({ accounts: [me] });
     const Wallet = Signer.wallet(provider);
@@ -273,11 +285,11 @@ it.live("somebody with no wallet: an account with a passkey pays, and never has 
     const { address } = yield* SmartAccount.coinbasePasskey(passkey);
     vi.stubGlobal("accountOfSession", async () => address);
     // the account and its route are those of the guide this page sends to
-    const { POST } = yield* guide<Guide>("guides/smart-accounts", "gas.ts", "policy.ts");
+    const { POST } = yield* route<Guide>();
     routes["/api/gas"] = POST;
     const { pay } = yield* guide<{
       readonly pay: (passkey: Passkey.Credential) => Effect.Effect<Receipt.Receipt, unknown>;
-    }>("guides/no-eth", "payment.ts", "guides/smart-accounts/account.ts", "passkey.ts");
+    }>("guides/no-eth", "payment.ts", "guides/smart-accounts/smart-account.ts", "pay-passkey.ts");
     yield* paid(address, 100n * USD);
 
     const receipt = yield* pay(passkey);
@@ -303,7 +315,7 @@ it.live("a key with no ether pays from its own address, and is a smart account a
           .replace("Layer.provide([", "Layer.provide([Transport.layer(base)]), Layer.provide(["),
       "guides/no-eth",
       "payment.ts",
-      "key.ts",
+      "pay-key.ts",
     );
     const { address } = accounts[3]!;
     yield* Anvil.setBalance(address, 0n);
@@ -316,5 +328,27 @@ it.live("a key with no ether pays from its own address, and is a smart account a
     assert.strictEqual(yield* Erc20(USDC).balanceOf(address), 60n * USD);
     assert.strictEqual(yield* Eth.getBalance(address), 0n);
     assert.isTrue(Option.isSome(yield* Delegation.of(address)));
+  }).pipe(Effect.scoped, Effect.provide(World)),
+);
+
+it.live("with no service: a new key pays on a copy of Base, and ends with no ether", () =>
+  Effect.gen(function* () {
+    yield* usdc;
+    yield* chain("0.8");
+    const { httpUrl } = yield* AnvilNode.AnvilNode;
+    yield* environment({ PRIVATE_KEY: Redacted.value(key(4)) });
+    yield* Anvil.setBalance(accounts[4]!.address, 0n);
+    const lines: Array<unknown> = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(line));
+    yield* edited(
+      (code) => code.replace("http://127.0.0.1:8545", httpUrl),
+      "guides/no-eth",
+      "payment.ts",
+      "try-key.ts",
+    ).pipe(Effect.ensuring(Effect.sync(() => log.mockRestore())));
+    const [{ transactionHash, ether }] = lines as [{ transactionHash: Hex.Hex; ether: bigint }];
+    assert.strictEqual(ether, 0n);
+    assert.strictEqual((yield* Eth.getTransactionReceipt(transactionHash))?.status, "success");
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n * USD);
   }).pipe(Effect.scoped, Effect.provide(World)),
 );

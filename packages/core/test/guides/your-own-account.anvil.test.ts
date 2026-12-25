@@ -42,14 +42,26 @@ import { quickly, sendNow } from "../tx/kit.ts";
 
 const PAGE = "guides/your-own-account";
 
-/** Files of the page. The node of the test stands for mainnet. */
-const page = <Exports>(names: ReadonlyArray<string>, edit?: (code: string) => string) =>
+/** Where the contract of the page is, compiled as the fixtures are: what `deploy.ts` prints. */
+const MINE = "0x15b59e9720d1e387b0997abbf64d186df74f88a9" as Address.Address;
+
+/** Files of the page, once its reader wrote where the contract is. The node of the test stands for mainnet. */
+const page = <Exports>(
+  names: ReadonlyArray<string>,
+  edit: (code: string) => string = (code) => code,
+) =>
   programs<Exports>(
     PAGE,
     names,
     `export { anvil, anvil as mainnet } from "../../../src/chains.ts";`,
     { MyAccount: MyCode.creation },
-    edit,
+    (code) =>
+      edit(
+        code.replace(
+          `Delegation.erc7821(Address.makeUnsafe("0x…"))`,
+          `Delegation.erc7821(Address.makeUnsafe("${MINE}"))`,
+        ),
+      ),
   );
 
 type Sent<A> = Effect.Effect<A, unknown, Signer.Sender | Signer.Signer | Transport.Transport>;
@@ -83,7 +95,7 @@ const running = (delegate: Delegation.Delegate) => Alice.pipe(Delegation.batchin
 
 /** The contract of the page, deployed as the page does, and the signer of its owner. */
 const owned = Effect.gen(function* () {
-  const module = yield* page<Own>(["my-account.ts"]);
+  const module = yield* page<Own>(["contract.ts", "my-account.ts"]);
   yield* Tx.send(module.deployment).pipe(Effect.provide(Alice));
   return { ...module, Owner: running(module.Mine) };
 });
@@ -98,7 +110,7 @@ const owner = alice.address;
 const as = (account: typeof alice) => Effect.provide(Signer.privateKey(keyOf(account)));
 
 // The test of the page is a test file: it gives its suite to this one.
-await Effect.runPromise(Effect.scoped(page(["my-account.ts", "account.test.ts"])));
+await Effect.runPromise(Effect.scoped(page(["contract.ts", "my-account.ts", "account.test.ts"])));
 
 describe("the contracts of the pages", () => {
   const words = (source: string) => source.replaceAll(/\s+/g, "");
@@ -120,21 +132,25 @@ anvil("guides/your-own-account: the programs one runs", (it) => {
     vi.restoreAllMocks();
   });
 
-  it.effect("deploy.ts, main.ts twice, and move.ts from another contract", () =>
+  it.effect("a new key: its money, the contract, a batch twice, another contract, a bot", () =>
     Effect.gen(function* () {
       yield* money;
       const { httpUrl } = yield* AnvilNode.AnvilNode;
-      yield* environment({ PRIVATE_KEY: alice.hex, RPC_URL: httpUrl });
+      yield* environment({ PRIVATE_KEY: alice.hex, BOT_KEY: bob.hex, RPC_URL: httpUrl });
       const printed: Array<string> = [];
       vi.spyOn(console, "log").mockImplementation((line) => void printed.push(line));
+      // these two run before anybody can write the address in my-account.ts
+      const before = (name: string) => page(["contract.ts", "key.ts", name]);
       const run = (...names: ReadonlyArray<string>) =>
-        page<Own>(["my-account.ts", "app.ts", ...names]);
+        page(["key.ts", "my-account.ts", "app.ts", ...names]);
 
-      const { Mine } = yield* run("deploy.ts");
-      assert.deepStrictEqual(printed, [Mine.address]);
+      yield* before("fund.ts");
+      assert.strictEqual(yield* Token(USDC).balanceOf(owner), 200_000_000n);
+      yield* before("deploy.ts");
+      assert.deepStrictEqual(printed, [MINE]);
       const nonce = yield* Eth.getTransactionCount(owner, "latest");
-      yield* run("deploy.ts");
-      assert.deepStrictEqual(printed, [Mine.address, Mine.address]);
+      yield* before("deploy.ts");
+      assert.deepStrictEqual(printed, [MINE, MINE]);
       assert.strictEqual(yield* Eth.getTransactionCount(owner, "latest"), nonce);
 
       // the first batch delegates, and the second carries nothing
@@ -150,7 +166,7 @@ anvil("guides/your-own-account: the programs one runs", (it) => {
           ["success", "eip1559"],
         ],
       );
-      assert.strictEqual(yield* delegateOf(owner), Mine.address);
+      assert.strictEqual(yield* delegateOf(owner), MINE);
       assert.strictEqual(yield* Token(VAULT).balanceOf(owner), 200_000_000n);
 
       // under another contract, a batch is refused until the account is told to move
@@ -158,11 +174,26 @@ anvil("guides/your-own-account: the programs one runs", (it) => {
       const { deposit } = yield* page<{ readonly deposit: (amount: bigint) => Sent<unknown> }>([
         "deposit.ts",
       ]);
-      const refused = yield* Effect.flip(deposit(1n)).pipe(Effect.provide(running(Mine)));
+      const refused = yield* Effect.flip(deposit(1n)).pipe(
+        Effect.provide(running(Delegation.erc7821(MINE))),
+      );
       assert.propertyVal(refused, "_tag", "TxUnsupported");
       yield* run("move.ts");
-      assert.strictEqual(yield* delegateOf(owner), Mine.address);
-      yield* deposit(1n).pipe(Effect.provide(running(Mine)));
+      assert.strictEqual(yield* delegateOf(owner), MINE);
+
+      // the contract with a second key, in the place of the first
+      const other = yield* deploy(BotCode);
+      const next = (...names: ReadonlyArray<string>) =>
+        page(["key.ts", "my-account.ts", "app.ts", ...names], (code) =>
+          code.replace(MINE, other).replace(`"0x…"`, `"${carol.address}"`),
+        );
+      yield* next("move.ts");
+      assert.strictEqual(yield* delegateOf(owner), other);
+      yield* Anvil.dealERC20(owner, USDC, 100_000_000n);
+      printed.length = 0;
+      yield* next("bot.ts", "try-bot.ts");
+      assert.deepStrictEqual(printed, ["Paid", "Paid", "Not sent: 2000000 left for today"]);
+      assert.strictEqual(yield* Token(USDC).balanceOf(carol.address), 10_000_000n);
     }).pipe(quickly),
   );
 });
@@ -417,7 +448,7 @@ anvil("guides/your-own-account: gas paid by someone else", (it) => {
             unknown
           >;
         }
-      >(["my-account.ts", "deposit.ts", "sponsored.ts"], (code) =>
+      >(["contract.ts", "key.ts", "my-account.ts", "deposit.ts", "sponsored.ts"], (code) =>
         code
           .replace("Bundler.layer(service)", "globalThis.service.bundler")
           .replace("Paymaster.layer(service)", "globalThis.service.paymaster"),

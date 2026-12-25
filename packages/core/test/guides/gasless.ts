@@ -142,3 +142,15 @@ export const edited = <Guide>(
 /** The same, as they are. */
 export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
   edited<Guide>((code) => code, page, ...names);
+
+/**
+ * The route of `guides/smart-accounts`, on a server that knows its people: `accountOfSession` is a
+ * global that the test gives, in place of the cookie of the page.
+ */
+export const route = <Guide>() =>
+  edited<Guide>(
+    (code) => code.replace('import { accountOfSession } from "./people";', ""),
+    "guides/smart-accounts",
+    "gas.ts",
+    "policy.ts",
+  );
