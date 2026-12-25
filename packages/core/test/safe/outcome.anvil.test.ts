@@ -2,14 +2,14 @@
 import { expect } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { encodeFunctionData, parseAbi } from "viem";
-import { type Address, Call, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
+import { type Address, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import { aheadOfTime, more, quickly } from "../tx/kit.ts";
-import { alice, as, bob, carol, nobody, safeOf } from "./owners.ts";
+import { alice, as, bob, bytesOf, carol, nobody, safeOf } from "./owners.ts";
 
 const ABC = [alice, bob, carol].map(({ address }) => address);
 const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address.Address;
@@ -36,25 +36,6 @@ const lateLogs = Effect.gen(function* () {
     hide: (is: boolean) => Effect.sync(() => void (hidden = is)),
     provide: Effect.provideService(Transport.Transport, late),
   };
-});
-
-/** The transaction of alice that runs this one, as bytes for anyone to send. */
-const bytesOf = Effect.fnUntraced(function* ({ safe, fields, confirmations }: Safe.Transaction) {
-  const { to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver } =
-    fields;
-  const call = Safe.Contract(safe).execTransaction(
-    to,
-    value,
-    data,
-    operation === "call" ? 0 : 1,
-    safeTxGas,
-    baseGas,
-    gasPrice,
-    gasToken,
-    refundReceiver,
-    yield* Safe.pack(confirmations),
-  );
-  return (yield* Call.encode(call)).data;
 });
 
 /** The handle of a transaction that was sent at once, in this transaction of the node. */
@@ -101,10 +82,11 @@ anvil("What became of a transaction of a Safe", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const paid = yield* Safe.prepare(safe, [pay(1n)]);
       yield* Anvil.mine(70);
-      const hash = yield* ran(paid);
+      const signed = yield* Safe.sign(paid);
+      const hash = yield* ran(signed);
       yield* Anvil.mine(70);
       expect(yield* Safe.status(paid)).toMatchObject({ _tag: "Executed", hash });
-      const waited = Tx.wait(yield* Safe.propose(yield* Safe.sign(paid)));
+      const waited = Tx.wait(yield* Safe.propose(signed));
       const [receipt] = yield* waited.pipe(Effect.provide(safeOf(safe, alice)));
       expect(receipt!.transactionHash).toBe(hash);
     }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),

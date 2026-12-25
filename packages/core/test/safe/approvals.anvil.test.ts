@@ -5,8 +5,10 @@ import { type Address, type Hex, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { multiSendCallOnly } from "../../src/safe/deployments.ts";
+import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
 import { quickly } from "../tx/kit.ts";
@@ -19,6 +21,7 @@ import {
   counted,
   dan,
   nobody,
+  Probe,
   safeOf,
   signerOf,
 } from "./owners.ts";
@@ -103,6 +106,70 @@ anvil("What an owner of a Safe approves", (it) => {
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
       yield* waited(Safe.execute(signed, { approve: true })).pipe(as(bob));
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(5n);
+    }).pipe(quickly),
+  );
+
+  it.effect("is not asked of them once the nonce is used", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const dead = yield* Safe.sign(yield* Safe.prepare(safe, [pay(5n)])).pipe(as(alice));
+      const other = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)])).pipe(as(alice));
+      yield* waited(Safe.execute(other, { approve: true })).pipe(as(bob));
+      const owner = counted(bob);
+      const refused = yield* Effect.flip(Safe.sign(dead).pipe(Effect.provide(owner.layer)));
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "Nonce" } });
+      expect(refused.message).toContain("The nonce 0 of");
+      expect(owner.asked).toEqual([]);
+      // who signed it before is asked nothing, and has what they had
+      expect(yield* Safe.sign(dead).pipe(as(alice))).toEqual(dead);
+    }).pipe(quickly),
+  );
+
+  it.effect("counts no more when its owner is removed", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const late = yield* Safe.prepare(safe, [pay(5n)], { nonce: 1 });
+      const both = yield* Effect.flatMap(Safe.sign(late).pipe(as(alice)), (one) =>
+        Safe.sign(one).pipe(as(bob)),
+      );
+      yield* Safe.propose(both);
+      expect((yield* Safe.status(both))._tag).toBe("Confirmed");
+      const before = yield* Safe.previous(ABC, bob.address);
+      const removes = yield* Safe.prepare(safe, [
+        Safe.Contract(safe).removeOwner(before, bob.address, 2n),
+      ]);
+      const signed = yield* Safe.sign(removes).pipe(as(alice));
+      yield* waited(Safe.execute(signed, { approve: true })).pipe(as(carol));
+      expect(yield* Safe.status(both)).toMatchObject({
+        _tag: "Confirming",
+        confirmedBy: [alice.address],
+        notYet: [carol.address],
+      });
+      const [found] = yield* Safe.waiting(safe);
+      expect(found!.confirmations.map(({ owner }) => owner)).toEqual([alice.address]);
+      const early = yield* Effect.flip(Safe.execute(both).pipe(as(Safes.stranger)));
+      expect(early).toMatchObject({ reason: { _tag: "NotEnough" } });
+      expect(early.message).toContain(carol.address);
+      expect(early.message).not.toContain(bob.address);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect.each(Safes.versions)("is not spent on calls that fail inside: %s", (version) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      const probe = Probe(yield* deploy(ProbeCode));
+      // with one of these a Safe uses the nonce, and its transaction succeeds, when its calls fail
+      const limits = [{ safeTxGas: 60_000n }, { safeTxGas: 60_000n, gasPrice: 1n }];
+      for (const limit of limits) {
+        const failing = yield* having(yield* Safe.prepare(safe, [pay(1n), probe.fail()]), limit);
+        const signed = yield* Safe.sign(failing, { refund: true }).pipe(as(alice));
+        const node = Counting.make();
+        const executing = Safe.execute(signed).pipe(node.provide, as(Safes.stranger));
+        const refused = yield* Effect.flip(executing);
+        expect(refused).toMatchObject({ _tag: "TxReverted", call: 1, receipts: [] });
+        expect(node.count("eth_sendRawTransaction")).toBe(0);
+        expect((yield* Safe.info(safe)).nonce).toBe(0);
+      }
     }).pipe(quickly),
   );
 

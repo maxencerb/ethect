@@ -6,6 +6,7 @@
  * what it does    a refund is refused unless it was said to be right, and so are calls run by a
  *                 contract the chain does not have
  * the owner       the first account of the signer that owns the Safe, or the one named
+ * its nonce       not used yet: nobody is asked to sign what can never run
  * eth_getCode     of that account. A contract gives a signature a Safe before 1.5.0 cannot check
  * signTypedData   asked of the signer
  * the signature   recovered to the account, or asked of the contract: another one goes nowhere
@@ -28,7 +29,7 @@ import { bytesOf, typedData } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
 import { byKey, valid } from "./signatures.ts";
 import { agreed } from "./refund.ts";
-import { canRun, checked, sinceNow } from "./transaction.ts";
+import { canRun, checked, sinceNow, used } from "./transaction.ts";
 
 /** The account that acts as an owner: the one named, or the first of these that is one. */
 export const ownerAmong = (
@@ -110,6 +111,7 @@ export const signedAs: (
   const bytes = yield* Effect.fromResult(bytesOf(transaction));
   const own = confirmations.filter((confirmation) => confirmation.owner === owner);
   if ((yield* valid(bytes, own, isLegacy(standing.version))).length > 0) return transaction;
+  if (transaction.fields.nonce < standing.nonce) return yield* used(transaction);
   const others = confirmations.filter((confirmation) => confirmation.owner !== owner);
   const data = typedData(transaction);
   const confirmation = yield* signedBy(signer, owner, standing.version, { data, bytes });
