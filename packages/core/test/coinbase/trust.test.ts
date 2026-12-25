@@ -282,20 +282,23 @@ describe("CoinbaseWallet: the chain of a request", () => {
     }),
   );
 
+  const status = { version: "2.0.0", id: "0xba7c", chainId: "0x2105", status: 100 };
+
+  /** The nodes the wallet names: that of Base knows the batch, the other one answers `error`. */
+  const nodes = (error = { code: 5730, message: "Unknown bundle id" }) =>
+    Http.make(({ body, url }) => {
+      const { id } = body as { readonly id: unknown };
+      return Http.json({
+        jsonrpc: "2.0",
+        id,
+        ...(url.endsWith("/base") ? { result: status } : { error }),
+      });
+    });
+
   it.live("a batch is asked of the node of its chain, once the page is on another one", () =>
     Effect.gen(function* () {
       const wallet = yield* scripted({ answer: yes });
-      const status = { version: "2.0.0", id: "0xba7c", chainId: "0x2105", status: 100 };
-      const http = Http.make(({ body, url }) => {
-        const { id } = body as { readonly id: unknown };
-        return Http.json({
-          jsonrpc: "2.0",
-          id,
-          ...(url.endsWith("/base")
-            ? { result: status }
-            : { error: { code: 5730, message: "Unknown bundle id" } }),
-        });
-      });
+      const http = nodes();
       const kept = store();
       const app = yield* wallet.page(kept.layer, http);
       yield* app.ask("eth_requestAccounts");
@@ -310,6 +313,40 @@ describe("CoinbaseWallet: the chain of a request", () => {
       // a read is on the chain of the page
       yield* Effect.flip(app.ask("eth_blockNumber"));
       assert.isTrue(http.requests.at(-1)!.url.endsWith("/mainnet"));
+    }),
+  );
+
+  it.live("so is one whose window closed before it answered, by the id the app gave it", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({
+        answer: (heard) => (heard.action.method === "wallet_sendCalls" ? undefined : yes(heard)),
+      });
+      const http = nodes();
+      const app = yield* wallet.page(store().layer, http);
+      yield* app.ask("eth_requestAccounts");
+      const batch = [{ id: "0xba7c", chainId: "0x2105", calls: PAYMENT }];
+      const paying = yield* Effect.forkChild(Effect.flip(app.ask("wallet_sendCalls", batch)));
+      yield* until(() => wallet.heard.length === 2);
+      wallet.windows.at(-1)!.leave();
+      assert.include((yield* Fiber.join(paying)).message, "may be on its way");
+      yield* app.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      assert.deepStrictEqual(yield* app.ask("wallet_getCallsStatus", ["0xba7c"]), status);
+      assert.strictEqual(http.requests.length, 1);
+    }),
+  );
+
+  it.live("a node that fails is not one that does not know the batch: no other is asked", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const http = nodes({ code: -32000, message: "Not now" });
+      const kept = store();
+      const before = yield* wallet.page(kept.layer, http);
+      yield* before.ask("eth_requestAccounts");
+      yield* before.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      const app = yield* wallet.page(kept.layer, http);
+      const error = yield* Effect.flip(app.ask("wallet_getCallsStatus", ["0xba7c"]));
+      assert.strictEqual(error.code, -32000);
+      assert.strictEqual(http.requests.length, 1);
     }),
   );
 });
