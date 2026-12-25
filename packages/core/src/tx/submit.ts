@@ -19,7 +19,7 @@ import * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
-import { leaves } from "../internal/limit.ts";
+import { asking, leaves } from "../internal/limit.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
@@ -122,21 +122,17 @@ export const submitting = Effect.fnUntraced(function* (
   );
   const encoded = yield* Effect.forEach(calls, Call.encode);
   const delegating = yield* Delegating;
-  // a signer of a program may say nothing of what it does: from here on, it may have sent it
-  yield* leaves("unnamed");
-  const pending = yield* signer
-    .submit({
-      calls: encoded,
-      atomic,
-      from,
-      chainId,
-      ...(id !== undefined && { id }),
-      ...(Object.keys(capabilities).length > 0 && { capabilities }),
-      ...(fields !== undefined && { fields }),
-      ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
-      ...(yield* saving(options.onSigned)),
-    })
-    .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
+  const pending = yield* asking(signer, "submit", {
+    calls: encoded,
+    atomic,
+    from,
+    chainId,
+    ...(id !== undefined && { id }),
+    ...(Object.keys(capabilities).length > 0 && { capabilities }),
+    ...(fields !== undefined && { fields }),
+    ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
+    ...(yield* saving(options.onSigned)),
+  }).pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
   yield* leaves(pending);
   return pending;
 });

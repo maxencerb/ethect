@@ -22,6 +22,8 @@ An `Effect.timeout` says `TimeoutError`, and the payment may still be made. This
 
 `Tx.sendOnce` takes it too, as one limit for the signature and the wait. What was sent stays under the key, and the next call waits for it.
 
+Under a `Sender` of your own it is always a `Tx.Lost` once its `submit` runs: it may have sent something else before, or in another way.
+
 Giving up takes nothing back. Wait for `pending` again, or replace it with `Tx.cancel(pending)`, also when the node had not answered yet.
 
 **Breaking:** `TimedOut` is a new reason of `Signer.Error` and of `Tx.Lost`. A `switch` over all of them needs a case for it.

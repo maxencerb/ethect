@@ -166,6 +166,10 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 | `onSigned(signed)` | the program saves what is signed, and your sender has `signsHere`. Run it before the bytes leave: when it fails, send nothing, and fail with what it gave | leaves `signsHere` out: it is never asked |
 | `fields.sidecar` | the program gives [blobs](/reference/blob/sidecar/#sidecar). It has the names to sign and the bytes to send | fails with `Signing` |
 
+Once your `submit` runs, a [time limit](/reference/tx/send/#a-time-limit) fails with `TxLost`, never with
+"nothing was sent": nobody but you knows what it sent. That holds for a `submit` around one of
+this library too, even one that only logs.
+
 ### Where a handle stands
 
 A signer that gives [handles](/reference/tx/wait/#txhandle) answers a `Tx.Handle.Status` when a

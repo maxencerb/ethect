@@ -9,10 +9,12 @@
  * it left from here, or is waited for        TxLost TimedOut, with the pending, and the receipts of
  *                                            what is in a block already
  * a part of a list left, and no more         TxPartial: what left, and the first call that did not
+ * a signer of a program was asked            TxLost TimedOut, whatever it did since: only a signer of
+ *                                            this library can say that nothing left, or which calls
  * ```
  */
 import { Clock, Duration, Effect } from "effect";
-import { type Left, Limit, type Listener } from "../internal/limit.ts";
+import { type Left, Limit, type Listener, muted } from "../internal/limit.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
 import { Deadline } from "../transport/deadline.ts";
@@ -60,12 +62,15 @@ export const limited = <A, E, R, B, E2, R2>(
   over: (reached: Reached) => Effect.Effect<B, E2, R2>,
 ): Effect.Effect<A | B, E | E2, R | R2> =>
   limit === undefined
-    ? work
+    ? // within a signer or a hook of a program, it is no send of whoever listens
+      Effect.updateService(work, Limit, (outer) => outer && muted(outer))
     : Effect.flatMap(Clock.currentTimeMillis, (now) => {
         let isOver = false;
         let left: Left = "nothing";
         let receipts: Reached["receipts"] = [];
         const listener: Listener = {
+          isOver: () => isOver,
+          within: () => muted(listener),
           leaves: (now) => {
             if (isOver) return now === "nothing";
             left = now;

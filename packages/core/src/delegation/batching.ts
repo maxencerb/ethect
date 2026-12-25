@@ -31,7 +31,7 @@ import type * as Call from "../call/Call.ts";
 import * as Encode from "../crypto/transaction/encode.ts";
 import { ask } from "../internal/ask.ts";
 import { listed } from "../internal/fields.ts";
-import { leaves, relaying } from "../internal/limit.ts";
+import { asking, own, relaying } from "../internal/limit.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
@@ -94,9 +94,6 @@ const isExecution = (call: Call.Encoded): call is Execution => call.to !== undef
 const together = (pending: Tx.Pending): Tx.Pending =>
   pending._tag === "Transactions" ? { ...pending, atomic: true } : pending;
 
-/** What the sender says of a call it sends as it is given. */
-const itsOwn = relaying((left) => left);
-
 /** What an account that has code of its own, and not that of the delegate, says. */
 const taken = (from: Address.Address, code: Hex.Hex, { address }: Delegate) =>
   refused(
@@ -149,8 +146,8 @@ const through = (
 
   /** Sends one call of the account to itself, in which it takes the code of the delegate if asked. */
   const carried = Effect.fnUntraced(function* (request: Request, asked: Request["delegate"]) {
-    if (asked === undefined) return yield* sender.submit(request);
-    const pending = yield* sender.submit({ ...request, delegate: asked });
+    if (asked === undefined) return yield* asking(sender, "submit", request);
+    const pending = yield* asking(sender, "submit", { ...request, delegate: asked });
     turns.took(yield* Counter.of(request.from, request.chainId), asked.address);
     return pending;
   });
@@ -198,7 +195,7 @@ const through = (
   const itself = Effect.fnUntraced(function* (request: Request, call: Execution) {
     const asked = yield* delegation(request);
     if (asked !== undefined) yield* able(request.chainId, yield* asOne([call]));
-    return yield* itsOwn(carried(request, asked));
+    return yield* carried(request, asked);
   });
 
   const batch = Effect.fnUntraced(function* (request: Request) {
@@ -246,7 +243,7 @@ const through = (
       Effect.zipWith(sender.capabilities(account, chainId), holds(account), (can, holds) =>
         holds ? { ...can, atomic: "supported" as const } : can,
       ),
-    submit: (request) => {
+    submit: own((request) => {
       const { atomic, calls, chainId, from } = request;
       const [first] = calls;
       const isItself = first?.to === from && first.data !== "0x";
@@ -254,21 +251,20 @@ const through = (
       if (calls.length > 1 ? !atomic : !isItself || request.delegate !== undefined) {
         const takes = takenIn(request);
         return takes === undefined
-          ? sender.submit(request)
+          ? asking(sender, "submit", request)
           : Effect.flatMap(Counter.of(from, chainId), (counter) =>
-              turns.changing(counter, takes, sender.submit(request)),
+              turns.changing(counter, takes, asking(sender, "submit", request)),
             );
       }
       return Effect.flatMap(holds(from), (holds) => {
-        if (!holds) return sender.submit(request);
+        if (!holds) return asking(sender, "submit", request);
         const sending =
           calls.length > 1 ? batch(request) : itself(request, { ...first!, to: from });
-        return Effect.andThen(
-          leaves("nothing"),
-          Effect.flatMap(Counter.of(from, chainId), (counter) => turns.running(counter, sending)),
+        return Effect.flatMap(Counter.of(from, chainId), (counter) =>
+          turns.running(counter, sending),
         );
       });
-    },
+    }),
   };
 };
 
