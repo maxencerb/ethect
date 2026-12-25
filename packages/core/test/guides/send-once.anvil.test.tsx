@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert, vi } from "@effect/vitest";
-import { Deferred, Effect, type Exit, Layer } from "effect";
+import { Effect, type Exit, Layer } from "effect";
 import type { ComponentType } from "react";
 import { Address, Call, Erc20, type Signer, Transport, type Tx } from "../../src/index.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -10,7 +10,7 @@ import * as Chain from "../harness/chain.ts";
 import { programs } from "../harness/page.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { quickly } from "../tx/kit.ts";
-import { dapp, type Options } from "./dapp.ts";
+import { dapp, type Options, slowly } from "./dapp.ts";
 import { eventually } from "./ethect.ts";
 
 // The files of `guides/send-once`, taken from the page: the button, rendered by React over a wallet of
@@ -61,20 +61,6 @@ const open = Effect.fnUntraced(function* ({
       yield* show;
       yield* page.shows(Address.checksum(alice));
     }),
-  };
-});
-
-/** A wallet whose person answers when the test says so. */
-const slowly = Effect.gen(function* () {
-  const asked = yield* Deferred.make<void>();
-  const yes = yield* Deferred.make<boolean>();
-  return {
-    asked: Deferred.await(asked),
-    say: (answer: boolean) => Deferred.succeed(yes, answer),
-    approve: ({ method }: { readonly method: string }) =>
-      method === "eth_sendTransaction"
-        ? Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(yes))
-        : Effect.succeed(true),
   };
 });
 

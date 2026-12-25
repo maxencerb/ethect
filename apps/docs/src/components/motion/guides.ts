@@ -1594,7 +1594,7 @@ export const guides = {
           api: "Tx.plan → wallet_sendCalls",
           moves: [
             ["Wallet", "capabilities", "Atomic", "true"],
-            ["pack", ["approve", "deposit"], "Rows", "1"],
+            ["pack", ["approve", "deposit"], "Steps", "1"],
             ["Wallet", "sendCalls", "Batch", "ID 0x7"],
             ["Wallet", "status 0x7", "Batch", "0xa1…7e"],
             ["Node", "0xa1…7e", "Batch", "Done"],
@@ -1607,7 +1607,7 @@ export const guides = {
             "`wallet_getCapabilities` reports support for atomic batches.",
             "wallet_getCapabilities",
           ],
-          ["Program", "`Tx.plan` gives one row: `approve + deposit`.", "approve + deposit"],
+          ["Program", "`Tx.plan` gives one step: `approve + deposit`.", "approve + deposit"],
           [
             "Wallet",
             "On click, confirm the chain and return a batch ID from `wallet_sendCalls`.",
@@ -1615,12 +1615,12 @@ export const guides = {
           ],
           [
             "Program",
-            "Save `pending`. `Tx.wait` gets hashes via `wallet_getCallsStatus`.",
+            "Keep the ID under the key. The wait gets hashes via `wallet_getCallsStatus`.",
             "wallet_getCallsStatus",
           ],
           [
             "Node",
-            "Return the successful receipt so the button can mark the row `done`.",
+            "Return the successful receipt, so the page can mark the step `done`.",
             "Batch receipt",
           ],
         ],
@@ -1629,9 +1629,9 @@ export const guides = {
         label: "Two clicks",
         summary: "Wait for the approval to land before enabling the deposit button.",
         demo: {
-          api: "Tx.plan → Tx.submit × 2",
+          api: "Tx.plan → Tx.sendOnce × 2",
           moves: [
-            ["queue", ["approve", "deposit"], "Rows", "2"],
+            ["queue", ["approve", "deposit"], "Steps", "2"],
             ["Wallet", "approve", "Approval", "0xa1…7e"],
             ["Node", "0xa1…7e", "Approval", "Done"],
             ["Wallet", "deposit", "Deposit", "0xd8…4b"],
@@ -1642,8 +1642,8 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Without atomic batches, `Tx.plan` gives `approve` and `deposit` rows.",
-            "Two rows",
+            "Without atomic batches, `Tx.plan` gives `approve` and `deposit` steps.",
+            "Two steps",
           ],
           [
             "Wallet",
@@ -1662,39 +1662,33 @@ export const guides = {
           ],
           [
             "Program",
-            "Wait for the deposit receipt before marking the second row `done`.",
+            "Wait for the deposit receipt before marking the second step `done`.",
             "Deposit mined",
           ],
         ],
       },
       {
-        label: "Unknown batch",
-        summary: "Recover a saved batch after a reload without asking for another signature.",
+        label: "After a reload",
+        summary: "A step that was made is done at once. The other one is still to sign.",
         demo: {
-          api: "Tx.wait(handle)",
+          api: "Tx.sendOnce(calls, { key })",
           moves: [
-            ["decode", "storage", "Batch", "ID 0x7"],
-            ["Wallet", "status 0x7", "Status", "Unknown", true],
-            ["store", "ID 0x7", "Next", "Ask the user"],
+            ["decode", "key 1", "Approval", "0xa1…7e"],
+            ["Node", "0xa1…7e", "Approval", "Done"],
+            ["decode", "key 2", "Deposit", "nothing"],
+            ["Wallet", "deposit", "Deposit", "0xd8…4b"],
           ],
         },
-        names: ["Restore", "Lookup", "Pending"],
+        names: ["Read", "Receipt", "Read", "Sign"],
         steps: [
           [
             "Program",
-            "After a reload, the page reads this account’s pending batch from storage.",
-            "Restore pending",
+            "The first click finds the approval of the last visit under its key.",
+            "Read the key",
           ],
-          [
-            "Wallet",
-            "The wallet cannot identify the batch. `Tx.wait` fails with `TxLost`.",
-            "TxLost",
-          ],
-          [
-            "Program",
-            "Keep the pending data. Sign again only when the user says it is not in their wallet.",
-            "Ask the user",
-          ],
+          ["Node", "It is in a block: the step is done, and nothing is signed.", "Approval mined"],
+          ["Program", "Nothing is under the key of the deposit.", "Read the key"],
+          ["Wallet", "The second click asks for it, once.", "Submit deposit"],
         ],
       },
     ],

@@ -2,7 +2,7 @@
  * What the guides about a payment share: a token, a wallet of the first account in a browser, and the
  * files of a page over `guides/wallet-selection`, loaded again for each visit.
  */
-import { Effect } from "effect";
+import { Deferred, Effect } from "effect";
 import type { Address, Eip1193 } from "../../src/index.ts";
 import { AnvilNode, TestWallet } from "../../src/testing.ts";
 import { programs } from "../harness/page.ts";
@@ -18,6 +18,22 @@ export interface Options extends Omit<TestWallet.Options, "accounts"> {
 }
 
 type Runtime = { readonly runtime: { readonly disposeEffect: Effect.Effect<void> } };
+
+/** A person who answers a request to send when the test says so. */
+export const slowly = Effect.gen(function* () {
+  const asked = yield* Deferred.make<void>();
+  const answer = yield* Deferred.make<boolean>();
+  const isSend = ({ method }: { readonly method: string }) =>
+    method === "eth_sendTransaction" || method === "wallet_sendCalls";
+  return {
+    asked: Deferred.await(asked),
+    say: (yes: boolean) => Deferred.succeed(answer, yes),
+    approve: (request: { readonly method: string }) =>
+      isSend(request)
+        ? Effect.andThen(Deferred.succeed(asked, undefined), Deferred.await(answer))
+        : Effect.succeed(true),
+  };
+});
 
 export const dapp = Effect.fnUntraced(function* ({ sends, ...options }: Options) {
   const { alice, bob, token, vault } = yield* setup;
@@ -86,7 +102,8 @@ export const dapp = Effect.fnUntraced(function* ({ sends, ...options }: Options)
     /** How many times the wallet was asked to send. */
     prompts: Effect.map(
       asked(wallet),
-      (methods) => methods.filter((method) => method === "eth_sendTransaction").length,
+      (methods) =>
+        methods.filter((one) => one === "eth_sendTransaction" || one === "wallet_sendCalls").length,
     ),
   };
 });
