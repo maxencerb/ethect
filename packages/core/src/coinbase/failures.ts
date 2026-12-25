@@ -28,8 +28,11 @@ export const unsupported = (message: string): Failure => ({
 /** Nobody refused, and it did not work. */
 export const internal = (message: string): Failure => ({ code: codes.InternalError, message });
 
-/** The same, before the wallet was asked: a payment was not sent. */
-export const unopened = (message: string): Failure => ({ ...internal(message), data: notSent });
+/** The same failure, of a payment the wallet was not asked for: whoever reads it may pay again. */
+export const unsent = (failure: Failure): Failure => ({ ...failure, data: notSent });
+
+/** No window, so nothing was asked. */
+export const unopened = (message: string): Failure => unsent(internal(message));
 
 /**
  * What the wallet itself refused. Its window is its own to close: the page closes it for the rest.

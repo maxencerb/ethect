@@ -100,7 +100,7 @@ What the node answers to a send decides what becomes of its nonce.
 One refusal is worth trying again by itself: a fee that went up between the estimate and the
 send.
 
-```ts {8-11}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -184,7 +184,7 @@ transaction, or you set a nonce too high. When something it sent waits above, yo
 fails with a `Signer.Error` whose `reason` is `MissingNonce`, and nothing is sent behind the
 hole. The reason has the `nonce` to fill.
 
-```ts title="fill.ts" {10-15}
+```ts title="fill.ts"
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 

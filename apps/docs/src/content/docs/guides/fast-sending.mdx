@@ -141,7 +141,7 @@ Two calls that depend on each other, such as an approval and a deposit, cannot b
 one by one: the second fails until the first is mined. Measure both ahead of time, then sign
 and send them in a row.
 
-```ts title="both.ts" {15-18,25}
+```ts title="both.ts"
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -221,7 +221,7 @@ bytes that `Call.encode(call)` gives.
 A relay that takes a bundle wants the signed transactions, not a send.
 `Signer.signTransaction` signs and sends nothing.
 
-```ts title="bundle.ts" {11,13-15}
+```ts title="bundle.ts"
 import { Effect } from "effect";
 import { type Call, Signer, type Tx } from "@ethect/core";
 

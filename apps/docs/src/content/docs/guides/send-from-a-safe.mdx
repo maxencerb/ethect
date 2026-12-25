@@ -33,7 +33,7 @@ const Treasury = Layer.unwrap(
     return Safe.signer(TREASURY).pipe(
       Layer.provide(Signer.privateKey(owner)), // one of its owners
       // where the others find it: Safe{Wallet}
-      Layer.provideMerge(SafeQueue.layer({ apiKey })),
+      Layer.provideMerge(SafeQueue.hosted({ apiKey })),
     );
   }),
 ).pipe(Layer.provideMerge(Transport.layer(mainnet)));
@@ -58,9 +58,9 @@ Get an API key at [developer.safe.global](https://developer.safe.global). Withou
 takes few requests: enough to try, not for production.
 
 Safe's service is one choice of queue. The same program can use
-[a service at another address](/reference/safe/queue/#a-service-at-another-address), such as one that
-your company runs, or [a queue of your own](/reference/safe/queue/#a-queue-of-your-own), in your
-database.
+[a service of your own](/reference/safe/queue/#at), or [a table of your
+database](/reference/safe/queue/#stored). The name of each layer says whose
+server sees the proposals.
 
 :::caution[Try it with a small amount first]
 The queue has not been tried with Safe's live service yet. The transactions were tested on Safe's own
@@ -83,7 +83,7 @@ You write the same program for all three, and a Safe that changes its threshold 
 sends nothing, so its owner needs no ether, and can be a key in a KMS (a service that keeps the key
 and signs for you).
 
-```ts {11-12}
+```ts
 import { Layer, type Redacted } from "effect";
 import { type Address, SignOnly } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
@@ -96,7 +96,7 @@ type Keys = {
 const bot = (treasury: Address.Address, { owner, apiKey }: Keys) =>
   Safe.proposer(treasury).pipe(
     Layer.provide(SignOnly.privateKey(owner)), // it only signs
-    Layer.provideMerge(SafeQueue.layer({ apiKey })),
+    Layer.provideMerge(SafeQueue.hosted({ apiKey })),
   );
 ```
 
@@ -113,7 +113,7 @@ proposed is displaced.
 **To replace one that waits, give its nonce.** Two transactions then have the same place. The first
 one to be executed takes it, and the other never runs.
 
-```ts {9}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 // The wrong amount was proposed at nonce 42: this one takes its place.
@@ -135,7 +135,7 @@ one and put nothing instead, sign [`Safe.rejection`](/reference/safe/prepare/#re
 `Tx.submit` answers a [`Tx.Handle`](/reference/tx/wait/#txhandle), in every case of the table. What it
 holds is read without asking anything.
 
-```ts title="link.ts" {8,10-11}
+```ts title="link.ts"
 import { Option } from "effect";
 import { Address, type Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -168,7 +168,7 @@ In a page, the owner is the connected wallet. The person picks one of the Safes 
 `Safe.signer(safe)` around a submit is all it takes to send from it.
 
 <Files>
-```ts title="treasury.ts" {29}
+```ts title="treasury.ts"
 import { Array, Effect, Stream } from "effect";
 import { Address, type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -219,7 +219,7 @@ export const progress = (pending: Tx.Pending) =>
     Stream.catch(({ message }) => Stream.make(message)),
   );
 ```
-```tsx title="Pay.tsx" {23-25,32-34}
+```tsx title="Pay.tsx"
 import { useEffect, useMemo, useState } from "react";
 import { Effect } from "effect";
 import { Address, type Call, type Tx } from "@ethect/core";
@@ -295,7 +295,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Transport.layer(mainnet)),
   // a route of your own server, which adds the API key
-  Layer.provideMerge(SafeQueue.layer({ url: "https://example.com/safe" })),
+  Layer.provideMerge(SafeQueue.at("https://example.com/safe")),
 );
 type Services = Layer.Success<typeof App>;
 
@@ -368,7 +368,7 @@ export async function safeQueue(
 - **Ask the person for the address of their Safe, and keep it.** Safe has a service that lists the
   Safes of an owner. ethect does not call it. `Safe.info` says whether this account can sign.
 - **Keep the API key on your server.** Whatever is in a page is public. `server.ts` adds the key to
-  each request, and `SafeQueue.layer({ url })` asks your route in place of Safe's. Let only your
+  each request, and `SafeQueue.at(url)` asks your route in place of Safe's. Let only your
   users call it.
 - **If your app is also opened in Safe\{Wallet}**, the Safe is there without any of this. See
   [An app inside Safe\{Wallet}](/guides/inside-a-safe/).
@@ -397,9 +397,9 @@ A signature can move everything the Safe holds.
   names another hash than theirs fails with `Mismatch`, before the owner is asked for anything.
 :::
 
-```ts title="review.ts" {9,12-14,25-28,33-34,38-39}
-import { Array, Effect } from "effect";
-import { type Address, Erc20, type Hash } from "@ethect/core";
+```ts title="review.ts"
+import { Effect } from "effect";
+import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 // "#42", then "transfer(0x7099…, 2000000000) on 0xA0b8…",
@@ -419,14 +419,6 @@ export const waiting = (safe: Address.Address, usdc: Address.Address) =>
     });
   });
 
-// The hash is the last part of a link of
-// Safe{Wallet}: …&id=multisig_<safe>_<hash>
-export const find = (safe: Address.Address, safeTxHash: Hash.Hash) =>
-  Effect.map(
-    Safe.waiting(safe),
-    Array.findFirst((one) => one.safeTxHash === safeTxHash),
-  );
-
 // The person read it and agrees.
 export const approve = (transaction: Safe.Transaction) =>
   Effect.gen(function* () {
@@ -440,10 +432,13 @@ export const approve = (transaction: Safe.Transaction) =>
   });
 ```
 
-All three run with the signer of the owner itself: `Signer.privateKey(key)`, or `Signer.connected()` in
+Both run with the signer of the owner itself: `Signer.privateKey(key)`, or `Signer.connected()` in
 a page.
 
-- **`find` gives none** for a transaction that was executed, replaced, or never proposed.
+- **From a link,** take the hash at its end, `…&id=multisig_<safe>_<hash>`.
+  [`Safe.get(safe, hash)`](/reference/safe/get/) gives the transaction, executed or not.
+- **To show amounts,** give `Safe.describe` [the tokens you list](/reference/safe/waiting/#safetoken):
+  `2000000000 = 2000 USDC`.
 - **A transaction runs only after those before it.** When it is not its turn, `approve` saves the
   signature and stops. Any owner can execute it later.
 
@@ -452,7 +447,7 @@ a page.
 `SafeQueue.memory` keeps the transactions in your program, and asks nobody. With it, a Safe with a
 threshold of one needs a node and nothing else.
 
-```ts {7}
+```ts
 import { Layer, type Redacted } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
@@ -467,7 +462,7 @@ With several owners, pass the transaction from one to the next as text: by mail,
 chat. Each program needs its owner and a node.
 
 <Files>
-```ts title="first-owner.ts" {12-16}
+```ts title="first-owner.ts"
 import { Effect } from "effect";
 import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -486,7 +481,7 @@ export const ask = (
     return Safe.toJson(yield* Safe.sign(transaction));
   });
 ```
-```ts title="last-owner.ts" {9,11}
+```ts title="last-owner.ts"
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -541,8 +536,8 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 | `createAddOwnerTx`, `createSwapOwnerTx`, `createChangeThresholdTx`… | [`Safe.Contract(safe)`](/reference/safe/info/#contract), with `Safe.previous` |
 | `getAddress` of a Safe not deployed yet, `createSafeDeploymentTransaction` | [`Safe.predict`, `Safe.deploy`](/reference/safe/deploy/) |
 | `createMessage`, `signMessage` | [`Safe.messageTypedData`, `Safe.pack`](/reference/safe/message/) |
-| `queueServiceUrl` of `api-kit`, which ends with `/api` | [`url`](/reference/safe/queue/#a-service-at-another-address) of `SafeQueue.layer`, without the `/api` |
-| `txServiceUrl` of `api-kit` 5 | nothing: it names the Transaction Service, which `SafeQueue.layer` does not speak to. See [a queue of your own](/reference/safe/queue/#a-queue-of-your-own) |
+| `queueServiceUrl` of `api-kit`, which ends with `/api` | [`SafeQueue.at(url)`](/reference/safe/queue/#at), without the `/api` |
+| `txServiceUrl` of `api-kit` 5 | nothing: it names the Transaction Service, which `SafeQueue.at` does not speak to. See [a queue of your own](/reference/safe/queue/#a-queue-of-your-own) |
 | `deleteTransaction`, delegates, `getSafesByOwner`, the history | not in ethect |
 
 ## Test it
@@ -550,7 +545,7 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 `SafeQueue.memory` plays the service, and the real contracts of Safe play the Safe. A
 [fork](/reference/testing/anvil-node/) of a chain has them, so a test makes a Safe of its own there.
 
-```ts {9-10}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
-import { Context, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import { Context, Effect, Exit, Fiber, Latch, Layer, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
@@ -197,6 +197,26 @@ describe("two tabs of an app", () => {
       other.postMessage({ _tag: "Read", topic, id: said[0] });
       yield* until(() => live.unread(topic) === 0);
       other.close();
+    }),
+  );
+
+  it.effect("a tab that asks for what was kept waits until it has read it itself", () =>
+    Effect.gen(function* () {
+      const { first, second, wallet } = yield* opened;
+      const heard = yield* listening(first.relay);
+      const gate = yield* Latch.make(false);
+      const read: Array<string> = [];
+      yield* second.relay.subscribe(topic, ({ message }) =>
+        Effect.map(gate.await, () => void read.push(message)),
+      );
+      yield* wallet.relay.publish(message("the end"));
+      yield* until(() => heard.length === 1);
+      const asking = yield* Effect.forkChild(second.relay.refresh(topic));
+      yield* pause;
+      assert.isUndefined(asking.pollUnsafe());
+      yield* gate.open;
+      yield* Fiber.join(asking);
+      assert.deepStrictEqual(read, ["the end"]);
     }),
   );
 

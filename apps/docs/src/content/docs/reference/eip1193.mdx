@@ -30,6 +30,7 @@ const watchChain = Eip1193.chainChanged(provider).pipe(
 | [`connect(provider)`](#connect) | `Stream<number, Eip1193.Error>` | The chain id, each time the provider becomes able to reach a chain. |
 | [`disconnect(provider)`](#disconnect) | `Stream<RpcError, Eip1193.Error>` | The reason, each time the provider loses every chain. |
 | [`listen(provider, event)`](#listen) | `Stream<unknown, TransportError>` | The raw payloads of any event. |
+| [`Deadline`](#deadline) | `Reference<number \| undefined>` | When the program that asks a wallet gives up. |
 | [`Error`](#error) | a type | What an event stream can fail with. |
 
 The streams need no transport and no layer: they listen on the provider you pass.
@@ -56,7 +57,7 @@ const provider: Eip1193.Provider = {
 | `removeListener` | `(event: string, listener: (payload: any) => void) => unknown` |
 
 TypeScript's DOM types do not declare `window.ethereum`. The
-[Wallets guide](/guides/wallets/#getting-the-provider) shows how to type it.
+[Wallets guide](/rpc/guides/wallets/#getting-the-provider) shows how to type it.
 
 ## layer
 
@@ -272,6 +273,35 @@ const messages = Eip1193.listen(provider, "message").pipe(Stream.take(1));
 - **Parameters:** `provider` ([`Provider`](#provider)), then `event` (`string`).
 - **Emits:** `unknown`. It does not decode, so it only fails when the provider cannot be
   listened to.
+
+## Deadline
+
+- **Type:** `Context.Reference<number | undefined>`
+
+When the program that asks a wallet gives up, in milliseconds since 1970. The default is `undefined`:
+the program waits for as long as the wallet takes.
+
+```ts {7}
+import { Clock, Effect } from "effect";
+import { Eip1193, Signer } from "@ethect/core";
+
+const confirm = Effect.gen(function* () {
+  const now = yield* Clock.currentTimeMillis;
+  return yield* Signer.signMessage("Confirm the order").pipe(
+    Effect.provideService(Eip1193.Deadline, now + 60_000),
+  );
+});
+```
+
+Which wallets hear of it:
+
+| The wallet | What it does with it |
+| --- | --- |
+| a phone, over [WalletConnect](/walletconnect/session/#give-the-phone-less-time) | The request carries it. The phone drops the request once the time is over. |
+| one made with [`Eip1193.make`](/reference/eip1193/make/) | Its effects read it: `yield* Eip1193.Deadline`. |
+| a browser wallet | Nothing: EIP-1193 has no place for it. The prompt stays open. |
+
+It ends no wait by itself: add `Effect.timeout` to stop your program at the same time.
 
 ## Error
 

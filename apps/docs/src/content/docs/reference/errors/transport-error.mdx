@@ -99,7 +99,7 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
   a `MalformedResponse`, with the rejection as `cause`.
 - **Sockets.** While a socket transport cannot reach its node, calls fail at once with
   `Unreachable` and the message `The node cannot be reached`. A URL the socket cannot use
-  fails the same way. See [Connection lifecycle](/concepts/connection-lifecycle/).
+  fails the same way. See [Connection lifecycle](/reference/transport/reconnecting/).
 - **One bad message fails one call.** Over a socket or in an HTTP batch, an answer that is
   JSON but not JSON-RPC is a `MalformedResponse` for the call it names only.
 - **EIP-1193 events.** A provider whose events cannot be listened to fails its event streams
@@ -153,7 +153,7 @@ const head = Eth.blockNumber().pipe(
 | `TransportError.TransportError` | the error class |
 | `TransportError.Reason` | the union of the reasons above |
 
-A [custom transport](/guides/custom-transports/) builds one with `new`:
+A [transport of your own](/reference/transport/from-layer/) builds one with `new`:
 
 ```ts
 import { TransportError } from "@ethect/core";

@@ -117,7 +117,7 @@ They run side by side. A smart account has many series of nonces, and each opera
 a slow operation does not hold the next.
 
 - **Two programs share the first series.** Give each [a range of its own](#optionsfirstnoncekey-optional).
-  Else two operations can have one nonce, and one of them is `dropped`.
+  Else two operations can have one nonce, and one of them is `Dropped`.
 - **After a reorg**, a send takes another series than the operation that was undone. One that was on
   its way behind it, in its series, waits for it.
 
@@ -226,10 +226,10 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
     <Case when="none, or no answer">
       <Request to="node" method="eth_call">is its nonce used?</Request>
       <Request to="node" method="eth_blockNumber">if it is: up to which block the logs are read. The next look starts 64 blocks below it</Request>
-      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`, with the transaction of that one. When the node does not answer, the look fails and names this request</Request>
+      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `Dropped`, with the transaction of that one. When the node does not answer, the look fails and names this request</Request>
       <Request to="node" method="eth_getCode">if not, for one that deploys its account: is that there without it?</Request>
-      <Request to="node" method="eth_getLogs">if it is: which operation deployed it. This one is `dropped`, with the transaction of that one</Request>
-      <Request to="node" method="eth_getCode">when no log says it: was it there 10 blocks ago? This one is then `dropped`, and `pending` until then</Request>
+      <Request to="node" method="eth_getLogs">if it is: which operation deployed it. This one is `Dropped`, with the transaction of that one</Request>
+      <Request to="node" method="eth_getCode">when no log says it: was it there 10 blocks ago? This one is then `Dropped`, and `pending` until then</Request>
     </Case>
     <Case when="none, for an operation of a signer that was built before">
       <Request to="node" method="eth_blockNumber">up to which block the logs are read</Request>

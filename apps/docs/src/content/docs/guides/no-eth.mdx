@@ -13,7 +13,7 @@ A *paymaster* pays it: a service you have an account at. Some wallets can ask on
 when you send:
 
 <Files>
-```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx" {15}
+```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useState } from "react";
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
@@ -40,7 +40,7 @@ export function PayButton({ shop, price, sponsor }: Props) {
   );
 }
 ```
-```ts title="pay.ts" {12}
+```ts title="pay.ts"
 import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
@@ -56,7 +56,7 @@ export const pay = (shop: Address.Address, price: bigint, sponsor: string) =>
     },
   });
 ```
-```ts title="sponsor.ts" {34-38,41-42}
+```ts title="sponsor.ts"
 // On your server, at /api/sponsor. The wallet asks it, and not your page.
 import { Address } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -142,7 +142,7 @@ do not say it.
 Few wallets tell your page that an account is short of ETH. Most show it in their own window, and the
 person closes it. So ask before: does this wallet take a paymaster, and can this account pay?
 
-```ts title="way.ts" {14-15,20-21}
+```ts title="way.ts"
 import { Effect, Schema } from "effect";
 import { type Address, Call, Signer, Tx } from "@ethect/core";
 
@@ -171,7 +171,7 @@ export const way = (payment: Payment, me: Address.Address) =>
 | `who` | Show |
 | --- | --- |
 | `"you"` | the button, and "No network fee" |
-| `"them"` | the button of [a plain send](/guides/write-contract/), and the `fee` in ETH |
+| `"them"` | the button of [a plain send](/guides/transactions/), and the `fee` in ETH |
 | `"nobody"` | no button. "To pay from this wallet, you need 0.00002 ETH on Base", with the amount of `missing`, rounded up: fees move |
 
 [`Amount.format(missing, 18)`](/reference/primitives/amount/) writes that amount. **Name the chain:**

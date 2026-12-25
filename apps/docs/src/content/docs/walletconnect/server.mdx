@@ -40,72 +40,8 @@ A wallet picks its relay itself, and those pick Reown's. A code cannot send them
 the code of an app on your relay looks for it on Reown's, where no app answers.
 :::
 
-## Both sides go to it
-
-Each side names the address:
-
-```ts {21,26,28-30}
-import { Layer } from "effect";
-import { mainnet } from "@ethect/core/chains";
-import { WalletConnect } from "@ethect/walletconnect";
-import { Relay } from "@ethect/walletconnect/relay";
-import { Wallet } from "@ethect/walletconnect/wallet";
-
-const app = {
-  name: "My app",
-  description: "",
-  url: "https://example.com",
-  icons: [],
-};
-const wallet = {
-  name: "My wallet",
-  description: "",
-  url: "https://example.org",
-  icons: [],
-};
-
-// No project id: this relay does not ask for one.
-const Mine = Relay.webSocket({ url: "ws://localhost:8787" });
-
-const AppLive = WalletConnect.onRelay({
-  metadata: app,
-  chains: [mainnet],
-}).pipe(Layer.provide(Relay.acrossTabs(Mine)));
-
-const WalletLive = Wallet.onRelay({ metadata: wallet }).pipe(
-  Layer.provide(Mine),
-);
-```
-
-With the official SDK, it is the option `relayUrl: "ws://localhost:8787"`. The SDK wants a `projectId` all the same:
-32 zeros will do. `@walletconnect/universal-provider` 2.21.8 and `@reown/walletkit` 1.2.10 were tried on it, with the
-other half of this package and with each other. Later versions were not.
-
-### On a free port
-
-In a test, let the machine choose: `port: 0`. The server says which one it got.
-
-```ts {13-15,18}
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
-import { NodeHttpServer } from "@effect/platform-node";
-import { Effect, Layer } from "effect";
-import { HttpRouter } from "effect/http";
-import { RelayServer } from "@ethect/walletconnect/server";
-
-/** Serves a relay until the scope closes, and gives its address. */
-const serve = Effect.gen(function* () {
-  const server = createServer();
-  yield* Layer.build(
-    HttpRouter.serve(RelayServer.layer()).pipe(
-      Layer.provide(
-        NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" }),
-      ),
-    ),
-  );
-  return `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
-```
+[Your own relay](/walletconnect/guides/relay/) sends an app and a wallet to it, and serves one on a free port in
+a test.
 
 ## layer
 

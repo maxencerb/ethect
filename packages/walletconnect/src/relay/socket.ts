@@ -43,10 +43,10 @@ import { BATCH, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
+import * as Inboxes from "./inbox.ts";
 import * as Platform from "./platform.ts";
 import type { Options } from "./Relay.ts";
 import type { Incoming, Relay } from "./service.ts";
-import { reading } from "./reading.ts";
 import * as States from "./states.ts";
 import * as Token from "./token.ts";
 import * as Waking from "./waking.ts";
@@ -76,11 +76,13 @@ interface Delivery {
   readonly acknowledge: Effect.Effect<void>;
   /** How many of them are not done with it. */
   left: number;
+  /** Done once none of them has it to read any more. */
+  readonly read: Deferred.Deferred<void>;
 }
 
 /** What one of those who listen to a topic has to read. */
 interface Inbox {
-  readonly queue: Queue.Queue<Delivery>;
+  readonly queue: Inboxes.Inbox<Delivery>;
   readonly unread: Set<Delivery>;
 }
 
@@ -88,6 +90,8 @@ interface Topic {
   readonly inboxes: Set<Inbox>;
   /** Done once the relay was asked for its messages. */
   heard: Deferred.Deferred<void, RelayError>;
+  /** Open while there is a connection on which the relay said that it follows the topic. */
+  readonly given: Latch.Latch;
 }
 
 /** The socket that is open. */
@@ -277,7 +281,10 @@ export const make = (
           Effect.tapError((error) => Effect.logDebug(error.message)),
           Effect.match({
             onFailure: (error) => (heard(wanted, Exit.fail(error)), error),
-            onSuccess: () => heard(wanted, Exit.void),
+            onSuccess: () => {
+              for (const name of wanted) topics.get(name)?.given.openUnsafe();
+              heard(wanted, Exit.void);
+            },
           }),
           Effect.flatMap((error) => (error === undefined ? Effect.void : Effect.fail(error))),
         );
@@ -311,6 +318,7 @@ export const make = (
         // To the connection it came by: on another one the relay has given it again.
         acknowledge: Effect.suspend(() => (link === to ? acknowledge : Effect.void)),
         left: inboxes.size,
+        read: Deferred.makeUnsafe(),
       };
       return Effect.sync(() => {
         for (const { queue, unread } of inboxes) {
@@ -322,9 +330,33 @@ export const make = (
 
     /** One of those who listen is done with a message, or listens no more. */
     const done = ({ unread }: Inbox, delivery: Delivery) =>
-      Effect.suspend(() =>
-        unread.delete(delivery) && --delivery.left === 0 ? delivery.acknowledge : Effect.void,
-      );
+      Effect.suspend(() => {
+        if (!unread.delete(delivery) || --delivery.left > 0) return Effect.void;
+        Deferred.doneUnsafe(delivery.read, Exit.void);
+        return delivery.acknowledge;
+      });
+
+    /**
+     * Asks for the messages of a topic once more, and waits for those that came to be read. The
+     * relay gives what it kept after it says that it follows a topic: the question that counts is
+     * one asked after that, on the same connection.
+     */
+    const refresh = (name: string) =>
+      Effect.gen(function* () {
+        const topic = topics.get(name);
+        while (true) {
+          const at = topic?.given.isOpen() === true ? link : undefined;
+          yield* ask("irn_subscribe", { topic: name });
+          if (topic === undefined || topics.get(name) !== topic) return;
+          if (at !== undefined && at === link) break;
+          yield* topic.given.await;
+        }
+        for (const { unread } of topic.inboxes) {
+          // those there are now: more may come meanwhile
+          const deliveries = [...unread];
+          for (const { read } of deliveries) yield* Deferred.await(read);
+        }
+      });
 
     const refused = (to: Link, { first, method }: Call, error: unknown) => {
       const { message, data } = Read.fields(error);
@@ -458,7 +490,11 @@ export const make = (
           latest = open;
           trouble = undefined;
         }),
-        () => Effect.sync(() => (link = looked = undefined)),
+        () =>
+          Effect.sync(() => {
+            link = looked = undefined;
+            for (const { given } of topics.values()) given.closeUnsafe();
+          }),
       );
       const waiting = [...calls.values()];
       const names = [...topics.keys()];
@@ -592,17 +628,18 @@ export const make = (
               }),
             )
           : Effect.asVoid(ask("irn_publish", { topic, message, ttl, tag, prompt }, ttl)),
-      refresh: (topic) => Effect.asVoid(within(ask("irn_subscribe", { topic }))),
+      refresh: (topic) => within(refresh(topic)),
       subscribe: (topic, receive) =>
         Effect.gen(function* () {
           if (closed) return yield* over;
-          const inbox: Inbox = { queue: yield* Queue.unbounded<Delivery>(), unread: new Set() };
+          const inbox: Inbox = { queue: yield* Inboxes.make<Delivery>(), unread: new Set() };
           const followed = yield* Effect.acquireRelease(
             Effect.gen(function* () {
               const known = topics.get(topic);
               const followed: Topic = known ?? {
                 inboxes: new Set(),
                 heard: Deferred.makeUnsafe(),
+                given: Latch.makeUnsafe(false),
               };
               followed.inboxes.add(inbox);
               topics.set(topic, followed);
@@ -620,11 +657,13 @@ export const make = (
                   });
                 }
                 topics.delete(topic);
+                followed.given.openUnsafe();
+                for (const { read } of inbox.unread) Deferred.doneUnsafe(read, Exit.void);
                 settle();
                 return link === undefined || topics.size === 0 ? Effect.void : leave(link, topic);
               }),
           );
-          yield* reading(
+          yield* Inboxes.reading(
             inbox.queue,
             ({ message }) => receive(message),
             (delivery) => done(inbox, delivery),

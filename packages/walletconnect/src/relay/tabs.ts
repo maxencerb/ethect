@@ -30,7 +30,7 @@ import { Clock, Deferred, Effect, Exit, Latch, Queue, Scope, Stream } from "effe
 import { RelayError } from "./errors.ts";
 import * as Locks from "./locks.ts";
 import { pauses } from "./pauses.ts";
-import { reading } from "./reading.ts";
+import * as Inbox from "./inbox.ts";
 import type { Incoming, Outgoing, Relay, State } from "./service.ts";
 import * as States from "./states.ts";
 import * as Waking from "./waking.ts";
@@ -145,7 +145,7 @@ export const make = (
     const stand = (state: Standing) =>
       states.set(state._tag === "Away" ? { ...state, error: new RelayError(state.error) } : state);
     const asked = new Map<number, Asked>();
-    const inboxes = new Map<string, Set<Queue.Queue<Extract<Said, { _tag: "Message" }>>>>();
+    const inboxes = new Map<string, Set<Inbox.Inbox<Extract<Said, { _tag: "Message" }>>>>();
     let calls = 0;
     let messages = 0;
     /** A channel that is closed throws at whoever writes to it. */
@@ -446,16 +446,21 @@ export const make = (
           duration: message.ttl * 1000,
           orElse: () => Effect.fail(unconfirmed("the message is no longer good")),
         }),
-      refresh: (topic) => call({ _tag: "Refresh", topic }),
+      // the first tab is done once one of the tabs read what came, and this one may be another
+      refresh: (topic) =>
+        Effect.flatMap(call({ _tag: "Refresh", topic }), () =>
+          Inbox.allRead(inboxes.get(topic) ?? []),
+        ),
       subscribe: (topic, receive) =>
         Effect.gen(function* () {
-          const inbox = yield* Queue.unbounded<Extract<Said, { _tag: "Message" }>>();
+          const inbox = yield* Inbox.make<Extract<Said, { _tag: "Message" }>>();
           yield* Effect.acquireRelease(
             Effect.sync(() => {
               inboxes.set(topic, (inboxes.get(topic) ?? new Set()).add(inbox));
             }),
             () =>
               Effect.sync(() => {
+                Queue.shutdownUnsafe(inbox);
                 const others = inboxes.get(topic);
                 others?.delete(inbox);
                 if (others === undefined || others.size > 0) return;
@@ -463,7 +468,7 @@ export const make = (
                 say({ _tag: "Leave", from: me, topic });
               }),
           );
-          yield* reading(
+          yield* Inbox.reading(
             inbox,
             ({ message }) => receive(message),
             ({ id }) =>

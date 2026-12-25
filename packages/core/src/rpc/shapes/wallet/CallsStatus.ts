@@ -21,11 +21,7 @@ import * as Log from "../chain/Log.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as TransactionReceipt from "../chain/Receipt.ts";
 import { attached } from "../../../internal/attached.ts";
-import { bigintFromNumber, emptyIfAbsent, unread } from "../../../internal/schema.ts";
-
-// A number of a receipt: in hex, as EIP-5792 writes it, or a JSON number, as Ambire writes a
-// block number. Encoded in hex.
-const quantity = Schema.Union([Quantity.schema, bigintFromNumber]);
+import { bigCount, emptyIfAbsent, unread } from "../../../internal/schema.ts";
 
 const receiptFields = {
   logs: Schema.Array(
@@ -33,8 +29,9 @@ const receiptFields = {
   ),
   status: TransactionReceipt.statusSchema,
   blockHash: Hash.schema,
-  blockNumber: quantity,
-  gasUsed: quantity,
+  // Ambire writes a block number as a JSON number
+  blockNumber: bigCount,
+  gasUsed: bigCount,
   transactionHash: Hash.schema,
 };
 /** The type of {@link receiptSchema}, under a name: what is built on it stays short. */

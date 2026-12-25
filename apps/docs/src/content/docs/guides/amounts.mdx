@@ -9,7 +9,7 @@ On chain, an amount is a `bigint` of the token's smallest units: 1.5 USDC is `15
 USDC has 6 decimals. `Amount.parse` reads what a person typed, and `Amount.format` writes what
 a person reads.
 
-```ts title="pay.ts" {17,19,24}
+```ts title="pay.ts"
 import { Effect } from "effect";
 import { Amount, Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
 
@@ -48,7 +48,7 @@ has 6, most tokens have 18.
 `Amount.ether` is one ether in wei, as Solidity's `1 ether`. `Amount.gwei` is one gwei, for a
 fee. Both are a `bigint`: multiply and divide them.
 
-```ts {9,12-14}
+```ts
 import { Contract, Fn, Tx, Amount, type Address } from "@ethect/core";
 
 const Weth = Contract.make({
@@ -72,7 +72,7 @@ An amount of ether that a person types has 18 decimals: `Amount.parse(typed, 18)
 `Amount.parse` never rounds. Text that is no amount of the token fails with an `Amount.Error`.
 Its `message` can go beside the field, and its `reason` is for words of your own.
 
-```ts {6-10}
+```ts
 import { Effect } from "effect";
 import { Amount } from "@ethect/core";
 
@@ -107,7 +107,7 @@ A point means two things as well, and it is read: `1.234` is always 1.234, thoug
 `Amount.parseResult` is the same function outside an `Effect`. A form calls it while a person
 types, and shows either what is wrong or the amount it read, in the language of the person.
 
-```tsx title="AmountField.tsx" {12,14-15,27}
+```tsx title="AmountField.tsx"
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
 
@@ -142,7 +142,7 @@ export function AmountField({ typed, decimals, onType }: Props) {
 
 The button takes the amount of the same `Result`. In a form, `0` is no amount to send:
 
-```ts {3-4}
+```ts
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
 const toSend = (typed: string) =>
@@ -161,7 +161,7 @@ A German reader who types `1.234` reads "You send 1,234", and sees that it is no
 `Amount.format` writes every digit, with no exponent and no zero at the end. `digits` keeps a
 few of them after the point.
 
-```ts {3-5}
+```ts
 import { Amount } from "@ethect/core";
 
 const all = Amount.format(1_239_000n, 6); // "1.239"
@@ -179,7 +179,7 @@ const small = Amount.format(1_239n, 6, { digits: 2 }); // "0.0012"
 `Intl.NumberFormat` is in every browser, and takes the text of `Amount.format`. Leave the choice
 of the digits to `digits`, and let it write all it is given, up to 20 decimals.
 
-```ts {3,6}
+```ts
 import { Amount } from "@ethect/core";
 
 const english = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
@@ -197,7 +197,7 @@ is enough for a token of up to 20 decimals. The types are those of `"lib": ["ES2
 `Amount.schema(decimals)` is `Amount.parse` and `Amount.format` as one Schema. Use it wherever
 Effect takes one: a `Config`, the body of a request, a form.
 
-```ts {5,7,10}
+```ts
 import { Config, Schema } from "effect";
 import { Address, Amount } from "@ethect/core";
 
@@ -218,7 +218,7 @@ variable or its field.
 A price is an integer with decimals too. The product of two such integers has the decimals of
 both, so a value in dollars needs no other type.
 
-```ts {5}
+```ts
 import { Amount } from "@ethect/core";
 
 // a Chainlink price has 8 decimals: 2,512.34 dollars is 251_234_000_000n
@@ -232,7 +232,7 @@ const dollars = inDollars(1_500_000_000_000_000_000n, 251_234_000_000n);
 For a division, a percentage or a sum of tokens with different decimals, use the `BigDecimal`
 of Effect. It keeps the decimals of each number for you.
 
-```ts {6-8}
+```ts
 import { BigDecimal, Option } from "effect";
 import { Amount } from "@ethect/core";
 
@@ -255,7 +255,7 @@ with sixteen digits or more after the point, `BigDecimal.format` writes an expon
 A "Max" button sends the balance less the fee. [`Tx.estimate`](/reference/tx/estimate/) gives the
 most the send can cost, and the `fields` that hold it to that.
 
-```ts title="max.ts" {9-14}
+```ts title="max.ts"
 import { Effect } from "effect";
 import { type Address, Call, Signer, Tx } from "@ethect/core";
 
@@ -292,7 +292,7 @@ export const sendAll = (to: Address.Address) =>
 practice, so a contract that has it can move everything you hold until you revoke it. Approve
 the amount you need when you can.
 
-```ts {4}
+```ts
 import { Amount, Erc20, Tx, type Address } from "@ethect/core";
 
 const unlimited = (usdc: Address.Address, spender: Address.Address) =>

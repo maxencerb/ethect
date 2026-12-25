@@ -69,6 +69,8 @@ const sentence = (status: Safe.Status | Safe.Missing): string => {
     }
     case "Confirmed":
       return "Signed. An owner has to execute it";
+    case "NonceUsed":
+      return "The Safe did something: looking whether it was this";
     case "Executed":
       return "Paid";
     case "Failed":

@@ -69,7 +69,7 @@ const waitFor = <const Errors extends ReadonlyArray<new (value: any) => unknown>
   Tx.wait({ _tag: "Handle", kind: "eip5792", id: "0xb47c", from, chainId: ANVIL }, { errors }).pipe(
     Effect.flip,
     scripted({
-      status: () => Effect.succeed({ _tag: "reverted", hashes: [hash as never] }),
+      status: () => Effect.succeed({ _tag: "Reverted", hashes: [hash as never] }),
     }).provide,
     quickly,
   );

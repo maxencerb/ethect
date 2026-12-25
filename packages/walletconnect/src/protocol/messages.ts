@@ -42,6 +42,8 @@ export const REQUEST_TTL = 15 * MINUTES;
 export const SESSION_TTL = 7 * DAY;
 
 const postings: Readonly<Record<string, Posting>> = {
+  wc_pairingDelete: { tag: 1000, ttl: DAY, prompt: false },
+  wc_pairingPing: { tag: 1002, ttl: 30, prompt: false },
   wc_sessionPropose: { tag: 1100, ttl: PROPOSAL_TTL, prompt: true },
   wc_sessionSettle: { tag: 1102, ttl: PROPOSAL_TTL, prompt: false },
   wc_sessionUpdate: { tag: 1104, ttl: DAY, prompt: false },

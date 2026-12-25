@@ -166,7 +166,7 @@ relay is closed.
 | `id` | `Effect<string, Relay.Error>` | Who the relay takes this program for. A session goes on under the one it was made with. |
 | `publish` | `(message: Relay.Outgoing) => Effect<void, Relay.Error>` | Done once the relay has the message. A failure says that nothing was sent, except `Unconfirmed`. |
 | `subscribe` | `(topic, receive) => Effect<void, Relay.Error, Scope>` | Runs `receive` for each message of a topic, in order, those that were kept first, until the scope closes. |
-| `refresh` | `(topic) => Effect<void, Relay.Error>` | Asks again for what the relay keeps for a topic that is listened to. It is done before a session says that no answer came. |
+| `refresh` | `(topic) => Effect<void, Relay.Error>` | Asks again for what the relay keeps for a topic that is listened to, and is done once `receive` has read it. A session does it before a request that prompts, and before it says that no answer came. |
 | `state` | `Stream<Relay.State>` | [Where the connection stands](#state). The one there is comes first. |
 
 A message may come twice, and so may one this program published. `receive` tells them apart.

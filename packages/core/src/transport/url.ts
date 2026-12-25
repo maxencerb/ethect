@@ -207,7 +207,7 @@ export const withoutUrl = (url: Url | URL): ((text: string) => string) => {
  * its URL. A server may repeat them, and `fetch` quotes a header it cannot send. A value that is
  * no secret is taken out too, but for its short words: a key is long.
  */
-const withoutCarried =
+export const withoutCarried =
   (url: Url | URL, headers: Headers): ((text: string) => string) =>
   (text) => {
     const carried: Array<readonly [name: string, said: string]> = [];

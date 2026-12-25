@@ -9,7 +9,7 @@ The address a name points to, or none when the name has no resolver or no addres
 
 ## Usage
 
-```ts {9-10}
+```ts
 import { Effect, Layer, Option } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -32,7 +32,7 @@ The examples below leave the layer out: see [`Ens.layer`](/reference/ens/layer/)
 
 The name is normalised for you. Pass what the user wrote.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Ens } from "@ethect/core/ens";
 
@@ -50,7 +50,7 @@ const refused = Ens.address("vitalik .eth").pipe(
 
 A name can hold one address per chain. `chainId` asks for the one on an EVM chain.
 
-```ts {5,8}
+```ts
 import { Ens } from "@ethect/core/ens";
 
 const BASE = 8453;
@@ -71,20 +71,8 @@ by ([ENSIP-11](https://docs.ens.domains/ensip/11)).
 
 ### A name or an address
 
-A form field takes either. An address is itself, and a name is looked up.
-
-```ts {9}
-import { Effect, Option } from "effect";
-import { Address } from "@ethect/core";
-import { Ens } from "@ethect/core/ens";
-
-const recipient = (typed: string) =>
-  Effect.matchEffect(Address.make(typed), {
-    onSuccess: (address) => Effect.succeed(Option.some(address)),
-    // what is not an address may be a name
-    onFailure: () => Ens.address(typed),
-  });
-```
+A form field takes either. [`Ens.lookup`](/reference/ens/lookup/) reads both, and says what is wrong
+with a mistyped address. `Ens.address` refuses an address: it is no name.
 
 ## Returns
 

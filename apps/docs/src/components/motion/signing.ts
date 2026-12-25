@@ -1997,6 +1997,37 @@ export const signing = {
       },
     ],
   },
+  "reference/signature/from-der": {
+    question: "How do 71 bytes of a KMS become 64?",
+    paths: [
+      {
+        label: "Read",
+        summary: "Read two integers of any length, and write each as 32 bytes.",
+        demo: {
+          api: "Signature.fromDer(der)",
+          moves: [
+            ["decode", "30 45 02 21 00…", "DER", "r:33 s:32"],
+            ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
+            ["pack", ["r:32", "s:32"], "Bytes", "64"],
+          ],
+        },
+        names: ["Split", "Check", "Write"],
+        steps: [
+          [
+            "Program",
+            "Read `r` and `s`: a number with its first bit set has a zero in front.",
+            "r, s",
+          ],
+          [
+            "Program",
+            "Check that both are above zero and below the order of the curve.",
+            "In range",
+          ],
+          ["Program", "Write each as 32 bytes: what `Signer.fromSign` takes.", "r‖s"],
+        ],
+      },
+    ],
+  },
   "reference/signature/verify": {
     question: "When does verifying a signed digest need a node?",
     paths: [
@@ -2063,18 +2094,24 @@ export const signing = {
           api: "Signature.verify → ERC-6492",
           moves: [
             ["pack", ["factory", "calldata", "signature"], "Wrapper", "ERC-6492"],
+            ["Node", "eth_getCode", "Wallet", "No code"],
             ["Node", "validator", "Wallet", "Simulated"],
             ["execute", "factory call", "Wallet", "Trial only"],
             ["execute", "ERC-1271", "Wallet", "0x1626ba7e"],
             ["decode", "0x01", "Verified", "true"],
           ],
         },
-        names: ["Wrapper", "Unwrap", "Simulate", "Verify", "Result"],
+        names: ["Wrapper", "Look", "Unwrap", "Simulate", "Verify", "Result"],
         steps: [
           [
             "Program",
-            "Pass the unmatched ERC-6492 signature intact to the validator.",
+            "Read at the end of the signature that it says how to deploy its account.",
             "ERC-6492 wrapper",
+          ],
+          [
+            "Node",
+            "Find no code at the address. A deployed account would be asked as it is.",
+            "eth_getCode",
           ],
           [
             "Node",
@@ -4652,6 +4689,47 @@ export const signing = {
       },
     ],
   },
+  "reference/safe/get": {
+    question: "How is a transaction found once the queue has dropped it?",
+    paths: [
+      {
+        label: "Waiting",
+        summary: "The queue has it, and its hash is computed here.",
+        demo: {
+          api: "Safe.get(safe, 0x9f…e1)",
+          moves: [
+            ["Queue", "get 0x9f…e1", "Found", "#42"],
+            ["test", ["hash of the fields", "0x9f…e1"], "Hash", "The same"],
+          ],
+        },
+        names: ["Ask", "Hash"],
+        steps: [
+          ["Service", "Give the fields and the signatures of this hash.", "SafeQueue.get"],
+          ["Program", "Hash the fields again: they are of this hash.", "EIP-712 hash"],
+        ],
+      },
+      {
+        label: "Executed",
+        summary: "The chain has all of it, in the transaction that ran it.",
+        demo: {
+          api: "Safe.get(safe, 0x9f…e1)",
+          moves: [
+            ["Queue", "get 0x9f…e1", "Fields", "Not there", true],
+            ["Node", "eth_getLogs", "Ran in", "0x51…c4"],
+            ["Node", "0x51…c4", "Fields", "In its calldata"],
+            ["test", ["hash of the fields", "0x9f…e1"], "Hash", "The same"],
+          ],
+        },
+        names: ["Ask", "Logs", "Calldata", "Hash"],
+        steps: [
+          ["Service", "It has dropped the transaction.", "SafeQueueError NotFound"],
+          ["Node", "A log of the Safe has this hash.", "ExecutionSuccess"],
+          ["Node", "Give the transaction that left the log.", "eth_getTransactionByHash"],
+          ["Program", "Read the fields in its calldata, and hash them.", "EIP-712 hash"],
+        ],
+      },
+    ],
+  },
   "reference/safe/sign": {
     question: "What does an owner sign, and who computed it?",
     paths: [
@@ -4826,7 +4904,7 @@ export const signing = {
         demo: {
           api: "Safe.changes(pending)",
           moves: [
-            ["Node", "nonce = 43", "Nonce 42", "Used"],
+            ["Node", "nonce = 43", "Status", "NonceUsed"],
             ["Node", "eth_getLogs", "Logs", "3 of 3"],
             ["wait", "10 blocks", "Logs", "Settled"],
             ["store", "For good", "Status", "Replaced"],
@@ -4834,7 +4912,7 @@ export const signing = {
         },
         names: ["Used", "Look", "Wait", "Replaced"],
         steps: [
-          ["Node", "The Safe is past the nonce of the transaction.", "eth_call"],
+          ["Node", "The Safe is past the nonce of the transaction.", "NonceUsed"],
           ["Node", "One log per nonce used, and none has this hash.", "eth_getLogs"],
           ["Program", "Ask again until the other one is 10 blocks deep.", "10 blocks"],
           ["Program", "It never will be executed: a program can send again.", "Replaced"],

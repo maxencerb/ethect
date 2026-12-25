@@ -59,7 +59,7 @@ the read: the function, its argument and the address. Nothing is asked, and the 
 run once, twice, or never. `Effect.gen` is the `async` function of Effect, and `yield*` is its
 `await`: it runs a step and gives its result.
 
-```ts {11-12}
+```ts
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
@@ -79,7 +79,7 @@ const richer = (
 - **A `Promise` is work already under way.** An `Effect` is the work itself, which is why it
   can be retried, timed out or cancelled.
 - **`Effect.all([a, b], { concurrency: "unbounded" })` is `Promise.all`.** Reads started
-  together leave as one request: see [Read many things at once](/guides/reading/).
+  together leave as one request: see [Read many things at once](/guides/contracts/).
 - **A `Stream` is to many values what an `Effect` is to one.**
   [Events](/guides/events/#live) are streams.
 
@@ -89,7 +89,7 @@ An `Effect` has three type parameters: what it succeeds with, what it can fail w
 it needs. A failure is a value with a `_tag`. Handling one removes it from the type, so the
 compiler tells you what is left.
 
-```ts {11-13,15-18}
+```ts
 import { Effect } from "effect";
 import { Erc20, Tx, type Address } from "@ethect/core";
 
@@ -226,6 +226,6 @@ a node.
 A transfer the token refuses fails while its gas is estimated: nothing was sent, and the
 program gives its message.
 
-- [Write to a contract](/guides/write-contract/) walks through a complete USDC transfer.
+- [Write to a contract](/guides/transactions/) walks through a complete USDC transfer.
 - [Errors](/guides/errors/): every failure, and how to catch one by its tag or by its reason.
 - [Choose a transport](/guides/transports/): which layer to provide, and where.

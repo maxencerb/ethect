@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Option, Schema, SchemaGetter, SchemaTransformation } from "effect";
 import { Address, Hash, Hex, Quantity } from "../../src/index.ts";
-import { Log, Transaction } from "../../src/rpc.ts";
+import { CallFrame, Log, Transaction } from "../../src/rpc.ts";
 import { decodeResult } from "../../src/internal/codec.ts";
 import * as Decoder from "../../src/internal/decoder.ts";
 import { emptyIfAbsent, nullish, optional } from "../../src/internal/schema.ts";
@@ -431,6 +431,11 @@ describe("Decoder.compile", () => {
     assert.isTrue(agrees(schema, { gas: "0", calls, data: { any: [1] } }));
     assert.isTrue(agrees(schema, { gas: "0", data: undefined }));
     assert.isFalse(agrees(schema, { gas: "0", calls: [{ gas: "1", calls: [{ gas: 2 }] }] }));
+    // the hex of a call that a call made is checked as that of the first
+    const call = { type: "CALL", from: `0x${"11".repeat(20)}`, gas: "0x1", gasUsed: "0x1" };
+    const made = (input: string) => ({ ...call, input: "0x", calls: [{ ...call, input }] });
+    assert.isTrue(agrees(CallFrame.schema, made("0x12")));
+    assert.isFalse(agrees(CallFrame.schema, made("0xnothex")));
     // what it holds may have a node no decoder reads: known on the first value
     const dates = Schema.Struct({ at: Schema.suspend(() => Schema.Date) });
     assert.strictEqual(compile(dates.ast, "shape")!({ at: new Date(0) }), Decoder.invalid);

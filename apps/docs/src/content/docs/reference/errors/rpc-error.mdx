@@ -267,7 +267,7 @@ error.code; // 4001
   `data`. `http` (optional), the HTTP error status it came with: `{ status, retryAfter? }`.
 - **Returns:** `RpcError.RpcError`
 
-A [custom transport](/guides/custom-transports/) calls it to turn the error of a response into
+A [transport of your own](/reference/transport/from-layer/) calls it to turn the error of a response into
 the failure of the call.
 
 - **A relayed error is looked into one level.** When the code is `-32603` and `data` is itself

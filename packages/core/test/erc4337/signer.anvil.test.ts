@@ -200,7 +200,7 @@ anvil("A smart account: what a program is given", (it) => {
         assert(pending._tag === "Handle");
         const { status } = yield* Signer.Sender;
         const said = yield* status(pending);
-        assert(said._tag === "reverted");
+        assert(said._tag === "Reverted");
         // without `data`, nothing would tell it from calls that succeeded
         assert.deepStrictEqual([said.hashes, said.data], [[hash], "0x"]);
         const error = yield* Effect.flip(Tx.wait(pending));
@@ -368,7 +368,7 @@ anvil("A smart account: a bundler that does not answer", (it) => {
         yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
         const next = yield* Tx.submit(Token(token).transfer(bob, 1n));
         assert.deepStrictEqual(operations.map(laneOf), [0n, 0n]);
-        assert.strictEqual((yield* status(pending))._tag, "dropped");
+        assert.strictEqual((yield* status(pending))._tag, "Dropped");
         // the operation that has the lane now is on its way: the next one is signed once, beside it
         yield* Tx.submit(Token(token).transfer(bob, 1n));
         assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 1n]);

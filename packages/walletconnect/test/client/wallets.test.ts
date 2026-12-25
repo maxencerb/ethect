@@ -4,7 +4,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import type * as Address from "@ethect/core/Address";
 import * as Connection from "@ethect/core/Connection";
-import type * as Eip1193 from "@ethect/core/Eip1193";
+import * as Eip1193 from "@ethect/core/Eip1193";
 import * as Signer from "@ethect/core/Signer";
 import * as Wallets from "@ethect/core/Wallets";
 import { WalletConnect } from "../../src/index.ts";
@@ -43,9 +43,9 @@ const other: Wallets.Wallet = {
 
 /** The code that is shown, once there is one. */
 const code = WalletConnect.code.pipe(
-  Stream.filter((code) => code !== undefined),
+  Stream.filter(Option.isSome),
   Stream.runHead,
-  Effect.map(Option.getOrThrow),
+  Effect.map((shown) => Option.getOrThrow(shown).value),
 );
 
 const state = (wanted: (state: Connection.State) => boolean) =>
@@ -182,7 +182,7 @@ describe("WalletConnect as a wallet of the list", () => {
 
           yield* Connection.disconnect;
           const shown = yield* Stream.runHead(WalletConnect.code);
-          assert.isUndefined(Option.getOrThrow(shown));
+          assert.isTrue(Option.isNone(Option.getOrThrow(shown)));
           const asked = yield* Fiber.await(asking);
           assert(Exit.isFailure(asked) && Cause.hasInterruptsOnly(asked.cause));
           assert.deepInclude(yield* Effect.flip(Deferred.await(script)), {
@@ -239,10 +239,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* Effect.forkChild(Effect.exit(connect));
         yield* code;
         yield* Connection.connect(other);
-        yield* WalletConnect.code.pipe(
-          Stream.filter((shown) => shown === undefined),
-          Stream.runHead,
-        );
+        yield* WalletConnect.code.pipe(Stream.filter(Option.isNone), Stream.runHead);
 
         const connecting = yield* Effect.forkChild(connect);
         const { uri } = yield* code;
@@ -387,7 +384,7 @@ describe("WalletConnect as a wallet of the list", () => {
         away.yes = true;
         const offline = yield* Effect.flip(connect);
         assert(offline._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(offline)?._tag, "Unreachable");
+        assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(offline))._tag, "Unreachable");
         assert.include(offline.message, "Away");
         away.yes = false;
 
@@ -396,7 +393,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* TestClock.adjust("305 seconds");
         const nobody = yield* Fiber.join(waiting);
         assert(nobody._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(nobody)?._tag, "NoAnswer");
+        assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(nobody))._tag, "NoAnswer");
 
         const connecting = yield* Effect.forkChild(connect);
         const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
@@ -407,7 +404,7 @@ describe("WalletConnect as a wallet of the list", () => {
         const chain = yield* Effect.flip(Connection.switchChain(optimism));
         assert(chain._tag === "SignerError");
         assert.include(chain.message, "Connect again with this chain");
-        assert.isUndefined(WalletConnect.reasonOf(chain));
+        assert.isTrue(Option.isNone(WalletConnect.reasonOf(chain)));
         const [session] = yield* WalletConnect.sessions;
         const signing = yield* Effect.forkChild(
           Effect.flip(Signer.signMessage("Hello").pipe(Effect.provide(session!.signer))),
@@ -416,9 +413,30 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* TestClock.adjust("905 seconds");
         const late = yield* Fiber.join(signing);
         assert(late._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(late)?._tag, "NoAnswer");
+        assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(late))._tag, "NoAnswer");
         assert.include(late.message, "The wallet may have it: look in it first");
       }).pipe(Effect.provide(page(flaky, yield* store)));
+    }),
+  );
+
+  it.effect("tells the phone when the program that signs gives up", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      yield* Effect.gen(function* () {
+        const connecting = yield* Effect.forkChild(connect);
+        const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
+          namespaces: approving([1]),
+        });
+        yield* Fiber.join(connecting);
+        const [entry] = yield* Wallets.get;
+        const provider = yield* entry!.provider;
+        yield* requested(provider, { method: "personal_sign", params: ["0x00", alice] }).pipe(
+          Effect.provideService(Eip1193.Deadline, 60_000),
+          Effect.exit,
+          Effect.forkChild,
+        );
+        assert.strictEqual((yield* phone.next).expiryTimestamp, 60);
+      }).pipe(Effect.provide(page(relay, yield* store)));
     }),
   );
 

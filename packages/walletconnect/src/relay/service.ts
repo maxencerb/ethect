@@ -36,7 +36,8 @@ export class Relay extends Context.Service<
     ) => Effect.Effect<void, RelayError, Scope.Scope>;
     /**
      * Asks the relay again for what it keeps for a topic that is listened to, on a connection that
-     * answers. What a program does after it was away, before it says that nothing came.
+     * answers, and is done once `receive` has read it. What a program does after it was away,
+     * before it says that nothing came, or sends what an end of the other side makes void.
      */
     readonly refresh: (topic: string) => Effect.Effect<void, RelayError>;
     /**

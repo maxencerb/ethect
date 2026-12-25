@@ -290,7 +290,7 @@ describe("Deploy.deterministic", () => {
   it.effect("simulated, it gives the 20 bytes of the address, and refuses any other answer", () =>
     Effect.gen(function* () {
       const answered = (data: string) =>
-        Tx.simulate(deployment).pipe(node({ eth_call: Effect.succeed(data) }));
+        Tx.simulate(deployment, { from: alice }).pipe(node({ eth_call: Effect.succeed(data) }));
       // in lower case, however the node writes it
       const { results } = yield* answered(`0x${"AB".repeat(20)}`);
       assert.deepStrictEqual<unknown>(results, [`0x${"ab".repeat(20)}`]);
@@ -344,7 +344,7 @@ describe("Deploy: why the factory reverted", () => {
   it.effect("a node that cannot say leaves the reason unknown", () =>
     Effect.gen(function* () {
       const down = Effect.fail(RpcError.fromWire({ code: -32000, message: "no state" }));
-      const error = yield* Tx.simulate(deployment).pipe(
+      const error = yield* Tx.simulate(deployment, { from: alice }).pipe(
         node({ eth_call: reverted, eth_getCode: down }),
         Effect.flip,
       );
@@ -356,7 +356,10 @@ describe("Deploy: why the factory reverted", () => {
     Effect.gen(function* () {
       // the list declares AlreadyDeployed: it is the call to the token that reverts
       const token = { to: alice, data: `0xabcdef01${"00".repeat(64)}` as Hex.Hex };
-      const error = yield* Tx.simulate([token, deployment], { method: "simulateV1" }).pipe(
+      const error = yield* Tx.simulate([token, deployment], {
+        from: alice,
+        method: "simulateV1",
+      }).pipe(
         node({
           eth_simulateV1: Effect.succeed([
             {

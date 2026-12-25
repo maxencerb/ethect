@@ -1,0 +1,67 @@
+# pay
+
+Pay somebody in USDC, and see where the payment is. One page, whose interface is made with
+`effect/ui`, the interface library of Effect 4.2. It is marked experimental: its API may still change.
+
+```sh
+vp install
+cd examples/pay && vp run dev
+```
+
+You need [Foundry](https://getfoundry.sh). `vp install` builds the library. `dev` builds it again
+when it has changed, then starts a local chain with USDC on it and the page, with two test wallets
+that hold 10,000 USDC each. Nothing you do there leaves your machine.
+
+## What to look at
+
+| File                         | Shows                                                                                     |
+| ---------------------------- | ----------------------------------------------------------------------------------------- |
+| [`src/main.ts`](src/main.ts) | the page is a layer: the chain, the wallets and the signer are provided to it as services |
+| [`src/usdc.ts`](src/usdc.ts) | a payment in three effects, a balance at each block, each failure in words                |
+| [`src/Pay.ts`](src/Pay.ts)   | the page: what happened, what it changes, and what is shown                               |
+
+Nothing stands between the page and the chain: no runtime, no hook, no store.
+
+| On the chain or in the wallet   | In the page                                        |
+| ------------------------------- | -------------------------------------------------- |
+| a stream, such as `Block.watch` | a subscription, which runs while an account is set |
+| an effect, such as `Tx.submit`  | a command, which ends with a message               |
+| a failure, such as `TxReverted` | a message like the others, with its words          |
+| a service, such as `Transport`  | a layer under the page                             |
+| data, such as a pending payment | a schema: `Tx.Pending`                             |
+
+Four parts of `effect/ui/kit` do what a page often forgets:
+
+- `Form` puts the focus on the first field that is wrong.
+- `Field` ties a label and an error to their input, for a screen reader.
+- `Input` shows what the page holds, and nothing else.
+- `Button` keeps the focus while the payment is on its way, and cannot be pressed.
+
+They bring no style: [`src/style.css`](src/style.css) is all of it, in light and in dark.
+
+## What it leaves out
+
+- A payment is forgotten when the page is loaded again: look at your wallet's activity then.
+  [`morpho-deposit`](../morpho-deposit) finds it again.
+- Only the first account of a wallet is used.
+
+## On mainnet
+
+```sh
+MAINNET_RPC_URL=https://… vp dev       # the page, on a local fork of mainnet
+VITE_RPC_URL=https://… vp build        # the page for mainnet, through your node
+```
+
+A URL given to the build is in the page: anyone can read it. Restrict its key to your site.
+
+## Tests
+
+```sh
+vp test
+```
+
+[`test/update.test.ts`](test/update.test.ts) needs no browser and no chain: it says what happened,
+and reads the page and the commands it runs. [`test/pay.test.ts`](test/pay.test.ts) does what a person
+does, in a headless Chromium, on a local chain.
+
+Chromium is installed once: `bunx playwright install chromium`.

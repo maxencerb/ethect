@@ -1,304 +1,187 @@
 ---
-title: Send transactions
-description: Approve a token then deposit it in a vault, from a script. What comes back, every failure and what to do about it, and when to use plan, submit and wait.
+title: Send a transaction
+description: Send a token, ether or several calls, and wait until they are in a block. With a key in a script, or the wallet of a user in a page.
 ---
 
-import { Files, Phase, Request, Requests, SendPlan, Trace } from '~/components/docs';
+import { Files, SendPlan, Trace } from '~/components/docs';
 
-Send one transaction or several, and wait for them. The example is a script that approves a
-token, then deposits it in a vault.
+Send USDC to somebody, and know when it has arrived. You need `@ethect/core` and `effect`, a node, and an account
+that holds the token.
+
+:::caution[This sends real money]
+To try it for free, start with [Quick start](/getting-started/quick-start/): the same functions, on a copy of
+Ethereum on your machine.
+:::
+
+## 1. Define
+
+```ts title="usdc.ts"
+import { Address, Erc20 } from "@ethect/core";
+
+export const usdc = Erc20(
+  Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+);
+```
+
+For a contract of your own, write its functions with [`Abi.parse`](/guides/contracts/#1-define).
+
+## 2. Write the program
+
+A function that writes gives a call: a contract, a function and its arguments, as data. `Tx.send` signs it, sends it,
+and waits until it is in a block.
+
+```ts title="pay.ts"
+import { Effect } from "effect";
+import { Amount, Tx, type Address } from "@ethect/core";
+import { usdc } from "./usdc";
+
+/** Sends an amount a person typed, such as "1.5". */
+export const pay = (to: Address.Address, typed: string) =>
+  Effect.gen(function* () {
+    const amount = yield* Amount.parse(typed, yield* usdc.decimals());
+    const receipt = yield* usdc.transfer(to, amount).pipe(Tx.send);
+    return receipt.transactionHash;
+  });
+```
+
+A receipt is always a success. A transaction that reverts is a failure of the program.
+
+## 3. Wire it
+
+The program needs a node, and somebody who signs. In a script it is a key, read from the environment as a secret. In
+a page it is the wallet the user connected.
 
 <Files>
-```ts title="deposit.ts" {15-18,30-32}
-import { Effect, Layer } from "effect";
-import {
-  Abi,
-  Contract,
-  Erc20,
-  Erc4626,
-  Signer,
-  Transport,
-  Tx,
-  type Address,
-} from "@ethect/core";
+```ts title="script.ts"
+import { Config, Effect, Layer } from "effect";
+import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
+import { pay } from "./pay";
 
-// The standard, and the error this vault reverts with.
-const Vault = Contract.extend(
-  Erc4626,
-  Abi.parse([
-    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-  ]),
-);
-
-export const deposit = (
-  usdc: Address.Address,
-  vault: Address.Address,
-  amount: bigint,
-) =>
-  Effect.gen(function* () {
-    const me = yield* Signer.address;
-    // Two calls. Each is signed, sent, and waited for until it is in a block.
-    const receipts = yield* Tx.send([
-      Erc20(usdc).approve(vault, amount),
-      Vault(vault).deposit(amount, me),
-    ]);
-    return receipts.map((receipt) => receipt.transactionHash);
-  });
-
-// A key and a node, both read from the environment as secrets.
-export const Script = Layer.merge(
+const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 );
+
+const program = Effect.gen(function* () {
+  const to = yield* Address.make(yield* Config.String("RECIPIENT"));
+  return yield* pay(to, "1.5");
+});
+
+console.log(await program.pipe(Effect.provide(Script), Effect.runPromise));
 ```
-```ts title="main.ts"
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { deposit, Script } from "./deposit";
+```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
+import type { Address } from "@ethect/core";
+import { run } from "./ethect"; // from "Connect a wallet"
+import { pay } from "./pay";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-
-// 100 USDC
-const program = deposit(USDC, VAULT, 100_000_000n);
-
-const hashes = await program.pipe(Effect.provide(Script), Effect.runPromise);
+export const PayButton = ({ to }: { to: Address.Address }) => (
+  <button onClick={() => void run(pay(to, "1.5"))}>Send 1.5 USDC</button>
+);
 ```
 </Files>
 
-`Erc20(usdc).approve(vault, amount)` is a call: a function and its arguments at an address,
-as plain data. [`Tx.send`](/reference/tx/send/) is what sends. It needs two things,
-both given by `Script`: a [`Signer`](/reference/signer/) that signs, and a
-[`Transport`](/reference/transport/) that reaches a node. The key and the URL are read as
-`Redacted` values, so neither can end up in a log or in an error. `Effect.gen` and `yield*` are
-the `async` and `await` of [Effect](/guides/effect-essentials/).
+`ethect.tsx` is the file of [Connect a wallet](/guides/wallet-selection/). Other ways to keep a key are in
+[Keys](/guides/keys/).
 
-## The key Foundry already keeps
+## Run it
 
-`cast wallet import deployer --interactive` puts a key in a file that a password opens. A script
-can take it from there, and no key is in the environment. [`Keystore.decrypt`](/reference/keystore/#decrypt)
-opens the file, and Effect reads it and asks for the password.
-
-```ts title="deployer.ts" {17-18}
-import { NodeServices } from "@effect/platform-node";
-import { Config, Effect, FileSystem, Layer } from "effect";
-import { Prompt } from "effect/cli";
-import { Keystore, Signer } from "@ethect/core";
-
-// The signer of the script, from a file.
-export const Deployer = Layer.unwrap(
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const home = yield* Config.String("HOME");
-    const file = yield* fs.readFileString(
-      `${home}/.foundry/keystores/deployer`,
-    );
-    const password = yield* Prompt.run(
-      Prompt.Password({ message: "Password of deployer" }),
-    );
-    const key = yield* Keystore.decrypt(file, password);
-    return Signer.privateKey(key);
-  }),
-).pipe(Layer.provide(NodeServices.layer));
+```sh
+RPC_URL=https://… PRIVATE_KEY=0x… RECIPIENT=0x… node script.ts
 ```
 
-Give it to the script in place of the key of the environment:
+It prints the hash of the transaction, once it is in a block.
 
-```ts {6-8}
-import { Layer } from "effect";
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { Deployer } from "./deployer";
+## Variations
 
-export const Script = Layer.merge(
-  Deployer,
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+**Ether.** No contract, so no function: an address and an amount.
+
+```ts
+import { Amount, Tx, type Address } from "@ethect/core";
+
+const tip = (to: Address.Address) =>
+  Tx.send({ to, value: Amount.ether / 100n }); // 0.01 ether
 ```
 
-A file of geth or of ethers opens the same way. A wrong password fails the layer with
-`KeystoreError`, before anything is sent: its `reason` is `WrongPassword`.
+**Several calls.** They go in order. A wallet that batches asks once and does all or nothing. A key sends one
+transaction per call: the first can land and the second fail, unless you [batch them](/guides/batch-from-a-key/).
 
-## Under the hood
-
-With a local key, the script makes ten requests on the path shown here, including the
-chain check, which goes with the first of them. That assumes both receipts are already available
-when the script first asks for them.
-
-<Trace />
-
-<details>
-<summary>Exact requests and exceptions</summary>
-
-<Requests>
-  <Request to="node" method="eth_chainId">once per node</Request>
-  <Request to="node" method='eth_getCode(usdc, "pending")'>is there a contract at the first call? Once per contract</Request>
-  <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
-  <Request to="node" method="eth_simulateV1">the gas of both calls. A revert here fails the send</Request>
-  <Request to="node" method='eth_getTransactionCount(me, "pending")'>the nonce, and whether an earlier one is missing</Request>
-  <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
-  <Request to="node" method="eth_sendRawTransaction">the approval</Request>
-  <Request to="node" method="eth_sendRawTransaction">the deposit</Request>
-  <Request to="node" method="eth_getTransactionReceipt × 2">asked first. Both in a block: the send is over</Request>
-  <Phase when="one is in no block yet: the blocks are watched">
-    <Request to="node" method='eth_getBlockByNumber("latest")'>each new block</Request>
-    <Request to="node" method='eth_getTransactionCount(me, "latest")'>was its nonce taken by another transaction?</Request>
-    <Request to="node" method="eth_getTransactionReceipt" repeat="at later heads for each transaction still missing a receipt">the first head normally reuses the initial check</Request>
-  </Phase>
-</Requests>
-
-- **One call uses `eth_estimateGas`.** Several use `eth_simulateV1`, since the deposit only
-  works after the approval.
-- **A wallet is asked instead of signing here**: `eth_sendTransaction` for one call,
-  `wallet_sendCalls` for a batch.
-
-Each step has its requests on its page: [`Tx.plan`](/reference/tx/plan/#under-the-hood),
-[`Tx.submit`](/reference/tx/submit/#under-the-hood), [`Tx.wait`](/reference/tx/wait/#under-the-hood).
-[`Signer.privateKey`](/reference/signer/private-key/#under-the-hood) has how fees and gas are
-chosen.
-
-</details>
-
-## What comes back
-
-`Tx.send(call)` gives one [receipt](/rpc/types/receipt/). `Tx.send([a, b])` gives a list of
-receipts, in the order of the calls.
-
-- **A receipt is always a success.** A transaction that reverts is a failure, not a receipt
-  with a bad status.
-- **By default the send returns when each transaction is in a block.** Ask for more with
-  `{ confirmations: 3 }` or `{ confirmations: "finalized" }`.
-- **Several calls are not always several transactions.** It depends on who signs, and your
-  code does not change:
-
-| The signer | The calls go | You get |
-| --- | --- | --- |
-| a key, as here | as two transactions with nonces in a row | one receipt per call |
-| a key with [`Delegation.batching`](/guides/batch-from-a-key/) | as one transaction, when they can be | one receipt for all |
-| a wallet that batches | as one batch, all or nothing, in one prompt | one receipt for all |
-| a wallet that does not | one prompt per call, each mined before the next | one receipt per call |
-
-With a key the two transactions are sent together, and they are not atomic: the approval can
-be mined and the deposit fail. To make them one transaction, see
-[Batch from a key](/guides/batch-from-a-key/).
-
-## When it fails
-
-Nothing throws. Every failure is a value with a `_tag` to match on and a `message` to show.
-
-```ts {13-15,17-19,21}
+```ts
 import { Effect } from "effect";
-import type { Address } from "@ethect/core";
-import { deposit } from "./deposit";
+import { Erc4626, Signer, Tx, type Address } from "@ethect/core";
+import { usdc } from "./usdc";
 
-const outcome = (
-  usdc: Address.Address,
-  vault: Address.Address,
-  amount: bigint,
-) =>
-  deposit(usdc, vault, amount).pipe(
-    Effect.map((hashes) => `Deposited in ${hashes.length} transactions`),
-    // The user said no in the wallet. Nothing was sent.
-    Effect.catchTag("SignerRejected", () =>
-      Effect.succeed("You refused to sign"),
-    ),
-    // The vault reverted with its own error: typed, with its fields.
-    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", (reason) =>
-      Effect.succeed(`The vault takes ${reason.max} more`),
-    ),
-    // Whatever is left: every failure has a message.
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
+const deposit = (vault: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    return yield* Tx.send([
+      usdc.approve(vault, amount),
+      Erc4626(vault).deposit(amount, me),
+    ]);
+  });
 ```
 
-| Failure | What happened | What to do |
-| --- | --- | --- |
-| `SignerRejected` | The user refused in the wallet. Nothing was sent | Nothing. Let them click again |
-| `TxReverted` | A call reverted. With a key it is found before anything is sent | Catch its reason, or read `error.reason`: the error of the contract, typed. `error.call` says which call |
-| `TxDropped` | Another transaction took its nonce | It is over: send again if it is still wanted. `error.reason` says why |
-| `TxLost` | Nobody knows how it ended. It may still be mined | With a `pending` and the reason `Unanswered`, wait for it again. With a key, send it again [at its nonce](/reference/tx/failures/#sent-again-at-its-nonce). Otherwise look in the wallet before you send again |
-| `TxUnsupported` | The signer cannot do what you asked. Nothing was sent | Read `error.reason`: [the list](/reference/tx/failures/#txunsupported) says what to change |
-| `TxNoContract` | There is no contract at `error.to`. That call was not sent | Check the address, and the chain in `error.chainId` |
-| `TxPartial` | A list stopped half way. `error.cause` says why | `Tx.wait(error.sent)`, then send the calls from `error.failedAt` on |
-| `SignerError` | The key or the wallet cannot sign: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low | Read `error.reason`. [When a send fails](/guides/send-errors/) has a sentence for each |
-| `AbiError` | An argument is not a value of its type. Nothing was signed | Fix the argument |
-| `RpcError`, `TransportError` | The node refused, or did not answer. Nothing was sent | Send again |
+**What it did.** The events of the transaction are in its receipt:
 
-A call often reverts with the error of another contract: a vault fails with the token's
-`ERC20InsufficientAllowance`. Give it to `Contract.extend` with the vault's own, or the reason
-is a `RevertUnknown` that holds raw data. [Failures](/reference/tx/failures/) has every field.
+```ts
+import { Effect } from "effect";
+import { Erc20, Ev, Tx, type Address } from "@ethect/core";
+import { usdc } from "./usdc";
 
-## One step at a time
+const received = (to: Address.Address, amount: bigint) =>
+  Effect.gen(function* () {
+    const receipt = yield* usdc.transfer(to, amount).pipe(Tx.send);
+    return Ev.decode(Erc20.Transfer, receipt.logs).map(({ value }) => value);
+  });
+```
 
-`Tx.send` is three functions in a loop. Call them yourself when you need what is between them.
+**One step at a time.** `Tx.send` is three functions in a row. Call them yourself to show the steps, to store what
+was sent, or to limit how long you wait:
 
 <SendPlan />
 
-```ts {7,10,14}
+```ts title="submit.ts"
 import { Effect } from "effect";
-import { type Call, Tx } from "@ethect/core";
+import { Tx, type Address } from "@ethect/core";
+import { usdc } from "./usdc";
 
-const steps = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+export const quick = (to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
-    // How many signatures the calls take. Nothing is signed.
-    const plan = yield* Tx.plan(calls);
-    for (const step of plan) {
-      // One signature. It returns as soon as the transactions are sent.
-      const pending = yield* Tx.submit(step);
-      // plain data: it can be stored
-      yield* Effect.log(`Sent: ${Tx.toJson(pending)}`);
-      // In a block, three deep.
-      yield* Tx.wait(pending, { confirmations: 3 });
-    }
-    return plan.length;
+    const pending = yield* Tx.submit(usdc.transfer(to, amount)); // sent
+    yield* Effect.log(Tx.toJson(pending)); // keep it, to wait again later
+    return yield* Tx.wait(pending).pipe(Effect.timeout("2 minutes"));
   });
 ```
 
-| You want | Use |
-| --- | --- |
-| the receipts, and nothing else | `Tx.send` |
-| to show the steps before the user signs anything | [`Tx.plan`](/reference/tx/plan/) |
-| to sign, and return before the block: a queue, an HTTP handler | [`Tx.submit`](/reference/tx/submit/). What it gives is plain JSON: store it |
-| to wait for something sent earlier, or by another process | [`Tx.wait`](/reference/tx/wait/), with what `submit` gave |
-| the receipt of a hash you got from anywhere | `Tx.wait(hash)`. It needs no signer |
-| to set the nonce, the gas or the fees yourself | the `fields` option of `submit` and `send` |
+:::caution[Limit the wait, never the send]
+A time limit around `Tx.send` can cut it after the transaction has left. Your program then says that it failed, and
+the money still goes. Put the limit on `Tx.wait`, as above.
+:::
 
-## Say which app sent it
+## When it fails
 
-A code after the calldata says which app a transaction came from (ERC-8021). On Base it is your
-Builder Code. Only a wallet knows where a smart account keeps it, so one that has the capability
-`dataSuffix` is asked to add it. For any other signer that sends an ordinary transaction,
-[`Call.suffix`](/reference/call/suffix/) adds it to each call. In a smart account whose wallet
-lacks `dataSuffix`, the code does not count.
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `SignerRejected` | the user said no. Nothing was sent | let them click again |
+| `TxReverted` | the contract refused. With a key it is found before anything is sent | show `message`. `reason` is [the error of the contract](/guides/errors/) |
+| `SignerError` | no wallet, another chain, not enough ether | show `message`: [Failed sends](/guides/send-errors/) has a sentence for each |
+| `RpcError`, `TransportError` | the node did not answer. Nothing was sent | send again |
+| `TxDropped` | another transaction took its place | it is over: send again if it is still wanted |
+| `TxLost`, `TxPartial` | it may have been sent, or a part of the list was | do not send again before you [know what was sent](/guides/send-once/) |
 
-```ts {22-23}
-import { Effect, Schema } from "effect";
-import { Call, type Hex, Signer, Tx } from "@ethect/core";
+[Every failure](/reference/tx/failures/) has its fields in the reference.
 
-// `Call.attribution(["bc_b7k3p9da"])`,
-// or the encoded string that Base shows you.
-const CODE: Hex.Hex =
-  "0x62635f62376b33703964610b0080218021802180218021802180218021";
+## Under the hood
 
-const takesSuffix = Schema.is(
-  Schema.Struct({
-    dataSuffix: Schema.Struct({ supported: Schema.Literal(true) }),
-  }),
-);
+Two calls with a key, an approval then a deposit:
 
-/** `Tx.send`, for this app: its transactions say where they came from. */
-export const send = <C extends Call.Call<any, any, any>>(
-  calls: ReadonlyArray<C>,
-) =>
-  Effect.gen(function* () {
-    const { all } = yield* Signer.capabilities();
-    return yield* takesSuffix(all)
-      ? Tx.send(calls, { capabilities: { dataSuffix: { value: CODE } } })
-      : Tx.send(calls.map(Call.suffix(CODE)));
-  });
-```
+<Trace />
 
-Use one or the other for a transaction. With both, the bytes are paid for twice and count once.
-[What it costs](/reference/call/suffix/#what-it-costs) is small on a call, and more on ether
-alone.
+[`Tx.send`](/reference/tx/send/#under-the-hood) has each request, with a key and with a wallet.
+
+## Next
+
+- [Simulate first](/guides/simulation/): say what a transaction will do before the wallet asks
+- [Never pay twice](/guides/send-once/): a double click, a reload, no answer
+- [Button with steps](/guides/transaction-button/): "Approve", "Deposit", "Done"
+- [Send many](/guides/nonces/): a queue of payments from one key

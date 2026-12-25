@@ -2,19 +2,24 @@
 // Sidebar tree for the docs site, imported by `astro.config.mjs`, by `Sidebar.astro` and by the
 // llms outputs.
 //
-// It is written in three parts, in the order a reader needs them. `Sidebar.astro` draws the first
-// one under "Guides", and the others under "Reference", each with its title:
+// It is written in four parts. Each belongs to one of the three tabs of the site, and
+// `Sidebar.astro` draws one tree per tab:
 //
-//   (no title)   what is read first: Introduction, Guides, Concepts. A group of guides is what the
-//                reader is making: Contracts, Connect a user, Send, Scripts and bots, Caching, and
-//                Effect, nodes and tests, which every other one stands on
-//   Reference    the API of `@ethect/core`, in sections named after what a program does: Contracts,
-//                Token standards, Reading and sending, Signing, Wallets and accounts, Smart
-//                accounts for `@ethect/core/erc4337`, Nodes and chains, Values and errors, and
-//                Testing for `@ethect/core/testing`. `@ethect/walletconnect` is a group of
-//                Wallets and accounts
-//   JSON-RPC     the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
-//                definitions and its wire types. It is here and in no section of the Reference
+//   Guides          one question of a reader per page. A group is what the reader is doing: Start,
+//                   Contracts, Send, Wallets, Smart accounts, Chains and names, Scripts and bots,
+//                   Errors and tests, and Learn more
+//   Reference       the API of `@ethect/core`, in sections named after what a program does:
+//                   Contracts, Token standards, Reading and sending, Signing, Wallets and
+//                   accounts, Smart accounts for `@ethect/core/erc4337`, Nodes and chains, Values
+//                   and errors, and Testing for `@ethect/core/testing`. Then, under a title of its
+//                   own, the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
+//                   definitions and its wire types
+//   WalletConnect   the package `@ethect/walletconnect`, by who reads: an app, a wallet, whoever
+//                   runs a relay. Then its API
+//
+// The label of a guide is one to three words that somebody who never saw the library understands,
+// and no other page has it, in any tab. A group of guides has seven pages at most.
+// `scripts/check-guides.ts` fails otherwise. An address that goes is written in `redirects.mjs`.
 //
 // A module is a row of its section: a plain name a newcomer can read, with the name of the API
 // as its badge, since that name is what is typed (`Functions` + `Fn`). A row says what no other
@@ -33,131 +38,112 @@
 /** @typedef {NonNullable<import('@astrojs/starlight/types').StarlightUserConfig['sidebar']>} Sidebar */
 
 /**
- * A part of the sidebar: top-level groups, under a separator when it has a title. `note` is the
- * entry point the part documents.
+ * A part of the sidebar: the top-level groups of a tab, under a title when the tab has several
+ * parts. `note` is the entry point the part documents.
  *
- * @typedef {{ title?: string, note?: string, groups: Sidebar }} Part
+ * @typedef {{ tab: "Guides" | "Reference" | "WalletConnect", title?: string, note?: string, groups: Sidebar }} Part
  */
 
 /** @type {ReadonlyArray<Part>} */
 export const parts = [
-  // What is read first, whichever API a program calls.
   {
+    tab: "Guides",
     groups: [
       {
-        label: "Introduction",
+        label: "Start",
         items: [
           { label: "Why ethect", slug: "getting-started/why-ethect" },
           { label: "Quick start", slug: "getting-started/quick-start" },
           { label: "Installation", slug: "getting-started/installation" },
-          { label: "Coming from viem", slug: "getting-started/coming-from-viem" },
+          { label: "Effect basics", slug: "guides/effect-essentials" },
+          { label: "From viem", slug: "getting-started/coming-from-viem" },
+        ],
+      },
+      {
+        label: "Contracts",
+        items: [
+          { label: "Read contracts", slug: "guides/contracts" },
+          { label: "Watch events", slug: "guides/events" },
+          { label: "Amounts", slug: "guides/amounts" },
+          { label: "Deploy", slug: "guides/deploy" },
+          { label: "Cache reads", slug: "guides/caching" },
+          { label: "Make a service", slug: "guides/service" },
+        ],
+      },
+      {
+        label: "Send",
+        items: [
+          { label: "Send a transaction", slug: "guides/transactions" },
+          { label: "Simulate first", slug: "guides/simulation" },
+          { label: "Failed sends", slug: "guides/send-errors" },
+          { label: "Never pay twice", slug: "guides/send-once" },
+          { label: "Button with steps", slug: "guides/transaction-button" },
+          { label: "Pay the gas", slug: "guides/no-eth" },
+        ],
+      },
+      {
+        label: "Wallets",
+        items: [
+          { label: "Connect a wallet", slug: "guides/wallet-selection" },
+          { label: "Sign in", slug: "guides/sign-in" },
+          { label: "Server rendering", slug: "guides/ssr" },
+          { label: "Coinbase passkey", slug: "guides/coinbase-wallet" },
+          { label: "Wallet quirks", slug: "guides/what-wallets-do" },
+        ],
+      },
+      {
+        label: "Smart accounts",
+        items: [
+          { label: "Passkey accounts", slug: "guides/smart-accounts" },
+          { label: "Batch calls", slug: "guides/batch-from-a-key" },
+          { label: "Your own account", slug: "guides/your-own-account" },
+          { label: "Safe: send", slug: "guides/send-from-a-safe" },
+          { label: "Safe: embedded app", slug: "guides/inside-a-safe" },
+        ],
+      },
+      {
+        label: "Chains and names",
+        items: [
+          { label: "Choose a node", slug: "guides/transports" },
+          { label: "Several chains", slug: "guides/multi-chain" },
+          { label: "Bridge to L2", slug: "guides/bridge" },
+          { label: "ENS lookup", slug: "guides/ens-lookup" },
+          { label: "ENS update", slug: "guides/ens-update" },
+        ],
+      },
+      {
+        label: "Scripts and bots",
+        items: [
+          { label: "Keys", slug: "guides/keys" },
+          { label: "Send many", slug: "guides/nonces" },
+          { label: "Send fast", slug: "guides/fast-sending" },
+          { label: "Index events", slug: "guides/indexer" },
+          { label: "Post blobs", slug: "guides/blobs" },
+        ],
+      },
+      {
+        label: "Errors and tests",
+        items: [
+          { label: "Handle errors", slug: "guides/errors" },
+          { label: "Test your app", slug: "guides/testing" },
+          { label: "Browser tests", slug: "guides/browser-wallet" },
+        ],
+      },
+      {
+        label: "Learn more",
+        items: [
+          { label: "How it works", slug: "concepts/how-it-works" },
           { label: "Example apps", slug: "getting-started/examples" },
           { label: "Bundle size", slug: "getting-started/bundle-size" },
         ],
       },
-      {
-        label: "Guides",
-        items: [
-          // One thing a reader wants to do per guide. A group is what the reader is making, and a
-          // guide is in one group only.
-          {
-            label: "Contracts",
-            items: [
-              { label: "Read from a contract", slug: "guides/contracts" },
-              { label: "Write to a contract", slug: "guides/write-contract" },
-              { label: "Read many things at once", slug: "guides/reading" },
-              { label: "Decode and watch events", slug: "guides/events" },
-              { label: "Deploy a contract", slug: "guides/deploy" },
-              { label: "Amounts and decimals", slug: "guides/amounts" },
-              { label: "Resolve ENS names", slug: "guides/names" },
-            ],
-          },
-          // The account of whoever uses an app: each way to have one, then what a page does with
-          // it.
-          {
-            label: "Connect a user",
-            items: [
-              { label: "Let the user pick a wallet", slug: "guides/wallet-selection" },
-              { label: "WalletConnect", slug: "guides/walletconnect" },
-              { label: "Coinbase Wallet with a passkey", slug: "guides/coinbase-wallet" },
-              { label: "Smart accounts and passkeys", slug: "guides/smart-accounts" },
-              { label: "Inside a wallet's browser", slug: "guides/inside-a-wallet" },
-              { label: "An app inside Safe{Wallet}", slug: "guides/inside-a-safe" },
-              { label: "Sign in with Ethereum", slug: "guides/sign-in" },
-              { label: "Render on the server", slug: "guides/ssr" },
-              { label: "Talk to a wallet directly", slug: "guides/wallets" },
-              { label: "What each wallet does", slug: "guides/what-wallets-do" },
-              { label: "Make a WalletConnect wallet", slug: "guides/walletconnect-wallet" },
-            ],
-          },
-          // From the click to the block, and what to say when it does not go through.
-          {
-            label: "Send",
-            items: [
-              { label: "Send transactions", slug: "guides/transactions" },
-              { label: "A button with steps", slug: "guides/transaction-button" },
-              { label: "Simulate before sending", slug: "guides/simulation" },
-              { label: "When a send fails", slug: "guides/send-errors" },
-              { label: "Send once, never twice", slug: "guides/send-once" },
-              { label: "When a user has no ETH", slug: "guides/no-eth" },
-              { label: "Send from a Safe", slug: "guides/send-from-a-safe" },
-              { label: "Bridge to an L2", slug: "guides/bridge" },
-            ],
-          },
-          // A program that holds its own key, and nobody clicks.
-          {
-            label: "Scripts and bots",
-            items: [
-              { label: "Batch from a key", slug: "guides/batch-from-a-key" },
-              { label: "Write your own smart account", slug: "guides/your-own-account" },
-              { label: "Use a seed phrase", slug: "guides/seed-phrases" },
-              { label: "How nonces are managed", slug: "guides/nonces" },
-              { label: "Send fast", slug: "guides/fast-sending" },
-              { label: "Send blobs", slug: "guides/blobs" },
-              { label: "An indexer that survives reorgs", slug: "guides/indexer" },
-            ],
-          },
-          // What a read keeps, under the word a reader looks for: the common case first, then
-          // every rule, then the cache a server sends to the browser.
-          {
-            label: "Caching",
-            items: [
-              { label: "Cache reads", slug: "guides/caching" },
-              { label: "Cache rules in depth", slug: "guides/cache-rules" },
-              { label: "Send the cache to the browser", slug: "guides/hydrate" },
-            ],
-          },
-          // What every guide stands on. "Effect essentials" is linked from the first lines of the
-          // others.
-          {
-            label: "Effect, nodes and tests",
-            items: [
-              { label: "Effect essentials", slug: "guides/effect-essentials" },
-              { label: "Handle errors", slug: "guides/errors" },
-              { label: "Errors across a boundary", slug: "guides/errors-across" },
-              { label: "Choose a transport", slug: "guides/transports" },
-              { label: "Custom transports", slug: "guides/custom-transports" },
-              { label: "Several chains", slug: "guides/multi-chain" },
-              { label: "Test your app", slug: "guides/testing" },
-              { label: "A wallet for development", slug: "guides/browser-wallet" },
-            ],
-          },
-        ],
-      },
-      {
-        label: "Concepts",
-        items: [
-          { label: "How it works", slug: "concepts/how-it-works" },
-          { label: "Connection lifecycle", slug: "concepts/connection-lifecycle" },
-        ],
-      },
     ],
   },
-  // The API of `@ethect/core`, and of `@ethect/walletconnect` among the wallets. A section
-  // is what a program does, and a row is a module: a plain name, and the name of the API
-  // as its badge. A package adds its pages inside the group of its module.
+  // The API of `@ethect/core`. A section is what a program does, and a row is a module: a plain
+  // name, and the name of the API as its badge.
   {
-    title: "Reference",
+    tab: "Reference",
+    title: "Core API",
     note: "@ethect/core",
     groups: [
       {
@@ -373,6 +359,7 @@ export const parts = [
               { label: "recoverAuthorization", slug: "reference/signature/recover-authorization" },
               { label: "fromHex, toHex", slug: "reference/signature/from-hex" },
               { label: "toCompact, fromCompact", slug: "reference/signature/to-compact" },
+              { label: "fromDer", slug: "reference/signature/from-der" },
               { label: "hashMessage, hashTypedData", slug: "reference/signature/hash-message" },
             ],
           },
@@ -416,8 +403,7 @@ export const parts = [
           { label: "Keystore files", badge: "Keystore", slug: "reference/keystore" },
         ],
       },
-      // The account of a user, and how a page comes to it. `@ethect/walletconnect` is a
-      // package of its own: every page of it is under `/walletconnect/`.
+      // The account of a user, and how a page comes to it.
       {
         label: "Wallets and accounts",
         items: [
@@ -439,29 +425,6 @@ export const parts = [
             ],
           },
           {
-            label: "WalletConnect",
-            collapsed: true,
-            items: [
-              { label: "Overview", badge: "WalletConnect", slug: "walletconnect" },
-              { label: "connect", slug: "walletconnect/connect" },
-              { label: "Session", slug: "walletconnect/session" },
-              { label: "wallets", slug: "walletconnect/wallets" },
-              {
-                label: "In a wallet",
-                badge: "Wallet",
-                collapsed: true,
-                items: [
-                  { label: "Overview", slug: "walletconnect/wallet" },
-                  { label: "Proposal", slug: "walletconnect/wallet/proposal" },
-                  { label: "Request", slug: "walletconnect/wallet/request" },
-                  { label: "Session", slug: "walletconnect/wallet/session" },
-                ],
-              },
-              { label: "The relay", badge: "Relay", slug: "walletconnect/relay" },
-              { label: "A relay server", badge: "RelayServer", slug: "walletconnect/server" },
-            ],
-          },
-          {
             label: "Coinbase",
             badge: "CoinbaseWallet",
             collapsed: true,
@@ -479,6 +442,7 @@ export const parts = [
               { label: "Safe.signer, proposer", slug: "reference/safe/signer" },
               { label: "Safe.prepare, nextNonce", slug: "reference/safe/prepare" },
               { label: "Safe.waiting, describe", slug: "reference/safe/waiting" },
+              { label: "Safe.get", slug: "reference/safe/get" },
               { label: "Safe.sign", slug: "reference/safe/sign" },
               { label: "Safe.propose", slug: "reference/safe/propose" },
               { label: "Safe.execute", slug: "reference/safe/execute" },
@@ -566,6 +530,7 @@ export const parts = [
               { label: "http, httpClient, httpFromEnv", slug: "reference/transport/http" },
               { label: "webSocket, webSocketFromEnv", slug: "reference/transport/web-socket" },
               { label: "ipc", slug: "reference/transport/ipc" },
+              { label: "Reconnecting", slug: "reference/transport/reconnecting" },
               { label: "eip1193", slug: "reference/transport/eip1193" },
               { label: "fallback, weighted, custom", slug: "reference/transport/fallback" },
               { label: "Retries, Timeout", slug: "reference/transport/retries" },
@@ -591,11 +556,13 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/ens" },
               { label: "layer", slug: "reference/ens/layer" },
-              { label: "address", slug: "reference/ens/address" },
-              { label: "name", slug: "reference/ens/name" },
-              { label: "text", slug: "reference/ens/text" },
-              { label: "avatar", slug: "reference/ens/avatar" },
-              { label: "records", slug: "reference/ens/records" },
+              { label: "Read: lookup", slug: "reference/ens/lookup" },
+              { label: "Read: address", slug: "reference/ens/address" },
+              { label: "Read: name", slug: "reference/ens/name" },
+              { label: "Read: text", slug: "reference/ens/text" },
+              { label: "Read: avatar", slug: "reference/ens/avatar" },
+              { label: "Change: canWrite", slug: "reference/ens/can-write" },
+              { label: "Change: records", slug: "reference/ens/records" },
               { label: "resolver", slug: "reference/ens/resolver" },
               { label: "normalize, namehash", slug: "reference/ens/normalize" },
             ],
@@ -682,6 +649,7 @@ export const parts = [
   },
   // The layer underneath, `@ethect/core/rpc`, and only it. Every page of it is under `/rpc/`.
   {
+    tab: "Reference",
     title: "JSON-RPC",
     note: "@ethect/core/rpc",
     groups: [
@@ -690,11 +658,12 @@ export const parts = [
         collapsed: true,
         items: [
           { label: "Overview", slug: "rpc" },
-          { label: "Calling methods", slug: "rpc/guides/calling-methods" },
-          { label: "Batching", slug: "rpc/guides/batching" },
-          { label: "Subscriptions", slug: "rpc/guides/subscriptions" },
-          { label: "Custom methods", slug: "rpc/guides/custom-methods" },
-          { label: "Values on the wire", slug: "rpc/guides/values" },
+          { label: "Call a method", slug: "rpc/guides/calling-methods" },
+          { label: "Batch requests", slug: "rpc/guides/batching" },
+          { label: "Subscribe", slug: "rpc/guides/subscriptions" },
+          { label: "Ask a wallet", slug: "rpc/guides/wallets" },
+          { label: "Add a method", slug: "rpc/guides/custom-methods" },
+          { label: "Value types", slug: "rpc/guides/values" },
         ],
       },
       {
@@ -980,6 +949,61 @@ export const parts = [
               { label: "PaymasterData", slug: "rpc/types/paymaster-data" },
             ],
           },
+        ],
+      },
+    ],
+  },
+  // `@ethect/walletconnect`, a package of its own: every page of it is under `/walletconnect/`. The
+  // guides first, by who reads them, then the API.
+  {
+    tab: "WalletConnect",
+    groups: [
+      {
+        label: "In your app",
+        items: [
+          { label: "Show a QR code", slug: "walletconnect/guides/connect" },
+          { label: "Wallet picker", slug: "walletconnect/guides/picker" },
+          { label: "Sessions", slug: "walletconnect/guides/sessions" },
+        ],
+      },
+      {
+        label: "Build a wallet",
+        items: [
+          { label: "Answer an app", slug: "walletconnect/guides/wallet" },
+          { label: "Show a request", slug: "walletconnect/guides/show-a-request" },
+        ],
+      },
+      {
+        label: "Run a relay",
+        items: [{ label: "Your own relay", slug: "walletconnect/guides/relay" }],
+      },
+      {
+        label: "API",
+        items: [
+          {
+            label: "In an app",
+            badge: "WalletConnect",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "walletconnect" },
+              { label: "connect", slug: "walletconnect/connect" },
+              { label: "Session", slug: "walletconnect/session" },
+              { label: "wallets", slug: "walletconnect/wallets" },
+            ],
+          },
+          {
+            label: "In a wallet",
+            badge: "Wallet",
+            collapsed: true,
+            items: [
+              { label: "Overview", slug: "walletconnect/wallet" },
+              { label: "Proposal", slug: "walletconnect/wallet/proposal" },
+              { label: "Request", slug: "walletconnect/wallet/request" },
+              { label: "Session", slug: "walletconnect/wallet/session" },
+            ],
+          },
+          { label: "Relays", badge: "Relay", slug: "walletconnect/relay" },
+          { label: "Relay server", badge: "RelayServer", slug: "walletconnect/server" },
         ],
       },
     ],

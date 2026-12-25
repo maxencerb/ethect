@@ -108,6 +108,52 @@ describe("TypedData", () => {
     }),
   );
 
+  it("hashes an object that is in many places once for each type it has there", () => {
+    let reads = 0;
+    // 30 objects, each twice in the next: 2^30 ways to the last one
+    let message: Record<string, unknown> = { next: [] };
+    for (let level = 0; level < 30; level++) {
+      const next = [message, message];
+      message = Object.defineProperty({}, "next", { get: () => (reads++, next) });
+    }
+    const types = { Node: [{ name: "next", type: "Node[]" }] };
+    ok(TypedData.digest({ domain: {}, types, primaryType: "Node", message }));
+    assert.strictEqual(reads, 30);
+
+    // the same object under two types, and in a list: as if each were written out
+    const point = { x: 1n, y: 2n };
+    const both = (written: (value: object) => object) => ({
+      domain: {},
+      types: {
+        Pair: [
+          { name: "a", type: "Point" },
+          { name: "b", type: "Tniop" },
+          { name: "all", type: "Point[]" },
+        ],
+        Point: [
+          { name: "x", type: "uint8" },
+          { name: "y", type: "uint256" },
+        ],
+        Tniop: [
+          { name: "y", type: "uint256" },
+          { name: "x", type: "uint8" },
+        ],
+      },
+      primaryType: "Pair",
+      message: {
+        a: written(point),
+        b: written(point),
+        all: [written(point), written(point)],
+      },
+    });
+    const shared = both((value) => value);
+    assert.strictEqual(ok(TypedData.digest(shared)), hashTypedData(shared as never));
+    assert.strictEqual(
+      ok(TypedData.digest(shared)),
+      ok(TypedData.digest(both((value) => ({ ...value })))),
+    );
+  });
+
   it("builds the domain from the fields it has, in the order of the standard", () => {
     const fields = {
       salt: `0x${"11".repeat(32)}`,
@@ -464,6 +510,11 @@ describe("TypedData", () => {
         refusal(one("uint8[]", [1, 256, 257])),
         "Box.value[1] is not of type uint8",
       );
+    });
+
+    it("an array of more items than their words can be put together", () => {
+      const items = Array.from({ length: 2 ** 23 }, () => 1);
+      assert.strictEqual(refusal(one("uint8[]", items)), "Box.value has more than 8388607 items");
     });
 
     it("a type of 300,000 characters, in no time", () => {

@@ -10,7 +10,7 @@ const Attempt = Schema.Struct({
   doing: Schema.String,
   done: Schema.String,
   /** What the wallet answered. Without it, nobody knows whether something was sent. */
-  pending: Schema.optionalKey(Tx.pendingSchema),
+  pending: Schema.optionalKey(Tx.Pending),
 });
 export type Attempt = typeof Attempt.Type;
 

@@ -42,8 +42,8 @@ export const none = (chain: number): Session => ({
   capabilities: {},
 });
 
-/** The node the wallet named for the chain the account is on. */
-export const nodeOf = ({ chain, chains }: Session): Redacted.Redacted<string> | undefined =>
+/** The node the wallet named for a chain. */
+export const nodeOf = ({ chains }: Session, chain: number): Redacted.Redacted<string> | undefined =>
   chains.find(({ id }) => id === chain)?.url;
 
 export interface Kept {

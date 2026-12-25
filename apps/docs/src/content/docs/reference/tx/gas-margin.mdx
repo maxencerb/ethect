@@ -15,7 +15,7 @@ and is paid for all the same.
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc4626, Tx } from "@ethect/core";
 
@@ -38,7 +38,7 @@ const withdraw = (
 
 `0` sends the estimate as it is. Several calls keep the fourth for a refund.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { type Signer, type Transport, Tx } from "@ethect/core";
 
@@ -51,7 +51,7 @@ const exactly = <A, E>(
 
 Set its [`gas`](/reference/tx/submit/#txfields): it is used as it is, and nothing is added.
 
-```ts {6}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const pay = (usdc: Address.Address, to: Address.Address) =>

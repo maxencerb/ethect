@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Result } from "effect";
+import { Effect, Option, Result } from "effect";
 import { RpcError, Signer } from "@ethect/core";
 import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
@@ -55,10 +55,10 @@ describe("the reason of a failure", () => {
       WalletConnect.reasonOf(
         new Signer.Error({ reason: { _tag: "Unknown" }, message, ...(cause && { cause }) }),
       );
-    assert.deepStrictEqual(of(RpcError.fromWire(rejection)), error.reason);
+    assert.deepStrictEqual(Option.getOrThrow(of(RpcError.fromWire(rejection))), error.reason);
     // the failure of the wallet, or of a node
-    assert.isUndefined(of(RpcError.fromWire({ code: -32603, message })));
-    assert.isUndefined(of());
+    assert.isTrue(Option.isNone(of(RpcError.fromWire({ code: -32603, message }))));
+    assert.isTrue(Option.isNone(of()));
     for (const text of [error.message, String(error), rejection.message]) {
       assert.notInclude(text, "[object");
     }

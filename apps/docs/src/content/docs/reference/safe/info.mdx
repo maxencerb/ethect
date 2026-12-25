@@ -10,7 +10,7 @@ A Safe, read from its chain: its owners, its threshold, its nonce, and what can 
 
 ## Usage
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -49,7 +49,7 @@ the functions at that address.
 A Safe is changed by itself alone. The call goes to its own address, and the owners sign it as any
 other: submit it with [`Safe.signer`](/reference/safe/signer/).
 
-```ts {14}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -81,7 +81,7 @@ const swap = (
 An owner can approve a hash with a transaction of its own, in place of a signature. A contract that
 owns a Safe older than 1.5.0 has no other way.
 
-```ts {7}
+```ts
 import { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 

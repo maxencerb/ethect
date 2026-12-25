@@ -146,6 +146,8 @@ export const why = ({ reason }: Tx.Lost): string => {
       return "nobody said";
     case "UnknownBatch":
       return "not this wallet";
+    case "TimedOut":
+      return "it may still be mined";
     case "UnknownTransaction":
       return reason.nonce === undefined ? "forgotten" : `forgotten, at ${reason.nonce}`;
     case "NonceTaken":

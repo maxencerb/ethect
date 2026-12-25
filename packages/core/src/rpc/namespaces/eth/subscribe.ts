@@ -9,7 +9,7 @@ import type { _ } from "../../../internal/names.ts";
 import * as Subscription from "../../Subscription.ts";
 import * as SyncStatus from "../../shapes/node/SyncStatus.ts";
 import * as Transaction from "../../shapes/chain/Transaction.ts";
-import { optional } from "../../../internal/schema.ts";
+import { bigCount, nullish, optional } from "../../../internal/schema.ts";
 
 /** The header of each block added to the chain. A reorg pushes the new headers at the same heights. */
 export const newHeads = Subscription.make()("newHeads", [], Block.headerSchema);
@@ -48,14 +48,33 @@ export const transactionReceipts = Subscription.make<[filter?: _]>()(
   Schema.Array(Receipt.schema),
 );
 
+// What geth pushes is a struct with no names for JSON: the keys are Go's, and the numbers JSON
+// numbers. Its documentation shows them in camelCase.
+const blocks = {
+  startingBlock: nullish(bigCount),
+  currentBlock: nullish(bigCount),
+  highestBlock: nullish(bigCount),
+};
+const inGo = Schema.Struct(blocks).pipe(
+  Schema.encodeKeys({
+    startingBlock: "StartingBlock",
+    currentBlock: "CurrentBlock",
+    highestBlock: "HighestBlock",
+  }),
+);
+const pushedProgress = Schema.Union(
+  [Schema.Struct(blocks), inGo].map((form) =>
+    form.pipe(Schema.decodeTo(Schema.toType(SyncStatus.progressSchema))),
+  ),
+);
+
 /** The sync status, each time the node starts or stops syncing. */
 export const syncing = Subscription.make()(
   "syncing",
   [],
-  // geth pushes `{ syncing: true, status }` while syncing and `false` after.
   Schema.Union([
-    // first: a progress may say nothing, and takes any object
-    Schema.Struct({ syncing: Schema.Boolean, status: SyncStatus.progressSchema }),
+    // geth's form while it syncs. Once done it pushes `false`
+    Schema.Struct({ syncing: Schema.Literal(true), status: pushedProgress }),
     SyncStatus.schema,
   ]),
 );

@@ -12,5 +12,3 @@ getCode: (address: Address, block?: BlockId) => …
 getBlockByNumber: (block: NumberOrTag, full: false) => Effect<Block | null, Error, Transport>
 getLogs: (filter: Filter) => Effect<readonly Log[], Error, Transport>
 ```
-
-The wire types of `@ethect/core/rpc` that are objects are now interfaces, but for `Authorization`. TypeScript does not assign an interface to `Record<string, unknown>`: spread the value where you did, as in `{ ...proof }`.

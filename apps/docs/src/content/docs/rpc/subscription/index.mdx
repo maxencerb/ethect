@@ -63,7 +63,7 @@ When the stream runs:
 - **Reconnection.** On a socket transport, the subscription is issued again on each new
   connection and the stream carries on, also when the connection dropped before the node
   answered `eth_subscribe`. What the node emitted in between is not replayed. See
-  [Connection lifecycle](/concepts/connection-lifecycle/).
+  [Connection lifecycle](/reference/transport/reconnecting/).
 - **A refused subscription fails the stream** with the node's `RpcError`.
 - **An item of the wrong shape fails the stream** with a `CodecError`.
 - **Unbounded buffer.** Items wait in memory until the consumer takes them. A slow consumer

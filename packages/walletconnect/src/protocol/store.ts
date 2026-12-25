@@ -15,8 +15,9 @@
  * walletconnect/wallet/batch/<topic>/<hash>    the calls of an app, written before they are sent
  * ```
  *
- * One record is written at a time, so two tabs that share a store do not undo each other. A record
- * holds the key of its session, as text: whoever reads the store can use the session.
+ * One record is written at a time, and a session is read again before it is written, so two tabs that
+ * share a store do not undo each other. A record holds the key of its session, as text: whoever reads
+ * the store can use the session.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
@@ -39,7 +40,6 @@ export interface Collection<A> {
   readonly lockOf: (name: string) => string;
   /** The names of the records there are. */
   readonly names: Effect.Effect<ReadonlyArray<string>, WalletConnectError>;
-  readonly has: (name: string) => Effect.Effect<boolean, WalletConnectError>;
   /**
    * A record, or `undefined` when there is none. One that does not read is removed: it has a key.
    */
@@ -84,7 +84,6 @@ export const collection = <A>(
       ),
       Effect.mapError(failed("list")),
     ),
-    has: (name) => Effect.mapError(store.has(folder + name), failed("read")),
     get: (name) =>
       store.get(folder + name).pipe(
         Effect.mapError(failed("read")),

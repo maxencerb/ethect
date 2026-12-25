@@ -1,7 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { type Address, Connection, Signer, Wallets } from "../../src/index.ts";
-import { listed, turn } from "../wallets/app.ts";
+import { Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { type Address, Connection, Signer, Tx, Wallets } from "../../src/index.ts";
+import * as MockPool from "../harness/mockPool.ts";
+import { announcing, listed, turn } from "../wallets/app.ts";
 import {
   alice,
   asked,
@@ -63,6 +65,50 @@ describe("Signer.connected, after its user changed account", () => {
           ),
         ),
         node(),
+      );
+    }),
+  );
+});
+
+describe("Signer.connected, while it looks for its wallet", () => {
+  it.effect("a time limit is over: nothing was asked of a wallet, and nothing was sent", () =>
+    Effect.gen(function* () {
+      const chain = MockPool.make();
+      const { provider } = on(31337, {
+        eth_accounts: gives([alice]),
+        eth_sendTransaction: gives(HASH),
+      });
+      const source = yield* announcing;
+      const stored: Connection.State = {
+        status: "reconnecting",
+        wallet: "late.wallet",
+        accounts: [alice],
+        chainId: 31337,
+      };
+      yield* Effect.gen(function* () {
+        yield* Effect.forkChild(Connection.reconnect);
+        yield* turn;
+        const call = { to: bob, value: 1n } as const;
+        const sending = yield* Effect.forkChild(
+          Effect.flip(Tx.submit(call, { timeout: "1 minute" })),
+        );
+        yield* TestClock.adjust("59 seconds");
+        assert.isUndefined(sending.pollUnsafe());
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(tagged(yield* Fiber.join(sending)), "SignerError TimedOut");
+        // the wallet comes at last: what was given up is not asked of it
+        yield* source.announce(listed("late.wallet", provider));
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual((yield* Connection.get).status, "connected");
+        assert.notInclude(asked(provider), "eth_sendTransaction");
+      }).pipe(
+        Effect.provide(
+          Signer.connected().pipe(
+            Layer.provideMerge(Connection.layer({ initial: stored, reconnectTimeout: "1 hour" })),
+            Layer.provideMerge(source.layer),
+          ),
+        ),
+        chain.provide,
       );
     }),
   );
