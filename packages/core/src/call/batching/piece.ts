@@ -14,6 +14,7 @@
  * Every call ends with an outcome of its own: a piece never fails.
  */
 import { Effect, Exit } from "effect";
+import { numberOf } from "../../internal/blockAt.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as Transport from "../../transport/service.ts";
@@ -29,8 +30,6 @@ type Outcomes = Effect.Effect<ReadonlyArray<Outcome>, never, Transport.Transport
 
 /** Runs calls at a block, in one `eth_call` where the node allows. */
 export type Piece = (requests: Requests, block: BlockId.BlockId) => Outcomes;
-
-const NUMBER = { _tag: "blockNumber" } as const;
 
 /**
  * A tag whose block changes, and has a number to be read at again. `"pending"` has none, and it
@@ -63,13 +62,10 @@ const lost = (requests: Requests, error: Transport.Error): Outcomes =>
  * whose block changes. `pending` has no number to be read at again, and a block
  * named by its number or its hash is fixed already.
  */
-export const pinned = (block: BlockId.BlockId) =>
-  isPinnable(block)
-    ? direct.call({ to: undefined, data: "0x", block, batch: false, state: NUMBER }).pipe(
-        Effect.map((number): BlockId.BlockId => BigInt(number)),
-        Effect.orElseSucceed(() => block),
-      )
-    : Effect.succeed(block);
+export const pinned = (
+  block: BlockId.BlockId,
+): Effect.Effect<BlockId.BlockId, never, Transport.Transport> =>
+  isPinnable(block) ? Effect.orElseSucceed(numberOf(block), () => block) : Effect.succeed(block);
 
 /** The pieces of one node: its aggregator is at `address`, and `memory` is what was found of it. */
 export const pieceOf = (address: Address.Address, memory: Memory.Memory): Piece => {

@@ -25,11 +25,9 @@ import type { Batching } from "./batching.ts";
 import type { GroupFor, Keyed } from "./byChain.ts";
 import { collector } from "./collect.ts";
 import { type Group, groupOf } from "./group.ts";
-import { knownOf } from "./known.ts";
 import * as Memory from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
 import type { Outcome } from "./outcome.ts";
-import { pieceOf } from "./piece.ts";
 
 /** What `Call.batching` is given, with every default filled in. */
 const settingsOf = (options: Batching) => ({
@@ -83,8 +81,7 @@ const nodeOf = (
   keyed: Keyed | undefined,
 ): Node => {
   const { address, since } = placeOf(multicall, chainOf(transport));
-  const groupFor: GroupFor = (memory, id) =>
-    groupOf(address, limits, pieceOf(address, memory), knownOf(address, memory, id));
+  const groupFor: GroupFor = (memory, id) => groupOf(address, limits, memory, id);
   // a wallet given for no chain: what is learnt is kept by chain id where the reader says so,
   // else for no longer than a group
   const group = !moving(transport)

@@ -192,20 +192,17 @@ describe("Call.direct: a call", () => {
 });
 
 describe("Call.direct: the state of the chain", () => {
-  const state = (
-    state: NonNullable<Call.Request["state"]>,
-    block: Call.Request["block"] = "latest",
-  ) => ({
-    state,
+  const state = (read: Call.Read<unknown>, block: Call.Request["block"] = "latest") => ({
+    state: (read as unknown as Pick<Required<Call.Request>, "state">).state,
     block,
   });
 
   it.effect("reads the block number with eth_blockNumber, or from the request", () =>
     Effect.gen(function* () {
       const { call, calls } = node();
-      assert.strictEqual(yield* call(state({ _tag: "blockNumber" })), word(9));
+      assert.strictEqual(yield* call(state(Call.blockNumber)), word(9));
       // a read at a block number is at that number: nothing is asked
-      assert.strictEqual(yield* call(state({ _tag: "blockNumber" }, 5n)), word(5));
+      assert.strictEqual(yield* call(state(Call.blockNumber, 5n)), word(5));
       assert.deepStrictEqual(calls, [["eth_blockNumber"]]);
     }),
   );
@@ -213,8 +210,8 @@ describe("Call.direct: the state of the chain", () => {
   it.effect("reads the chain id once per transport", () =>
     Effect.gen(function* () {
       const { call, calls } = node();
-      assert.strictEqual(yield* call(state({ _tag: "chainId" })), word(10));
-      assert.strictEqual(yield* call(state({ _tag: "chainId" }, 5n)), word(10));
+      assert.strictEqual(yield* call(state(Call.chainId)), word(10));
+      assert.strictEqual(yield* call(state(Call.chainId, 5n)), word(10));
       assert.deepStrictEqual(calls, [["eth_chainId"]]);
     }),
   );
@@ -222,7 +219,7 @@ describe("Call.direct: the state of the chain", () => {
   it.effect("reads a balance with eth_getBalance, at the block of the request", () =>
     Effect.gen(function* () {
       const { call, calls } = node({ eth_getBalance: () => "0xde0b6b3a7640000" });
-      const balance = { _tag: "balance", account: alice } as const;
+      const balance = Call.balance(alice);
       assert.strictEqual(yield* call(state(balance)), word(10n ** 18n));
       yield* call(state(balance, 5n));
       assert.deepStrictEqual(calls, [
@@ -235,17 +232,11 @@ describe("Call.direct: the state of the chain", () => {
   it.effect("reads the timestamp and the gas limit from one block header", () =>
     Effect.gen(function* () {
       const { call, calls, chain } = node();
-      assert.strictEqual(yield* call(state({ _tag: "timestamp" })), word(chain.at().timestamp));
-      assert.strictEqual(
-        yield* call(state({ _tag: "timestamp" }, 3n)),
-        word(chain.at(3).timestamp),
-      );
-      assert.strictEqual(yield* call(state({ _tag: "gasLimit" }, "latest")), word(0));
+      assert.strictEqual(yield* call(state(Call.timestamp)), word(chain.at().timestamp));
+      assert.strictEqual(yield* call(state(Call.timestamp, 3n)), word(chain.at(3).timestamp));
+      assert.strictEqual(yield* call(state(Call.gasLimit, "latest")), word(0));
       const byHash = { blockHash: chain.at(4).hash };
-      assert.strictEqual(
-        yield* call(state({ _tag: "timestamp" }, byHash)),
-        word(chain.at(4).timestamp),
-      );
+      assert.strictEqual(yield* call(state(Call.timestamp, byHash)), word(chain.at(4).timestamp));
       assert.deepStrictEqual(calls, [
         ["eth_getBlockByNumber", "latest", false],
         ["eth_getBlockByNumber", "0x3", false],
@@ -264,9 +255,9 @@ describe("Call.direct: the state of the chain", () => {
           baseFeePerGas: "0x7",
         }),
       });
-      assert.strictEqual(yield* london.call(state({ _tag: "baseFee" })), word(7));
+      assert.strictEqual(yield* london.call(state(Call.baseFee)), word(7));
       // the getter of Multicall3 reverts on a chain without the opcode: so does this
-      const failure = yield* Effect.flip(node().call(state({ _tag: "baseFee" })));
+      const failure = yield* Effect.flip(node().call(state(Call.baseFee)));
       assert.instanceOf(failure, Revert.Unknown);
       assert.strictEqual(failure.message, "Reverted without data");
     }),
@@ -277,7 +268,7 @@ describe("Call.direct: the state of the chain", () => {
     () =>
       Effect.gen(function* () {
         const { call, calls, chain } = node();
-        const hashOf = (block: bigint) => state({ _tag: "blockHash", block }, 8n);
+        const hashOf = (block: bigint) => state(Call.blockHash(block), 8n);
         assert.strictEqual(yield* call(hashOf(4n)), chain.at(4).hash);
         assert.strictEqual(yield* call(hashOf(400n)), word(0));
         assert.deepStrictEqual(calls, [
@@ -289,11 +280,11 @@ describe("Call.direct: the state of the chain", () => {
 
   it.effect("fails when the node does not have the block a read is at", () =>
     Effect.gen(function* () {
-      const failure = yield* Effect.flip(node().call(state({ _tag: "timestamp" }, 400n)));
+      const failure = yield* Effect.flip(node().call(state(Call.timestamp, 400n)));
       assert.strictEqual(failure._tag, "TransportError");
       assert.strictEqual(failure.message, "The node has no block 400");
       const tagged = yield* Effect.flip(
-        node({ eth_getBlockByNumber: () => null }).call(state({ _tag: "blockNumber" }, "safe")),
+        node({ eth_getBlockByNumber: () => null }).call(state(Call.blockNumber, "safe")),
       );
       assert.strictEqual(tagged.message, "The node has no block safe");
     }),
@@ -305,7 +296,7 @@ describe("Call.direct: the state of the chain", () => {
       Effect.gen(function* () {
         const { call, calls } = node({ eth_call: () => word(7) });
         const getter = { to: TOKEN, data: "0x4d2301cc" } as const;
-        const balance = { ...getter, ...state({ _tag: "balance", account: alice }, 5n) };
+        const balance = { ...getter, ...state(Call.balance(alice), 5n) };
         const stateOverride = { [alice]: { balance: 7n } };
         assert.strictEqual(yield* call({ ...balance, stateOverride }), word(7));
         yield* call({ ...balance, blockOverride: { number: 9n } });
@@ -328,7 +319,7 @@ describe("Call.direct: the state of the chain", () => {
   it.effect("keeps the plain method for a read with a sender or a gas limit alone", () =>
     Effect.gen(function* () {
       const { call, calls } = node({ eth_getBalance: () => "0x7" });
-      const balance = state({ _tag: "balance", account: alice }, 5n);
+      const balance = state(Call.balance(alice), 5n);
       // neither changes the state of the chain
       yield* call({ ...balance, from: alice });
       yield* call({ ...balance, gas: 100_000n });
@@ -340,7 +331,7 @@ describe("Call.direct: the state of the chain", () => {
   it.effect("returns each as the word a getter would: what the call's function decodes", () =>
     Effect.gen(function* () {
       const { call } = node();
-      const answer: Hex.Hex = yield* call(state({ _tag: "blockNumber" }));
+      const answer: Hex.Hex = yield* call(state(Call.blockNumber));
       assert.lengthOf(answer, 66);
     }),
   );

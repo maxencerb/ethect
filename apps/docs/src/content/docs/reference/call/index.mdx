@@ -70,6 +70,7 @@ const program = Effect.gen(function* () {
 | [`Call.callOf(error)`](#callcallof) | function | The call that failed, as data: `Call.Failed`, or none. |
 | [`Call.Failed`](#callcallof) | type | Where a call went, its function and its arguments. |
 | [`Call.Request`](/reference/call/reader/#request) | type | One read as a reader gets it: encoded, with its block decided. |
+| [`Call.State`](/reference/call/reader/#request) | type | What a read of the state of the chain reads, and what reads it: the `state` of a request. |
 | [`Call.How`](/reference/call/reader/#reader) | type | How a reader's requests reach the node: what `Call.reader` is given. |
 | [`Call.Batching`](/reference/call/batching/#parameters) | type | The options of `Call.batching`: `window`, `maxCalls`, `maxBytes`, `maxGas`, `multicall`. |
 | [`Call.CcipRead`](/reference/call/ccip-read/#parameters) | type | The options of `Call.ccipRead`: `hosts`. |
