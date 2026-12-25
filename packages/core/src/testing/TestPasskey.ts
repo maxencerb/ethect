@@ -16,8 +16,8 @@ import { SignerRejected } from "../signer/errors.ts";
 export interface Options {
   /** What they answer to each dialog. Default: yes. */
   readonly approve?: (request: {
-    readonly kind: "create" | "sign";
-    /** The passkey that signs. Absent when one is made. */
+    readonly kind: "create" | "pick" | "sign";
+    /** The passkey that is picked, or that signs. Absent when one is made. */
     readonly credential?: Credential;
   }) => boolean;
   /** The page the passkeys sign on. Default `"https://example.com"`. */
@@ -43,6 +43,7 @@ export const layer = ({
 }: Options = {}): Layer.Layer<Passkey> =>
   Layer.sync(Passkey, () => {
     const keys = new Map<string, Uint8Array>();
+    const made: Array<Credential> = [];
     return {
       create: ({ rpId }) =>
         Effect.suspend(() => {
@@ -51,11 +52,24 @@ export const layer = ({
           const point = p256.Point.fromBytes(publicKey).toBytes(false);
           const id = Base64Url.encode(sha256(point).subarray(0, 16));
           keys.set(id, secretKey);
-          return Effect.succeed({
+          const credential: Credential = {
             id,
             publicKey: Hex.fromBytes(point.subarray(1)),
             ...(rpId !== undefined && { rpId }),
-          });
+          };
+          made.push(credential);
+          return Effect.succeed(credential);
+        }),
+      pick: ({ rpId }) =>
+        Effect.suspend(() => {
+          const { hostname } = new URL(origin);
+          const credential = made.findLast((one) => (one.rpId ?? hostname) === (rpId ?? hostname));
+          // a browser says it as it says no
+          if (credential === undefined) return rejected("There is no passkey to pick");
+          if (!approve({ kind: "pick", credential })) {
+            return rejected("The person of the test said no");
+          }
+          return Effect.succeed({ id: credential.id, ...(rpId !== undefined && { rpId }) });
         }),
       sign: (credential, challenge) =>
         Effect.suspend(() => {

@@ -53,11 +53,13 @@ another.
 
 ### options.approve (optional)
 
-- **Type:** `(request: { kind: "create" | "sign"; credential?: Credential }) => boolean`
+- **Type:** `(request: { kind: "create" | "pick" | "sign"; credential?: Credential }) => boolean`
 - **Default:** yes to everything
 
-What the person answers to each dialog. `credential` is the passkey that signs, absent when one
-is made. A `false` is a `Signer.Rejected`.
+What the person answers to each dialog. `credential` is the passkey that is picked or that
+signs, absent when one is made. A `false` is a `Signer.Rejected`.
+
+Of several, the person picks the last one that was made for the domain.
 
 ### options.origin (optional)
 

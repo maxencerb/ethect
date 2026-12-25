@@ -346,6 +346,22 @@ export const smartAccounts = {
         ],
       },
       {
+        label: "Come back",
+        summary: "The browser says which passkey it is. Your server has the rest.",
+        demo: {
+          api: "Passkey.pick → id",
+          moves: [
+            ["Device", "Which passkey?", "Passkey", "tWqL…"],
+            ["Server", "find tWqL…", "Credential", "0x8b3d…41aa"],
+          ],
+        },
+        names: ["Pick", "Find"],
+        steps: [
+          ["Signer", "The person picks one of their passkeys.", "credentials.get"],
+          ["Program", "Ask your server for its public key, by its id.", "Credential"],
+        ],
+      },
+      {
         label: "Sign",
         summary: "The hash of an operation is signed inside a JSON of the browser.",
         demo: {

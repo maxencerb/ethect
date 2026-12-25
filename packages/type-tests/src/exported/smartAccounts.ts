@@ -34,6 +34,7 @@ export const paymasterOf = <R>(chain: Chain<R>) =>
 export const fees = [Bundler.pimlicoFees, Bundler.rundlerFees, Bundler.nodeFees];
 
 export const passkey = Passkey.create({ name: "Ada" });
+export const picked = Passkey.pick({ rpId: "example.com" });
 export const browser = Passkey.browser;
 export const stored = Passkey.credentialSchema;
 

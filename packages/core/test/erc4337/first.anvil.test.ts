@@ -109,7 +109,7 @@ anvil("The first operation of an account", (it) => {
         const passkey = yield* Passkey.Passkey;
         let dialogs = 0;
         const Counted = Layer.succeed(Passkey.Passkey)({
-          create: passkey.create,
+          ...passkey,
           sign: (credential, challenge) =>
             Effect.suspend(() => {
               dialogs += 1;

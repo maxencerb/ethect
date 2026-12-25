@@ -140,6 +140,34 @@ describe("Passkey.browser", () => {
     }).pipe(Effect.provide(Passkey.browser)),
   );
 
+  it.effect("asks which one of them all a person who comes back has", () =>
+    Effect.gen(function* () {
+      const asked: Array<PublicKeyCredentialRequestOptions> = [];
+      browser({
+        get: (options) => {
+          asked.push(options);
+          return made(signed(options, true));
+        },
+      });
+      assert.deepStrictEqual(yield* Passkey.pick(), { id: "AQID" });
+      const rpId = "example.com";
+      assert.deepStrictEqual(yield* Passkey.pick({ rpId }), { id: "AQID", rpId });
+      assert.deepStrictEqual(
+        asked.map(({ rpId, allowCredentials, userVerification }) => [
+          rpId,
+          allowCredentials,
+          userVerification,
+        ]),
+        [
+          [undefined, undefined, "required"],
+          [rpId, undefined, "required"],
+        ],
+      );
+      // nobody can have it sign something they chose
+      assert.notDeepEqual(asked[0]!.challenge, asked[1]!.challenge);
+    }).pipe(Effect.provide(Passkey.browser)),
+  );
+
   it.effect("tells a person who said no from a browser that cannot", () =>
     Effect.gen(function* () {
       const no = Object.assign(new Error("The operation either timed out or was not allowed."), {
@@ -154,6 +182,7 @@ describe("Passkey.browser", () => {
       const said = [
         yield* failure(Passkey.create({ name: "Jane" })),
         yield* failure(sign(one, challenge)),
+        yield* failure(Passkey.pick()),
       ];
       browser({ get: throwing(new TypeError("The rpId is not of this domain")) });
       said.push(yield* failure(sign(one, challenge)));
@@ -166,6 +195,7 @@ describe("Passkey.browser", () => {
       assert.deepStrictEqual(said, [
         ["SignerRejected", "No passkey was made: the person canceled, or took too long"],
         ["SignerRejected", "No passkey was used: the person canceled, or took too long"],
+        ["SignerRejected", "No passkey was picked: the person canceled, or took too long"],
         ["SignerError", "No passkey was used: The rpId is not of this domain"],
         ["SignerError", "The passkey answered with bytes that are no signature"],
         ["SignerError", "There are no passkeys here: they need a browser, and a page over HTTPS"],
@@ -231,6 +261,37 @@ describe("Passkey", () => {
       assert.strictEqual(scalarsOf(bytes(wrong)), undefined);
     }
   });
+
+  it.effect("of a test: the last one made for the domain is picked, unless they say no", () =>
+    Effect.gen(function* () {
+      const asked: Array<string | undefined> = [];
+      let isWilling = true;
+      const Person = TestPasskey.layer({
+        approve: ({ kind, credential }) => {
+          if (kind !== "pick") return true;
+          asked.push(credential?.id);
+          return isWilling;
+        },
+      });
+      yield* Effect.gen(function* () {
+        assert.deepStrictEqual(yield* failure(Passkey.pick()), [
+          "SignerRejected",
+          "There is no passkey to pick",
+        ]);
+        yield* Passkey.create({ name: "Jane" });
+        const mine = yield* Passkey.create({ name: "Jane" });
+        const { publicKey: _, ...above } = yield* Passkey.create({
+          name: "Jane",
+          rpId: "other.org",
+        });
+        assert.deepStrictEqual(yield* Passkey.pick(), { id: mine.id });
+        assert.deepStrictEqual(yield* Passkey.pick({ rpId: "other.org" }), above);
+        isWilling = false;
+        assert.strictEqual((yield* failure(Passkey.pick()))[0], "SignerRejected");
+        assert.deepStrictEqual(asked, [mine.id, above.id, mine.id]);
+      }).pipe(Effect.provide(Person));
+    }),
+  );
 
   it.effect("of a test: refused when the person of the test says so", () =>
     Effect.gen(function* () {

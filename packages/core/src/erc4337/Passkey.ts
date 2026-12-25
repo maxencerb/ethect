@@ -52,6 +52,12 @@ export interface CreateOptions {
   readonly rpId?: string;
 }
 
+/** Among which passkeys a person picks. */
+export interface PickOptions {
+  /** The domain they were made for: what `create` was given. Default: the domain of the page. */
+  readonly rpId?: string;
+}
+
 /** What a passkey gives when it signs a challenge. */
 export interface Assertion {
   /** What the authenticator says: a hash of the domain, and whether it saw the person. */
@@ -76,3 +82,19 @@ export const create = (
   options: CreateOptions,
 ): Effect.Effect<Credential, SignerRejected | SignerError, Passkey> =>
   Effect.flatMap(Passkey, ({ create }) => create(options));
+
+/**
+ * Has a person who comes back pick one of the passkeys they made for this domain. The browser says
+ * which one, by its `id`, and not its public key: find that where the app stored the credential.
+ *
+ * The person has shown a finger, a face or a PIN, and nobody has checked it: this signs nobody in.
+ *
+ * ```text
+ * service   Passkey
+ * RPC       none
+ * ```
+ */
+export const pick = (
+  options: PickOptions = {},
+): Effect.Effect<Pick<Credential, "id" | "rpId">, SignerRejected | SignerError, Passkey> =>
+  Effect.flatMap(Passkey, ({ pick }) => pick(options));

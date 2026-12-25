@@ -30,10 +30,12 @@ gives it an account.
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Passkey.create(options)`](#create) | function | Makes a passkey. |
+| [`Passkey.pick(options?)`](#pick) | function | Asks a person who comes back which passkey is theirs. |
 | [`Passkey.browser`](#browser) | layer | The passkeys of the browser. |
 | [`Passkey.credentialSchema`](#credential) | schema | To store a passkey and to read it back. |
 | [`Passkey.Credential`](#credential) | type | What an app remembers of a passkey. |
 | [`Passkey.CreateOptions`](#create) | type | `name`, `app`, `rpId`. |
+| [`Passkey.PickOptions`](#pick) | type | `rpId`. |
 | [`Passkey.Passkey`](#the-service) | service | What makes passkeys and has them sign. |
 | [`Passkey.Assertion`](#the-service) | type | What a passkey gives when it signs. |
 
@@ -49,6 +51,37 @@ gives it an account.
 
 A passkey made with `rpId: "example.com"` signs on `app.example.com` too. It never signs on
 another domain, so choose it before your first user.
+
+## pick
+
+`Passkey.pick(options?)` asks a person who comes back which passkey is theirs: in another browser, or once
+your page forgot them. The browser lists those it has for your domain, and gives the `id` of the one
+they pick. It never gives the public key, so ask your server for it:
+
+```ts title="come-back.ts"
+import { Effect } from "effect";
+import { Passkey } from "@ethect/core/erc4337";
+
+// Finds the credential your server stored at the sign-up.
+declare const find: (id: string) => Effect.Effect<Passkey.Credential>;
+
+// Run it from a click, too.
+export const comeBack = Effect.gen(function* () {
+  const { id } = yield* Passkey.pick();
+  return yield* find(id);
+}).pipe(Effect.provide(Passkey.browser));
+```
+
+It gives an `Effect<{ id: string; rpId?: string }, Signer.Rejected | Signer.Error, Passkey>`.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `rpId` (optional) | `string` | the domain they were made for, when `create` was given one |
+
+- **It signs nobody in.** Anybody can send an `id` to your server. To know who it is, have the account
+  [sign a message](/reference/siwe/).
+- **A person with no passkey here** is a `Signer.Rejected`, as one who closes the dialog: a browser does
+  not tell them apart. Offer [`create`](#create) beside it.
 
 ## browser
 
@@ -74,10 +107,8 @@ compute the address of an account: that asks no browser. Anything else fails wit
 your app needs it to find the address. Many passkeys follow the person to a new device. Some stay
 on one device, such as a security key.
 
-**A person who comes back** picks their passkey in the browser, which gives its `id` and no public
-key. Your server finds the `Credential` by that `id`. ethect has no function that asks for it
-today: `pick`, in [`device.ts`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/device.ts)
-of the `gasless` example, does it with `navigator.credentials.get`.
+**A person who comes back** picks their passkey, and your server finds the `Credential` by its `id`: see
+[`pick`](#pick).
 
 **A deleted passkey cannot be made again.** If it was the only owner, the account is lost: see
 [several owners](/reference/erc4337/smart-account/coinbase/#several-owners).
@@ -96,12 +127,13 @@ of the `gasless` example, does it with `navigator.credentials.get`.
 
 ## The service
 
-`Passkey.Passkey` has two members. Write your own for a native app, or use
+`Passkey.Passkey` has three members. Write your own for a native app, or use
 [`TestPasskey`](/reference/testing/test-passkey/) in a test.
 
 | Member | Does |
 | --- | --- |
 | `create(options)` | makes a passkey, and gives its `Credential` |
+| `pick(options)` | asks which passkey is theirs, and gives its `id` |
 | `sign(credential, challenge)` | has it sign 32 bytes, and gives an `Assertion` |
 
 An `Assertion` is what WebAuthn gives, ready for a contract:
@@ -128,6 +160,9 @@ No request goes to a node.
 <Requests>
   <Phase when="`Passkey.create`">
     <Request to="other" label="the browser" method="navigator.credentials.create">the person agrees, and the device makes a key</Request>
+  </Phase>
+  <Phase when="`Passkey.pick`">
+    <Request to="other" label="the browser" method="navigator.credentials.get">the person picks one. What it signs is not looked at</Request>
   </Phase>
   <Phase when="each signature">
     <Request to="other" label="the browser" method="navigator.credentials.get">the person agrees, and the device signs the hash inside a JSON of the browser</Request>
