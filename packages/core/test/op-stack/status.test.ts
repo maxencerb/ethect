@@ -262,7 +262,7 @@ describe("the proofs", () => {
     Effect.gen(function* () {
       const alice = { by: account(1), game: 0, at: NOW - 8n * DAY };
       const bob = { by: account(2), game: 1, at: NOW - HOUR };
-      const proofs = [alice, ...Array.from({ length: 250 }, () => bob)];
+      const proofs = [bob, alice, ...Array.from({ length: 249 }, () => bob)];
       const l1 = L1.make({ type: SUPER, games: [settled, {}], proofs });
       const status = yield* l1.status(withdrawal);
       assert(status._tag === "ReadyToFinalize", status._tag);
