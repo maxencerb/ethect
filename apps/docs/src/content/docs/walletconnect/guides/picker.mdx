@@ -86,11 +86,12 @@ export const App = Connection.page({
   Layer.provideMerge(Transport.layer(mainnet)),
 );
 ```
-```tsx title="App.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
+```tsx title="Wallets.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
 import { ScanCode } from "./ScanCode";
 import { WalletPicker } from "./WalletPicker";
 
-export default function App() {
+/** Render it where the picker is today. */
+export function Wallets() {
   return (
     <>
       <WalletPicker />

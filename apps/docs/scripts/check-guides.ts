@@ -358,12 +358,14 @@ if (filters.length === 0) {
       problems.push(`check-guides.ts  NOT_YET has ${slug}, and no page is there`);
 }
 for (const [slug, source] of pages)
-  for (const [slug, source] of guides) {
-    const found = [...broken(slug, source), ...twinsOf(slug, source)];
-    if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);
-    else if (found.length === 0)
-      problems.push(`${slug}.mdx  keeps every rule now. Take it out of NOT_YET in check-guides.ts`);
-  }
+  if (filters.length === 0 || filters.some((filter) => slug.includes(filter)))
+    problems.push(...givenAway(slug, source));
+for (const [slug, source] of guides) {
+  const found = [...broken(slug, source), ...twinsOf(slug, source)];
+  if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);
+  else if (found.length === 0)
+    problems.push(`${slug}.mdx  keeps every rule now. Take it out of NOT_YET in check-guides.ts`);
+}
 
 if (problems.length > 0) {
   console.error(`${problems.join("\n")}\n\n${problems.length} to fix, for the form of the guides.`);
