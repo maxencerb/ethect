@@ -2,7 +2,7 @@ import { Data, Effect, Schema } from "effect";
 import { Address, type Call, Erc20, Quantity, Tx } from "@ethect/core";
 import { Bundler, EntryPoint, SmartAccount, UserOperation } from "@ethect/core/erc4337";
 import { Method, UserOperation as Shapes } from "@ethect/core/rpc";
-import { errors, USDC } from "./contracts.ts";
+import { type ContractError, errors, USDC } from "./contracts.ts";
 import { accountOf, type Opened } from "./device.ts";
 import { chain, paidBy, type Payer } from "./ethect.ts";
 import { usdc as text } from "./intents.ts";
@@ -12,7 +12,7 @@ export interface Intent {
   readonly title: string;
   readonly doing: string;
   readonly done: string;
-  readonly calls: ReadonlyArray<Call.Call<unknown, unknown>>;
+  readonly calls: ReadonlyArray<Call.Call<unknown, ContractError>>;
   /** What it takes out of the USDC of the account. */
   readonly spends: bigint;
 }

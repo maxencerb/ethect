@@ -107,6 +107,23 @@ anvil("A smart account: what a program is given", (it) => {
     }).pipe(Effect.provide(Owned())),
   );
 
+  it.effect("the same revert, for a program that prepares its operation itself", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const me = yield* funded;
+      const account = yield* Effect.provide(SmartAccount.coinbase(), Signer.privateKey(key(0)));
+      const calls = [Token(token).approve(bob, 1n), Token(token).transfer(bob, 1n)];
+      const sent = yield* Effect.flip(Tx.send(calls));
+      const prepared = yield* Effect.flip(UserOperation.prepare(account, calls));
+      assert(prepared._tag === "TxReverted");
+      assert.deepStrictEqual(
+        prepared.reason,
+        new InsufficientBalance({ sender: me, balance: 0n, needed: 1n }),
+      );
+      assert.deepStrictEqual([prepared.message, prepared.receipts], [sent.message, []]);
+    }).pipe(Effect.provide(Mine()), Effect.provide(TestBundler.layer())),
+  );
+
   it.effect("a handle of another signer is one it does not know: the wait is over at once", () =>
     Effect.gen(function* () {
       yield* setup;

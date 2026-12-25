@@ -9,10 +9,14 @@ import {
   UserOperation,
 } from "../../src/erc4337.ts";
 import {
+  type _,
+  Abi,
   type AbiError,
   Address,
   type Call,
+  Contract,
   type Delegation,
+  Fn,
   type Hash,
   type Hex,
   Signer,
@@ -21,6 +25,7 @@ import {
   type Tx,
 } from "../../src/index.ts";
 import { MockProvider } from "../../src/testing.ts";
+import { InsufficientBalance } from "../contract/definitions.ts";
 
 // Values that are never read: the layers and the effects built from them are never run.
 const secret = Redacted.make("never read");
@@ -31,6 +36,11 @@ const account = {} as SmartAccount.SmartAccount;
 const operation = {} as UserOperation.UserOperation;
 const entryPoint = {} as EntryPoint.EntryPoint;
 const call = {} as Call.Call<unknown, never>;
+
+const Mine = Contract.make({
+  payOut: Fn.nonpayable<[amount: _]>()("payOut", { inputs: [Abi.uint256] }),
+  InsufficientBalance,
+})(Address.zero);
 
 type Sends = Signer.Signer | Signer.Sender;
 type Network = Bundler.Bundler | Transport.Transport;
@@ -88,9 +98,9 @@ describe("types of smart accounts", () => {
   });
 
   it("the steps of a send are typed as they fail", () => {
-    type Prepared =
+    type Prepared<E = never> =
       | UserOperation.Refused
-      | Signer.Estimate.Reverted
+      | Tx.Reverted<E>
       | Signer.Error
       | AbiError.AbiError
       | Tx.Unsupported
@@ -101,6 +111,11 @@ describe("types of smart accounts", () => {
     >();
     expectTypeOf(UserOperation.prepareSponsored(account, [call])).toEqualTypeOf<
       Effect.Effect<UserOperation.Unsigned, Prepared, Paymaster.Paymaster | Network>
+    >();
+    // with the errors that the calls declare, as `Tx.send`
+    const paid = UserOperation.prepare(account, [call, Mine.payOut(1n)]);
+    expectTypeOf(paid).toEqualTypeOf<
+      Effect.Effect<UserOperation.Unsigned, Prepared<InsufficientBalance>, Network>
     >();
     expectTypeOf(UserOperation.sign(account, operation)).toEqualTypeOf<
       Effect.Effect<

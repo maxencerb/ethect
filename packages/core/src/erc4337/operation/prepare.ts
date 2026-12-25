@@ -19,14 +19,17 @@
 import { Effect, Option } from "effect";
 import * as Call from "../../call/Call.ts";
 import { fromCode, toCode } from "../../delegation/code.ts";
+import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
+import type { Calls } from "../../internal/calls.ts";
 import { estimateUserOperationGas } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type { StateOverride } from "../../rpc/shapes/execution/StateOverride.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
-import { TxUnsupported } from "../../tx/errors.ts";
+import { type TxReverted, TxUnsupported } from "../../tx/errors.ts";
+import { measured } from "../../tx/why.ts";
 import * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
 import { nodeOnChain } from "../bundler/onChain.ts";
@@ -261,24 +264,27 @@ const paymasterGas = ({
   ...(paymasterPostOpGasLimit !== undefined && { paymasterPostOpGasLimit }),
 });
 
-/** Every part of an operation, for calls given by a program. */
-const partsOf = Effect.fnUntraced(function* (
+/** An operation of calls given by a program, whose revert is read with the errors they declare. */
+const ofCalls = Effect.fnUntraced(function* (
   account: SmartAccount,
-  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
+  calls: Calls,
   { nonceKey, fees, gas }: PrepareOptions,
+  paymaster?: Paymaster["Service"],
 ) {
   const { address, entryPoint } = account;
   const bundler = yield* Bundler;
   yield* nodeOnChain(bundler);
   const key = nonceKey ?? account.nonceKey?.(0n) ?? 0n;
-  return {
+  const encoded = yield* Effect.forEach(calls, (call) => Call.encode(call));
+  return yield* prepared({
     account,
-    calls: yield* executions(yield* Effect.forEach(calls, (call) => Call.encode(call))),
+    calls: yield* executions(encoded),
     nonce: nonceOf(entryPoint, address, key),
     arrival: arrivalOf(account, bundler.chainId),
     fees: fees && Effect.succeed(fees),
     gas,
-  };
+    paymaster,
+  }).pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, address)));
 });
 
 /**
@@ -287,8 +293,8 @@ const partsOf = Effect.fnUntraced(function* (
  * its account (EIP-7702) has an authorization that only looks like one: `sign` puts the real one
  * in.
  *
- * It fails with `UserOperation.Refused` for an operation the entry point would not run, and with
- * `UserOperation.Reverted` when its calls revert.
+ * It fails with `UserOperation.Refused` for an operation the entry point would not run. When its
+ * calls revert, it fails with `Tx.Reverted`, as `Tx.send` does, with the error the contract declares.
  *
  * ```text
  * service   Bundler, Transport
@@ -298,12 +304,34 @@ const partsOf = Effect.fnUntraced(function* (
  *           to the bundler: its fees, eth_estimateUserOperationGas
  * ```
  */
-export const prepare = (
+export const prepare: <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
   account: SmartAccount,
-  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
-  options: PrepareOptions = {},
-): Effect.Effect<Unsigned, Failure | TxUnsupported, Bundler | Transport.Transport> =>
-  Effect.flatMap(partsOf(account, calls, options), prepared);
+  calls: C,
+  options?: PrepareOptions,
+) => Effect.Effect<
+  Unsigned,
+  // the errors the calls declare
+  | TxReverted<
+      C[number] extends infer U
+        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+          ? E
+          : never
+        : never
+    >
+  // what a type of your own in the calls fails with
+  | (C[number] extends infer U
+      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+        ? F
+        : never
+      : never)
+  | UserOperationRefused
+  | SignerError
+  | TxUnsupported
+  | AbiError
+  | Transport.Error,
+  Bundler | Transport.Transport
+> = ((account: SmartAccount, calls: Calls, options: PrepareOptions = {}) =>
+  ofCalls(account, calls, options)) as never;
 
 /**
  * An operation somebody else pays for: `prepare`, with the paymaster asked twice, before the gas
@@ -316,11 +344,31 @@ export const prepare = (
  *           pm_getPaymasterData
  * ```
  */
-export const prepareSponsored = (
+export const prepareSponsored: <const C extends ReadonlyArray<Call.Call<any, any, any>>>(
   account: SmartAccount,
-  calls: ReadonlyArray<Call.Call<unknown, unknown>>,
-  options: PrepareOptions = {},
-): Effect.Effect<Unsigned, Failure | TxUnsupported, Bundler | Paymaster | Transport.Transport> =>
-  Effect.flatMap(partsOf(account, calls, options), (parts) =>
-    Effect.flatMap(Paymaster, (paymaster) => prepared({ ...parts, paymaster })),
-  );
+  calls: C,
+  options?: PrepareOptions,
+) => Effect.Effect<
+  Unsigned,
+  // the errors the calls declare
+  | TxReverted<
+      C[number] extends infer U
+        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+          ? E
+          : never
+        : never
+    >
+  // what a type of your own in the calls fails with
+  | (C[number] extends infer U
+      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+        ? F
+        : never
+      : never)
+  | UserOperationRefused
+  | SignerError
+  | TxUnsupported
+  | AbiError
+  | Transport.Error,
+  Bundler | Paymaster | Transport.Transport
+> = ((account: SmartAccount, calls: Calls, options: PrepareOptions = {}) =>
+  Effect.flatMap(Paymaster, (paymaster) => ofCalls(account, calls, options, paymaster))) as never;

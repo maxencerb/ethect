@@ -34,7 +34,6 @@ another, or to send the operation in [a transaction of your own](/reference/erc4
 | [`UserOperation.send(entryPoint, operation)`](/reference/erc4337/user-operation/prepare/#send) | function | Gives it to the bundler. |
 | [`UserOperation.refused(error)`](/reference/erc4337/user-operation/refused/) | function | Why a `Tx.send` was refused. |
 | [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/#refused) | error | An operation was refused. |
-| `UserOperation.Reverted` | error | A call would revert. The same class as `Signer.Estimate.Reverted`. |
 | [`UserOperation.Reason`](/reference/erc4337/user-operation/refused/#reasons) | type | What was wrong with it. |
 | [`UserOperation.hash(operation, on)`](/reference/erc4337/user-operation/hash/) | function | The hash that is signed. |
 | [`UserOperation.typedData(operation, on)`](/reference/erc4337/user-operation/hash/#typeddata) | function | The typed data a wallet shows, from entry point 0.8. |

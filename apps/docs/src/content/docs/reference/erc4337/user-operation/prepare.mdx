@@ -145,9 +145,9 @@ The limits you give are used as they are. With every limit given, the bundler is
 
 - **Nobody signs here.** An operation that upgrades the account of a key has a stand-in for its
   authorization, which [`sign`](#sign) replaces. The hash is the same with both.
-- **The estimate runs the calls.** One that reverts fails with `UserOperation.Reverted`:
-  `data` is the revert data, and `call` the index of the call when the account says it.
-  [`Err.decode`](/reference/err/decode/) reads the data.
+- **The estimate runs the calls.** One that reverts is a [`Tx.Reverted`](/reference/tx/failures/), as
+  with `Tx.send`: `reason` is the error the contract declares, and `call` the index of the call when
+  the account says it.
 - **An account that cannot pay is told how much.** Some bundlers refuse to estimate for an
   account without ETH. They are asked once more, as if it had some.
 
@@ -156,7 +156,7 @@ The limits you give are used as they are. With every limit given, the bundler is
 | Error | From | When |
 | --- | --- | --- |
 | [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) | `prepare`, `send` | the bundler, the entry point or the paymaster refused it |
-| `UserOperation.Reverted` | `prepare` | a call reverts |
+| [`Tx.Reverted`](/reference/tx/failures/) | `prepare` | a call reverts. `reason` is one of the errors your calls declare |
 | `Tx.Unsupported` | `prepare` | reason `Creation`: a call without a `to` |
 | `Signer.Error` | `prepare` | reason `ChainMismatch`: the node and the bundler are not on one chain |
 | `Signer.Rejected`, `Signer.Error` | `sign` | the owner did not sign |
@@ -178,7 +178,7 @@ The limits you give are used as they are. With every limit given, the bundler is
       <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice">or the fees [another way](/reference/erc4337/bundler/#fees)</Request>
     </Case>
     <Request to="other" label="the paymaster" method="pm_getPaymasterStubData">`prepareSponsored`</Request>
-    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`UserOperation.Reverted`" />
+    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`Tx.Reverted`" />
     <Case when="the account cannot pay" fails="`UserOperation.Refused`">
       <Request to="node" method="eth_getBalance">what it holds, for the message</Request>
       <Request to="node" method="eth_call">what it left in the entry point</Request>
