@@ -99,11 +99,11 @@ export const guides = {
         label: "1.5 USDC",
         summary: "Read 1.5 as units of USDC, send them and write the amount back.",
         demo: {
-          api: 'pay(USDC, TO, "1.5")',
+          api: 'pay(TO, "1.5")',
           moves: [
             ["Node", "USDC × 2", "Balance", "1500000n"],
             ["pack", ["1.5", "× 10⁶"], "Amount", "1500000n"],
-            ["Node", "send 1500000", "Block", "#21000000"],
+            ["Node", "send 1500000", "Transfer", "Mined"],
             ["decode", "1500000n", "Amount", "1.5 USDC"],
           ],
         },
@@ -126,7 +126,7 @@ export const guides = {
           ],
           [
             "Program",
-            "`Amount.format` writes `1.5`, beside the block number of the receipt.",
+            "`Amount.format` writes `1.5` back, once the transfer is in a block.",
             "Show 1.5 USDC",
           ],
         ],
@@ -135,7 +135,7 @@ export const guides = {
         label: "Too many digits",
         summary: "Try a nine-decimal amount and see why the transfer stops before signing.",
         demo: {
-          api: 'pay(USDC, TO, "1.123456789")',
+          api: 'pay(TO, "1.123456789")',
           moves: [
             ["Node", "USDC × 2", "Decimals", "6"],
             ["decode", "1.123456789", "Digits", "9"],
