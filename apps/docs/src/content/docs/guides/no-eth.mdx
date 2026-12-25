@@ -5,8 +5,8 @@ description: Every transaction costs ether, and a person who holds only USDC can
 
 import { Files, Trace } from '~/components/docs';
 
-A person has 100 USDC and no ether. They click "Pay", and nothing can leave: the network takes its fee in ether. A
-*paymaster* pays that fee for them. It is a service where you have an account: Pimlico, Alchemy and Coinbase have one.
+A person has 100 USDC and no ether, and the network takes its fee in ether. A *paymaster* pays that fee for them. It is a
+service where you have an account: Pimlico, Alchemy and Coinbase have one.
 
 | Who pays you | Take | Their address |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ export const pay = (sponsor: string) =>
 
 ## 3. Wire it
 
-The button has a ticket before anybody clicks. The route checks it, and passes the question on to your paymaster.
+The button has a ticket before anybody clicks. The route checks it, and asks your paymaster.
 
 <Files>
 ```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
@@ -113,8 +113,8 @@ export function PayButton() {
 }
 ```
 ```ts title="sponsor.ts"
-// On your server, at /api/sponsor. The wallet asks it, with no cookie of your
-// site. Let other sites call it (CORS): some wallets are a web page.
+// On your server, at /api/sponsor. Let other sites call it (CORS): some
+// wallets are a web page.
 import { base } from "@ethect/core/chains";
 import { accountOfTicket } from "./tickets";
 

@@ -8,9 +8,6 @@ import { Files, Trace } from '~/components/docs';
 A person makes an account with a finger or a face, and pays from it. They install no wallet and hold no ether: you pay
 for the gas.
 
-This is the smallest app that does it. To run a whole one on your machine, take the example
-[`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless).
-
 You need React with a server, as Next.js has, and the URL of a service that sends and pays on Base. Pimlico, Alchemy and
 Coinbase sell one. It has to serve entry point 0.6, the contract that runs what these accounts sign.
 
@@ -87,7 +84,7 @@ export const pay = (passkey: Passkey.Credential) =>
 
 ## 3. Wire it
 
-The page creates the account, then pays from it. The route adds the URL of the service, which has your key in it.
+The route adds the URL of the service, which has your key in it.
 
 <Files>
 ```tsx title="Shop.tsx"
@@ -192,7 +189,6 @@ Somebody who reloads while a payment is on its way may click again. Give each pa
 
 - **Keep each public key on your server**, beside the user. Without it, a person cannot
   [come back in another browser](/reference/erc4337/passkey/#pick).
-- **Pay for your users only**, with [the route for a real app](/reference/erc4337/paymaster/#on-your-server).
 - **Give the account [a second owner](/reference/erc4337/smart-account/coinbase/#several-owners).** With one passkey, a
   passkey that is deleted is an account that is lost.
 
@@ -216,6 +212,7 @@ A click on "Pay", then the same when nobody pays for the gas:
 
 ## Next
 
+- [`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless): a whole app, to run on your machine
 - [Pay the gas of your users](/guides/no-eth/): the same for a person who has a wallet
 - [The account pays for its gas](/reference/erc4337/smart-account/signer/), with ether of its own
 - [The same from a server](/reference/erc4337/), with a key as the owner

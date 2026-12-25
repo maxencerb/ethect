@@ -215,7 +215,7 @@ WebSocket.
 | wagmi `cookieStorage`, `cookieToInitialState` | [`Connection.toCookie(state)`](/reference/connection/cookie/) writes the cookie, and [`Connection.fromCookie(cookies)`](/reference/connection/cookie/#fromcookie) reads it for `Connection.layer({ initial })`: see [Render on the server](/guides/ssr/) |
 | TanStack Query's `dehydrate` and `HydrationBoundary` | [`Call.recorded`](/reference/call/dehydrate/#recorded) and [`Call.hydrate`](/reference/call/dehydrate/#hydrate): see [Server rendering](/guides/ssr/) |
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
-| viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: [a request of your own to a wallet](/rpc/guides/wallets/) shows both |
+| viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it. For a request that neither has, such as the permissions of your page, see [how to ask the wallet yourself](/rpc/guides/wallets/) |
 | wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan` and `Tx.sendOnce` behind one button: see [A button with steps](/guides/transaction-button/) |
 | wagmi `useReadContract` and the other hooks | no hooks. A read goes in TanStack Query: `useQuery({ queryKey, queryFn: () => runtime.runPromise(read) })`, with the `runtime` of [Connect a wallet](/guides/wallet-selection/#3-wire-it). Its `useStream` shows what changes |
 
