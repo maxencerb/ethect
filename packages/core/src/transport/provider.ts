@@ -1,36 +1,10 @@
-import {
-  Cause,
-  Clock,
-  Context,
-  Effect,
-  Exit,
-  identity,
-  Layer,
-  LogLevel,
-  Option,
-  PubSub,
-  Schema,
-  Scope,
-  Stream,
-} from "effect";
+import { Context, Effect, Layer, PubSub, Schema, Scope, Stream } from "effect";
+import { requests } from "./requests.ts";
 import type * as Eip1193 from "./Eip1193.ts";
-import { mark } from "../internal/chain.ts";
-import { isWire } from "../internal/isWire.ts";
 import { addListener } from "../internal/provider.ts";
-import * as RpcError from "../errors/RpcError.ts";
 import { type Connector, fromLayer, named } from "./connector.ts";
-import * as JsonRpc from "./jsonRpc.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
-
-/** An error that throws while it is read is the wallet's all the same: `fromWire` says so. */
-const isRpcError = (error: unknown): error is typeof RpcError.Wire.Type => {
-  try {
-    return isWire(error);
-  } catch {
-    return true;
-  }
-};
 
 // A provider wraps what it relays: subscription items arrive as `message` events.
 const isSubscriptionMessage = Schema.is(
@@ -39,33 +13,6 @@ const isSubscriptionMessage = Schema.is(
     data: Schema.Struct({ subscription: Schema.String, result: Schema.Unknown }),
   }),
 );
-
-/**
- * What became of a request, as a log at the Debug level: the method is the
- * message, and the annotations say how long it took (`ms`), what was sent
- * (`params`), and the answer as the provider gave it (`answer`), what it
- * rejected with (`error`), or that the request was given up (`interrupted`).
- */
-const logged =
-  (method: string, params: unknown, started: number) => (exit: Exit.Exit<unknown, unknown>) =>
-    Effect.flatMap(Clock.currentTimeMillis, (now) =>
-      Effect.logDebug(method).pipe(
-        Effect.annotateLogs({
-          ms: now - started,
-          params,
-          ...(Exit.isSuccess(exit)
-            ? { answer: exit.value }
-            : Option.match(Cause.findErrorOption(exit.cause), {
-                onSome: (error) => ({ error }),
-                onNone: () => ({ interrupted: true }),
-              })),
-        }),
-      ),
-    );
-
-// Whether a Debug log would be written, read where the request is made: below that level the
-// log, its clock and its annotations are not made at all.
-const debugging = LogLevel.isEnabled("Debug");
 
 /**
  * A transport over an EIP-1193 provider, such as an injected wallet: the wallet as it is, on
@@ -88,23 +35,8 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
   Layer.effectContext(
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
-      const sent = (method: string, params: JsonRpc.Params) =>
-        Effect.tryPromise({
-          try: () => provider.request({ method, params }),
-          catch: identity,
-        });
-      const request: Transport["Service"]["request"] = (method, params) =>
-        Effect.flatMap(debugging, (debug) =>
-          debug
-            ? Effect.flatMap(Clock.currentTimeMillis, (started) =>
-                Effect.onExit(sent(method, params), logged(method, params, started)),
-              )
-            : sent(method, params),
-        ).pipe(
-          Effect.mapError((error) =>
-            isRpcError(error) ? RpcError.fromWire(error) : JsonRpc.malformed(error, error),
-          ),
-        );
+      const transport = requests(provider);
+      const { request } = transport;
 
       const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
       // From the first subscription on, and not before: the provider Rainbow announces hears
@@ -118,9 +50,6 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
         ),
       );
 
-      const transport = { request };
-      // on whichever chain the wallet is: a memory of its reads keeps nothing by a rule
-      mark(transport);
       return Context.make(Transport, transport).pipe(
         Context.add(
           Subscriptions,
