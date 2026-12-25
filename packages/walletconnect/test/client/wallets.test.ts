@@ -474,6 +474,49 @@ describe("WalletConnect as a wallet of the list", () => {
     }),
   );
 
+  it.effect(
+    "asks on the chain the app was told when the wallet moves while the store is read",
+    () =>
+      Effect.gen(function* () {
+        const relay = yield* memory;
+        const kept = yield* store;
+        let gate: Deferred.Deferred<void> | undefined;
+        const slow = {
+          ...kept,
+          keys: Effect.suspend(() =>
+            gate === undefined ? kept.keys : Effect.andThen(Deferred.await(gate), kept.keys),
+          ),
+        };
+        yield* Effect.gen(function* () {
+          const connecting = yield* Effect.forkChild(connect);
+          const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
+            namespaces: approving([1, 8453]),
+          });
+          yield* Fiber.join(connecting);
+          const [entry] = yield* Wallets.get;
+          const provider = yield* entry!.provider;
+          assert.strictEqual(
+            yield* Effect.orDie(requested(provider, { method: "eth_chainId" })),
+            "0x1",
+          );
+          gate = yield* Deferred.make<void>();
+          yield* Effect.forkChild(
+            Effect.exit(
+              requested(provider, {
+                method: "eth_sendTransaction",
+                params: [{ from: alice, to: bob }],
+              }),
+            ),
+            { startImmediately: true },
+          );
+          yield* phone.event("chainChanged", 8453, "eip155:8453");
+          yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+          yield* Deferred.succeed(gate, undefined);
+          assert.strictEqual((yield* phone.next).chainId, "eip155:1");
+        }).pipe(Effect.provide(page(relay, slow)));
+      }),
+  );
+
   it.effect("tells the wallet that approved while the app was giving up", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
