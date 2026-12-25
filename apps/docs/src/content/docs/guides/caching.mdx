@@ -25,7 +25,7 @@ export const page = (token: Account, feed: Account, me: Account) =>
     Feed(feed).latestAnswer(), // kept a minute
   ]);
 ```
-```ts title="contracts.ts" {7}
+```ts title="contracts.ts"
 import { Abi, Contract, Fn } from "@ethect/core";
 
 // A Chainlink price feed. A price a minute old is fine for this page.
@@ -36,7 +36,7 @@ export const Feed = Contract.make({
   }),
 });
 ```
-```ts title="main.ts" {13,15-16,19}
+```ts title="main.ts"
 import { ManagedRuntime } from "effect";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -116,7 +116,7 @@ export const totalSupply = Fn.rules(Erc20.totalSupply, {
   cache: { timeToLive: "10 seconds" },
 });
 ```
-```ts title="app.ts" {9-10}
+```ts title="app.ts"
 import { Layer } from "effect";
 import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";

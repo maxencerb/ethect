@@ -212,7 +212,7 @@ export const signOut = (request: Request): Response => {
   return Response.json({ address: null }, { headers });
 };
 ```
-```ts title="server.ts" {7,13}
+```ts title="server.ts"
 import { Layer, ManagedRuntime } from "effect";
 import { type Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -448,7 +448,7 @@ export const NoncesInRedis = Layer.effect(Siwe.Nonces)(
   })),
 );
 ```
-```ts title="server.ts" {8-9}
+```ts title="server.ts"
 import { Layer, ManagedRuntime } from "effect";
 import { NodeRedis } from "@effect/platform-node";
 import { Transport } from "@ethect/core";

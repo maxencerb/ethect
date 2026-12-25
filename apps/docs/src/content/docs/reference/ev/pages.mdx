@@ -160,7 +160,7 @@ With `confirmations` larger than any reorg of the chain, a page never starts ear
 you saved is ever replaced. It is the simple way to index, at the price of being that many
 blocks behind.
 
-```ts {6}
+```ts
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
@@ -177,7 +177,7 @@ number to pick. It costs one request more for each new block.
 With `toBlock`, the stream ends with the page of that block. Before the chain is there, it
 waits for it.
 
-```ts {10}
+```ts
 import { Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 

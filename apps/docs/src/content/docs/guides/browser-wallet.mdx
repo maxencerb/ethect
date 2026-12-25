@@ -10,7 +10,7 @@ accounts of a local `anvil`, and each prompt is a `confirm` of the browser. The 
 lists any wallet, and knows nothing of it.
 
 <Files>
-```ts title="dev/wallet.ts" {13,15,17,19}
+```ts title="dev/wallet.ts"
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -48,7 +48,7 @@ if (import.meta.env.DEV) void import("./dev/wallet");
 
 createRoot(document.getElementById("root")!).render(<App />);
 ```
-```tsx title="ethect.tsx" {14}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";

@@ -48,7 +48,7 @@ const receipt = await reader.waitForTransactionReceipt({ hash });
 In ethect a program describes the calls. What it needs is provided where it runs: a node, and
 a signer when it sends.
 
-```ts {12-15}
+```ts
 import { Effect, Layer } from "effect";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";

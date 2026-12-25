@@ -33,7 +33,7 @@ the files below. Any URL of an Ethereum node does after `--fork-url`.
 
 ## 3. Read a value
 
-```ts title="read.ts" {10-13}
+```ts title="read.ts"
 import { Effect } from "effect";
 import { Address, Call, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -78,7 +78,7 @@ It is the balance in wei: 10,000 ether, as a `bigint`.
 [`Call.all`](/reference/call/all/) reads several things in one request. Change what is read, and
 the rest of the file stays:
 
-```ts title="reads.ts" {10-13}
+```ts title="reads.ts"
 import { Effect } from "effect";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -123,7 +123,7 @@ There are two ways to make an address:
 
 This one wraps one ether: `deposit` takes the ether and gives the same amount of WETH.
 
-```ts title="send.ts" {24-29,32-35}
+```ts title="send.ts"
 import { Config, Effect } from "effect";
 import {
   Address,
@@ -196,7 +196,7 @@ A failure is a value with a tag, and TypeScript knows which ones are possible. O
 handle rejects the promise of `Effect.runPromise`. Here the program handles a node that does not
 answer:
 
-```ts title="careful.ts" {9-10}
+```ts title="careful.ts"
 import { Effect } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";

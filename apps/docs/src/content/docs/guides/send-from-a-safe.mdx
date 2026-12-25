@@ -11,7 +11,7 @@ enough of them have signed it. That number is the **threshold**.
 `Safe.signer` makes a Safe the signer of your program. `Tx.submit` signs as one of its owners, and
 leaves the transaction to the others. It goes after those that already wait.
 
-```ts title="payroll.ts" {19-22,29}
+```ts title="payroll.ts"
 import { Config, Effect, Layer } from "effect";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -282,7 +282,7 @@ function Progress({ pending }: { pending: Tx.Pending }) {
   return <p>{useStream(sentences, "…")}</p>;
 }
 ```
-```tsx title="ethect.tsx" {5,13}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";

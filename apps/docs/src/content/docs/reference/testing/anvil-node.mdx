@@ -7,7 +7,7 @@ A local anvil node as a scoped resource. It starts when its layer is built, on a
 own, and is stopped with its files removed when the scope closes or the process that started
 it dies.
 
-```ts {7,10}
+```ts
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { Eth } from "@ethect/core/rpc";
@@ -47,7 +47,7 @@ address, give each test a memory of its own: see
 
 A layer that provides a fresh `AnvilNode`. The node lives as long as the layer.
 
-```ts {5}
+```ts
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
 import { AnvilNode } from "@ethect/core/testing";
@@ -65,7 +65,7 @@ const Node = AnvilNode.layer({ args: ["--block-time", "1"] }).pipe(
 Starts a node in the current scope and returns where it listens. Use it to start several nodes
 in one program.
 
-```ts {7-10}
+```ts
 import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
 import { AnvilNode } from "@ethect/core/testing";
@@ -156,7 +156,7 @@ const Ipc = Layer.unwrap(
 | `startTimeout` | a `Duration` input | `"30 seconds"` | How long anvil may take to say it listens. |
 | `reuse` | `boolean` | `false` | Whether the node stays up for the next test: see [One node for many tests](#one-node-for-many-tests). |
 
-```ts {5-13}
+```ts
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
 import { AnvilNode } from "@ethect/core/testing";
@@ -265,7 +265,7 @@ Safe's.
 | anvil exits before listening, for example on an unknown flag | `anvil exited with code …`, and `output` holds its error |
 | anvil does not print its port within `startTimeout` | says it did not listen in time |
 
-```ts {6-8}
+```ts
 import { NodeServices } from "@effect/platform-node";
 import { Effect } from "effect";
 import { AnvilNode } from "@ethect/core/testing";

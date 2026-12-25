@@ -15,7 +15,7 @@ This follows the source of Safe\{Wallet}, and Safe's own SDK is run against
 you ship it.
 :::
 
-```ts {9-12}
+```ts
 import { Layer, ManagedRuntime } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -191,7 +191,7 @@ const sentence = (status: Safe.Status | Safe.Missing): string => {
   }
 };
 ```
-```tsx title="ethect.tsx" {5,10-12,44}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";

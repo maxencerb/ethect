@@ -8,7 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 Send from the accounts of a seed phrase, the mnemonic a wallet asks you to write down. One
 phrase holds as many accounts as you want. A path, such as `m/44'/60'/0'/0/0`, says which one.
 
-```ts title="accounts.ts" {12-14,17,26,28}
+```ts title="accounts.ts"
 import { Config, Effect, Layer } from "effect";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";

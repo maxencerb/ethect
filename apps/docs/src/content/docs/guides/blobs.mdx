@@ -27,7 +27,7 @@ const post = (data: Uint8Array) =>
 const data = new TextEncoder().encode("The transactions of the last hour");
 const hash = await post(data).pipe(Effect.provide(Script), Effect.runPromise);
 ```
-```ts title="script.ts" {7-11,17}
+```ts title="script.ts"
 import cKzg from "c-kzg";
 import { Effect, Layer } from "effect";
 import { Blob, Signer, Transport } from "@ethect/core";

@@ -9,7 +9,7 @@ and EIP-1193 transports use.
 
 ## Usage
 
-```ts {10-22}
+```ts
 import { Context, Effect, Layer, PubSub } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -43,7 +43,7 @@ Publish every pushed item to `items`, and `Eth.subscribe.newHeads()` runs over t
 This one runs over anything that carries JSON messages both ways, such as a
 `MessagePort` or a tunnel.
 
-```ts {17-18,29-30,56-61}
+```ts
 import { Context, Deferred, Effect, Exit, Layer, PubSub } from "effect";
 import { RpcError, Transport, TransportError } from "@ethect/core";
 
@@ -123,7 +123,7 @@ transport that pushes.
 A transport that cannot push can still provide the service. This layer gives
 `Eth.subscribe.newHeads()` to HTTP by polling the block number.
 
-```ts {6-39}
+```ts
 import { Effect, Layer, Schedule, Stream } from "effect";
 import { RpcError, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -223,7 +223,7 @@ A `Transport.PushedItem` is what a node pushes in an `eth_subscription` notifica
 | `subscription` | `string` | the id the node answered `eth_subscribe` with |
 | `result` | `unknown` | the item, as the node sent it |
 
-```ts {9-12}
+```ts
 import { Effect, PubSub } from "effect";
 import type { Transport } from "@ethect/core";
 
@@ -243,7 +243,7 @@ const onNotification = (
 Give `connections` and `isLive` when your transport reconnects. Every open subscription is
 issued again on each identifier `connections` emits.
 
-```ts {15-21}
+```ts
 import { Effect, PubSub, type Scope, Stream, SubscriptionRef } from "effect";
 import { Transport } from "@ethect/core";
 

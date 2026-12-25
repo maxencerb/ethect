@@ -9,7 +9,7 @@ Let a person deposit with a finger or a face: no wallet to install, no ether to 
 account is a contract, a *smart account*. A passkey owns it, and you pay for its gas.
 
 <Files>
-```ts title="account.ts" {14-16}
+```ts title="account.ts"
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -234,7 +234,7 @@ holds that key can take the money.
 A key owns the account, and you pay for its gas. Several calls in one `Tx.send` go as one: all of
 them, or none.
 
-```ts title="treasury.ts" {12-14}
+```ts title="treasury.ts"
 import { Config, Effect, Layer } from "effect";
 import { Signer, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -295,7 +295,7 @@ A key that pays for its own gas needs none of this to send both calls as one tra
 [`Tx.estimate`](/reference/tx/estimate/) prices a transaction from a key, which this is not. Take
 the three steps of `Tx.send` one at a time. What the person is shown is then what they sign.
 
-```ts title="review.ts" {18,32,42}
+```ts title="review.ts"
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -404,7 +404,7 @@ To act on one refusal, as "add some ETH", read its reason with
 The same steps keep a deposit through a reload: prepare, sign, **store**, send. When the person
 closes the page after they signed, the next visit goes on from there.
 
-```ts title="kept.ts" {17,31}
+```ts title="kept.ts"
 import { Effect, Option } from "effect";
 import { Signer, Tx } from "@ethect/core";
 import type { Passkey, UserOperation } from "@ethect/core/erc4337";

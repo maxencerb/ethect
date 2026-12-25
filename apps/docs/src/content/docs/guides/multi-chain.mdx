@@ -8,7 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 An app on mainnet and on Base: a balance on each, and a transfer on Base. Each part of the
 program says which chain it is on.
 
-```ts title="app.ts" {16-20,27-29,38-39,44-46}
+```ts title="app.ts"
 import { Effect, Layer } from "effect";
 import {
   Address,
@@ -78,7 +78,7 @@ said once, around a part of the program.
 and any transport fits: HTTP for one chain, a WebSocket for another,
 [several nodes as one](/reference/transport/fallback/) for a third.
 
-```ts {6,8-11,15}
+```ts
 import { Transport } from "@ethect/core";
 import { base, mainnet, optimism } from "@ethect/core/chains";
 
@@ -108,7 +108,7 @@ An app on one chain provides one `Transport`, with
 [`Transport.layer`](/reference/transport/layer/). `Transport.chains` provides none: it
 provides the chains, and a read that is on no chain has no node to go to.
 
-```ts {8-9}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";

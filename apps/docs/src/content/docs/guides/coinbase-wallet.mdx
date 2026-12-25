@@ -30,7 +30,7 @@ export const Sources = Wallets.all([
   CoinbaseWallet.wallets,
 ]).pipe(Layer.provideMerge(Coinbase));
 ```
-```tsx title="ethect.tsx" {5,15}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";

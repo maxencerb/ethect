@@ -10,7 +10,7 @@ your page shows [the code](#code).
 
 ## Usage
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { Connection, Signer, Wallets } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -45,7 +45,7 @@ when they change, and the connection goes on.
 
 To give the entry an icon of yours until then, use [`Wallets.map`](/reference/wallets/#map):
 
-```ts {6}
+```ts
 import { Wallets } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -76,7 +76,7 @@ relay. [`WalletConnect.reasonOf`](/walletconnect/#reasonof) gives its reason. A 
 The code that waits for a wallet, and none once it is no longer needed: a wallet approved, the
 user refused, the code was closed, or its `timeout` is over.
 
-```ts {6}
+```ts
 import { Effect, type Option, Stream } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 

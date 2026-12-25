@@ -13,7 +13,7 @@ The layer keeps the sessions and their keys in your store, and finds them again 
 a socket to Reown's relay only when there is a session or a code to listen to. The tabs of a browser
 share one.
 
-```ts {11,13,16-25}
+```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -103,7 +103,7 @@ The sessions go to a directory. It needs the file system of the platform, from `
 npm install @effect/platform-node
 ```
 
-```ts {7-10}
+```ts
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
@@ -150,7 +150,7 @@ The same on another relay: the [`Relay`](/walletconnect/relay/) in context. Both
 
 It takes the options of [`layer`](#layer), and no `projectId`.
 
-```ts {13-14}
+```ts
 import { Layer } from "effect";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -213,7 +213,7 @@ What goes wrong between your app and the relay is a
 reason of WalletConnect or of the relay out of it: `NoAnswer`, `Unreachable`, `ProjectId`. It
 gives none for a failure of the wallet itself, or of another wallet.
 
-```ts {7-10}
+```ts
 import { Effect, Option } from "effect";
 import { Signer } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";

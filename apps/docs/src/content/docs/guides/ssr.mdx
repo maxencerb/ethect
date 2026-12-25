@@ -47,7 +47,7 @@ export const Page = ({ cookies }: { cookies: string | null }) => (
   <Account initial={Connection.fromCookie(cookies)} />
 );
 ```
-```tsx title="ethect.tsx" {9}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
@@ -85,7 +85,7 @@ export const useWallets = () => useStream(Wallets.changes, []);
 export const useConnection = (initial: Connection.State) =>
   useStream(Connection.changes, initial);
 ```
-```ts title="server.ts" {7-16,18,22-24,31-34,59-63}
+```ts title="server.ts"
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import { Call, Connection, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";

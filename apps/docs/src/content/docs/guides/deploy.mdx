@@ -41,7 +41,7 @@ const signatures = [
 export const Savings = Abi.parse(signatures);
 export const deploySavings = Deploy.parse(signatures, artifact.bytecode.object);
 ```
-```ts title="main.ts" {6-9}
+```ts title="main.ts"
 import { Effect, Layer } from "effect";
 import { Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";

@@ -207,7 +207,7 @@ the state changes, and every component that calls `useConnection` renders again.
 it connects at once, with no prompt. To have the wallet forget the page, change the second line of
 `App` in `ethect.tsx`:
 
-```ts {8}
+```ts
 import { Layer } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -248,7 +248,7 @@ A phone, a passkey and the Safe around the page are sources of wallets too.
 `ethect.tsx` above, and the picker stays as it is:
 
 <Files>
-```tsx title="setup.tsx" {18-22,29-33}
+```tsx title="setup.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";

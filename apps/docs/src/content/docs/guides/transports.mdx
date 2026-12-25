@@ -18,7 +18,7 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 /** A read of a contract. It names no node: it runs over any transport. */
 export const supply = Erc20(USDC).totalSupply();
 ```
-```ts title="main.ts" {6-8,10}
+```ts title="main.ts"
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -57,7 +57,7 @@ Three things make the layer of `main.ts`.
 
 A chain alone is asked over HTTP, at its public URL.
 
-```ts {4}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -71,7 +71,7 @@ A public URL is rate limited. It is for trying something: an application gives i
 A page often has a URL in production and none on a new machine. When the URL is absent, leave
 the transport out: the chain is then read at its public URL.
 
-```ts {8}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -92,7 +92,7 @@ allows it.
 On a server or in a script, [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) reads
 the variable itself. The URL is a secret, so no failure or log shows it.
 
-```ts {5}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -129,7 +129,7 @@ needs `--http.corsdomain`, and `--ws.origins` for a WebSocket.
 
 ### WebSocket
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -196,7 +196,7 @@ pipe the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193
 [`Transport.fallback`](/reference/transport/fallback/) makes one transport of several. A chain
 is piped into it as into any other.
 
-```ts {4-8}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -268,7 +268,7 @@ runs is decided at the edge: the four examples above run the same value.
 The type of a program says what it needs. A read needs a `Transport`. A program that
 subscribes needs `Subscriptions` as well, and providing HTTP alone to it is a compile error.
 
-```ts {9-10}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -286,7 +286,7 @@ Effect.runPromise(heads.pipe(Effect.provide(Http)));
 A layer is built where it is provided. Two runs that each provide the transport build two
 transports: two WebSocket connections, or two HTTP batchers that cannot share a batch.
 
-```ts {10-11}
+```ts
 import { ManagedRuntime } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -318,7 +318,7 @@ No transport records anything by itself. [`Transport.measured`](/reference/trans
 is piped after the one to measure: each request is then a span named `transport` and its
 method, counted and timed, with how it ended, its chain and the name of its transport.
 
-```ts {5}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -334,7 +334,7 @@ const Mainnet = Transport.layer(
 
 The second is for a transport that pushes, and goes with the first:
 
-```ts {7-8}
+```ts
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 

@@ -7,7 +7,7 @@ import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Send many transactions at once from one key. You write no nonce code: the signer counts.
 
-```ts title="pay.ts" {30-31}
+```ts title="pay.ts"
 import { Effect, Layer } from "effect";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -123,7 +123,7 @@ below the base fee, and keep it waiting.
 With the default, a transaction leaves when the one before it was accepted.
 `Signer.Nonces.pipelined` lets several be on their way at once.
 
-```ts {3-4}
+```ts
 import { Signer } from "@ethect/core";
 
 const Bot = Signer.privateKeyFromEnv("PRIVATE_KEY", {

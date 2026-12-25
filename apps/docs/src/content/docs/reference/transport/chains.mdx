@@ -13,7 +13,7 @@ batches. [`Transport.on`](#on) says which chain a part of a program is on, and
 
 ## Usage
 
-```ts {8-10,14-15}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -47,7 +47,7 @@ The chains come from [`@ethect/core/chains`](/reference/chains/), or from
 `Transport.chains` provides `Transport.Chains`, and no `Transport`. A call that is on no chain
 still needs its transport, so it cannot run.
 
-```ts {10,13-14}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -70,7 +70,7 @@ Effect.runPromise(height);
 a form. A chain the app has no node for fails with
 [`TransportUnknownChain`](#unknownchain).
 
-```ts {10-13}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -92,7 +92,7 @@ const heightOf = (chainId: number) =>
 Read it from the environment as a secret, and give it as it is. See
 [the `url` of `Transport.http`](/reference/transport/http/#url).
 
-```ts {4-7}
+```ts
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
@@ -108,7 +108,7 @@ const Chains = Transport.chains([
 [`Transport.fallback`](/reference/transport/fallback/) and its siblings make one transport of
 several. They pipe into a chain like any other.
 
-```ts {7-10}
+```ts
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
@@ -129,7 +129,7 @@ const Chains = Transport.chains([
 The list is an array like another: kept in a variable, built from a config, or mapped. Its
 layer still says what each of its transports needs.
 
-```ts {8-12,14,18,22}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -186,7 +186,7 @@ The chains, each as it is or piped into a transport.
 A transport that can push gives its [`Subscriptions`](/reference/transport/#subscriptions) to
 what is on its chain.
 
-```ts {5-6}
+```ts
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
@@ -203,7 +203,7 @@ Of two entries with the same id, the last one is the chain.
 `Transport.bareChains(chains)` is the same layer without the reader: the chains alone. For an app
 on several chains that reads no contract, or that picks its reader.
 
-```ts {6-9,12}
+```ts
 import { Layer } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -226,7 +226,7 @@ transport of its `Transport.on`.
 Says which chain a part of a program is on: the node of that chain is the `Transport` of
 everything inside.
 
-```ts {9,14}
+```ts
 import { Effect, Stream } from "effect";
 import { Block, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -270,7 +270,7 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 layer that takes a transport and keeps it, as [`Ens.layer`](/reference/ens/layer/) does. The names of
 an app are on mainnet: when the app reads mainnet too, both use one node.
 
-```ts {7-12}
+```ts
 import { Effect, Layer } from "effect";
 import { type Address, Call, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -315,7 +315,7 @@ const profile = (user: Address.Address) =>
 
 The chain id of the transport in context.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
