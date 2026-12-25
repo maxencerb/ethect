@@ -46,7 +46,7 @@ describe.concurrent("weth", () => {
     await expect(status(app)).toHaveText("Confirm in your wallet…");
     await app.approve();
     await expect(status(app)).toHaveText("Sent. Waiting for its block…");
-    await app.faster(10);
+    await app.faster(5);
     app.node("down");
     await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
     await app.run(Anvil.mine());
@@ -134,7 +134,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
   });
 
   test("waits for a node that is down, and goes on when it is back", async ({ app }) => {
-    await app.faster(10);
+    await app.faster(5);
     app.node("down");
     await connect(app);
     await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
@@ -159,7 +159,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
   });
 
   test("connects a wallet while the node keeps the page waiting", async ({ app }) => {
-    await app.faster(10);
+    await app.faster(5);
     app.node("silent");
     await app.page.reload();
     await connect(app);
@@ -171,7 +171,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
   test("says that a node asks for less, when it answers 429", async ({ app }) => {
     await connect(app);
     await expect(app.page.locator("#ether")).toHaveText("10,000");
-    await app.faster(10);
+    await app.faster(5);
     app.node("busy");
     await submit(app, "1", "Wrap");
     await expect(status(app)).toHaveText(/The network does not answer/);
