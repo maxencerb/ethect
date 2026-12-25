@@ -28,7 +28,7 @@ Nothing stands between the page and the chain: no runtime, no hook, no store.
 | an effect, such as `Tx.submit`  | a command, which ends with a message               |
 | a failure, such as `TxReverted` | a message like the others, with its words          |
 | a service, such as `Transport`  | a layer under the page                             |
-| data, such as a pending payment | a schema: `Tx.pendingSchema`                       |
+| data, such as a pending payment | a schema: `Tx.Pending`                             |
 
 Four parts of `effect/ui/kit` do what a page often forgets:
 

@@ -71,16 +71,16 @@ relay. [`WalletConnect.reasonOf`](/walletconnect/#reasonof) gives its reason. A 
 
 ## code
 
-- **Type:** `Stream<WalletConnect.Code | undefined, never, WalletConnect>`
+- **Type:** `Stream<Option<WalletConnect.Code>, never, WalletConnect>`
 
-The code that waits for a wallet, and `undefined` once it is no longer needed: a wallet approved, the
-user refused, the code was closed, or five minutes went by.
+The code that waits for a wallet, and none once it is no longer needed: a wallet approved, the
+user refused, the code was closed, or its `timeout` is over.
 
 ```ts {6}
-import { Effect, Stream } from "effect";
+import { Effect, type Option, Stream } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
-declare const render: (code: WalletConnect.Code | undefined) => void;
+declare const render: (code: Option.Option<WalletConnect.Code>) => void;
 
 const watch = WalletConnect.code.pipe(
   Stream.runForEach((code) => Effect.sync(() => render(code))),
@@ -94,7 +94,7 @@ const watch = WalletConnect.code.pipe(
 | `uri` | `string` | The text of the code. |
 | `cancel` | `Effect<void>` | Closes it. `Connection.connect` is interrupted, and the state is the one before the click. |
 
-**Run `cancel` when your dialog closes.** Else the click still waits, for five minutes at most. It is no
+**Run `cancel` when your dialog closes.** Else the click still waits, until the `timeout` of the code. It is no
 refusal, and nothing fails. When the user picks another wallet, `Connection` closes the code for you.
 
 ## link

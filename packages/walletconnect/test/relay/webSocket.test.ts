@@ -236,6 +236,30 @@ describe("a relay over a WebSocket", () => {
     }),
   );
 
+  for (const where of ["over a socket", "in this process"]) {
+    it.effect(`${where} is asked for what it kept, and is done once that was read`, () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* where === "over a socket"
+          ? client(live)
+          : Effect.map(Layer.build(Relay.memory), (context) => Context.get(context, Relay.Relay));
+        const sender = where === "over a socket" ? yield* client(live) : relay;
+        yield* sender.publish(message("the end"));
+        const gate = yield* Latch.make(false);
+        const read: Array<string> = [];
+        yield* relay.subscribe(topic, ({ message }) =>
+          Effect.map(gate.await, () => void read.push(message)),
+        );
+        const asking = yield* Effect.forkChild(relay.refresh(topic));
+        yield* settled;
+        assert.isUndefined(asking.pollUnsafe());
+        yield* gate.open;
+        yield* Fiber.join(asking);
+        assert.deepStrictEqual(read, ["the end"]);
+      }),
+    );
+  }
+
   it.effect("that is closed says so to who waits, and to every call after", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

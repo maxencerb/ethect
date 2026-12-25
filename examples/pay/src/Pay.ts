@@ -38,7 +38,7 @@ export const PayMessage = UiSchema.TaggedEnum({
   UpdatedField: { name: Schema.Literals(["to", "amount"]), value: Schema.String },
   SubmittedForm: {},
   SucceededCheck: { payment: Payment },
-  SucceededSign: { pending: Tx.pendingSchema },
+  SucceededSign: { pending: Tx.Pending },
   SucceededSettle: {},
   FailedPayment: { reason: Schema.String },
 });
@@ -106,7 +106,7 @@ export class SignPayment extends Command.Service<SignPayment>()("pay/SignPayment
 }
 
 export class SettlePayment extends Command.Service<SettlePayment>()("pay/SettlePayment", {
-  args: { pending: Tx.pendingSchema },
+  args: { pending: Tx.Pending },
   success: PayMessage,
 }) {
   static readonly layer = this.toLayer(

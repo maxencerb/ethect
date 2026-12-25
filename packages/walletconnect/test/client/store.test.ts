@@ -9,7 +9,7 @@ import type { Relay } from "../../src/relay.ts";
 import { connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
 import { opened, tap } from "../harness/tap.ts";
-import { alice, approving, scan } from "../harness/wallet.ts";
+import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
 /** An app that can be closed: a page, until it is left. */
 const page = (relay: Relay.Relay["Service"], kept: KeyValueStore.KeyValueStore) =>
@@ -334,6 +334,43 @@ describe("a message", () => {
       yield* relay.publish({ topic: wallet.topic, message: "", tag: 0, ttl: 300 });
       yield* Effect.orDie(wallet.ask("wc_sessionPing", {}));
       assert.deepStrictEqual(yield* service.sessions, [session]);
+    }),
+  );
+});
+
+describe("a session in a tab that heard nothing", () => {
+  it.effect("does not write what it knew over what another tab heard", () =>
+    Effect.gen(function* () {
+      const { first, kept, relay, session, wallet } = yield* visited;
+      const deaf = yield* page({ ...relay, subscribe: () => Effect.void }, kept);
+      const [other] = yield* deaf.service.sessions;
+      // the wallet takes alice away, and approves bob
+      yield* Effect.orDie(
+        wallet.ask("wc_sessionUpdate", { namespaces: approving([1, 8453, 10], [bob]) }),
+      );
+      assert.lengthOf((yield* session.get).accounts, 3);
+      const events: Array<unknown> = [];
+      other!.on("accountsChanged", (accounts: unknown) => events.push(accounts));
+      yield* Effect.orDie(
+        requested(other!, {
+          method: "wallet_switchEthereumChain",
+          params: [{ chainId: "0x2105" }],
+        }),
+      );
+      // it reads there what it did not hear
+      assert.deepStrictEqual(events, [[bob]]);
+      assert.deepStrictEqual((yield* other!.get).accounts, (yield* session.get).accounts);
+      yield* first.close;
+      yield* deaf.close;
+      const { service } = yield* page(relay, kept);
+      const [again] = yield* service.sessions;
+      assert.deepStrictEqual(yield* Effect.orDie(requested(again!, { method: "eth_accounts" })), [
+        bob,
+      ]);
+      assert.strictEqual(
+        yield* Effect.orDie(requested(again!, { method: "eth_chainId" })),
+        "0x2105",
+      );
     }),
   );
 });
