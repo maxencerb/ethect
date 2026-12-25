@@ -14,6 +14,7 @@ import { chains, metadata, start, store } from "../harness/app.ts";
 import { memory, until } from "../harness/ask.ts";
 import { settled } from "../harness/clock.ts";
 import * as Phone from "../harness/phone.ts";
+import { tap } from "../harness/tap.ts";
 import { approving, scan } from "../harness/wallet.ts";
 
 type Service = WalletConnect.WalletConnect["Service"];
@@ -192,6 +193,42 @@ describe("a page killed with its code on screen", () => {
       const wallet = yield* proposal.approve(yes);
       assert.strictEqual(given(yield* Fiber.join(waiting)).topic, wallet.topic);
       assert.strictEqual((yield* service.sessions)[0]?.topic, wallet.topic);
+    }),
+  );
+
+  it.effect("has the session a slow store has, and does not end it for its code", () =>
+    Effect.gen(function* () {
+      const near = yield* memory;
+      const kept = yield* store;
+      const page = yield* Scope.make();
+      // killed once the session is kept, and before its code is removed
+      const service = yield* Scope.provide(
+        start(near, { ...kept, remove: () => Effect.void }),
+        page,
+      );
+      const { approval, uri } = yield* service.connect();
+      const wallet = yield* (yield* scan(near, uri)).approve(yes);
+      yield* approval;
+      yield* Effect.orDie(wallet.settled);
+      yield* Scope.close(page, Exit.void);
+      const { published, relay } = tap({
+        ...near,
+        // what was read is not given again
+        subscribe: (topic, receive) =>
+          near.subscribe(topic, (message) =>
+            message.tag === 1102 ? Effect.void : receive(message),
+          ),
+      });
+      const next = yield* start(relay, {
+        ...kept,
+        get: (name) =>
+          name.includes("/session/") ? Effect.delay(kept.get(name), "1 second") : kept.get(name),
+      });
+      yield* timed(Effect.sleep("5 seconds"));
+      yield* TestClock.adjust("2 minutes");
+      yield* settled;
+      assert.strictEqual((yield* next.sessions)[0]?.topic, wallet.topic);
+      assert.deepStrictEqual(published, []);
     }),
   );
 

@@ -373,8 +373,10 @@ export const make = (
           return yield* unsupported("The wallet approved without giving a public key to agree on");
         }
         const room: Channel.Room = { topic: Keys.topicOf(key), key };
-        // it was kept before the page was closed, and is listened to as any other
-        if (sessions.known().some(({ topic }) => topic === room.topic)) return;
+        // It was kept before the page was closed, and is listened to as any other. The store says so:
+        // a slow one may not have been read yet, and the session would be ended for its code.
+        const kept = yield* Effect.orElseSucceed(sessions.all, sessions.known);
+        if (kept.some(({ topic }) => topic === room.topic)) return;
         yield* settle(room, waiting, outcome).pipe(
           // The wallet takes a session that failed here for a good one: it is told.
           Effect.tapErrorTag("RelayError", (error) =>
