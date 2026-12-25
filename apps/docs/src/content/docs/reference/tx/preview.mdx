@@ -15,7 +15,7 @@ An empty list does not mean the calls are safe: see [what is not seen](#what-is-
 
 Give `from`: without it, the sender is the zero address, which holds other tokens than the user.
 
-```ts {11-17}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Erc4626, Transport, Tx } from "@ethect/core";
@@ -65,7 +65,7 @@ An approval moves nothing, and lets somebody else take the tokens later. `approv
 are there after the calls and were not before. A program that decides by it refuses what could not
 be read: the approval of a stranger may be in `unread`.
 
-```ts {15-16}
+```ts
 import { Data, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -93,7 +93,7 @@ or take back, is not in the list.
 
 `metadata: true` also reads the `symbol` and the `decimals` of each token, in the same request.
 
-```ts {9}
+```ts
 import { BigDecimal, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -132,7 +132,7 @@ deploy a token whose symbol is `USDC`**: show the address too, or compare it wit
 The tokens are found in the events of the calls, which takes a second request when one was not
 read by the first. Name the ones you expect, and there is one request.
 
-```ts {17-21}
+```ts
 import { Data, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -168,7 +168,7 @@ Name a token that moves with no event too.
 `account` says whose balances are read, when it is not the sender: here, what a shop receives of
 a token that may keep a fee.
 
-```ts {9}
+```ts
 import { type Address, Call, Erc20, Tx } from "@ethect/core";
 
 // What is piped around `Tx.simulate` holds here too.

@@ -11,7 +11,7 @@ made from the zero address.
 
 ## Usage
 
-```ts {13-19}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
@@ -71,7 +71,7 @@ The simulation fails with [`Tx.Reverted`](/reference/tx/failures/#txreverted). `
 and `reason` is one of the errors the calls declare, or a
 [plain revert](/reference/revert/).
 
-```ts {18-21}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
@@ -104,7 +104,7 @@ measures each call as its own transaction, after the ones before it. With that m
 `gas` has one limit per call and is never `undefined`: `gas[0]` is a `bigint`, with nothing to
 check.
 
-```ts {15-17}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
@@ -128,7 +128,7 @@ const limits = (
 
 One call is a tuple of one result. It is a plain `eth_call` from the sender.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
@@ -144,7 +144,7 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 `stateOverride` changes the balance, the code or the storage of accounts for the time of the
 simulation. Here the sender is given the ether it wraps.
 
-```ts {13}
+```ts
 import { Tx, type Address } from "@ethect/core";
 import { wrap } from "./vault";
 
@@ -168,7 +168,7 @@ const wrapped = (weth: Address.Address, user: Address.Address) =>
 `blockOverride` changes the block the calls see: its `time`, its `number`. Here a deposit is
 run as it would be in ten minutes, when a limit in time may have passed.
 
-```ts {11}
+```ts
 import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
@@ -190,7 +190,7 @@ gives the sender, [`Call.block`](/reference/call/options/#block) the block,
 [`Call.stateOverride`](/reference/call/options/#stateoverride) the state and
 [`Call.blockOverride`](/reference/call/options/#blockoverride) the fields of the block.
 
-```ts {7-8}
+```ts
 import { Call, Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
 
@@ -317,7 +317,7 @@ can revert where the transaction would not. See
 [what the executor cannot do](#what-the-executor-cannot-do). With `Tx.delegate` around it, the
 named method fails with `Tx.Unsupported`: the executor would take the place of the new code.
 
-```ts {14}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 import { Vault } from "./vault";
 

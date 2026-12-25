@@ -10,7 +10,7 @@ works even when the account cannot pay.
 
 ## Usage
 
-```ts {11-14}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
@@ -59,7 +59,7 @@ The number is that of a transaction signed by a key. The operation of a
 Each call is measured after the ones before it: a deposit sees the approval it needs. The cost
 is for all of them, each as its own transaction.
 
-```ts {9-12}
+```ts
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 const cost = (
@@ -79,7 +79,7 @@ const cost = (
 `fields` holds the gas limits and the fee caps `maxFee` is counted with. Given to the send, they
 make `maxFee` the most a signer with a key pays on Ethereum.
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer, Tx } from "@ethect/core";
 
@@ -100,7 +100,7 @@ account has.
 One call has one set of fields, and its `gas` is always there. For a call that something else
 sends:
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -122,7 +122,7 @@ const gasFor = Effect.fnUntraced(function* (
 its price is another one. Price the one call it makes: the account calls itself, with the calls in
 the data.
 
-```ts {9-14}
+```ts
 import { Effect } from "effect";
 import { type Address, Call, Delegation, Tx } from "@ethect/core";
 
@@ -150,7 +150,7 @@ delegates.
 Give the [sidecar](/reference/blob/sidecar/) in `fields`, as a send takes it. `fee` and `maxFee` hold
 the gas of the blobs beside the gas of the call.
 
-```ts {7}
+```ts
 import { type Address, type Blob, Tx } from "@ethect/core";
 
 const priceOfPost = (

@@ -17,7 +17,7 @@ nothing was sent. Four failures say otherwise, and each holds what was.
 A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
 not show as a success.
 
-```ts {7-14}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -84,7 +84,7 @@ For a deposit to an L2 it is `true` too for the two other ends of
 
 A program that waits again asks it first. `settled` waits until it is known how it ended:
 
-```ts title="settled.ts" {10-17}
+```ts title="settled.ts"
 import { Effect, Schedule } from "effect";
 import { type Call, Err, Tx } from "@ethect/core";
 
@@ -126,7 +126,7 @@ A call reverted: in its block, or before anything was sent.
 | `cause` | [`RpcError`](/reference/errors/rpc-error/) or [`TransportError`](/reference/errors/transport-error/), optional | what the node said of a call that failed and did not revert, such as one that ran out of gas, of a revert that a wallet gives in words alone, or why a transaction could not be run again |
 | `message` | `string` | which call, by its place when there are several, its function and its contract, and the message of the reason. With a `cause`, what the node said follows |
 
-```ts {8-12}
+```ts
 import { Effect } from "effect";
 import { type Call, type Revert, Tx } from "@ethect/core";
 
@@ -201,7 +201,7 @@ withdraw(5, 0xf39f…2266, 0xf39f…2266) at 0x5fbd…0aa3 reverted: it ran out 
 Send it again: the estimate is made anew. If you set `gas`, raise it first: the same limit runs out
 again. When it happens often, raise [`Tx.GasMargin`](/reference/tx/gas-margin/).
 
-```ts {13-17}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc4626, Tx } from "@ethect/core";
 
@@ -263,7 +263,7 @@ wire with its reason only when the class of the reason is listed. `errors` are t
 the classes, [`Err.schema`](/reference/err/schema/) of each: a program that sends ships none of
 the machinery of custom errors.
 
-```ts {11-13,16,24}
+```ts
 import { Schema } from "effect";
 import { Abi, Err, Tx } from "@ethect/core";
 
@@ -324,7 +324,7 @@ on the state before its block, once on the state after. When both revert alike, 
 reason. When they do not, the `reason` is `Tx.Unexplained`, which says what is `likely`. Rarely, a
 transaction reverts alike before and after its block, and otherwise in it.
 
-```ts {17-21}
+```ts
 import { Effect } from "effect";
 import { Abi, type Address, Contract, Erc4626, Signer, Tx } from "@ethect/core";
 
@@ -438,7 +438,7 @@ another hash, sped up in the wallet.
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
 
-```ts {8-12}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { settled } from "./settled";
@@ -486,7 +486,7 @@ Only two transactions at the same nonce can never both be paid. With a
 [local key](/reference/signer/private-key/), send a lost payment again at the nonce it had.
 Anywhere else, both may be mined.
 
-```ts {7-12}
+```ts
 import { Effect } from "effect";
 import { type Call, type Hash, Tx } from "@ethect/core";
 
@@ -616,7 +616,7 @@ With line breaks added:
 A list can stop half way, or lose its answer. Both say what went out, so what is left can be sent
 later.
 
-```ts {9-24}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { settled } from "./settled";
