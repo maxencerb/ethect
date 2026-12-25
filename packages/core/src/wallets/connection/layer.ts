@@ -26,6 +26,9 @@
  * disconnect              eth_accounts: the wallet lost its chains, which may be for a moment
  *                           accounts → the accounts. None, or a failure → disconnected
  *
+ * switchChain(chain)      nothing while the wallet shows a payment, or typed data, for another chain:
+ *                         see `signer/wallet/chain.ts`. Then the wallet is asked, and where it is after
+ *
  * reconnect               see `reconnect.ts`
  *
  * disconnect              the wallet is let go, state → disconnected, `left`
@@ -52,6 +55,7 @@ import type * as Chain from "../../chain/Chain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError } from "../../signer/errors.ts";
+import * as Chains from "../../signer/wallet/chain.ts";
 import { listen } from "../../signer/wallet/link.ts";
 import { type Wallet as Listed, Wallets } from "../service.ts";
 import { type Asking, type Kept, leaving, type Open, settle, shown } from "./kept.ts";
@@ -527,7 +531,15 @@ export const layer = (
       const switchChain = Effect.fnUntraced(function* (chain: number | Chain.Any) {
         const wallet = yield* current;
         const asked = typeof chain === "number" ? chain : chain.id;
-        const chainId = yield* over(wallet.provider)(switchTo(chain));
+        const link = over(wallet.provider);
+        // A payment that waits in the wallet may go out on the chain it is moved to.
+        const { moved } = yield* Chains.make(
+          link,
+          "switch",
+          undefined,
+          Chains.deskOf(wallet.provider),
+        );
+        const chainId = yield* moved(asked, link(switchTo(chain)));
         // Not every wallet says `chainChanged`: the state has what the wallet answered.
         yield* wallet.answered(chainId);
         if (chainId !== asked) {

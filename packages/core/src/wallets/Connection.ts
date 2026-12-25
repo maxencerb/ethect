@@ -151,7 +151,8 @@ export const disconnect: Effect.Effect<void, never, Connection> = Connection.use
 
 /**
  * Asks the wallet to change chain. With a `Chain`, a wallet that does not know the chain is offered
- * to add it.
+ * to add it. While the wallet shows a payment for another chain, it is not asked, and this fails with
+ * `SignerError` `RequestPending`: Rainbow would send that payment on the new one.
  */
 export const switchChain = (
   chain: number | Chain.Any,

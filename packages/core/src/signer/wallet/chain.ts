@@ -26,12 +26,16 @@
  * before the page was loaded again is there and not known here: the wallets keep it, and it can be
  * moved.
  *
+ * All that talks to one provider shares this: two signers of one wallet, and a button that moves it
+ * with `Connection.switchChain`.
+ *
  * A signer that follows a connection gives it each of these answers.
  */
 import { Effect, Exit, Fiber, Option, Scope, Semaphore } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { type SignerRejected, SignerError } from "../errors.ts";
 import { failure, orUnknownChain, refusal } from "./failures.ts";
+import type * as Eip1193 from "../../transport/Eip1193.ts";
 import type { Link } from "./link.ts";
 
 /** What a wallet does when a signature is for another chain than the one it is on. */
@@ -51,7 +55,33 @@ export interface Chain {
     chainId: number,
     sign: Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | SignerRejected | SignerError>;
+  /**
+   * Has the wallet moved to a chain by what `move` asks it, and by nothing while it shows a prompt
+   * for another chain. A signature on its way there is waited for, as one signature waits for
+   * another.
+   */
+  readonly moved: <A, E>(
+    chainId: number,
+    move: Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E | SignerError>;
 }
+
+/** Whose turn it is with a wallet, and the prompts it has not answered. */
+export interface Desk {
+  readonly one: Semaphore.Semaphore;
+  readonly shown: Set<{ readonly chainId: number }>;
+}
+
+const newDesk = (): Desk => ({ one: Semaphore.makeUnsafe(1), shown: new Set() });
+
+const desks = new WeakMap<Eip1193.Provider, Desk>();
+
+/** The one of a provider, whoever asks it something. */
+export const deskOf = (provider: Eip1193.Provider): Desk => {
+  const known = desks.get(provider) ?? newDesk();
+  desks.set(provider, known);
+  return known;
+};
 
 /**
  * How long a signature with no answer keeps the next one waiting. A wallet that shows one prompt at
@@ -59,6 +89,12 @@ export interface Chain {
  * there once that one is over, and not at the same moment.
  */
 const HELD = "61 seconds";
+
+const open = (waits: number, wanted: number) =>
+  new SignerError({
+    reason: { _tag: "RequestPending" },
+    message: `The wallet still asks its user to sign for chain ${waits}, and this is for chain ${wanted}: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, or close it`,
+  });
 
 const mismatch = (message: string) =>
   new SignerError({ reason: { _tag: "ChainMismatch" }, message });
@@ -70,8 +106,9 @@ export const make = (
   wallet: Link,
   onWrongChain: OnWrongChain,
   told: Told = () => Effect.void,
+  { one, shown }: Desk = newDesk(),
 ): Effect.Effect<Chain> =>
-  Effect.gen(function* () {
+  Effect.sync(() => {
     // Asked each time: a user changes chain in the wallet, and not every wallet says so.
     const current = wallet(Wallet.chainId()).pipe(
       Effect.mapError(failure("say which chain it is on")),
@@ -94,9 +131,6 @@ export const make = (
           error._tag === "SignerError" ? error : refusal(`switch to chain ${chainId}`)(error),
         ),
       );
-
-    /** The prompts the wallet has not answered. */
-    const shown = new Set<{ readonly chainId: number }>();
 
     /** Asks the wallet, and notes that it shows a prompt until it answers, whoever waits for it. */
     const prompting = <A, E>(chainId: number, sign: Effect.Effect<A, E>): Effect.Effect<A, E> =>
@@ -125,10 +159,7 @@ export const make = (
         );
       }
       if ([...shown].some((prompt) => prompt.chainId === before)) {
-        return yield* new SignerError({
-          reason: { _tag: "RequestPending" },
-          message: `The wallet still asks its user to sign for chain ${before}, and this is for chain ${chainId}: once the wallet is moved, it may sign the first one there. Answer the request that waits in the wallet, or close it`,
-        });
+        return yield* open(before, chainId);
       }
       yield* switchTo(chainId);
       if (isLate()) return;
@@ -140,8 +171,6 @@ export const make = (
         );
       }
     });
-
-    const one = yield* Semaphore.make(1);
 
     /**
      * Runs an effect when it is its turn. The turn is a scope of its own, which has the permit: it
@@ -185,6 +214,19 @@ export const make = (
           Option.match({ onNone: () => signed, onSome: Effect.succeed }),
         );
         return signed;
+      },
+      moved: <A, E>(chainId: number, move: Effect.Effect<A, E>) => {
+        /** At once for a prompt that is there, and again when its turn comes. */
+        const still = Effect.suspend(() => {
+          const other = [...shown].find((prompt) => prompt.chainId !== chainId);
+          return other === undefined ? Effect.void : Effect.fail(open(other.chainId, chainId));
+        });
+        const now = Effect.andThen(still, move);
+        // Where every prompt is for that chain, the wallet may go there under them.
+        return Effect.andThen(
+          still,
+          Effect.suspend(() => (shown.size > 0 ? now : turn(() => now))),
+        );
       },
     };
   });

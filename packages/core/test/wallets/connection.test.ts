@@ -27,10 +27,12 @@ import {
   asked,
   bob,
   gives,
+  HASH,
   node,
   on,
   paramsOf,
   refuses,
+  submission,
   tagged,
   wallet as scripted,
 } from "../signer/wallet/scripted.ts";
@@ -1345,6 +1347,93 @@ describe("Connection.switchChain", () => {
       assert.deepStrictEqual(yield* Connection.get, connectedTo("odd.wallet", [alice], 137));
     }).pipe(app()),
   );
+
+  describe("while a payment waits in the wallet", () => {
+    /** A wallet that sends on the chain it is on when its user approves, as Rainbow does. */
+    const rainbow = Effect.gen(function* () {
+      const approval = yield* Deferred.make<void>();
+      const sent: Array<number> = [];
+      const { provider, state } = on(1, {
+        eth_requestAccounts: gives([alice]),
+        eth_sendTransaction: () =>
+          Effect.map(Deferred.await(approval), () => {
+            sent.push(state.chainId);
+            return HASH;
+          }),
+      });
+      yield* Connection.connect(listed("me.rainbow", provider));
+      return { approve: Deferred.succeed(approval, undefined), provider, sent };
+    });
+    const pay = Effect.flatMap(Signer.Sender, (sender) => sender.submit(submission));
+
+    it.effect("does not move it: the payment would go out on the other chain", () =>
+      Effect.gen(function* () {
+        const { approve, provider, sent } = yield* rainbow;
+        const paying = yield* Effect.forkChild(pay);
+        yield* turn;
+        for (const chain of [10, optimism]) {
+          const error = yield* Effect.flip(Connection.switchChain(chain));
+          assert.strictEqual(tagged(error), "SignerError RequestPending");
+          assert.include(error.message, "still asks its user to sign for chain 1");
+        }
+        assert.notInclude(asked(provider), "wallet_switchEthereumChain");
+        // The chain it is on is no other one, and nobody is made to wait for it.
+        yield* Connection.switchChain(1);
+        yield* approve;
+        yield* Fiber.join(paying);
+        assert.deepStrictEqual(sent, [1]);
+        // Nothing waits any more.
+        yield* Connection.switchChain(10);
+        assert.deepStrictEqual(yield* Connection.get, connectedTo("me.rainbow", [alice], 10));
+      }).pipe(Effect.provide(Signer.connected()), app(), node()),
+    );
+
+    it.effect("nor for one that the page gave up, or that another signer asked", () =>
+      Effect.gen(function* () {
+        const { approve, provider, sent } = yield* rainbow;
+        const paying = yield* Effect.forkChild(
+          pay.pipe(Effect.provide(Signer.wallet(provider), { local: true })),
+        );
+        yield* turn;
+        yield* Fiber.interrupt(paying);
+        const error = yield* Effect.flip(Connection.switchChain(10));
+        assert.strictEqual(tagged(error), "SignerError RequestPending");
+        yield* approve;
+        yield* turn;
+        assert.deepStrictEqual(sent, [1]);
+      }).pipe(app(), node()),
+    );
+
+    it.effect("a payment waits for a switch its user is asked about", () =>
+      Effect.gen(function* () {
+        const switching = yield* Deferred.make<void>();
+        const provider = scripted({
+          eth_requestAccounts: gives([alice]),
+          eth_chainId: () =>
+            Effect.map(Deferred.isDone(switching), (done) => (done ? "0xa" : "0x1")),
+          wallet_switchEthereumChain: () => Effect.as(Deferred.await(switching), null),
+          eth_sendTransaction: gives(HASH),
+        });
+        yield* Connection.connect(listed("me.rainbow", provider));
+        const moving = yield* Effect.forkChild(Connection.switchChain(10));
+        yield* turn;
+        const paying = yield* Effect.forkChild(Effect.exit(pay));
+        yield* turn;
+        assert.notInclude(asked(provider), "eth_sendTransaction");
+        yield* Deferred.succeed(switching, undefined);
+        yield* Fiber.join(moving);
+        yield* Fiber.await(paying);
+        // It then finds the wallet elsewhere, and asks to go back before it signs.
+        assert.deepStrictEqual(asked(provider).slice(2), [
+          "wallet_switchEthereumChain",
+          "eth_chainId",
+          "eth_chainId",
+          "wallet_switchEthereumChain",
+          "eth_chainId",
+        ]);
+      }).pipe(Effect.provide(Signer.connected()), app(), node()),
+    );
+  });
 
   it.effect("fails as a value for any other answer", () =>
     Effect.gen(function* () {

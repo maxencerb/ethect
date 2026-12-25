@@ -95,9 +95,8 @@ approve the payment. On 24 December 2026:
   waits.
 
 A [`Signer`](/reference/signer/wallet/#behavior) does not move a wallet in that state: the next
-signature, for another chain, fails with `SignerError` `RequestPending`. Tell the person to answer
-the request that waits, or to close it. `Connection.switchChain` does move it: turn your chain
-selector off while a signature is open.
+signature, for another chain, fails with `SignerError` `RequestPending`, and so does
+`Connection.switchChain`. Tell the person to answer the request that waits, or to close it.
 
 **Do not tell them to load the page again.** All four wallets keep the payment, and the new page does
 not know of it: its next signature may move the wallet. The window of Rainbow went from Base to

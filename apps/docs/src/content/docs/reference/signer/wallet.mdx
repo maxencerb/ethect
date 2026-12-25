@@ -328,11 +328,11 @@ phone does not hold the wait up.
 - **A transaction names its chain.** `chainId` is in what the wallet is asked to send. Rabby
   refuses one for another chain than its own, and it fails with `ChainMismatch`. MetaMask,
   Rainbow and Ambire do not read it.
-- **Three things can still move a wallet under a request.**
-  [`Connection.switchChain`](/reference/connection/switch-chain/): do not offer another chain while a
-  signature is open. The user, who picks another chain in the wallet. And a page that was loaded
-  again: the request stays [open in the wallet](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits),
-  and the new page does not know of it.
+- **Two things can still move a wallet under a request.** The user, who picks another chain in the
+  wallet. And a page that was loaded again: the request stays
+  [open in the wallet](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits), and the new
+  page does not know of it. [`Connection.switchChain`](/reference/connection/switch-chain/) is refused
+  as a signature is.
 - **The wallet's chain is asked before every signature.** `eth_chainId`, each time, and nothing
   it said before is kept: a user changes chain in the wallet, and not every wallet says so.
 - **A switch is checked.** After `wallet_switchEthereumChain`, the wallet is asked `eth_chainId`

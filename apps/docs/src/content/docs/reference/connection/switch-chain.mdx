@@ -132,6 +132,10 @@ for a wallet to add it.
 
 ## Behavior
 
+- **It moves no wallet under a payment.** While the wallet shows a transaction, or typed data, for
+  another chain, it fails with `SignerError` `RequestPending`, and the wallet is asked nothing. Rainbow
+  sends an open payment on the chain it is on when the user approves. A payment left open before the
+  page was loaded again is not known here: [it can still be moved](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits).
 - **The wallet is asked where it is afterwards.** Not every wallet says that it changed
   chain. After the switch, `eth_chainId` is asked, and the state has that answer.
 - **A switch is checked.** A wallet that answers yes and is still on another chain fails with
@@ -156,7 +160,7 @@ for a wallet to add it.
 | `SignerError` | `Disconnected` | no wallet is connected, or it answered `4900`, `4901` |
 | `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain, and no `Chain` was given. `cause` is the wallet's error |
 | `SignerError` | `ChainMismatch` | the wallet said it switched, and is on another chain |
-| `SignerError` | `RequestPending` | the wallet is already asking its user something: tell them to open it |
+| `SignerError` | `RequestPending` | the wallet is already asking its user something: tell them to open it. Or it shows a payment for another chain, and was not asked |
 | `SignerError` | `Unsupported` | `4200`, `-32601`, `-32004`: the wallet does not have the method |
 | `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause`, or the `CodecError` of an answer that cannot be read |
 
@@ -167,6 +171,7 @@ for a wallet to add it.
 Only the wallet is asked.
 
 <Requests>
+  <Case when="the wallet shows a transaction, or typed data, for another chain" fails='`SignerError` `RequestPending`'>no request</Case>
   <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
   <Case when="4902 or -32600, and a `Chain` was given">
     <Request to="wallet" method="wallet_addEthereumChain({ chainId, chainName, nativeCurrency, rpcUrls, blockExplorerUrls })" />

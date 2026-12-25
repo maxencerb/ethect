@@ -27,7 +27,7 @@ const linked = (
   Effect.gen(function* () {
     const context = yield* Layer.build(eip1193(provider));
     const wallet: Link = Effect.provideService(Transport, Context.get(context, Transport));
-    const chain = yield* Chain.make(wallet, onWrongChain, told);
+    const chain = yield* Chain.make(wallet, onWrongChain, told, Chain.deskOf(provider));
     const accounts = wallet(Wallet.accounts()).pipe(Effect.mapError(failure("give its accounts")));
     return { wallet, chain, accounts };
   });
