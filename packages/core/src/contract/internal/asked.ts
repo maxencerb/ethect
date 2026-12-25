@@ -5,7 +5,6 @@
  */
 import { Predicate } from "effect";
 import type * as Hex from "../../primitives/Hex.ts";
-import { reads } from "./bound.ts";
 import type { Any } from "./call.ts";
 import { inLine, shown } from "./text.ts";
 
@@ -127,8 +126,9 @@ export const hint = (error: object): string => {
   const count = callsBeside(error);
   if (count === undefined) {
     if (!isNamed) return "";
-    // an old token refuses a transfer with a bare `require`
-    const isWrite = typeof call.data === "object" && !reads(call.data.fn);
+    // An old token refuses a transfer with a bare `require`. Asked here, and not of `bound.ts`:
+    // a program that only reads the chain ships none of it.
+    const isWrite = typeof call.data === "object" && call.data.fn.mutability.endsWith("payable");
     return `: there may be no such function there${isWrite ? ", or it refuses without saying why" : ""}`;
   }
   const missing = isNamed ? ", or there is no such function there" : "";
