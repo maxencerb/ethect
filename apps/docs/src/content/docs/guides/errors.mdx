@@ -355,8 +355,8 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
 | `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization. `reason` says why |
 | `BlobError` | [`Blob`](/reference/blob/#failures) | A blob that cannot be written, proven or found. `reason` says which |
-| `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none. `reason` says which |
-| `InvalidHexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
+| `AddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none. `reason` says which |
+| `HexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |
 | `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
 | `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
@@ -389,7 +389,7 @@ A send that is short of ether is a `SignerError`, never an `RpcError`.
 What a function can fail with is in its type, and in the **Errors** table of its reference
 page. [Failures](/reference/tx/failures/) has every field of the six failures of a send.
 
-Every failure in the table is a plain class. Those above `InvalidAddressError` have a Schema,
+Every failure in the table is a plain class. Those above `AddressError` have a Schema,
 which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts,
 `TxUnexplained`, the five failures of a send, `SignerRejected`, `SignerError`,
 `TransportUnknownChain`, `EnsError`, `SafeAppError`, `SafeError`, `SafeQueueError`,
@@ -414,7 +414,7 @@ writes no failure ships no Schema for them.
 - **A message holds no secret when the URL is `Redacted`.** A server whose failures cross a
   wire reads its URL with `Config.Redacted`.
 
-`InvalidAddressError`, `InvalidHexError`, `AmountError` and `SignatureError` are not Schemas:
+`AddressError`, `HexError`, `AmountError` and `SignatureError` are not Schemas:
 they are what reading a person's input fails with, and a program that only does that ships
 nothing of Schema. Nor are `TransactionError`, for the same reason, and `MnemonicError` and
 `KeystoreError`: a phrase and a password stay where they are typed. Nor are the four of a sign-in: a server answers with their `message`.

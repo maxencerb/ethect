@@ -146,7 +146,8 @@ These failures have one:
 | [`TransactionError`](/reference/transaction/#failures) | `UnsupportedType`, `InvalidField`, `InvalidBytes` | |
 | [`MnemonicError`](/reference/mnemonic/#failures) | `WordCount`, `UnknownWord`, `Checksum` | |
 | [`KeystoreError`](/reference/keystore/#errors) | `WrongPassword`, `InvalidFile` | |
-| [`InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | `Length`, `Characters`, `Checksum` | |
+| [`AddressError`](/reference/primitives/address/#error) | `Length`, `Characters`, `Checksum` | |
+| [`HexError`](/reference/primitives/hex/#error) | `Characters`, `Length`, `NotText` | |
 | [`AmountError`](/reference/primitives/amount/#error) | `Empty`, `NotANumber`, `TooManyDecimals` | |
 | [`SiweRefused`](/reference/siwe/verify/#refused) | `Domain`, `Expired`, `Nonce` | |
 | [`SafeError`](/reference/safe/#failures) | `NotAnOwner`, `NotEnough`, `Nonce` | |
@@ -189,15 +190,15 @@ layer. The main APIs have more, such as `TxReverted` and `SignerRejected`: the
 | Error | Raised by | When |
 | --- | --- | --- |
 | [`AbiError.AbiError`](/reference/errors/abi-error/) | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Call`](/reference/call/) and [`Tx`](/reference/tx/) | a value is not what its Solidity type allows, or bytes are not its encoding |
-| [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
-| [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
+| [`Address.Error`](/reference/primitives/address/#error) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
+| [`Hex.Error`](/reference/primitives/hex/#error) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
 | [`Amount.Error`](/reference/primitives/amount/#error) | [`Amount.parse`](/reference/primitives/amount/#parse) | the text is no amount of the token, or the decimals are none |
 | [`Deploy.NotDeployed`](/reference/deploy/#notdeployed) | [`Deploy.deployed`](/reference/deploy/#deployed), [`Deploy.find`](/reference/deploy/#find) | there is no contract to give the address of |
 | [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
 
 `AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it
 can be declared in the failure of a query or of a command, and crosses a wire as its tag and its
-message. `Address.InvalidAddressError`, `Hex.InvalidHexError` and `Amount.Error` are not:
+message. `Address.Error`, `Hex.Error` and `Amount.Error` are not:
 they are what parsing a person's input fails with, and a program that only parses ships nothing
 of Schema. `AnvilError` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.

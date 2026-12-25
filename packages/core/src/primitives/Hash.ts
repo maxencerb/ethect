@@ -22,18 +22,19 @@ export const schema: schema = Hex.sized(32);
 export const isHash = (u: unknown): u is Hash => Hex.isHex(u) && u.length === 66;
 
 /** Pure variant of {@link make}, for callers that compose `Result`s. */
-export const makeResult = (value: string): Result.Result<Hash, Hex.InvalidHexError> =>
+export const makeResult = (value: string): Result.Result<Hash, Hex.Error> =>
   isHash(value)
     ? Result.succeed(value.toLowerCase() as Hash)
     : Result.fail(
-        new Hex.InvalidHexError({
+        new Hex.Error({
+          reason: { _tag: Hex.isHex(value) ? "Length" : "Characters" },
           value,
           message: `Expected a 0x-prefixed 32-byte hash, got ${typed(value)}`,
         }),
       );
 
 /** Validates a hash, one that a person pasted for example, and gives it in lowercase. */
-export const make = (value: string): Effect.Effect<Hash, Hex.InvalidHexError> =>
+export const make = (value: string): Effect.Effect<Hash, Hex.Error> =>
   Effect.fromResult(makeResult(value));
 
 /**
@@ -43,7 +44,7 @@ export const make = (value: string): Effect.Effect<Hash, Hex.InvalidHexError> =>
 export const keccak256 = (bytes: Uint8Array): Hash => Hex.fromBytes(keccak_256(bytes));
 
 /** Keccak-256 of the bytes a hex string stands for, as Solidity hashes a `bytes`. */
-export const keccak256Hex = (hex: Hex.Hex): Effect.Effect<Hash, Hex.InvalidHexError> =>
+export const keccak256Hex = (hex: Hex.Hex): Effect.Effect<Hash, Hex.Error> =>
   Effect.map(Hex.toBytes(hex), keccak256);
 
 const encoder = new TextEncoder();

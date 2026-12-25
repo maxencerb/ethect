@@ -11,6 +11,7 @@ import {
   Blob,
   Delegation,
   Err,
+  Hex,
   Keystore,
   Signer,
   Transaction,
@@ -227,10 +228,17 @@ failure<Amount.Error>((reason) => new Amount.Error({ reason, value: "", message 
   TooManyDecimals: bare,
   InvalidDecimals: bare,
 });
-failure<Address.InvalidAddressError>(
-  (reason) => new Address.InvalidAddressError({ reason, value: "0x", message }),
-  { Length: bare, Characters: bare, Checksum: bare, Nonce: bare },
-);
+failure<Address.Error>((reason) => new Address.Error({ reason, value: "0x", message }), {
+  Length: bare,
+  Characters: bare,
+  Checksum: bare,
+  Nonce: bare,
+});
+failure<Hex.Error>((reason) => new Hex.Error({ reason, value: "0x", message }), {
+  Characters: bare,
+  Length: bare,
+  NotText: bare,
+});
 failure<Siwe.Refused>((reason) => new Siwe.Refused({ reason, message }), {
   Domain: bare,
   Scheme: bare,

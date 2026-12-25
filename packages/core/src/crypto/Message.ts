@@ -13,7 +13,7 @@ const encoder = new TextEncoder();
 /** The digest of a message: text as its UTF-8 bytes, `raw` as those bytes. */
 export const digest = (
   message: string | { readonly raw: Hex.Hex },
-): Result.Result<Hash.Hash, Hex.InvalidHexError> =>
+): Result.Result<Hash.Hash, Hex.Error> =>
   Result.map(
     typeof message === "string"
       ? Result.succeed(encoder.encode(message))

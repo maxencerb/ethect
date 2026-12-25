@@ -42,7 +42,7 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`trimStart`, `trimEnd`](#trimstart-and-trimend) | function | Removes the zero bytes of one side. |
 | [`Check`](#check) | reference | How the hex of a node's answers is checked: `"shape"` or `"strict"`. |
 | [`withCheck`](#withcheck) | function | Checks the hex of every answer inside an effect one way. |
-| [`InvalidHexError`](#invalidhexerror) | error | What `toBytes`, `toUtf8` and `Address.fromCreate2` fail with. |
+| [`Error`](#error) | error | What `toBytes`, `toUtf8`, `Hash.make` and `Address.fromCreate2` fail with. Its `_tag` is `"HexError"`. |
 
 ## Hex
 
@@ -167,7 +167,7 @@ const program = Effect.gen(function* () {
 ```
 
 - **Parameters:** `hex` (`string`).
-- **Returns:** `Effect<Uint8Array, Hex.InvalidHexError>`.
+- **Returns:** `Effect<Uint8Array, Hex.Error>`.
 
 An odd number of digits is read with a zero in front, as a number is: `"0x123"` is the two
 bytes `01 23`, which is also what [`size`](#size) counts.
@@ -180,7 +180,7 @@ import { Hex } from "@ethect/core";
 
 const length = Hex.toBytes("0xzz").pipe(
   Effect.map((bytes) => bytes.length),
-  Effect.catchTag("InvalidHexError", () => Effect.succeed(0)),
+  Effect.catchTag("HexError", () => Effect.succeed(0)),
 );
 ```
 
@@ -198,7 +198,7 @@ const bytes = Result.isSuccess(result) ? result.success : new Uint8Array();
 ```
 
 - **Parameters:** `hex` (`string`).
-- **Returns:** `Result<Uint8Array, Hex.InvalidHexError>`. `toBytes` is this function lifted
+- **Returns:** `Result<Uint8Array, Hex.Error>`. `toBytes` is this function lifted
   into an `Effect`.
 
 ## fromUtf8
@@ -230,7 +230,7 @@ const program = Effect.gen(function* () {
 ```
 
 - **Parameters:** `hex` (`Hex.Hex`).
-- **Returns:** `Effect<string, Hex.InvalidHexError>`. Bytes that are not valid UTF-8 fail.
+- **Returns:** `Effect<string, Hex.Error>`. Bytes that are not valid UTF-8 fail.
   They are never replaced by `�`.
 - **A `bytes32` that holds text** ends with zeros. Remove them first:
   `Hex.toUtf8(Hex.trimEnd(word))`.
@@ -240,7 +240,7 @@ const program = Effect.gen(function* () {
 The same as a `Result`, for code that is not inside an `Effect`.
 
 - **Parameters:** `hex` (`Hex.Hex`).
-- **Returns:** `Result<string, Hex.InvalidHexError>`.
+- **Returns:** `Result<string, Hex.Error>`.
 
 ## size
 
@@ -394,13 +394,17 @@ const receipt = (hash: Hex.Hex) =>
 - **A subscription.** What it pushes follows the check of the effect that runs the stream.
   To give one to the stream itself: `Stream.provideService(stream, Hex.Check, "strict")`.
 
-## InvalidHexError
+## Error
 
-The error `toBytes`, `toUtf8` and their `Result` forms fail with.
+`Hex.Error` is the error `toBytes`, `toUtf8` and their `Result` forms fail with, and
+[`Hash.make`](/reference/primitives/hash/#make).
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `_tag` | `"InvalidHexError"` | the tag `Effect.catchTag` matches |
+| `_tag` | `"HexError"` | the tag `Effect.catchTag` matches |
+| `reason` | `Characters` | it does not start with `0x`, or a character after that is no hex digit |
+| | `Length` | it is hex, of another number of bytes than what it is for: a hash has 32 |
+| | `NotText` | of `toUtf8` alone: the bytes are no UTF-8 |
 | `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it |
 
@@ -427,5 +431,5 @@ text, and so does the error printed as an object, with `console.log` or `JSON.st
   arguments in the case each came in.
 - **Whole bytes.** `slice`, `padStart`, `padEnd` and the two trims count bytes. An odd number of
   digits is read with a zero in front, as `toBytes` does.
-- **Two kinds of failure.** `toBytes` fails with an `InvalidHexError`. A schema fails with a
+- **Two kinds of failure.** `toBytes` fails with a `HexError`. A schema fails with a
   `SchemaError`, which a method reports as a `CodecError`.

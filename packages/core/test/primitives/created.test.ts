@@ -105,7 +105,7 @@ describe("Address.fromCreate2", () => {
       const from = Address.zero;
       const initCodeHash = Hash.keccak256Utf8("");
       const error = yield* Effect.flip(Address.fromCreate2({ from, salt: "0x01", initCodeHash }));
-      assert.strictEqual(error._tag, "InvalidHexError");
+      assert.strictEqual(error._tag, "HexError");
       assert.strictEqual(error.value, "0x01");
       assert.strictEqual(error.message, "Expected 32 bytes in salt, got 0x01");
       assert.strictEqual<string>(

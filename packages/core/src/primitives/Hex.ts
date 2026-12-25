@@ -14,8 +14,19 @@ import { typed } from "../internal/quoted.ts";
  */
 export type Hex = `0x${string}`;
 
-/** A string that is not valid hex, or not hex of the expected length. */
-export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
+/** A string that is not valid hex, not hex of the expected length, or not that of a text. */
+class HexError extends Data.TaggedError("HexError")<{
+  /**
+   * What is wrong with it:
+   *
+   * - `Characters`: it does not start with `0x`, or a character after that is no hex digit
+   * - `Length`: it is hex, of another number of bytes than what it is for: a hash has 32
+   * - `NotText`: of {@link toUtf8} alone. The bytes are no UTF-8
+   */
+  readonly reason:
+    | { readonly _tag: "Characters" }
+    | { readonly _tag: "Length" }
+    | { readonly _tag: "NotText" };
   /**
    * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
    * such as a private key, so do not log it.
@@ -24,6 +35,8 @@ export class InvalidHexError extends Data.TaggedError("InvalidHexError")<{
   /** What is wrong with it. A text of more than 42 characters is not quoted: its length is said. */
   readonly message: string;
 }> {}
+
+export { HexError as Error };
 
 // What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
 // build marks pure: a program that reads no hex drops it. `Quantity`, `crypto/bytes.ts` and
@@ -184,14 +197,15 @@ const wholeBytes = (digits: string) => (digits.length % 2 === 0 ? digits : `0${d
 
 const invalidHex = (hex: string) =>
   Result.fail(
-    new InvalidHexError({
+    new HexError({
+      reason: { _tag: "Characters" },
       value: hex,
       message: `Expected a 0x-prefixed hex string, got ${typed(hex)}`,
     }),
   );
 
 /** Pure parser behind {@link toBytes}, for callers that compose `Result`s. */
-export const toBytesResult = (hex: string): Result.Result<Uint8Array, InvalidHexError> => {
+export const toBytesResult = (hex: string): Result.Result<Uint8Array, HexError> => {
   // a number out of a JSON body is no text, whatever its type says
   if (typeof hex !== "string" || !hex.startsWith("0x")) return invalidHex(hex);
   const digits = hex.length - 2;
@@ -223,7 +237,7 @@ export const toBytesResult = (hex: string): Result.Result<Uint8Array, InvalidHex
  * Decodes a hex string into bytes. An odd number of digits is read with a zero
  * in front, as {@link size} counts it: `0x123` is the two bytes `01 23`.
  */
-export const toBytes = (hex: string): Effect.Effect<Uint8Array, InvalidHexError> =>
+export const toBytes = (hex: string): Effect.Effect<Uint8Array, HexError> =>
   Effect.fromResult(toBytesResult(hex));
 
 /** Number of bytes {@link toBytes} reads from a hex string. */
@@ -282,15 +296,19 @@ export const trimEnd = (hex: Hex): Hex => {
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** {@link toUtf8} as a `Result`, for callers that compose `Result`s. */
-export const toUtf8Result = (hex: Hex): Result.Result<string, InvalidHexError> =>
+export const toUtf8Result = (hex: Hex): Result.Result<string, HexError> =>
   Result.flatMap(toBytesResult(hex), (bytes) =>
     Result.try({
       try: () => utf8.decode(bytes),
       catch: () =>
-        new InvalidHexError({ value: hex, message: `Expected UTF-8 bytes, got ${typed(hex)}` }),
+        new HexError({
+          reason: { _tag: "NotText" },
+          value: hex,
+          message: `Expected UTF-8 bytes, got ${typed(hex)}`,
+        }),
     }),
   );
 
 /** The text whose UTF-8 bytes these are. Bytes that are no UTF-8 fail. */
-export const toUtf8 = (hex: Hex): Effect.Effect<string, InvalidHexError> =>
+export const toUtf8 = (hex: Hex): Effect.Effect<string, HexError> =>
   Effect.fromResult(toUtf8Result(hex));

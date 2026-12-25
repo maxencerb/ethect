@@ -5,7 +5,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 export type Failure =
   | Signer.Rejected
   | Signer.Error
-  | Address.InvalidAddressError
+  | Address.Error
   | Amount.Error
   | Tx.Failure<never, Transport.UnknownChain>;
 

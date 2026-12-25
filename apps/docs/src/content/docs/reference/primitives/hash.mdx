@@ -81,7 +81,7 @@ const receiptOf = Effect.fnUntraced(function* (pasted: string) {
 ```
 
 - **Parameters:** `value` (`string`).
-- **Returns:** `Effect<Hash.Hash, Hex.InvalidHexError>`. It takes any letter case and gives
+- **Returns:** `Effect<Hash.Hash, Hex.Error>`. It takes any letter case and gives
   lowercase. It fails on what is no 32 bytes of hex after `0x`, spaces included.
 
 ## makeResult
@@ -89,7 +89,7 @@ const receiptOf = Effect.fnUntraced(function* (pasted: string) {
 The same validation as a `Result`, for code that is not inside an `Effect`.
 
 - **Parameters:** `value` (`string`).
-- **Returns:** `Result<Hash.Hash, Hex.InvalidHexError>`.
+- **Returns:** `Result<Hash.Hash, Hex.Error>`.
 
 ## isHash
 
@@ -155,7 +155,7 @@ const isOf = (codeHash: Hash.Hash, code: Hex.Hex) =>
 ```
 
 - **Parameters:** `hex` (`Hex.Hex`).
-- **Returns:** `Effect<Hash.Hash, Hex.InvalidHexError>`. It fails on a string that is no hex.
+- **Returns:** `Effect<Hash.Hash, Hex.Error>`. It fails on a string that is no hex.
 
 ## keccak256Utf8
 

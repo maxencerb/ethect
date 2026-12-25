@@ -40,7 +40,7 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`checksumSchema`](#checksumschema) | schema | Decodes any valid address to a `ChecksumAddress`. |
 | [`Address`](#address) | type | A validated, lowercase address. |
 | [`ChecksumAddress`](#checksumaddress) | type | An EIP-55 checksummed address. |
-| [`InvalidAddressError`](#invalidaddresserror) | error | What `make`, `fromCreate` and `fromCreate2` fail with: what is wrong with the text. |
+| [`Error`](#error) | error | What `make`, `fromCreate` and `fromCreate2` fail with: what is wrong with the text. Its `_tag` is `"AddressError"`. |
 
 ## Lowercase in memory, EIP-55 when written
 
@@ -102,7 +102,7 @@ const balanceOf = (request: Request) =>
 ```
 
 - **Parameters:** `value` (`string`).
-- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`.
+- **Returns:** `Effect<Address.Address, Address.Error>`.
 
 A string that is not an address is a failure in the error channel, not an exception. Handle it
 with `Effect.catchTag`.
@@ -113,7 +113,7 @@ import { Address } from "@ethect/core";
 
 const parse = (input: string) =>
   Address.make(input).pipe(
-    Effect.catchTag("InvalidAddressError", (error) =>
+    Effect.catchTag("AddressError", (error) =>
       Effect.succeed(`not an address: ${error.value}`),
     ),
   );
@@ -137,7 +137,7 @@ const recipient = (typed: string) => {
 ```
 
 - **Parameters:** `value` (`string`).
-- **Returns:** `Result<Address.Address, Address.InvalidAddressError>`. `make` is this function
+- **Returns:** `Result<Address.Address, Address.Error>`. `make` is this function
   lifted into an `Effect`.
 
 ## makeUnsafe
@@ -162,7 +162,7 @@ It is for that one case, and for no other. It is the only function of ethect tha
 
 | The address is | Use | What is no address is |
 | --- | --- | --- |
-| written in your source: a token, a contract of yours | `Address.makeUnsafe` | an `InvalidAddressError` thrown when the file loads: a bug to fix |
+| written in your source: a token, a contract of yours | `Address.makeUnsafe` | an `AddressError` thrown when the file loads: a bug to fix |
 | typed by a user, sent by a server, read from a file | [`Address.make`](#make) | a failure in the error channel: an answer to give |
 
 ```ts
@@ -176,15 +176,13 @@ const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 // Theirs: a wrong character is something to tell them.
 const recipient = (typed: string) =>
   Address.make(typed).pipe(
-    Effect.catchTag("InvalidAddressError", (error) =>
-      Effect.succeed(error.message),
-    ),
+    Effect.catchTag("AddressError", (error) => Effect.succeed(error.message)),
   );
 ```
 
 - **Parameters:** `value` (`string`).
 - **Returns:** `Address.Address`.
-- **Throws:** [`Address.InvalidAddressError`](#invalidaddresserror), the error `make` fails
+- **Throws:** [`Address.Error`](#error), the error `make` fails
   with, with the same `reason`, `value` and `message`.
 
 Copy an address as an explorer shows it, in mixed case: the case is its checksum, so a
@@ -265,7 +263,7 @@ const nextContract = (from: Address.Address) =>
 
 - **Parameters:** `from` (`Address.Address`), the account, and `nonce` (`number`), that of the
   transaction. A contract that creates contracts has a nonce too, which starts at 1.
-- **Returns:** `Effect<Address.Address, Address.InvalidAddressError>`. It fails when the nonce is
+- **Returns:** `Effect<Address.Address, Address.Error>`. It fails when the nonce is
   not a whole number from 0: the `value` of the error is then the nonce, as text.
 - **After the fact**, the receipt of a creation has it: `receipt.contractAddress`.
 
@@ -292,9 +290,9 @@ const poolOf = (factory: Address.Address, id: Hex.Hex, initCode: Hex.Hex) =>
   [`Hex.padStart`](/reference/primitives/hex/#padstart-and-padend).
 - **`initCodeHash`** (`Hash.Hash`): the Keccak-256 of the bytecode followed by the encoded
   arguments of the constructor.
-- **Returns:** `Effect<Address.Address, Address.InvalidAddressError | Hex.InvalidHexError>`. A
+- **Returns:** `Effect<Address.Address, Address.Error | Hex.Error>`. A
   salt or a hash that is not 32 bytes fails with
-  [`InvalidHexError`](/reference/primitives/hex/#invalidhexerror).
+  [`HexError`](/reference/primitives/hex/#error).
 
 ## zero
 
@@ -325,7 +323,7 @@ const decode = Schema.decodeUnknownEffect(Approval);
 
 - **Type:** `Address.Address`. **Encoded:** a `string`.
 - A mixed-case string with a wrong EIP-55 checksum is refused, as by `make`.
-- A value it refuses fails with a `SchemaError`, not with an `InvalidAddressError`.
+- A value it refuses fails with a `SchemaError`, not with an `AddressError`.
 
 ## wireSchema
 
@@ -413,14 +411,14 @@ const label = (address: Address.Address): Address.ChecksumAddress =>
 It is for display. It is not an `Address`: keep the `Address` for calls and comparisons, and
 take the checksum when you show it.
 
-## InvalidAddressError
+## Error
 
-The error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with. `reason` says what is
+`Address.Error` is the error `make`, `makeResult`, `fromCreate` and `fromCreate2` fail with. `reason` says what is
 wrong, and `message` says it in words that can go beside the field where the address was typed.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `_tag` | `"InvalidAddressError"` | the tag `Effect.catchTag` matches |
+| `_tag` | `"AddressError"` | the tag `Effect.catchTag` matches |
 | `reason` | `Length` | there are more or fewer than 40 characters after `0x` |
 | | `Characters` | it does not start with `0x`, or a character after that is not one of `0` to `9` and `a` to `f` |
 | | `Checksum` | its capital letters are not those of its checksum: a character is mistyped |
@@ -436,7 +434,7 @@ import { Address } from "@ethect/core";
  * The two that are a slip of the hand have words
  * of your own. The others have those of ethect.
  */
-const wrong = ({ reason, message }: Address.InvalidAddressError) => {
+const wrong = ({ reason, message }: Address.Error) => {
   switch (reason._tag) {
     case "Checksum":
       return "One character of this address is wrong. Paste it again";
