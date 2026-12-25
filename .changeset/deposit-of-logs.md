@@ -9,4 +9,4 @@ const logs = receipts.flatMap((receipt) => receipt.logs);
 yield* Deposit.wait(Deposit.of(base, { logs })).pipe(Transport.on(base));
 ```
 
-With no deposit in the logs, `from` is the zero address.
+With no deposit in the logs, `from` is the zero address. A receipt that is listed twice counts once, here and in `Withdrawal.of`.

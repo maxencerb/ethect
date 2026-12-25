@@ -6,7 +6,15 @@ import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 import * as Entry from "@ethect/walletconnect";
 import * as RelayEntry from "@ethect/walletconnect/relay";
-import { type DateTime, Effect, Layer, Redacted, type Scope, type Stream } from "effect";
+import {
+  type DateTime,
+  Effect,
+  Layer,
+  type Option,
+  Redacted,
+  type Scope,
+  type Stream,
+} from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { expectType, type Same } from "./assert.js";
 
@@ -71,7 +79,7 @@ WalletConnect.connect({ chains: [] });
 expectType<
   Same<
     typeof WalletConnect.code,
-    Stream.Stream<WalletConnect.Code | undefined, never, WalletConnect.WalletConnect>
+    Stream.Stream<Option.Option<WalletConnect.Code>, never, WalletConnect.WalletConnect>
   >
 >();
 
@@ -96,7 +104,7 @@ declare const failed: Signer.Error;
 expectType<
   Same<
     ReturnType<typeof WalletConnect.reasonOf>,
-    WalletConnect.Error["reason"] | Relay.Error["reason"] | undefined
+    Option.Option<WalletConnect.Error["reason"] | Relay.Error["reason"]>
   >
 >();
 export const reason = WalletConnect.reasonOf(failed);

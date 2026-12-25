@@ -3,7 +3,7 @@
  * person is told is never "ask again" when the wallet may have it.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Effect, Fiber, Layer } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
@@ -34,8 +34,9 @@ const relayOf = (live: LiveRelay.LiveRelay, kept: KeyValueStore.KeyValueStore) =
 const paired = Effect.gen(function* () {
   const live = yield* LiveRelay.make;
   const kept = yield* store;
-  const relay = yield* relayOf(live, kept);
-  const service = yield* start(relay, kept);
+  const page = yield* Scope.fork(yield* Effect.scope);
+  const relay = yield* Scope.provide(relayOf(live, kept), page);
+  const service = yield* Scope.provide(start(relay, kept), page);
   const phone = yield* relayOf(live, yield* store);
   const { approval, uri } = yield* service.connect();
   const wallet = yield* (yield* scan(phone, uri)).approve({ namespaces: approving([1]) });
@@ -48,7 +49,19 @@ const paired = Effect.gen(function* () {
       .asked("irn_publish")
       .filter(({ params }) => params.tag === 1108)
       .map(({ params }) => params.message as string);
-  return { id: yield* relay.id, live, session, wallet, requests };
+  return {
+    id: yield* relay.id,
+    live,
+    session,
+    wallet,
+    requests,
+    close: Scope.close(page, Exit.void),
+    /** The page is opened again: the session of the visit before. */
+    reopen: Effect.gen(function* () {
+      const [again] = yield* (yield* start(yield* relayOf(live, kept), kept)).sessions;
+      return again!;
+    }),
+  };
 });
 
 describe("a payment", () => {
@@ -155,6 +168,45 @@ describe("a payment", () => {
       const error = yield* Fiber.join(failing);
       assert.include(error.message, "did not answer eth_sendTransaction in 15 minutes");
       assert.include(error.message, "The wallet may have it: look in it first");
+    }),
+  );
+
+  it.effect("is not sent on a session the wallet closed while the page was closed", () =>
+    Effect.gen(function* () {
+      const { close, reopen, requests, wallet } = yield* paired;
+      yield* close;
+      yield* wallet.end;
+      yield* settled;
+      const session = yield* reopen;
+      const failing = yield* Effect.forkChild(Effect.flip(requested(session, paying)));
+      yield* settled;
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(failing);
+      assert.deepInclude(error, {
+        code: 4900,
+        data: { _tag: "WalletConnectError", reason: { _tag: "Ended" }, sent: false },
+      });
+      assert.deepStrictEqual(requests(), []);
+    }),
+  );
+
+  it.effect("is not sent on a session the wallet closed while the app had no network", () =>
+    Effect.gen(function* () {
+      const { id, live, requests, session, wallet } = yield* paired;
+      live.lose(id);
+      yield* wallet.end;
+      yield* settled;
+      const failing = yield* Effect.forkChild(Effect.flip(requested(session, paying)));
+      yield* settled;
+      live.away.clear();
+      for (let second = 0; second < 30 && failing.pollUnsafe() === undefined; second++) {
+        yield* TestClock.adjust("1 second");
+        yield* settled;
+      }
+      const error = yield* Fiber.join(failing);
+      assert.deepInclude(error, { code: 4900 });
+      assert.deepInclude(error.data as object, { reason: { _tag: "Ended" }, sent: false });
+      assert.deepStrictEqual(requests(), []);
     }),
   );
 });

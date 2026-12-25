@@ -22,6 +22,14 @@ describe("Deposit.of", () => {
     });
   });
 
+  it.each(recorded)("gives each of $name once, whose receipt is listed twice", (recording) => {
+    // a wallet can give the receipt of its one transaction for each call that was in it
+    const { chain, receipt } = recording;
+    const twice = { logs: [...receipt.logs, ...receipt.logs] };
+    assert.deepStrictEqual(Deposit.of(chain, twice), Deposit.of(chain, receipt));
+    assert.deepStrictEqual(Deposit.describe(chain, twice), Deposit.describe(chain, receipt));
+  });
+
   it("gives no hash for a receipt with no deposit to the chain", () => {
     for (const { chain, receipt } of recorded) {
       const others = Object.values(chains).filter((other) => other !== chain);

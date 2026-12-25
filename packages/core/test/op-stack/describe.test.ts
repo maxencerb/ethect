@@ -57,7 +57,9 @@ describe("Deposit.describe", () => {
   });
 
   it("takes each word of the bridge for the deposit after it, and for that one alone", () => {
-    const logs = [message, ofBridge(l1StandardBridge, 7n), message, message];
+    const logs = [message, ofBridge(l1StandardBridge, 7n), message, message].map(
+      (log, logIndex) => ({ ...log, logIndex }),
+    );
     const moved = Deposit.describe(base, { logs });
     assert.deepStrictEqual(
       moved.map(({ _tag }) => _tag),

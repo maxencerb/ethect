@@ -3,7 +3,7 @@
  * has the request. Of one that went out, nobody can say, and it is `Tx.Lost`.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope } from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Scope } from "effect";
 import { TestClock } from "effect/testing";
 import * as Signer from "@ethect/core/Signer";
 import * as Transport from "@ethect/core/Transport";
@@ -28,7 +28,7 @@ const failing = (signer: WalletConnect.Session["signer"]) =>
 
 const assertUnsent = (error: Effect.Success<ReturnType<typeof failing>>, reason: string) => {
   assert(error._tag === "SignerError", `${reason} is ${error._tag}`);
-  assert.strictEqual(WalletConnect.reasonOf(error)?._tag, reason);
+  assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(error))._tag, reason);
 };
 
 /** An app with a session, on a relay a test can break. The app is closed with `close`. */
@@ -188,7 +188,7 @@ describe("a payment that went out", () => {
         assert(error._tag === "TxLost");
         assert.strictEqual(error.reason._tag, "Unanswered");
         assert(error.cause instanceof Signer.Error);
-        assert.strictEqual(WalletConnect.reasonOf(error.cause)?._tag, "NoAnswer");
+        assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(error.cause))._tag, "NoAnswer");
       }
     }),
   );

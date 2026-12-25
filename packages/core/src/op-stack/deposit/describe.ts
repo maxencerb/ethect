@@ -5,6 +5,7 @@ import { uint256 } from "../../abi/types/integers.ts";
 import type * as Chain from "../../chain/Chain.ts";
 import * as Ev from "../../contract/Ev.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
+import { logsOf } from "../logs.ts";
 import { callOf, type Moved } from "../moved.ts";
 import { TransactionDeposited } from "../OptimismPortal.ts";
 import { isKnown, type Transaction, transactionOf } from "./transactions.ts";
@@ -53,7 +54,7 @@ export const describe = (
   const { portal, l1StandardBridge } = chain.opStack;
   const events = Ev.decode(
     [ETHBridgeInitiated, ERC20BridgeInitiated, TransactionDeposited],
-    logs.filter(({ address }) => address === portal || address === l1StandardBridge),
+    logsOf(logs, portal, l1StandardBridge),
   );
   return events.flatMap((event, index) => {
     if (event._tag !== "TransactionDeposited" || !isKnown(event)) return [];
