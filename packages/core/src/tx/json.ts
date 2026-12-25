@@ -103,7 +103,7 @@ const text = textOf(schema);
 export const toJson = (pending: Pending): string => text.toJson(pending);
 
 /**
- * What to show of a pending, and to look it up by: the hash of its transaction, or the id its
+ * Says what to show of a pending, and to look it up by: the hash of its transaction, or the id its
  * signer gave, of a batch in a wallet or of the operation of a smart account. Of several
  * transactions, the last: the calls before it, as an approval, are made for it.
  */

@@ -3,8 +3,18 @@
  * them. `reown` is the one every wallet is on, `webSocket` any other, and `memory` one in this
  * process.
  */
-import { type Duration, Effect, Layer, Option, type Redacted, Scope } from "effect";
+import {
+  Deferred,
+  type Duration,
+  Effect,
+  Layer,
+  Option,
+  type Redacted,
+  Scope,
+  Stream,
+} from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
+import type { RelayError } from "./errors.ts";
 import { make as inMemory } from "./memory.ts";
 import { reown as onReown } from "./reown.ts";
 import { Relay } from "./service.ts";
@@ -34,6 +44,30 @@ export interface Incoming {
   /** When it was published, in seconds since 1970. */
   readonly publishedAt: number;
 }
+
+/**
+ * Where the connection to the relay stands:
+ *
+ * - `Idle`: nothing to listen to, and nothing to send. No socket is open.
+ * - `Connecting`: a socket is being opened, for the first time or in the place of one that was lost.
+ * - `Connected`: the relay answers. One that went silent is found out within a minute, and at once
+ *   when the browser says that the network is gone.
+ * - `Away`: the last attempt failed, and the next ones go on. What is published waits here. `since`
+ *   is when the connection was lost, in milliseconds since 1970, and `error` says why.
+ */
+export type State =
+  | { readonly _tag: "Idle" }
+  | { readonly _tag: "Connecting" }
+  | { readonly _tag: "Connected" }
+  | { readonly _tag: "Away"; readonly since: number; readonly error: RelayError };
+
+/**
+ * Where the connection to the relay stands: the state there is, and then each one that follows. For
+ * a page that says "offline", and that does not call sent what waits for the relay to be back.
+ */
+export const state: Stream.Stream<State, never, Relay> = Stream.unwrap(
+  Effect.map(Relay, (relay) => relay.state),
+);
 
 export interface Options {
   /** `wss://relay.example.com`. `Redacted` when it holds a key: then no failure shows it. */
@@ -88,13 +122,25 @@ export const acrossTabs = <E, R>(relay: Layer.Layer<Relay, E, R>): Layer.Layer<R
         // The number is of what the tabs say to each other: those of another version of this page
         // are left alone.
         const name = `walletconnect/relay/1/${id.value}`;
-        return yield* overTabs(own, { locks, name, channel: new BroadcastChannel(name) });
+        const channel = yield* Effect.option(Effect.try(() => new BroadcastChannel(name)));
+        return Option.isNone(channel)
+          ? own
+          : yield* overTabs(own, { locks, name, channel: channel.value });
       });
+      const there = yield* Deferred.make<Relay["Service"]>();
       // At the first call: a visit that connects nothing draws no identity, and joins no tab.
       const all = yield* Effect.cached(
-        Effect.uninterruptible(Effect.provideService(joined, Scope.Scope, scope)),
+        Effect.uninterruptible(Effect.provideService(joined, Scope.Scope, scope)).pipe(
+          Effect.tap((relay) => Deferred.succeed(there, relay)),
+        ),
       );
+      const later = Stream.unwrap(Effect.map(Deferred.await(there), ({ state }) => state));
       return {
+        state: Stream.suspend(() =>
+          Deferred.isDoneUnsafe(there)
+            ? later
+            : Stream.changes(Stream.concat(Stream.succeed<State>({ _tag: "Idle" }), later)),
+        ),
         id: own.id,
         publish: (message) => Effect.flatMap(all, ({ publish }) => publish(message)),
         subscribe: (topic, receive) =>

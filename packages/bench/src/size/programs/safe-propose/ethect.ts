@@ -8,7 +8,7 @@ import { KEY, SAFE, TO, URL } from "../../constants.ts";
 
 const Treasury = Safe.proposer(Address.makeUnsafe(SAFE)).pipe(
   Layer.provide(SignOnly.privateKey(Redacted.make(KEY))),
-  Layer.provideMerge(SafeQueue.layer({ apiKey: Redacted.make("an api key") })),
+  Layer.provideMerge(SafeQueue.hosted({ apiKey: Redacted.make("an api key") })),
   Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(URL)))),
   Layer.provide(FetchHttpClient.layer),
 );

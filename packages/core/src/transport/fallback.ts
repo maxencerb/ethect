@@ -5,7 +5,7 @@ import type { Connector, Needs, ProvidesSome, Retrying } from "./Transport.ts";
 
 /**
  * Transport: several transports for one chain, the first one asked first: the next is asked when
- * one fails, and `when` says that the failure is the node's.
+ * one fails, and `while` says that the failure is the node's.
  *
  * ```ts
  * base.pipe(Transport.fallback([Transport.http(url), Transport.http("https://mainnet.base.org")]));

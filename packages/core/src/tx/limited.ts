@@ -11,10 +11,11 @@
  * a part of a list left, and no more         TxPartial: what left, and the first call that did not
  * ```
  */
-import { type Duration, Effect } from "effect";
+import { Clock, Duration, Effect } from "effect";
 import { type Left, Limit, type Listener } from "../internal/limit.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
+import { Deadline } from "../transport/deadline.ts";
 import { TxLost, TxPartial } from "./errors.ts";
 import type { Step } from "./Tx.ts";
 
@@ -60,7 +61,7 @@ export const limited = <A, E, R, B, E2, R2>(
 ): Effect.Effect<A | B, E | E2, R | R2> =>
   limit === undefined
     ? work
-    : Effect.suspend(() => {
+    : Effect.flatMap(Clock.currentTimeMillis, (now) => {
         let isOver = false;
         let left: Left = "nothing";
         let receipts: Reached["receipts"] = [];
@@ -77,6 +78,10 @@ export const limited = <A, E, R, B, E2, R2>(
         };
         return work.pipe(
           Effect.provideService(Limit, listener),
+          // a wallet that has a place for it is told when nobody waits any more
+          Effect.updateService(Deadline, (outer) =>
+            Math.min(outer ?? Number.POSITIVE_INFINITY, now + Duration.toMillis(limit)),
+          ),
           Effect.timeoutOrElse({
             duration: limit,
             // read once what ran was interrupted: it may have left something at the last moment

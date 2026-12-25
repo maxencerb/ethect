@@ -1,9 +1,9 @@
-import { Context, type Effect, type Scope } from "effect";
+import { Context, type Effect, type Scope, type Stream } from "effect";
 import type { RelayError } from "./errors.ts";
-import type { Incoming, Outgoing } from "./Relay.ts";
+import type { Incoming, Outgoing, State } from "./Relay.ts";
 
 // Declared in the file of their module, `Relay`.
-export type { Incoming, Outgoing } from "./Relay.ts";
+export type { Incoming, Outgoing, State } from "./Relay.ts";
 
 /**
  * What carries sealed messages from one side to the other, and keeps them for a side that is
@@ -36,8 +36,14 @@ export class Relay extends Context.Service<
     ) => Effect.Effect<void, RelayError, Scope.Scope>;
     /**
      * Asks the relay again for what it keeps for a topic that is listened to, on a connection that
-     * answers. What a program does after it was away, before it says that nothing came.
+     * answers, and is done once `receive` has read it. What a program does after it was away,
+     * before it says that nothing came, or sends what an end of the other side makes void.
      */
     readonly refresh: (topic: string) => Effect.Effect<void, RelayError>;
+    /**
+     * Where the connection stands: the state there is first, and then each one that follows. It
+     * ends when the relay is closed.
+     */
+    readonly state: Stream.Stream<State>;
   }
 >()("@ethect/walletconnect/Relay") {}

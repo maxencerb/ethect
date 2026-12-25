@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import { QRCodeSVG } from "qrcode.react";
 import type { Wallets } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -20,8 +21,8 @@ const isPhone = matchMedia("(pointer: coarse)").matches;
 
 /** What the user has to do for the wallet that is asked: scan, click, or look at it. */
 export function Asking({ wallet, connecting }: Props) {
-  const code = useStream(WalletConnect.code, undefined);
-  const blocked = useStream(CoinbaseWallet.blocked, undefined);
+  const code = Option.getOrUndefined(useStream(WalletConnect.code, Option.none()));
+  const blocked = Option.getOrUndefined(useStream(CoinbaseWallet.blocked, Option.none()));
   if (code && isPhone) {
     return apps.map(({ name, url }) => (
       <a key={name} href={WalletConnect.link(url, code.uri)}>

@@ -4,6 +4,7 @@
  * | The question                            | What is read of the answer                               |
  * | --------------------------------------- | -------------------------------------------------------- |
  * | `getSafeInfo`                           | the Safe, and whether whoever looks at the page can sign |
+ * |                                         | `identity`: which Safe it is, and nothing else           |
  * | `getSafeBalances { currency }`          | its tokens, with what they are worth                     |
  * | `getTxBySafeTxHash { safeTxHash }`      | the state of a transaction, and who signed it            |
  * | `getOffChainSignature`, a hash          | the signature. No answer at all while an owner is missing |
@@ -15,7 +16,11 @@ import { nullish } from "../../internal/schema.ts";
 import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
+import type * as Safe from "../Safe.ts";
 import { SafeApp } from "./service.ts";
+
+/** What tells a Safe from another one, and what its messages are signed as. */
+export type Identity = Pick<Safe.Info, "address" | "chainId" | "version">;
 
 /** Asks a question, and reads the answer with a schema. */
 export const asking = <S extends Codec>(method: string, schema: S) => {
@@ -41,10 +46,23 @@ export const asking = <S extends Codec>(method: string, schema: S) => {
 
 const count = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 
-const infoSchema = Schema.Struct({
+const identityFields = {
   safeAddress: Address.wireSchema,
   chainId: count,
   version: nullish(Schema.String),
+};
+
+/**
+ * Which Safe it is, by `getSafeInfo`: all that the wallet takes. A Safe{Wallet} of an older version,
+ * or of another network, may not say the rest: the nonce came later than the owners.
+ */
+export const identity = Effect.map(
+  asking("getSafeInfo", Schema.Struct(identityFields))(),
+  ({ safeAddress, ...rest }): Identity => ({ address: safeAddress, ...rest }),
+);
+
+const infoSchema = Schema.Struct({
+  ...identityFields,
   owners: Schema.Array(Address.wireSchema),
   threshold: count,
   nonce: count,

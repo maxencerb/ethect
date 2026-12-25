@@ -71,7 +71,7 @@ anvil("An app in a Safe", (it) => {
       yield* opened(page)(
         Effect.gen(function* () {
           assert.deepStrictEqual(yield* Connection.get, {
-            status: "connected",
+            _tag: "Connected",
             wallet: "safe",
             accounts: [page.address],
             chainId: 31337,
@@ -332,7 +332,7 @@ anvil("An app in a Safe", (it) => {
       const other = yield* TestWallet.make({ accounts: [alice] });
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.of([other.wallet])])),
         Layer.provideMerge(layer),
       );
       yield* Effect.gen(function* () {
@@ -358,7 +358,7 @@ anvil("An app in a Safe", (it) => {
       const other = yield* TestWallet.make({ accounts: [alice] });
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.of([other.wallet])])),
         Layer.provideMerge(page.layer),
       );
       yield* Effect.gen(function* () {
@@ -392,6 +392,9 @@ anvil("An app in a Safe", (it) => {
         Effect.gen(function* () {
           const replaced = yield* Tx.submit({ to: bob });
           yield* page.reject(yield* waiting(page));
+          // a reorg could still run it in the place of the other
+          assert.strictEqual((yield* SafeApp.status(replaced))._tag, "Confirming");
+          yield* Anvil.mine(10);
           assert.strictEqual((yield* SafeApp.status(replaced))._tag, "Replaced");
           // Safe{Wallet} says 400 of it, as a wallet does of a batch that is still on its way
           assert.strictEqual((yield* Effect.flip(Tx.wait(replaced)))._tag, "TxLost");

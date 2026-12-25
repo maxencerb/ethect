@@ -107,6 +107,20 @@ describe("Popup.browser", () => {
     }),
   );
 
+  it.effect("refused in a click, it says what the person can do: of the page, and of a frame", () =>
+    Effect.gen(function* () {
+      const { page } = yield* browser(false);
+      Object.assign(page, { parent: page, navigator: { userActivation: { isActive: true } } });
+      const said = Effect.scoped(Effect.flip(open(() => {})));
+      const alone = yield* said;
+      assert.isTrue(alone.clicked);
+      assert.include(alone.message, "allow popups for this page");
+      assert.notInclude(alone.message, "frame");
+      Object.assign(page, { parent: {} });
+      assert.include((yield* said).message, "outside of the frame");
+    }),
+  );
+
   it.effect("on a server it is refused too", () =>
     Effect.gen(function* () {
       assert.strictEqual((yield* Effect.flip(open(() => {})))._tag, "PopupRefused");

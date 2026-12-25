@@ -4,7 +4,7 @@ import { hashTypedData, keccak256, pad, toHex } from "viem";
 import { type Address, Erc20, Err, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
-import { bytesOf } from "../../src/safe/hash.ts";
+import { bytesOf as hashed } from "../../src/safe/hash.ts";
 import { Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
@@ -18,6 +18,7 @@ import {
   alice,
   as,
   bob,
+  bytesOf,
   carol,
   contractOf,
   dan,
@@ -122,7 +123,7 @@ anvil("A Safe, one step at a time", (it) => {
       const probe = Probe(yield* deploy(ProbeCode));
       const prepared = yield* Safe.prepare(safe, [probe.set(9n)]);
       const { safeTxHash } = prepared;
-      const bytes = yield* Effect.fromResult(bytesOf(prepared));
+      const bytes = yield* Effect.fromResult(hashed(prepared));
 
       // a key, with typed data
       const signed = yield* Safe.sign(prepared).pipe(as(alice));
@@ -365,7 +366,9 @@ anvil("A Safe, one step at a time", (it) => {
         const prepared = yield* Safe.prepare(safe, [probe.fail()]);
         const signed = yield* Safe.sign(yield* having(prepared, { safeTxGas: 60_000n }));
         const left = yield* Safe.propose(signed);
-        const [receipt] = yield* Tx.wait(yield* Safe.execute(signed));
+        // sent by hand: `Safe.execute` runs it first, and does not send it
+        const data = yield* bytesOf(signed);
+        const receipt = yield* sendNow(alice.address, { to: safe, data });
         expect(receipt!.status).toBe("success");
         // who waits for what the Safe did is told so, whatever the receipt says
         const waited = Tx.wait(left).pipe(Effect.provide(Safe.signer(safe)));
@@ -418,8 +421,10 @@ anvil("A Safe, one step at a time", (it) => {
               : Erc20(token).balanceOf(safe);
           const before = yield* held;
           const signed = yield* Safe.sign(transaction, { refund: true });
-          // an estimate is made with no gas price, and counts no refund in ether
-          yield* Tx.wait(yield* Safe.execute(signed).pipe(Tx.fields({ gas: 1_000_000n })));
+          // by hand: the Safe pays also for calls that fail, which `Safe.execute` does not send
+          const data = yield* bytesOf(signed);
+          const { address: from } = alice;
+          yield* Eth.sendTransactionSync({ from, to: safe, data, gas: 1_000_000n });
           const paid = before - (yield* held);
           expect(paid).toBeGreaterThan(0n);
           expect(last).toMatchObject({ _tag: "Refund" });
@@ -432,16 +437,18 @@ anvil("A Safe, one step at a time", (it) => {
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ version, owners: ABC });
       const prepared = yield* Safe.sign(yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]));
+      yield* Safe.propose(prepared);
       const rejection = yield* Safe.rejection(prepared);
       expect(rejection.fields).toMatchObject({ to: safe, value: 0n, data: "0x", nonce: 0 });
       expect(rejection.confirmations).toEqual([]);
       yield* Tx.wait(yield* Safe.execute(yield* Safe.sign(rejection)));
       expect(yield* Safe.status(rejection)).toMatchObject({ _tag: "Executed" });
-      // the logs of the last blocks may be those of a node behind: it is said ten blocks later
-      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Confirmed" });
+      // nobody is asked to sign or execute it, and it is said to be dead ten blocks later
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "NonceUsed" });
+      expect(yield* Safe.waiting(safe)).toEqual([]);
       // a Safe that was not there ten blocks ago too
       yield* Anvil.mine(5);
-      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Confirmed" });
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "NonceUsed" });
       yield* Anvil.mine(5);
       expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Replaced" });
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);

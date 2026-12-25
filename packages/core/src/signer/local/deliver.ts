@@ -33,6 +33,11 @@
  *                                  there           the hash
  *                                  not there       the refusal: another transaction used it
  *                                  not answered    the hash, in doubt
+ *   "transaction type not        eth_getTransactionByHash, for 3 seconds: a node in front of others
+ *   supported" (EIP-7702)          may say it of what one of them took
+ *                                  there           the hash
+ *                                  not there       the refusal
+ *                                  not answered    the hash, in doubt
  *   another refusal              the refusal
  *   any refusal, after an        eth_getTransactionByHash
  *   answer that was lost, or       there           the hash
@@ -219,10 +224,13 @@ export const deliver: (signed: {
       const isUnknown = Refusals.isUnknown(error);
       // what was said again to the end is no doubt about itself
       const doubt = lost ?? (isUnknown ? undefined : unknown);
-      const isAsked = refusal === "alreadyKnown" || refusal === "nonceTooLow" || isUnknown;
+      // the calls of a batch may go one by one after it: they would be paid twice
+      const isUntyped = Refusals.isWithoutDelegation(error);
+      const isAsked =
+        refusal === "alreadyKnown" || refusal === "nonceTooLow" || isUnknown || isUntyped;
       if (!isAsked && !had && doubt === undefined) return yield* error;
       // "no" is only believed of a nonce that another transaction used, when nothing else is known
-      const isAnswer = refusal === "nonceTooLow" && !had && doubt === undefined;
+      const isAnswer = (refusal === "nonceTooLow" || isUntyped) && !had && doubt === undefined;
       const there = yield* Effect.result(isAnswer ? knownSoon(hash) : isKnown(hash));
       if (there._tag === "Success" && there.success) return sure;
       if (refusal === "alreadyKnown") return yield* new Unseen();

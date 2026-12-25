@@ -218,7 +218,9 @@ export const make = (
       available: true,
       open: (_url, tell) =>
         Effect.gen(function* () {
-          if (blocked) return yield* new Refused({ message: "The test blocks popups" });
+          if (blocked) {
+            return yield* new Refused({ message: "The browser blocked the popup of the wallet" });
+          }
           opened++;
           const window: Shown = {
             // Copied as `postMessage` copies, and there once the page is done with what it does.

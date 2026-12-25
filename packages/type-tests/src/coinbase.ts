@@ -11,7 +11,7 @@ import {
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
 import { TestCoinbase, type TestWallet } from "@ethect/core/testing";
-import { Effect, Layer, type Scope, type Stream } from "effect";
+import { Effect, Layer, type Option, type Scope, type Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { expectType, type Same } from "./assert.js";
 
@@ -44,7 +44,7 @@ const Coinbase = CoinbaseWallet.layer({ metadata, chains: [base, mainnet] }).pip
 
 export const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, CoinbaseWallet.wallets])),
   Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
 );
@@ -72,10 +72,11 @@ CoinbaseWallet.layer({ chains: [base] });
 expectType<
   Same<
     typeof CoinbaseWallet.blocked,
-    Stream.Stream<CoinbaseWallet.Blocked | undefined, never, CoinbaseWallet.CoinbaseWallet>
+    Stream.Stream<Option.Option<CoinbaseWallet.Blocked>, never, CoinbaseWallet.CoinbaseWallet>
   >
 >();
 expectType<Same<CoinbaseWallet.Blocked["open"], Effect.Effect<void>>>();
+expectType<Same<CoinbaseWallet.Blocked["message"], string>>();
 expectType<
   Same<
     typeof CoinbaseWallet.provider,

@@ -341,6 +341,7 @@ export const parts = [
               { label: "make", slug: "reference/sign-only/make" },
               { label: "wallet", slug: "reference/sign-only/wallet" },
               { label: "connected", slug: "reference/sign-only/connected" },
+              { label: "page", slug: "reference/sign-only/page" },
             ],
           },
           { label: "Typed data", badge: "TypedData", slug: "reference/signer/typed-data" },
@@ -414,6 +415,7 @@ export const parts = [
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/connection" },
+              { label: "page", slug: "reference/connection/page" },
               { label: "layer", slug: "reference/connection/layer" },
               { label: "remembered", slug: "reference/connection/remembered" },
               { label: "State", slug: "reference/connection/state" },
@@ -442,6 +444,7 @@ export const parts = [
               { label: "Safe.signer, proposer", slug: "reference/safe/signer" },
               { label: "Safe.prepare, nextNonce", slug: "reference/safe/prepare" },
               { label: "Safe.waiting, describe", slug: "reference/safe/waiting" },
+              { label: "Safe.get", slug: "reference/safe/get" },
               { label: "Safe.sign", slug: "reference/safe/sign" },
               { label: "Safe.propose", slug: "reference/safe/propose" },
               { label: "Safe.execute", slug: "reference/safe/execute" },

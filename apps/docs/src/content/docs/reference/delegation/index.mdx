@@ -38,7 +38,7 @@ With a browser wallet you need none of this: `Tx.send` batches through the walle
 | [`Delegation.of(account)`](/reference/delegation/of/) | function | The contract an account delegates to, if it does. |
 | [`Delegation.fromCode(code)`](/reference/delegation/of/#fromcode) | function | The same, from the code of the account. |
 | [`Delegation.toCode(delegate)`](/reference/delegation/of/#tocode) | function | The code of an account that delegates. |
-| [`Delegation.check(authorization)`](/reference/delegation/check/) | function | Whether the chain would apply a signed authorization. |
+| [`Delegation.check(authorization, { delegate })`](/reference/delegation/check/) | function | Whether the chain would apply a signed authorization, and whether it is for that contract. |
 | [`Delegation.digest(authorization)`](/reference/delegation/check/#digest) | function | The hash an account signs. |
 | [`Delegation.digestResult`](/reference/delegation/check/#digestresult) | function | The same, as a `Result`. |
 | [`Delegation.Skipped`](/reference/delegation/check/#skipped) | error | The chain would pass over an authorization. Its `_tag` is `"DelegationSkipped"`. |

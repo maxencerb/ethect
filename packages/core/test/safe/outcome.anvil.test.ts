@@ -2,14 +2,14 @@
 import { expect } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { encodeFunctionData, parseAbi } from "viem";
-import { type Address, Call, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
+import { type Address, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import { aheadOfTime, more, quickly } from "../tx/kit.ts";
-import { alice, as, bob, carol, nobody, safeOf } from "./owners.ts";
+import { alice, as, bob, bytesOf, carol, nobody, safeOf } from "./owners.ts";
 
 const ABC = [alice, bob, carol].map(({ address }) => address);
 const MULTICALL3 = "0xca11bde05977b3631167028862be2a173976ca11" as Address.Address;
@@ -38,25 +38,6 @@ const lateLogs = Effect.gen(function* () {
   };
 });
 
-/** The transaction of alice that runs this one, as bytes for anyone to send. */
-const bytesOf = Effect.fnUntraced(function* ({ safe, fields, confirmations }: Safe.Transaction) {
-  const { to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver } =
-    fields;
-  const call = Safe.Contract(safe).execTransaction(
-    to,
-    value,
-    data,
-    operation === "call" ? 0 : 1,
-    safeTxGas,
-    baseGas,
-    gasPrice,
-    gasToken,
-    refundReceiver,
-    yield* Safe.pack(confirmations),
-  );
-  return (yield* Call.encode(call)).data;
-});
-
 /** The handle of a transaction that was sent at once, in this transaction of the node. */
 const sentIn = (handle: Tx.Handle, hash: Hash.Hash, signedBy = `.${alice.address}`): Tx.Handle => ({
   ...handle,
@@ -73,10 +54,43 @@ anvil("What became of a transaction of a Safe", (it) => {
       const hash = yield* ran(paid);
       yield* Anvil.mine(100);
       const status = node.provide(Safe.status(paid));
-      expect((yield* status)._tag).toBe("Confirming");
+      expect((yield* status)._tag).toBe("NonceUsed");
       yield* node.hide(false);
       expect(yield* status).toMatchObject({ _tag: "Executed", hash });
     }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect(
+    "is no reason to propose it again when the queue let go of it and the logs are late",
+    () =>
+      Effect.gen(function* () {
+        const { safe } = yield* Safes.make({ owners: ABC });
+        const node = yield* lateLogs;
+        const clock = aheadOfTime();
+        const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)]));
+        const handle = yield* Safe.propose(signed);
+        const forgotten = Layer.succeed(SafeQueue.SafeQueue, {
+          put: () => Effect.die(new Error("Nothing is proposed again")),
+          get: () =>
+            Effect.fail(new SafeQueue.Error({ reason: { _tag: "NotFound" }, message: "Gone" })),
+          waiting: () => Effect.succeed([]),
+        });
+        yield* Effect.gen(function* () {
+          expect((yield* Safe.status(handle))._tag).toBe("Missing");
+          yield* node.hide(true);
+          yield* ran(signed);
+          expect((yield* node.provide(Safe.status(handle)))._tag).toBe("NonceUsed");
+          const waited = Effect.gen(function* () {
+            const status = Signer.Sender.use((sender) => sender.status(handle));
+            expect(yield* status).toEqual({ _tag: "Pending" });
+            yield* clock.skip(15_000);
+            return yield* Effect.flip(status);
+          }).pipe(clock.provide, Effect.provide(safeOf(safe, alice)), node.provide);
+          const { message } = (yield* waited) as Error;
+          expect(message).toContain("has used its nonce 0");
+          expect(message).not.toContain("Submit the same calls");
+        }).pipe(Effect.provide(forgotten));
+      }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
   );
 
   it.effect.each(Safes.versions)("is replaced once each nonce has its execution: %s", (version) =>
@@ -88,11 +102,11 @@ anvil("What became of a transaction of a Safe", (it) => {
       yield* ran(yield* Safe.prepare(safe, [pay(1n)]));
       yield* Anvil.mine(9);
       // the one that took its nonce is 9 blocks deep: a reorg may still undo it
-      expect((yield* Safe.status(lost))._tag).toBe("Confirming");
+      expect((yield* Safe.status(lost))._tag).toBe("NonceUsed");
       yield* ran(yield* Safe.prepare(safe, [pay(1n)]));
       expect((yield* Safe.status(lost))._tag).toBe("Replaced");
       yield* node.hide(true);
-      expect((yield* node.provide(Safe.status(lost)))._tag).toBe("Confirming");
+      expect((yield* node.provide(Safe.status(lost)))._tag).toBe("NonceUsed");
     }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
   );
 
@@ -101,10 +115,11 @@ anvil("What became of a transaction of a Safe", (it) => {
       const { safe } = yield* Safes.make({ owners: ABC });
       const paid = yield* Safe.prepare(safe, [pay(1n)]);
       yield* Anvil.mine(70);
-      const hash = yield* ran(paid);
+      const signed = yield* Safe.sign(paid);
+      const hash = yield* ran(signed);
       yield* Anvil.mine(70);
       expect(yield* Safe.status(paid)).toMatchObject({ _tag: "Executed", hash });
-      const waited = Tx.wait(yield* Safe.propose(yield* Safe.sign(paid)));
+      const waited = Tx.wait(yield* Safe.propose(signed));
       const [receipt] = yield* waited.pipe(Effect.provide(safeOf(safe, alice)));
       expect(receipt!.transactionHash).toBe(hash);
     }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
@@ -128,13 +143,13 @@ anvil("What became of a transaction of a Safe", (it) => {
       expect((yield* Safe.status(early))._tag).toBe("Executed");
       yield* Anvil.mine(80);
       const wrong = { ...made, since: { block: yield* Eth.blockNumber(), nonce: 0 } };
-      expect((yield* Safe.status(wrong))._tag).toBe("Confirming");
+      expect((yield* Safe.status(wrong))._tag).toBe("NonceUsed");
       // the executions since that block are fewer than the nonces used: one of them is not seen
       const next = yield* Safe.sign(yield* Safe.prepare(safe, [pay(2n)])).pipe(as(alice));
       const both = yield* Safe.sign(next).pipe(as(bob));
       yield* Effect.flatMap(Safe.execute(both), (sent) => Tx.wait(sent)).pipe(as(bob));
       yield* Anvil.mine(20);
-      expect((yield* Safe.status(wrong))._tag).toBe("Confirming");
+      expect((yield* Safe.status(wrong))._tag).toBe("NonceUsed");
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 

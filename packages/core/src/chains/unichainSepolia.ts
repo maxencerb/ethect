@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3, opStack } from "./deployments.ts";
 
-/** Unichain Sepolia, the testnet of Unichain. It settles on Sepolia. */
+/**
+ * Unichain Sepolia, the testnet of Unichain. It settles on Sepolia.
+ *
+ * Given no transport, it is read at a public node: `sepolia.unichain.org`.
+ */
 export const unichainSepolia: Chain.OpStack = Chain.make({
   id: 1301,
   name: "Unichain Sepolia",

@@ -86,6 +86,8 @@ export interface Listening {
 export interface AskOptions extends Partial<Pick<Messages.Posting, "ttl" | "prompt">> {
   /** The id of the question. Default: one drawn now. */
   readonly id?: number;
+  /** When its answer is of no use any more, in milliseconds since 1970. Default: after its `ttl`. */
+  readonly until?: number;
 }
 
 /** JSON-RPC's code for a question that cannot be understood. */
@@ -220,14 +222,14 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
         }),
 
       ask: Effect.fnUntraced(function* (room, method, params, options = {}) {
-        const { id = yield* nextId, ...posted } = options;
+        const { id = yield* nextId, until: end, ...posted } = options;
         const text = Messages.request(id, method, params);
         if (text === undefined) return yield* unwritable(method);
         const wait = waiting(room, id);
         if (wait === undefined) return yield* over;
         const { answer, forget } = wait;
         const posting = { ...Messages.asking(method), ...posted };
-        const until = (yield* Clock.currentTimeMillis) + posting.ttl * 1000;
+        const until = end ?? (yield* Clock.currentTimeMillis) + posting.ttl * 1000;
         yield* publish(room, text, posting).pipe(
           // It went out, and may have come: only the other side can say.
           Effect.catchIf(

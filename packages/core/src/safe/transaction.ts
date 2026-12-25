@@ -214,6 +214,13 @@ export const make: (
   );
 });
 
+/** What is said of a transaction whose nonce the Safe has used: it can never run, or it did. */
+export const used = ({ safe, fields: { nonce } }: Safe.Transaction): SafeError =>
+  new SafeError({
+    reason: { _tag: "Nonce" },
+    message: `The nonce ${nonce} of ${safe} is used: this transaction was executed, or another took its place`,
+  });
+
 /** Where the executions of a Safe are counted from, for a transaction it has not run yet. */
 export const sinceOf = ({ block, nonce }: Standing): Safe.Transaction["since"] => ({
   block,

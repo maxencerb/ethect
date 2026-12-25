@@ -11,12 +11,13 @@
  *
  * It has a file of its own, so that a wallet made with it ships none of the code that reads.
  */
-import { Effect, Exit, FiberSet, type Scope } from "effect";
+import { Effect, Exit, Fiber, FiberSet, type Scope } from "effect";
 import type * as RpcError from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import * as Emitter from "../internal/emitter.ts";
 import { failureOf } from "../internal/rejection.ts";
 import { codes } from "../internal/rpcCodes.ts";
+import { Deadline } from "./deadline.ts";
 import type * as Eip1193 from "./Eip1193.ts";
 
 type Wire = typeof RpcError.Wire.Type;
@@ -50,7 +51,13 @@ export const make = <R = never>(
       on,
       removeListener,
       request: ({ method, params = [] }) =>
-        run(Effect.exit(Effect.suspend(() => answer(method, params)))).then(
+        run(
+          Effect.suspend(() => answer(method, params)).pipe(
+            // of the program that asks: a script that is none has no fiber, and no deadline
+            Effect.provideService(Deadline, Fiber.getCurrent()?.getRef(Deadline)),
+            Effect.exit,
+          ),
+        ).then(
           Exit.match({
             onSuccess: (value) => value ?? null,
             onFailure: (cause) => reject(told(failureOf(cause, `The wallet failed at ${method}`))),

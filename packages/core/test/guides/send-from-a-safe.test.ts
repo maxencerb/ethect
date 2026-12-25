@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it, vi } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -41,10 +41,7 @@ describe("guides/send-from-a-safe, server.ts", () => {
       const served = yield* FetchHttpClient.Fetch.pipe(Effect.provide(service.layer));
       vi.stubGlobal("fetch", served);
       // and what the page asks is asked of the server
-      const Page = SafeQueue.layer({
-        url: "https://example.com/safe",
-        apiKey: Redacted.make("never-sent"),
-      }).pipe(
+      const Page = SafeQueue.at("https://example.com/safe").pipe(
         Layer.provide(
           Layer.succeed(FetchHttpClient.Fetch)((input, init) =>
             safeQueue(new Request(input as string, init), "the-key"),
@@ -111,7 +108,7 @@ describe("guides/send-from-a-safe, server.ts", () => {
           new Response("{}", { status: 429, headers: { "x-ratelimit-reset": "60" } }),
         ),
       );
-      const Page = SafeQueue.layer({ url: "https://example.com/safe" }).pipe(
+      const Page = SafeQueue.at("https://example.com/safe").pipe(
         Layer.provide(
           Layer.succeed(FetchHttpClient.Fetch)((input, init) =>
             safeQueue(new Request(input as string, init), "the-key"),

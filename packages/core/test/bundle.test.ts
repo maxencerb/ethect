@@ -351,8 +351,9 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const service = "multisig-transactions";
     const signing = `import { Safe, SafeQueue } from ${entry("safe")};
       console.log(Safe.signer`;
-    assert.include(await bundled(`${signing}, SafeQueue.layer);`), service);
-    assert.notInclude(await bundled(`${signing}, SafeQueue.memory);`), service);
+    assert.include(await bundled(`${signing}, SafeQueue.hosted);`), service);
+    const inMemory = await bundled(`${signing}, SafeQueue.memory);`);
+    for (const other of [service, "The store of the queue"]) assert.notInclude(inMemory, other);
     // an app in a Safe leaves all of that to the page around
     const inside = await bundled(
       `import { SafeApp } from ${entry("safe")}; console.log(SafeApp.wallets);`,
@@ -586,6 +587,15 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // giving a nonce is no more than that
     const giving = await using("Siwe.nonce, Siwe.noncesInMemory");
     assert.notInclude(giving, "wants you to sign in");
+  });
+
+  it("a page that signs in ships nothing that sends, and a key ships no page", async () => {
+    const using = (name: string) =>
+      bundled(`import { SignOnly } from ${entry("index")}; console.log(${name});`);
+    const page = await using("SignOnly.page");
+    assert.include(page, "wallet_switchEthereumChain");
+    assert.notInclude(page, "eth_sendTransaction");
+    assert.notInclude(await using("SignOnly.privateKey"), "eth_accounts");
   });
 
   it("a program ships Effect's Cache when it reads, and the store when it gives one", async () => {

@@ -58,7 +58,7 @@ function useSession() {
 
 export function App() {
   const connection = useStream<Connection.State>(Connection.changes, remembered);
-  const account = connection.status === "connected" ? connection.accounts[0] : undefined;
+  const account = connection._tag === "Connected" ? connection.accounts[0] : undefined;
   const { session, status, busy, act, cancel } = useSession();
 
   // Nobody is signed in while the wallet is on another account than the one of the session. The
@@ -94,7 +94,7 @@ const ASKING = "Confirm in your wallet…";
 function SignIn(props: { connection: Connection.State; busy: boolean; act: Act }) {
   const { connection, busy, act } = props;
   const wallets = useStream(Wallets.changes, []);
-  if (connection.status === "connected") {
+  if (connection._tag === "Connected") {
     return (
       <div className="wallets">
         <button disabled={busy} onClick={() => act(Server.signIn, ASKING)}>

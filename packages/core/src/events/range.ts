@@ -108,8 +108,8 @@ const isWorthAsking = (error: Error): boolean =>
  * says so: it is asked for in fewer blocks, which is the better guess.
  */
 const several = <A, R>(read: Effect.Effect<A, Error, R>): Effect.Effect<A, Error, R> =>
-  Effect.updateService(read, Retries, ({ when = isWorthAsking, schedule }) => ({
-    when,
+  Effect.updateService(read, Retries, ({ while: isWorthIt = isWorthAsking, schedule }) => ({
+    while: isWorthIt,
     ...(schedule !== undefined && { schedule }),
   }));
 

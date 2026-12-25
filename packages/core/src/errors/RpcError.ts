@@ -171,13 +171,15 @@ const classify = (error: Wire, http: Http | undefined): Reason =>
  * The error an internal error was made of. A wallet relays its node's error as the `data` of
  * one, and wallets built on MetaMask's error package (`@metamask/rpc-errors`, once
  * `eth-rpc-errors`) put an error of their own under `data.originalError`: Rabby answers a switch
- * to a chain it does not know this way.
+ * to a chain it does not know this way. Since its version 6 the package says `data.cause`.
  */
 const inner = ({ code, data }: Wire): Wire | undefined => {
   if (code !== codes.InternalError) return undefined;
   if (isWire(data)) return data;
-  const original = Predicate.hasProperty(data, "originalError") ? data.originalError : undefined;
-  return isWire(original) ? original : undefined;
+  if (Predicate.hasProperty(data, "originalError") && isWire(data.originalError)) {
+    return data.originalError;
+  }
+  return Predicate.hasProperty(data, "cause") && isWire(data.cause) ? data.cause : undefined;
 };
 
 /**

@@ -579,12 +579,15 @@ A request is checked again once the user has answered.
 | Meanwhile | The request |
 | --- | --- |
 | `wallet.disconnect` | is refused with `4900` |
-| the page switches the chain, with `wallet_switchEthereumChain` | is refused with `4001`, as MetaMask 13.61.1 does. Like Rabby or Ambire, it stays, and is sent on the chain it was made on |
+| the page switches the chain, with `wallet_switchEthereumChain` | is refused with `4001`. Like Rabby or Ambire, it stays, and is sent on the chain it was made on |
 | the same, and the wallet is like Rainbow | a transaction stays, and is **sent on the chain the wallet is on then** |
 | the user changes the chain, with `wallet.setChain` | goes on, and is sent once approved. Like Rainbow, a transaction goes to the new chain |
 | the account it names is gone, with `wallet.setAccounts` | is refused with `4100` once approved |
 | the scope of the wallet closes | is refused with `4900`, as is any request after it |
 | another batch asks for the same `id` | goes on. The other is refused with `5720` |
+
+MetaMask itself does not answer the switch while a payment waits, and sends that payment where it was
+for. A wallet like MetaMask refuses the payment here.
 
 The row of Rainbow loses money. A test that gives `like: TestWallet.profiles.rainbow`, and moves the
 wallet under a payment, shows whether your page can do it: see

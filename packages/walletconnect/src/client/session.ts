@@ -9,7 +9,8 @@
  * | `wallet_getCapabilities`                     | the session, when the wallet said it there.  |
  * |                                              | Else the wallet, once: its answer is kept    |
  * | `wallet_getCallsStatus`                      | the wallet, once in 5 seconds for each batch |
- * | a method the wallet approved                 | the wallet, in 15 minutes at most            |
+ * | a method the wallet approved                 | the wallet, in 15 minutes at most, or until  |
+ * |                                              | the program that asks gives up: `Deadline`   |
  *
  * | What stops a request                         | Code                                         |
  * | -------------------------------------------- | -------------------------------------------- |
@@ -35,6 +36,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import * as Address from "@ethect/core/Address";
+import { Deadline } from "@ethect/core/Eip1193";
 import * as Signer from "@ethect/core/Signer";
 import * as Channel from "../protocol/channel.ts";
 import { WalletConnectError } from "../protocol/errors.ts";
@@ -42,7 +44,7 @@ import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import type * as Sessions from "../protocol/sessions.ts";
-import { codes, failure, make as provided, type Rejection } from "./provider.ts";
+import { codes, failure, make as provided, type Rejection, unsent } from "./provider.ts";
 import * as Record from "./record.ts";
 import type { Session } from "./service.ts";
 
@@ -84,6 +86,7 @@ const refused =
  * question for the shortest time it takes.
  */
 const READS = new Set(["wallet_getCallsStatus", "wallet_getCapabilities"]);
+/** The shortest time a relay keeps a message, in seconds. */
 const READ_TTL = 5 * 60;
 /** How many answers of each of them are kept: those asked for last. */
 const KEPT = 100;
@@ -107,13 +110,13 @@ export const make = Effect.fnUntraced(function* (
   const current = Effect.mapError(sessions.current(live), (error) => failure(error));
 
   /** The answer of a request that went out cannot come any more, or did not come in time. */
-  const unanswered = (method: string, minutes: number, error: Messages.Refusal) =>
+  const unanswered = (method: string, within: string, error: Messages.Refusal) =>
     Effect.gen(function* () {
       if (error !== Channel.late && error !== Channel.over) return refused(method)(error);
       const state = yield* Effect.result(sessions.current(live));
       const why =
         error === Channel.late
-          ? `The wallet did not answer ${method} in ${minutes} minutes`
+          ? `The wallet did not answer ${method} ${within}`
           : Result.isFailure(state) && state.failure.reason._tag === "Closed"
             ? `This WalletConnect layer was closed before the wallet answered ${method}. Keep it open with a ManagedRuntime`
             : `The session ended before the wallet answered ${method}`;
@@ -128,17 +131,34 @@ export const make = Effect.fnUntraced(function* (
 
   /** Asks the wallet, on a chain, and waits for the person. */
   const ask = Effect.fnUntraced(function* (method: string, params: unknown, chainId: number) {
-    const ttl = READS.has(method) ? READ_TTL : Messages.REQUEST_TTL;
-    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+    const reads = READS.has(method);
+    const now = yield* Clock.currentTimeMillis;
+    const longest = now + (reads ? READ_TTL : Messages.REQUEST_TTL) * 1000;
+    // what only reads is shared by all who ask it, whenever each of them gives up
+    const deadline = reads ? undefined : yield* Deadline;
+    const until = Math.min(longest, deadline ?? longest);
+    const expiryTimestamp = Math.floor(until / 1000);
+    if (expiryTimestamp * 1000 <= now) {
+      return yield* Effect.fail({
+        code: codes.internal,
+        message: `The time limit was over before ${method} was sent to the wallet: nothing was sent`,
+        data: unsent,
+      });
+    }
     const answer = yield* sessions
       .ask(
         live,
         "wc_sessionRequest",
         {
-          request: { method, params: readable(method, params), expiryTimestamp: now + ttl },
+          request: { method, params: readable(method, params), expiryTimestamp },
           chainId: Namespaces.nameOf(chainId),
         },
-        { ttl, prompt: !READS.has(method) },
+        {
+          until,
+          // the relay may keep it for longer than it is good: the wallet reads `expiryTimestamp`
+          ttl: Math.max(READ_TTL, Math.ceil((until - now) / 1000)),
+          prompt: !reads,
+        },
       )
       .pipe(
         Effect.mapError((error) =>
@@ -146,12 +166,26 @@ export const make = Effect.fnUntraced(function* (
         ),
       );
     return yield* Effect.catch(answer, (error) =>
-      Effect.flatMap(unanswered(method, ttl / 60, error), Effect.fail),
+      Effect.flatMap(
+        unanswered(
+          method,
+          until < longest
+            ? "before the time limit was over"
+            : `in ${reads ? READ_TTL / 60 : Messages.REQUEST_TTL / 60} minutes`,
+          error,
+        ),
+        Effect.fail,
+      ),
     );
   });
 
   const forward = (method: string, params: unknown) =>
     Effect.gen(function* () {
+      // An end the wallet said while this page was away is read first: then nothing is sent, and it
+      // is said so. Read once the request is out, it would leave a payment in doubt.
+      if (!READS.has(method)) {
+        yield* Effect.mapError(sessions.catchUp(live), (error) => failure(error));
+      }
       const { chainId, grants } = yield* current;
       if (!Namespaces.allows(grants, chainId, method)) {
         return yield* Effect.fail({

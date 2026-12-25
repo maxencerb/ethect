@@ -107,6 +107,11 @@ export interface Sessions<A> {
   readonly forget: (session: Session<A>) => Effect.Effect<void>;
   /** Tells the other side that nobody is there, within five seconds or at the next start. */
   readonly leave: (room: Room, why?: Why) => Effect.Effect<void>;
+  /**
+   * Reads what the relay keeps for a session, before something is sent that must not go out once
+   * the other side ended it: that may have been said while this program was away.
+   */
+  readonly catchUp: (session: Session<A>) => Effect.Effect<void, RelayError | WalletConnectError>;
   /** Asks the other side. What it gives waits for the answer. */
   readonly ask: (
     session: Session<A>,
@@ -160,8 +165,15 @@ export const make = <A extends Kept>(options: {
   readonly schema: Schema.Codec<A, unknown>;
   /** What the other side asks, beside what every session answers. */
   readonly receive: (session: Session<A>, request: Messages.Request) => Effect.Effect<void>;
+  /** Called with what `wc_sessionDelete` says, before the session is forgotten. */
+  readonly deleted?: (session: Session<A>, request: Messages.Request) => void;
   /** Called with the id of an answer to what was asked in another tab of this side. */
   readonly answered?: (session: Session<A>, id: Messages.Id) => Effect.Effect<void>;
+  /**
+   * What a session is, from what another tab wrote of it and what this one knows. It gives `here`
+   * itself when there is nothing to learn. Default: `here`.
+   */
+  readonly joined?: (there: A, here: A) => A;
   /** Called as soon as a record changed, and with nothing once the session is over. */
   readonly changed: (session: Session<A>, before: A, after: A | undefined) => void;
 }): Effect.Effect<Sessions<A>, never, Scope.Scope> =>
@@ -222,21 +234,30 @@ export const make = <A extends Kept>(options: {
 
     // --- what the other side says --------------------------------------------------------------
 
+    const become = (session: Session<A>, before: A, after: A) =>
+      Effect.gen(function* () {
+        yield* SubscriptionRef.set(session.record, after);
+        options.changed(session, before, after);
+        yield* told;
+      });
+
     const change = Effect.fnUntraced(function* (session: Session<A>, to: (now: A) => A) {
       const before = recordOf(session);
       if (before === undefined) return;
       const after = to(before);
       if (after === before) return;
-      yield* SubscriptionRef.set(session.record, after);
-      options.changed(session, before, after);
-      yield* told;
+      yield* become(session, before, after);
       // What is written is the record as it is by then: of two changes, the last one stays. One
-      // that is no longer there was removed by another tab: written again, it would come back.
+      // that is no longer there was removed by another tab: written again, it would come back. What
+      // another tab heard, and this one did not, is not written over.
       const write = Effect.gen(function* () {
-        const kept = yield* records.has(session.topic);
+        const there = yield* records.get(session.topic);
         const now = recordOf(session);
-        if (kept && now !== undefined) yield* records.set(session.topic, now);
-        return kept;
+        if (there === undefined || now === undefined) return there !== undefined;
+        const all = options.joined?.(there, now) ?? now;
+        if (all !== now) yield* become(session, now, all);
+        yield* records.set(session.topic, all);
+        return true;
       });
       const kept = yield* session.writing
         .withPermit(write)
@@ -252,6 +273,7 @@ export const make = <A extends Kept>(options: {
         case "wc_sessionPing":
           return reply(session, request, Result.succeed(true));
         case "wc_sessionDelete":
+          options.deleted?.(session, request);
           return forget(session);
         case "wc_sessionExtend":
           return Effect.gen(function* () {
@@ -440,9 +462,7 @@ export const make = <A extends Kept>(options: {
         const here = recordOf(session);
         if (there === undefined || here === undefined) return;
         if (isLate(here, kind, there.applied[kind] ?? 0)) return;
-        yield* SubscriptionRef.set(session.record, there);
-        options.changed(session, here, there);
-        yield* told;
+        yield* become(session, here, there);
       }),
       changes: SubscriptionRef.changes(version),
       join,
@@ -452,6 +472,11 @@ export const make = <A extends Kept>(options: {
       forget,
       leave: (room, why) => leave(room, why),
       reply,
+      catchUp: Effect.fnUntraced(function* (session) {
+        yield* speaking(session);
+        yield* Effect.suspend(() => Deferred.await(session.heard));
+        yield* relay.refresh(session.topic);
+      }),
       ask: Effect.fnUntraced(function* (session, method, params, options) {
         yield* speaking(session);
         yield* Effect.suspend(() => Deferred.await(session.heard));

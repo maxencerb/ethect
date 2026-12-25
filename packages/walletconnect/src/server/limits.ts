@@ -1,6 +1,9 @@
 import { Duration } from "effect";
 
-/** What a relay takes, so that one client cannot use all of it. */
+/**
+ * What a relay takes, so that one client cannot use all of it, and all of them no more memory than
+ * a machine has: with these defaults, about two gigabytes at the most.
+ */
 export interface Limits {
   /**
    * The length of a message, in characters. Default as Reown's: 399,000 for a request, and 106,496
@@ -16,6 +19,10 @@ export interface Limits {
    * twentieth of it for others, and each message counts for 1,000 more than its length.
    */
   readonly size?: number;
+  /** How many sockets are open at a time. Default 10,000. Above, a client is told to come back. */
+  readonly sockets?: number;
+  /** How many topics there are in all. Default 500,000. */
+  readonly topics?: number;
   /** How many topics one socket follows. Default 1,000. */
   readonly topicsPerSocket?: number;
   /**
@@ -31,6 +38,8 @@ export const complete = (given: Limits = {}) => ({
   keptFor: Duration.toMillis(given.keptFor ?? "7 days"),
   messagesPerTopic: given.messagesPerTopic ?? 100,
   size: given.size ?? 200_000_000,
+  sockets: given.sockets ?? 10_000,
+  topics: given.topics ?? 500_000,
   topicsPerSocket: given.topicsPerSocket ?? 1000,
   requestsPerSecond: given.requestsPerSecond ?? 50,
 });

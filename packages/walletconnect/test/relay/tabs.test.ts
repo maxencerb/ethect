@@ -1,10 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, Layer, Scope } from "effect";
+import { vi } from "vite-plus/test";
+import { Context, Effect, Exit, Fiber, Latch, Layer, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
 import { start, store } from "../harness/app.ts";
 import { requested, until as listed } from "../harness/ask.ts";
+import * as Page from "../harness/page.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
 import { alice, approving, scan } from "../harness/wallet.ts";
 
@@ -15,9 +17,10 @@ const topic = "0a".repeat(32);
  * come on their own time, and not on the clock of a test.
  */
 const until = (condition: () => boolean) =>
-  Effect.repeat(
-    Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 1))),
-    { until: () => condition() },
+  Effect.promise(() =>
+    vi.waitUntil(condition, { interval: 1, timeout: 5000 }).catch(() => {
+      assert.fail(`It never came to be: ${condition.toString()}`);
+    }),
   );
 
 /** Long enough for a message to go from tab to tab, when there is nothing to wait for. */
@@ -197,10 +200,32 @@ describe("two tabs of an app", () => {
     }),
   );
 
+  it.effect("a tab that asks for what was kept waits until it has read it itself", () =>
+    Effect.gen(function* () {
+      const { first, second, wallet } = yield* opened;
+      const heard = yield* listening(first.relay);
+      const gate = yield* Latch.make(false);
+      const read: Array<string> = [];
+      yield* second.relay.subscribe(topic, ({ message }) =>
+        Effect.map(gate.await, () => void read.push(message)),
+      );
+      yield* wallet.relay.publish(message("the end"));
+      yield* until(() => heard.length === 1);
+      const asking = yield* Effect.forkChild(second.relay.refresh(topic));
+      yield* pause;
+      assert.isUndefined(asking.pollUnsafe());
+      yield* gate.open;
+      yield* Fiber.join(asking);
+      assert.deepStrictEqual(read, ["the end"]);
+    }),
+  );
+
   it.effect("with nothing to listen to say nothing to each other", () =>
     Effect.gen(function* () {
       const { first } = yield* opened;
       yield* first.relay.publish(message("one"));
+      // until its socket is closed, which it says
+      yield* pass(3);
       yield* pause;
       const other = new BroadcastChannel(nameOf(yield* first.relay.id));
       const said: Array<unknown> = [];
@@ -301,6 +326,79 @@ describe("two tabs of an app", () => {
     }),
   );
 
+  it.effect(
+    "a tab that died as it sent a message is heard of late, and the message is not lost",
+    () =>
+      Effect.gen(function* () {
+        const { first, live } = yield* opened;
+        yield* listening(first.relay, "0b".repeat(32));
+        live.unreachable = true;
+        live.drop();
+        const channel = new BroadcastChannel(nameOf(yield* first.relay.id));
+        channel.onmessage = ({ data }) => {
+          // the last word of the tab that was the first before
+          if (data.ask?._tag === "Publish")
+            channel.postMessage({
+              _tag: "Heard",
+              to: data.from,
+              call: data.call,
+              by: "the one before",
+            });
+        };
+        const publishing = yield* Effect.forkChild(
+          Effect.exit(first.relay.publish(message("pay"))),
+        );
+        yield* pass(45);
+        assert.isUndefined(publishing.pollUnsafe());
+        live.unreachable = false;
+        yield* pass(10);
+        channel.close();
+        assert.isTrue(Exit.isSuccess(yield* Fiber.join(publishing)));
+      }),
+  );
+
+  it.effect("each tab knows whether the relay is away, also one that opens no socket", () =>
+    Effect.gen(function* () {
+      const { first, kept, live, second } = yield* opened;
+      const watching = (relay: Relay.Relay["Service"]) =>
+        Effect.gen(function* () {
+          const seen: Array<Relay.State> = [];
+          yield* relay.state.pipe(
+            Stream.runForEach((state) => Effect.sync(() => void seen.push(state))),
+            Effect.forkScoped,
+          );
+          return seen;
+        });
+      const tags = (seen: ReadonlyArray<Relay.State>) => seen.map(({ _tag }) => _tag);
+      const one = yield* watching(first.relay);
+      const two = yield* watching(second.relay);
+      yield* pause;
+      // to look at it connects nothing
+      assert.deepStrictEqual([tags(one), tags(two), live.dialed.length], [["Idle"], ["Idle"], 0]);
+      yield* listening(first.relay);
+      yield* listening(second.relay);
+      yield* until(() => two.at(-1)?._tag === "Connected");
+      yield* pass(10);
+      live.unreachable = true;
+      live.drop();
+      yield* until(() => two.at(-1)?._tag === "Away");
+      const away = two.at(-1)!;
+      assert.deepStrictEqual(tags(one), ["Idle", "Connecting", "Connected", "Connecting", "Away"]);
+      assert.deepStrictEqual(away, one.at(-1));
+      assert.instanceOf(away._tag === "Away" ? away.error : undefined, Relay.Error);
+      // a tab that opens now knows it too, as soon as it asks for something
+      const third = yield* tab(Relay.acrossTabs(over(live, kept)));
+      const three = yield* watching(third.relay);
+      yield* Effect.forkChild(Effect.exit(listening(third.relay)));
+      yield* until(() => three.at(-1)?._tag === "Away");
+      // the first one leaves, and the next one finds the relay
+      live.unreachable = false;
+      yield* first.close;
+      yield* pass(2);
+      yield* until(() => [two, three].every((seen) => seen.at(-1)?._tag === "Connected"));
+    }),
+  );
+
   it.effect("a word nobody knows stops nothing", () =>
     Effect.gen(function* () {
       const { first, second, wallet } = yield* opened;
@@ -382,6 +480,141 @@ describe("two tabs of an app", () => {
       assert.include(error.message, "Check the id");
       const listened = yield* Effect.flip(listening(second.relay));
       assert.strictEqual(listened.reason._tag, "ProjectId");
+    }),
+  );
+
+  it.effect(
+    "a tab that a browser freezes gives its place at once, and has it all when it is back",
+    () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const kept = yield* store;
+        const layer = Relay.acrossTabs(over(live, kept));
+        const wallet = yield* tab(over(live, yield* store));
+        const near = yield* Page.install;
+        const first = yield* tab(layer);
+        const one = yield* listening(first.relay);
+        // the pages are two, and each hears of itself alone
+        const far = yield* Page.install;
+        const second = yield* tab(layer);
+        const two = yield* listening(second.relay);
+        yield* pass(6);
+        for (const [page, asleep, awake] of [
+          [near, "freeze", "resume"],
+          [far, "pagehide", "pageshow"],
+        ] as const) {
+          const sockets = live.sockets.size;
+          page.dispatch(asleep);
+          // nothing runs in a page after that: its socket is closed by then
+          assert.strictEqual(live.sockets.size, sockets - 1);
+          yield* wallet.relay.publish(message(asleep));
+          yield* until(() => one.concat(two).includes(asleep) && live.unread(topic) === 0);
+          page.dispatch(awake);
+          yield* pause;
+          yield* wallet.relay.publish(message(awake));
+          yield* until(() => two.includes(awake) && one.includes(awake));
+        }
+      }),
+  );
+
+  it.effect("a tab that comes back asks again for what it wants: the first may be another", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const own = yield* tab(over(live, yield* store));
+      const id = yield* own.relay.id;
+      const { lost } = yield* stopped(id);
+      const first = new BroadcastChannel(nameOf(id));
+      const asked: Array<string> = [];
+      first.onmessage = ({ data }) => {
+        if (data._tag !== "Ask") return;
+        asked.push(data.ask._tag);
+        for (const _tag of ["Heard", "Done"]) {
+          first.postMessage({ _tag, to: data.from, call: data.call });
+        }
+      };
+      const page = yield* Page.install;
+      const second = yield* tab(Relay.acrossTabs(Layer.succeed(Relay.Relay)(own.relay)));
+      yield* listening(second.relay);
+      assert.deepStrictEqual(asked, ["Follow"]);
+      page.dispatch("pagehide");
+      yield* pause;
+      page.dispatch("pageshow");
+      yield* until(() => asked.length === 2);
+      assert.deepStrictEqual([asked, lost.yes], [["Follow", "Follow"], false]);
+      first.close();
+    }),
+  );
+
+  it.effect("a tab that wakes does not do what it was asked while it was stopped", () =>
+    Effect.gen(function* () {
+      const { first, live } = yield* opened;
+      yield* listening(first.relay);
+      const channel = new BroadcastChannel(nameOf(yield* first.relay.id));
+      const heard: Array<string> = [];
+      channel.onmessage = ({ data }) => data.to === "other" && heard.push(data._tag);
+      const ask = { _tag: "Publish", message: message("pay") };
+      // who asked was told since that nothing was sent, and asked for another one
+      channel.postMessage({
+        _tag: "Ask",
+        from: "other",
+        call: 1,
+        ask,
+        at: LiveRelay.START - 30_000,
+      });
+      yield* pause;
+      assert.deepStrictEqual([live.asked("irn_publish").length, heard], [0, []]);
+      channel.postMessage({ _tag: "Ask", from: "other", call: 2, ask, at: LiveRelay.START });
+      yield* until(() => live.asked("irn_publish").length === 1);
+      channel.close();
+    }),
+  );
+
+  it.effect("a message that a tab dies of keeps none of the next ones", () =>
+    Effect.gen(function* () {
+      const { second, wallet } = yield* opened;
+      const heard: Array<string> = [];
+      yield* second.relay.subscribe(topic, ({ message }) =>
+        message === "one"
+          ? Effect.die(new Error("a fault of the program"))
+          : Effect.sync(() => void heard.push(message)),
+      );
+      yield* wallet.relay.publish(message("one"));
+      yield* wallet.relay.publish(message("two"));
+      yield* until(() => heard.length === 1);
+    }),
+  );
+
+  it.effect("in a page that may have no locks, or no channel, each has the relay as it is", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const no = () => {
+        throw new DOMException("The operation is insecure", "SecurityError");
+      };
+      const refuse = (name: string, on: object, value: unknown) =>
+        Effect.gen(function* () {
+          const before = Object.getOwnPropertyDescriptor(on, name);
+          Object.defineProperty(on, name, { configurable: true, writable: true, value });
+          const { relay } = yield* tab(Relay.acrossTabs(over(live, yield* store)));
+          const heard = yield* Effect.exit(
+            Effect.forkChild(listening(relay)).pipe(
+              Effect.tap(() => pass(5)),
+              Effect.map((fiber) => fiber.pollUnsafe() !== undefined),
+            ),
+          );
+          if (before === undefined) Reflect.deleteProperty(on, name);
+          else Object.defineProperty(on, name, before);
+          return heard;
+        });
+      const locks = {
+        request: () => Promise.reject(new DOMException("insecure", "SecurityError")),
+      };
+      assert.deepStrictEqual(yield* refuse("locks", navigator, locks), Exit.succeed(true));
+      assert.deepStrictEqual(
+        yield* refuse("BroadcastChannel", globalThis, function () {
+          return no();
+        }),
+        Exit.succeed(true),
+      );
     }),
   );
 
