@@ -164,6 +164,7 @@ const together = (reads: ReadonlyArray<Read>): ReadonlyArray<ReadonlyArray<numbe
 
 /** The outcome of each read, in order: those that join a group leave together, by block. */
 const answered = (group: Group, reads: ReadonlyArray<Read>) => {
+  if (reads.length === 1) return group(reads);
   const sets = together(reads);
   // the reads of one block that all join are one group
   if (sets.length === 1) return group(reads);

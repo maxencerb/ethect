@@ -305,7 +305,7 @@ describe("a group", () => {
         [
           [{ blockHash }, 2],
           [{ blockHash, requireCanonical: true }, 2],
-          ["0x6", 2],
+          [{ blockNumber: "0x6" }, 2],
         ],
       );
     }),

@@ -96,6 +96,7 @@ const aggregated = Effect.fnUntraced(function* (
   const answer = yield* ethCall(
     { to: address, data, block, ...((placed || paying) && { stateOverride: override }) },
     paying ? FEE : {},
+    true,
   );
   // a call to an address with no code succeeds, and returns nothing
   if (answer === "0x") return undefined;

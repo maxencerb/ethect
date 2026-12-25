@@ -15,11 +15,11 @@
  * No clock is read, and no turn of the scheduler is waited for: a read alone
  * waits only for the end of the code that issued it.
  */
-import { Context, Effect, Equal, Exit } from "effect";
+import { Context, Effect, Exit } from "effect";
 import type * as Revert from "../../contract/Revert.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { patienceOf } from "../patience.ts";
+import { alike, patienceOf } from "../patience.ts";
 import type { Request as Read } from "../Reader.ts";
 import type { Outcome } from "./outcome.ts";
 import { ofReaders } from "./spans.ts";
@@ -71,7 +71,7 @@ export const collector = (answer: Answer, stops = false) => {
 
   const batchOf = (context: Context.Context<Transport>): Batch => {
     const patience = patienceOf(context);
-    const joined = open.find((batch) => Equal.equals(batch.patience, patience));
+    const joined = open.find((batch) => alike(batch.patience, patience));
     if (joined !== undefined) return joined;
     const batch: Batch = { context, patience, waiting: new Set() };
     open = [...open, batch];

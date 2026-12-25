@@ -72,14 +72,16 @@ type Called = Pick<
  * union of `BlockId` are not run through for it. Addresses go in EIP-55, as their schema writes
  * them. `data` goes as it is, as the schema sends it, once it is checked as the schema checks
  * it: the raw bytes of a call are the program's, and what is not hex is refused before
- * it is sent. `undefined` for what is left to the schemas: data that is not hex, gas, a fee, an
+ * it is sent. Bytes the library wrote itself (`written`), as a multicall is, are not read again.
+ * `undefined` for what is left to the schemas: data that is not hex, gas, a fee, an
  * override, and a block named by an object or by a number below zero, which they refuse.
  */
 const plainParams = (
   { to, data, block, from, gas, stateOverride, blockOverride }: Called,
   fee: Fee,
+  written: boolean,
 ): readonly [object, string] | undefined =>
-  !Hex.isHex(data) ||
+  !(written || Hex.isHex(data)) ||
   gas !== undefined ||
   stateOverride !== undefined ||
   blockOverride !== undefined ||
@@ -103,10 +105,10 @@ const spanned = Effect.withSpan(call.method, { kind: "client" }, { captureStackT
 /**
  * The `eth_call` of a call the library built: its plain params written by hand, the others
  * encoded by `Eth.call`. Either way the answer is read as `Eth.call` reads it, in a span of the
- * same name.
+ * same name. `written`: its data is hex the library wrote.
  */
-export const ethCall = (called: Called, fee: Fee = {}) => {
-  const plain = plainParams(called, fee);
+export const ethCall = (called: Called, fee: Fee = {}, written = false) => {
+  const plain = plainParams(called, fee, written);
   if (plain !== undefined) {
     return spanned(
       Effect.flatMap(

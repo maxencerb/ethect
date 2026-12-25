@@ -78,7 +78,7 @@ export const dependsOnArbos = (request: Request): boolean =>
  * has one.
  */
 export const askedOf = (request: Request, arbos: boolean): Asked => {
-  const { state, ...call } = request;
+  const { state } = request;
   if (state?._tag === "blockNumber") {
     const number = numberOf(request);
     if (number !== undefined)
@@ -87,6 +87,7 @@ export const askedOf = (request: Request, arbos: boolean): Asked => {
   }
   if (state?._tag === "blockHash") {
     const number: Hex.Hex = `0x${word(state.block)}`;
+    const { state: _state, ...call } = request;
     const kept: Request = { ...call, to: HISTORY, data: number };
     const recent = arbos
       ? { ...request, to: ARBSYS, data: Hex.concat(ARB_BLOCK_HASH, number) }
