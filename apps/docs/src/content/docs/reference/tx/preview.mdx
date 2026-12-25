@@ -18,7 +18,6 @@ The sender is the account of the [signer](/reference/signer/), as for
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Erc4626, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -39,7 +38,6 @@ const program = Effect.gen(function* () {
 
 const preview = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

@@ -8,9 +8,8 @@ touches, and the gas it uses when sent with that list.
 
 ## Usage
 
-```ts {15-16}
+```ts {14-15}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Fn, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -29,7 +28,6 @@ const program = Effect.gen(function* () {
 
 const { accessList, gasUsed } = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

@@ -41,7 +41,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
   for (const [name, type, value] of cases) {
     it.effect(name, () =>
       Effect.gen(function* () {
-        const fn = Fn.view()("read", { inputs: [], output: type, cache: forever });
+        const fn = Fn.view("read", { outputs: type, cache: forever });
         const answer = yield* Abi.encode(type, value as never);
         const { there, here, sent, calls } = yield* across(fn, answer);
         assert.deepStrictEqual(there, value);
@@ -54,8 +54,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
 
   it.effect("several outputs", () =>
     Effect.gen(function* () {
-      const fn = Fn.view()("reserves", {
-        inputs: [],
+      const fn = Fn.view("reserves", {
         outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, last: Abi.uint32 },
         cache: forever,
       });
@@ -71,7 +70,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
 
   it.effect("Fn.optional under a function rule: Some, and None as 0x", () =>
     Effect.gen(function* () {
-      const plain = Fn.view()("decimals", { inputs: [], output: Abi.uint8 });
+      const plain = Fn.view("decimals", { outputs: Abi.uint8 });
       const fn = Fn.rules(Fn.optional(plain), { cache: { timeToLive: () => "1 hour" } });
       const some = yield* across(
         fn,
@@ -96,7 +95,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
 
   it.effect("a Fn.optional of a Fn.optional", () =>
     Effect.gen(function* () {
-      const plain = Fn.view()("decimals", { inputs: [], output: Abi.uint8, cache: forever });
+      const plain = Fn.view("decimals", { outputs: Abi.uint8, cache: forever });
       const fn = Fn.optional(Fn.optional(plain));
       const { there, here, calls } = yield* across(fn, FakeNode.word(6));
       assert.deepStrictEqual(there, Option.some(Option.some(6)));
@@ -116,7 +115,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
             encode: (value: Option.Option<bigint>) => Option.getOrElse(value, () => 0n),
           }),
         );
-        const plain = Fn.view()("price", { inputs: [], output: maybe, cache: forever });
+        const plain = Fn.view("price", { outputs: maybe, cache: forever });
         const fn = Fn.optional(plain);
         const zero = yield* across(fn, FakeNode.word(0));
         assert.deepStrictEqual(zero.there, Option.some(Option.none()));
@@ -133,7 +132,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
 
   it.effect("a function with no outputs travels as 0x", () =>
     Effect.gen(function* () {
-      const fn = Fn.view()("ping", { inputs: [], cache: forever });
+      const fn = Fn.view("ping", { cache: forever });
       const { there, here, sent, calls } = yield* across(fn, "0x");
       assert.isUndefined(there);
       assert.isUndefined(here);
@@ -166,9 +165,8 @@ describe("values come back the same: the bytes the contract answered travel", ()
     "an Abi.oneOf holding what its first type does not encode is skipped: the browser asks",
     () =>
       Effect.gen(function* () {
-        const fn = Fn.view()("either", {
-          inputs: [],
-          output: Abi.oneOf(Abi.string, Abi.uint256),
+        const fn = Fn.view("either", {
+          outputs: Abi.oneOf(Abi.string, Abi.uint256),
           cache: forever,
         });
         const server = machine({ contract: () => FakeNode.word(42) });

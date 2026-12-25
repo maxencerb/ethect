@@ -59,7 +59,7 @@ const Items = Contract.extend(
     "function mintBatch(address to, uint256[] ids, uint256[] values)",
   ]),
 );
-const mint = Fn.nonpayable()("mint", { inputs: [Abi.address, Abi.uint256] });
+const mint = Fn.nonpayable("mint", { inputs: [Abi.address, Abi.uint256] });
 
 const token = (address: Address.Address, before: bigint, after: bigint): Tx.Change.Token => ({
   _tag: "Token",
@@ -242,7 +242,7 @@ anvil("Tx.preview", (it) => {
         Wrapped(wrapped).deposit(alice).pipe(Tx.value(50n)),
         {
           to: silent,
-          data: Fn.nonpayable()("transfer", { inputs: [Abi.address, Abi.uint256] })(bob, 1n),
+          data: Fn.nonpayable("transfer", { inputs: [Abi.address, Abi.uint256] })(bob, 1n),
         },
       ];
       const { changes, asked } = yield* counted(Tx.preview(calls, { from: alice, metadata: true }));

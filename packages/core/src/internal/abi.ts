@@ -30,7 +30,7 @@ type Free<F, Name extends string = "message_"> = Name extends keyof F ? Free<F, 
 /**
  * What an error of these fields holds. `message` is the error in words: a field of that name
  * is one when it is an `Abi.string`, and is `message_` otherwise, or the next name that is free.
- * Shown as the object it is.
+ * A field named `_tag` is not kept: the tag is the error's name. Shown as the object it is.
  */
 export type ErrorFieldsOf<F> = {
   readonly [
@@ -40,7 +40,9 @@ export type ErrorFieldsOf<F> = {
           ? K
           : Free<F>
         : Free<F>
-      : K
+      : K extends "_tag"
+        ? never
+        : K
   ]: F[K] extends Type<infer T, any> ? T : never;
 } & {};
 

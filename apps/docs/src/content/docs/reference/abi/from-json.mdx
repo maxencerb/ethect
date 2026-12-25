@@ -8,9 +8,8 @@ the contract. Otherwise each item is read when the program runs.
 
 ## Usage
 
-```ts {6-28,30,36}
+```ts {5-27,29,35}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -48,7 +47,6 @@ const program = Erc721(NFT).ownerOf(1n);
 
 const owner = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```
@@ -222,7 +220,7 @@ its kind and its signature instead, `function then(uint256)`, and nothing is und
 | --- | --- |
 | `type: "function"`, by its `stateMutability` | [`Fn.view`, `Fn.pure`, `Fn.nonpayable` or `Fn.payable`](/reference/fn/view/) |
 | no output | a function that returns `void` |
-| one output | `output`: that value |
+| one output | `outputs: Abi.string`: that value |
 | several outputs, all with a name | `outputs`: an object by name |
 | several outputs, one without a name | a tuple |
 | `tuple` whose `components` all have a name | [`Abi.struct`](/reference/abi/struct/): an object |

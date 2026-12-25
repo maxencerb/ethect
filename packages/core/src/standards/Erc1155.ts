@@ -19,12 +19,12 @@ import type { _ } from "../internal/names.ts";
 
 export const balanceOf = Fn.view<[owner: _, id: _]>()("balanceOf", {
   inputs: [address, uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const balanceOfBatch = Fn.view<[owners: _, ids: _]>()("balanceOfBatch", {
   inputs: [array(address), array(uint256)],
-  output: array(uint256),
+  outputs: array(uint256),
 });
 
 export const setApprovalForAll = Fn.nonpayable<[operator: _, approved: _]>()("setApprovalForAll", {
@@ -33,7 +33,7 @@ export const setApprovalForAll = Fn.nonpayable<[operator: _, approved: _]>()("se
 
 export const isApprovedForAll = Fn.view<[owner: _, operator: _]>()("isApprovedForAll", {
   inputs: [address, address],
-  output: bool,
+  outputs: bool,
 });
 
 export const safeTransferFrom = Fn.nonpayable<[from: _, to: _, id: _, value: _, data: _]>()(
@@ -49,11 +49,11 @@ export const safeBatchTransferFrom = Fn.nonpayable<[from: _, to: _, ids: _, valu
 // ERC-165, which the standard requires
 export const supportsInterface = Fn.view<[interfaceId: _]>()("supportsInterface", {
   inputs: [bytes4],
-  output: bool,
+  outputs: bool,
 });
 
 // the optional metadata extension
-export const uri = Fn.view<[id: _]>()("uri", { inputs: [uint256], output: string });
+export const uri = Fn.view<[id: _]>()("uri", { inputs: [uint256], outputs: string });
 
 export const TransferSingle = Ev.make("TransferSingle", {
   operator: indexed(address),

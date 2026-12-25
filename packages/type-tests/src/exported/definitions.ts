@@ -16,7 +16,7 @@ export class NonexistentToken extends Err.make("ERC721NonexistentToken", {
   tokenId: Abi.uint256,
 }) {}
 // not extended: the class as `Err.make` gives it
-export const Unauthorized = Err.make("Unauthorized", {});
+export const Unauthorized = Err.make("Unauthorized");
 
 export class Transfer extends Ev.make("Transfer", {
   from: Abi.indexed(Abi.address),
@@ -36,39 +36,38 @@ export const topic = Transfer.topic;
 export const selector = ExceededMaxDeposit.selector;
 
 // --- functions: one of each definer, and each way to say what one returns --------
-export const totalAssets = Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 });
+export const totalAssets = Fn.view("totalAssets", { outputs: Abi.uint256 });
 export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
-export const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+export const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 export const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
-  output: Position,
+  outputs: Position,
 });
 export const mulDiv = Fn.pure<[x: _, y: _, d: _]>()("mulDiv", {
   inputs: [Abi.uint256, Abi.uint256, Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 export const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
 export const supply = Fn.nonpayable<[market: _, assets: _, onBehalf: _, data: _]>()("supply", {
   inputs: [MarketParams, Abi.uint256, Abi.address, Abi.bytes],
   outputs: { assetsSupplied: Abi.uint256, sharesSupplied: Abi.uint256 },
 });
-export const wrap = Fn.payable()("deposit", { inputs: [] });
-export const pay = Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], output: Abi.bool });
+export const wrap = Fn.payable("deposit");
+export const pay = Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], outputs: Abi.bool });
 
 // --- a contract ---------------------------------------------------------------
 export const Vault = Contract.make({
@@ -82,7 +81,7 @@ export const Vault = Contract.make({
   wrap,
   // written in the contract: one that returns nothing, and one that returns a value
   mint: Fn.nonpayable<[to: _, value: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
-  asset: Fn.view()("asset", { inputs: [], output: Abi.address }),
+  asset: Fn.view("asset", { outputs: Abi.address }),
   Transfer,
   Named,
   ExceededMaxDeposit,

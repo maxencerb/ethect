@@ -689,6 +689,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       UnknownChain: { _tag: "UnknownChain" },
       Disconnected: { _tag: "Disconnected" },
       InvalidKey: { _tag: "InvalidKey" },
+      MissingKey: { _tag: "MissingKey", variable: "PRIVATE_KEY" },
       UnknownBatch: { _tag: "UnknownBatch" },
       MissingNonce: { _tag: "MissingNonce", nonce: 0 },
       Unknown: { _tag: "Unknown" },
@@ -782,7 +783,7 @@ class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   assets: Abi.uint256,
   max: Abi.uint256,
 }) {}
-class EnforcedPause extends Err.make("EnforcedPause", {}) {}
+class EnforcedPause extends Err.make("EnforcedPause") {}
 class Blocked extends Err.make("Blocked", {
   accounts: Abi.array(Abi.address),
   rule: Abi.struct({ owner: Abi.address, until: Abi.uint48 }),
@@ -795,7 +796,7 @@ const exceeded = new ExceededMaxDeposit({
 });
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit, EnforcedPause],
 });
 

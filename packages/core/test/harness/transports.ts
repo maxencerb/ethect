@@ -1,7 +1,5 @@
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
 import { anvil } from "../../src/chains.ts";
 import { RpcError, Transport } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -22,9 +20,7 @@ export const alone = <R, Provided>(
   connector: Transport.Connector<R, Provided>,
 ): Layer.Layer<Provided, never, R> => connector(anvil).transport;
 
-const webSocket = overNode((node) =>
-  Transport.layer(anvil.pipe(Transport.webSocket(node.wsUrl))),
-).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+const webSocket = overNode((node) => Transport.layer(anvil.pipe(Transport.webSocket(node.wsUrl))));
 
 /** The transports that can push, each reaching the `AnvilNode` in context. */
 export const push = {
@@ -43,9 +39,7 @@ export const push = {
 
 /** Every transport, each reaching the `AnvilNode` in context. */
 export const all = {
-  http: overNode((node) => Transport.layer(anvil.pipe(Transport.http(node.httpUrl)))).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  ),
+  http: overNode((node) => Transport.layer(anvil.pipe(Transport.http(node.httpUrl)))),
   ...push,
 };
 

@@ -6,7 +6,6 @@
  */
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import * as Message from "../../src/crypto/Message.ts";
 import { type Address, Call, Eip1193, Signature, Signer, Transport, Tx } from "../../src/index.ts";
@@ -24,7 +23,7 @@ const Bare = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
     Transport.bare(local.pipe(Transport.http(node.httpUrl))),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 
 /** What the wallet of a test was asked, by method. */
 const asked: Array<string> = [];
@@ -141,9 +140,7 @@ describe("a bare layer, in the types", () => {
   const read = Token(token).balanceOf(bob.address);
 
   it("Transport.bare gives no reader: a read provided it alone still needs Call.Reader", () => {
-    const layer = Transport.bare(local.pipe(Transport.http("http://127.0.0.1:8545"))).pipe(
-      Layer.provide(FetchHttpClient.layer),
-    );
+    const layer = Transport.bare(local.pipe(Transport.http("http://127.0.0.1:8545")));
     const provided = read.pipe(Effect.provide(layer));
     // the client is provided: what is left is the reader, and nothing else
     expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<Call.Reader>();

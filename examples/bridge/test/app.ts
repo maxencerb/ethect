@@ -3,6 +3,7 @@ import { Effect, ManagedRuntime, Scope } from "effect";
 import {
   type App as OneChain,
   expect,
+  faster,
   newContext,
   pageTest,
 } from "@ethect/examples-devnet/browser";
@@ -24,6 +25,8 @@ export interface App {
   readonly run: <A, E>(effect: Effect.Effect<A, E, Services>) => Promise<A>;
   /** From now on the node of a chain answers, or refuses the connection. */
   readonly node: (chain: keyof typeof NODES, state: "up" | "down") => void;
+  /** From now on, time goes this many times faster in the page. */
+  readonly faster: (times: number) => Promise<void>;
   readonly approve: () => Promise<void>;
   readonly reject: () => Promise<void>;
   /** Another page on the same chains and wallets, with an empty storage: another device. */
@@ -65,6 +68,7 @@ export const test = pageTest(fileURLToPath(new URL("..", import.meta.url))).exte
       world,
       run: (effect) => runtime.runPromise(effect),
       node: (chain, state) => void (states[chain] = state),
+      faster: (times) => faster(page.context(), times),
       approve: answer("Approve"),
       reject: answer("Reject"),
       device: async (options = {}) => {

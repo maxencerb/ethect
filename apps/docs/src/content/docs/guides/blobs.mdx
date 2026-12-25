@@ -27,10 +27,9 @@ const post = (data: Uint8Array) =>
 const data = new TextEncoder().encode("The transactions of the last hour");
 const hash = await post(data).pipe(Effect.provide(Script), Effect.runPromise);
 ```
-```ts title="script.ts" {8-14,22}
+```ts title="script.ts" {7-11,17}
 import cKzg from "c-kzg";
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer } from "effect";
 import { Blob, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -44,17 +43,11 @@ const Kzg = Blob.kzg(
 );
 
 // A key and a node, both read from the environment as secrets.
-export const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.mergeAll(
-      Kzg,
-      Signer.privateKey(key),
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+export const Script = Layer.mergeAll(
+  Kzg,
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
 ```
 </Files>
 

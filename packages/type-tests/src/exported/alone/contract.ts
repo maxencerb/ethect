@@ -12,8 +12,8 @@ import * as Revert from "@ethect/core/Revert";
 import { Effect, Schema } from "effect";
 
 export const Token = Contract.make({
-  balanceOf: Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
-  transfer: Fn.nonpayable()("transfer", { inputs: [Abi.address, Abi.uint256], output: Abi.bool }),
+  balanceOf: Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 }),
+  transfer: Fn.nonpayable("transfer", { inputs: [Abi.address, Abi.uint256], outputs: Abi.bool }),
 });
 
 type Address = Call.View["to"];
@@ -32,7 +32,7 @@ export const reading = <A, E>(fn: Fn.Fn<string, [Address], A, E, "view">, to: Ad
 // a contract at an address
 export const token = (to: Address) => Token(to);
 // and one that extends any contract
-const Paused = Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) });
+const Paused = Contract.make({ pause: Fn.nonpayable("pause") });
 export const Pausable = Contract.extend(Token, Paused);
 export const pausable = <const C extends Contract.Any>(contract: C) =>
   Contract.extend(contract, Paused);

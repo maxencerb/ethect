@@ -12,10 +12,10 @@
  * answered in 30 seconds, or fails: a blob is 262 kB of hex.
  */
 import { Duration, Effect, Exit, Layer, Schema } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
+import { askingInSpan } from "../internal/fetch.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/Transport.ts";
-import { named, reveal } from "../transport/url.ts";
+import { asked, attributesOf, named } from "../transport/url.ts";
 import { SIZE } from "./data.ts";
 import { BlobError } from "./errors.ts";
 import { Source } from "./services.ts";
@@ -34,16 +34,17 @@ const Blobs = Schema.Struct({ data: Schema.Array(Hex.schema) });
 
 /** A path of the API on the URL of a node, whose own path and query may hold its key. */
 const at = (url: Transport.Url, path: string, query: Readonly<Record<string, string>>) => {
-  const asked = new URL(reveal(url));
-  asked.pathname = `${asked.pathname.replace(/\/+$/, "")}/eth/v1/${path}`;
-  for (const [name, value] of Object.entries(query)) asked.searchParams.set(name, value);
-  return asked;
+  const { url: node, authorization } = asked(url);
+  const to = new URL(node);
+  to.pathname = `${to.pathname.replace(/\/+$/, "")}/eth/v1/${path}`;
+  for (const [name, value] of Object.entries(query)) to.searchParams.set(name, value);
+  return { to, headers: authorization === undefined ? {} : { authorization } };
 };
 
-export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClient.HttpClient> =>
+export const beacon = (url: Transport.Url): Layer.Layer<Source> =>
   Layer.effect(Source)(
     Effect.gen(function* () {
-      const client = yield* HttpClient.HttpClient;
+      const ask = (yield* askingInSpan)(attributesOf(url));
       const unreachable = (why: string) =>
         new BlobError({
           reason: { _tag: "Unreachable" },
@@ -56,33 +57,35 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
           schema: Schema.Decoder<A>,
           query: Readonly<Record<string, string>> = {},
         ) {
-          const asked = yield* Effect.try({
+          const { to, headers } = yield* Effect.try({
             try: () => at(url, path, query),
             catch: () => unreachable("has no URL that can be asked"),
           });
-          const response = yield* Effect.mapError(client.get(asked), () =>
-            unreachable("did not answer"),
+          const { status, body } = yield* Effect.mapError(
+            ask(to, { headers }, async (response) => ({
+              status: response.status,
+              body: await response.text(),
+            })),
+            () => unreachable("did not answer"),
           );
-          if (response.status !== 200) {
-            const { message } = unreachable(`answered ${path} with HTTP status ${response.status}`);
+          if (status !== 200) {
+            const { message } = unreachable(`answered ${path} with HTTP status ${status}`);
             // the slot is not there: missed, or older than what the node keeps
-            const isAbsent = response.status === 404 && path.startsWith("beacon/blobs/");
+            const isAbsent = status === 404 && path.startsWith("beacon/blobs/");
             return yield* new BlobError({
               reason: { _tag: isAbsent ? "NotFound" : "Unreachable" },
               message,
             });
           }
-          return yield* response.json.pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(schema)),
-            Effect.mapError(() => unreachable(`gave no answer to ${path} that can be read`)),
+          return yield* Effect.mapError(
+            Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body),
+            () => unreachable(`gave no answer to ${path} that can be read`),
           );
         },
         Effect.timeoutOrElse({
           duration: "30 seconds",
           orElse: () => Effect.fail(unreachable("did not answer in 30 seconds")),
         }),
-        // a span is named by the URL, which may hold a key, and its headers cost a page a preflight
-        Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       );
 
       /**

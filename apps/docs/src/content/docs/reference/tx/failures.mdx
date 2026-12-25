@@ -273,7 +273,7 @@ the machinery of custom errors.
 import { Schema } from "effect";
 import { Abi, Err, Tx } from "@ethect/core";
 
-class EnforcedPause extends Err.make("EnforcedPause", {}) {}
+class EnforcedPause extends Err.make("EnforcedPause") {}
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   receiver: Abi.address,
   assets: Abi.uint256,

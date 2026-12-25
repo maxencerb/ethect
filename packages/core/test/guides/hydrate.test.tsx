@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   BigDecimal,
-  Config,
   ConfigProvider,
   Effect,
   Fiber,
@@ -12,7 +11,6 @@ import {
   Schema,
   Stream,
 } from "effect";
-import { HttpClient } from "effect/http";
 import { Window } from "happy-dom";
 import { StrictMode, useEffect, useState } from "react";
 import { renderToString } from "react-dom/server";
@@ -88,12 +86,7 @@ const accountIn = (url: string) =>
 
 // --- `render.tsx` ------------------------------------------------------------------------------
 
-const Node = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.layer(mainnet.pipe(Transport.http(url)));
-  }),
-);
+const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")));
 
 const page = (url: string) =>
   Effect.gen(function* () {
@@ -132,7 +125,7 @@ const machine = (contract = token, silent = false) => {
           ),
         ),
   );
-  const over = <R, E>(layer: Layer.Layer<R, E, HttpClient.HttpClient>) =>
+  const over = <R, E>(layer: Layer.Layer<R, E>) =>
     Effect.acquireRelease(
       Effect.sync(() =>
         ManagedRuntime.make(

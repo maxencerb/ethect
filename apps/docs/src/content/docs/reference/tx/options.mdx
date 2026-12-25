@@ -221,7 +221,7 @@ not payable it does not compile.
 import { Amount, Contract, Erc20, Fn, Tx, type Address } from "@ethect/core";
 
 const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
 });
 
 const wrap = (weth: Address.Address) =>

@@ -11,22 +11,15 @@ script or a bot with a key of its own, on a chain with fast blocks.
 
 ## Usage
 
-```ts title="pay.ts" {28}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts title="pay.ts" {21}
+import { Effect, Layer } from "effect";
 import { Address, Amount, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-const Payer = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(base.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Payer = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(base.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
 
 const program = Effect.gen(function* () {
   const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");

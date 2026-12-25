@@ -119,12 +119,12 @@ const structOf = (wire: Wire.Any) => (isV06(wire) ? v06Struct : packedStruct);
 const validateUserOp = (wire: Wire.Any) =>
   Fn.nonpayable<[operation: _, hash: _, missingFunds: _]>()("validateUserOp", {
     inputs: [structOf(wire), bytes32, uint256],
-    output: uint256,
+    outputs: uint256,
   });
 /** What deploys the accounts, for the factories that serve nobody else. */
-const senderCreator = Fn.view()("senderCreator", { inputs: [], output: addressType });
+const senderCreator = Fn.view("senderCreator", { outputs: addressType });
 const getUserOpHash = (wire: Wire.Any) =>
-  Fn.view<[operation: _]>()("getUserOpHash", { inputs: [structOf(wire)], output: bytes32 });
+  Fn.view<[operation: _]>()("getUserOpHash", { inputs: [structOf(wire)], outputs: bytes32 });
 
 /**
  * The state an operation that delegates its sender runs on: the code of a delegation (EIP-7702).

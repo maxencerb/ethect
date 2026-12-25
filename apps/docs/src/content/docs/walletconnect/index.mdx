@@ -35,10 +35,7 @@ const WalletConnectLive = WalletConnect.layer({
     icons: [],
   },
   chains: [mainnet, base],
-}).pipe(
-  Layer.provide(Wallets.storage),
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+}).pipe(Layer.provide(Wallets.storage));
 
 // Built once, and open for the life of the page: a session works for as long.
 const runtime = ManagedRuntime.make(WalletConnectLive);
@@ -71,7 +68,7 @@ const session = await runtime.runPromise(connect);
 
 WalletConnect on Reown's relay. Existing wallets are all on that one.
 
-- **Type:** `Layer<WalletConnect, never, KeyValueStore | WebSocketConstructor>`
+- **Type:** `Layer<WalletConnect, never, KeyValueStore>`
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -82,12 +79,14 @@ WalletConnect on Reown's relay. Existing wallets are all on that one.
 | `sessionProperties` | `Record<string, string>`, optional | | [Extra facts](/walletconnect/connect/#tell-the-wallet-more), told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
 
-It needs two services:
+It needs one service:
 
 | Service | In a browser | On Node |
 | --- | --- | --- |
 | `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | `KeyValueStore.layerFileSystem(directory)` |
-| `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal` | the same |
+
+The socket is the `WebSocket` of the platform, or what
+[`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor) opens.
 
 :::caution[The store holds keys]
 The keys of the sessions are in the store as text. In memory they are `Redacted`, and no failure, log

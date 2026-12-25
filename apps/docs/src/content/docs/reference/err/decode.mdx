@@ -7,7 +7,7 @@ Reads revert data as one of the errors you give, or as a plain revert. It never 
 
 ## Usage
 
-```ts {11,12}
+```ts
 import { Abi, Err, type Hex } from "@ethect/core";
 
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
@@ -38,7 +38,7 @@ a transaction replayed by hand.
 | `0x4e487b71`, `Panic(uint256)` | a [`Revert.Panic`](/reference/revert/#panic-codes), with the code |
 | anything else, or nothing | a [`Revert.Unknown`](/reference/revert/), with the selector and the data |
 
-```ts {4-7,9,11}
+```ts
 import { Err } from "@ethect/core";
 
 // an overflow
@@ -63,7 +63,7 @@ unknown.message; // "Reverted with data no declared error matches: 0xdeadbeef"
 [`Err.of`](/reference/err/of/) gives the errors that calls declare, to decode a revert of one
 of them.
 
-```ts {6}
+```ts
 import { Err, type Call, type Hex } from "@ethect/core";
 
 const reasonOf = <E>(

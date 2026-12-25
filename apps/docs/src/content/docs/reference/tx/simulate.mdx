@@ -13,7 +13,6 @@ sent. The calls are made from the account that would send them: the one of the
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Vault } from "./vault";
@@ -36,7 +35,6 @@ const program = Effect.gen(function* () {
 
 const shares = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```
@@ -54,7 +52,7 @@ export const Vault = Contract.extend(
 );
 
 // Not a standard: WETH takes ether with `deposit()`.
-export const wrap = Fn.payable()("deposit", { inputs: [] });
+export const wrap = Fn.payable("deposit");
 ```
 
 The simulation says what sending would do. Here the user has to hold the 100 USDC, or it
