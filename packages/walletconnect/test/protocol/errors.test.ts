@@ -23,6 +23,7 @@ const relays: Record<Relay.Error["reason"]["_tag"], Relay.Error["reason"]> = {
   ProjectId: { _tag: "ProjectId" },
   Refused: { _tag: "Refused" },
   TooLong: { _tag: "TooLong" },
+  InvalidOption: { _tag: "InvalidOption" },
   Closed: { _tag: "Closed" },
   Storage: { _tag: "Storage" },
 };
