@@ -1,6 +1,6 @@
 ---
 title: Send options
-description: Tx.confirmations, Tx.batch, Tx.from, Tx.timeout, Tx.limit, Tx.sync, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, and Tx.value gives ether to a call.
+description: Tx.confirmations, Tx.batch, Tx.from, Tx.timeout, Tx.limit, Tx.sync, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, Tx.value gives ether to a call, and Tx.Options is what was piped.
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
@@ -278,6 +278,39 @@ Five keys have no piped form: they change what comes back, or are for one reques
 [`Tx.send`](/reference/tx/send/#optionsonsigned-optional) and the three others that send, `mode` of
 [`Call.all`](/reference/call/all/), `errors` of [`Tx.wait`](/reference/tx/wait/), `id` of
 [`Tx.submit`](/reference/tx/submit/), `method` of [`Tx.simulate`](/reference/tx/simulate/).
+
+## Tx.Options
+
+What was piped, as a [`Tx.SendOptions`](/reference/tx/send/#parameters), for a sending verb of your own over
+[`Signer.Sender`](/reference/signer/#the-services). The verbs of `Tx` read it themselves.
+
+```ts
+import { Effect } from "effect";
+import { type Address, type Call, Signer, Tx } from "@ethect/core";
+
+/**
+ * Hands a call to the signer under the
+ * `Tx.limit` around it, and waits for nothing.
+ */
+const hand = Effect.fnUntraced(function* (
+  call: Call.Encoded,
+  from: Address.Address,
+  chainId: number,
+) {
+  const { limit } = yield* Tx.Options;
+  const sender = yield* Signer.Sender;
+  const step = { calls: [call], atomic: true, from, chainId };
+  if (limit === undefined) return yield* sender.submit(step);
+  const keeps = sender.picksFees?.(from) ?? Effect.succeed(false);
+  if (yield* keeps) return yield* sender.submit({ ...step, limit });
+  return yield* new Tx.Unsupported({
+    reason: { _tag: "Signing" },
+    message: "This signer keeps no `limit`: nothing was sent",
+  });
+});
+```
+
+A signer without `picksFees` would drop the limit in silence, so the verb asks first.
 
 ## Returns
 

@@ -66,6 +66,7 @@ export {
   fields,
   from,
   limit,
+  Options,
   sync,
   timeout,
   value,

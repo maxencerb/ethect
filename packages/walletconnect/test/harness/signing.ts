@@ -69,6 +69,7 @@ export const scripted = (script: {
   readonly capabilities?: SenderService["capabilities"];
   readonly status?: SenderService["status"];
   readonly signTransaction?: SenderService["signTransaction"];
+  readonly picksFees?: SenderService["picksFees"];
   readonly signMessage?: SignerService["signMessage"];
   readonly signTypedData?: SignerService["signTypedData"];
   /** What the node of a chain answers. */
@@ -92,6 +93,7 @@ export const scripted = (script: {
     replace: () => nobody,
     status: script.status ?? (() => nobody),
     signTransaction: script.signTransaction ?? (() => nobody),
+    ...(script.picksFees && { picksFees: script.picksFees }),
   };
   const nodeOf = (chainId: number) =>
     Transport.fromLayer(

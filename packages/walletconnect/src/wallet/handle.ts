@@ -14,6 +14,8 @@
  * | `wallet_sendCalls`, and its status     | see `calls.ts`                                       |
  * | `wallet_getCapabilities`               | `Sender.capabilities`, on the chains of the session  |
  * | any other                              | refused, 4200                                        |
+ *
+ * What signs a transaction is given the limit that is said around the wallet: see `limit.ts`.
  */
 import { Effect } from "effect";
 import * as Signer from "@ethect/core/Signer";
@@ -24,6 +26,7 @@ import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import * as Calls from "./calls.ts";
 import { codes, internal, refusal } from "./codes.ts";
+import { limitOf } from "./limit.ts";
 import { refusing } from "./refusals.ts";
 import type { Ask, Request, Wallet } from "./service.ts";
 import { inTurn } from "./turns.ts";
@@ -71,15 +74,26 @@ const transact = Effect.fnUntraced(function* (
   { call, fields, from, sends }: Extract<Ask, { readonly _tag: "Transaction" }>,
 ) {
   const sender = yield* Sender;
+  const limit = yield* limitOf(from);
   if (!sends) {
-    const signed = yield* Effect.catch(sender.signTransaction(from, call, fields), refusing);
+    const signed = yield* Effect.catch(sender.signTransaction(from, call, fields, limit), refusing);
     return signed.raw;
   }
   const { chainId } = request;
   const pending = yield* inTurn(
     request,
     from,
-    Effect.catch(sender.submit({ calls: [call], atomic: true, from, chainId, fields }), refusing),
+    Effect.catch(
+      sender.submit({
+        calls: [call],
+        atomic: true,
+        from,
+        chainId,
+        fields,
+        ...(limit !== undefined && { limit }),
+      }),
+      refusing,
+    ),
   );
   return yield* hashOf(pending);
 });

@@ -85,6 +85,10 @@ export const balance = Erc20(token).balanceOf(me);
 Tx.send(balance);
 // @ts-expect-error in a list too
 Tx.plan([deposit, balance]);
+// a verb of one's own reads what is piped around it
+const said = Effect.map(Tx.Options, ({ limit }) => limit).pipe(Tx.limit(7n));
+expectType<Same<typeof said, Effect.Effect<bigint | undefined>>>();
+
 // a function of one's own over any call that can be sent
 export const sendAny = <const C extends Tx.Sendable>(call: C) =>
   Tx.send(call).pipe(Effect.map(({ transactionHash }) => transactionHash));
