@@ -24,6 +24,7 @@ import {
   Transport,
   TransportError,
 } from "../../../src/index.ts";
+import type { BlockId } from "../../../src/rpc.ts";
 import { ARBSYS, callsOf, hex, HISTORY, MULTICALL3 } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
@@ -278,6 +279,33 @@ describe("a group", () => {
           ["latest", 4],
           ["0x5", 3],
           ["0x6", 3],
+        ],
+      );
+    }),
+  );
+
+  it.effect("is told by what a block says, not by the object that says it", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const blockHash = node.chain.at(5).hash;
+      const at = (block: BlockId.BlockId) => separately(reads(2)).pipe(Call.block(block));
+      yield* Effect.all(
+        [
+          at({ blockHash }),
+          at({ blockHash }),
+          // a node checks one, and not the other
+          at({ blockHash, requireCanonical: true }),
+          at({ blockNumber: 6n }),
+          at(6n),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(node.provide);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ block, calls }) => [block, calls?.length]),
+        [
+          [{ blockHash }, 2],
+          [{ blockHash, requireCanonical: true }, 2],
+          ["0x6", 2],
         ],
       );
     }),

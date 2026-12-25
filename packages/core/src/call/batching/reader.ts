@@ -11,7 +11,7 @@
  *                       issued together, till the code that issued them gives the thread back
  * ```
  */
-import { Context, Duration, Effect, Equal, Option, Request, RequestResolver } from "effect";
+import { Context, Duration, Effect, Option, Request, RequestResolver } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
@@ -133,24 +133,31 @@ const nodeOf = (
 /** Whether a read may share an `eth_call` with others. A deployment has no address to aggregate. */
 const joins = (read: Read) => read.batch && read.to !== undefined;
 
+/** What tells a block from another: a tag, a number, or a hash with what is asked of it. */
+const nameOf = (block: Read["block"]): string | bigint =>
+  typeof block !== "object"
+    ? block
+    : "blockHash" in block
+      ? `${block.blockHash}${block.requireCanonical === true}`
+      : block.blockNumber;
+
 /**
  * The reads that leave together, as their places among `reads`: those that
  * join a group, by block. Each of the others is alone.
  */
 const together = (reads: ReadonlyArray<Read>): ReadonlyArray<ReadonlyArray<number>> => {
   const sets: Array<Array<number>> = [];
-  const groups: Array<Array<number>> = [];
+  const groups = new Map<string | bigint, Array<number>>();
   for (const [index, read] of reads.entries()) {
-    const group = joins(read)
-      ? groups.find(([first]) => Equal.equals(reads[first!]!.block, read.block))
-      : undefined;
+    const name = joins(read) ? nameOf(read.block) : undefined;
+    const group = name === undefined ? undefined : groups.get(name);
     if (group !== undefined) {
       group.push(index);
       continue;
     }
     const alone = [index];
     sets.push(alone);
-    if (joins(read)) groups.push(alone);
+    if (name !== undefined) groups.set(name, alone);
   }
   return sets;
 };
