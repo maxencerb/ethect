@@ -7,11 +7,9 @@ A local anvil node as a scoped resource. It starts when its layer is built, on a
 own, and is stopped with its files removed when the scope closes or the process that started
 it dies.
 
-```ts {9,12-14}
+```ts {7,10}
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
-import { Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 
@@ -19,11 +17,7 @@ import { AnvilNode } from "@ethect/core/testing";
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 
 // An HTTP transport that reaches it, wherever it listens.
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
+const Http = AnvilNode.http();
 
 const chainId = await Eth.chainId().pipe(
   Effect.provide(Layer.provideMerge(Http, Node)),
@@ -40,11 +34,14 @@ address, give each test a memory of its own: see
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`AnvilNode.layer(options?)`](#layer) | `Layer<AnvilNode, AnvilError, …>` | A layer that provides a fresh node. |
-| [`AnvilNode.make(options?)`](#make) | `Effect<…, AnvilError, … \| Scope>` | Starts a node in the current scope. |
+| [`AnvilNode.layer(options?)`](#layer) | `Layer<AnvilNode, AnvilNode.Error, …>` | A layer that provides a fresh node. |
+| [`AnvilNode.make(options?)`](#make) | `Effect<…, AnvilNode.Error, … \| Scope>` | Starts a node in the current scope. |
+| [`AnvilNode.http(chain?)`](#http) | `Layer<Transport \| Reader, never, AnvilNode>` | The transport of the node in context, over HTTP. |
+| [`AnvilNode.webSocket(chain?)`](#websocket) | `Layer<Transport \| Subscriptions \| Reader, never, AnvilNode>` | The same over a WebSocket. |
 | [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | `Effect<void, Transport.Error, Transport>` | Replaces the last blocks of the chain by empty ones. |
 | [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | `Effect<void, Transport.Error, Transport>` | Puts Multicall3 where every chain has it. |
 | [`AnvilNode.placeDelegate(delegate)`](/reference/testing/place-delegate/) | `Effect<void, Transport.Error, Transport>` | Puts the contract a key batches through where public chains have it. |
+| [`AnvilNode.placeSafe(read, options?)`](/reference/testing/place-safe/) | `Effect<void, AnvilNode.Error \| Transport.Error, Transport>` | Publishes the contracts a Safe is made of where public chains have them. |
 
 ## layer
 
@@ -61,7 +58,7 @@ const Node = AnvilNode.layer({ args: ["--block-time", "1"] }).pipe(
 ```
 
 - **Parameters:** `options` ([`AnvilNode.Options`](#options), optional).
-- **Returns:** `Layer<AnvilNode, AnvilError, ChildProcessSpawner | FileSystem>`.
+- **Returns:** `Layer<AnvilNode, AnvilNode.Error, ChildProcessSpawner | FileSystem>`.
 
 ## make
 
@@ -84,8 +81,39 @@ const twoChains = Effect.gen(function* () {
 ```
 
 - **Parameters:** `options` ([`AnvilNode.Options`](#options), optional).
-- **Returns:** `Effect<AnvilNode service, AnvilError, ChildProcessSpawner | FileSystem | Scope>`.
+- **Returns:** `Effect<AnvilNode service, AnvilNode.Error, ChildProcessSpawner | FileSystem | Scope>`.
   Both nodes stop when `Effect.scoped` closes the scope.
+
+## http
+
+The transport of the `AnvilNode` in context, over HTTP: what a test provides to run a program
+against it.
+
+A chain can be given. The program is then on that chain, and the node has to be started with its id:
+
+```ts
+import { NodeServices } from "@effect/platform-node";
+import { Layer } from "effect";
+import { base } from "@ethect/core/chains";
+import { AnvilNode } from "@ethect/core/testing";
+
+const Node = AnvilNode.layer({ args: ["--chain-id", `${base.id}`] }).pipe(
+  Layer.provide(NodeServices.layer),
+);
+const Base = AnvilNode.http(base).pipe(Layer.provideMerge(Node));
+```
+
+- **Parameters:** `chain` (`Chain.Chain`, optional): `anvil` by default.
+- **Returns:** `Layer<Transport | Reader, never, AnvilNode>`.
+- **What a read keeps** ends with this layer, whichever chain it is told. A test never gets the
+  answer of another test, nor one of the public chain.
+
+## webSocket
+
+The same over a WebSocket. The node pushes its blocks and its logs, where `http` asks for them.
+
+- **Parameters:** `chain` (`Chain.Chain`, optional): `anvil` by default.
+- **Returns:** `Layer<Transport | Subscriptions | Reader, never, AnvilNode>`.
 
 ## The service
 
@@ -97,20 +125,16 @@ const twoChains = Effect.gen(function* () {
 | `wsUrl` | `string` | the WebSocket endpoint, on the same port |
 | `ipcPath` | `string` | the path of the IPC socket |
 
-One layer per transport, each reaching the node in context:
+The WebSocket of the node, and its IPC socket:
 
-```ts {8-9,14-16}
+```ts
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { AnvilNode } from "@ethect/core/testing";
 
-const WebSocket = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.webSocket(node.wsUrl))),
-  ),
-);
+const WebSocket = AnvilNode.webSocket();
 
 const Ipc = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
@@ -130,6 +154,7 @@ const Ipc = Layer.unwrap(
 | `binary` | `string` | `"anvil"` | The anvil binary, looked up on the `PATH`. |
 | `args` | `ReadonlyArray<string>` | `[]` | Extra command line arguments, such as `["--block-time", "1"]` or a fork URL. |
 | `startTimeout` | a `Duration` input | `"30 seconds"` | How long anvil may take to say it listens. |
+| `reuse` | `boolean` | `false` | Whether the node stays up for the next test: see [One node for many tests](#one-node-for-many-tests). |
 
 ```ts {5-13}
 import { NodeServices } from "@effect/platform-node";
@@ -149,16 +174,85 @@ const Fork = AnvilNode.layer({
 
 `--port` and `--ipc` are set by `AnvilNode`: do not pass them.
 
-## AnvilError
+## One node for many tests
+
+anvil takes about 50 ms to start, and as long to stop. With `reuse: true`, a node is not stopped
+when its scope closes. The next test that asks for the same options gets it, as new.
+
+```ts
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { Anvil, Eth } from "@ethect/core/rpc";
+import { AnvilNode, TestSigner } from "@ethect/core/testing";
+
+const Node = AnvilNode.layer({ reuse: true }).pipe(
+  Layer.provide(NodeServices.layer),
+);
+const Http = AnvilNode.http();
+
+layer(Layer.provideMerge(Http, Node), {
+  buildPerTest: true,
+  excludeTestServices: true,
+})("a balance", (it) => {
+  const [alice] = TestSigner.accounts;
+
+  it.effect("is set by one test", () =>
+    Effect.gen(function* () {
+      yield* Anvil.setBalance(alice, 1n);
+      assert.strictEqual(yield* Eth.getBalance(alice), 1n);
+    }),
+  );
+  it.effect("is that of a new node for the next", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* Eth.getBalance(alice), 10n ** 22n);
+    }),
+  );
+});
+```
+
+One test has the node at a time: tests that run side by side have one each. Between two tests, a
+few requests put it back.
+
+| What a test did | The next test |
+| --- | --- |
+| sent, mined, replaced or rolled back blocks | has the same node, at its first block |
+| set balances, code, storage, nonces, the base fee, the block gas limit, the coinbase or the chain id | the same node, with none of it |
+| stopped mining, or moved the clock | the same node: it mines, at the time of now |
+| impersonated an account, mined on a timer, paused mining, set the randomness of a block or the time between blocks, loaded a state, called `Anvil.reset` or `Anvil.setLoggingEnabled` | another node: this one is stopped |
+| stopped or broke the node | another node |
+
+- **The time of block 0 is not put back**: it is when the node started. Compare times with a block
+  your test mined.
+- **Some arguments give each test a node of its own**, as without `reuse`: a fork, `--block-time`,
+  and all but `--chain-id`, `--hardfork`, `--auto-impersonate`, `--accounts`, `--balance`,
+  `--mnemonic`, `--gas-limit`, `--number`, `--timestamp`, `--network` and `--steps-tracing`.
+- **The nodes stop with the process, or with the worker of the test runner.** They keep it open: a
+  script that reuses nodes does not end by itself.
+- **anvil 1.9 to 1.11** was checked. The node is known by what it logs: one that logs nothing is
+  replaced after two seconds.
+
+## Unlike a public chain
+
+| A public chain | This node |
+| --- | --- |
+| has Multicall3, tokens and the contracts of wallets | has none of them: `placeMulticall3`, `placeDelegate` and `placeSafe` put some, and a fork has all |
+| signs for nobody | signs for ten accounts it has unlocked. A `from` your program should not have is taken |
+| mines a block after some seconds | mines a transaction as it comes, so nothing waits. `Anvil.setAutomine(false)` keeps it waiting |
+| has other people who send | has you: fees go down from block to block, and nobody takes your place |
+| can take a block back | never does, until [`AnvilNode.reorg`](/reference/testing/reorg/) |
+
+## AnvilNode.Error
 
 - **Type:** a tagged error, `_tag: "AnvilError"`
 
-Anvil could not be started.
+Anvil could not be started, or [`placeSafe`](/reference/testing/place-safe/) was given code that is not
+Safe's.
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `message` | `string` | what went wrong |
-| `output` | `string` | what anvil printed before giving up |
+| `output` | `string` | what anvil printed before giving up, empty for `placeSafe` |
 | `cause` | `unknown` (optional) | the underlying failure |
 
 | Situation | `message` |
@@ -181,6 +275,13 @@ const started = AnvilNode.make({ args: ["--no-such-flag"] }).pipe(
 );
 ```
 
+## Types
+
+| Type | Is |
+| --- | --- |
+| `AnvilNode.Options` | how a node is started: see [Options](#options) |
+| `AnvilNode.PlaceSafeOptions` | the version of Safe that [`placeSafe`](/reference/testing/place-safe/#options-optional) publishes |
+
 ## Behavior
 
 - **A port the OS assigns.** anvil is started with `--port 0`, and the port is read from what
@@ -188,7 +289,7 @@ const started = AnvilNode.make({ args: ["--no-such-flag"] }).pipe(
 - **Its own directory.** Each node gets a directory under `/tmp` that holds its IPC socket.
   The directory is removed with the node.
 - **Stopped with its scope.** Closing the scope stops anvil. With `AnvilNode.layer`, that is
-  when the layer is released.
+  when the layer is released. With `reuse`, it stays up.
 - **Stopped with its owner.** anvil runs under a small shell supervisor that stops it and
   removes its directory when the process that started it dies, however it dies: a `SIGKILL`
   or a Ctrl-C of the test runner leaves no node behind.

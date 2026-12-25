@@ -12,8 +12,9 @@
  * a member answers         it cools down no more
  * every member failed      the last failure, or the `Timeout` of one that said nothing: what is
  *                          asked again after a pause is not a member that takes its whole time
- * a member on another      its failure is the result: no other member is asked
+ * a node on another        its failure is the result: no other member is asked
  * chain
+ * a wallet on another      the next one is asked: its user moved it, and may move it back
  * ```
  *
  * A read goes to the next member, and so do signed bytes: they are one transaction wherever they
@@ -33,8 +34,8 @@ import { Clock, Duration, Effect, Option } from "effect";
 import { isTaken, isUntaken } from "./failures.ts";
 import { hereOf } from "./here.ts";
 import type { Strategy } from "./merged.ts";
-import { isForAny } from "./methods.ts";
-import { isMismatch } from "./mismatch.ts";
+import { isForAny, isOfNoChain } from "./methods.ts";
+import { isAway, isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
 import { unserved } from "../internal/unserved.ts";
 import { isRefusal, isUnknown } from "../signer/refusals.ts";
@@ -86,12 +87,15 @@ export const retrying = (
       ): Effect.Effect<unknown, Error> => {
         // It may have what was signed. Words that nobody knows may be a refusal: they say less.
         const isSend = sends.has(request.method);
-        const isLost = given && isSend && !isRefusal(error, request.method);
+        const isLost = given && isSend && !isMismatch(error) && !isRefusal(error, request.method);
         const silent = isLost || (!isSend && error.reason._tag === "Timeout") ? error : undefined;
         const last = isLost && !isUnknown(error) ? error : (kept ?? silent);
-        const isNext = options?.while?.(error) ?? (isLost || isNodeFailure(error));
-        // A member on another chain is a mistake in the list, and no failure of a node.
-        if (isMismatch(error) || !isNext) {
+        // A node on another chain is a mistake in the list, and no failure of a node. A wallet
+        // there was moved by its user: the next member is asked.
+        const isNext = isMismatch(error)
+          ? isAway(error)
+          : (options?.while?.(error) ?? (isLost || isNodeFailure(error)));
+        if (!isNext) {
           return Effect.fail((isSend ? last : undefined) ?? error);
         }
         return Effect.flatMap(Clock.currentTimeMillis, (now) => {
@@ -116,7 +120,9 @@ export const retrying = (
       return forAny
         ? sent
         : Effect.matchEffect(hereOf(member) ?? Effect.void, {
-            onFailure: (error) => failed(error, false, false),
+            // a wallet elsewhere is still the one to ask to move
+            onFailure: (error) =>
+              isAway(error) && isOfNoChain(request.method) ? sent : failed(error, false, false),
             onSuccess: () => sent,
           });
     };

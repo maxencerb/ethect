@@ -22,7 +22,7 @@ import { ExceededMaxDeposit, Token, Vault } from "../../contract/definitions.ts"
 import { accounts, compact, mirrored, ok } from "../../crypto/keys.ts";
 import * as Fixtures from "../../crypto/typedData.fixtures.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
-import { anvil } from "../../harness/anvil.ts";
+import { hurriedAnvil as anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import * as Counting from "../../harness/counting.ts";
 import { CAP, setup } from "../../tx/kit.ts";

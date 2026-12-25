@@ -1,73 +1,20 @@
 /**
  * An EIP-1193 provider answering from handlers written against the method
  * definitions: a wallet or node double for tests. Pass it to
- * `Transport.eip1193` to run any program against it.
+ * `Eip1193.layer` to run any program against it.
+ *
+ * It runs no contract: a read is answered by {@link read}, and {@link node} takes a transaction
+ * without running its call.
  */
-import { Effect, Result, Schema } from "effect";
+import { Effect, Result } from "effect";
 import * as Emitter from "../internal/emitter.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
-import type * as Method from "../rpc/Method.ts";
-import type * as RpcError from "../errors/RpcError.ts";
+import type { Handler } from "./mock/handlers.ts";
+import { answered } from "./mock/reads.ts";
 
-/** The error object a handler fails with, as a wallet would reject with it. */
-export type Failure = typeof RpcError.Wire.Type;
-
-/** How the mock answers one method. */
-export interface Handler {
-  readonly method: string;
-  readonly respond: (params: unknown) => Effect.Effect<unknown, unknown>;
-  /** Whether these params are for this handler to answer. Left out, any are. */
-  readonly accepts?: (params: unknown) => boolean;
-}
-
-/** A method, or one made of several variants with `Method.overload`. */
-type Mockable =
-  | Method.Any
-  | { readonly method: string; readonly variants: ReadonlyArray<Method.Any> };
-
-/** The definitions a handler answers for: the method itself, or each of its variants. */
-type Variant<M extends Mockable> = M extends { readonly variants: ReadonlyArray<infer V> } ? V : M;
-
-/**
- * Answers `method` with `respond`, which takes the call's arguments decoded
- * and returns its result, both as the method's schemas type them. For a method
- * with variants, `respond` answers them all: it gets the arguments of the
- * variant called and returns that variant's result.
- */
-export const handler = <M extends Mockable>(
-  method: M,
-  respond: (
-    ...args: Parameters<Variant<M>>
-  ) => Effect.Effect<Variant<M>["result"]["Type"], Failure>,
-): Handler => {
-  const variants = ("variants" in method ? method.variants : [method as Method.Any]).map(
-    (variant) => ({
-      decode: Schema.decodeUnknownResult(variant.params as Schema.Codec<unknown, unknown>),
-      encode: Schema.encodeEffect(variant.result as Schema.Codec<unknown, unknown>),
-    }),
-  );
-  // The variant called is the first whose params read the request's. When
-  // none does, the first one's refusal is the answer.
-  const read = (params: unknown) => {
-    const attempts = variants.map(({ decode, encode }) =>
-      Result.map(decode(params), (args) => ({ args, encode })),
-    );
-    return attempts.find(Result.isSuccess) ?? attempts[0]!;
-  };
-  return {
-    method: method.method,
-    accepts: (params) => Result.isSuccess(read(params)),
-    respond: (params) =>
-      Effect.fromResult(read(params)).pipe(
-        Effect.mapError((cause): Failure => ({ code: -32602, message: cause.message })),
-        Effect.flatMap(({ args, encode }) =>
-          respond(...((Array.isArray(args) ? args : [args]) as Parameters<Variant<M>>)).pipe(
-            Effect.flatMap(encode),
-          ),
-        ),
-      ),
-  };
-};
+export { type Failure, type Handler, handler } from "./mock/handlers.ts";
+export { node, type NodeOptions, type Outcome } from "./mock/node.ts";
+export { read, type ReadOptions } from "./mock/reads.ts";
 
 /** A mock provider: an EIP-1193 provider, plus what a test needs to drive and inspect it. */
 export interface MockProvider extends Eip1193.Provider {
@@ -84,21 +31,19 @@ export interface MockProvider extends Eip1193.Provider {
  * that accepts the call's params, and rejects a method without a handler with
  * `4200 Unsupported method`. Params no handler of the method accepts are left
  * to its first one, which rejects them with `-32602 Invalid params`.
+ *
+ * Reads merged into one call to Multicall3 are answered one by one, unless a handler of `eth_call`
+ * accepts the whole of it.
  */
 export const make = (handlers: ReadonlyArray<Handler>): MockProvider => {
   const requests: Array<{ readonly method: string; readonly params: unknown }> = [];
+  const answer = answered(handlers);
   return {
     ...Emitter.make(),
     requests,
     request: ({ method, params = [] }) => {
       requests.push({ method, params });
-      const named = handlers.filter((handler) => handler.method === method);
-      const handler = named.find((handler) => handler.accepts?.(params) ?? true) ?? named[0];
-      const answer =
-        handler === undefined
-          ? Effect.fail<Failure>({ code: 4200, message: `Unsupported method ${method}` })
-          : handler.respond(params);
-      return Effect.runPromise(Effect.result(answer)).then((result) =>
+      return Effect.runPromise(Effect.result(answer(method, params))).then((result) =>
         Result.isSuccess(result) ? result.success : Promise.reject(result.failure),
       );
     },

@@ -13,7 +13,7 @@ import { Context, Effect, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { publicly } from "./chains.ts";
 import { type Connected, isConnected, nodeOf } from "./connector.ts";
-import { hereOf } from "./here.ts";
+import { checking, hereOf } from "./here.ts";
 import { type Assembled, assembled } from "./merged.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 import type { Self } from "./Transport.ts";
@@ -42,10 +42,16 @@ export const around = <R>(
   const node = nodeOf(wrapped);
   const transport = node.name;
   return assembled(chain, [wrapped], node, ([inner], [pusher]) =>
-    Effect.map(assemble(inner!, pusher, { chain, transport }), (made) => ({
-      ...made,
-      here: hereOf(inner!),
-    })),
+    Effect.map(assemble(inner!, pusher, { chain, transport }), (made) => {
+      const pushed = hereOf(inner!) && pusher && hereOf(pusher);
+      return {
+        ...made,
+        here: hereOf(inner!),
+        // a wallet says so for what it pushes: see `provider.ts`
+        subscriptions:
+          made.subscriptions && pushed ? checking(made.subscriptions, pushed) : made.subscriptions,
+      };
+    }),
   );
 };
 

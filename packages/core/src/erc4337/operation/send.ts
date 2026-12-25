@@ -101,20 +101,37 @@ export interface Sent {
   readonly hash: Hash.Hash;
   /** Nobody can say whether the bundler has it. */
   readonly doubt: boolean;
+  /** Its send was interrupted: who sent it was not given its hash. */
+  readonly isCut?: boolean;
 }
 
-/**
- * Hands over an operation that was prepared at the block `since`, when that is known. `goes` is told
- * its hash just before it leaves. `left` is told of one that the bundler has, or may have, once and
- * before anything else runs: also of one whose send is interrupted, which gives nothing to who sent
- * it.
- */
+export interface Handing {
+  /** The block it was prepared at, when that is known. */
+  readonly since?: Effect.Effect<bigint, Transport.Error, Transport.Transport>;
+  /** Is told its hash just before it leaves. */
+  readonly goes?: (hash: Hash.Hash) => Effect.Effect<void>;
+  /**
+   * Is told of an operation that the bundler has, or may have, once and before anything else runs:
+   * also of one whose send is interrupted.
+   */
+  readonly left?: (sent: Sent) => void;
+  /**
+   * The bundler may have another operation with this nonce. "The nonce is taken" then says that it
+   * has that one: a refusal, when no block has the nonce.
+   */
+  readonly isBehind?: boolean;
+}
+
+/** Hands over an operation. */
 export const sent = (
   entryPoint: EntryPoint,
   operation: UserOperation,
-  since: Effect.Effect<bigint, Transport.Error, Transport.Transport> = ask(blockNumber()),
-  left: (sent: Sent) => void = () => undefined,
-  goes: (hash: Hash.Hash) => Effect.Effect<void> = () => Effect.void,
+  {
+    since = ask(blockNumber()),
+    goes = () => Effect.void,
+    left = () => undefined,
+    isBehind = false,
+  }: Handing = {},
 ): Effect.Effect<Sent, Failure, Bundler | Transport.Transport> =>
   Effect.gen(function* () {
     const { chainId } = yield* Bundler;
@@ -159,7 +176,7 @@ export const sent = (
         Effect.flatMap((fate) => {
           if (fate._tag === "ran") return Effect.succeed(sure);
           const isOpen = fate._tag === "open" || fate._tag === "asked";
-          if (!lost && !(isOpen && isSpent(refusal))) return Effect.fail(refusal);
+          if (!lost && !(isOpen && isSpent(refusal) && !isBehind)) return Effect.fail(refusal);
           const why =
             fate._tag === "asked" ? fate.why : isOpen && fate.unread && unreadBecause(fate.unread);
           return maybe(why ? `${refusal.message}, and ${why}` : refusal.message);
@@ -200,7 +217,7 @@ export const sent = (
       Effect.onExit((exit) => {
         if (Exit.isSuccess(exit)) return Effect.sync(() => left(exit.value));
         return Cause.hasInterrupts(exit.cause) && (isAsked || lost)
-          ? Effect.map(maybe("the send was cut"), left)
+          ? Effect.map(maybe("the send was cut"), (sent) => left({ ...sent, isCut: true }))
           : Effect.void;
       }),
     );

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Option, Schema } from "effect";
 import {
   getUserOperationHash,
   getUserOperationTypedData,
@@ -151,12 +151,57 @@ describe("UserOperation", () => {
         const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
         assert(stored._tag === "Handle");
         const held = Option.getOrThrow(yield* heldIn(stored));
-        // the signature is in no hash: the text of what was read is the text that was stored
-        const { signed } = yield* UserOperation.pending(held.operation, { ...on, ...held });
-        assert.strictEqual(signed, pending.signed);
-        assert.strictEqual(held.operation.signature, operation.signature);
+        // and what no hash holds is as it was, an `r` and an `s` without the zeros in front
+        const { r = "0x0", s = "0x0", ...rest } = operation.eip7702Auth ?? {};
+        const shortest = (hex: Hex.Hex) => `0x${BigInt(hex).toString(16)}`;
+        const { sender, signature, eip7702Auth } = held.operation;
+        assert.deepStrictEqual([held.entryPoint, sender, signature, eip7702Auth], [
+          { ...entryPoint, address: entryPoint.address.toLowerCase() },
+          operation.sender,
+          operation.signature,
+          operation.eip7702Auth && { ...rest, r: shortest(r), s: shortest(s) },
+        ] as never);
       }),
     ),
+  );
+
+  it.effect.prop(
+    "a text that somebody changed or cut holds no other operation, and breaks nothing",
+    [Generated, Schema.Natural, Schema.Literals(["", "-", "_", ".", "A", "%"])],
+    ([generated, at, by]) =>
+      Effect.forEach(entryPoints, (entryPoint) =>
+        Effect.gen(function* () {
+          const delegates = entryPoint.version === "0.8" || entryPoint.version === "0.9";
+          const operation = operationOf(generated, delegates);
+          const on = { entryPoint, chainId: generated.chainId };
+          const pending = yield* UserOperation.pending(operation, on);
+          const text = pending.signed!;
+          const place = at % text.length;
+          // cut anywhere, and at its end: there is no operation left
+          for (const end of [place, -1 - (at % 9)]) {
+            const cut = { ...pending, signed: text.slice(0, end) };
+            assert.isTrue(Option.isNone(yield* heldIn(cut)));
+          }
+          for (const signed of [
+            text.slice(0, place) + by,
+            text.slice(0, place) + by + text.slice(place + 1),
+            text.slice(place),
+            text
+              .split(".")
+              .toSpliced(at % text.split(".").length, 1, by)
+              .join("."),
+          ]) {
+            const held = yield* heldIn({ ...pending, signed });
+            if (Option.isNone(held)) continue;
+            // what no hash holds is what a bundler checks: the signatures
+            const changed = { ...on, entryPoint: held.value.entryPoint };
+            assert.strictEqual(
+              yield* UserOperation.hash(held.value.operation, changed),
+              pending.id,
+            );
+          }
+        }),
+      ),
   );
 
   it.effect("refuses what no entry point of a version takes", () =>

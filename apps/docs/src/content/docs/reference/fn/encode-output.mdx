@@ -34,8 +34,8 @@ const balance = await Erc20(USDC)
 
 `Effect.orDie` says that a value which does not encode is a mistake of the test.
 
-A gateway of offchain lookups answers with it too. For a test that reads several functions, see
-[Answering a read](/reference/testing/mock-provider/#answering-a-read).
+A gateway of offchain lookups answers with it too. In a test,
+[`MockProvider.read`](/reference/testing/mock-provider/#read) writes the answer for you.
 
 ### Several values
 

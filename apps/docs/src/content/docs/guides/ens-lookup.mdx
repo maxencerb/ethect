@@ -134,7 +134,7 @@ A name that points nowhere is an answer: `Option.none()`. These are failures:
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `InvalidAddressError` | no dot, and not an address: a letter is missing, or it is a key | show `message` |
+| `AddressError` | no dot, and not an address: a letter is missing, or it is a key | show `message` |
 | `EnsError`, reason `InvalidName` | `vitalik .eth`: no such name can exist. Nothing was asked | show `message` |
 | `EnsError`, reason `Gateway` | the server that keeps this name did not answer | show "try again", never "no address" |
 | `RpcError`, `TransportError` | your node did not answer | show "try again" |

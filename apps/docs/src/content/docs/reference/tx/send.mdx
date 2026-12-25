@@ -425,6 +425,8 @@ export const send = (
   call. The `receipts` start with those of the signatures before.
 - **An `Effect.timeout` around a send says nothing of what was sent.** Use [`timeout`](#a-time-limit),
   which does. Sent again, both may be paid.
+- **It drops no answer a read kept.** After it, [`Call.forget`](/reference/call/cache/#forget) the reads
+  it changed, or read them with [`Call.fresh`](/reference/call/options/#fresh).
 
 ### What a key does by itself
 
