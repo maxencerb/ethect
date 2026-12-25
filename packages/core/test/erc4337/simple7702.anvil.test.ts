@@ -121,6 +121,9 @@ anvil("The account of a key that runs a contract, beside viem", (it) => {
             await theirs.signMessage({ message: "hello" }),
           ]),
         );
+        // one call alone is refused in the words of several
+        const lone = yield* Effect.flip(ours.encodeCalls([{ data: "0x00", value: 0n } as never]));
+        assert.match(lone.message, /^calls\[0\] deploys a contract/);
       }),
     );
   }
