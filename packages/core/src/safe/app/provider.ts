@@ -27,6 +27,7 @@
  * a status               100 until it is executed, 200 executed, 400 replaced, 500 failed or reverted.
  *                        Asked every 2 seconds at most for one id, and every 15 once it has been 7 minutes:
  *                        a question that comes sooner waits its turn. Asked again for ten minutes while Safe{Wallet} cannot say
+ *   by the id of the app 100 while the prompt is open, then that of the safeTxHash it was answered with
  * a message              refused before anyone is asked, when Safe{Wallet} would sign another one:
  *                        bytes that are no text, and a text that is itself the hex of a text
  *   { messageHash, signature }   given when the hash is the one of the message asked for
@@ -280,12 +281,20 @@ export const make: (
       Replaced: 400,
     };
 
+    /**
+     * What became of the prompt of each batch that came with an id of the app: whoever gave up before the
+     * owner answered has that id alone, and Safe{Wallet} never hears of it.
+     */
+    const named = new Map<string, Hash.Hash | "open" | "unsent">();
+
     const callsStatus = Effect.fnUntraced(function* (id: string) {
       const known = { version: "2.0.0", id, chainId: safe.chainId, atomic: true };
-      if (!Schema.is(Hash.schema)(id)) {
+      const hash = named.get(id) ?? id;
+      if (hash === "open") return { ...known, status: 100, receipts: [] };
+      if (!Schema.is(Hash.schema)(hash)) {
         return yield* refuse(codes.UnknownBundleId, `${id} is no transaction of a Safe`);
       }
-      const status = yield* Effect.mapError(paced(id), refusalOf);
+      const status = yield* Effect.mapError(paced(hash), refusalOf);
       const code = statusCodes[status._tag];
       if (!("hash" in status)) return { ...known, status: code, receipts: [] };
       const receipt = yield* getTransactionReceipt(status.hash).pipe(
@@ -424,7 +433,7 @@ export const make: (
             : { [safe.chainId]: { atomic: { status: "supported" } } },
         ),
       ),
-      serve(Wallet.sendCalls, ({ calls, capabilities, chainId, from }) =>
+      serve(Wallet.sendCalls, ({ calls, capabilities, chainId, from, id }) =>
         Effect.gen(function* () {
           yield* isSafe(from);
           if (chainId !== safe.chainId) {
@@ -443,7 +452,13 @@ export const make: (
               `Safe{Wallet} has no capability "${lacking}"`,
             );
           }
-          return { id: yield* send(calls) };
+          if (id === undefined) return { id: yield* send(calls) };
+          named.set(id, "open");
+          const hash = yield* send(calls).pipe(
+            Effect.onError(() => Effect.sync(() => named.set(id, "unsent"))),
+          );
+          named.set(id, hash);
+          return { id: hash };
         }),
       ),
       serve(Wallet.getCallsStatus, callsStatus),
