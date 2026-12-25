@@ -102,6 +102,14 @@ const text = textOf(schema);
 export const toJson = (pending: Pending): string => text.toJson(pending);
 
 /**
+ * What to show of a pending, and to look it up by: the hash of its transaction, or the id its
+ * signer gave, of a batch in a wallet or of the operation of a smart account. Of several
+ * transactions, the last: the calls before it, as an approval, are made for it.
+ */
+export const id = (pending: Pending): string =>
+  pending._tag === "Handle" ? pending.id : (pending.hashes.at(-1) ?? "");
+
+/**
  * Reads the pending a text holds. It never fails: nothing stored, and what is no pending, are none.
  * It reads what {@link toJson} wrote, what it wrote before addresses were checksummed, and what
  * `JSON.stringify` wrote of a pending before one held its fees. Its addresses are lowercase, read

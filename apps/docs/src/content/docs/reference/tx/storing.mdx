@@ -109,6 +109,24 @@ const pay = (call: Call.Call<unknown>) =>
   ends in a [`TxLost`](/reference/tx/failures/#txlost) after two minutes. Send the same bytes again:
   they can be mined once.
 
+## Tx.id
+
+- **Type:** `(pending: Tx.Pending) => string`
+
+What to show of a pending, and to look it up by. For transactions it is the hash, the last when
+there are several. For a [`Tx.Handle`](/reference/tx/wait/#txhandle) it is its `id`: a batch of a
+wallet, or the operation of a smart account.
+
+```ts
+import { Tx } from "@ethect/core";
+
+const sentLine = (pending: Tx.Pending) => `Sent: ${Tx.id(pending)}`;
+```
+
+- **An explorer of transactions knows a hash, and no handle.** Link to it when `pending._tag` is
+  `"Transactions"`. For a handle, take the `transactionHash` of the receipt
+  [`Tx.wait`](/reference/tx/wait/) gives.
+
 ## Tx.Pending
 
 The type of a [pending](/reference/tx/wait/#txpending), and its schema, for a pending in data of

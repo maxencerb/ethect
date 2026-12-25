@@ -328,6 +328,14 @@ describe("Tx.toJson and Tx.fromJson", () => {
   });
 });
 
+describe("Tx.id", () => {
+  it("is the hash of a transaction, the last of several, and the id of a handle", () => {
+    assert.strictEqual(Tx.id(ofAWallet), hashOf("cc"));
+    assert.strictEqual(Tx.id(replaced), hashOf("bb"));
+    assert.strictEqual(Tx.id(named), "0xb47c");
+  });
+});
+
 describe("Tx.Pending", () => {
   /** The arguments of a command of one's own, kept as data. */
   const Deposit = Schema.Struct({ amount: Schema.BigIntFromString, pending: Tx.Pending });

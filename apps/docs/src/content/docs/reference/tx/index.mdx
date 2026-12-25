@@ -41,6 +41,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.receipt(hash, options?)`](/reference/tx/receipt/) | function | Where one transaction stands now, in one request: its receipt, or none when it is in no block. Waits for nothing. |
 | [`Tx.toJson(pending)`](/reference/tx/storing/#txtojson) | function | What a signer answered, as text: for local storage, a cookie, a database. |
 | [`Tx.fromJson(text)`](/reference/tx/storing/#txfromjson) | function | The pending a text holds, or none. It never throws. |
+| [`Tx.id(pending)`](/reference/tx/storing/#txid) | function | What to show of a pending, and to look it up by: a transaction hash, or the id the signer gave. |
 | [`Tx.fromSigned(signed)`](/reference/tx/storing/#txfromsigned) | function | What `Signer.signTransaction` gave, as a pending: to wait for a transaction you send yourself. |
 | [`Tx.Pending`](/reference/tx/storing/#txpending) | type and schema | What a signer answered, as plain data: `Tx.Transactions` or `Tx.Handle`. The schema is for data of your own: a field of a command or a message. It encodes the data `Tx.toJson` writes. |
 | [`Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`](/reference/tx/options/) | function | The options of a send, piped around what they hold for: one send, or a whole program. |

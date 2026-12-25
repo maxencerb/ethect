@@ -50,7 +50,7 @@ export {
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { estimate } from "./estimate.ts";
-export { fromJson, toJson } from "./json.ts";
+export { fromJson, id, toJson } from "./json.ts";
 export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
 export {
   batch,
