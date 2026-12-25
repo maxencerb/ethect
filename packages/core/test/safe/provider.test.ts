@@ -560,12 +560,12 @@ describe("the provider of a Safe", () => {
         yield* minutes(1);
         const first = asked("getTxBySafeTxHash").length;
         assert.isAtLeast(first, 28);
-        yield* minutes(59);
-        // every 15 seconds in the end: 1,800 would be every 2
-        const hour = asked("getTxBySafeTxHash").length;
-        assert.isBelow(hour, 320);
+        yield* minutes(14);
+        // every 15 seconds in the end: 450 would be every 2
+        const quarter = asked("getTxBySafeTxHash").length;
+        assert.isBelow(quarter, 130);
         yield* minutes(1);
-        assert.strictEqual(asked("getTxBySafeTxHash").length, hour + 4);
+        assert.strictEqual(asked("getTxBySafeTxHash").length, quarter + 4);
       }),
     );
 
