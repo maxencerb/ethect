@@ -435,10 +435,13 @@ export const sender = (
           onSigned,
         );
         const { nonce, gas } = fields;
-        return yield* instead(
-          { ...call, ...set, gas, chainId },
-          1 + own.length,
-        )(nonce).pipe(
+        return yield* instead({ ...call, ...set, gas, chainId }, 1 + own.length, ({ hash }) => ({
+          _tag: "Transactions",
+          hashes: [hash],
+          nonces: [nonce],
+          from,
+          chainId,
+        }))(nonce).pipe(
           Effect.map((sent) => sent?.hash),
           // something is mined there: these bytes went nowhere
           Effect.catchIf(

@@ -28,9 +28,11 @@ const silentNode = () => {
       Effect.updateService(Transport.Transport, (transport) => ({
         ...transport,
         request: (method, params) =>
-          Effect.flatMap(Effect.exit(transport.request(method, params)), (answer) =>
-            silent.has(method) ? Effect.never : answer,
-          ),
+          method === "eth_maxPriorityFeePerGas"
+            ? Effect.succeed("0x3b9aca00")
+            : Effect.flatMap(Effect.exit(transport.request(method, params)), (answer) =>
+                silent.has(method) ? Effect.never : answer,
+              ),
       })),
       node.provide,
     );
@@ -187,7 +189,7 @@ describe("Tx.timeout, with a key", () => {
         const pending = yield* Tx.submit(pay(bob.address), { fields });
         const first = lostOf(yield* after(Tx.wait(pending, { timeout })));
         assert.deepStrictEqual([first.pending, first.receipts], [pending, []]);
-        assert.include(first.message, "is in no block yet");
+        assert.include(first.message, "nobody saw the transaction");
         node.mine();
         const second = lostOf(yield* after(Tx.wait(pending, { timeout, confirmations: 5 })));
         assert.deepStrictEqual(
@@ -320,6 +322,108 @@ const walleted = <A, E>(
 const call: Call.Call<never, never> = { to: bob.address, value: 1n };
 
 class Full extends Data.TaggedError("Full")<{}> {}
+
+describe("Tx.timeout, with Tx.speedUp and Tx.cancel", () => {
+  const known = ({ pending }: Tx.Lost) => pending as Tx.Transactions;
+
+  for (const [name, press, became] of [
+    ["Tx.speedUp", Tx.speedUp, "Success"],
+    ["Tx.cancel", Tx.cancel, "Failure"],
+  ] as const) {
+    it.effect(`${name}, and a node that is silent: both are in the pending, to be waited for`, () =>
+      keyed((node, silent) =>
+        Effect.gen(function* () {
+          const first = yield* Tx.submit(pay(bob.address), { fields });
+          silent.add(SEND);
+          const error = lostOf(yield* after(press(first, { fees: more, timeout })));
+          const sent = node.sends.map((raw) => keccak256(raw));
+          const { hashes, others, nonces } = known(error);
+          assert.sameMembers([...hashes, ...others![0]!], sent);
+          assert.lengthOf(sent, 2);
+          assert.deepStrictEqual(nonces, [0]);
+          assert.include(error.message, "nor what was sent in its place, in a block");
+          node.mine();
+          const outcome = yield* Effect.exit(Tx.wait(known(error)));
+          assert.strictEqual(outcome._tag, became);
+        }),
+      ),
+    );
+  }
+
+  it.effect("cut before the new one leaves: the pending as it was, and nothing leaves later", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        const first = yield* Tx.submit(pay(bob.address), { fields });
+        silent.add("eth_getBlockByNumber");
+        const error = lostOf(yield* after(Tx.cancel(first, { timeout })));
+        assert.strictEqual(error.pending, first);
+        assert.notInclude(error.message, "in its place,");
+        yield* TestClock.adjust("5 minutes");
+        assert.lengthOf(node.sends, 1);
+      }),
+    ),
+  );
+
+  it.effect("refused, and cut before it is signed again: the refused one is in no pending", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const first = yield* Tx.submit(pay(bob.address), { fields });
+        node.state.fates = ["replacement transaction underpriced"];
+        let signed = 0;
+        const onSigned = () => Effect.suspend(() => (++signed === 2 ? Effect.never : Effect.void));
+        const error = lostOf(yield* after(Tx.speedUp(first, { timeout, onSigned })));
+        assert.deepStrictEqual([signed, error.pending], [2, first]);
+      }),
+    ),
+  );
+
+  it.effect("of a list, cut at the second one: the first one stays replaced", () =>
+    keyed((node, silent) =>
+      Effect.gen(function* () {
+        const first = yield* Tx.submit([pay(bob.address), pay(bob.address)], { fields });
+        let signed = 0;
+        const onSigned = () => Effect.sync(() => ++signed === 2 && silent.add(SEND));
+        const error = lostOf(
+          yield* after(Tx.speedUp(first, { fees: more, onSigned }).pipe(Tx.timeout(timeout))),
+        );
+        assert.deepStrictEqual(
+          hashes(error.pending),
+          node.sends.slice(2).map((raw) => keccak256(raw)),
+        );
+        assert.deepStrictEqual(
+          known(error).others,
+          hashes(first)?.map((hash) => [hash]),
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "a signer of a program: what it sent through a key has its name, the rest has none",
+    () =>
+      keyed((node, silent) =>
+        Effect.gen(function* () {
+          const key = yield* Signer.Sender;
+          const first = yield* Tx.submit([pay(bob.address), pay(bob.address)], { fields });
+          const press = (replace: typeof key.replace) =>
+            after(Tx.speedUp(first, { fees: more, timeout })).pipe(
+              Effect.provideService(Signer.Sender, { ...key, replace }),
+              Effect.map(lostOf),
+            );
+          assert.strictEqual((yield* press(() => Effect.never)).pending, first);
+          const second = hashes(first)![1]!;
+          const other = `0x${"bb".repeat(32)}` as const;
+          const half = yield* press(({ fields }) =>
+            fields.nonce === 0 ? Effect.succeed(other) : Effect.never,
+          );
+          assert.deepStrictEqual(hashes(half.pending), [other, second]);
+          silent.add(SEND);
+          const named = yield* press((request) => key.replace(request));
+          assert.deepStrictEqual(hashes(named.pending), [keccak256(node.sends[2]!), second]);
+        }),
+      ),
+  );
+});
 
 describe("Tx.timeout, with onSigned", () => {
   /** What was signed, saved as a test says. */
@@ -524,7 +628,7 @@ describe("Tx.timeout, with a signer of a program", () => {
           hashes(error.pending),
           name === "is asked" ? undefined : [hashOf(1)],
         );
-        if (name !== "is asked") assert.include(error.message, "is in no block yet");
+        if (name !== "is asked") assert.include(error.message, "nobody saw the transaction");
       }),
     );
   }

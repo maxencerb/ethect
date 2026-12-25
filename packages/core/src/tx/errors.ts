@@ -299,13 +299,17 @@ const outOfTime = ({ pending, transaction, receipts }: TxLost): string => {
   }
   const hashes = pending?.hashes ?? [transaction];
   const isOne = hashes.length === 1;
+  const isReplaced = pending?.others?.some((others) => others.length > 0) === true;
   // the receipts may be those of the calls sent before these, too
   if (hashes.every((hash) => receipts.some(({ transactionHash }) => transactionHash === hash))) {
     return `The time limit was over, and ${what} ${isOne ? "is" : "are"} in a block, not as deep as asked. Nothing is to be sent again: wait ${again} again`;
   }
   const instead =
     pending?.nonces === undefined ? "" : ", or take its place with `Tx.cancel(pending)`";
-  return `The time limit was over, and ${what} ${isOne ? "is in no block yet. It" : "are not all in a block yet. They"} may still be mined: wait ${again} again${instead}`;
+  const seen = isReplaced
+    ? `${what}, nor what was sent in ${isOne ? "its" : "their"} place,`
+    : what;
+  return `The time limit was over, and nobody saw ${isOne ? "" : "all of "}${seen} in a block. ${isOne && !isReplaced ? "It" : "They"} may still be mined: wait ${again} again${instead}`;
 };
 
 /**

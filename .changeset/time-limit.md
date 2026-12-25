@@ -26,4 +26,6 @@ Under a `Sender` of your own it is always a `Tx.Lost` once its `submit` runs: it
 
 Giving up takes nothing back. Wait for `pending` again, or replace it with `Tx.cancel(pending)`, also when the node had not answered yet.
 
-**Breaking:** `TimedOut` is a new reason of `Signer.Error` and of `Tx.Lost`. A `switch` over all of them needs a case for it.
+`Tx.speedUp` and `Tx.cancel` take it too. They fail with a `Tx.Lost` `TimedOut`, whose `pending` has the payment and what may have left in its place: store it, wait for it, or press again with it.
+
+**Breaking:** `TimedOut` is a new reason of `Signer.Error` and of `Tx.Lost`. A `switch` over all of them needs a case for it. `Tx.speedUp` and `Tx.cancel` can fail with a `Tx.Lost`.

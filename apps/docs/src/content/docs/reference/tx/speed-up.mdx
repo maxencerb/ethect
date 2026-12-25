@@ -92,8 +92,13 @@ const pressed = (press: typeof Tx.speedUp) =>
     );
     return yield* Effect.tap(press(stored), store);
   }).pipe(
+    Tx.timeout("30 seconds"),
     // of a list, one was refused: `sent` has those that were replaced
     Effect.tapErrorTag("TxPartial", ({ sent }) => store(sent)),
+    // the time was over: `pending` has what may have left too
+    Effect.tapErrorTag("TxLost", ({ pending }) =>
+      pending === undefined ? Effect.void : store(pending),
+    ),
     Semaphore.withPermit(one),
   );
 
@@ -162,7 +167,7 @@ now, it is what the node suggests. A node takes a replacement only for enough mo
 
 ## Tx.speedUp
 
-- **Type:** `(pending: Tx.Pending, options?: Tx.ReplaceOptions & Tx.OnSigned<E, R>) => Effect<Tx.Transactions, Signer.Rejected | Tx.Unsupported | Tx.Partial | Signer.Error | Transport.Error | E, Sender | Transport | R>`
+- **Type:** `(pending: Tx.Pending, options?: Tx.ReplaceOptions & Tx.OnSigned<E, R>) => Effect<Tx.Transactions, Signer.Rejected | Tx.Unsupported | Tx.Lost | Tx.Partial | Signer.Error | Transport.Error | E, Sender | Transport | R>`
 
 Sends each transaction that is not mined again, with more fees, the first one first. After a
 `Tx.cancel` it speeds the cancellation up, and never sends the payment again.
@@ -192,6 +197,7 @@ The pending, for the same calls, with what was sent. Give it to
 | --- | --- | --- |
 | `limit` | `bigint`, in wei | none |
 | `fees` | `maxFeePerGas`, `maxPriorityFeePerGas`, `gasPrice`: each a `bigint`, optional | [an eighth more](#the-fees), or what the node suggests. With one given, the other is an eighth higher, and the node is not asked |
+| `timeout` | `Duration.Input` | none, or what [`Tx.timeout`](/reference/tx/options/#timeout) said around it. Then it fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `TimedOut` |
 | `onSigned` | `(signed: Signer.Signed) => Effect<unknown, E, R>` | none. It has the new transaction [before it leaves](/reference/tx/storing/#before-it-leaves), to save it. When it fails, nothing is sent, and what waits stays |
 
 A transaction priced by `gasPrice` keeps its type, and has its `gasPrice` raised. With `fees`, it
@@ -217,9 +223,11 @@ takes `gasPrice`, or `maxFeePerGas` when that is what you give.
   transport. One with the same `to`, `data` and `value` is the same call.
 - **An answer that is lost is no failure.** The new transaction may have arrived: the pending has
   its hash too.
-- **One that is cut short, by a timeout for one, may have left.** The signer remembers it, and your
-  pending does not. Press the same one again. After a cancellation cut short, `Tx.speedUp` sends
-  nothing.
+- **With a `timeout`, the `pending` of the failure is the one to go on with.** It has what was sent
+  before, and what may have left in its place. Wait for it, or press again with it.
+- **One that is cut short in another way, by an `Effect.timeout` for one, may have left.** The signer
+  remembers it, and your pending does not. Press the same one again. After a cancellation cut short,
+  `Tx.speedUp` sends nothing.
 - **After a crash, nobody remembers it.** Give `onSigned`, and
   [save what it has](/reference/tx/storing/#before-it-leaves): a wait on it finds what was mined.
 - **Two at once take turns.** The second one looks at what the first one left.
@@ -244,6 +252,7 @@ waited for. `Tx.wait` follows what cannot be replaced, too.
 | `Signer.Error` | `InsufficientFunds` | the account cannot pay the new fees |
 | `Signer.Error` | `Unauthorized`, `ChainMismatch` | the signer does not hold the account, or the transport is on another chain |
 | [`Signer.Rejected`](/reference/signer/) | | whoever holds the key said no |
+| [`Tx.Lost`](/reference/tx/failures/#txlost) | `TimedOut` | the `timeout` was over. `pending` has what was sent before, and what may have left in its place |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | | of several transactions, some were replaced and one was not. `sent` is the pending to go on with |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or could not be reached |
 

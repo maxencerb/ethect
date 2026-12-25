@@ -228,7 +228,7 @@ export interface WaitOptions<Errors extends Constructors = readonly []> {
   readonly timeout?: Duration.Input;
 }
 
-/** What {@link speedUp} and {@link cancel} pay. */
+/** What {@link speedUp} and {@link cancel} pay, and how long they may take. */
 export interface ReplaceOptions {
   /** The most paid for a unit of gas, tip included, in wei. No limit by default. */
   readonly limit?: bigint;
@@ -237,6 +237,11 @@ export interface ReplaceOptions {
    * what the node suggests when that is more.
    */
   readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
+  /**
+   * How long it may take. No limit by default. Then it fails with a {@link Lost} `TimedOut`: its
+   * `pending` has what was sent before, and what may have left in its place. See {@link timeout}.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /** What a revert may be, for {@link receipt}: it reads a receipt once, and waits for nothing. */

@@ -79,9 +79,7 @@ const joined = (built: ReadonlyArray<Both>): Both => {
       submit: own((request) =>
         senders.ask(request.from, (sender) => asking(sender, "submit", request)),
       ),
-      replace: own((request) =>
-        senders.ask(request.from, (sender) => asking(sender, "replace", request)),
-      ),
+      replace: (request) => senders.ask(request.from, (sender) => sender.replace(request)),
       status: (handle) => senders.ask(handle.from, (sender) => sender.status(handle)),
       signTransaction: (account, call, fields) =>
         senders.ask(account, (sender) => sender.signTransaction(account, call, fields)),
