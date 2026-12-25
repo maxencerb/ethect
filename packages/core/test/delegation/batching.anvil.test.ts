@@ -547,6 +547,33 @@ anvil("what a signer that batches refuses", (it) => {
   );
 });
 
+anvil(
+  "a chain without EIP-7702",
+  (it) => {
+    it.effect("takes the calls one by one, and no batch: whether the gas is measured or set", () =>
+      Effect.gen(function* () {
+        const kit = yield* chain;
+        const receipts = yield* Tx.send(deposit(kit, 10n));
+        assert.deepStrictEqual(
+          receipts.map(({ to }) => to),
+          [kit.token, kit.vault],
+        );
+        const nonce = yield* Eth.getTransactionCount(kit.alice, "latest");
+        for (const fields of [{}, { gas: 500_000n }]) {
+          const none = Tx.send(deposit(kit, 10n), { batch: "atomic", fields });
+          const error = yield* Effect.flip(none);
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Atomic");
+        }
+        const alone = yield* Effect.flip(Delegation.set(simple7702.address));
+        assert.strictEqual(alone._tag === "TxUnsupported" && alone.reason._tag, "Gas");
+        assert.include(alone.message, "no account delegates on this chain (EIP-7702)");
+        assert.strictEqual(yield* Eth.getTransactionCount(kit.alice, "latest"), nonce);
+      }).pipe(Effect.provide(Batching), quickly),
+    );
+  },
+  { args: ["--hardfork", "cancun"] },
+);
+
 anvil("a batch and the nonces of its account", (it) => {
   it.effect("goes out behind the transactions the account has waiting", () =>
     Effect.gen(function* () {

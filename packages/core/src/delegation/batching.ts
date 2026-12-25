@@ -38,6 +38,7 @@ import { Reverted } from "../signer/Estimate.ts";
 import { ownOf } from "../signer/local/authorizations.ts";
 import * as Counter from "../signer/local/counter.ts";
 import { failed, hashed } from "../signer/local/signs.ts";
+import * as Refusals from "../signer/refusals.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import { encoded, opened, SUPPORTS, YES } from "./batch.ts";
@@ -210,9 +211,12 @@ const through = (
       Effect.catchTag("EstimateReverted", ({ data: returned = "0x", cause }) =>
         Effect.fail(new Reverted({ ...opened(data, returned), ...(cause && { cause }) })),
       ),
-      // the node leaves the authorization out: the calls may still go one by one
+      // the node leaves the authorization out, or takes none: the calls may still go one by one
       Effect.catchIf(
-        (error) => error instanceof TxUnsupported && error.reason._tag === "Gas",
+        (error) =>
+          error instanceof TxUnsupported
+            ? error.reason._tag === "Gas"
+            : asked !== undefined && Refusals.isWithoutDelegation(error),
         ({ message }) => Effect.fail(refused(message)),
       ),
     );

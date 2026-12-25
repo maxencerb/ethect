@@ -88,6 +88,23 @@ describe("what a node means by refusing a transaction", () => {
     }
   });
 
+  it("an answer says that the chain has no EIP-7702, in one of the texts or in none", () => {
+    const { isWithoutDelegation, withoutDelegation } = Refusals;
+    const names = answers.filter(({ error }) => isWithoutDelegation(error)).map(({ name }) => name);
+    assert.deepStrictEqual(
+      names.filter((name) => !name.includes("unnamed-no-delegation")),
+      // the words for a type the chain does not have, whichever it is
+      ["hedera/unnamed-type.io", "monad/unnamed-type.io"],
+    );
+    assert.lengthOf(names, 9);
+    for (const text of withoutDelegation) {
+      assert.isTrue(
+        answers.some(({ error }) => error.message.toLowerCase().includes(text)),
+        `no answer holds "${text}"`,
+      );
+    }
+  });
+
   it("every text has an answer that holds it, and every answer a text", () => {
     const { unnamed } = Refusals;
     for (const { refusal } of answers) {

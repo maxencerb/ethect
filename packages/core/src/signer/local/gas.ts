@@ -22,6 +22,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
+import { isWithoutDelegation } from "../refusals.ts";
 import type * as Fees from "./fees.ts";
 import { added, GasMargin, ofUsed } from "./gasMargin.ts";
 
@@ -51,13 +52,24 @@ const unapplied = () =>
       "The node gives the same gas with the authorizations of the transaction and without them: it left them out. Set the gas, or use another node",
   });
 
+/** What a node that takes no authorization says, or any other failure as it is. */
+const untaken = <E extends { readonly _tag: string; readonly message: string }>(
+  error: E,
+): E | TxUnsupported =>
+  isWithoutDelegation(error)
+    ? new TxUnsupported({
+        reason: { _tag: "Gas" },
+        message: `The node takes no transaction with an authorization: no account delegates on this chain (EIP-7702), or not yet. It says: ${error.message}`,
+      })
+    : error;
+
 /**
  * What `measure` gives for these calls, when the node read their authorizations. One that does
  * not know them says nothing and measures the call alone: too little gas, for code that did not
  * run. An authorization has a cost of its own, so the calls are measured without them too: the
  * same gas `used` in both is that node's.
  */
-const authorized = <A, E, R>(
+const authorized = <A, E extends { readonly _tag: string; readonly message: string }, R>(
   requests: ReadonlyArray<Request>,
   measure: (requests: ReadonlyArray<Request>) => Effect.Effect<A, E, R>,
   used: (measured: A, index: number) => bigint | undefined,
@@ -69,7 +81,9 @@ const authorized = <A, E, R>(
   );
   return Effect.flatMap(
     // without the authorizations a call may well revert: that is no failure of this one
-    Effect.all([measure(requests), Effect.option(measure(without))], { concurrency: "unbounded" }),
+    Effect.all([Effect.mapError(measure(requests), untaken), Effect.option(measure(without))], {
+      concurrency: "unbounded",
+    }),
     ([measured, bare]) =>
       Option.isSome(bare) &&
       lists.some((listed, index) => listed && used(measured, index) === used(bare.value, index))
