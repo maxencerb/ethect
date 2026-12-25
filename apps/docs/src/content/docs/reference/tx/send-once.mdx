@@ -227,13 +227,20 @@ export const payAgain = (
 | --- | --- |
 | a wallet was asked, and its answer was not kept | frees the key: the next call signs |
 | a wallet is being asked now, here or in another tab | waits for its answer. What was sent stays |
+| a wallet was asked, and a time limit or an interruption ended the call | frees the key at once. The prompt may still be open: close it first |
 | what was sent | leaves it. [`Tx.cancel`](/reference/tx/speed-up/#txcancel) takes its place |
 
 **Over `Tx.Once.make`, nobody waits.** There, only a person who looked in the wallet may call it, and
 after its window is closed. A server that signs with its own key never needs it.
 
-A batch of a wallet needs it less often. Its id is kept before the wallet is asked, so the next call
-asks the wallet what became of it.
+Some senders need it less often: a batch of a wallet, a [Safe](/reference/safe/signer/) and a
+[smart account](/reference/erc4337/smart-account/signer/) name what they send before it leaves. The
+name is kept by then, and the next call asks what became of it. A `Tx.Lost` has it as its `pending`.
+**In a Safe of several owners, look in its queue** before you free the key: what waits there can still be
+executed.
+
+Once a batch gave its receipts, their transactions are kept too. The same receipts come from the node when
+the wallet forgot its batch, or when another one is connected.
 
 ## When the key is free again
 
@@ -247,7 +254,7 @@ asks the wallet what became of it.
 | a batch of an account that [lost its code](/reference/tx/failures/#txreverted) before it was mined: it ran nothing | free |
 | a receipt | stays: the same call gives the same receipt |
 | a list of calls, where one was made and one reverted | stays |
-| `Tx.Lost`, `Tx.Partial`, or the program stopped | stays |
+| `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
 
 A key that stays is a few hundred bytes. Remove it from your store when your own data says that the
 invoice is paid.
@@ -394,7 +401,7 @@ silent for ten seconds, fails nothing: the log has a warning, and the receipt is
 
 <Requests>
   <Phase when="nothing is under the key, and a wallet signs">
-    <Request to="program">`claim` writes that the wallet is asked. For several calls, the id of the batch follows</Request>
+    <Request to="program">`claim` writes that the wallet is asked. The id of a batch, the operation of a smart account or the transaction of a Safe follows, before it leaves</Request>
     <Request to="wallet">what [`Tx.submit`](/reference/tx/submit/#under-the-hood) asks, once</Request>
     <Request to="program">`swap` writes what was sent in its place, as [`Tx.toJson`](/reference/tx/storing/#txtojson) writes it</Request>
   </Phase>
