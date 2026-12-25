@@ -127,6 +127,9 @@ const WalletConnectLive = WalletConnect.layer({
 
 Whoever reads that directory can use the sessions: keep it out of your repository.
 
+The tabs of a browser share one store, and write to it one at a time. Two programs on Node have nothing
+that keeps them apart: give each one a store of its own.
+
 :::caution[The store holds keys]
 The keys of the sessions are in the store as text. In memory they are `Redacted`, and no failure, log
 or span shows one. [What others can read](/walletconnect/guides/sessions/#what-others-can-read) says who can do
