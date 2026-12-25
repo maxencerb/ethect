@@ -8,7 +8,7 @@ import { Bundler } from "../../src/erc4337.ts";
 import { type Hash, Transport, Tx } from "../../src/index.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil as anvil } from "../harness/anvil.ts";
 import { aheadOfTime, eventually, TWO_MINUTES } from "../tx/kit.ts";
 import { between, betweenNode, bob, bundled, funded, giving, Mine, setup } from "./kit.ts";
 

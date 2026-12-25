@@ -16,7 +16,7 @@ import {
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil as anvil } from "../harness/anvil.ts";
 import { eventually, quickly } from "../tx/kit.ts";
 import { chain } from "./delegated.ts";
 import {
