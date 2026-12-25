@@ -152,6 +152,31 @@ describe("the signature validator", () => {
       }),
   );
 
+  it.effect("fails with the node's first error, when nothing says that the account crashed", () =>
+    Effect.gen(function* () {
+      const error = RpcError.fromWire({ code: -32000, message: "header not found" });
+      const answers: ReadonlyArray<Answer> = [
+        Effect.succeed("0x01"), // the same call ends well
+        Effect.succeed("0x"), // a node that runs no code without a `to`
+        Effect.fail(RpcError.fromWire({ code: -32000, message: "another" })),
+        reverted("0x"),
+      ];
+      for (const again of answers) {
+        let first = true;
+        const answer = Effect.suspend(() => {
+          const now = first ? Effect.fail(error) : again;
+          first = false;
+          return now;
+        });
+        const failure = yield* Validator.ask(account, digest, "0x").pipe(
+          asked(answer).provide,
+          Effect.flip,
+        );
+        assert.strictEqual(failure, error);
+      }
+    }),
+  );
+
   it.effect("fails with what the node failed with, when it is no revert", () =>
     Effect.gen(function* () {
       const outOfGas = RpcError.fromWire({ code: -32000, message: "out of gas" });

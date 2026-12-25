@@ -59,6 +59,25 @@ const GET_NONCE = "0x35567e1a";
 const laneOf = ({ nonce }: { readonly nonce: string }) => BigInt(nonce) >> 64n;
 
 anvil("A smart account: what a program is given", (it) => {
+  it.effect("its receipt, which the node is asked for once: the signer reads it for the wait", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      let reads = 0;
+      const counting = betweenNode((request) => (method, params) => {
+        if (method === "eth_getTransactionReceipt") reads++;
+        return request(method, params);
+      });
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(giving(token, yield* funded));
+        yield* mined(yield* TestBundler.bundle);
+        const before = reads;
+        const [receipt] = yield* Tx.wait(pending);
+        assert.strictEqual(receipt!.status, "success");
+        assert.strictEqual(reads - before, 1);
+      }).pipe(Effect.provide(Mine()), counting);
+    }).pipe(Effect.provide(Manual)),
+  );
+
   it.effect("the logs of its own operation, and none of those beside it in the bundle", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;

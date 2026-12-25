@@ -83,9 +83,9 @@ it is hashed.
 - **It is the contract that keeps the records.** On mainnet the Universal Resolver gives a relay
   for a name of ENSv1: a contract of ENSv2 that passes reads on, and takes no record. The
   relay is asked which resolver is behind it. viem's `getEnsResolver` gives the relay.
-- **A name under another can have the resolver of its parent.** `jesse.base.eth` has the one of
-  `base.eth`, which answers for the names under it. On mainnet, a name whose parent
-  has an ordinary resolver has none: `Option.none`.
+- **A name under another can have the resolver of its parent**, when that one answers for the names under
+  it (ENSIP-10). `jesse.base.eth` has the one of `base.eth`, and the default resolver of ENSv2 answers
+  for them too. One that does not is `Option.none`: it would take a record that no lookup reads.
 - **`takes` is what the resolver says of itself** (ERC-165). Whether your account may write is
   [`Ens.canWrite`](/reference/ens/can-write/).
 
@@ -114,6 +114,7 @@ The `Transport` of [the layer](/reference/ens/layer/) is asked, through
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>`getResolver(bytes name)`, which a relay has</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>`supportsInterface`, twice: by name, by node</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>`multicall([])`, which changes nothing: whether it has it</Request>
+    <Case when="the contract is the resolver of a parent">`supportsInterface`, once more: whether it answers for the names under it</Case>
     <Case when="it is a relay">the same four reads, on the resolver it gives. Four relays at most</Case>
   </Phase>
 </Requests>

@@ -170,7 +170,9 @@ const send = (call: Call.Call<unknown, unknown>) =>
 | does not know the chain | `SignerError` `UnknownChain`: `Connection.switchChain(chain)` offers to add it |
 | says it switched, and is still on another chain two seconds later | `SignerError` `ChainMismatch` |
 
-Either way, nothing is signed for a chain the wallet is not on.
+Either way, nothing is signed for a chain the wallet is not on. The same holds when the wallet is also
+[the transport of the chain](/reference/transport/eip1193/#as-the-transport-of-a-chain): its reads fail
+while it is elsewhere, and a send brings it back.
 
 | What is signed | The chain it is for |
 | --- | --- |

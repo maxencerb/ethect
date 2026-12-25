@@ -46,7 +46,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
         const { there, here, sent, calls } = yield* across(fn, answer);
         assert.deepStrictEqual(there, value);
         assert.deepStrictEqual(here, value);
-        assert.deepStrictEqual(Object.values(sent), [{ answer }]);
+        assert.deepStrictEqual(Object.values(sent), [{ answer, at: 0 }]);
         assert.strictEqual(calls, 0);
       }),
     );
@@ -120,12 +120,12 @@ describe("values come back the same: the bytes the contract answered travel", ()
         const zero = yield* across(fn, FakeNode.word(0));
         assert.deepStrictEqual(zero.there, Option.some(Option.none()));
         assert.deepStrictEqual(zero.here, zero.there);
-        assert.deepStrictEqual(Object.values(zero.sent), [{ answer: FakeNode.word(0) }]);
+        assert.deepStrictEqual(Object.values(zero.sent), [{ answer: FakeNode.word(0), at: 0 }]);
         assert.strictEqual(zero.calls, 0);
         const five = yield* across(fn, FakeNode.word(5));
         assert.deepStrictEqual(five.there, Option.some(Option.some(5n)));
         assert.deepStrictEqual(five.here, five.there);
-        assert.deepStrictEqual(Object.values(five.sent), [{ answer: FakeNode.word(5) }]);
+        assert.deepStrictEqual(Object.values(five.sent), [{ answer: FakeNode.word(5), at: 0 }]);
         assert.strictEqual(five.calls, 0);
       }),
   );
@@ -136,7 +136,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
       const { there, here, sent, calls } = yield* across(fn, "0x");
       assert.isUndefined(there);
       assert.isUndefined(here);
-      assert.deepStrictEqual(Object.values(sent), [{ answer: "0x" }]);
+      assert.deepStrictEqual(Object.values(sent), [{ answer: "0x", at: 0 }]);
       assert.strictEqual(calls, 0);
     }),
   );
@@ -150,7 +150,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
       const [sent, there] = yield* server.run(Call.recorded(symbol()));
       assert.strictEqual(there, "MKR");
       assert.deepStrictEqual(Object.values(sent), [
-        { answer: encodeAbiParameters([{ type: "string" }], ["MKR"]) },
+        { answer: encodeAbiParameters([{ type: "string" }], ["MKR"]), at: 0, until: 86_400_000 },
       ]);
       const browser = machine({ contract: () => ({ revert: "0x" }) });
       assert.strictEqual(

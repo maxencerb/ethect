@@ -275,7 +275,7 @@ of `maxMint` is `receiver` here, and `caller` in viem's ABI.
 - **The arguments have names.** An editor shows `deposit(assets, receiver)`.
 - **`asset()` is not read for you.** The token a vault holds is another contract: read
   `Erc4626(VAULT).asset()`, then give the address it gives to `Erc20`.
-- **`asset`, and the `decimals`, `symbol` and `name` of the shares, are kept for good.** See
+- **`asset`, and the `decimals` of the shares, are kept for good**, their `symbol` and `name` a day. See
   [what is kept](#what-is-kept).
 - **`Contract.extend` changes nothing of `Erc4626`.** It gives a new contract.
 - **A program ships what it uses.** `Erc4626` holds every definition of the EIP, those of

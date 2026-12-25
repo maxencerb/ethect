@@ -37,6 +37,7 @@ const refused = Effect.gen(function* () {
 | [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | function | Replaces the last blocks of the chain by empty ones. |
 | [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | function | Puts Multicall3 where every chain has it. |
 | [`AnvilNode.placeDelegate(delegate)`](/reference/testing/place-delegate/) | function | Puts the contract a key batches through where public chains have it. |
+| [`AnvilNode.placeSafe(read, options?)`](/reference/testing/place-safe/) | function | Publishes the contracts a Safe is made of where public chains have them. |
 | [`MockProvider`](/reference/testing/mock-provider/) | module | An EIP-1193 provider that answers from handlers. |
 | [`TestWallet`](/reference/testing/test-wallet/) | module | A wallet over a node, whose user is the test. |
 | [`TestSafe`](/reference/testing/test-safe/) | module | A Safe\{Wallet} page around an app, whose owners are the test. |
@@ -53,6 +54,7 @@ const refused = Effect.gen(function* () {
 | reads, transactions, logs, subscriptions, state set up with [`Anvil`](/rpc/anvil/) methods | `AnvilNode` |
 | what your code does when the last blocks are replaced | `AnvilNode.reorg`, on that node |
 | that reads issued together are one `eth_call` | `AnvilNode.placeMulticall3`, first: a fresh anvil has no Multicall3 |
+| a Safe your program makes, with no fork | `AnvilNode.placeSafe`, first: a fresh anvil has none of its contracts |
 | a key that sends several calls as one transaction | `AnvilNode.placeDelegate`, first: a fresh anvil has no contract to delegate to |
 | what an app does when a user approves, refuses, or changes account or chain | `TestWallet`, over an `AnvilNode` |
 | a page in a real browser, or an app in development with no extension | [A wallet for development and Playwright](/guides/browser-wallet/) |
@@ -63,12 +65,14 @@ const refused = Effect.gen(function* () {
 | a program that runs on a smart account, without a service | `TestBundler`, over an `AnvilNode` |
 | an account whose gas a service pays for, and a service that refuses | `TestPaymaster`, with `TestBundler` |
 | an account owned by a passkey, without a browser | `TestPasskey`, with `TestBundler` |
+| a send or a read on a machine with no anvil | `MockProvider.node` and `MockProvider.read`: no contract runs |
 | a method anvil does not serve, or an answer of a precise shape | `MockProvider` |
 | the exact request your code sends | `TestWallet` or `MockProvider`, through `requests` |
 | provider events: `accountsChanged`, `chainChanged`, `disconnect` | `TestWallet`, through `setAccounts`, `setChain` and `disconnect` |
 
 `TestWallet` answers as a wallet does, and what it signs and sends is real: it happens on the
-node. `MockProvider` answers what its handlers say, and nothing happens anywhere.
+node. `MockProvider` answers what its handlers say. With `MockProvider.node`, a transaction moves ether
+and nonces, and runs no contract: test a contract on `AnvilNode`.
 
 ## Requirements
 
@@ -76,7 +80,7 @@ node. `MockProvider` answers what its handlers say, and nothing happens anywhere
 | --- | --- |
 | `AnvilNode` | [Foundry](https://getfoundry.sh) on the `PATH`, a POSIX shell and `/tmp`, so it does not run on Windows. From Effect: a `ChildProcessSpawner` and a `FileSystem`, which `NodeServices.layer` of `@effect/platform-node` provides. |
 | `MockProvider` | nothing. It runs wherever the library does. |
-| `TestWallet` | a `Transport`, or the `Transport.Chains` of `TestWallet.onChains`, to a node that serves `anvil_setCode` and has the wallet's accounts unlocked: anvil. A `Scope`, which a test has. |
+| `TestWallet` | a `Transport`, or the `Transport.Chains` of `TestWallet.onChains`, to a node that has the wallet's accounts unlocked: anvil, or `MockProvider.node` for a wallet that connects and sends. A batch and a signature need anvil. A `Scope`, which a test has. |
 | `TestSafe` | a `Transport` to anvil, and a `Scope`. |
 | `TestSigner` | nothing to be built. To send, the same node as `TestWallet`. |
 | `TestCoinbase` | what `TestWallet` needs. |
@@ -86,6 +90,67 @@ node. `MockProvider` answers what its handlers say, and nothing happens anywhere
 
 The entry point is separate from `@ethect/core` so that an application bundle never contains
 it.
+
+## The shortest test
+
+A send with a key, with no node. The handlers of `MockProvider.node` take it:
+
+```ts title="send.test.ts"
+import { assert, it } from "@effect/vitest";
+import { Effect, Layer, Redacted } from "effect";
+import { Eip1193, Signer, Tx } from "@ethect/core";
+import { MockProvider, TestSigner } from "@ethect/core/testing";
+
+const [, bob] = TestSigner.accounts;
+// the first key of anvil: everybody knows it
+const Key = Signer.privateKey(
+  Redacted.make(
+    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+  ),
+);
+
+it.effect("sends with a key", () => {
+  const provider = MockProvider.make(MockProvider.node());
+  return Effect.gen(function* () {
+    const receipt = yield* Tx.send({ to: bob, value: 1n });
+    assert.strictEqual(receipt.status, "success");
+  }).pipe(Effect.provide(Layer.merge(Key, Eip1193.layer(provider))));
+});
+```
+
+The same on anvil, which runs contracts too:
+
+```ts title="send.anvil.test.ts"
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer, Redacted } from "effect";
+import { Signer, Tx } from "@ethect/core";
+import { AnvilNode, TestSigner } from "@ethect/core/testing";
+
+const [, bob] = TestSigner.accounts;
+const Key = Signer.privateKey(
+  Redacted.make(
+    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+  ),
+);
+
+const Node = AnvilNode.http().pipe(
+  Layer.provideMerge(AnvilNode.layer({ reuse: true })),
+  Layer.provide(NodeServices.layer),
+);
+
+layer(Node, { buildPerTest: true, excludeTestServices: true })(
+  "a payment",
+  (it) => {
+    it.effect("is sent with a key", () =>
+      Effect.gen(function* () {
+        const receipt = yield* Tx.send({ to: bob, value: 1n });
+        assert.strictEqual(receipt.status, "success");
+      }).pipe(Effect.provide(Key)),
+    );
+  },
+);
+```
 
 The [Testing guide](/guides/testing/) builds a test file with `AnvilNode` and `TestWallet`: a
 send the user approves, then refuses, a contract of your own, and a reorg.

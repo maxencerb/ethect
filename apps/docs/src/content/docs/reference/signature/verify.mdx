@@ -111,13 +111,17 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 - **An account that is not deployed yet is checked too.** Its signature ends with the 32 bytes
   `6492…6492` and says how to deploy it (ERC-6492). The account is deployed for the length of
   the call, then asked. Nothing is sent, and nothing changes on the chain.
+- **An account that is not deployed yet belongs to whoever deploys it.** The sender of the signature
+  chose how. Most wallets have an address made of their first owner, which nobody else can take. The
+  account of an NFT that is for sale is not one of them: a stranger can buy it in that same call.
 - **A deployed account is asked as it is.** How to deploy an account is a call that whoever sent
   the signature chose. It runs only when there is no code at the address. Run on an account that
   is there, it could change who owns it for the length of the check. The signature inside is
   asked of the account alone, so a wallet can go on wrapping its signatures.
 - **A deployed account that needs a call first is `false`.** ERC-6492 also lets that call prepare
   an account that is there, such as one that has to learn a new owner before it knows the
-  signature. Send that call in a transaction, then verify.
+  signature. Or one whose owner is a contract that is not deployed. Send that call in a transaction,
+  then verify.
 - **An empty signature can be good.** A message the owners of a Safe signed on chain has the
   signature `"0x"`, and the Safe knows it. A signature of less than 32 bytes says no way to
   deploy an account, so the account is asked itself.
@@ -125,8 +129,11 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
   digest, the account has no code and the bytes are no signature of a key.
 - **What cannot be asked is `false`, with no request.** A signature that is not hex, a digest
   that is not 32 bytes, the zero address, which no key and no contract has.
-- **A failure is no answer.** A node that cannot be reached, a call it refuses, or one that
-  runs out of gas fails with a `Transport.Error`. It is never turned into `false`.
+- **An account that crashes says no.** An opcode that does not exist, a jump to nowhere, a loop with
+  no end: the answer is `false`. Nodes have no common error for it. When one answers the call to an
+  account with an error, a second `eth_call` says whether the account or the node is at fault.
+- **A failure is no answer.** A node that cannot be reached, or that refuses the call, fails with a
+  `Transport.Error`. It is never turned into `false`.
 - **The latest block is asked**, or the one of `Call.block`.
 - **64 bytes are `r ‖ s`.** The signature is the account's when either parity recovers it.
   See [64 bytes](/reference/signature/#64-bytes).
@@ -149,11 +156,16 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
   <Case when="the signature recovers to the address" gives="`true`">no request</Case>
   <Case when="it has less than 32 bytes, such as `0x`">
     <Request to="node" method="eth_call({ to: address, data }, block)">`isValidSignature(digest, signature)`, asked of the account itself (ERC-1271)</Request>
+    <Case when="the node answers with an error that is no revert">
+      <Request to="node" method="eth_call({ data }, block)">with no `to`: a few bytes of code that make the same call, and say whether it ended well</Request>
+      <Case when="it did not" gives="`false`">the account crashes</Case>
+      <Case when="it did, or no answer" fails="the error of the first call" />
+    </Case>
   </Case>
   <Case when="it ends in `6492…6492`">
     <Request to="node" method="eth_getCode(address, block)">is the account there?</Request>
     <Case when="it is">
-      <Request to="node" method="eth_call({ to: address, data }, block)">`isValidSignature(digest, signature)` with the signature inside, asked of the account itself</Request>
+      <Request to="node" method="eth_call({ to: address, data }, block)">`isValidSignature(digest, signature)` with the signature inside, asked of the account itself. An error is looked at as above</Request>
     </Case>
     <Case when="it is not">the next case</Case>
   </Case>

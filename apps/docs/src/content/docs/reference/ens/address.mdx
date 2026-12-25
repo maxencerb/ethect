@@ -107,6 +107,9 @@ for, since their addresses are the twenty bytes an `Address.Address` is.
 - **None when there is nothing to find.** No resolver, no address record, an empty one, the
   zero address: `Option.none`. See
   [no answer is not a failure](/reference/ens/#no-answer-is-not-a-failure).
+- **A name written with an address leads to it, or is refused.** Anybody can register
+  `0xd8da…6045.eth`, and strangers hold those of well known accounts. Somebody who types one means the
+  address, so a name that leads elsewhere, or nowhere, is an `InvalidName`.
 - **An offchain name resolves the same way**, with one request to its gateway and one more
   `eth_call`. See [offchain names](/reference/ens/#offchain-names).
 - **With `chainId: 1`, the resolver is asked `addr(node, 60)`**, not `addr(node)`. The two are
@@ -121,6 +124,7 @@ for, since their addresses are the twenty bytes an `Address.Address` is.
 | Error | Reason | When |
 | --- | --- | --- |
 | `EnsError` | `InvalidName` | the name does not normalise: nothing was sent |
+| `EnsError` | `InvalidName` | the name is written with an address, `0xd8da…6045.eth`, and does not lead to it |
 | `EnsError` | `Gateway` | a gateway of an offchain name did not answer |
 | `EnsError` | `Resolver` | the record is not an address, the Universal Resolver reverted, or there is no contract at its address |
 | `EnsError` | `Resolver` | `chainId` is no chain id, such as `-1` or `1.5`: nothing was sent |
