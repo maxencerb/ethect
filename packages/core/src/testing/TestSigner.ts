@@ -260,7 +260,7 @@ const service = (
           // that sent the calls has its own code back from here on.
           const standing = yield* Batch.standing(handle.id as Hash.Hash);
           yield* batches.settle;
-          if (standing === "pending") return { _tag: standing };
+          if (standing === "pending") return { _tag: "Pending" } as const;
           if (standing === "dropped") {
             return yield* new SignerError({
               reason: { _tag: "UnknownBatch" },
@@ -269,7 +269,7 @@ const service = (
           }
           const hashes = [standing.transactionHash];
           return {
-            _tag: standing.status === "reverted" ? "reverted" : "included",
+            _tag: standing.status === "reverted" ? "Reverted" : "Included",
             hashes,
           } as const;
         }).pipe(

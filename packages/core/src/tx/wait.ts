@@ -107,7 +107,7 @@ const QUIET = "4 seconds";
 type Answer = Result.Result<Handle.Status, SignerError>;
 
 /** A status that names transactions, or that says there will be none. */
-type Settled = Exclude<Handle.Status, { readonly _tag: "pending" }>;
+type Settled = Exclude<Handle.Status, { readonly _tag: "Pending" }>;
 
 /** The transactions a signer named, once one of them is gone. */
 interface Gone {
@@ -197,8 +197,8 @@ const heard = Effect.fnUntraced(function* (
   };
   if (Result.isFailure(answer)) return yield* notSaid(answer.failure);
   const status = answer.success;
-  if (status._tag === "pending") return [{}, []];
-  if (status._tag === "dropped") {
+  if (status._tag === "Pending") return [{}, []];
+  if (status._tag === "Dropped") {
     const { replacedBy: by } = status;
     const said = before.replaced?.by === by ? before.replaced : undefined;
     const replaced: Replaced = { by, sign: seen(said?.sign, now) };
@@ -276,7 +276,7 @@ const bySigner = Effect.fnUntraced(function* (
   );
   let status = first ?? (yield* atHeads(before));
   let mined: ReadonlyArray<Receipt.Receipt> = [];
-  while (status._tag !== "dropped") {
+  while (status._tag !== "Dropped") {
     const { hashes } = status;
     yield* onNamed(hashes);
     const ended = yield* follow(
@@ -312,13 +312,13 @@ const contradicted = (receipts: ReadonlyArray<Receipt.Receipt>) => {
 
 /** The receipts of a handle whose transactions are all in a block, or its revert. */
 const settledAs = Effect.fnUntraced(function* (
-  status: Exclude<Settled, { readonly _tag: "dropped" }>,
+  status: Exclude<Settled, { readonly _tag: "Dropped" }>,
   ended: Ended,
   source: Source,
 ) {
   // Its transactions are not one per call: which call reverted is the signer's to say, or that of
   // the account that ran them.
-  const { call, data, undone } = status._tag === "reverted" ? status : {};
+  const { call, data, undone } = status._tag === "Reverted" ? status : {};
   // The logs of others in the same transaction are not those of these calls.
   const { logs } = status;
   const found =
@@ -332,7 +332,7 @@ const settledAs = Effect.fnUntraced(function* (
     data === undefined
       ? yield* succeeded(found, source, () => ({ call }), true)
       : found.flatMap((receipt) => receipt ?? []);
-  if (status._tag === "included") return receipts;
+  if (status._tag === "Included") return receipts;
   // The signer says that it reverted, and no receipt does. One that read it on the chain says more.
   if (call === undefined && data === undefined) return yield* contradicted(receipts);
   return yield* reverted({ call, data, undone }, source, receipts);
@@ -385,7 +385,7 @@ const ofNamed = Effect.fnUntraced(function* (
       const ended = yield* follow(transactions, confirmations);
       if (isOthers(ended, handle.from)) return yield* signer;
       const gone = goneOf(hashes, ended);
-      if (gone === undefined) return yield* settledAs({ _tag: "included", hashes }, ended, source);
+      if (gone === undefined) return yield* settledAs({ _tag: "Included", hashes }, ended, source);
       if (gone.lost.reason._tag === "NonceTaken") {
         const another = yield* Effect.timeoutOption(Deferred.await(elsewhere), LAST_WORD);
         return yield* Option.isSome(another) ? signer : gone.lost;

@@ -402,7 +402,7 @@ export declare namespace Handle {
    * in a sentence with no period, as when the paymaster of a smart account could not take its due.
    * `data` is then what that reverted with, and `call` is not read.
    *
-   * `"dropped"` says that the calls will never be made, and that the signer proved it on the
+   * `"Dropped"` says that the calls will never be made, and that the signer proved it on the
    * chain: something else took the nonce of a user operation, or of a Safe transaction, or deployed
    * the account that the operation was to deploy. A signer that only gave up on them fails with
    * `SignerError` `UnknownBatch`: they may still be mined.
@@ -418,21 +418,21 @@ export declare namespace Handle {
    * receipt with those alone.
    */
   type Status =
-    | { readonly _tag: "pending" }
+    | { readonly _tag: "Pending" }
     | {
-        readonly _tag: "included";
+        readonly _tag: "Included";
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly logs?: { readonly from: number; readonly to: number };
       }
     | {
-        readonly _tag: "reverted";
+        readonly _tag: "Reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly call?: number;
         readonly data?: Hex.Hex;
         readonly undone?: string;
         readonly logs?: { readonly from: number; readonly to: number };
       }
-    | { readonly _tag: "dropped"; readonly replacedBy?: Hash.Hash };
+    | { readonly _tag: "Dropped"; readonly replacedBy?: Hash.Hash };
 }
 
 export declare namespace Pending {

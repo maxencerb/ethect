@@ -345,14 +345,14 @@ export const nowWithErrors = Tx.receipt(hash, { errors: Err.of(calls) });
 expectType<Same<Effect.Error<typeof nowWithErrors>, Tx.Reverted<Declared> | Node>>();
 // the transactions of a batch, when the wallet said them: each is a hash to wait for or to show
 expectType<Same<Tx.Handle["hashes"], ReadonlyArray<Hash.Hash> | undefined>>();
-expectType<Same<Tx.Handle.Status["_tag"], "pending" | "included" | "reverted" | "dropped">>();
+expectType<Same<Tx.Handle.Status["_tag"], "Pending" | "Included" | "Reverted" | "Dropped">>();
 // what a signer knows of a revert, it says: a hash is enough
 export const reverted: ReadonlyArray<Tx.Handle.Status> = [
-  { _tag: "reverted", hashes: [hash] },
-  { _tag: "reverted", hashes: [hash], call: 1, data: "0x" },
+  { _tag: "Reverted", hashes: [hash] },
+  { _tag: "Reverted", hashes: [hash], call: 1, data: "0x" },
 ];
 // @ts-expect-error nothing reverted in a handle that is included
-export const included: Tx.Handle.Status = { _tag: "included", hashes: [hash], call: 1 };
+export const included: Tx.Handle.Status = { _tag: "Included", hashes: [hash], call: 1 };
 
 // @ts-expect-error a depth is a number of blocks, "safe" or "finalized"
 Tx.wait(hash, { confirmations: "latest" });
