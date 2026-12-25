@@ -1,5 +1,6 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import * as Call from "../../call/Call.ts";
+import * as Bytes from "../../crypto/bytes.ts";
 import { toCode } from "../../delegation/code.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
@@ -15,7 +16,7 @@ import type * as Transport from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import { Delegating, Options } from "../../tx/options.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import type { SignerRejected, SignerError } from "../errors.ts";
+import { type SignerRejected, SignerError } from "../errors.ts";
 import { Authorizer, Sender, type Signed, Signer, type TypedData } from "../service.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
 import * as Counter from "./counter.ts";
@@ -23,6 +24,18 @@ import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import { sender } from "./sender.ts";
 import { explained } from "../unsent.ts";
+
+/** The bytes to sign. Half a byte is refused here: each wallet would read it its own way. */
+const bytesOf = (
+  message: string | { readonly raw: Hex.Hex },
+): Effect.Effect<Hex.Hex, SignerError> => {
+  if (typeof message === "string") return Effect.succeed(Hex.fromUtf8(message));
+  const { raw } = message;
+  const read = Bytes.wholeResult(raw);
+  return Result.isSuccess(read)
+    ? Effect.succeed(raw)
+    : Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message: read.failure.message }));
+};
 
 /**
  * Signs a message under EIP-191: text as its UTF-8 bytes, `raw` as those bytes. A hash is given as
@@ -32,10 +45,12 @@ export const signMessage = (
   message: string | { readonly raw: Hex.Hex },
   options: { readonly from?: Address.Address } = {},
 ): Effect.Effect<Hex.Hex, SignerRejected | SignerError, Signer> =>
-  Signer.use((signer) =>
-    Effect.flatMap(sender(signer, options.from), (from) =>
-      signer.signMessage(from, typeof message === "string" ? Hex.fromUtf8(message) : message.raw),
-    ),
+  Effect.flatMap(
+    Effect.suspend(() => bytesOf(message)),
+    (bytes) =>
+      Signer.use((signer) =>
+        Effect.flatMap(sender(signer, options.from), (from) => signer.signMessage(from, bytes)),
+      ),
   );
 
 /**

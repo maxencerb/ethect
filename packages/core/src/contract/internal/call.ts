@@ -5,6 +5,8 @@
 import { Result } from "effect";
 import type { Failed } from "../../abi/codec/parameters.ts";
 import type * as Call from "../../call/Call.ts";
+import { AbiError } from "../../errors/AbiError.ts";
+import { typed } from "../../internal/quoted.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as Err from "../Err.ts";
@@ -22,14 +24,24 @@ export interface Any {
 const ofFunction = (call: Any): Fn.Data<any, any, any, any> | undefined =>
   typeof call.data === "object" ? call.data : undefined;
 
-/** The call as a transaction carries it. Raw bytes are as they are. */
+/**
+ * The call as a transaction carries it. Raw bytes are as they are, and whole: a wallet reads
+ * `0x123` as `0x0123`, and its user would send bytes that nobody wrote.
+ */
 export const encode = (call: Any): Result.Result<Call.Encoded, Failed> => {
   const data = ofFunction(call);
-  return Result.map(
+  return Result.flatMap(
     data === undefined
       ? Result.succeed((call.data as Hex.Hex | undefined) ?? "0x")
       : encodeData(data),
-    (bytes) => ({ to: call.to, data: bytes, value: call.value ?? 0n }),
+    (bytes): Result.Result<Call.Encoded, Failed> =>
+      bytes.length % 2 === 0
+        ? Result.succeed({ to: call.to, data: bytes, value: call.value ?? 0n })
+        : Result.fail(
+            new AbiError({
+              message: `Expected data with two hex digits for each byte, got ${typed(bytes)}`,
+            }),
+          ),
   );
 };
 
