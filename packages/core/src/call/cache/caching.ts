@@ -115,7 +115,7 @@ const survived = <A>(step: Effect.Effect<A, unknown>) =>
  *
  * A value is `<when the node was asked>:<bytes>`. It is served while it is younger than the rule
  * of this read, and kept in memory for what is left: how long the store held it, and the rule it
- * was written under, do not matter. A value with no time is a miss.
+ * was written under, do not matter. A value with no time is a miss, and so is one of a time to come.
  */
 const keeping =
   (store: Store): Keep =>
@@ -144,8 +144,9 @@ const keeping =
     });
     if (fresh) return asked;
     return Effect.flatMap(survived(Effect.suspend(() => store.get(where))), (held) => {
-      const [, at, bytes] = /^([\d.]+):(0x.*)$/.exec(held ?? "") ?? [];
-      if (bytes === undefined) return asked;
+      const [, at, bytes] = /^(\d+):(0x.*)$/.exec(held ?? "") ?? [];
+      // an answer of a time to come: a clock was wrong, there or here, and its age is not known
+      if (bytes === undefined || !(Number(at) <= now())) return asked;
       const found = decode(bytes as Hex.Hex);
       if (Result.isFailure(found)) return asked;
       const until = Number(at) + Duration.toMillis(lasting(found.success));

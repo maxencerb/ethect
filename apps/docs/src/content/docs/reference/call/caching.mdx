@@ -297,7 +297,7 @@ page has none of it. To save those, [send the cache to the browser](/guides/hydr
 | is not written | a revert, a failure, an answer kept only for being at a block hash |
 | may fail | a `get` that fails, dies or throws when called is a miss: the node is asked. A `set` is awaited, and its failure, death or throw ignored. An interruption stays one |
 | must not hang | a `get` or a `set` that never ends holds the read, and every read that joined it. So does a client that waits for its connection: give both a timeout, `Effect.timeout` |
-| may hold anything | a value with no time, or bytes that do not decode as the function's answer, are a miss |
+| may hold anything | a value with no time, one of a time to come, or bytes that do not decode as the function's answer, are a miss. So two servers whose clocks are a minute apart ask once more |
 
 - **Only a memory shared by chain uses it.** With `shared: false`, on a transport given for no
   chain, or on a [local chain](/reference/chain/#a-local-chain) as `anvil`, the store is neither

@@ -391,12 +391,30 @@ describe("the store", () => {
     Effect.gen(function* () {
       const read = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
       const key = `10:${yield* Call.keyOf(read)}`;
-      for (const held of [word(7n), `now:${word(7n)}`, "", null]) {
+      const texts = ["now", "1.2.3", "1.0.0", ".", "-5", " 5", "1e3", "9".repeat(400)];
+      const timed = texts.map((time) => `${time}:${word(7n)}`);
+      for (const held of [word(7n), ...timed, "", null]) {
         const node = onChain();
         const store = { get: () => Effect.succeed(held), set: () => Effect.void };
         const layer = Call.caching({ store: Effect.succeed<Call.Store>(store) });
         const answer = yield* read.pipe(Effect.provide(layer), node.provide);
         assert.strictEqual(answer, 1n, `${key} held as ${held}`);
+      }
+    }),
+  );
+
+  it.effect("holding a value of a time to come is a miss: its age is not known either", () =>
+    Effect.gen(function* () {
+      const read = echo({ timeToLive: "1 minute" })(1n).at(TOKEN);
+      const key = `10:${yield* Call.keyOf(read)}`;
+      // written by a server whose clock is a minute ahead, or by a page before its clock was set right
+      for (const ahead of [1, 60_000, 365 * 86_400_000]) {
+        const kept = recording();
+        kept.entries.set(key, `${ahead}:${word(7n)}`);
+        const layer = Call.caching({ store: Effect.succeed(kept.store) });
+        assert.strictEqual(yield* read.pipe(Effect.provide(layer), onChain().provide), 1n);
+        // and the next one finds a time that is right
+        assert.strictEqual(kept.entries.get(key), `0:${word(1n)}`);
       }
     }),
   );
