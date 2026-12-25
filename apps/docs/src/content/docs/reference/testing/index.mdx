@@ -43,6 +43,7 @@ const refused = Effect.gen(function* () {
 | [`TestSigner`](/reference/testing/test-signer/) | module | A `Signer` over the accounts a node has unlocked. |
 | [`TestCoinbase`](/reference/testing/test-coinbase/) | module | [Coinbase Wallet](/reference/coinbase/) over a node: its popup, and the user in it. |
 | [`TestBundler`](/reference/testing/test-bundler/) | module | A bundler that runs the operations of [smart accounts](/guides/smart-accounts/) on a node. |
+| [`TestPaymaster`](/reference/testing/test-paymaster/) | module | A paymaster on a node, that pays or refuses as the test says. |
 | [`TestPasskey`](/reference/testing/test-passkey/) | module | Passkeys that sign as a browser does. |
 
 ## Which one
@@ -60,6 +61,7 @@ const refused = Effect.gen(function* () {
 | a popup the browser blocks, or the user closes | `TestCoinbase`, over an `AnvilNode` |
 | sending, without a wallet and without a key | `TestSigner`, over an `AnvilNode` |
 | a program that runs on a smart account, without a service | `TestBundler`, over an `AnvilNode` |
+| an account whose gas a service pays for, and a service that refuses | `TestPaymaster`, with `TestBundler` |
 | an account owned by a passkey, without a browser | `TestPasskey`, with `TestBundler` |
 | a method anvil does not serve, or an answer of a precise shape | `MockProvider` |
 | the exact request your code sends | `TestWallet` or `MockProvider`, through `requests` |
@@ -79,6 +81,7 @@ node. `MockProvider` answers what its handlers say, and nothing happens anywhere
 | `TestSigner` | nothing to be built. To send, the same node as `TestWallet`. |
 | `TestCoinbase` | what `TestWallet` needs. |
 | `TestBundler` | a `Transport` to anvil. The contracts of the account have to be on it: on a fork, they are. |
+| `TestPaymaster` | a `Transport` to anvil, with an entry point. |
 | `TestPasskey` | nothing. |
 
 The entry point is separate from `@ethect/core` so that an application bundle never contains

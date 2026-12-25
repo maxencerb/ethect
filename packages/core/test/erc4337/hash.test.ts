@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import {
   getUserOperationHash,
   getUserOperationTypedData,
@@ -8,7 +8,8 @@ import {
 } from "viem/account-abstraction";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import { EntryPoint, UserOperation } from "../../src/erc4337.ts";
-import { Hex } from "../../src/index.ts";
+import { heldIn } from "../../src/erc4337/operation/pending.ts";
+import { Hex, Tx } from "../../src/index.ts";
 import { ok } from "../crypto/keys.ts";
 import { Generated, operation, operationOf } from "./operations.ts";
 
@@ -137,6 +138,25 @@ describe("UserOperation", () => {
         "The signature in paymasterData is said to be longer than paymasterData",
       );
     }),
+  );
+
+  it.effect.prop("is read back from a stored handle as it was signed", [Generated], ([generated]) =>
+    Effect.forEach(entryPoints, (entryPoint) =>
+      Effect.gen(function* () {
+        const delegates = entryPoint.version === "0.8" || entryPoint.version === "0.9";
+        const operation = operationOf(generated, delegates);
+        const on = { entryPoint, chainId: generated.chainId };
+        const pending = yield* UserOperation.pending(operation, on);
+        assert.strictEqual(pending.id, yield* UserOperation.hash(operation, on));
+        const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+        assert(stored._tag === "Handle");
+        const held = Option.getOrThrow(yield* heldIn(stored));
+        // the signature is in no hash: the text of what was read is the text that was stored
+        const { signed } = yield* UserOperation.pending(held.operation, { ...on, ...held });
+        assert.strictEqual(signed, pending.signed);
+        assert.strictEqual(held.operation.signature, operation.signature);
+      }),
+    ),
   );
 
   it.effect("refuses what no entry point of a version takes", () =>

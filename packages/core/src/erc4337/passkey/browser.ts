@@ -4,6 +4,8 @@
  * ```text
  * create   navigator.credentials.create    a passkey of the P-256 curve, kept by the device or the
  *                                          account of the person. Its public key comes once, here
+ * pick     navigator.credentials.get       the browser lists the passkeys it has for the domain. What
+ *                                          the one that is picked signs is not looked at
  * sign     navigator.credentials.get       the challenge is signed inside the JSON the browser
  *                                          makes, beside the origin of the page
  * ```
@@ -28,7 +30,7 @@ const bytesOf = (buffer: ArrayBuffer) => new Uint8Array(buffer);
 
 /** Asks the browser for a credential. A server has none, and neither has a page without HTTPS. */
 const asked = <Response extends AuthenticatorResponse>(
-  what: "made" | "used",
+  what: "made" | "picked" | "used",
   request: (credentials: CredentialsContainer, signal: AbortSignal) => Promise<Credential | null>,
 ): Effect.Effect<
   { readonly id: string; readonly response: Response },
@@ -99,6 +101,18 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
     }
     return { id, publicKey, ...(rpId !== undefined && { rpId }) };
   }),
+  pick: ({ rpId }) =>
+    asked("picked", (credentials, signal) =>
+      credentials.get({
+        signal,
+        // nobody reads the signature: which passkey it is is all that is asked
+        publicKey: {
+          challenge: random(),
+          userVerification: "required",
+          ...(rpId !== undefined && { rpId }),
+        },
+      }),
+    ).pipe(Effect.map(({ id }) => ({ id, ...(rpId !== undefined && { rpId }) }))),
   sign: Effect.fnUntraced(function* ({ id, rpId }, challenge) {
     const { response } = yield* asked<AuthenticatorAssertionResponse>(
       "used",

@@ -229,10 +229,14 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
   }
 }
 
+/** Whether it is an operation of a smart account, whose owner may have no wallet to look in. */
+const isOperation = (pending: Pending | undefined): boolean =>
+  pending?._tag === "Handle" && pending.kind === "erc4337";
+
 /** What a wait was given, in a sentence. */
 const sentAs = (pending: Pending): string =>
   pending._tag === "Handle"
-    ? `the batch ${pending.id}`
+    ? `the ${isOperation(pending) ? "operation" : "batch"} ${pending.id}`
     : pending.hashes.length === 1
       ? `the transaction ${pending.hashes[0]}`
       : `the ${pending.hashes.length} transactions`;
@@ -256,7 +260,9 @@ const lostBecause = (lost: TxLost): string => {
         : "";
     return `The node does not know the transaction ${transaction}: it never heard of it, or it forgot it${account}`;
   }
-  if (reason._tag !== "NonceTaken") return `The signer cannot say where the batch stands${said}`;
+  if (reason._tag !== "NonceTaken") {
+    return `The signer cannot say where the ${isOperation(lost.pending) ? "operation" : "batch"} stands${said}`;
+  }
   const { replacedBy, sameCalls } = reason;
   if (sameCalls === false) {
     return `The nonce of the transaction ${transaction} was taken by ${replacedBy}, which does something else. The wallet may have sent the calls in another transaction`;
@@ -337,6 +343,11 @@ export class TxLost extends Data.TaggedError("TxLost")<{
     }
     if (reason._tag === "NonceTaken" && reason.sameCalls === false) {
       return `${why}. Look in the wallet before you sign again`;
+    }
+    if (isOperation(this.pending)) {
+      return this.pending?._tag === "Handle" && this.pending.signed !== undefined
+        ? `${why}. It may still run. To never pay twice, send the same one again, with UserOperation.send(pending): it runs once`
+        : `${why}. It may still run: look at what the account did before you send again`;
     }
     const maybe =
       reason._tag === "UnknownBatch"

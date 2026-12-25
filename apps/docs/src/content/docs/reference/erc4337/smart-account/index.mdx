@@ -34,7 +34,7 @@ import { SmartAccount } from "@ethect/core/erc4337";
 Each function gives an `Effect` that needs the owner and sends no request. The address of the
 account is known before the account exists:
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { SmartAccount } from "@ethect/core/erc4337";
 
@@ -48,10 +48,14 @@ const addressOf = Effect.map(
 
 | Account | Needs | Given by |
 | --- | --- | --- |
-| `coinbase` | [`Signer.Digests`](/reference/signer/#the-services) | `Signer.privateKey`, `Signer.fromSign` |
+| `coinbase` | [`Signer.Digests`](/reference/signer/#the-services) | `Signing.privateKey`, `Signing.fromSign` |
 | `coinbasePasskey` | [`Passkey.Passkey`](/reference/erc4337/passkey/#the-service) | `Passkey.browser` |
-| `simple7702`, `eip7702` | `Signer.Signer` and `Signer.Authorizer` | `Signer.privateKey`, `Signer.fromSign` |
+| `simple7702`, `eip7702` | `Signer.Signer` and `Signer.Authorizer` | `Signing.privateKey`, `Signing.fromSign` |
 | `simple7702Delegated` | `Signer.Signer` | any signer, a wallet too |
+
+[`Signing`](/reference/signing/) has owners that sign and send nothing: that is all an account asks of
+them. `Signer.privateKey` works too, and ships what sends transactions for nothing: 11 kB, minified and
+gzipped.
 
 A browser wallet signs messages and typed data, and never a bare hash. It cannot own a
 `coinbase` account: a program that tries does not compile.

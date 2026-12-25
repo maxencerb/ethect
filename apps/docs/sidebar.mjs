@@ -674,6 +674,7 @@ export const parts = [
           { label: "TestSigner", slug: "reference/testing/test-signer" },
           { label: "TestCoinbase", slug: "reference/testing/test-coinbase" },
           { label: "TestBundler", slug: "reference/testing/test-bundler" },
+          { label: "TestPaymaster", slug: "reference/testing/test-paymaster" },
           { label: "TestPasskey", slug: "reference/testing/test-passkey" },
         ],
       },

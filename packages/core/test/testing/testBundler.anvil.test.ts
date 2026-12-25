@@ -9,7 +9,7 @@ import { type Address, type Hash, Signer, Tx } from "../../src/index.ts";
 import { Evm, Txpool } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
-import { between, bob, funded, giving, key, Mine, setup } from "../erc4337/kit.ts";
+import { between, bob, funded, giving, key, Mine, sentTo, setup } from "../erc4337/kit.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 
@@ -66,7 +66,7 @@ anvil("TestBundler, before the block of an operation", (it) => {
       const wire = recording();
       const { paying, held } = yield* ready;
       const operation = yield* paying(4n);
-      const send = UserOperation.send(EntryPoint.v06, operation).pipe(wire.provide);
+      const send = sentTo(EntryPoint.v06, operation).pipe(wire.provide);
       const hash = yield* send;
       assert.strictEqual(yield* wordsOf(wire.last()), "Already known");
       // what sends operations reads it as "it has it"
@@ -88,7 +88,7 @@ anvil("TestBundler, before the block of an operation", (it) => {
       const { paying } = yield* ready;
       const operation = yield* paying(4n);
       const snapshot = yield* Evm.snapshot();
-      yield* UserOperation.send(EntryPoint.v06, operation).pipe(wire.provide);
+      yield* sentTo(EntryPoint.v06, operation).pipe(wire.provide);
       yield* Evm.revert(snapshot);
       assert.strictEqual(yield* pending, 0);
       const once = Effect.exit(asked("eth_sendUserOperation", wire.last()));
@@ -107,9 +107,9 @@ anvil("TestBundler, before the block of an operation", (it) => {
       const { paying, held } = yield* ready;
       const [first, second] = [yield* paying(4n), yield* paying(5n)];
       assert.strictEqual(second.nonce, first.nonce);
-      yield* UserOperation.send(EntryPoint.v06, first);
+      yield* sentTo(EntryPoint.v06, first);
       // who used the nonce is not on the chain yet: the hash is given in doubt, and nothing left
-      const other = yield* UserOperation.send(EntryPoint.v06, second).pipe(wire.provide);
+      const other = yield* sentTo(EntryPoint.v06, second).pipe(wire.provide);
       assert.strictEqual(yield* pending, 1);
       assert.strictEqual(
         yield* wordsOf(wire.last()),
@@ -130,7 +130,7 @@ anvil("TestBundler, before the block of an operation", (it) => {
         const { paying, held } = yield* ready;
         const operation = yield* paying(4n);
         const snapshot = yield* Evm.snapshot();
-        const send = UserOperation.send(EntryPoint.v06, operation);
+        const send = sentTo(EntryPoint.v06, operation);
         const hash = yield* send;
         if (isMined) {
           yield* Chain.mine();

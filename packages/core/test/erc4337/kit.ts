@@ -1,7 +1,14 @@
 /** An anvil with what smart accounts need: an entry point, the contracts of an account, a bundler. */
 import { Clock, Duration, Effect, Layer, Redacted, Schedule } from "effect";
-import { Bundler, SmartAccount } from "../../src/erc4337.ts";
-import { type Address, Signer, Transport, TransportError, type Tx } from "../../src/index.ts";
+import { Bundler, type EntryPoint, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import {
+  type Address,
+  type Hash,
+  Signer,
+  Transport,
+  TransportError,
+  type Tx,
+} from "../../src/index.ts";
 import { chainOf, register } from "../../src/internal/chain.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
@@ -51,6 +58,14 @@ export const Mine = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
 /** The same, with a bundler that sends each operation at once. */
 export const Owned = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
   Mine(index, options).pipe(Layer.provide(TestBundler.layer()));
+
+/** Gives a signed operation to the bundler, and has its hash. */
+export const sentTo = (entryPoint: EntryPoint.EntryPoint, operation: UserOperation.UserOperation) =>
+  Bundler.Bundler.pipe(
+    Effect.flatMap(({ chainId }) => UserOperation.pending(operation, { entryPoint, chainId })),
+    Effect.flatMap(UserOperation.send),
+    Effect.map(({ id }) => id as Hash.Hash),
+  );
 
 /** Deploys the Coinbase account of a key with no operation: anybody can call its factory. */
 export const deployed = (index = 0) =>
@@ -154,3 +169,21 @@ export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       },
     } as Clock.Clock);
   });
+
+/** The clock of a machine whose date somebody moved: the time that goes by is the same. */
+export const dated =
+  (millis: number) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Clock.clockWith((real) => {
+      const now = () => real.currentTimeMillisUnsafe() + millis;
+      const nanos = () => real.currentTimeNanosUnsafe() + BigInt(millis) * 1_000_000n;
+      return Effect.provideService(effect, Clock.Clock, {
+        currentTimeMillisUnsafe: now,
+        currentTimeMillis: Effect.sync(now),
+        currentTimeNanosUnsafe: nanos,
+        currentTimeNanos: Effect.sync(nanos),
+        monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: real.monotonicTimeNanos,
+        sleep: (duration) => real.sleep(duration),
+      } as Clock.Clock);
+    });

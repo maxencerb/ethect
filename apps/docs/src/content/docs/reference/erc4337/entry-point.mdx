@@ -6,7 +6,7 @@ description: The contract that checks and runs user operations. Its four version
 The entry point is the contract that checks each user operation and has the account run it. It
 has the same address on every chain. An account is made for one version of it.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { EntryPoint } from "@ethect/core/erc4337";
@@ -56,7 +56,7 @@ written and hashed.
 operations. Send it with any signer that has ETH. `prepare` still asks a
 [`Bundler`](/reference/erc4337/bundler/) for the gas and the fees: this only replaces what sends.
 
-```ts {14-20}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer, Tx } from "@ethect/core";
 import type { SmartAccount } from "@ethect/core/erc4337";

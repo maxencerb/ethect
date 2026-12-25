@@ -8,7 +8,7 @@ below are the other forms of an operation, and its logs. None of them sends a re
 
 ## Usage
 
-```ts {7}
+```ts
 import type { SmartAccount } from "@ethect/core/erc4337";
 import { UserOperation } from "@ethect/core/erc4337";
 
@@ -25,7 +25,7 @@ The signature is not in the hash. The gas, the fees and the paymaster are.
 `UserOperation.typedData(operation, on)` is the operation as EIP-712 typed data. From entry
 point 0.8 its digest is the hash, so a wallet can sign an operation and show what it is.
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { UserOperation } from "@ethect/core/erc4337";
@@ -60,7 +60,7 @@ the chain.
 `UserOperation.logs(receipt, { entryPoint, hash })` gives the logs of one operation. A bundle
 holds the operations of several accounts in one transaction, and its receipt has all their logs.
 
-```ts {6}
+```ts
 import type { Hash } from "@ethect/core";
 import { EntryPoint, UserOperation } from "@ethect/core/erc4337";
 import type { Receipt } from "@ethect/core/rpc";

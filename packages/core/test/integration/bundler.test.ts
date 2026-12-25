@@ -7,7 +7,7 @@ import { Delegation, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, BundlerRpc, Eth } from "../../src/rpc.ts";
 import { TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
-import { bob, ether, key, setup } from "../erc4337/kit.ts";
+import { bob, ether, key, sentTo, setup } from "../erc4337/kit.ts";
 import { deploySimple, simple } from "../erc4337/simple.ts";
 import { initCode } from "../harness/entryPoints.ts";
 import { deploy } from "../harness/deploy.ts";
@@ -207,7 +207,7 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
       const operation = yield* UserOperation.prepare(account, [mint]);
       const again = { ...operation, nonce: operation.nonce - 1n };
       const spent = yield* UserOperation.sign(account, again).pipe(
-        Effect.flatMap((signed) => UserOperation.send(EntryPoint.v06, signed)),
+        Effect.flatMap((signed) => sentTo(EntryPoint.v06, signed)),
         Effect.flip,
       );
       assert(spent._tag === "UserOperationRefused");
@@ -217,8 +217,8 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
       assert.strictEqual(spent.reason._tag, "Nonce");
       // and given twice before a block: known already
       const signed = yield* UserOperation.sign(account, operation);
-      const hash = yield* UserOperation.send(EntryPoint.v06, signed);
-      assert.strictEqual(yield* UserOperation.send(EntryPoint.v06, signed), hash);
+      const hash = yield* sentTo(EntryPoint.v06, signed);
+      assert.strictEqual(yield* sentTo(EntryPoint.v06, signed), hash);
     }).pipe(Effect.provide(Live)),
   );
 

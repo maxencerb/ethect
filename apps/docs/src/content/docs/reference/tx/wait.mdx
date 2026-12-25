@@ -307,6 +307,7 @@ An id only its signer can resolve: a wallet batch, or the user operation of a
 | `id` | `string` | the id |
 | `hashes` | `ReadonlyArray<Hash.Hash>`, optional | the transactions of the batch, when the wallet said them as it took it |
 | `from` | `Address.Address` | the account that sent the calls |
+| `signed` | `string`, optional | what was signed, as its signer reads it. A smart account holds its operation there, for [`UserOperation.send`](/reference/erc4337/user-operation/prepare/#send). It is no secret: who has it can send it, and change nothing. It takes up to 4,000 characters or so, too many for a cookie |
 | `chainId` | `number` | the chain they are on |
 
 Its signer says where it stands, as a

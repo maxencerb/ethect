@@ -8,7 +8,7 @@
  *                    gives it the same bytes again first
  *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
  *   signed           by the account
- *   sent             the hash of the operation is the handle Tx.wait is given
+ *   sent             a handle that holds the operation: Tx.wait follows it   operation/pending.ts
  *     the chain says an operation of another program used its nonce,
  *     or deployed the account                                       → once more, on another key
  * Tx.wait(handle)    account/status.ts
@@ -17,6 +17,7 @@
  */
 import { Effect, type Layer, Predicate } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
+import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -36,6 +37,7 @@ import { ask } from "../../internal/ask.ts";
 import { callsOnChain, nodeOnChain } from "../bundler/onChain.ts";
 import { Bundler } from "../bundler/service.ts";
 import { deploys } from "../operation/forms.ts";
+import { handleOf, KIND, textOf } from "../operation/pending.ts";
 import { arrivalOf, executions, prepared } from "../operation/prepare.ts";
 import { asSignerError, UserOperationRefused } from "../operation/refused.ts";
 import { given as givenAgain, isSpent, sent } from "../operation/send.ts";
@@ -46,13 +48,13 @@ import type { Fees, UserOperation } from "../UserOperation.ts";
 import { wrapped } from "./erc6492.ts";
 import * as First from "./first.ts";
 import * as Lanes from "./lanes.ts";
-import { statusOf, type Unknown } from "./status.ts";
+import { type Kept, statusOf, type Unknown } from "./status.ts";
 
 /** How long a send waits for the first operation of its account. */
 const PATIENCE = "2 minutes";
 
-/** The kind of the handles it gives: the id of one is the hash of an operation. */
-const KIND = "erc4337";
+/** How many operations that it did not send are kept, for who asks about one of them again. */
+const REMEMBERED = 1_024;
 
 type Submission = Parameters<Sender["Service"]["submit"]>[0];
 
@@ -148,14 +150,7 @@ const make = Effect.fnUntraced(function* (
   const held = holds(address);
   const lanes = Lanes.make(account, firstNonceKey);
   const unknown: Unknown = new Map();
-
-  const handleOf = (id: Hash.Hash): Tx.Handle => ({
-    _tag: "Handle",
-    kind: KIND,
-    id,
-    from: address,
-    chainId: bundler.chainId,
-  });
+  const others: Kept["others"] = Bounded.make(REMEMBERED);
 
   /** The first operation of the account, while nobody can say whether the bundler has it. */
   let doubted: { readonly hash: Hash.Hash; readonly operation: UserOperation } | undefined;
@@ -176,13 +171,20 @@ const make = Effect.fnUntraced(function* (
           : `The account ${address} is not there yet: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
     });
 
-  const { arrival, inTurn, over } = First.make({
+  const { arrival, begun, inTurn, over } = First.make({
     read: arrivalOf(account, bundler.chainId),
     stays: deployment !== undefined,
     refused: (error) => Predicate.isTagged(error, "UserOperationRefused"),
     away: lanes.forget,
     ended: (hash) =>
-      Effect.andThen(givenFirst(hash), settled(handleOf(hash), { errors: [] }, {})).pipe(
+      Effect.andThen(
+        givenFirst(hash),
+        settled(
+          { _tag: "Handle", kind: KIND, id: hash, from: address, chainId: bundler.chainId },
+          { errors: [] },
+          {},
+        ),
+      ).pipe(
         Effect.catchTags({
           TxReverted: () => Effect.void,
           TxDropped: () => Effect.void,
@@ -198,12 +200,12 @@ const make = Effect.fnUntraced(function* (
       ),
   });
 
-  /** The calls as an operation on its way, by its hash. */
+  /** The calls as an operation on its way. */
   const operate = (
     calls: ReadonlyArray<Execution>,
     given: Given,
     passing?: Lanes.Lane,
-  ): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> => {
+  ): Effect.Effect<Tx.Handle, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
     return inTurn((arrival) =>
       lanes.on(
@@ -225,11 +227,19 @@ const make = Effect.fnUntraced(function* (
             { concurrency: "unbounded" },
           );
           const operation = yield* sign(account, unsigned);
-          const { hash, doubt } = yield* sent(entryPoint, operation, Effect.succeed(since));
           const first = deploys(operation);
-          if (first && doubt) doubted = { hash, operation };
-          lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
-          return hash;
+          const text = yield* textOf(operation, entryPoint);
+          const { hash } = yield* sent(
+            entryPoint,
+            operation,
+            Effect.succeed(since),
+            ({ hash, doubt }) => {
+              if (first) begun(hash);
+              if (first && doubt) doubted = { hash, operation };
+              lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
+            },
+          );
+          return handleOf(hash, text, address, bundler.chainId);
         }),
         passing,
       ),
@@ -298,11 +308,7 @@ const make = Effect.fnUntraced(function* (
       const runs = yield* executions(calls);
       const given = yield* fieldsOf(fields);
       yield* callsOnChain(bundler, chainId);
-      const id = yield* operate(runs, given).pipe(
-        asSigner,
-        Effect.provideService(Bundler, bundler),
-      );
-      return handleOf(id);
+      return yield* operate(runs, given).pipe(asSigner, Effect.provideService(Bundler, bundler));
     }),
     status: (handle) =>
       handle.kind !== KIND
@@ -312,7 +318,7 @@ const make = Effect.fnUntraced(function* (
               `A smart account gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
             ),
           )
-        : statusOf(account, { lanes, over, unknown }, handle.id as Hash.Hash).pipe(
+        : statusOf(account, { lanes, over, unknown, others }, handle).pipe(
             Effect.provideService(Bundler, bundler),
             Effect.mapError((error) => {
               if (error._tag === "SignerError") return error;
@@ -331,8 +337,9 @@ const make = Effect.fnUntraced(function* (
 });
 
 /**
- * A smart account as the signer of a program: `Tx.send` makes one user operation of its calls.
- * The account pays for its gas, with ether it holds or that it left in the entry point.
+ * A smart account as the signer of a program: `Tx.send` makes one user operation of its calls. The
+ * first one deploys the account, or upgrades the account of a key. The account pays for its gas,
+ * with ether it holds or that it left in the entry point.
  *
  * ```text
  * service   gives Signer.Signer and Signer.Sender, from what the account needs, Bundler and
@@ -348,8 +355,8 @@ export const signer = <E, R>(
 
 /**
  * A smart account as the signer of a program, whose gas somebody else pays: each operation is
- * shown to the `Paymaster` before it is signed. A program that forgets to give one does not
- * compile.
+ * shown to the `Paymaster` before it is signed. The first one deploys the account, or upgrades the
+ * account of a key. A program that forgets to give a paymaster does not compile.
  *
  * ```text
  * service   gives Signer.Signer and Signer.Sender, from what the account needs, Bundler,

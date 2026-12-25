@@ -14,7 +14,7 @@ This page is for a contract with an address of its own.
 
 `SimpleAccount`, of the authors of ERC-4337, for entry point 0.8:
 
-```ts title="simple-account.ts" {33,35-45}
+```ts title="simple-account.ts"
 import { Effect } from "effect";
 import { type _, Abi, type Address, Contract, Fn, Signer } from "@ethect/core";
 import { EntryPoint, type SmartAccount } from "@ethect/core/erc4337";
@@ -134,7 +134,7 @@ One that signs typed data makes it with
 A modular account (ERC-7579) often says in the nonce which module checks the signature. Give it
 with `nonceKey`, and keep `lane`, the number of the series, in the low bits:
 
-```ts {4}
+```ts
 import type { Address } from "@ethect/core";
 
 const nonceKeyOf = (validator: Address.Address) => (lane: bigint) =>

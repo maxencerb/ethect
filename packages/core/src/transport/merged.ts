@@ -5,7 +5,8 @@
  *
  * ```text
  * built              every member, with the transport made of them, and closed with it
- * a request          goes where the strategy sends it
+ * a request          goes where the strategy sends it. A question that one member alone can
+ *                    answer goes to each: ofOne.ts
  * the first use of   its chain is checked: one on another chain serves no request. A wrap
  * a member           asks nothing: whoever holds it checks it, through it. One that is made of
  *                    several checks its own, and is not checked again
@@ -19,6 +20,7 @@ import { checked } from "./checked.ts";
 import { type Connected, connect, named, nodeOf } from "./connector.ts";
 import { gated, heldBy } from "./held.ts";
 import { checking, type Here, hereOf } from "./here.ts";
+import { askEach, OfOne } from "./ofOne.ts";
 import { type Error, Subscriptions, Transport } from "./service.ts";
 import { remade } from "./through.ts";
 import type { Node } from "./timeout.ts";
@@ -116,12 +118,19 @@ export const merged =
           return [gated(remade(pusher, through), here)];
         });
         /** The members, each asked as `request` says. */
-        const members = (request: (index: number) => Member["request"]) =>
-          strategy(
-            checks.map(({ here }, index) =>
-              checking({ index, name: nodes[index]!.name, request: request(index) }, here),
-            ),
+        const members = (request: (index: number) => Member["request"]) => {
+          const list = checks.map(({ here }, index) =>
+            checking({ index, name: nodes[index]!.name, request: request(index) }, here),
           );
+          const send = strategy(list);
+          return (request: Request) => {
+            // the route is asked where a request goes once, as the request is made
+            const sent = send(request);
+            return Effect.flatMap(OfOne, (question) =>
+              question?.method === request.method ? askEach(list, request, question) : sent,
+            );
+          };
+        };
         return {
           request: members((index) => {
             const send = checks[index]!.through(built[index]!.request);

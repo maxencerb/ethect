@@ -188,6 +188,34 @@ const failures = [
     "TxLost",
     `The signer cannot say where the batch stands: The wallet has no such batch${lookFor}`,
   ],
+  // who has a smart account may have no wallet to look in
+  ...(
+    [
+      [
+        "{}",
+        "To never pay twice, send the same one again, with UserOperation.send(pending): it runs once",
+      ],
+      [undefined, "look at what the account did before you send again"],
+    ] as const
+  ).map(
+    ([signed, advice]) =>
+      [
+        new Tx.Lost({
+          reason: { _tag: "UnknownBatch" },
+          pending: {
+            _tag: "Handle",
+            kind: "erc4337",
+            id: hash,
+            from: Address.zero,
+            chainId: 1,
+            ...(signed && { signed }),
+          },
+          receipts: [],
+        }),
+        "TxLost",
+        `The signer cannot say where the operation stands. It may still run${signed ? ". " : ": "}${advice}`,
+      ] as const,
+  ),
   [
     new Tx.Unsupported({
       reason: { _tag: "Atomic" },
