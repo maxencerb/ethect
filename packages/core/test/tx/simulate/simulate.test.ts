@@ -18,7 +18,7 @@ import { pack } from "../../../src/tx/simulate/pack.ts";
 import { Probe } from "../../contract/definitions.ts";
 import { fieldsOf } from "../../contract/logs.ts";
 import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
-import { alice, bob, made, word } from "./kit.ts";
+import { alice, bob, holding, made, word } from "./kit.ts";
 
 // What a node answers, written by the test: the shapes anvil does not give, and the failures.
 
@@ -150,7 +150,7 @@ describe("Tx.simulate: what a node answers", () => {
                 { to: probe, data: Probe.set(7n) },
                 { to: probe, data: Probe.fail() },
               ],
-              { method: "simulateV1" },
+              { from: alice, method: "simulateV1" },
             ),
           ).pipe(provide);
           assert.instanceOf(failure, Tx.Reverted, where);
@@ -172,9 +172,9 @@ describe("Tx.simulate: what a node answers", () => {
       const { provide } = node({
         eth_simulateV1: () => block(simulated({ error: outOfGas }), simulated({})),
       });
-      const failure = yield* Effect.flip(Tx.simulate(calls, { method: "simulateV1" })).pipe(
-        provide,
-      );
+      const failure = yield* Effect.flip(
+        Tx.simulate(calls, { from: alice, method: "simulateV1" }),
+      ).pipe(provide);
       assert.instanceOf(failure, Tx.Reverted);
       assert.strictEqual(failure.call, 0);
       assert.instanceOf(failure.reason, Revert.Unknown);
@@ -186,7 +186,7 @@ describe("Tx.simulate: what a node answers", () => {
       );
       assert.strictEqual(
         failure.message,
-        `The first call, set(7) at ${probe}, reverted without data (the node said: out of gas) (simulated from the zero address: give \`from\`)`,
+        `The first call, set(7) at ${probe}, reverted without data (the node said: out of gas)`,
       );
     }),
   );
@@ -223,7 +223,10 @@ describe("Tx.simulate: what a node answers", () => {
             simulated({ returnData: `0x${word(7n)}` }),
           ),
       });
-      const { results, gas } = yield* Tx.simulate(calls, { method: "simulateV1" }).pipe(provide);
+      const { results, gas } = yield* Tx.simulate(calls, {
+        from: alice,
+        method: "simulateV1",
+      }).pipe(provide);
       assert.deepStrictEqual(results, [0n, 7n]);
       // 0x5209 is 21,001
       assert.deepStrictEqual(gas, [31_501n, 31_501n]);
@@ -234,9 +237,9 @@ describe("Tx.simulate: what a node answers", () => {
     Effect.gen(function* () {
       for (const answer of [[], block(), block(simulated({}))]) {
         const { provide } = node({ eth_simulateV1: () => answer });
-        const failure = yield* Effect.flip(Tx.simulate(calls, { method: "simulateV1" })).pipe(
-          provide,
-        );
+        const failure = yield* Effect.flip(
+          Tx.simulate(calls, { from: alice, method: "simulateV1" }),
+        ).pipe(provide);
         assert.instanceOf(failure, Tx.Unsupported);
         assert.strictEqual(
           failure.message,
@@ -267,7 +270,10 @@ describe("Tx.simulate: what a node answers", () => {
               simulated({ returnData: `0x${word(7n)}` }),
             ),
         });
-        assert.deepStrictEqual((yield* Tx.simulate(calls).pipe(provide)).results, [0n, 7n]);
+        assert.deepStrictEqual((yield* Tx.simulate(calls, { from: alice }).pipe(provide)).results, [
+          0n,
+          7n,
+        ]);
         assert.deepStrictEqual(
           requests,
           ["eth_getCode", "eth_call", "eth_simulateV1"],
@@ -293,9 +299,9 @@ describe("Tx.simulate: what a node answers", () => {
           eth_simulateV1: () => noSuchMethod,
         });
         yield* Effect.gen(function* () {
-          assert.strictEqual(yield* Effect.flip(Tx.simulate(calls)), failing);
+          assert.strictEqual(yield* Effect.flip(Tx.simulate(calls, { from: alice })), failing);
           // the node is asked for an override again: it was not taken for one that refuses them
-          assert.deepStrictEqual((yield* Tx.simulate(calls)).results, [0n, 7n]);
+          assert.deepStrictEqual((yield* Tx.simulate(calls, { from: alice })).results, [0n, 7n]);
         }).pipe(provide);
         assert.deepStrictEqual(
           requests,
@@ -314,9 +320,15 @@ describe("Tx.simulate: what a node answers", () => {
         eth_call: () => refusal(-32602, "State override is not allowed"),
         eth_simulateV1: () => poor,
       });
-      assert.strictEqual(yield* Effect.flip(Tx.simulate(calls)).pipe(provide), poor);
+      assert.strictEqual(
+        yield* Effect.flip(Tx.simulate(calls, { from: alice })).pipe(provide),
+        poor,
+      );
       // nothing ran either way: what the node refused may have been these calls, not the override
-      assert.strictEqual(yield* Effect.flip(Tx.simulate(calls)).pipe(provide), poor);
+      assert.strictEqual(
+        yield* Effect.flip(Tx.simulate(calls, { from: alice })).pipe(provide),
+        poor,
+      );
       assert.deepStrictEqual(requests, [
         "eth_getCode",
         "eth_call",
@@ -327,16 +339,16 @@ describe("Tx.simulate: what a node answers", () => {
       ]);
       // one call that reverts with no data, from a node that gives none
       const silent = node({ eth_call: () => refusal(3, "execution reverted") });
-      const failure = yield* Effect.flip(Tx.simulate({ to: probe, data: Probe.value() })).pipe(
-        silent.provide,
-      );
+      const failure = yield* Effect.flip(
+        Tx.simulate({ to: probe, data: Probe.value() }, { from: alice }),
+      ).pipe(silent.provide);
       assert.instanceOf(failure, Tx.Reverted);
       assert.instanceOf(failure.reason, Revert.Unknown);
       // and a failure of one call that is no revert is the node's
       const down = node({ eth_call: () => refusal(-32000, "header not found") });
-      const passed = yield* Effect.flip(Tx.simulate({ to: probe, data: Probe.value() })).pipe(
-        down.provide,
-      );
+      const passed = yield* Effect.flip(
+        Tx.simulate({ to: probe, data: Probe.value() }, { from: alice }),
+      ).pipe(down.provide);
       assert.strictEqual(passed._tag, "RpcError");
     }),
   );
@@ -353,10 +365,10 @@ describe("Tx.simulate: what a node answers", () => {
         eth_simulateV1: answer,
       });
       const serving = node({ eth_call: () => executed(0n, 7n), eth_simulateV1: answer });
-      yield* Tx.simulate(calls).pipe(refusing.provide);
-      yield* Tx.simulate(calls).pipe(serving.provide);
-      yield* Tx.simulate(calls).pipe(refusing.provide);
-      yield* Tx.simulate(calls).pipe(serving.provide);
+      yield* Tx.simulate(calls, { from: alice }).pipe(refusing.provide);
+      yield* Tx.simulate(calls, { from: alice }).pipe(serving.provide);
+      yield* Tx.simulate(calls, { from: alice }).pipe(refusing.provide);
+      yield* Tx.simulate(calls, { from: alice }).pipe(serving.provide);
       assert.deepStrictEqual(refusing.requests, [
         "eth_getCode",
         "eth_call",
@@ -479,13 +491,13 @@ describe("Tx.simulate: what a node answers", () => {
             return { from: sentCalls[0]!.from, block: at, state: stateOverrides };
           });
         const v1 = { method: "simulateV1" } as const;
-        const zero = Address.checksum(Address.zero);
         // piped: the sender of Tx.from, the block of Call.block, the state of Call.stateOverride
         const piped = yield* asked(
           Tx.simulate(calls, v1).pipe(
             Tx.from(alice),
             Call.block(5n),
             Call.stateOverride({ [alice]: { balance: 5n } }),
+            holding(bob).provide,
           ),
         );
         assert.deepStrictEqual(piped, {
@@ -507,11 +519,20 @@ describe("Tx.simulate: what a node answers", () => {
           block: "0x6",
           state: { [Address.checksum(bob)]: { balance: "0x6" } },
         });
-        // Call.from and Call.gas speak of reads: a simulation is from the zero address still
+        // Call.from and Call.gas speak of reads: a simulation is from the signer still
         const reads = yield* asked(
-          Tx.simulate(calls, v1).pipe(Call.from(alice), Call.gas(1n), Call.unbatched),
+          Tx.simulate(calls, v1).pipe(
+            Call.from(alice),
+            Call.gas(1n),
+            Call.unbatched,
+            holding(bob).provide,
+          ),
         );
-        assert.deepStrictEqual(reads, { from: zero, block: "latest", state: undefined });
+        assert.deepStrictEqual(reads, {
+          from: Address.checksum(bob),
+          block: "latest",
+          state: undefined,
+        });
         assert.notInclude(JSON.stringify(sent), '"gas"');
       }),
   );
@@ -538,7 +559,7 @@ describe("Tx.simulate: what a node answers", () => {
         yield* Tx.simulate(calls, options);
         yield* Tx.simulate(calls, { ...options, method: "simulateV1" });
         yield* Tx.simulate(calls);
-      }).pipe(Effect.provideService(Transport.Transport, transport));
+      }).pipe(Effect.provideService(Transport.Transport, transport), holding(bob).provide);
       const [set, value] = yield* Effect.forEach(calls, Call.encode);
       const packed = pack([
         { to: made(1), value: 0n, data: set!.data },
@@ -548,7 +569,7 @@ describe("Tx.simulate: what a node answers", () => {
       const sender = Address.checksum(alice);
       const target = Address.checksum(made(1));
       const wire = { [sender]: { balance: "0x5" }, [target]: { code: "0x00" } };
-      const zero = `0x${"00".repeat(20)}`;
+      const signer = Address.checksum(bob);
       assert.deepStrictEqual(sent, [
         // the sender's code, at the block of the calls, beside the executor's call
         ["eth_getCode", sender, "0x121eac0"],
@@ -574,13 +595,13 @@ describe("Tx.simulate: what a node answers", () => {
           },
           "0x121eac0",
         ],
-        // no option: the zero address, at the latest block, on the state of the chain
-        ["eth_getCode", zero, "latest"],
+        // no option: the account of the signer, at the latest block, on the state of the chain
+        ["eth_getCode", signer, "latest"],
         [
           "eth_call",
-          { from: zero, to: zero, data: packed },
+          { from: signer, to: signer, data: packed },
           "latest",
-          { [zero]: { code: runtime } },
+          { [signer]: { code: runtime } },
         ],
       ]);
     }),

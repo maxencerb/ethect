@@ -27,8 +27,6 @@
  */
 import { Effect } from "effect";
 import { chainId } from "../internal/chainId.ts";
-import type * as Call from "../call/Call.ts";
-import type * as Fn from "../contract/Fn.ts";
 import type { Calls, Input } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
@@ -40,7 +38,7 @@ import { deployed, looked } from "./contract.ts";
 import { creation, type TxNoContract, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
-import type { PlanOptions, SendOptions, Step } from "./Tx.ts";
+import type { Fails, PlanOptions, Reverts, Sendable, SendOptions, Step } from "./Tx.ts";
 
 /** Whether several calls were given, and not one. */
 export const isCalls = (input: Input): input is Calls => Array.isArray(input);
@@ -87,28 +85,13 @@ const apart = (calls: Calls): ReadonlyArray<Calls> => {
 };
 
 /** Says how many signatures the calls take, and what is in each. Asks nothing of the user. */
-export const plan: <
-  const I extends Call.Call<any, any, any> | ReadonlyArray<Call.Call<any, any, any>>,
->(
+export const plan: <const I extends Sendable | ReadonlyArray<Sendable>>(
   calls: I,
   options?: PlanOptions,
 ) => Effect.Effect<
   // a step holds the errors its calls declare, and what a type of your own in them fails with:
   // those of a list, or of the one call given
-  ReadonlyArray<
-    Step<
-      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-          ? E
-          : never
-        : never,
-      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-          ? F
-          : never
-        : never
-    >
-  >,
+  ReadonlyArray<Step<Reverts<I>, Fails<I>>>,
   TxUnsupported | TxNoContract | SignerError | Transport.Error,
   Sender | Transport.Transport
 > = Effect.fnUntraced(function* (input: Input, given?: PlanOptions) {

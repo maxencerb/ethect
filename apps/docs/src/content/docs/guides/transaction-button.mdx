@@ -546,7 +546,7 @@ export const sign = (deposit: Deposit, row: number) =>
     const steps = yield* Tx.plan(calls(deposit), { from: deposit.from });
     const pending = yield* Tx.submit(steps[row]!);
     // data again, for the state
-    return yield* Schema.encodeEffect(Tx.pendingSchema)(pending);
+    return yield* Schema.encodeEffect(Tx.Pending)(pending);
   });
 ```
 
@@ -564,7 +564,7 @@ export const sign = (deposit: Deposit, row: number) =>
   kept for the next plan.
 
 What the wallet answers is data. Keep it in the state with
-[`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema), or as text with
+[`Tx.Pending`](/reference/tx/storing/#txpending), or as text with
 [`Tx.toJson`](/reference/tx/storing/#txtojson), and `Tx.wait` takes it back as it was.
 
 ## Under the hood

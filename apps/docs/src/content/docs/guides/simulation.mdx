@@ -73,10 +73,10 @@ export const depositCalls = (
 
 - **`Erc20(usdc).approve(vault, amount)` is a call**: a plain value, not sent. The same
   calls go to [`Tx.send`](/reference/tx/send/) when the user agrees.
-- **`Tx.simulate` needs a node and no signer.** `Effect.provide` gives it the node, and
+- **With `from`, `Tx.simulate` needs a node and no signer.** `Effect.provide` gives it the node, and
   `yield*` is `await`.
-- **Give `from`.** Every contract sees it as `msg.sender`. Without it the sender is the zero
-  address.
+- **`from` is who would send.** Every contract sees it as `msg.sender`. Without it, it is the
+  account of the signer.
 - **USDT works too.** Its `approve` returns nothing, and the simulation gives `true`. See [a token
   that returns nothing](/reference/standards/erc20/#a-token-that-returns-nothing).
 

@@ -15,7 +15,7 @@ const Kept = Schema.Struct({
   chainId: Schema.Int,
   atomic: Schema.Boolean,
   whole: Schema.Boolean,
-  pending: Schema.optionalKey(Tx.pendingSchema),
+  pending: Schema.optionalKey(Tx.Pending),
 });
 
 /** The session of a name. */

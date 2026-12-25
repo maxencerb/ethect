@@ -103,7 +103,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `ccipRead` on the client, on by default (CCIP read, `OffchainLookup`) | [`Call.ccipRead()`](/reference/call/ccip-read/), a layer over the reader | Off until you provide it: the contract chooses which server is asked. `hosts` names the only ones to ask. ENS names need nothing |
 | `getBalance`, `getBlockNumber` beside reads | [`Call.balance`, `Call.blockNumber`](/reference/call/state/) | Calls too: in `Call.all`, they are read in the same request, at the same block |
 | `writeContract` | [`Tx.send`](/reference/tx/send/), piped on `Erc20(address).transfer(to, amount)` | It waits for the block and gives the receipt. A call to an address with no contract fails with [`TxNoContract`](/reference/tx/submit/#is-there-a-contract): viem sends it |
-| `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | `from` is viem's `account`: without it, the call is made from the zero address. Several calls, each seeing the ones before it. USDT needs no ABI of its own |
+| `simulateContract` | [`Tx.simulate(calls, { from })`](/reference/tx/simulate/) | `from` is viem's `account`: without it, the call is made from the account of the signer. Several calls, each seeing the ones before it. USDT needs no ABI of its own |
 | `deployContract` | [`Deploy.fromJson(abi, bytecode)`](/guides/deploy/), given its arguments and piped to `Tx.send` | [`Deploy.deployed`](/reference/deploy/#deployed) gives its address, from the receipt. A contract to deploy is a value, as `ContractFactory` is in ethers |
 | no `salt` in `deployContract`: you call a factory yourself | [`Deploy.deterministic(salt)`](/reference/deploy/#deterministic), piped before `Tx.send` | A constructor that reverts says its error, and a contract that is there already is `AlreadyDeployed` |
 | `encodeDeployData` | [`Deploy.initCode(deployment)`](/reference/deploy/#initcode) | |
@@ -136,7 +136,7 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `sendTransactionSync`, `writeContractSync` | [`Tx.send(call).pipe(Tx.sync())`](/reference/tx/sync/) | For a key in your program. Said once, it holds for every send of a program |
 | `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`, with its reason. viem gives a receipt with `status: "reverted"`, and leaves the reason to you |
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/) | An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
-| its `timeout`, 180 seconds by default | `Effect.timeout` on the wait | Nothing times out by itself |
+| its `timeout`, 180 seconds by default | `Tx.wait(hash, { timeout: "3 minutes" })` | Nothing times out by itself |
 | `prepareTransactionRequest` | nothing to call | `Tx.submit` estimates what you did not set in [`fields`](/reference/tx/submit/#txfields) |
 | `estimateGas` or `estimateContractGas`, then `estimateFeesPerGas` | [`Tx.estimate(calls)`](/reference/tx/estimate/) | The cost in wei, and the `fields` to send with. It takes several calls, and works when the account cannot pay |
 | `nonceManager` | [`Signer.Nonces`](/reference/signer/nonces/) | On by default for a key |

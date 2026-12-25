@@ -505,7 +505,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
   it.effect("a function the contract lacks: the message says there may be none there", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      const mint = Fn.nonpayable()("mint", { inputs: [Abi.uint256] });
+      const mint = Fn.nonpayable("mint", { inputs: [Abi.uint256] });
       const error = yield* Tx.send({ to: token, data: mint(5n) }).pipe(Effect.flip);
       assert.strictEqual(
         error.message,

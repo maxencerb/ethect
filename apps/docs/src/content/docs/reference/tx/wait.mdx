@@ -63,9 +63,8 @@ it.
 | fails with `RpcError`, `TransportError` or `SignerError` | Nobody answered. Wait again |
 
 [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for the two failures that are
-over. A wait has no timeout: compose one,
-`Tx.wait(pending).pipe(Effect.timeout("5 minutes"))`. What a [`Tx.Broadcast`](/reference/tx/broadcast/)
-of yours took needs one: [that wait has no other end](#who-keeps-a-wait-going).
+over. A wait has no limit unless you give one: [`timeout`](#optionstimeout-optional). What a
+[`Tx.Broadcast`](/reference/tx/broadcast/) of yours took needs one: [that wait has no other end](#who-keeps-a-wait-going).
 
 ### A wait that is begun again
 
@@ -250,12 +249,21 @@ How deep the transactions must be.
 | a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1`, or less, is any block |
 | `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
 
+### options.timeout (optional)
+
+- **Type:** `Duration.Input`
+- **Default:** no limit
+
+How long to wait. Then it fails with [`Tx.Lost`](/reference/tx/failures/#txlost) `TimedOut`. Its
+`pending` can be waited for again, and `receipts` is what is in a block already. Piped:
+[`Tx.timeout`](/reference/tx/options/#timeout).
+
 ### options.errors (optional)
 
 - **Type:** `ReadonlyArray<new (value: any) => unknown>`
 
 The custom errors a revert may be, as [`Err.make`](/reference/err/make/) builds them. They type
-the `reason` of a `TxReverted`. This type and the one above are `Tx.WaitOptions`.
+the `reason` of a `TxReverted`. This type and the two above are `Tx.WaitOptions`.
 
 ## What is given to it
 

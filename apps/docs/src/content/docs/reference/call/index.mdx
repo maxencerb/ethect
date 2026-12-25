@@ -56,6 +56,7 @@ const program = Effect.gen(function* () {
 | [`Call.key(call)`](/reference/call/key/) | function | A stable name for a call, for a cache of your own. It cannot fail. |
 | [`Call.Write<A, E>`](#what-a-call-is) | type | A call that writes, `Erc20(USDC).transfer(to, n)`: data with a `pipe`, sent with `Tx`. |
 | [`Call.Creation<E>`](/reference/deploy/#creation) | type | A deployment, `deployVault(token, cap)`: a constructor's data, and no address. Sent with `Tx`. |
+| [`Call.CreationData<A, E>`](/reference/deploy/#creation) | type | The `data` of a deployment: a constructor with its arguments, and the `bytecode` they go after. |
 | [`Call.View<A, E>`](#what-a-call-is) | type | The shape of a read, `{ to, data }`: what `Call.all` takes. |
 | [`Call.Of<D>`](#what-a-call-is) | type | The call the data of a function makes at an address: a `Call.Read` or a `Call.Write`. |
 | [`Call.Calls`](/reference/call/all/#calls) | type | What `Call.all` takes: a call that reads, or a list or a record of `Call.Calls`. |

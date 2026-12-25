@@ -127,11 +127,11 @@ The hash of a transaction is 32 bytes too. Whoever chooses the digest chooses wh
 | Needs | Functions |
 | --- | --- |
 | `Signer.Signer` | [`Signer.accounts`](/reference/signer/accounts/), [`Signer.address`](/reference/signer/accounts/#address), [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
-| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
+| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/), [`Tx.preview`](/reference/tx/preview/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
 | `Signer.Authorizer`, and a `Transport` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/) |
 | `Signer.Sender`, `Signer.Authorizer`, and a `Transport` | a send with [`Tx.delegate`](/reference/tx/options/#delegate), [`Delegation.set`](/reference/delegation/set/#set), [`Delegation.revoke`](/reference/delegation/set/#revoke) |
 | `Signer.Digests` | [`SmartAccount.coinbase`](/reference/erc4337/smart-account/coinbase/) |
-| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.receipt`](/reference/tx/receipt/), and every read |
+| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/) and [`Tx.preview`](/reference/tx/preview/) with `{ from }`, [`Tx.wait`](/reference/tx/wait/) of a hash, [`Tx.receipt`](/reference/tx/receipt/), and every read |
 
 The two `accounts` are the same for every constructor here. A signer of your own may give
 different ones: an owner who signs messages, and a smart account that sends.
@@ -301,6 +301,7 @@ a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is 
 | `AlreadyKnown` | the network says it has this very transaction. A send never fails with it: a key sees a success, and with a wallet it is the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
 | `ReplacementUnderpriced` | another transaction waits at that nonce, and this one does not pay enough more to take its place |
 | `RequestPending` | the wallet is already asking its user something |
+| `TimedOut` | the [`timeout`](/reference/tx/send/#a-time-limit) of a send was over before anything left. Nothing was sent |
 | `Unsupported` | the wallet, or the network it uses, does not have the method: `4200`, `-32601`, `-32004` |
 | `Unknown` | anything else. `cause` holds the answer |
 

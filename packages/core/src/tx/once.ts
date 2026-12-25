@@ -23,7 +23,6 @@
  */
 import { Deferred, Effect, Exit, Option } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import type * as Call from "../call/Call.ts";
 import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { lone } from "../internal/beside.ts";
@@ -42,7 +41,7 @@ import { Options } from "./options.ts";
 import { isCalls } from "./plan.ts";
 import type { send } from "./send.ts";
 import { submit, together } from "./submit.ts";
-import type { Failure, Pending, SendOnceOptions, Step } from "./Tx.ts";
+import type { Failure, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
 
 type Store = KeyValueStore.KeyValueStore;
@@ -178,15 +177,7 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain): boolean =>
  * RPC       what Tx.submit asks, when nothing is under the key. Then what Tx.wait asks
  * ```
  */
-export const sendOnce: <
-  const I extends
-    | Call.Call<any, any, any>
-    | Call.Write<any, any, any, any>
-    | Call.Creation<any, any, any>
-    | ReadonlyArray<
-        Call.Call<any, any, any> | Call.Write<any, any, any, any> | Call.Creation<any, any, any>
-      >,
->(
+export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
   calls: I,
   options: SendOnceOptions,
 ) => Effect.Effect<
