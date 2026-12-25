@@ -30,7 +30,7 @@ const block = await Eth.blockNumber().pipe(
 [`Transport.layer`](/reference/transport/layer/) gives the layer of that chain.
 
 Opening a socket is the platform's job, so the transport takes no path: the `Socket` layer
-does. On Node it is `NodeSocket.layerNet` from `@effect/platform-node`.
+does. On Node it is `NodeSocket.layerNet`, from a package to install, `@effect/platform-node`.
 
 Start anvil with a socket to try it:
 

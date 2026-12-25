@@ -76,7 +76,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `{ address, abi, functionName, args }` | `Erc20(address).balanceOf(owner)`: a [call](/reference/call/), the function and its arguments at an address. `yield*` reads it |
 | a failure is thrown | a failure is a value with a `_tag`, in the type of the program |
 | `chain: mainnet` | the transport is said for a chain: `mainnet.pipe(Transport.http(url))`. The node is asked once whether it is on it, with the first request |
-| an address is any `` `0x${string}` ``, and sent as given | an [`Address`](/reference/primitives/address/) is checked once, lowercase, and sent in its EIP-55 form |
+| an address is any `` `0x${string}` ``, and sent as given | an [`Address`](/reference/primitives/address/) is checked once, when you make it. You compare two with `===` |
 
 ## Contracts
 
@@ -208,7 +208,7 @@ WebSocket.
 | wagmi `useReconnect`, `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect). Inside a wallet's browser, it [connects that wallet](/reference/wallets/#the-wallet-a-page-runs-in), even on a first visit |
 | wagmi `storage`, `reconnectOnMount` | nothing to add: `Connection.page` keeps the wallet in a cookie, and reconnects when the page opens. `remember: false` does neither |
 | wagmi `safe()` | [`SafeApp.wallets`](/reference/safe/app/wallets/): see [An app inside Safe\{Wallet}](/guides/inside-a-safe/) |
-| Safe's `protocol-kit` and `api-kit` | [`Safe.signer`](/reference/safe/signer/), under the `Tx.submit` you have: see [each function of theirs](/guides/send-from-a-safe/#coming-from-safes-sdk) |
+| Safe's `protocol-kit` and `api-kit` | [`Safe.signer`](/reference/safe/signer/), under the `Tx.submit` you have: see [each function of theirs](/reference/safe/#coming-from-safes-sdk) |
 | wagmi `shimDisconnect` | nothing to set: the state you store names the wallet the user [`left`](/reference/connection/state/#the-four-states) |
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
 | wagmi `useWatchAsset`, viem `watchAsset` | [`Connection.watchAsset(asset)`](/reference/connection/watch-asset/). It gives nothing, and a no is a `SignerRejected`: viem gives a boolean |
@@ -217,7 +217,7 @@ WebSocket.
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
 | viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/rpc/guides/wallets/) |
 | wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan`, `Tx.submit` and `Tx.wait` behind one button: see [A button with steps](/guides/transaction-button/) |
-| wagmi `useReadContract` and the other hooks | none: there is no React package. [A stream becomes state in a few lines](/guides/wallet-selection/#3-wire-it) |
+| wagmi `useReadContract` and the other hooks | no hooks. A read goes in TanStack Query: `useQuery({ queryKey, queryFn: () => runtime.runPromise(read) })`, with the `runtime` of [Connect a wallet](/guides/wallet-selection/#3-wire-it). Its `useStream` shows what changes |
 
 ## Smart accounts
 

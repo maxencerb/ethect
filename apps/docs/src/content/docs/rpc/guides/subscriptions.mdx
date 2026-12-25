@@ -29,7 +29,7 @@ await Eth.subscribe.newHeads().pipe(
 );
 ```
 
-There is no function to unsubscribe. When the stream ends, or its fiber is interrupted, the node is told. HTTP cannot
+There is no function to unsubscribe. When the stream ends, or the program is interrupted, the node is told. HTTP cannot
 push, so this does not compile with `Transport.http`.
 
 ## Run it
@@ -42,6 +42,9 @@ WS_URL=wss://ethereum-rpc.publicnode.com node main.ts
 [06:08:25.586] INFO (#1): block 26705197
 [06:08:36.772] INFO (#1): block 26705198
 ```
+
+A wrong `WS_URL` does not fail: the transport tries for good, and no block comes.
+[When it fails](#when-it-fails) shows how to give up.
 
 ## What a node pushes
 
@@ -57,8 +60,7 @@ Not every node has the last three, or gives whole pending transactions.
 
 ## Variations
 
-**While the program does something else.** Run the stream in a fiber. It stops with the scope, and calls travel on the
-same connection:
+**While the program does something else.** `Effect.forkScoped` runs the stream beside it. Calls travel on the same connection:
 
 ```ts
 import { Effect, Stream } from "effect";
@@ -99,7 +101,7 @@ The failure ends the stream.
 | Failure | What happened | What to do |
 | --- | --- | --- |
 | `RpcError` | the node does not have this subscription | another node, or ask again as above |
-| `TransportError` | the transport stopped trying to connect. By default it never stops | check the URL, and [`reconnect`](/reference/transport/reconnecting/) |
+| `TransportError` | the transport gave up on the connection. By default it never does. With `Transport.webSocketFromEnv("WS_URL", { reconnect: Schedule.recurs(3) })` it tries three times more, also when a connection drops later | check the URL, or give [`reconnect`](/reference/transport/reconnecting/#reconnecting) longer pauses |
 | `CodecError` | an item has another shape | [describe the item yourself](/rpc/subscription/make/) |
 
 ## Next

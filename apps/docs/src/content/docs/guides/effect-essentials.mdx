@@ -6,7 +6,7 @@ description: The five ideas of Effect behind every program of ethect, each besid
 import { Trace } from '~/components/docs';
 
 ethect is built on [Effect](https://effect.website). Five ideas are enough to read this site, and you know each of them
-from `async` code. They have a number in this program, which pays somebody in USDC:
+from `async` code. This program pays somebody in USDC, and uses all five:
 
 ```ts title="pay.ts"
 import { Effect } from "effect";
@@ -35,7 +35,7 @@ export const pay = (to: Address.Address, amount: bigint) =>
 import { Effect, Layer } from "effect";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { pay } from "./pay";
+import { pay } from "./pay.ts";
 
 // 4. What the program needs: a node, and somebody who signs.
 const Script = Layer.merge(
@@ -52,6 +52,32 @@ const message = await pay(friend, 1_000_000n).pipe(
 );
 console.log(message);
 ```
+
+Run it on a copy of Ethereum first, where the money is not real. [Foundry](https://getfoundry.sh) makes one: leave it
+open in a terminal.
+
+```sh
+anvil --fork-url https://ethereum.reth.rs/rpc
+```
+
+In a second one, give 5 USDC to the first account of the copy, which answers `null`. Then pay with the key of that
+account, which everybody has:
+
+```sh
+cast rpc anvil_dealERC20 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 \
+  0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 5000000
+RPC_URL=http://127.0.0.1:8545 \
+  PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
+  node main.ts
+```
+
+```text
+Sent in block 26705474. You had 5000000
+```
+
+With the URL of your own node and a key of yours, the same file pays on Ethereum: nothing in it changes.
+
+The five ideas, beside what you write today:
 
 | With promises | With Effect |
 | --- | --- |
@@ -121,12 +147,13 @@ const spendable = (owner: Address.Address) =>
 // Effect<bigint, NoEther | Call.Error, Call.Reader | Transport>
 ```
 
-`Effect.fail(new Error("…"))` in its place would hide the others: they are an `Error` too, and TypeScript keeps the
-widest type.
+Do not fail with a plain `Error`. Every other failure is an `Error` too, so the type would say `Error`, and no longer
+name them.
 
 ## What it needs is in the type
 
-A program names no node and no key. A layer gives them, where it runs:
+A program names no node and no key. A **layer** is a value that says how to build one of them, or both. You provide it
+where the program runs:
 
 ```ts
 import { Effect } from "effect";

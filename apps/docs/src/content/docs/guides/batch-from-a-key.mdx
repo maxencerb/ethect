@@ -1,363 +1,228 @@
 ---
-title: Batch from a key
-description: Send an approval and a deposit from a private key as one transaction. Both happen, or neither does. The account runs the code of a public contract to do it (EIP-7702). How to choose it, and how to stop.
+title: Approve and act in one transaction
+description: Send an approval and a deposit as one transaction, from a private key (EIP-7702) or from a wallet that can do it. Both happen, or neither does. Which code the key runs to do it, and how to stop.
 ---
 
-import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Files, Trace } from '~/components/docs';
 
-Send an approval and a deposit from a private key as one transaction: both happen, or neither
-does.
+A vault takes your tokens after an approval, and that makes two transactions. Send both calls as one: the two happen, or
+neither does.
 
-**With a browser wallet you do not need this page.** `Tx.send` already batches when the wallet
-can: see [A button with steps](/guides/transaction-button/).
+You need a private key and the URL of a node, or a wallet that can batch.
 
-<Files>
+## 1. Define
+
+The token and the vault, by address:
+
+```ts title="contracts.ts"
+import { Address, Erc20, Erc4626 } from "@ethect/core";
+
+export const USDC = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
+/** Steakhouse USDC, a vault of Morpho. */
+export const VAULT = Address.makeUnsafe(
+  "0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB",
+);
+export const usdc = Erc20(USDC);
+export const vault = Erc4626(VAULT);
+```
+
+## 2. Write the program
+
+It names no key and no wallet. With `batch: "atomic"`, the calls are one transaction or nothing is sent. Without it, a
+signer that cannot batch sends them one by one.
+
 ```ts title="deposit.ts"
 import { Effect } from "effect";
-import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
-import { Script } from "./script";
+import { Amount, Signer, Tx } from "@ethect/core";
+import { VAULT, usdc, vault } from "./contracts.ts";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-
-const program = Effect.gen(function* () {
-  const me = yield* Signer.address;
-  // 100 USDC
-  const [receipt] = yield* Tx.send(
-    [
-      Erc20(USDC).approve(VAULT, 100_000_000n),
-      Erc4626(VAULT).deposit(100_000_000n, me),
-    ],
-    { batch: "atomic" }, // one transaction, or nothing is sent
-  );
-  return receipt?.transactionHash;
-});
-
-const hash = await program.pipe(Effect.provide(Script), Effect.runPromise);
+/** Deposits an amount a person typed, such as "100". */
+export const deposit = (typed: string) =>
+  Effect.gen(function* () {
+    const amount = yield* Amount.parse(typed, yield* usdc.decimals());
+    const me = yield* Signer.address;
+    const [receipt] = yield* Tx.send(
+      [usdc.approve(VAULT, amount), vault.deposit(amount, me)],
+      { batch: "atomic" },
+    );
+    return receipt?.transactionHash;
+  });
 ```
-```ts title="script.ts" {7-9}
+
+## 3. Wire it
+
+A key can only make one call per transaction. A contract can make several, so the first batch has the account of the key
+run the code of one (EIP-7702). Its address, its key and its tokens stay the same.
+
+<Files>
+```ts title="app.ts"
 import { Layer } from "effect";
 import { Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// A key and a node, both read from the environment as secrets.
-export const Script = Layer.merge(
+export const App = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
-    Delegation.batching(Delegation.simple7702),
+    Delegation.batching(Delegation.simple7702), // the code it runs
   ),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 );
 ```
+```ts title="main.ts"
+import { Effect } from "effect";
+import { App } from "./app.ts";
+import { deposit } from "./deposit.ts";
+
+const hash = await deposit("100").pipe(Effect.provide(App), Effect.runPromise);
+console.log(`Deposited: ${hash}`);
+```
+```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
+import { useState } from "react";
+import { Effect } from "effect";
+import { deposit } from "./deposit";
+import { run } from "./ethect"; // from "Connect a wallet"
+
+/** With a wallet: it chooses the code itself, and asks the person once. */
+export function DepositButton() {
+  const [text, setText] = useState("");
+  const click = deposit("100").pipe(
+    Effect.match({
+      onSuccess: (hash) => setText(`Deposited: ${hash}`),
+      onFailure: ({ message }) => setText(message),
+    }),
+  );
+  return (
+    <>
+      <button onClick={() => void run(click)}>Deposit 100 USDC</button>
+      <p>{text}</p>
+    </>
+  );
+}
+```
 </Files>
-
-`Delegation.batching` makes the key able to batch. `batch: "atomic"` refuses anything else:
-without it, `Tx.send` sends the calls one by one when they cannot be one transaction.
-
-A plain account makes one call per transaction. A contract can make several. So the first batch
-also makes your account run the code of a public contract, here `simple7702`. This is called
-delegating (EIP-7702). Your address, your key and your tokens stay the same.
-
-**It stays after the script ends.** Read the next two sections before you use a key that holds
-money.
 
 ## Choose the contract
 
-**Use `Delegation.simple7702`**, unless the account is also in a wallet.
+:::danger[Whoever controls that code controls the account]
+It can move everything the account holds. Name one that you have read, or trust as your wallet.
+:::
 
-The code you choose can move everything the account holds, so its rules are what protects you.
-`simple7702` runs calls only when they come from the account itself, or from the EntryPoint of
-ERC-4337 with a signature of your key. It has no owner and stores nothing.
+| Contract | Made by | Take it when | Says which call failed |
+| --- | --- | --- | --- |
+| `simple7702` | eth-infinitism | the key is in no wallet | yes |
+| `metaMask` | MetaMask | the account is in MetaMask too | no, only why |
+| `calibur` | Uniswap | the account is in Uniswap's wallet too | no, only why |
+| [your own](/guides/your-own-account/) | you | you want rules of your own | as you write it |
 
-| Contract | Made by | Says which call failed |
-| --- | --- | --- |
-| `simple7702` | eth-infinitism | yes |
-| `metaMask` | MetaMask | no, only why |
-| `calibur` | Uniswap | no, only why |
-| [one of your own](/guides/your-own-account/) | you | as you write it |
+`simple7702` has no owner: it obeys your key alone.
 
-The first three are on Ethereum, Base, OP Mainnet, Arbitrum One and Polygon.
-[`Delegation.batching`](/reference/delegation/batching/#the-contracts) has their addresses and
-their source.
+### Before you use a key that holds money
 
-**If you also use the account in MetaMask or Uniswap's wallet, take that wallet's contract.**
-ethect never replaces a contract the account already has: under `batch: "atomic"`, the send
-fails with `Tx.Unsupported`.
-
-## Before you use a key that holds money
-
-| What | What to know |
-| --- | --- |
-| After the script ends | the account keeps the contract, until you replace or remove it |
-| On other chains | nothing changes. The signature is for one chain. Run the script on another chain, and the account delegates there too |
-| Sending | most nodes take one pending transaction at a time from this account. For many at once, [use another key](/reference/signer/nonces/#an-account-that-delegates) |
-| Contracts that check for code | the account now has some. A contract that refuses contracts may refuse it |
-
-### Stop
+The account keeps the contract after the script ends. This is how to stop, on each chain:
 
 ```ts title="stop.ts"
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
-import { Script } from "./script";
+import { App } from "./app.ts";
 
-await Delegation.revoke.pipe(Effect.provide(Script), Effect.runPromise);
+await Delegation.revoke.pipe(Effect.provide(App), Effect.runPromise);
 ```
 
-It is one transaction, on one chain: run it on each chain where the account delegates. What a
-contract stored in the account stays. `simple7702` stores nothing.
+- **It does not save a leaked key.** Whoever has the key can delegate again.
+- **One transaction waits at a time**, on most nodes. For many at once, [use another key](/guides/nonces/#an-account-that-delegates).
+- **The account has code now.** Some contracts refuse it for that.
 
-**It does not save a leaked key.** Whoever has the key can delegate again. Move what is left to
-another account.
+## Run it
 
-### What it costs
-
-`Tx.estimate(calls)` prices one transaction for each call, and a batch is one for all. Price the call
-the account makes to itself: [a batch from a key](/reference/tx/estimate/#a-batch-from-a-key) has the
-three lines.
-
-## Sign now, send later
-
-A script that pays people signs the batch, writes the bytes down, and only then sends them. Whatever
-stops it, the next run sends the same bytes, and they can be mined once.
-
-```ts title="payroll.ts"
-import { Effect } from "effect";
-import { Call, Delegation, Signer, Tx } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
-
-/**
- * Signs the calls as one transaction, and sends nothing. Keep what it gives.
- */
-export const sign = (calls: Calls) =>
-  Effect.gen(function* () {
-    const me = yield* Signer.address;
-    const data = yield* Delegation.simple7702.encode(
-      yield* Effect.forEach(calls, Call.encode),
-    );
-    return yield* Signer.signTransaction({ to: me, data }).pipe(
-      Tx.delegate(Delegation.simple7702.address),
-    );
-  });
-
-/** Sends what was kept, and waits for its block. Run it again after a crash. */
-export const settle = (signed: Signer.Signed, calls: Calls) =>
-  Effect.gen(function* () {
-    yield* Eth.sendRawTransaction(signed.raw).pipe(
-      // "already known", or "nonce too low"
-      // once it is mined: the wait says which
-      Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
-    );
-    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { calls });
-    return receipt;
-  });
-```
-
-- **What `sign` gives is text and numbers**: `JSON.stringify` writes it, to a file or a row.
-- **`Tx.delegate` takes the place of any other contract** the account has. Ask
-  [`Delegation.of`](/reference/delegation/of/) first when the account is in a wallet too.
-- **The wait sends nothing again.** A node can forget a transaction: the wait then ends in a
-  [`TxLost`](/reference/tx/failures/#txlost), and `settle` is run again.
-- **Read the warning when the wait ends in `TxLost`.** It says why the node did not take the
-  transaction, such as an account that cannot pay.
-- **One batch at a time.** Signing takes no nonce, so two batches signed before either is sent have
-  the same one.
-
-For one call, with a table and a lock, see
-[Send once, never twice](/guides/send-once/#on-a-server).
-
-### A batch that did nothing
-
-A call to an account without code is a success that does nothing. That happens to a batch when a
-[`Delegation.revoke`](/reference/delegation/set/#revoke) of the same key is mined just before it.
-
-`Tx.wait` sees it and fails with a `TxReverted`: none of the calls ran, and they can be signed again.
-Arbitrum, Monad and zkSync count gas in another way: there it is a success. Look at what moved then:
-each token payment has a [`Transfer` log](/reference/ev/decode/) in the receipt. Ether leaves none, and
-[`Delegation.of`](/reference/delegation/of/#at-a-block) at the block of the receipt tells.
-
-## When a call reverts
-
-None of the calls happens, and you get the error of the one that failed.
-
-```ts
-import { Effect } from "effect";
-import {
-  Abi,
-  type Address,
-  Contract,
-  Erc20,
-  Erc4626,
-  Signer,
-  Tx,
-} from "@ethect/core";
-
-// The standard, and the error this vault reverts with.
-const Vault = Contract.extend(
-  Erc4626,
-  Abi.parse([
-    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-  ]),
-);
-
-const deposit = (
-  usdc: Address.Address,
-  vault: Address.Address,
-  amount: bigint,
-) =>
-  Effect.gen(function* () {
-    const me = yield* Signer.address;
-    yield* Tx.send(
-      [Erc20(usdc).approve(vault, amount), Vault(vault).deposit(amount, me)],
-      {
-        batch: "atomic",
-      },
-    );
-    return "Deposited";
-  }).pipe(
-    Effect.catchReason("TxReverted", "ERC4626ExceededMaxDeposit", ({ max }) =>
-      Effect.succeed(`Nothing was approved: the vault takes ${max} more`),
-    ),
-  );
-```
-
-It is usually found before anything is signed. If the chain changes in between, the transaction
-is mined and reverts: you pay its gas, and the account may still have delegated.
-
-## Pay for another account
-
-An account with no ether can still delegate. It signs, and your server sends the signature and
-pays the gas.
+Try it on a local copy of Ethereum, with a new key that `fund.ts` gives ether and USDC:
 
 <Files>
-```ts title="account.ts"
-import { Effect, Schema } from "effect";
-import { Delegation, Signer } from "@ethect/core";
-import { Authorization } from "@ethect/core/rpc";
+```sh title="Terminal"
+anvil --fork-url https://ethereum-rpc.publicnode.com # in another terminal
 
-// The body of the request to your server.
-export const body = Effect.gen(function* () {
-  const authorization = yield* Signer.signAuthorization(
-    Delegation.simple7702.address,
-  );
-  return yield* Schema.encodeEffect(
-    Schema.fromJsonString(Authorization.schema),
-  )(authorization);
-});
+export RPC_URL=http://127.0.0.1:8545
+export PRIVATE_KEY=0x$(openssl rand -hex 32)
+node fund.ts
+node main.ts
 ```
-```ts title="server.ts"
-import { Data, Effect, Schema } from "effect";
-import { Address, Delegation, Tx } from "@ethect/core";
-import { Authorization } from "@ethect/core/rpc";
+```ts title="fund.ts"
+import { Effect } from "effect";
+import { Signer } from "@ethect/core";
+import { Anvil } from "@ethect/core/rpc";
+import { App } from "./app.ts";
+import { USDC } from "./contracts.ts";
 
-class AlreadyPaid extends Data.TaggedError("AlreadyPaid")<{}> {}
+const fund = Effect.gen(function* () {
+  const me = yield* Signer.address;
+  yield* Anvil.setBalance(me, 10n ** 18n); // 1 ether
+  yield* Anvil.dealERC20(me, USDC, 100_000_000n); // 100 USDC
+});
 
-const Json = Schema.fromJsonString(Authorization.schema);
-
-/** What you paid for: the account that signed, and its nonce. */
-const paid = new Set<string>();
-
-export const sponsor = (body: string) =>
-  Effect.gen(function* () {
-    const authorization = yield* Schema.decodeEffect(Json)(body);
-    // Who signed, that it is still good, and for the contract you pay for.
-    const account = yield* Delegation.check(authorization, {
-      delegate: Delegation.simple7702.address,
-    });
-    // The same request may come many times before the first is mined.
-    const key = `${account} ${authorization.nonce}`;
-    if (paid.has(key)) return yield* new AlreadyPaid();
-    paid.add(key);
-    // An empty transaction: it only carries the signature.
-    yield* Tx.send(
-      { to: Address.zero },
-      { fields: { authorizationList: [authorization] } },
-    ).pipe(Effect.tapError(() => Effect.sync(() => paid.delete(key))));
-    return yield* Delegation.of(account);
-  });
+await fund.pipe(Effect.provide(App), Effect.runPromise);
 ```
 </Files>
 
-The chain ignores a signature that is no longer good, and mines the transaction all the same.
-`check` finds that before you pay, and `Delegation.of` says whether it worked.
+```text
+Deposited: 0x5cf83dbefb0a7a43a67ed2a8e00a9be9ee00d0b916054c81176f47ad266d1390
+```
 
-With several servers, keep `paid` in your database, where the key is unique.
+## Variations
 
-**You pay for the delegation, not for what the account does next.** It still needs ether to send
-its own batches.
-
-## Test it
-
-A fresh anvil has no contract, so a batch is refused there. Put the contract at its address first:
+**A test.** A new anvil has no contract to delegate to. Put it there first:
 
 ```ts
 import { Effect } from "effect";
-import { type Call, Delegation, Tx } from "@ethect/core";
+import { Delegation } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
+import { deposit } from "./deposit.ts";
 
-/** In a test, on the anvil of the test. */
-const batched = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+const tested = Effect.gen(function* () {
+  yield* AnvilNode.placeDelegate(Delegation.simple7702);
+  return yield* deposit("100");
+});
+```
+
+**One by one is fine.** Leave `batch` out. A signer that batches still sends one transaction, and any other sends two: the
+first can land and the second fail.
+
+```ts
+import { Effect } from "effect";
+import { Signer, Tx } from "@ethect/core";
+import { VAULT, usdc, vault } from "./contracts.ts";
+
+const either = (amount: bigint) =>
   Effect.gen(function* () {
-    yield* AnvilNode.placeDelegate(Delegation.simple7702);
-    return yield* Tx.send(calls, { batch: "atomic" });
+    const me = yield* Signer.address;
+    return yield* Tx.send([
+      usdc.approve(VAULT, amount),
+      vault.deposit(amount, me),
+    ]);
   });
 ```
 
-[`AnvilNode.placeDelegate`](/reference/testing/place-delegate/) has the code of `simple7702` alone.
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `TxUnsupported` | the wallet cannot batch, or the account runs another contract. Nothing was sent | with a wallet, [one step at a time](/guides/transaction-button/). With a key, take the contract it runs |
+| `TxReverted` | one call failed, so none happened. It is usually found before anything is sent | show `message`. `reason` is [the error of the contract](/guides/errors/) |
+| `SignerError` | not enough ether, or no key | show `message` |
+| `SignerRejected` | the person said no in their wallet | let them click again |
+| `TxLost` | it may have been sent | [know what was sent](/guides/send-once/) before you send again |
 
 ## Under the hood
 
+The first batch of a key, the next ones, and an account that runs another contract:
+
 <Trace />
 
-The first batch of an account, with `Delegation.simple7702`:
+[`Delegation.batching`](/reference/delegation/batching/#under-the-hood) has each request, and the gas it saves.
 
-<Requests>
-  <Phase when="`Tx.send([approve, deposit])`">
-    <Request to="node" method='eth_getCode(USDC, "pending")'>is there a contract at the first call? Once per contract</Request>
-    <Request to="node" method='eth_getCode(account, "latest")'>none: the account has to delegate</Request>
-    <Case when="the code of the delegate">it does not: a transaction as any other</Case>
-    <Case when="any other code" fails='`Tx.Unsupported` `Atomic`'>it is left as it is</Case>
-    <Request to="node" method='eth_getCode(delegate, "latest")'>the contract is on this chain. Asked once</Request>
-    <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce `n`, for the first transaction</Request>
-    <Request to="node" method="eth_estimateGas({ executeBatch, authorizationList })">the gas, for an account that runs the contract. The authorization in it is signed by nobody</Request>
-    <Request to="node" method="eth_estimateGas({ executeBatch })">the gas without the authorization. Asked only when the account has to delegate</Request>
-    <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
-    <Request to="program">the authorization is signed for the nonce `n + 1`, then the transaction</Request>
-    <Request to="node" method="eth_sendRawTransaction(raw)">one transaction of the account to itself, of type `eip7702`, at the nonce `n`</Request>
-    <Request to="node" method="eth_getTransactionReceipt(hash)">the receipt</Request>
-  </Phase>
-</Requests>
+## Next
 
-- **The first batch is signed twice**, the authorization and the transaction. A device asks two
-  times. Later batches are signed once.
-- **Nothing is signed before the calls are known to pass.** The node measures them with the code
-  the account is about to have.
-- **The gas is asked twice.** Some nodes ignore the authorization and say nothing, and then give
-  the same answer twice. The batch is refused with `Tx.Unsupported` `Atomic`.
-- **Under `"auto"`, the default, each of these refusals sends the calls one by one.** Only
-  `batch: "atomic"` fails instead.
-- **The first batch takes two nonces**, one for the transaction and one for the authorization.
-  A program that counts nonces itself must know.
-- **An authorization that went out is good until the account sends again**, also after you
-  cancel the batch. Anyone who saw it can still send it, until one more transaction of the
-  account is mined.
-
-On a test chain, the approval and the deposit used this much gas:
-
-| Sent as | Gas used |
-| --- | --- |
-| two transactions | 151,541 |
-| the first batch | 130,064 |
-| the next batch | 68,932 |
-
-## Next steps
-
-- [Write your own smart account](/guides/your-own-account/): a contract of yours in place of
-  `simple7702`, with a second key that has a limit per day.
-- [`Delegation`](/reference/delegation/): every function, and the contracts it knows.
-- [`Delegation.set`](/reference/delegation/set/#set), [`Tx.delegate`](/reference/tx/options/#delegate)
-  and [`Delegation.of`](/reference/delegation/of/): delegate by hand, and read what an account runs.
-- [`Signer.Nonces`](/reference/signer/nonces/#an-account-that-delegates): what a delegated account
-  can send at once.
-- [Gasless deposits and passkeys](/guides/smart-accounts/#keep-the-address-of-a-key): the same
-  account, when someone else pays for its gas.
+- [Your own account](/guides/your-own-account/): a contract of yours, with a second key and a limit
+- [Sign now, send later](/reference/signer/sign-transaction/#a-batch-now-or-later): a batch that survives a crash
+- [Pay for the delegation of another account](/reference/delegation/check/#pay-once)
+- [What a batch costs](/reference/tx/estimate/#a-batch-from-a-key)
+- [The same key with its gas paid](/guides/no-eth/)

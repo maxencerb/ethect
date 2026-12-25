@@ -58,28 +58,11 @@ const LOOKUP = new Set([
 
 /** Pages older than these rules. */
 const NOT_YET = new Set([
-  "guides/amounts",
-  "guides/batch-from-a-key",
-  "guides/blobs",
-  "guides/bridge",
-  "guides/browser-wallet",
-  "guides/caching",
-  "guides/coinbase-wallet",
-  "guides/deploy",
   "guides/errors",
-  "guides/events",
-  "guides/indexer",
-  "guides/inside-a-safe",
-  "guides/no-eth",
   "guides/send-errors",
-  "guides/send-from-a-safe",
   "guides/send-once",
   "guides/simulation",
-  "guides/smart-accounts",
-  "guides/testing",
   "guides/transaction-button",
-  "guides/what-wallets-do",
-  "guides/your-own-account",
   "walletconnect/guides/relay",
 ]);
 

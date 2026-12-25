@@ -114,7 +114,7 @@
     }
   },
   "because": {
-    "capabilities": "The first batch asks the user to upgrade their account. The wallet names only the chains it batches on.",
+    "capabilities": "The first batch asks the user to upgrade their account. It says `atomic` for the chains it batches on, and for no other.",
     "batchReverts": "It says a batch that reverted failed with status 500, and gives no receipt. It says the same of one that was sped up and mined, so `Tx.wait` ends with `TxLost`: look in the wallet before you send again.",
     "elsewhere": "It batches only on the chains of its own list. On a chain your app just added, it refuses every signature until the app asks for the accounts again: a [bug](https://github.com/MetaMask/metamask-extension/issues/47773) since 13.55.0, and [what to do about it](/reference/connection/switch-chain/#a-chain-just-added-to-metamask).",
     "locked": "It says nothing to the app: the connection stays, and a request waits for the password.",

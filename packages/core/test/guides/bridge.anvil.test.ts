@@ -5,8 +5,10 @@ import { parseTransaction } from "viem";
 import { afterAll, beforeAll, vi } from "vite-plus/test";
 import { base, mainnet } from "../../src/chains.ts";
 import {
+  type Address,
   Block,
   Call,
+  Erc20,
   Ev,
   Signer,
   type Hash,
@@ -22,7 +24,9 @@ import {
   as,
   at,
   bob,
+  CBETH,
   local,
+  paired,
   proven,
   recorded,
   settled,
@@ -30,10 +34,44 @@ import {
   statusOf,
 } from "../op-stack/kit.ts";
 import { type Request, through } from "../op-stack/requests.ts";
-import { finish, next, sentence, show, start, stored } from "./bridge.ts";
+import { programs } from "../harness/page.ts";
 
-// The programs of `guides/bridge`, run as the page has them, over the real contracts of
-// Ethereum. The days go by because the test moves the clock of the anvil.
+// The files of `guides/bridge`, taken from the page, over the real contracts of Ethereum. The days go
+// by because the test moves the clock of the anvil.
+
+type Program<A, E = { readonly _tag: string }> = Effect.Effect<
+  A,
+  E,
+  Layer.Success<ReturnType<typeof Transport.chains>> | Signer.Signer | Signer.Sender
+>;
+interface Guide {
+  readonly deposit: (to: Address.Address, value: bigint) => Program<Hash.Hash | undefined>;
+  readonly depositToken: (
+    to: Address.Address,
+    amount: bigint,
+  ) => Program<ReadonlyArray<Tx.Receipt>>;
+  readonly start: (value: bigint) => Program<void>;
+  readonly stored: Program<Withdrawal.Withdrawal>;
+  readonly next: (withdrawal: Withdrawal.Withdrawal) => Program<Withdrawal.Status>;
+  readonly finish: Program<Withdrawal.Status | void>;
+  readonly sentence: (status: Withdrawal.Status) => string;
+  readonly show: (withdrawal: Withdrawal.Withdrawal) => Program<string>;
+}
+const { deposit, depositToken, start, stored, next, finish, sentence, show } =
+  await Effect.runPromise(
+    Effect.scoped(
+      programs<Guide>("guides/bridge", [
+        "deposit.ts",
+        "deposit-token.ts",
+        "withdraw.ts",
+        "due.ts",
+        "step.ts",
+        "next.ts",
+        "server.ts",
+        "show.ts",
+      ]),
+    ),
+  );
 
 const DAY = 86_400n;
 
@@ -127,18 +165,55 @@ const hurried = <A, E, R>(
     Effect.provide(TestClock.layer()),
   ) as Effect.Effect<A, E, R>;
 
-local(
-  "the deposit: sent on Ethereum, with a hash for Base",
+/**
+ * Runs a deposit while the two chains do what they do: blocks come, and Base takes what Ethereum
+ * has five blocks deep. Gives what the program gave, and the hashes Base took.
+ */
+const carried = <A, E, R>(program: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
-    const me = yield* Signer.address;
-    const sent = yield* Deposit.ether(base, { to: me, value: 10n ** 16n }).pipe(
-      Tx.send,
-      Transport.on(mainnet),
+    const fromBlock = yield* Eth.blockNumber().pipe(Transport.on(mainnet));
+    const hashes: Array<Hash.Hash | undefined> = [];
+    const fiber = yield* Effect.forkChild(program);
+    while (fiber.pollUnsafe() === undefined) {
+      const logs = yield* Effect.gen(function* () {
+        yield* Anvil.mine();
+        const toBlock = (yield* Eth.blockNumber()) - 5n;
+        if (toBlock < fromBlock) return [];
+        return yield* Eth.getLogs({ address: base.opStack.portal, fromBlock, toBlock });
+      }).pipe(Transport.on(mainnet));
+      for (const { hash, serialized } of Deposit.transactions(base, { logs })) {
+        if (hashes.includes(hash)) continue;
+        hashes.push(hash);
+        yield* Eth.sendRawTransaction(serialized).pipe(Transport.on(base));
+      }
+      yield* Effect.sleep("10 millis");
+    }
+    return { given: yield* Fiber.join(fiber), hashes };
+  });
+
+/** Nobody has anything there yet. */
+const friend = `0x${"d1".repeat(20)}` as Address.Address;
+
+local(
+  "the deposit: sent on Ethereum, and there once Base has it",
+  Effect.gen(function* () {
+    const { given, hashes } = yield* carried(deposit(friend, 10n ** 16n));
+    assert.deepStrictEqual(hashes, [given]);
+    assert.strictEqual(yield* Eth.getBalance(friend).pipe(Transport.on(base)), 10n ** 16n);
+  }),
+);
+
+local(
+  "the deposit of a token: allowed, sent, and there once Base has it",
+  Effect.gen(function* () {
+    yield* paired;
+    const { given, hashes } = yield* carried(depositToken(friend, 40n));
+    assert.deepStrictEqual(
+      given.map(({ transactionHash }) => transactionHash),
+      hashes,
     );
-    const deposits = Deposit.of(base, sent);
-    assert.strictEqual(deposits.hashes.length, 1);
-    assert.strictEqual(deposits.from, alice.address);
-    assert.strictEqual(deposits.chainId, base.id);
+    const balance = yield* Erc20(CBETH).balanceOf(friend).pipe(Transport.on(base));
+    assert.strictEqual(balance, 40n);
   }),
 );
 

@@ -8,8 +8,11 @@ do: over every transport, with the same three failures.
 
 ## Write the program
 
-Polygon says who made a block with `bor_getAuthor`. A definition is the names of the params, the method, a schema for
-each param, and one for the answer:
+Polygon says who made a block with `bor_getAuthor`. A definition is the method, a schema for each param, and one for
+the answer.
+
+Before them, `<[block: unknown]>` names the params, for your editor to show. Write `unknown` for each: the schemas give
+the types.
 
 ```ts title="main.ts"
 import { Effect } from "effect";
@@ -31,8 +34,6 @@ const author = await getAuthor("latest").pipe(
 console.log(author);
 ```
 
-The names are what your editor shows. Their types are not read, so write `unknown`: the schemas give the types.
-
 ## Run it
 
 ```sh
@@ -42,6 +43,28 @@ node main.ts
 ```text
 0x9aa1e7971a94cbc400d95e593e82fb6e79fc99d8
 ```
+
+## On your node and your chain
+
+`Transport.layer(polygon)` asks a public node. For yours, give its URL. A chain with an id of its own is made with
+[`Chain.make`](/reference/chain/#make):
+
+```ts title="node.ts"
+import { Chain, Transport } from "@ethect/core";
+
+const mine = Chain.make({
+  id: 4242, // what your node answers to eth_chainId
+  name: "My chain",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpc: { http: [] }, // its public nodes: none
+});
+
+export const Node = Transport.layer(
+  mine.pipe(Transport.httpFromEnv("RPC_URL")),
+);
+```
+
+Provide `Node` in place of `Transport.layer(polygon)`. When the node has another id, calls fail and name both ids.
 
 ## Choose the schemas
 
@@ -119,6 +142,5 @@ const validators = Transport.Transport.use((node) =>
 
 - [`Method.make`](/rpc/method/make/): params that may be left out, and what a definition checks
 - [`Method.makeByName`](/rpc/method/make-by-name/): one object in place of a list of params
-- [`Method.overload`](/rpc/method/overload/): an answer that depends on a param
 - [`Subscription.make`](/rpc/subscription/make/): the same, for what a node pushes
 - [`MockProvider`](/reference/testing/mock-provider/): answer your method in a test

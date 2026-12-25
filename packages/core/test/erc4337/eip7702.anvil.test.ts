@@ -1,4 +1,4 @@
-/** The account of a key that runs a contract somebody wrote: `contracts/test/GaslessAccount.sol`. */
+/** The account of a key that runs a contract somebody wrote: `contracts/test/MyAccount.sol`. */
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { SmartAccount } from "../../src/erc4337.ts";
@@ -6,7 +6,7 @@ import { type _, Abi, Delegation, Fn, Signature, Signer, Tx } from "../../src/in
 import { TestBundler } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
-import * as GaslessCode from "../fixtures/contracts/GaslessAccount.ts";
+import * as MyCode from "../fixtures/contracts/MyAccount.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import { initCode } from "../harness/entryPoints.ts";
@@ -19,7 +19,7 @@ const { entryPoint } = usual["0.9"];
 /** The contract, and the account of a key that runs it. */
 const deployed = Effect.gen(function* () {
   const { token } = yield* chain("0.9");
-  const delegate = Delegation.erc7821(yield* deploy(GaslessCode));
+  const delegate = Delegation.erc7821(yield* deploy(MyCode));
   return { token, delegate };
 });
 

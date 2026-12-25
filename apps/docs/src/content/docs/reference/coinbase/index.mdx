@@ -8,7 +8,8 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 Coinbase's passkey wallet, at `keys.coinbase.com`: a popup, with nothing to install. It is neither the
 extension nor the phone app, which [`Wallets.browser`](/reference/wallets/#browser) lists. The import
 is `@ethect/core/coinbase`. [The guide](/guides/coinbase-wallet/) adds it to an app with a wallet
-picker.
+picker. You may know it as
+[Smart Wallet, or as Base Account](https://docs.base.org/sdks/migrated-products).
 
 Connecting, signing and sending are the same code as for any wallet. Three things are its own:
 
@@ -251,10 +252,10 @@ The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wal
 | `4100` | `SignerError` `Unauthorized` | no account is connected |
 | `4100` | `SignerError` `Unauthorized` | the wallet forgot this page: the session is dropped, and `Connection` is `Disconnected` |
 | `4100` | `SignerError` `Unauthorized` | another tab disconnected the wallet, or connected it again, meanwhile |
-| `4200` | `TxUnsupported` `Creation` | a call without `to` |
+| `4200` | `TxUnsupported` `Creation` | a call without `to`. [`Deploy.deterministic`](/reference/deploy/#deterministic) goes through a factory |
 | `4200` | `TxUnsupported` `Signing` | a transaction with a nonce, a gas limit, fees or an access list |
 | `4200` | no function of `Signer` sends these | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` |
-| `-32603` | `SignerError` `Unknown`, with a message that says which | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was gone before it loaded: closed, or cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page, or `url`, is not on https |
+| `-32603` | `SignerError` `Unknown`, with a message that says which | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was gone before it loaded: closed, or cut off by the [policy of the page](/guides/coinbase-wallet/#variations). Or the page, or `url`, is not on https |
 
 What is refused with `4200` opens no popup.
 

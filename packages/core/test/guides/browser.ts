@@ -10,7 +10,7 @@ import { ANNOUNCE, REQUEST } from "../wallets/page.ts";
 import { eventually } from "./ethect.ts";
 
 /** The globals of a page. A test file runs one page at a time. */
-const NAMES = ["window", "document", "location", "Event"] as const;
+const NAMES = ["window", "document", "location", "localStorage", "Event", "CustomEvent"] as const;
 
 export interface Browser {
   readonly document: Document;
@@ -20,6 +20,8 @@ export interface Browser {
   readonly click: (label: string) => Effect.Effect<void>;
   /** Waits until the page has this text. */
   readonly shows: (text: string) => Effect.Effect<void>;
+  /** The page is left as it is: what it runs goes on in the test, and the locks it held are free. */
+  readonly leave: Effect.Effect<void>;
   /** Renders, or takes over the HTML that is there. Gives what React reported. */
   readonly render: (
     node: ReactNode,
@@ -45,8 +47,12 @@ export const browser = (options: {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
-        const { location, Event } = window;
-        Object.assign(globalThis, { window, document, location, Event });
+        const { location, localStorage, Event, CustomEvent } = window;
+        const globals = { window, document, location, localStorage, Event, CustomEvent };
+        for (const [name, value] of Object.entries(globals)) {
+          // Node has a `localStorage` of its own, that nothing can be assigned to
+          Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+        }
         return before;
       }),
       (before) =>
@@ -56,6 +62,17 @@ export const browser = (options: {
             else Reflect.deleteProperty(globalThis, name);
           }),
         ),
+    );
+    // Each visit has names of its own: a browser frees the locks of a page that is gone.
+    let visit = 0;
+    const { locks } = navigator;
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const request = (name: string, options: LockOptions, held: LockGrantedCallback<unknown>) =>
+          locks.request(`${visit} ${name}`, options, held);
+        Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+      }),
+      () => Effect.sync(() => Reflect.deleteProperty(navigator, "locks")),
     );
     for (const { wallet, provider } of options.wallets ?? []) {
       const { id: rdns, name, icon = "data:image/svg+xml," } = wallet;
@@ -75,7 +92,14 @@ export const browser = (options: {
             createElement(StrictMode, null, ...components.map((one) => createElement(one))),
           ),
         ),
-      shows: (expected) => eventually(() => text().includes(expected)),
+      leave: Effect.sync(() => void visit++),
+      shows: (expected) =>
+        eventually(() => text().includes(expected)).pipe(
+          Effect.timeoutOrElse({
+            duration: "8 seconds",
+            orElse: () => Effect.die(new Error(`It says "${text()}", and not "${expected}"`)),
+          }),
+        ),
       click: (label) =>
         Effect.gen(function* () {
           const button = () =>

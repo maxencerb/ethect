@@ -359,7 +359,11 @@ export const walletconnect = {
         names: ["Read", "Listen", "Use"],
         steps: [
           ["Program", "Read the sessions kept in the store.", "KeyValueStore"],
-          ["Service", "Listen to it. What the wallet said meanwhile comes first.", "irn_subscribe"],
+          [
+            "Service",
+            "Listen to that session. What the wallet said meanwhile comes first.",
+            "irn_subscribe",
+          ],
           ["Program", "Give the sessions. The wallet was asked nothing.", "sessions"],
         ],
       },

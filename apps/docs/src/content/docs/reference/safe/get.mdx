@@ -29,6 +29,9 @@ const look = (
 // { _tag: "Executed", lines: ["transfer(0x7099…, 5000000) on 0xA0b8…"] }
 ```
 
+A link of Safe\{Wallet} has the hash at its end, `…&id=multisig_<safe>_<hash>`. The list of what waits is at
+`https://app.safe.global/transactions/queue?safe=eth:<safe>`.
+
 ## Returns
 
 `Effect<Safe.Transaction, Safe.Error | SafeQueue.Error | Transport.Error, SafeQueue | Call.Reader | Transport>`
