@@ -96,17 +96,17 @@ const undoneBy = (
 const settled = (
   { revert }: SmartAccount,
   entryPoint: EntryPoint,
-  transaction: Hash.Hash,
+  receipt: Tx.Receipt,
   outcome: Outcome,
 ): Tx.Handle.Status => {
   const { success, data, logs } = outcome;
-  const hashes = [transaction];
-  if (success) return { _tag: "included", hashes, logs };
+  const its = { hashes: [receipt.transactionHash], receipts: [receipt], logs };
+  if (success) return { _tag: "included", ...its };
   const undone = undoneBy(entryPoint, outcome);
-  if (undone !== undefined) return { _tag: "reverted", hashes, logs, ...undone };
+  if (undone !== undefined) return { _tag: "reverted", ...its, ...undone };
   // The transaction of the bundle is a success: the data is what says that these calls are not.
   const opened = data === "0x" ? undefined : revert?.(data);
-  return { _tag: "reverted", hashes, logs, data, ...opened };
+  return { _tag: "reverted", ...its, data, ...opened };
 };
 
 /** Where an operation stands, and the block that used its nonce. */
@@ -128,7 +128,7 @@ const inside = Effect.fnUntraced(function* (
   const outcome = receipt && outcomeOf(receipt.logs, entryPoint.address, hash);
   if (!outcome) return undefined;
   const found: Found = {
-    status: settled(account, entryPoint, transaction, outcome),
+    status: settled(account, entryPoint, receipt, outcome),
     usedAt: receipt.blockNumber,
   };
   return found;

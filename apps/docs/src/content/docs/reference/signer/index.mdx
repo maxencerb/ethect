@@ -172,8 +172,8 @@ wait asks.
 | Status | The wait |
 | --- | --- |
 | `{ _tag: "pending" }` | goes on, and asks again |
-| `{ _tag: "included", hashes, logs? }` | asks the node for the receipts of the hashes, and waits for the depth |
-| `{ _tag: "reverted", hashes, call?, data?, undone?, logs? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
+| `{ _tag: "included", hashes, receipts?, logs? }` | asks the node for the receipts of the hashes, and waits for the depth |
+| `{ _tag: "reverted", hashes, receipts?, call?, data?, undone?, logs? }` | reads the receipts, and fails with `TxReverted`. With `TxLost` when all of them are a success, and you give neither `call` nor `data` |
 | `{ _tag: "dropped", replacedBy? }` | asks again for 15 seconds, then fails with `TxDropped` `Replaced`. With `replacedBy`, not before that transaction is as deep as `confirmations`, with a block on top of its own |
 
 - **Say `"dropped"` only when a chain proves it**: something else took the nonce of a user
@@ -189,6 +189,9 @@ wait asks.
   longer undo your proof.
 - **Name the transactions.** With no hash, `"included"` and `"reverted"` are asked about again. After
   three answers and 10 seconds the wait fails with `SignerError` `Unknown`.
+- **Give the `receipts` you have just read.** The wait does not ask for them first. It asks once more
+  before it says that the calls are several blocks deep, or that they reverted. Read them again at
+  each look: a reorg changes them.
 - **Give `hashes` in the handle only when the account sends the transaction itself.** A bundle can
   succeed while your calls failed. A wait does not believe the receipt of another account, and asks
   you.

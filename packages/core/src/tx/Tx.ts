@@ -320,8 +320,9 @@ export interface Handle {
 }
 export declare namespace Handle {
   /**
-   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to
-   * give.
+   * Where a handle stands, as its signer says. It gives hashes, and the wait asks the node for
+   * their receipts. A signer that has just read some gives them too, as `receipts`: those are not
+   * asked for again, unless the wait is for more blocks on top.
    *
    * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
@@ -353,11 +354,13 @@ export declare namespace Handle {
     | {
         readonly _tag: "included";
         readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly receipts?: ReadonlyArray<Shape.Receipt>;
         readonly logs?: { readonly from: number; readonly to: number };
       }
     | {
         readonly _tag: "reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly receipts?: ReadonlyArray<Shape.Receipt>;
         readonly call?: number;
         readonly data?: Hex.Hex;
         readonly undone?: string;

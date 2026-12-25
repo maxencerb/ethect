@@ -39,6 +39,7 @@ import { Clock, Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
 import { onChain } from "../internal/onChain.ts";
+import { Synced } from "../internal/synced.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -271,11 +272,16 @@ const bySigner = Effect.fnUntraced(function* (
   let status = first ?? (yield* atHeads(before));
   let mined: ReadonlyArray<Receipt.Receipt> = [];
   while (status._tag !== "dropped") {
-    const { hashes } = status;
+    const { hashes, receipts = [] } = status;
     yield* onNamed(hashes);
     const ended = yield* follow(
       hashes.map((hash) => ({ hash })),
       confirmations,
+    ).pipe(
+      // what the signer has just read is not asked for first
+      Effect.provideService(Synced, {
+        receipts: new Map(receipts.map((receipt) => [receipt.transactionHash, receipt])),
+      }),
     );
     const gone = goneOf(hashes, ended);
     if (gone === undefined) return yield* settledAs(status, ended, source);
