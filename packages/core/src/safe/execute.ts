@@ -12,7 +12,8 @@
  *                 its nonce when its calls fail inside. It is not sent then              tried.ts
  * execTransaction the first ones that are enough, sorted by owner
  *   it would revert
- *     its calls are run as the Safe, to say which one reverts, and why
+ *     its calls are run as the Safe, to say which one reverts, and why. A node refuses to run those
+ *     that send more ether than there is: the balance of the Safe is read then
  * ```
  *
  * For the contract, an owner who sends it approves it. That is said here before it is used: a
@@ -28,7 +29,8 @@ import { SafeError } from "../internal/safeError.ts";
 import { withoutSync } from "../internal/synced.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
-import type { SignerError, SignerRejected } from "../signer/errors.ts";
+import { getBalance } from "../rpc/namespaces/eth/state.ts";
+import { SignerError, type SignerRejected } from "../signer/errors.ts";
 import * as Estimate from "../signer/Estimate.ts";
 import { sender as senderOf } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
@@ -50,7 +52,7 @@ import { confirmed } from "./confirmations.ts";
 import { Contract } from "./contract.ts";
 import { operationOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
-import { agreed } from "./refund.ts";
+import { agreed, ether } from "./refund.ts";
 import { type Approval, pack } from "./signatures.ts";
 import { canRun, checked, used } from "./transaction.ts";
 import { tried } from "./tried.ts";
@@ -99,6 +101,41 @@ const inner = ({
       );
 
 /**
+ * The ether a Safe has not, when it is what a transaction lacks: the contract says `GS013` of it, as
+ * of anything else. A call with data may bring some in, and nothing is said of those after it.
+ */
+const lacking = ({
+  safe,
+  calls,
+}: Safe.Transaction): Effect.Effect<SignerError | undefined, never, Transport.Transport> => {
+  const end = calls.findIndex(({ data }) => data !== "0x");
+  const sent = (end === -1 ? calls : calls.slice(0, end + 1)).reduce(
+    (sum, { value }) => sum + value,
+    0n,
+  );
+  if (sent === 0n) return Effect.succeed(undefined);
+  return getBalance(safe, "latest").pipe(
+    Effect.map((held) =>
+      held >= sent
+        ? undefined
+        : new SignerError({
+            reason: { _tag: "InsufficientFunds" },
+            message: `The Safe ${safe} holds ${ether(held)}, and this transaction sends ${ether(sent)}. Nothing was sent`,
+          }),
+    ),
+    Effect.orElseSucceed(() => undefined),
+  );
+};
+
+/** Why the Safe would not run a transaction: the call that reverts, or the ether it has not. */
+const refusalOf = (
+  transaction: Safe.Transaction,
+): Effect.Effect<Estimate.Reverted | SignerError | undefined, never, Transport.Transport> =>
+  Effect.flatMap(inner(transaction), (found) =>
+    found === undefined ? lacking(transaction) : Effect.succeed<typeof found | SignerError>(found),
+  );
+
+/**
  * Hands a transaction and its signatures to a sender, from one of its accounts. A revert is that of
  * the call that failed inside, by its place among the calls of the transaction.
  */
@@ -126,7 +163,7 @@ export const send = (
     ),
   ).pipe(
     Effect.catchTag("EstimateReverted", (outer) =>
-      Effect.flatMap(inner(transaction), (found) => Effect.fail(found ?? outer)),
+      Effect.flatMap(refusalOf(transaction), (found) => Effect.fail(found ?? outer)),
     ),
   );
 
@@ -198,22 +235,26 @@ const enough: (
 const reverted = (
   transaction: Safe.Transaction,
   outer: Pick<Reverted<never>, "reason" | "cause">,
-): Effect.Effect<never, Reverted<never>, Transport.Transport> =>
-  Effect.flatMap(inner(transaction), (found) =>
-    Effect.fail(
-      found === undefined
-        ? new TxReverted<never>({
-            reason: outer.reason,
-            receipts: [],
-            ...(outer.cause && { cause: outer.cause }),
-          })
-        : new TxReverted<never>({
-            ...(found.call !== undefined && { call: found.call }),
-            reason: Err.decode([], found.data ?? "0x"),
-            receipts: [],
-            ...(found.cause && { cause: found.cause }),
-          }),
-    ),
+): Effect.Effect<never, Reverted<never> | SignerError, Transport.Transport> =>
+  Effect.flatMap(
+    refusalOf(transaction),
+    (found): Effect.Effect<never, Reverted<never> | SignerError> => {
+      if (found?._tag === "SignerError") return Effect.fail(found);
+      return Effect.fail(
+        found === undefined
+          ? new TxReverted<never>({
+              reason: outer.reason,
+              receipts: [],
+              ...(outer.cause && { cause: outer.cause }),
+            })
+          : new TxReverted<never>({
+              ...(found.call !== undefined && { call: found.call }),
+              reason: Err.decode([], found.data ?? "0x"),
+              receipts: [],
+              ...(found.cause && { cause: found.cause }),
+            }),
+      );
+    },
   );
 
 /** Runs a transaction that enough owners signed, from an account that pays for it. */
