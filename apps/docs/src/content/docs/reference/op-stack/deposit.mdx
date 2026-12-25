@@ -281,7 +281,7 @@ export const receive = (deposits: Tx.Transactions) =>
 | Field | Type | Is |
 | --- | --- | --- |
 | `call` | [`Call.Call`](/reference/call/) | the message, for the messenger of the L2, `0x4200…0007` |
-| `fields` | `{ gas: bigint }` | the gas to send it with: twice what the deposit had |
+| `fields` | `{ gas: bigint }` | the gas to send it with: twice what the deposit had, and 16,777,216 at most. Since the Karst upgrade an L2 takes no transaction with more, but for deposits |
 
 :::caution[Send it with its `fields`]
 With too little gas the messenger succeeds, and gives nothing. So a wallet or a node that

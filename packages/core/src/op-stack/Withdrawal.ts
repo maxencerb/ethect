@@ -32,7 +32,6 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { onChain } from "../internal/onChain.ts";
-import { TRANSACTION } from "../signer/local/gasMargin.ts";
 import { value as sending } from "../tx/options.ts";
 import { TOKEN_GAS, TRANSFER_GAS, withdrawTo } from "./bridge.ts";
 import {
@@ -494,8 +493,7 @@ export const finalize = (
  * RPC       none
  * ```
  */
-export const retry = ({ messenger, data, gas }: Undelivered): Retry =>
-  again(messenger, data, gas, TRANSACTION);
+export const retry = ({ messenger, data, gas }: Undelivered): Retry => again(messenger, data, gas);
 
 /** The type of {@link schema}, under a name: the types built on it stay short. */
 export interface schema extends Schema.Codec<Withdrawal, schema.Encoded> {}

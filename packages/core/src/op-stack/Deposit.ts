@@ -248,7 +248,7 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
  * Anyone can send it, and what it gives goes to who the deposit was for.
  *
  * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
- * what the deposit bought. With too little, the messenger succeeds and the message fails again,
+ * what the deposit bought, up to the most a transaction may have, 2^24. With too little, the messenger succeeds and the message fails again,
  * so that no estimate finds it. {@link wait} says whether it worked.
  *
  * ```text
