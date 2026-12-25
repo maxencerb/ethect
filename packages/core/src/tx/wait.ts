@@ -39,7 +39,7 @@
 import { Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
 import * as Block from "../chain/Block.ts";
 import * as Err from "../contract/Err.ts";
-import type { Constructors, Input } from "../internal/calls.ts";
+import { type Constructors, type Input, isCalls } from "../internal/calls.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
@@ -56,7 +56,6 @@ import { changed, TxDropped, TxLost, type TxReverted, type TxUnsupported } from 
 import { limited, timedOut } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
-import { isCalls } from "./plan.ts";
 import type { Handle, Pending, Reverts, Sendable, Transactions, WaitOptions } from "./Tx.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { type Ended, follow } from "./wait/follow.ts";

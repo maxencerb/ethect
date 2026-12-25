@@ -22,7 +22,7 @@
 import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import { about } from "../contract/internal/error.ts";
-import type { Input } from "../internal/calls.ts";
+import { type Input, isCalls } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { sender } from "../signer/local/sender.ts";
@@ -36,7 +36,7 @@ import { merge } from "../internal/merge.ts";
 import { Synced } from "../internal/synced.ts";
 import { limited, timedOut } from "./limited.ts";
 import { Delegating, Options } from "./options.ts";
-import { isCalls, plan } from "./plan.ts";
+import { plan } from "./plan.ts";
 import { checked, raised } from "./onSigned.ts";
 import { submitting } from "./submit.ts";
 import { heldFor } from "./sync.ts";

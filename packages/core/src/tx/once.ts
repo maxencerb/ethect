@@ -36,7 +36,7 @@ import { Cause, Data, Deferred, Duration, Effect, Exit, Option, type Scope } fro
 import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { lone } from "../internal/beside.ts";
-import type { Input } from "../internal/calls.ts";
+import { type Input, isCalls } from "../internal/calls.ts";
 import { leaves } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
@@ -55,7 +55,6 @@ import { limited, timedOut } from "./limited.ts";
 import * as Kept from "./once/kept.ts";
 import { Once } from "./once/service.ts";
 import { Options } from "./options.ts";
-import { isCalls } from "./plan.ts";
 import type { send } from "./send.ts";
 import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
