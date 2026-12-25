@@ -56,12 +56,13 @@ export interface View<out A = unknown, out E = never, out F = never> {
 /**
  * A call that reads, `Erc20(USDC).balanceOf(owner)`: an effect. Run, it gives what the function
  * returns, or fails with the error it reverts with. It is still the data it was made of, so
- * `Call.all` takes it. Its options are piped: `Call.block(n)`.
+ * `Call.all` takes it. Its options are piped: `Call.block(n)`. A function with a rule, `cache` on its
+ * definition, as `decimals` of `Erc20`, answers from memory while the rule holds: `Call.fresh` asks.
  *
  * ```text
  * service   Call.Reader (a transport's layer gives it), Transport
- * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window.
- *           With from, gas or an override, or on Call.direct: an eth_call of its own
+ * RPC       none for an answer kept. Else eth_call to Multicall3 aggregate3, with the other
+ *           reads of the same window. With from, gas or an override, or on Call.direct: an eth_call of its own
  * ```
  */
 export interface Read<out A = unknown, out E = never, out F = never>

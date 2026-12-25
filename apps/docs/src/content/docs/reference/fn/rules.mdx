@@ -283,6 +283,8 @@ type Same = Fn.Rules<bigint, Fn.Failure<never>>;
   `Call.caching` takes the place of the definition's rule, for every copy of the function. A read
   says [`Call.fresh`](/reference/call/options/#fresh) or
   [`Call.uncached`](/reference/call/options/#uncached).
+- **A write of your own does not touch what is kept.** After it, read with
+  [`Call.fresh`](/reference/call/options/#fresh).
 - **`gas` and `sideEffects` are not rules of the cache.** A function that says only these is
   read past the cache, as one that says nothing.
 - **It never throws.** A rule that is not one is refused by the types: `timeToLive: "forever"`

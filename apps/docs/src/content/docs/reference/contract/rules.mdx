@@ -247,6 +247,9 @@ is taken there. Give the rules where the contract is known.
 - **A `cache` with no `timeToLive` is still a rule.** When neither it nor the definition gives a
   `timeToLive`, nothing is kept, and a read that starts while the same one is on its way waits
   for its answer. A function with no rule at all is read past the cache.
+- **A write of your own does not touch what is kept.** After an `approve`, `Token(token).allowance`
+  is the one from before it for the rest of the minute: read it with
+  [`Call.fresh`](/reference/call/options/#fresh).
 - **`gas` and `sideEffects` are not rules of the cache.** A function that says only these is
   read past the cache.
 - **It never throws.** A key the contract does not have, a payable function, a nonpayable one

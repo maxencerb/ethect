@@ -13,7 +13,7 @@ answers in, drops them and counts them with the functions of Effect's `Cache` mo
 
 ## Usage
 
-```ts {13-14,18-27}
+```ts
 import { Cache, Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -56,7 +56,7 @@ answered from memory for every token of the list. `decimals` is a
 
 ### Dropped, or counted
 
-```ts {15-19,23-26}
+```ts
 import { Cache, Effect } from "effect";
 import { Call, Contract, Erc20, type Address } from "@ethect/core";
 
@@ -97,7 +97,7 @@ gave it, a [`Revert.Unknown`](/reference/revert/#what-is-unknown): a read of the
 decodes it with the errors of its own contract, `Cache.get` does not. A `catchTag` of an error
 the contract declares does not compile on it.
 
-```ts {6}
+```ts
 import { Cache, Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -159,7 +159,7 @@ memory: `Call.cacheOf(Erc20.decimals)` is the memory `Contract.extend(Erc20, …
 
 `Call.keyOf(call, options?)` is the key of a call in the memory of its function.
 
-```ts {6,8-10,12}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
