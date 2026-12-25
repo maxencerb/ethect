@@ -164,7 +164,7 @@ the money still goes. Put the limit on `Tx.wait`, as above.
 | --- | --- | --- |
 | `SignerRejected` | the user said no. Nothing was sent | let them click again |
 | `TxReverted` | the contract refused. With a key it is found before anything is sent | show `message`. `reason` is [the error of the contract](/guides/errors/) |
-| `SignerError` | no wallet, another chain, not enough ether | show `message`: [Failed sends](/guides/send-errors/) has a sentence for each |
+| `SignerError` | no wallet, another chain, not enough ether | show `message`: [Failed sends](/guides/send-errors/) has the sentences |
 | `RpcError`, `TransportError` | the node did not answer. Nothing was sent | send again |
 | `TxDropped` | another transaction took its place | it is over: send again if it is still wanted |
 | `TxLost`, `TxPartial` | it may have been sent, or a part of the list was | do not send again before you [know what was sent](/guides/send-once/) |

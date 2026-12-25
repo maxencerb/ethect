@@ -1,214 +1,262 @@
 ---
 title: When a send fails
-description: Someone clicked Deposit and it did not work. A sentence to show for each reason, and what your page does next.
+description: What to tell the person who clicked, and what the button does next. A failed send ends in one of four ways, and each one has a sentence.
 ---
 
-import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-Someone clicked "Deposit" and it did not work. Was it sent? That decides what your page says.
+Someone clicked on "Pay" and it did not work. Was it sent? That decides what your page says, and what its button does
+next. You need the files of [Connect a wallet](/guides/wallet-selection/).
 
-| The failure | Was it sent? | Say |
-| --- | --- | --- |
-| `TxLost`, or your own timeout | nobody knows | "Look at the activity of your wallet before you try again" |
-| `TxPartial` | the first calls were | what is left to do |
-| `TxReverted`, `TxDropped` | it is over | "This was not made. You can try again" |
-| anything else | no | "Nothing was sent. Try again" |
+## 1. Define
 
-<Files>
-```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
+A send ends in one of four ways:
+
+```ts title="next.ts"
+import type { Tx } from "@ethect/core";
+
+/** What the page says, and what its button does next. */
+export type Next =
+  | { readonly _tag: "Done" }
+  /** Nothing was paid. The button sends. */
+  | { readonly _tag: "Send"; readonly say: string }
+  /** It was sent. The button waits for it, and nothing is signed. */
+  | {
+      readonly _tag: "Wait";
+      readonly say: string;
+      readonly pending: Tx.Pending;
+    }
+  /** Nobody knows. The person looks in their wallet, and tells the page. */
+  | { readonly _tag: "Look"; readonly say: string };
+
+export const done: Next = { _tag: "Done" };
+export const send = (say: string): Next => ({ _tag: "Send", say });
+export const wait = (say: string, pending: Tx.Pending): Next => ({
+  _tag: "Wait",
+  say,
+  pending,
+});
+export const look = (say: string): Next => ({ _tag: "Look", say });
+```
+
+## 2. Write the program
+
+Every failure of a send is one of these ends. The words for a wallet or a node that refuses are in a file of their own:
+
+```ts title="words.ts"
+import type { Signer } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const { name, nativeCurrency } = mainnet;
+
+type Reason = Signer.Error["reason"]["_tag"];
+
+/** Nothing was sent for any of them. */
+export const words: { readonly [K in Reason]?: string } = {
+  InsufficientFunds: `You do not have enough ${nativeCurrency.symbol} for the network fee`,
+  FeeTooLow: "The network fee went up. Try again",
+  RequestPending: "Your wallet has a request open. Answer it there first",
+  ReplacementUnderpriced:
+    "You have a transaction pending. Speed it up or cancel it in your wallet",
+  ChainMismatch: `Switch your wallet to ${name}`,
+  UnknownChain: `Add ${name} to your wallet`,
+  Unauthorized: "Connect your wallet",
+  Disconnected: "Connect your wallet",
+  Unsupported: "This wallet cannot do this. Try another one",
+  TimedOut: "That took too long, and nothing was sent",
+};
+```
+
+```ts title="failed.ts"
+import type { Tx } from "@ethect/core";
+import { look, type Next, send, wait } from "./next";
+import { words } from "./words";
+
+export const failed = (error: Tx.Failure<unknown>): Next => {
+  switch (error._tag) {
+    case "SignerRejected":
+      return send(""); // they said no themselves
+    case "SignerError":
+      return send(words[error.reason._tag] ?? "Nothing was sent. Try again");
+    case "RpcError":
+    case "TransportError":
+      return send("We could not reach the network. Nothing was sent");
+    case "TxReverted":
+    case "TxDropped":
+      return send("This was not made. You can try again");
+    case "TxLost": {
+      const { pending, reason } = error;
+      const isOut = reason._tag === "TimedOut" || reason._tag === "Unanswered";
+      return pending && isOut
+        ? wait("This is on its way", pending)
+        : look("Look at the activity of your wallet: this may be paid");
+    }
+    case "TxPartial": // of a list of calls
+      return look("A part of this was sent. Look in your wallet");
+    default:
+      // a mistake of the page: a wrong address, a call this wallet cannot send
+      return send("Something went wrong on our side. Nothing was sent");
+  }
+};
+```
+
+The first click sends. After a "Wait", a click asks about the same transaction, and signs nothing:
+
+```ts title="pay.ts"
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+import { failed } from "./failed";
+import { done, wait } from "./next";
+
+const timeout = "2 minutes"; // a wallet may never answer
+
+export const pay = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call, { timeout }).pipe(
+    Effect.as(done),
+    Effect.catch((error) => Effect.succeed(failed(error))),
+  );
+
+export const again = (pending: Tx.Pending) =>
+  Tx.wait(pending, { timeout }).pipe(
+    Effect.as(done),
+    Effect.catch((error) =>
+      Effect.succeed(
+        Tx.isOutcome(error) || error._tag === "TxLost"
+          ? failed(error)
+          : wait("We could not reach the network", pending),
+      ),
+    ),
+  );
+```
+
+The same `RpcError` means "nothing was sent" after `Tx.send`, and nothing at all after `Tx.wait`. That is why `again`
+does not give it to `failed`.
+
+## 3. Wire it
+
+```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useState } from "react";
-import { Effect, Schedule } from "effect";
-import { type Address, Erc4626, Tx } from "@ethect/core";
+import { Exit } from "effect";
+import type { Call } from "@ethect/core";
 import { run } from "./ethect";
-import { say } from "./say";
+import { look, type Next, send } from "./next";
+import { again, pay } from "./pay";
 
-type Props = { vault: Address.Address; me: Address.Address; amount: bigint };
+const labels = { Done: "Paid", Send: "Pay", Wait: "Check again" };
 
-export function DepositButton({ vault, me, amount }: Props) {
-  const [text, setText] = useState("");
+export function PayButton({ call }: { call: Call.Call<unknown, unknown> }) {
+  const [next, setNext] = useState<Next>(send(""));
   const [busy, setBusy] = useState(false);
-
-  const deposit = Effect.gen(function* () {
-    setText("Confirm in your wallet");
-    const pending = yield* Tx.submit(Erc4626(vault).deposit(amount, me)).pipe(
-      // A wallet may never answer: the button works again then.
-      Effect.timeout("2 minutes"),
-    );
-    setText("Your deposit is on its way");
-    yield* Tx.wait(pending).pipe(
-      // Over, or lost: asking again changes nothing. Otherwise nobody answered:
-      // ask again.
-      Effect.retry({
-        while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
-        schedule: Schedule.spaced("5 seconds"),
-      }),
-    );
-    setText("Deposited");
-  }).pipe(Effect.catch((error) => Effect.sync(() => setText(say(error)))));
 
   const click = async () => {
     setBusy(true);
-    await run(deposit);
+    const exit = await run(
+      next._tag === "Wait" ? again(next.pending) : pay(call),
+    );
+    setNext(Exit.isSuccess(exit) ? exit.value : look("Look in your wallet"));
     setBusy(false);
   };
 
+  if (busy) return <p>Follow it in your wallet…</p>;
   return (
     <>
-      <button onClick={click} disabled={busy}>
-        Deposit
-      </button>
-      <p>{text}</p>
+      {next._tag !== "Done" && <p>{next.say}</p>}
+      {next._tag === "Look" ? (
+        <button onClick={() => setNext(send(""))}>It is not there</button>
+      ) : (
+        <button onClick={click} disabled={next._tag === "Done"}>
+          {labels[next._tag]}
+        </button>
+      )}
     </>
   );
 }
 ```
-```ts title="say.ts"
-import type { Cause } from "effect";
-import type { Signer, Transport, Tx } from "@ethect/core";
 
-type Failure =
-  | Tx.Failure<unknown>
-  | Transport.UnknownChain
-  | Cause.TimeoutError;
+```tsx title="Checkout.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
+import { Address, Erc20 } from "@ethect/core";
+import { PayButton } from "./PayButton";
+import { WalletPicker } from "./WalletPicker";
 
-/** What the person reads. */
-export const say = (error: Failure): string => {
-  switch (error._tag) {
-    case "SignerRejected":
-      return ""; // they said no themselves
-    case "SignerError":
-      return refused(error.reason);
-    case "TxReverted":
-      return "The vault did not accept this deposit. Your tokens did not move";
-    case "TxDropped":
-      return "This deposit was not made. You can try again";
-    case "TxUnsupported":
-      return "This wallet cannot make this deposit. Try another wallet";
-    case "RpcError":
-    case "TransportError":
-      return "We could not reach the network. Nothing was sent. Try again";
-    case "TxNoContract":
-    case "AbiError":
-      return "Something went wrong on our side. Nothing was sent";
-    default:
-      return (
-        "We could not tell whether this was sent. " +
-        "Look at the activity of your wallet before you try again"
-      );
-  }
-};
+const usdc = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const shop = Address.makeUnsafe("0x…"); // the address of your shop
 
-/** The wallet or the network refused: nothing was sent. */
-const refused = (reason: Signer.Error["reason"]): string => {
-  switch (reason._tag) {
-    case "InsufficientFunds":
-      return "You do not have enough ETH to pay the network fee";
-    case "FeeTooLow":
-      return "The network fee went up. Try again";
-    case "RequestPending":
-      return "Your wallet has a request open. Answer it there, then try again";
-    case "ReplacementUnderpriced":
-      return (
-        "You have a transaction still pending. " +
-        "Speed it up or cancel it in your wallet, then try again"
-      );
-    case "ChainMismatch":
-      return "Switch your wallet to Base, then try again";
-    case "UnknownChain":
-      return "Your wallet does not have Base yet. Add it, then try again";
-    case "Unauthorized":
-    case "Disconnected":
-      return "Connect your wallet to continue";
-    case "Unsupported":
-      return "This wallet cannot make this deposit. Try another wallet";
-    default:
-      return "Something went wrong. Nothing was sent";
-  }
-};
+export function Checkout() {
+  return (
+    <>
+      <WalletPicker />
+      <PayButton call={Erc20(usdc).transfer(shop, 40_000_000n)} />
+    </>
+  );
+}
 ```
-</Files>
 
-The button submits, then waits. Once `Tx.submit` succeeds, the deposit is on its way: the page
-keeps asking how it ended, and never signs twice.
+## Run it
 
-The wait goes on for as long as the network is away. If you give it an end, do not pass its
-failure to `say`: after `Tx.submit`, a `TransportError` no longer means that nothing was sent.
-[Failures](/reference/tx/failures/) has the whole rule.
+Put these files in `src/`, beside those of the picker, and render `<Checkout />` in `App.tsx`:
 
-## What your page does, beside the sentence
+```sh
+npm run dev
+```
 
-`say` has the sentence for each `reason` of a `SignerError`. Nothing was sent for any of them, and
-most ask nothing more of your page. These do:
+Click on Pay, and say yes in the wallet. Then cut the network of your computer. Two minutes later at most, the page
+says:
 
-| `reason` | What happened | Your page then |
-| --- | --- | --- |
-| `ChainMismatch` | the wallet did not switch | shows a button for [`Connection.switchChain`](/reference/connection/switch-chain/). The send already asked once |
-| `UnknownChain` | the wallet does not have the network | calls `Connection.switchChain(base)`, which offers to add it |
-| `Unauthorized`, `Disconnected` | the wallet does not give this account to the page, or is gone | shows the [wallet picker](/guides/wallet-selection/) |
-| `Unsupported` | the wallet, or its node, lacks the method | shows the wallet picker |
-| `GasTooLow` | the `gas` you set is too low | logs it. Leave `gas` out |
-| `MissingNonce` | only with a key: an [earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) | logs it |
-| anything else | the wallet refused in a way that is not known | logs `error.message`, which has the wallet's words |
+```text
+This is on its way
+Check again
+```
 
-- **On a chain whose coin is not ETH,** use its name: `chain.nativeCurrency.symbol`.
-- **To say why the vault said no,** read `error.reason` of a `TxReverted`: see
-  [Errors](/guides/errors/).
-- **`TxNoContract` is a mistake of the page:** a wrong address, or the wrong chain. Log
-  `error.message`. [`Tx.plan`](/reference/tx/plan/) finds it before anyone clicks.
-- **A double click, a reload, a second tab:** see
-  [Send once, never twice](/guides/send-once/).
-- **An account with no ETH for the fee:** see [Pay the gas of your users](/guides/no-eth/).
+With the network back, "Check again" ends in `Paid`, and the wallet asked for one signature.
 
-## Before the click
+## Variations
 
-Most wallets never say that the account is short of ETH. They show it in their own window, and
-the page only hears that the person closed it: `SignerRejected`. Say it before they click.
+**Before the click.** Most wallets show a lack of ETH in their own window, and your page only hears a refusal. Say it
+first. This works for an account that cannot pay:
 
 ```ts title="cost.ts"
 import { Effect } from "effect";
 import { type Address, Call, Tx } from "@ethect/core";
 
-/** What the button shows: the fee, and whether the account can pay it. */
+/** The fee to show, and whether the account can pay it. */
 export const cost = (call: Call.Call<unknown, unknown>, me: Address.Address) =>
   Effect.gen(function* () {
-    // Sends nothing. It works even when the account cannot pay.
     const { fee, maxFee } = yield* Tx.estimate(call, { from: me });
     const balance = yield* Call.balance(me);
-    // The account has to hold the most it can cost, and what the call sends.
     return { fee, enough: balance >= maxFee + (call.value ?? 0n) };
   });
 ```
 
-[`Tx.estimate`](/reference/tx/estimate/) needs a node and no wallet. `fee` is what to write
-beside the button.
+**A button that changes the network.** For `ChainMismatch` and `UnknownChain`, run
+[`Connection.switchChain(mainnet)`](/reference/connection/switch-chain/). It offers to add the network to a wallet that
+does not have it.
 
-**Keep a way out.** Rabby, Ambire and Rainbow show the refusal in their own window. Your page
-hears nothing until the person closes it, then gets `SignerRejected`. Leave the rest of the
-page usable while it waits.
+**A key in place of a wallet.** A lost payment can be [sent again at its
+nonce](/reference/tx/failures/#sent-again-at-its-nonce), and is never paid twice. Nobody has to look.
 
-[What each wallet does](/reference/signer/wallet/#when-the-node-refuses) has the details. For a
-program that signs with a key, see [What the node answered](/reference/signer/nonces/#what-the-node-answered).
+## When it fails
+
+| Failure | Was it sent? | The button |
+| --- | --- | --- |
+| `SignerRejected`, `SignerError` | no | sends |
+| `RpcError`, `TransportError`, `AbiError` | no | sends |
+| `TxUnsupported`, `TxNoContract` | no. Log `message`: it says what to correct | sends |
+| `TxReverted`, `TxDropped` | if it was, it is over, and nothing was paid but a fee | sends |
+| `TxLost` with a `pending`, reason `TimedOut` or `Unanswered` | yes, and it may be in a block | waits for `pending` |
+| any other `TxLost` | nobody knows | asks the person to look |
+| `TxPartial` | the calls before `failedAt` were | asks the person to look |
 
 ## Under the hood
 
 <Trace />
 
-Knowing why takes no request: the reason is read in what the wallet or the node answered.
+A `SignerError` keeps the answer of the wallet in `cause`. [Its reasons](/reference/signer/#failures) are all in the
+reference.
 
-<Requests>
-  <Phase when="before the click, `Tx.estimate` and `Call.balance`">
-    <Request to="node" method="eth_estimateGas">once more, with a balance that pays anything, when the node refuses</Request>
-    <Request to="node">the fees, and the balance</Request>
-  </Phase>
-  <Phase when="the click, `Tx.submit` with a wallet">
-    <Request to="node" method="eth_getCode">the first time: is there a contract at the address?</Request>
-    <Request to="wallet" method="eth_chainId">another chain, and no switch: `ChainMismatch`</Request>
-    <Request to="wallet" method="eth_sendTransaction">its error is the reason: by its code, or else by its words</Request>
-  </Phase>
-  <Phase when="on its way, `Tx.wait`">
-    <Request to="node" method="eth_getTransactionReceipt" repeat="then at each new block, until it is in one">asked first</Request>
-  </Phase>
-</Requests>
+## Next
 
-Every `reason` is listed on [`Signer`](/reference/signer/#failures), and every failure of a send
-on [Failures](/reference/tx/failures/).
+- [Never pay twice](/guides/send-once/): a double click, a reload, a second tab
+- [Handle errors](/guides/errors/): the error of the contract, in a sentence of yours
+- [What is left of a list](/reference/tx/failures/#what-is-left-of-a-list): after a `TxPartial`
+- [Pay for their gas](/guides/no-eth/): an account with no ETH
+- [What each wallet does](/reference/signer/wallet/#when-the-node-refuses) when the node refuses
