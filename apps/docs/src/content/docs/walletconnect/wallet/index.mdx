@@ -68,15 +68,15 @@ const wallet = Wallet.run({ onProposal, onRequest });
 
 ## layer
 
-- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet, never, KeyValueStore | WebSocketConstructor>`
+- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet, never, KeyValueStore>`
 
 | Option | Type | Description |
 | --- | --- | --- |
 | `projectId` | `string` | The id of your project, made on [dashboard.reown.com](https://dashboard.reown.com). |
 | `metadata` | [`Wallet.Metadata`](/walletconnect/#metadata) | What apps show of your wallet. Its `redirect` is how an app opens it again on a phone. |
 
-The two services it needs are those of
-[an app's layer](/walletconnect/#layer), for the browser and for Node.
+The store it needs is the one of [an app's layer](/walletconnect/#layer), for the browser and for
+Node.
 
 :::caution[The store holds keys, and what was asked]
 The store has the keys of the sessions as text, the requests that wait, and which ones were done. Whoever

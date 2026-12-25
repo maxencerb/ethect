@@ -50,16 +50,15 @@ signer is decided where the program runs.
 npm install @ethect/core@alpha effect
 ```
 
-It needs `effect` 4.2.2 or later, and it is ESM only. The library uses no Node API: what
-depends on the platform comes from the layers you provide, such as `FetchHttpClient.layer`.
+It needs `effect` 4.2.2 or later, and it is ESM only. The library uses no Node API:
+it asks nodes with the `fetch` and the `WebSocket` that browsers, Node, Bun and Deno have.
 
 ## A program
 
 Read a balance of USDC, and send half of it.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer } from "effect";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -76,13 +75,10 @@ const program = Effect.gen(function* () {
 });
 
 // A key and a node, both read from the environment as secrets.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
 
 const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```

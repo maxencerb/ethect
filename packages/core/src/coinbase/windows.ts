@@ -30,8 +30,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { type Ask, asking } from "../internal/fetch.ts";
 import { failureOf } from "../internal/rejection.ts";
 import type { Blocked } from "./CoinbaseWallet.ts";
 import { type Failure, internal, Refused, rejected, unopened } from "./failures.ts";
@@ -137,16 +136,17 @@ const sharing = ["", "unsafe-none", "same-origin-allow-popups"];
 
 /** The policy of this page that cuts its popups off, asked of its own server. */
 const cutting = Effect.fnUntraced(
-  function* (client: HttpClient.HttpClient): Effect.fn.Return<string | undefined, unknown> {
+  function* (ask: Ask): Effect.fn.Return<string | undefined, unknown> {
     const here = globalThis.location as Location | undefined;
     if (here === undefined) return undefined;
-    const response = yield* client.execute(
-      HttpClientRequest.head(`${here.origin}${here.pathname}`),
+    const said = yield* ask(
+      `${here.origin}${here.pathname}`,
+      { method: "HEAD" },
+      async ({ headers }) => headers.get("cross-origin-opener-policy"),
     );
-    const policy = (response.headers["cross-origin-opener-policy"] ?? "").split(";")[0]!.trim();
+    const policy = (said ?? "").split(";")[0]!.trim();
     return sharing.includes(policy) ? undefined : policy;
   },
-  Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
   Effect.timeoutOption(HEADERS),
   Effect.map(Option.getOrUndefined),
   Effect.orElseSucceed(() => undefined),
@@ -156,9 +156,9 @@ export const make = Effect.fnUntraced(function* (options: {
   readonly url: string;
   readonly app: Protocol.App;
   readonly loadTimeout: Duration.Input;
-}): Effect.fn.Return<Windows, never, Popup | HttpClient.HttpClient | Scope.Scope> {
+}): Effect.fn.Return<Windows, never, Popup | Scope.Scope> {
   const popup = yield* Popup;
-  const client = yield* HttpClient.HttpClient;
+  const ask = yield* asking;
   const scope = yield* Effect.scope;
   const blocked = yield* SubscriptionRef.make<Blocked | undefined>(undefined);
   let listeners = 0;
@@ -268,7 +268,7 @@ export const make = Effect.fnUntraced(function* (options: {
       Effect.repeat({ until: (gone) => gone }),
       Effect.andThen(
         Effect.suspend(() =>
-          Deferred.isDoneUnsafe(loaded) ? Effect.succeed(undefined) : cutting(client),
+          Deferred.isDoneUnsafe(loaded) ? Effect.succeed(undefined) : cutting(ask),
         ),
       ),
       Effect.flatMap((policy) =>

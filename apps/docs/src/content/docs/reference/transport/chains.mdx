@@ -139,25 +139,29 @@ const Chains = Transport.chains([
 The list is an array like another: kept in a variable, built from a config, or mapped. Its
 layer still says what each of its transports needs.
 
-```ts {7,9,13,17}
+```ts {8-12,14,18,22}
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
-// a chain alone, and a chain with its transport
-const chains = [mainnet, base.pipe(Transport.webSocket("wss://base.example"))];
+// a chain alone, and a chain with its transport:
+// this one asks with Effect's client
+const chains = [
+  mainnet,
+  base.pipe(Transport.httpClient("https://base.example")),
+];
 
 const Chains = Transport.chains(chains);
-// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains, never, HttpClient>
 
 // every chain measured
 const Measured = Transport.chains(chains.map(Transport.measured));
-// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains, never, HttpClient>
 
-// An HTTP client is not enough: the WebSocket of Base is still needed.
-const Half = Chains.pipe(Layer.provide(FetchHttpClient.layer));
-// Layer<Transport.Chains, never, WebSocketConstructor>
+// nothing is left to give
+const Live = Chains.pipe(Layer.provide(FetchHttpClient.layer));
+// Layer<Transport.Chains>
 ```
 
 A chain with its transport is no `Chain.Chain`: the type of the list keeps the two apart, and
@@ -174,9 +178,7 @@ with them what each transport needs. See [`Chain.Any`](/reference/chain/#any).
 `Layer<Transport.Chains | Call.Reader, never, R>`
 
 A layer that provides `Transport.Chains` and the reader that batches, which serves every chain,
-and needs what its transports need: an `HttpClient`
-for a chain alone and for [`Transport.http`](/reference/transport/http/), a
-`WebSocketConstructor` for [`Transport.webSocket`](/reference/transport/web-socket/).
+and needs what its transports need: nothing for a chain alone, over HTTP and over a WebSocket.
 
 ## Parameters
 
@@ -377,6 +379,7 @@ their types, it never throws.
 | `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has 1, 8453` |
 | `Transport.http` was given a URL that is absent | `Transport.http was given no URL for chain 1. Give one, or leave Transport.http out: a chain with no transport is read at its public URL.` |
 | `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for chain 1: it starts with https://, or http://` |
+| the variable of [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) is not set | `Transport.httpFromEnv has no URL for chain 1: the variable RPC_URL is not set, or is empty` |
 | a chain was given no transport, and has no URL in `rpc.http` | `Chain 10 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))` |
 
 ## Behavior
@@ -397,8 +400,10 @@ their types, it never throws.
   of a chain around it.
 - **Shared blocks.** [`Block.watch`](/reference/block/) is one stream per transport, so one
   per chain, shared by every part of the program on that chain.
-- **What the transports need is taken where the layer is provided.** The `HttpClient` of the
-  transports is the one `Transport.chains` was built with.
+- **What the transports need is taken where the layer is provided.** The `HttpClient` of a
+  `Transport.httpClient` is the one `Transport.chains` was built with.
+- **A URL is checked where its chain is first used.** A wrong one, or a variable of the environment
+  that is not set, fails what is on that chain with `TransportUnknownChain`. The other chains answer.
 
 ## Errors
 

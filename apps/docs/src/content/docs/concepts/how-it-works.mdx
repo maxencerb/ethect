@@ -198,8 +198,7 @@ client, observed with `effect` 4.1.7 against anvil 1.9.0, do not fit Ethereum no
 - **Its own keep-alive.** Over a socket it sends a ping method nodes do not answer, and the
   connection closes.
 
-ethect keeps what Effect does well underneath: `HttpClient` for requests, `Socket` for
-connections, `Schema` for the boundary, `Stream` for subscriptions, `Layer` for wiring.
+ethect keeps what Effect does well underneath: `Socket` for connections, `Schema` for the boundary, `Stream` for subscriptions, `Layer` for wiring.
 
 ## Next steps
 
