@@ -24,7 +24,6 @@ import {
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { BigDecimal, Cache, Context, Duration, Effect, Exit, Layer, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "../assert.js";
 
 declare const USDC: Address.Address;
@@ -306,9 +305,7 @@ export const Configured = Layer.merge(
 expectType<Same<typeof Configured, Layer.Layer<Transport.Transport | Call.Reader>>>();
 
 // The rules hold on any reader: the cache sits in front of how a request leaves.
-const Lean = Transport.bare(mainnet.pipe(Transport.http(URL))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Lean = Transport.bare(mainnet.pipe(Transport.http(URL)));
 export const Direct = Layer.mergeAll(Lean, Call.direct, Call.caching({ capacity: 200 }));
 
 // The batching reader counts gas: see `gas` on a definition.

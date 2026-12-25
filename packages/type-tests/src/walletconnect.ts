@@ -7,9 +7,7 @@ import { Relay } from "@ethect/walletconnect/relay";
 import * as Entry from "@ethect/walletconnect";
 import * as RelayEntry from "@ethect/walletconnect/relay";
 import { type DateTime, Effect, Layer, Redacted, type Scope, type Stream } from "effect";
-import type { HttpClient } from "effect/http";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
-import type { WebSocketConstructor } from "effect/socket/Socket";
 import { expectType, type Same } from "./assert.js";
 
 expectType<Same<keyof typeof Entry, "WalletConnect">>();
@@ -27,12 +25,7 @@ const metadata: WalletConnect.Metadata = {
 
 const chains = [mainnet, base] as const;
 export const Live = WalletConnect.layer({ projectId: "abc", metadata, chains });
-expectType<
-  Same<
-    typeof Live,
-    Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore | WebSocketConstructor>
-  >
->();
+expectType<Same<typeof Live, Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore>>>();
 // @ts-expect-error a wallet shows who asks: an app has to say it
 WalletConnect.layer({ projectId: "abc", chains });
 // @ts-expect-error a wallet is asked for the chains of the app
@@ -44,12 +37,7 @@ WalletConnect.layer({ projectId: "abc", metadata, chains: [] });
 export const Own = WalletConnect.onRelay({ metadata, chains }).pipe(
   Layer.provide(Relay.acrossTabs(Relay.webSocket({ url: Redacted.make("wss://relay.example") }))),
 );
-expectType<
-  Same<
-    typeof Own,
-    Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore | WebSocketConstructor>
-  >
->();
+expectType<Same<typeof Own, Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore>>>();
 expectType<Same<typeof Relay.memory, Layer.Layer<Relay.Relay>>>();
 export const Tested = WalletConnect.onRelay({ metadata, chains, methods: ["personal_sign"] }).pipe(
   Layer.provide(Relay.memory),
@@ -145,7 +133,7 @@ expectType<
       | Transport.Chains
       | Call.Reader,
       never,
-      KeyValueStore | WebSocketConstructor | HttpClient.HttpClient
+      KeyValueStore
     >
   >
 >();
