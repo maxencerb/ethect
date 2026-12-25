@@ -10,8 +10,8 @@ import { options } from "./app.ts";
 
 const url = new URL("https://keys.coinbase.com/connect?a=b");
 
-/** The window of a page, whose `open` gives `popup`, or refuses. */
-const browser = Effect.fnUntraced(function* (allowed = true) {
+/** The window of a page, whose `open` gives `popup`, or what a browser that refuses gives. */
+const browser = Effect.fnUntraced(function* (refusal?: { readonly gives: unknown }) {
   const page = yield* inPage;
   const popup = {
     closed: false,
@@ -29,7 +29,7 @@ const browser = Effect.fnUntraced(function* (allowed = true) {
     screenY: 20,
     open: (...args: ReadonlyArray<unknown>) => {
       opened.push(args);
-      return allowed ? popup : null;
+      return refusal === undefined ? popup : refusal.gives;
     },
   });
   /** A message a window posts to the page: the popup, or another one. */
@@ -97,19 +97,22 @@ describe("Popup.browser", () => {
     }),
   );
 
-  it.effect("a browser that refuses is `Popup.Refused`, and nothing listens any more", () =>
-    Effect.gen(function* () {
-      const { page } = yield* browser(false);
-      const error = yield* Effect.scoped(Effect.flip(open(() => {})));
-      assert.strictEqual(error._tag, "PopupRefused");
-      assert.instanceOf(error, Popup.Refused);
-      assert.strictEqual(page.listenerCount("message"), 0);
-    }),
-  );
+  // a browser gives `null`, an extension that blocks popups may give anything that is no window
+  for (const gives of [null, undefined, false]) {
+    it.effect(`${gives} for a window is \`Popup.Refused\`, and nothing listens any more`, () =>
+      Effect.gen(function* () {
+        const { page } = yield* browser({ gives });
+        const error = yield* Effect.scoped(Effect.flip(open(() => {})));
+        assert.strictEqual(error._tag, "PopupRefused");
+        assert.instanceOf(error, Popup.Refused);
+        assert.strictEqual(page.listenerCount("message"), 0);
+      }),
+    );
+  }
 
   it.effect("refused in a click, it says what the person can do: of the page, and of a frame", () =>
     Effect.gen(function* () {
-      const { page } = yield* browser(false);
+      const { page } = yield* browser({ gives: null });
       Object.assign(page, { parent: page, navigator: { userActivation: { isActive: true } } });
       const said = Effect.scoped(Effect.flip(open(() => {})));
       const alone = yield* said;

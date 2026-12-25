@@ -3,7 +3,7 @@
  * to which block, so that the next reading goes on from there and takes back what the chain
  * replaced meanwhile.
  */
-import { Effect, Fiber, Stream } from "effect";
+import { Data, Effect, Fiber, Stream } from "effect";
 import * as Block from "../../chain/Block.ts";
 import { again } from "../../chain/retry.ts";
 import { smaller } from "../../internal/bigint.ts";
@@ -23,6 +23,7 @@ import * as Pace from "../range.ts";
 import {
   type Failure,
   type Logs,
+  inOrder,
   near,
   type Options,
   type Range,
@@ -53,13 +54,16 @@ export interface Given {
    *   the log itself was, and so is the same log when it comes back.
    * - A range says what its blocks hold: what was given of them and is not there any more is
    *   given again, as `removed`, oldest first, then what is new.
+   *
+   * None when a log says that blocks were replaced, and that the node did not tell: the logs are
+   * read again, from the ends that are before it.
    */
-  readonly take: (told: Told) => ReadonlyArray<Log.Log>;
+  readonly take: (told: Told) => ReadonlyArray<Log.Log> | undefined;
   /** The lowest block with a log that was given and that is not in these. */
   readonly lacked: (range: Logs) => Known | undefined;
   /** The lowest block with a log that the reading under way took back. */
   readonly lowest: () => bigint | undefined;
-  /** The logs of the blocks before this one were given, and are forgotten: none is taken back. */
+  /** The logs before this block were given, and are forgotten: none is taken back. */
   readonly floor: () => bigint;
   /** How wide a range the node accepts, as the last reading learned it. */
   readonly node: { pace: Pace.Pace | undefined };
@@ -71,12 +75,23 @@ interface Held {
   readonly block: Known;
 }
 
+/** The higher of two blocks. */
+const highest = (a: Known | undefined, b: Known): Known =>
+  a === undefined || b.number > a.number ? b : a;
+
 /** The memory of a source that is asked for the logs from `fromBlock` on. */
 export const from = (fromBlock: bigint): Given => {
   /** The logs given, of the latest blocks: as far back as `Block.watch` follows a reorg. */
   const held = new Map<string, Held>();
-  /** The logs of the blocks before this one were given, and are forgotten. */
-  let floor = fromBlock;
+  /** The last block whose logs were given and are forgotten: when it stands, so do all of those. */
+  let forgotten: Known | undefined;
+  const floor = () => (forgotten === undefined ? fromBlock : forgotten.number + 1n);
+  /** The logs of the blocks before this one were looked at, to forget them. */
+  let looked = fromBlock;
+  /** The block of the last log that is held. It may be gone: then it is looked for again. */
+  let tip: Known | undefined;
+  /** The lowest block of a log that says the blocks that are held were replaced. */
+  let moved: bigint | undefined;
   /** Every log up to this block was given. */
   let done = fromBlock - 1n;
   /** The ends a reading that is over goes on from: those of the last ranges. */
@@ -93,11 +108,22 @@ export const from = (fromBlock: bigint): Given => {
   const reach = (number: bigint) => {
     done = number;
     // not at every block: every log that is held is looked at
-    if (done - BigInt(recent + remembered) < floor) return;
-    floor = done - BigInt(recent);
+    if (done - BigInt(recent + remembered) < looked) return;
+    looked = done - BigInt(recent);
     gone.clear();
-    for (const [key, { block }] of held) if (block.number < floor) held.delete(key);
+    for (const [key, { block }] of held) {
+      if (block.number >= looked) continue;
+      held.delete(key);
+      forgotten = highest(forgotten, block);
+    }
   };
+
+  /** The block of the last log that is held. */
+  const tipOf = () =>
+    [...held.values()].reduce<Known | undefined>(
+      (last, { block }) => highest(last, block),
+      undefined,
+    );
 
   /** A log with its key and its block. None for a log that is in no block. */
   const placed = (log: Log.Log): readonly (readonly [string, Held])[] => {
@@ -106,16 +132,41 @@ export const from = (fromBlock: bigint): Given => {
     return [[keyOf(log), { log, block: { number, hash } }]];
   };
 
-  const told = (log: Log.Log) =>
-    placed(log).flatMap(([key, item]) => {
-      if (log.removed === true ? !held.delete(key) : held.has(key) || gone.has(key)) return [];
-      // before the first block asked for, or given and forgotten
-      if (item.block.number < floor) return [];
-      if (log.removed !== true) held.set(key, item);
-      // the logs of a block come together: those of the blocks before it were all given
-      if (under === undefined) reach(item.block.number - 1n);
-      return [log];
-    });
+  const told = (log: Log.Log): ReadonlyArray<Log.Log> | undefined => {
+    const [at] = placed(log);
+    if (at === undefined) return [];
+    const [key, item] = at;
+    const { number, hash } = item.block;
+    if (log.removed === true ? !held.delete(key) : held.has(key) || gone.has(key)) {
+      // one that was given, and is forgotten, was taken back
+      return log.removed === true && isForgotten(item.block) ? isMoved(number) : [];
+    }
+    if (log.removed !== true) {
+      if (forgotten?.hash === hash) return [];
+      if (tip !== undefined && tip.number >= number && tip.hash !== hash) tip = tipOf();
+      // A node tells its blocks in order, and takes back those it replaced first. One that is below
+      // another that is held was put there by a chain that took the place of it, unannounced.
+      if (tip !== undefined && tip.number >= number && tip.hash !== hash) return isMoved(number);
+      if (isForgotten(item.block)) return isMoved(number);
+      // before the first block asked for
+      if (number < fromBlock) return [];
+      held.set(key, item);
+      tip = item.block;
+    }
+    // the logs of a block come together: those of the blocks before it were all given
+    if (under === undefined) reach(number - 1n);
+    return [log];
+  };
+
+  /** Whether the logs of a block were given, and are forgotten. */
+  const isForgotten = ({ number }: Known) => number >= fromBlock && number < floor();
+
+  /** The chain changed from this block on, or before it. */
+  const isMoved = (number: bigint) => {
+    moved = smaller(number, moved);
+    if (deep >= number) deep = number - 1n;
+    return undefined;
+  };
 
   /** The logs that were given of the blocks from this one on, and that are not in these. */
   const absentFrom = (first: bigint, logs: ReadonlyMap<string, Held>) =>
@@ -128,13 +179,16 @@ export const from = (fromBlock: bigint): Given => {
     // node has told nothing of a block after it.
     const isIn = ([, { block }]: (typeof absent)[number]) => block.number <= range.toBlock;
     const isLast = !("over" in range) && range.head === range.toBlock;
-    const lost = isLast && absent.some(isIn) ? absent : absent.filter(isIn);
+    const lost =
+      isLast && (moved !== undefined || absent.some(isIn)) ? absent : absent.filter(isIn);
+    if (isLast) moved = undefined;
     for (const [key, { block }] of lost) {
       held.delete(key);
       gone.set(key, block.number);
     }
-    const fresh = [...now].filter(([key, { block }]) => block.number >= floor && !held.has(key));
+    const fresh = [...now].filter(([key, { block }]) => block.number >= floor() && !held.has(key));
     for (const [key, item] of fresh) held.set(key, item);
+    tip = tipOf();
     if (!("over" in range)) {
       read = range.ends;
       if (range.head - range.toBlock >= near) deep = range.toBlock;
@@ -155,8 +209,19 @@ export const from = (fromBlock: bigint): Given => {
       const unsure = done - near;
       const sure = under === undefined ? done : unsure > deep ? unsure : deep;
       const blocks = [...read, ...[...held.values()].map(({ block }) => block)];
-      const known = blocks.filter(({ number }) => number <= sure);
-      under = [...new Map(known.map((block) => [block.hash, block])).values()];
+      const isSure = ({ number }: Known) => number <= sure;
+      const last = inOrder(blocks).filter(
+        (block) =>
+          isSure(block) && block.number >= floor() && (moved === undefined || block.number < moved),
+      );
+      const all = [
+        // the first block of all says whether it is the same chain
+        ...read.slice(0, 1).filter(isSure),
+        // and the last one that is forgotten answers for those before it
+        ...(forgotten === undefined ? [] : [forgotten]),
+        ...last.slice(2 - remembered),
+      ];
+      under = [...new Map(all.map((block) => [block.hash, block])).values()];
       gone.clear();
       return under;
     },
@@ -169,7 +234,7 @@ export const from = (fromBlock: bigint): Given => {
           (lowest, block) => (lowest && lowest.number <= block.number ? lowest : block),
           undefined,
         ),
-    floor: () => floor,
+    floor,
     node: { pace: undefined },
     lowest: () => [...gone.values()].reduce<bigint | undefined>((a, b) => smaller(b, a), undefined),
   };
@@ -277,6 +342,9 @@ export const readThen = <E, R>(
     }),
   );
 
+/** How what a source is told ends when a log says that blocks were replaced. */
+class Moved extends Data.TaggedError("Moved") {}
+
 /**
  * A source, from what it is told of. With `Block.Retry`, it is told again after a node that failed:
  * what is remembered of the logs says where to go on from, and none is given twice.
@@ -287,6 +355,15 @@ export const source = (
   logs: (asked) =>
     Stream.suspend(() => {
       const given = from(asked.fromBlock);
-      return again(told(asked, given)).pipe(Stream.map(given.take), Stream.flattenIterable);
+      const live: Stream.Stream<Log.Log, Failure, Transport> = again(told(asked, given)).pipe(
+        Stream.mapEffect((what) => {
+          const logs = given.take(what);
+          return logs === undefined ? Effect.fail(new Moved()) : Effect.succeed(logs);
+        }),
+        Stream.flattenIterable,
+        // told anew, as on a new connection: what is read first says what became of the blocks
+        Stream.catchTag("Moved", () => live),
+      );
+      return live;
     }),
 });

@@ -70,6 +70,7 @@ anvil("CoinbaseWallet", (it) => {
 
         // three calls: one signature, and a handle the node of the wallet is asked about
         const before = yield* Eth.getBalance(bob, "latest");
+        yield* coinbase.close;
         const opened = yield* coinbase.opened;
         const pending = yield* Tx.submit([1n, 2n, 3n].map((value) => ({ to: bob, value })));
         assert.strictEqual(pending._tag, "Handle");
@@ -129,8 +130,10 @@ anvil("CoinbaseWallet", (it) => {
       });
       yield* Effect.gen(function* () {
         yield* connect;
+        yield* coinbase.close;
         const pay = Tx.submit({ to: bob, value: 1n });
         assert.strictEqual((yield* Effect.flip(pay))._tag, "SignerRejected");
+        yield* coinbase.close;
         yield* coinbase.block(true);
         const blocked = yield* Effect.flip(pay);
         assert.strictEqual(blocked._tag, "SignerError");

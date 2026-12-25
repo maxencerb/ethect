@@ -61,6 +61,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         assert.strictEqual((yield* Siwe.verify(signed, expected)).address, alice);
 
         // connected already, it is asked again: the sign-in is another one
+        yield* coinbase.close;
         const again = yield* Siwe.connect(wallet!, yield* fields);
         assert.strictEqual(yield* coinbase.opened, 2);
         assert.strictEqual((yield* Siwe.verify(again, expected)).address, alice);
@@ -101,6 +102,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         yield* Effect.gen(function* () {
           const [wallet] = yield* Wallets.get;
           yield* Connection.connect(wallet!);
+          yield* coinbase.close;
           const signing = yield* Effect.forkChild(prompt(Signer.signMessage("hello")));
           yield* shown(coinbase, "personal_sign");
           assert.isFalse(coinbase.windows[1]!.closed);
@@ -129,6 +131,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
       yield* Effect.gen(function* () {
         const [wallet] = yield* Wallets.get;
         yield* Connection.connect(wallet!);
+        yield* coinbase.close;
         const paying = yield* Effect.forkChild(Tx.send({ to: bob, value: 1n }));
         yield* shown(coinbase, "eth_sendTransaction");
         const signing = yield* Effect.forkChild(prompt(Signer.signMessage("hello")));
