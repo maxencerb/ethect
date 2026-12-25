@@ -74,10 +74,13 @@ const sectionOf = (repoRoot: string): string => {
   return text.split(`${HEADING}\n`)[1]?.split(/^#{2,3} /m)[0] ?? "";
 };
 
+/** The line the page shows in a fence of its own, whatever follows `txt` there. */
+const shownIn = (section: string): string => /^```txt.*\n(.*)\n```$/m.exec(section)?.[1] ?? "";
+
 /** The names of the table of the page: a row gives one thing for each name of its first cell. */
 export const rows = (repoRoot: string): ReadonlyArray<Row> => {
   const section = sectionOf(repoRoot);
-  const [, line = ""] = /^```txt\n(.*)\n```$/m.exec(section) ?? [];
+  const line = shownIn(section);
   return [...section.matchAll(/^\| (`\w+`(?:, `\w+`)*) \| .*?`([^`]+)`/gm)].flatMap(
     ([, names = "", give = ""]) =>
       [...names.matchAll(/\w+/g)].map(([name]) => ({
@@ -109,6 +112,9 @@ export const unmatched = (repoRoot: string, table: ReadonlyArray<Row>): Readonly
   ...(sectionOf(repoRoot).includes(BESIDE[1]!.says)
     ? []
     : [`${PAGE} does not say what a write that is not sent fails with`]),
+  ...(shownIn(sectionOf(repoRoot)).includes(SHOWN)
+    ? []
+    : [`${PAGE} does not show the line of an error that names ${SHOWN}`]),
   ...table
     .filter(({ name }) => !Object.hasOwn(PROGRAMS, name))
     .map(({ name }) => `${PAGE} has a row for ${name}, and scripts/missing.ts no program`),

@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm version" src="https://img.shields.io/npm/v/@ethect/core/alpha?label=npm&color=794db6"></a>
   <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@ethect/core?color=794db6"></a>
-  <a href="https://github.com/maxencerb/ethect/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/ci.yml?branch=main&label=CI"></a>
+  <a href="https://github.com/maxencerb/ethect/actions/workflows/release.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/release.yml?branch=main&label=CI"></a>
   <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/core?color=794db6">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/core?color=794db6"></a>
   <a href="https://ethect.dev"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
@@ -252,9 +252,11 @@ This is a [Vite+](https://viteplus.dev) monorepo on bun workspaces. The tests st
 vp install                            # install dependencies
 vp check                              # format, lint and type check
 vp run --filter './packages/*' test   # the packages' tests: anvil and recorded exchanges, never the network
+vp run test:night                     # the core's again, with all the generated cases that run at night
 vp run -r build                       # build every package, then the documentation site
 vp run ready                          # all of the above, then the type checkers and the documentation's gates
 vp run examples                       # the example apps, on local chains and in a browser
+vp run examples:night                 # the same with the tests that run at night
 vp run dev                            # serve the documentation site
 ```
 
@@ -271,10 +273,15 @@ Two checks are run apart:
 
 ## Continuous integration
 
-[`ci.yml`](.github/workflows/ci.yml) runs what `vp run ready` runs on every pull request and
-on every push to `main`: the tests in two halves, against the anvil they are written for, and the
-check, the build, the type checkers and the docs gates. One more job tests the example
-apps, as `vp run examples` does. It needs Chromium: `bunx playwright install chromium`.
+[`checks.yml`](.github/workflows/checks.yml) has every check, in jobs that run side by side. Together
+they run what `vp run ready` and `vp run examples` run. The apps need Chromium:
+`bunx playwright install chromium`.
+
+| When                       | Workflow                                       | What it does                                                                  |
+| -------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- |
+| A pull request             | [`ci.yml`](.github/workflows/ci.yml)           | The checks. A task whose files did not change is replayed from an earlier run |
+| A push to `main`           | [`release.yml`](.github/workflows/release.yml) | The checks, all of them run, then the version pull request or the publish     |
+| Every night, or when asked | [`night.yml`](.github/workflows/night.yml)     | The checks, and the real wallets. An issue is opened for each job that fails  |
 
 ## Releasing
 
@@ -285,9 +292,9 @@ and [`release.yml`](.github/workflows/release.yml) publishes.
    `vp run changeset`.
 2. On `main`, the workflow opens or updates the pull request "chore(release): version
    packages", which holds the new version and the changelog.
-3. Merging that pull request publishes each package whose version is new, the core first: the
-   checks of CI again, `bun pm pack`, `npm publish` of the tarball, then the tag and the GitHub
-   release.
+3. Merging that pull request publishes each package whose version is new, the core first: once
+   every check has passed, a build of its own, `bun pm pack`, `npm publish` of the tarball, then the
+   tag and the GitHub release.
 
 Publishing uses npm's trusted publishing, so no token is stored anywhere. It needs the trusted
 publisher of each package to be set once on npmjs.com: the repository `maxencerb/ethect` and

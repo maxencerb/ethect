@@ -24,35 +24,11 @@ const proposed = async (seen: Seen, text = LIST) => {
 };
 
 describe.concurrent("in a Safe", () => {
-  test("is connected with no click, and says what the Safe is", async ({ inSafe }) => {
-    const { app } = await inSafe({ threshold: 2 });
-    await expect(app.getByText("2 of 3 owners sign")).toHaveText(
-      "2 of 3 owners sign: olivia.eth, omar.eth, oscar.eth",
-    );
-    await expect(app.getByLabel("This Safe")).toContainText("10,000 USDC");
-    await expect(app.getByLabel("This Safe")).toContainText("100 ETH");
-    // The visitor has MetaMask too. In a Safe, the Safe pays.
-    await expect(app.getByRole("button", { name: "Batching Wallet" })).toHaveCount(0);
-  });
-
-  test("checks the list while it is typed", async ({ inSafe }) => {
-    const { app } = await inSafe({ threshold: 2 });
-    await list(app).fill("nobody.eth, 1\nada.eth, 1.1234567\nada.eth, 9000\ngrace.eth, 9000");
-    const lines = app.getByRole("row");
-    await expect(lines.nth(0)).toContainText("nobody.eth has no address");
-    await expect(lines.nth(1)).toContainText("USDC has 6 decimals at most");
-    await expect(lines.nth(2)).toContainText("0x14dC79964da2C08b23698B3D3cc7Ca32193d9955");
-    await expect(app.getByText("The list pays")).toHaveText(
-      "The list pays 18,000 USDC, and there is 10,000 USDC",
-    );
-    await expect(propose(app)).toBeDisabled();
-  });
-
   test("is signed by one owner, then by another who opens it, and paid", async ({
     app: devnet,
     inSafe,
   }) => {
-    const olivia = await inSafe({ threshold: 2, faster: 10 });
+    const olivia = await inSafe({ threshold: 2 });
     await proposed(olivia);
     const run = runs(olivia.app);
     await expect(run).toHaveAccessibleName(TITLE);
@@ -77,6 +53,32 @@ describe.concurrent("in a Safe", () => {
     await olivia.page.reload();
     await expect(olivia.app.getByText("None waits")).toBeVisible();
     await expect(olivia.app.getByText("What ended before you opened this page")).toBeVisible();
+  });
+});
+
+describe.runIf(process.env["NIGHT"]).concurrent("in a Safe, at night", () => {
+  test("is connected with no click, and says what the Safe is", async ({ inSafe }) => {
+    const { app } = await inSafe({ threshold: 2 });
+    await expect(app.getByText("2 of 3 owners sign")).toHaveText(
+      "2 of 3 owners sign: olivia.eth, omar.eth, oscar.eth",
+    );
+    await expect(app.getByLabel("This Safe")).toContainText("10,000 USDC");
+    await expect(app.getByLabel("This Safe")).toContainText("100 ETH");
+    // The visitor has MetaMask too. In a Safe, the Safe pays.
+    await expect(app.getByRole("button", { name: "Batching Wallet" })).toHaveCount(0);
+  });
+
+  test("checks the list while it is typed", async ({ inSafe }) => {
+    const { app } = await inSafe({ threshold: 2 });
+    await list(app).fill("nobody.eth, 1\nada.eth, 1.1234567\nada.eth, 9000\ngrace.eth, 9000");
+    const lines = app.getByRole("row");
+    await expect(lines.nth(0)).toContainText("nobody.eth has no address");
+    await expect(lines.nth(1)).toContainText("USDC has 6 decimals at most");
+    await expect(lines.nth(2)).toContainText("0x14dC79964da2C08b23698B3D3cc7Ca32193d9955");
+    await expect(app.getByText("The list pays")).toHaveText(
+      "The list pays 18,000 USDC, and there is 10,000 USDC",
+    );
+    await expect(propose(app)).toBeDisabled();
   });
 
   test("is paid at once in a Safe of one owner", async ({ inSafe }) => {
@@ -114,7 +116,7 @@ describe.concurrent("in a Safe", () => {
     app: devnet,
     inSafe,
   }) => {
-    const seen = await inSafe({ threshold: 2, faster: 20 });
+    const seen = await inSafe({ threshold: 2, speed: 20 });
     await devnet.run(seen.safe.batchNext);
     await list(seen.app).fill(LIST);
     await propose(seen.app).click();
@@ -138,7 +140,7 @@ describe.concurrent("in a Safe", () => {
     ["Execute, and fail", "Failed, in 0x"],
   ] as const) {
     test(`says it was not paid, and starts again: ${button}`, async ({ app: devnet, inSafe }) => {
-      const olivia = await inSafe({ threshold: 2, faster: 10 });
+      const olivia = await inSafe({ threshold: 2 });
       await proposed(olivia);
       await expect(runs(olivia.app)).toContainText("Signed by olivia.eth");
       const omar = await olivia.another();
