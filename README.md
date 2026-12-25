@@ -158,7 +158,7 @@ const onDeposit = () => runtime.runPromise(deposit);
 ```
 
 A phone, a passkey and the Safe around the page are in the same list. Put this in the place of
-`Wallets.browser`, with [the layer of each](https://ethect.dev/guides/wallet-selection/#every-kind-of-wallet-in-one-list)
+`Wallets.browser`, with [the layer of each](https://ethect.dev/guides/wallet-selection/#variations)
 below it:
 
 ```ts
