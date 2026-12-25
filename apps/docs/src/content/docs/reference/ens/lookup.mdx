@@ -103,6 +103,8 @@ The id of an EVM chain, as [`Ens.address`](/reference/ens/address/#optionschaini
   gateway its owner chose fails, the account has no `name`. [`Ens.name`](/reference/ens/name/) says why.
 - **A name typed is not always the primary name.** An account can have several: `name` is the one that
   was typed.
+- **An address with `.eth` after it is refused**, unless the name leads to that very address. Strangers
+  hold such names, and would be paid in place of the account that was meant.
 - **A word with no dot is refused.** It is no name people use, and it may be a password typed in the
   wrong field: nothing is sent.
 
@@ -111,6 +113,7 @@ The id of an EVM chain, as [`Ens.address`](/reference/ens/address/#optionschaini
 | Error | Reason | When |
 | --- | --- | --- |
 | `EnsError` | `InvalidName` | it is neither: a mistyped address, a name that does not normalise, a word with no dot. The message is for the person who typed it, and nothing was sent |
+| `EnsError` | `InvalidName` | an address with `.eth` after it was typed, and the name does not lead to that address. The message says where it leads |
 | `EnsError` | `Gateway` | a name was typed, and a gateway it is kept on did not answer |
 | `EnsError` | `Resolver` | a name was typed, and its record is not an address, or the Universal Resolver reverted |
 | `EnsError` | `Resolver` | `chainId` is no chain id: nothing was sent |
