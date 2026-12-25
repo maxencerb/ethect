@@ -96,13 +96,16 @@ const nodeOf = (
 /** Whether a read may share an `eth_call` with others. A deployment has no address to aggregate. */
 const joins = (read: Read) => read.batch && read.to !== undefined;
 
-/** What tells a block from another: a tag, a number, or a hash with what is asked of it. */
+/**
+ * What tells a block from another as a request names it: a tag, a number, a hash with what is
+ * asked of it, or an object with a number, which not every node takes where it takes the number.
+ */
 const nameOf = (block: Read["block"]): string | bigint =>
   typeof block !== "object"
     ? block
     : "blockHash" in block
       ? `${block.blockHash}${block.requireCanonical === true}`
-      : block.blockNumber;
+      : `{${block.blockNumber}}`;
 
 /**
  * The reads that leave together, as their places among `reads`: those that

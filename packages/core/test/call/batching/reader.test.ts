@@ -296,6 +296,8 @@ describe("a group", () => {
           at({ blockHash }),
           // a node checks one, and not the other
           at({ blockHash, requireCanonical: true }),
+          // as each is sent: a node may take a number and no object
+          at({ blockNumber: 6n }),
           at({ blockNumber: 6n }),
           at(6n),
         ],
@@ -307,6 +309,7 @@ describe("a group", () => {
           [{ blockHash }, 2],
           [{ blockHash, requireCanonical: true }, 2],
           [{ blockNumber: "0x6" }, 2],
+          ["0x6", 2],
         ],
       );
     }),
