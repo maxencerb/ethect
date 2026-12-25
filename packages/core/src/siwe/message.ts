@@ -100,6 +100,11 @@ export const parseResult = (text: string): Result.Result<Message, SiweMalformed>
       colon === -1 ? origin : origin.slice(colon + 3),
     );
     const address = yield* readAddress(account);
+    // Some wallets know no sign-in in a text with another form of it, and warn of no other site.
+    const written = Address.checksum(address);
+    if (account !== written) {
+      return yield* wrong("address", account, `written with its EIP-55 checksum, ${written}`);
+    }
 
     // An empty line, then the statement and an empty line, or that last line alone.
     if (lines[2] !== "") return yield* structure(2, "empty");
