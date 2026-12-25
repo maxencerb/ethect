@@ -1997,6 +1997,37 @@ export const signing = {
       },
     ],
   },
+  "reference/signature/from-der": {
+    question: "How do 71 bytes of a KMS become 64?",
+    paths: [
+      {
+        label: "Read",
+        summary: "Read two integers of any length, and write each as 32 bytes.",
+        demo: {
+          api: "Signature.fromDer(der)",
+          moves: [
+            ["decode", "30 45 02 21 00…", "DER", "r:33 s:32"],
+            ["test", ["0 < r < n", "0 < s < n"], "Scalars", "In range"],
+            ["pack", ["r:32", "s:32"], "Bytes", "64"],
+          ],
+        },
+        names: ["Split", "Check", "Write"],
+        steps: [
+          [
+            "Program",
+            "Read `r` and `s`: a number with its first bit set has a zero in front.",
+            "r, s",
+          ],
+          [
+            "Program",
+            "Check that both are above zero and below the order of the curve.",
+            "In range",
+          ],
+          ["Program", "Write each as 32 bytes: what `Signer.fromSign` takes.", "r‖s"],
+        ],
+      },
+    ],
+  },
   "reference/signature/verify": {
     question: "When does verifying a signed digest need a node?",
     paths: [

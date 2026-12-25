@@ -24,6 +24,7 @@ import * as Bytes from "./bytes.ts";
 import { SignatureError } from "./errors.ts";
 import * as Message from "./Message.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
+import * as Der from "./signature/der.ts";
 import * as Written from "./signature/hex.ts";
 import { recoverable } from "./signature/recoverable.ts";
 import * as Validator from "./signature/validator.ts";
@@ -74,6 +75,18 @@ export const fromCompactResult = (compact: Hex.Hex): Result.Result<Signature, Si
  */
 export const fromCompact = (compact: Hex.Hex): Effect.Effect<Signature, SignatureError> =>
   Effect.fromResult(fromCompactResult(compact));
+
+/** {@link fromDer} as a `Result`, for code that is not inside an `Effect`. */
+export const fromDerResult = (der: Hex.Hex | Uint8Array): Result.Result<Hex.Hex, SignatureError> =>
+  Der.fromDer(der);
+
+/**
+ * Reads a signature in DER, the form a KMS answers in, and gives the 64 bytes `r ‖ s` that
+ * `Signer.fromSign` takes. DER has no parity: `Signer.fromSign` and `verify*` find it, and
+ * `recover*` cannot. An `s` in the upper half of the order stays as it is.
+ */
+export const fromDer = (der: Hex.Hex | Uint8Array): Effect.Effect<Hex.Hex, SignatureError> =>
+  Effect.suspend(() => Effect.fromResult(fromDerResult(der)));
 
 const messageDigest = (message: string | { readonly raw: Hex.Hex }) =>
   Result.mapError(Message.digest(message), unsigned);

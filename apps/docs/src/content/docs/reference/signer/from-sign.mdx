@@ -15,34 +15,35 @@ transaction, the message or the typed data, hashes it, and asks for one signatur
 
 ```ts title="treasury.ts"
 import { Config, Effect, Layer } from "effect";
-import { Address, Hex, Signer } from "@ethect/core";
+import { Address, Hex, Signature, Signer } from "@ethect/core";
 
 /**
  * Your KMS client: it gives the public key,
- * and signs a digest with the key it holds.
+ * and signs a digest with the key it holds. Both are in DER.
  */
 declare const kms: {
   publicKey(keyId: string): Promise<Uint8Array>;
   sign(request: {
     readonly keyId: string;
     readonly digest: Uint8Array;
-  }): Promise<{ readonly r: Uint8Array; readonly s: Uint8Array }>;
+  }): Promise<Uint8Array>;
 };
 
 export const Treasury = Layer.unwrap(
   Effect.gen(function* () {
     const keyId = yield* Config.String("KMS_KEY_ID");
-    // 65 bytes: 04, then the two coordinates of the key
     const publicKey = yield* Effect.tryPromise(() => kms.publicKey(keyId));
-    const address = yield* Address.fromPublicKey(Hex.fromBytes(publicKey));
+    // its last 65 bytes: 04, then the two coordinates of the key
+    const point = Hex.fromBytes(publicKey.slice(-65));
+    const address = yield* Address.fromPublicKey(point);
     const sign = (digest: Hex.Hex) =>
       Effect.gen(function* () {
         const bytes = yield* Hex.toBytes(digest);
-        const { r, s } = yield* Effect.tryPromise(() =>
+        const der = yield* Effect.tryPromise(() =>
           kms.sign({ keyId, digest: bytes }),
         );
         // 64 bytes, r then s: the signer finds which of the two points signed
-        return Hex.concat(Hex.fromBytes(r), Hex.fromBytes(s));
+        return yield* Signature.fromDer(der);
       }).pipe(
         Effect.mapError(
           () =>
@@ -59,9 +60,9 @@ export const Treasury = Layer.unwrap(
 const signature = Signer.signMessage("hello").pipe(Effect.provide(Treasury));
 ```
 
-AWS and Google answer in DER. The public key is the last 65 bytes of what they give
-([`Address.fromPublicKey`](/reference/primitives/address/#frompublickey) shows it), and `r` and `s`
-are two integers to read out of the signature, each made 32 bytes long.
+The KMS of AWS and the one of Google sign in DER:
+[`Signature.fromDer`](/reference/signature/from-der/) reads it. A public key in DER ends with the 65
+bytes that [`Address.fromPublicKey`](/reference/primitives/address/#frompublickey) takes.
 
 It sends as [`Signer.privateKey`](/reference/signer/private-key/#under-the-hood) does: the
 fees, the gas and the nonce are asked of the `Transport` of whoever calls it.

@@ -372,6 +372,7 @@ export const parts = [
               { label: "recoverAuthorization", slug: "reference/signature/recover-authorization" },
               { label: "fromHex, toHex", slug: "reference/signature/from-hex" },
               { label: "toCompact, fromCompact", slug: "reference/signature/to-compact" },
+              { label: "fromDer", slug: "reference/signature/from-der" },
               { label: "hashMessage, hashTypedData", slug: "reference/signature/hash-message" },
             ],
           },
