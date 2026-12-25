@@ -39,6 +39,23 @@ describe.concurrent("weth", () => {
     await expect(app.page.locator("#weth")).toHaveText("1");
   });
 
+  test("says that it was sent, and waits for its block while the node is away", async ({ app }) => {
+    await connect(app);
+    await app.run(Anvil.setAutomine(false));
+    await submit(app, "1", "Wrap");
+    await expect(status(app)).toHaveText("Confirm in your wallet…");
+    await app.approve();
+    await expect(status(app)).toHaveText("Sent. Waiting for its block…");
+    await app.faster(10);
+    app.node("down");
+    await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
+    await app.run(Anvil.mine());
+    app.node("up");
+    await expect(status(app)).toHaveText("Wrapped 1 ether");
+  });
+});
+
+describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
   test("says so when the user refuses to connect, then to send", async ({ app }) => {
     await app.page.getByRole("button", { name: "Plain Wallet" }).click();
     await app.reject();
@@ -106,21 +123,6 @@ describe.concurrent("weth", () => {
     await submit(app, "1", "Wrap");
     await expect(status(app)).toHaveText("Checking…");
     await expect(app.page.getByRole("button", { name: "Wrap", exact: true })).toBeDisabled();
-  });
-
-  test("says that it was sent, and waits for its block while the node is away", async ({ app }) => {
-    await connect(app);
-    await app.run(Anvil.setAutomine(false));
-    await submit(app, "1", "Wrap");
-    await expect(status(app)).toHaveText("Confirm in your wallet…");
-    await app.approve();
-    await expect(status(app)).toHaveText("Sent. Waiting for its block…");
-    await app.faster(10);
-    app.node("down");
-    await expect(app.page.getByRole("alert")).toHaveText(/The network does not answer/);
-    await app.run(Anvil.mine());
-    app.node("up");
-    await expect(status(app)).toHaveText("Wrapped 1 ether");
   });
 
   test("asks which of the two when the user presses Enter", async ({ app }) => {

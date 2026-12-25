@@ -37,6 +37,21 @@ describe.concurrent("in a tab", () => {
     await expect(app.page.getByLabel("Payments, one on each line")).toHaveValue("");
   });
 
+  test("does not pay twice from two tabs", async ({ app }) => {
+    await connect(app, "Plain Wallet");
+    await pay(app);
+    await expect(prompt(app)).toBeVisible();
+    const other = await app.page.context().newPage();
+    await other.goto("/");
+    await expect(other.getByRole("status")).toContainText("Another tab is paying this list");
+    for (let left = 3; left > 0; left--) await app.approve();
+    for (const page of [app.page, other]) {
+      await expect(page.getByRole("status")).toContainText("Paid: 3 payments");
+    }
+  });
+});
+
+describe.runIf(process.env["NIGHT"]).concurrent("in a tab, at night", () => {
   test("pays one by one, and says how many are left when it stops", async ({ app }) => {
     await connect(app, "Plain Wallet");
     await pay(app);
@@ -126,19 +141,6 @@ describe.concurrent("in a tab", () => {
     await expect(status(app)).toContainText("this page does not know what it did");
     await app.page.getByRole("button", { name: "They are there" }).click();
     await expect(status(app)).toContainText("1 of 2 payments made, 1 left");
-  });
-
-  test("does not pay twice from two tabs", async ({ app }) => {
-    await connect(app, "Plain Wallet");
-    await pay(app);
-    await expect(prompt(app)).toBeVisible();
-    const other = await app.page.context().newPage();
-    await other.goto("/");
-    await expect(other.getByRole("status")).toContainText("Another tab is paying this list");
-    for (let left = 3; left > 0; left--) await app.approve();
-    for (const page of [app.page, other]) {
-      await expect(page.getByRole("status")).toContainText("Paid: 3 payments");
-    }
   });
 
   test.for(["down", "busy"] as const)(

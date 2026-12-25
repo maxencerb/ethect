@@ -45,7 +45,9 @@ describe.concurrent("what a person reads", () => {
     void send(world, app, Erc20(Addresses.USDC).approve(THIEF, 20_000_000n));
     await expect(title(world)).toHaveText("Let 0x9965…A4dc take 20 USDC");
   });
+});
 
+describe.runIf(process.env["NIGHT"]).concurrent("what a person reads, at night", () => {
   test("a token that calls itself USDC is not called so in the title", async ({ world }) => {
     const app = await open(world);
     const { run } = world;

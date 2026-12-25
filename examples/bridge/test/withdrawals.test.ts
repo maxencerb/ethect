@@ -82,7 +82,9 @@ describe.concurrent("withdrawals", () => {
     await expect(step(app)).toContainText("Time to object");
     await expect(card(app)).not.toContainText("was refused");
   });
+});
 
+describe.runIf(process.env["NIGHT"]).concurrent("withdrawals, at night", () => {
   test("keeps ether for the fee", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await fill(app, ethereum.name, "ETH", "10000");

@@ -48,19 +48,6 @@ const elsewhere = <A, E>(call: Call.Call<A, E>) =>
   });
 
 describe.concurrent("morpho-deposit", () => {
-  test("lists the vaults with their rate, before any wallet", async ({ app }) => {
-    const vault = card(app, STEAKHOUSE);
-    await expect(vault).toContainText("Total deposits");
-    await expect(vault.locator("dd").first()).toHaveText(/^\d+\.\d\d%$/);
-    await expect(vault.locator("form")).toHaveCount(0);
-  });
-
-  test.skipIf(fork)("computes the rate the markets pay, less the fee", async ({ app }) => {
-    // 6% on what is borrowed, 90% of it, compounded, less 5%: (e^0.054 - 1) × 0.95
-    await expect(card(app, STEAKHOUSE).locator("dd").first()).toHaveText("5.27%");
-    await expect(card(app, STEAKHOUSE).locator("dd").nth(1)).toHaveText("52,000,000 USDC");
-  });
-
   test("approves and deposits in one step when the wallet batches", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await submit(app, "Deposit", STEAKHOUSE, "100");
@@ -80,6 +67,60 @@ describe.concurrent("morpho-deposit", () => {
     const [, bob] = await app.run(Eth.accounts());
     const usdc = Erc20(Addresses.USDC);
     expect(await app.run(usdc.allowance(bob!, Addresses.STEAKHOUSE_USDC))).toBe(0n);
+  });
+
+  test("withdraws a part, then everything", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.approve();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    await submit(app, "Withdraw", STEAKHOUSE, "40");
+    await app.approve();
+    await expect(status(app)).toHaveText("Withdrew 40 USDC from Steakhouse USDC");
+    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(59\.99|60) USDC$/);
+    await submit(app, "Withdraw", STEAKHOUSE, "Max");
+    await app.approve();
+    await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
+    const [alice] = await app.run(Eth.accounts());
+    expect(await app.run(Erc20(Addresses.STEAKHOUSE_USDC).balanceOf(alice!))).toBe(0n);
+  });
+
+  for (const [wallet, name] of [
+    ["batching", "Batching Wallet"],
+    ["plain", "Plain Wallet"],
+  ] as const) {
+    test(`finds its transaction again after a reload: ${wallet}`, async ({ app }) => {
+      await connect(app, name);
+      await submit(app, "Deposit", STEAKHOUSE, "100");
+      if (wallet === "plain") await app.approve(); // the approval
+      await expect(status(app)).toContainText("Depositing 100 USDC");
+      await app.run(Anvil.setAutomine(false));
+      await app.approve();
+      await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
+      await app.page.reload();
+      await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
+      await expect(
+        card(app, STEAKHOUSE).getByRole("button", { name: "Deposit USDC" }),
+      ).toBeDisabled();
+      await app.run(Anvil.mine());
+      await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
+      await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
+    });
+  }
+});
+
+describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () => {
+  test("lists the vaults with their rate, before any wallet", async ({ app }) => {
+    const vault = card(app, STEAKHOUSE);
+    await expect(vault).toContainText("Total deposits");
+    await expect(vault.locator("dd").first()).toHaveText(/^\d+\.\d\d%$/);
+    await expect(vault.locator("form")).toHaveCount(0);
+  });
+
+  test.skipIf(fork)("computes the rate the markets pay, less the fee", async ({ app }) => {
+    // 6% on what is borrowed, 90% of it, compounded, less 5%: (e^0.054 - 1) × 0.95
+    await expect(card(app, STEAKHOUSE).locator("dd").first()).toHaveText("5.27%");
+    await expect(card(app, STEAKHOUSE).locator("dd").nth(1)).toHaveText("52,000,000 USDC");
   });
 
   test("says at once that it was clicked, and takes no second click", async ({ app }) => {
@@ -157,22 +198,6 @@ describe.concurrent("morpho-deposit", () => {
     expect(await prompts(app, "plain")).toEqual(Array(3).fill("eth_sendTransaction"));
   });
 
-  test("withdraws a part, then everything", async ({ app }) => {
-    await connect(app, "Batching Wallet");
-    await submit(app, "Deposit", STEAKHOUSE, "100");
-    await app.approve();
-    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
-    await submit(app, "Withdraw", STEAKHOUSE, "40");
-    await app.approve();
-    await expect(status(app)).toHaveText("Withdrew 40 USDC from Steakhouse USDC");
-    await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(59\.99|60) USDC$/);
-    await submit(app, "Withdraw", STEAKHOUSE, "Max");
-    await app.approve();
-    await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
-    const [alice] = await app.run(Eth.accounts());
-    expect(await app.run(Erc20(Addresses.STEAKHOUSE_USDC).balanceOf(alice!))).toBe(0n);
-  });
-
   test.skipIf(fork)("withdraws everything, also what was earned since Max", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await submit(app, "Deposit", STEAKHOUSE, "100");
@@ -237,29 +262,6 @@ describe.concurrent("morpho-deposit", () => {
     await submit(app, "Withdraw", STEAKHOUSE, "50");
     await expect(status(app)).toHaveText(/has lent too much to pay this back now/);
   });
-
-  for (const [wallet, name] of [
-    ["batching", "Batching Wallet"],
-    ["plain", "Plain Wallet"],
-  ] as const) {
-    test(`finds its transaction again after a reload: ${wallet}`, async ({ app }) => {
-      await connect(app, name);
-      await submit(app, "Deposit", STEAKHOUSE, "100");
-      if (wallet === "plain") await app.approve(); // the approval
-      await expect(status(app)).toContainText("Depositing 100 USDC");
-      await app.run(Anvil.setAutomine(false));
-      await app.approve();
-      await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
-      await app.page.reload();
-      await expect(status(app)).toHaveText("Depositing 100 USDC in Steakhouse USDC…");
-      await expect(
-        card(app, STEAKHOUSE).getByRole("button", { name: "Deposit USDC" }),
-      ).toBeDisabled();
-      await app.run(Anvil.mine());
-      await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
-      await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
-    });
-  }
 
   test("shows in a second tab what the first one signed", async ({ app }) => {
     await connect(app, "Batching Wallet");

@@ -11,7 +11,8 @@
   "type": "module",
   "scripts": {
     "ready": "vp check && vp run @ethect/docs#check:format && vp run --filter './packages/*' test && vp run -r build && vp run typecheck:checkers && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
-    "examples": "vp run @ethect/core#build && vp run @ethect/walletconnect#build && vp run --filter './examples/*' typecheck && vp run --filter './examples/*' test",
+    "examples": "vp run @ethect/core#build && vp run @ethect/walletconnect#build && vp run --filter './examples/*' typecheck && vp test run --root examples",
+    "examples:night": "vp run @ethect/core#build && vp run @ethect/walletconnect#build && NIGHT=1 vp test run --root examples",
     "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",
     "dev": "vp run @ethect/docs#dev",
     "prepare": "vp config && vp run @ethect/core#build",

@@ -67,7 +67,9 @@ describe.concurrent("gasless", () => {
     expect(left).toBeLessThan(60);
     expect(left).toBeGreaterThanOrEqual(60 - most);
   });
+});
 
+describe.runIf(process.env["NIGHT"]).concurrent("gasless, at night", () => {
   test("says that it was the gas, when the USDC for it left meanwhile", async ({ person }) => {
     const { app, laptop, fund } = person;
     const { page } = laptop;

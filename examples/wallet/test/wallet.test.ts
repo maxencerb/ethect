@@ -48,6 +48,29 @@ describe.concurrent("the wallet and the shop", () => {
     await expect(activity(wallet)).toContainText("Done");
   });
 
+  test("pays once when it is closed after the yes, and before the answer", async ({ world }) => {
+    const shop = await customer(world);
+    world.node("loses"); // the node has the transaction, and its answer is lost
+    await buy(shop);
+    await say(world.wallet, "Send");
+    await expect(activity(world.wallet)).toContainText("0x");
+    // the hash is written before the bytes leave: the node has to have them
+    const sent = Eth.getTransactionCount(Address.makeUnsafe(world.address), "latest");
+    await expect.poll(() => world.run(sent)).toBe(1);
+    await world.wallet.close();
+
+    world.node("up");
+    const wallet = await world.tab();
+    await unlock(wallet);
+    await expect(status(shop)).toHaveText(/It may have signed and sent it/);
+    await expect(question(wallet)).toHaveCount(0);
+    await expect(activity(wallet)).toHaveCount(1);
+    await expect(activity(wallet)).toContainText("Done");
+    await expect(wallet.getByLabel("Account").locator("strong")).toHaveText(/^9\.98/);
+  });
+});
+
+describe.runIf(process.env["NIGHT"]).concurrent("the wallet and the shop, at night", () => {
   test("tells the app when the person refuses to connect, then to pay", async ({ world }) => {
     const { wallet } = world;
     const shop = await world.shop();
@@ -78,27 +101,6 @@ describe.concurrent("the wallet and the shop", () => {
     await expect(title(wallet)).toHaveText("Give 0.01 ETH");
     await say(wallet, "Send");
     await expect(status(shop)).toHaveText("Thank you! Your rose is on its way");
-  });
-
-  test("pays once when it is closed after the yes, and before the answer", async ({ world }) => {
-    const shop = await customer(world);
-    world.node("loses"); // the node has the transaction, and its answer is lost
-    await buy(shop);
-    await say(world.wallet, "Send");
-    await expect(activity(world.wallet)).toContainText("0x");
-    // the hash is written before the bytes leave: the node has to have them
-    const sent = Eth.getTransactionCount(Address.makeUnsafe(world.address), "latest");
-    await expect.poll(() => world.run(sent)).toBe(1);
-    await world.wallet.close();
-
-    world.node("up");
-    const wallet = await world.tab();
-    await unlock(wallet);
-    await expect(status(shop)).toHaveText(/It may have signed and sent it/);
-    await expect(question(wallet)).toHaveCount(0);
-    await expect(activity(wallet)).toHaveCount(1);
-    await expect(activity(wallet)).toContainText("Done");
-    await expect(wallet.getByLabel("Account").locator("strong")).toHaveText(/^9\.98/);
   });
 
   test("has two apps at once, one question after the other", async ({ world }) => {

@@ -58,7 +58,9 @@ describe.concurrent("swap", () => {
     await app.approve();
     await expect(status(app)).toHaveText(/^Swapped 1 ETH for/);
   });
+});
 
+describe.runIf(process.env["NIGHT"]).concurrent("swap, at night", () => {
   test("says why it cannot swap an amount", async ({ app }) => {
     await connect(app, "Plain Wallet");
     await expect(button(app, "Enter an amount")).toBeDisabled();

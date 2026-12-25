@@ -24,7 +24,9 @@ describe.concurrent("deposits", () => {
     const ether = await app.run(Call.balance(alice).pipe(Transport.on(l2)));
     expect(ether).toBe(10_001n * ETHER + ETHER / 2n);
   });
+});
 
+describe.runIf(process.env["NIGHT"]).concurrent("deposits, at night", () => {
   test("moves a token of 6 decimals, with an approval first", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await fill(app, l2.name, "USDC", "12.345678");
