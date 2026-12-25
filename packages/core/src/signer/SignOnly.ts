@@ -67,7 +67,9 @@ export const fromSign = (signer: DigestAccount): Layer.Layer<Signer | Authorizer
  * that signs authorizations too is an `Authorizer`. Every signature has to recover `address`.
  */
 export const make: {
+  /** An account that signs messages, typed data and authorizations itself, and sends nothing. */
   (account: Omit<AuthorizingAccount, "signTransaction">): Layer.Layer<Signer | Authorizer>;
+  /** An account that signs messages and typed data itself, as a signer that sends nothing. */
   (account: Account): Layer.Layer<Signer>;
 } = (account: Account): Layer.Layer<any> =>
   authorizes(account)

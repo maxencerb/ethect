@@ -24,6 +24,7 @@ export interface permissionSchema extends Schema.Struct<typeof permissionFields>
 
 /** One permission, of a `type` that says what its `data` and the `data` of its policies hold. */
 export const permissionSchema: permissionSchema = Schema.Struct(permissionFields);
+/** One permission, of a `type` that says what its `data` and the `data` of its policies hold. */
 export interface Permission extends Schema.Struct.Type<typeof permissionFields> {}
 
 const payloadFields = {
@@ -42,6 +43,10 @@ export interface payloadSchema extends Schema.Struct<typeof payloadFields> {
  * `account`, or the `wallet` itself.
  */
 export const payloadSchema: payloadSchema = Schema.Struct(payloadFields);
+/**
+ * What to grant: `permissions`, each narrowed by its policies, until `expiry` (a Unix timestamp in
+ * seconds), to `signer`: a `key`, several `keys`, an `account`, or the `wallet` itself.
+ */
 export interface Payload extends Schema.Struct.Type<typeof payloadFields> {}
 
 const fields = {
@@ -68,4 +73,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * account that holds it, if it is not deployed yet.
  */
 export const schema: schema = Schema.Struct(fields);
+/** What the wallet granted, which may be less than asked. */
 export interface PermissionGrant extends Schema.Struct.Type<typeof fields> {}

@@ -28,6 +28,10 @@ export interface configSchema extends Schema.Struct<typeof configFields> {
  * them as it runs.
  */
 export const configSchema: configSchema = Schema.Struct(configFields);
+/**
+ * What each log captures: the stack and the storage unless disabled, the memory and the return data
+ * only when enabled.
+ */
 export interface Config extends Schema.Struct.Type<typeof configFields> {}
 
 // geth 1.16.0 and before write the memory and the storage with no `0x`: so do the clients made of it.
@@ -58,6 +62,10 @@ export interface schema extends Schema.Struct<typeof fields> {
  * and `SSTORE` only, and holds every slot the contract touched so far.
  */
 export const schema: schema = Schema.Struct(fields);
+/**
+ * One executed opcode, with the state it ran on: the gas left, the stack from bottom to top and the
+ * memory in 32-byte words.
+ */
 export interface StructLog extends Schema.Struct.Type<typeof fields> {}
 
 const traceFields = {
@@ -73,4 +81,7 @@ export interface traceSchema extends Schema.Struct<typeof traceFields> {
 
 /** The trace of one execution: the gas it used, whether it failed, what it returned and its logs. */
 export const traceSchema: traceSchema = Schema.Struct(traceFields);
+/**
+ * The trace of one execution: the gas it used, whether it failed, what it returned and its logs.
+ */
 export interface Trace extends Schema.Struct.Type<typeof traceFields> {}

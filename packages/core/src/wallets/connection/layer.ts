@@ -92,7 +92,9 @@ const ANSWERS = "10 seconds";
 // `chainChanged` carries what the request of the chain answers.
 const chainOf = Schema.decodeUnknownOption(Wallet.chainId.result);
 
-interface Options {
+/** What a page starts from, and how long it waits for the wallet of the last visit. */
+export interface Options {
+  /** What storage held: `fromCookie` or `fromJson` reads it. Default: disconnected. */
   readonly initial?: State;
   /**
    * How long `reconnect` waits for a wallet to show up, then for its answer. Default 2 seconds.

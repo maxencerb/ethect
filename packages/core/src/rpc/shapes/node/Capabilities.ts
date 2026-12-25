@@ -18,6 +18,7 @@ export interface resourceSchema extends Schema.Struct<typeof resourceFields> {
 
 /** Whether a kind of data is served, from which block, and how old data is dropped. */
 export const resourceSchema: resourceSchema = Schema.Struct(resourceFields);
+/** Whether a kind of data is served, from which block, and how old data is dropped. */
 export interface Resource extends Schema.Struct.Type<typeof resourceFields> {}
 
 const fields = {
@@ -36,4 +37,5 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** The node's head and its retention of each kind of data. */
 export const schema: schema = Schema.Struct(fields);
+/** The node's head and its retention of each kind of data. */
 export interface Capabilities extends Schema.Struct.Type<typeof fields> {}

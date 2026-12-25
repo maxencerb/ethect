@@ -30,4 +30,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * `chainId` defaults to the wallet's current chain.
  */
 export const schema: schema = Schema.Struct(fields);
+/** The token to watch. */
 export interface WatchAsset extends Schema.Struct.Type<typeof fields> {}

@@ -64,7 +64,13 @@ export type State =
   | { readonly _tag: "Idle" }
   | { readonly _tag: "Connecting" }
   | { readonly _tag: "Connected" }
-  | { readonly _tag: "Away"; readonly since: number; readonly error: RelayError };
+  | {
+      readonly _tag: "Away";
+      /** When the connection was lost, in milliseconds since 1970. */
+      readonly since: number;
+      /** Why the last attempt failed. */
+      readonly error: RelayError;
+    };
 
 /**
  * Where the connection to the relay stands: the state there is, and then each one that follows. For
@@ -74,6 +80,7 @@ export const state: Stream.Stream<State, never, Relay> = Stream.unwrap(
   Effect.map(Relay, (relay) => relay.state),
 );
 
+/** Which relay to open a socket to, and how long a call waits for it. */
 export interface Options {
   /** `wss://relay.example.com`. `Redacted` when it holds a key: then no failure shows it. */
   readonly url: string | Redacted.Redacted<string>;

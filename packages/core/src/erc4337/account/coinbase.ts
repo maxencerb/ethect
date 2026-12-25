@@ -44,6 +44,7 @@ import { STUB } from "./stub.ts";
 /** What can own the account: a key, by its address, or a passkey. */
 export type CoinbaseOwner = Address.Address | Credential;
 
+/** Which Coinbase Smart Wallet it is: its owners, its number and its version. */
 export interface CoinbaseOptions {
   /**
    * Every owner the account is deployed with, in their order: each can act alone, and the

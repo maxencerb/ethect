@@ -23,4 +23,5 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** The block fields to replace. */
 export const schema: schema = Schema.Struct(fields);
+/** The block fields to replace. */
 export interface BlockOverride extends Schema.Struct.Type<typeof fields> {}

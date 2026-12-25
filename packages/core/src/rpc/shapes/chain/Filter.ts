@@ -12,6 +12,7 @@ import { optional } from "../../../internal/schema.ts";
 export const topicsSchema = Schema.Array(
   Schema.NullOr(Schema.Union([Hash.schema, Schema.Array(Hash.schema)])),
 );
+/** Topics to match, by position: a hash, several alternatives, or `null` for any value. */
 export type Topics = typeof topicsSchema.Type;
 
 const fields = {
@@ -31,4 +32,8 @@ export interface schema extends Schema.Struct<typeof fields> {
  * of blocks or in the one block with `blockHash`.
  */
 export const schema: schema = Schema.Struct(fields);
+/**
+ * Which logs to match: from one contract or several, by topics, over a range of blocks or in the
+ * one block with `blockHash`.
+ */
 export interface Filter extends Schema.Struct.Type<typeof fields> {}
