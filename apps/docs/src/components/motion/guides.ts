@@ -6,11 +6,11 @@ export const guides = {
     paths: [
       {
         label: "Plain",
-        summary: "Send the bytecode and two arguments, and read the address in the receipt.",
+        summary: "Send the bytecode and its argument, and read the address in the receipt.",
         demo: {
-          api: 'deploySavings("Main", 1000n)',
+          api: "deploySavings(1000n)",
           moves: [
-            ["pack", ["bytecode", "Main, 1000"], "Data", "init code"],
+            ["pack", ["bytecode", "cap 1000"], "Data", "init code"],
             ["Node", "run constructor", "Data", "accepted"],
             ["Node", "send, no to", "Receipt", "0x5fbd…0aa3"],
             ["decode", "receipt", "Savings", "0x5fbd…0aa3"],
@@ -20,8 +20,8 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Write the arguments after the bytecode: `bytecode ‖ abi(name, cap)`.",
-            "Bytecode + arguments",
+            "Write the argument after the bytecode: `bytecode ‖ abi(cap)`.",
+            "Bytecode + argument",
           ],
           [
             "Node",
