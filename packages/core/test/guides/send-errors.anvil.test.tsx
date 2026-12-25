@@ -4,7 +4,6 @@ import type { ComponentType } from "react";
 import {
   Address,
   type Call,
-  type Eip1193,
   Erc20,
   Signer,
   Transport,
@@ -12,12 +11,9 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { AnvilNode, TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
-import { programs } from "../harness/page.ts";
-import { setup } from "../tx/kit.ts";
-import { browser } from "./browser.ts";
-import { asked, eventually } from "./ethect.ts";
+import { dapp, type Options } from "./dapp.ts";
+import { eventually } from "./ethect.ts";
 
 // The files of `guides/send-errors`, taken from the page and rendered by React with the picker of
 // `guides/wallet-selection`, over a wallet of the test and its anvil.
@@ -38,101 +34,50 @@ interface Guide {
     Tx.Failure<unknown>,
     Transport.Transport
   >;
-  readonly runtime: { readonly disposeEffect: Effect.Effect<void> };
 }
 
 const SHOP = Address.makeUnsafe(`0x${"5b".repeat(20)}`);
 const PRICE = 40n;
 
-type Sends = (send: () => Promise<unknown>) => Promise<unknown>;
+const FILES = [
+  "next.ts",
+  "words.ts",
+  "failed.ts",
+  "pay.ts",
+  "PayButton.tsx",
+  "Checkout.tsx",
+  "cost.ts",
+];
 
 /** A visit to the page, connected to a wallet that sends as `sends` says. */
-const visit = ({
-  sends,
+const visit = Effect.fnUntraced(function* ({
   price = PRICE,
   patience = "2 minutes",
   contract,
   ...options
-}: Omit<TestWallet.Options, "accounts"> & {
-  readonly sends?: Sends;
+}: Options & {
   readonly price?: bigint;
   /** The time limit of the page: a test does not wait two minutes for a wallet. */
   readonly patience?: string;
   readonly contract?: Address.Address;
-} = {}) =>
-  Effect.gen(function* () {
-    const { alice, token } = yield* setup;
-    const { httpUrl } = yield* AnvilNode.AnvilNode;
-    const wallet = yield* TestWallet.make({ accounts: [alice], ...options });
-    const { provider } = wallet;
-    const answers: Eip1193.Provider = {
-      request: (args) =>
-        args.method === "eth_sendTransaction" && sends
-          ? sends(() => provider.request(args))
-          : provider.request(args),
-      on: (event, listener) => provider.on(event, listener),
-      removeListener: (event, listener) => provider.removeListener(event, listener),
-    };
-    const page = yield* browser({ wallets: [{ ...wallet, provider: answers }] });
-
-    // the node of the page, that a test takes away
-    let isUp = true;
-    const before = globalThis.fetch;
-    yield* Effect.acquireRelease(
-      Effect.sync(() => {
-        globalThis.fetch = (...args) =>
-          isUp ? before(...args) : Promise.reject(new TypeError("fetch failed"));
-      }),
-      () => Effect.sync(() => void (globalThis.fetch = before)),
-    );
-    const guide = yield* programs<Guide>(
-      "guides/send-errors",
-      [
-        "guides/wallet-selection/app.ts",
-        "guides/wallet-selection/wallet.ts",
-        "guides/wallet-selection/ethect.tsx",
-        "guides/wallet-selection/Account.tsx",
-        "guides/wallet-selection/WalletPicker.tsx",
-        "next.ts",
-        "words.ts",
-        "failed.ts",
-        "pay.ts",
-        "PayButton.tsx",
-        "Checkout.tsx",
-        "cost.ts",
-      ],
-      `import * as Chain from "../../../src/chain/Chain.ts";
-       import { anvil } from "../../../src/chains.ts";
-       export const mainnet = Chain.make({ ...anvil, name: "Ethereum", blockTime: "10 millis", rpc: { http: [${JSON.stringify(httpUrl)}] } });`,
-      {},
-      (code) =>
-        code
-          .replace(/0xA0b8\w{36}/, contract ?? token)
-          .replace("0x…", SHOP)
-          .replace("40_000_000n", `${price}n`)
-          .replace("2 minutes", patience),
-    );
-    yield* Effect.addFinalizer(() => guide.runtime.disposeEffect);
-    yield* page.render(<guide.Checkout />);
-    yield* page.click("Test wallet");
-    yield* page.shows(Address.checksum(alice));
-    return {
-      ...guide,
-      alice,
-      token,
-      page,
-      up: (now: boolean) => Effect.sync(() => void (isUp = now)),
-      paid: Erc20(token).balanceOf(SHOP),
-      /** How many times the wallet was asked for the payment. */
-      prompts: Effect.map(
-        asked(wallet),
-        (methods) => methods.filter((method) => method === "eth_sendTransaction").length,
-      ),
-    };
-  });
+} = {}) {
+  const app = yield* dapp(options);
+  const { alice, page, token } = app;
+  const guide = yield* app.visit<Guide>("guides/send-errors", FILES, (code) =>
+    code
+      .replace(/0xA0b8\w{36}/, contract ?? token)
+      .replace("0x…", SHOP)
+      .replace("40_000_000n", `${price}n`)
+      .replace("2 minutes", patience),
+  );
+  yield* page.render(<guide.Checkout />);
+  yield* page.click("Test wallet");
+  yield* page.shows(Address.checksum(alice));
+  return { ...app, ...guide, paid: Erc20(token).balanceOf(SHOP) };
+});
 
 const refuses =
-  (code: number, message: string): Sends =>
+  (code: number, message: string): NonNullable<Options["sends"]> =>
   () =>
     Promise.reject({ code, message });
 

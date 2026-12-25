@@ -167,7 +167,7 @@ the money still goes. Put the limit on `Tx.wait`, as above.
 | `SignerError` | no wallet, another chain, not enough ether | show `message`: [Failed sends](/guides/send-errors/) has the sentences |
 | `RpcError`, `TransportError` | the node did not answer. Nothing was sent | send again |
 | `TxDropped` | another transaction took its place | it is over: send again if it is still wanted |
-| `TxLost`, `TxPartial` | it may have been sent, or a part of the list was | do not send again before you [know what was sent](/guides/send-once/) |
+| `TxLost`, `TxPartial` | it may have been sent, or a part of the list was | do not send again before you [know what was sent](/guides/send-errors/#when-it-fails) |
 
 [Every failure](/reference/tx/failures/) has its fields in the reference.
 

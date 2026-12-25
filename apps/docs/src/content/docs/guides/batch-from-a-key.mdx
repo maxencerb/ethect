@@ -209,7 +209,7 @@ const either = (amount: bigint) =>
 | `TxReverted` | one call failed, so none happened. It is usually found before anything is sent | show `message`. `reason` is [the error of the contract](/guides/errors/) |
 | `SignerError` | not enough ether, or no key | show `message` |
 | `SignerRejected` | the person said no in their wallet | let them click again |
-| `TxLost` | it may have been sent | [know what was sent](/guides/send-once/) before you send again |
+| `TxLost` | it may have been sent | [know what was sent](/guides/send-errors/#when-it-fails) before you send again |
 
 ## Under the hood
 
