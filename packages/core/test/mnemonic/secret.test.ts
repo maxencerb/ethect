@@ -6,7 +6,7 @@ import { Hex, Signer } from "../../src/index.ts";
 import { Mnemonic } from "../../src/mnemonic.ts";
 import { english } from "../../src/mnemonic/wordlists/english.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
-import { residue } from "../harness/residue.ts";
+import { residue, residueOfInterrupts } from "../harness/residue.ts";
 import { given } from "./kit.ts";
 
 const junk = "test test test test test test test test test test test junk";
@@ -104,6 +104,17 @@ describe("a seed phrase stays secret", () => {
       }
       for (const [name, secret] of Object.entries(secrets))
         assert.strictEqual(left(secret), 0, name);
+    }),
+  );
+
+  it.live("nor the seed of a signer that is interrupted, at any of its steps", () =>
+    Effect.gen(function* () {
+      const phrase = yield* given(junk, english);
+      const seed = Redacted.value(yield* Mnemonic.toSeed(phrase));
+      const building = Signer.accounts.pipe(Effect.provide(Mnemonic.signer(phrase)));
+      const { steps, leaking } = yield* residueOfInterrupts(building, [seed]);
+      assert.isAbove(steps, 40);
+      assert.deepStrictEqual(leaking, []);
     }),
   );
 });

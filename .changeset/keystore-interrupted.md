@@ -2,4 +2,4 @@
 "@ethect/core": patch
 ---
 
-`Keystore.decrypt` wipes the bytes of the key whenever it is interrupted. An interrupt that came between the end of AES and the check of the address left them in memory.
+An interrupt, at any step, leaves none of the bytes that `Keystore.decrypt`, `Keystore.encrypt` and `Mnemonic.signer` make of a key, a password or a seed. `decrypt` left the key when it was interrupted between the end of AES and the check of the address, and `Mnemonic.signer` the seed before the first key was derived.

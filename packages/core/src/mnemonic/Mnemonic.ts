@@ -149,10 +149,11 @@ export const signer = (
 ): Layer.Layer<Layer.Success<ReturnType<typeof Signer.privateKey>>, MnemonicError> =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const seed = yield* toSeed(mnemonic, options);
-      const keys = yield* Effect.forEach(paths, (path) => privateKey(seed, path)).pipe(
+      const keys = yield* Effect.acquireUseRelease(
+        toSeed(mnemonic, options),
+        (seed) => Effect.forEach(paths, (path) => privateKey(seed, path)),
         // this seed is the signer's own, and nothing else is derived from it
-        Effect.ensuring(Effect.sync(() => Redacted.value(seed).fill(0))),
+        (seed) => Effect.sync(() => Redacted.value(seed).fill(0)),
       );
       const local = nonces === undefined ? {} : { nonces };
       // A key that was derived is a key: its signer cannot refuse it.

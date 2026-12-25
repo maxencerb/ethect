@@ -100,11 +100,16 @@ export const encrypt = (
 ): Effect.Effect<string, KeystoreError> =>
   Effect.gen(function* () {
     const subtle = yield* subtleCrypto();
-    const held = Result.getOrUndefined(Result.try((): unknown => Redacted.value(key)));
-    const read = Secp256k1.privateKey(Predicate.isString(held) ? held : "");
-    const bytes = yield* Effect.fromResult(Result.mapError(read, invalidKey));
-    const given = () => bytes;
-    return yield* wiping(given, (key) =>
+    // read inside of `wiping`: an interrupt between the two would leave its bytes. What is no key
+    // gives none, and `addressOf` refuses that
+    const read = () => {
+      const held = Result.getOrUndefined(Result.try((): unknown => Redacted.value(key)));
+      return Result.getOrElse(
+        Secp256k1.privateKey(Predicate.isString(held) ? held : ""),
+        () => new Uint8Array(),
+      );
+    };
+    return yield* wiping(read, (key) =>
       Effect.gen(function* () {
         const address = yield* addressOf(key);
         const kdf: Kdf = { name: "scrypt", ...COST, salt: yield* randomBytes(32) };
