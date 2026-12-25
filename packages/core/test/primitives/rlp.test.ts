@@ -1,6 +1,6 @@
 /** The encoding is tested on bytes, in `test/crypto/rlp.test.ts`. Here it is in hex, for a program. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { fromRlp, toRlp } from "viem";
 import { Hash, Hex, Rlp } from "../../src/index.ts";
 import { nested } from "../harness/nested.ts";
@@ -104,4 +104,14 @@ describe("Rlp", () => {
         assert.include((yield* Effect.flip(Rlp.decode(rlp as Hex.Hex))).message, says);
     }),
   );
+
+  it("fails on what is no text and no list, and throws nothing", () => {
+    for (const given of [undefined, null, 5, {}, Object.create(null), [Object.create(null)]])
+      for (const read of [Rlp.encodeResult, Rlp.decodeResult] as ReadonlyArray<
+        (given: never) => Result.Result<unknown, Rlp.Error>
+      >) {
+        const said = read(given as never);
+        assert.strictEqual(Result.isFailure(said) && said.failure._tag, "RlpError");
+      }
+  });
 });

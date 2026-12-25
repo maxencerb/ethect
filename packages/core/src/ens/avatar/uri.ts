@@ -5,7 +5,7 @@
 import { Option } from "effect";
 import * as Base64 from "effect/encoding/Base64";
 
-/** Where `ipfs://` and `ar://` URIs are loaded from. */
+/** Where content on IPFS and Arweave is loaded from, when the program says so. */
 export interface Gateways {
   readonly ipfs?: string | undefined;
   readonly arweave?: string | undefined;
@@ -53,10 +53,11 @@ export const imageAt = (uri: string, gateways: Gateways): Option.Option<string> 
   );
 
 /**
- * Where a URI points. An `http` or `https` URL is itself. `ipfs://`, `ipns://`,
- * a bare content identifier and a URL of any IPFS gateway go through the IPFS
- * gateway. `ar://` goes through the Arweave gateway. A `data:` URI is itself,
- * and so is SVG or JSON written out. Anything else points nowhere.
+ * Where a URI points. An `http` or `https` URL is itself: whoever wrote it chose a host that has
+ * the file. When the program gives a gateway of its own, a URL that names the same content on
+ * another goes through it. `ipfs://`, `ipns://` and a bare content identifier go through the IPFS
+ * gateway, `ar://` through the Arweave gateway. A `data:` URI is itself, and so is SVG or JSON
+ * written out. Anything else points nowhere.
  */
 export const locate = (uri: string, gateways: Gateways): Option.Option<Located> => {
   if (BASE64_DATA.test(uri)) return Option.some({ uri, inline: true, encoded: true });
@@ -65,7 +66,7 @@ export const locate = (uri: string, gateways: Gateways): Option.Option<Located> 
   const { protocol, subpath, target, subtarget = "" } = NETWORK.exec(uri)?.groups ?? {};
   const ipns = protocol === "ipns:/" || subpath === "ipns/";
   const ipfs = protocol === "ipfs:/" || subpath === "ipfs/" || IPFS_HASH.test(uri);
-  if (HTTP.test(uri) && !ipns && !ipfs) {
+  if (HTTP.test(uri) && !(gateways.ipfs && (ipns || ipfs))) {
     return remote(gateways.arweave ? uri.replaceAll(ARWEAVE, arweave) : uri);
   }
   if ((ipns || ipfs) && target) {

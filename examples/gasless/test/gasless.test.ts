@@ -162,7 +162,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("gasless, at night", () => {
     await expect(agreement(page)).toBeVisible();
     const down = (route: Route) => route.abort("connectionrefused");
     await context.route("**/api/gas", down);
-    await laptop.faster(10);
+    await laptop.faster(5);
     const tab = await context.newPage(); // it shows what the first one does
     await tab.goto(page.url());
     await agree(page);

@@ -15,7 +15,7 @@ Someone clicked "Deposit" and it did not work. Was it sent? That decides what yo
 | anything else | no | "Nothing was sent. Try again" |
 
 <Files>
-```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx" {15-18,29}
+```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useState } from "react";
 import { Effect, Schedule } from "effect";
 import { type Address, Erc4626, Tx } from "@ethect/core";
@@ -164,7 +164,7 @@ most ask nothing more of your page. These do:
 Most wallets never say that the account is short of ETH. They show it in their own window, and
 the page only hears that the person closed it: `SignerRejected`. Say it before they click.
 
-```ts title="cost.ts" {8-11}
+```ts title="cost.ts"
 import { Effect } from "effect";
 import { type Address, Call, Tx } from "@ethect/core";
 

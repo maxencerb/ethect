@@ -156,7 +156,7 @@ is milliseconds.
 | It waits for | Up to | Past it |
 | --- | --- | --- |
 | the wallet that was being asked when the page closed, then its answer | `reconnectTimeout` each | goes on as if it had not been asked |
-| the [host](/guides/inside-a-wallet/) of the page to answer without a prompt | `reconnectTimeout` | goes on with the remembered wallet |
+| the [host](/reference/wallets/#the-wallet-a-page-runs-in) of the page to answer without a prompt | `reconnectTimeout` | goes on with the remembered wallet |
 | the user to answer the prompt of the host | no limit | |
 | the host to say its chain, after the prompt | `reconnectTimeout` | goes on with the remembered wallet |
 | the remembered wallet to be among the `Wallets`, unless it was the host | `reconnectTimeout` | `disconnected` |

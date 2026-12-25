@@ -39,7 +39,7 @@ Effect.gen(function* () {
   return yield* Effect.never; // it stays for as long as the page
 }).pipe(Effect.scoped, Effect.provide(Node), Effect.runFork);
 ```
-```tsx title="main.tsx" {5}
+```tsx title="main.tsx"
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 
@@ -160,7 +160,7 @@ export function Pay({ to }: { to: Address.Address }) {
   );
 }
 ```
-```ts title="pay.spec.ts" nocheck {5-8,21-25}
+```ts title="pay.spec.ts" nocheck
 import { expect, test } from "@playwright/test";
 
 test("a payment is sent once the user agrees", async ({ page }) => {

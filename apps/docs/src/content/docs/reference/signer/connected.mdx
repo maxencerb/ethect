@@ -173,7 +173,7 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
 - **`accounts` asks no wallet.** They are the accounts of the state, the active one first.
 - **A signature waits for a reconnection, and for nothing else.** That takes a few seconds at most: see
   [`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional). When the page's
-  [host](/guides/inside-a-wallet/) prompts, it takes as long as the user does.
+  [host](/reference/wallets/#the-wallet-a-page-runs-in) prompts, it takes as long as the user does.
 - **`connecting` is not connected.** Nothing is signed while the user connects a wallet, even when
   another one was connected before. That one is still asked what became of its batches: a
   [`Tx.wait`](/reference/tx/wait/) goes on.

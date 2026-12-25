@@ -439,7 +439,7 @@ that runs [`Connection.watchAsset`](/reference/connection/watch-asset/) asks the
 Show the network fee beside the button. [`Tx.estimate`](/reference/tx/estimate/) takes the same
 `calls`, sends nothing, and works even when the account cannot pay.
 
-```tsx title="Fee.tsx" uses="guides/wallet-selection/ethect.tsx" {16}
+```tsx title="Fee.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useEffect, useState } from "react";
 import { BigDecimal, Effect, Fiber } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
@@ -495,7 +495,7 @@ finds them.
   went to a page that is closed. The button above does not cover this. To cover it, store the
   count of the account before the wallet is asked, and compare it on the next visit.
 
-```ts title="sent.ts" {7-10}
+```ts title="sent.ts"
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

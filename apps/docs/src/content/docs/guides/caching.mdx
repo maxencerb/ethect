@@ -10,7 +10,7 @@ function says how long its answer holds, and every read of it follows that rule.
 no rule is asked at each read.
 
 <Files>
-```ts title="page.ts" {9-12}
+```ts title="page.ts"
 import { Call, Erc20, type Address } from "@ethect/core";
 import { Feed } from "./contracts";
 
@@ -67,7 +67,7 @@ await show(); // the balance and the price
 - **Nothing to set up.** The memory belongs to the process: one per function and per chain, for
   every transport of that chain, on any reader. Any later read of `decimals` at that token gets
   what the first run kept. On a local chain, as `anvil`, each transport keeps its own: see
-  [On a local chain](/guides/cache-rules/#on-a-local-chain).
+  [where a memory lives](/reference/call/caching/#where-a-memory-lives).
 - **Each run sends one request.** The first run also asks the node its chain, once, with
   `eth_chainId`. The two leave together.
 - **The last stage of the scene is `quote`**, in [Read fresh](#read-fresh): the price asked again
@@ -83,11 +83,11 @@ await show(); // the balance and the price
 
 A read with no rule goes to the node as if there were no cache. A read at a block hash is the
 exception: that block never changes, so its answer is kept. See
-[At one block](/guides/cache-rules/#at-one-block).
+[at a block hash](/reference/call/caching/#at-a-block-hash).
 
 Through a wallet given for no chain, such as `Eip1193.layer(provider)`, no rule keeps anything:
 `decimals` is asked at each read. Give the wallet a chain to keep answers:
-[Through a wallet](/guides/cache-rules/#through-a-wallet).
+[what a wallet keeps](/reference/eip1193/#what-it-keeps).
 
 ## Give a function a rule
 
@@ -102,7 +102,7 @@ function.
 | any function, for the whole program | in [`Call.rule`](/reference/call/caching/#rule), given to [`Call.caching`](/reference/call/caching/) |
 
 <Files>
-```ts title="token.ts" {4-6,9-11}
+```ts title="token.ts"
 import { Contract, Erc20, Fn } from "@ethect/core";
 
 // The same ERC-20, with `allowance` kept a minute.
@@ -134,16 +134,16 @@ export const App = Layer.mergeAll(
 - **`timeToLive` takes a duration**, such as `"1 minute"`, or `"Infinity"` for an answer that
   never changes. A duration keeps an answer the contract gave, never a revert. A function of the
   answer can decide for each one: see
-  [How long an answer holds](/guides/cache-rules/#how-long-an-answer-holds).
+  [what a rule says](/reference/fn/rules/#what-a-rule-says).
 - **`Token` is `Erc20` in all but `allowance`.** `Token(token).decimals()` is kept for good, in
   the same memory as `Erc20(token).decimals()`.
 - **The program's rule wins, field by field.** `Call.rule(Feed.latestAnswer, { capacity: 50 })`
   changes the capacity alone, and the price is still kept a minute. The order of every level:
-  [Who decides](/guides/cache-rules/#who-decides).
+  [which rule wins](/reference/call/caching/#which-rule-wins).
 
 ## Read fresh
 
-```ts {7-8,12-13,24}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
 import { Feed } from "./contracts";
@@ -178,7 +178,7 @@ export const approve = (
   stays as it was.
 - **Both go on one read or on a whole program**, and both are options of `Call.all`:
   `fresh: true` and `cache: false`. Every difference between the two:
-  [Read fresh, or past the memory](/guides/cache-rules/#read-fresh-or-past-the-memory).
+  [`Call.fresh`](/reference/call/options/#fresh).
 
 ## Turn it off
 
@@ -201,26 +201,12 @@ A server that renders the page has read the decimals, the symbol and the price a
 what the render kept with the HTML: [`Call.recorded`](/reference/call/dehydrate/#recorded) on the
 server, [`Call.hydrate`](/reference/call/dehydrate/#hydrate) in the browser before its first
 read. The browser runs the same `page`, and asks the balance alone until the price's minute is
-over. See [Send the cache to the browser](/guides/hydrate/).
+over. See [Server rendering](/guides/ssr/).
 
-## Go further
+## Next
 
-[Cache rules in depth](/guides/cache-rules/) has the rest:
-
-- [every value of `timeToLive`](/guides/cache-rules/#how-long-an-answer-holds), and
-  [what the block of a read changes](/guides/cache-rules/#at-one-block);
-- [what a later run asks](/guides/cache-rules/#what-a-later-run-asks), counted on four programs;
-- [a function a token may not have](/guides/cache-rules/#an-answer-that-may-be-missing), with
-  `Fn.optional`;
-- [one piece of information under several
-  names](/guides/cache-rules/#one-piece-of-information-from-several-functions),
-  with `Fn.firstOf`;
-- [reads at each new block](/guides/cache-rules/#follow-the-head);
-- [answers seeded and dropped](/guides/cache-rules/#seed-and-drop) with `Call.cacheOf`;
-- [who decides](/guides/cache-rules/#who-decides) between a read, the program and a definition;
-- [a store](/guides/cache-rules/#a-store) behind the memory, to keep answers across restarts;
-- [a local chain](/guides/cache-rules/#on-a-local-chain), as `anvil`, whose answers stay with
-  each transport;
-- [reads through a wallet](/guides/cache-rules/#through-a-wallet);
-- [what a kept answer changes](/guides/cache-rules/#what-a-kept-answer-changes);
-- [what happens under the hood](/guides/cache-rules/#under-the-hood).
+- [What a rule says](/reference/fn/rules/#what-a-rule-says): every value of `timeToLive`
+- [`Fn.optional`](/reference/fn/optional/): a function a token may not have
+- [`Fn.firstOf`](/reference/fn/first-of/): one piece of information under several names
+- [`Call.cacheOf`](/reference/call/cache/): put an answer in, or drop one
+- [A store](/reference/call/caching/#the-store): keep answers across restarts

@@ -21,10 +21,10 @@ import { Alice } from "../signer/local/kit.ts";
 import { CAP, quickly, sendNow, setup } from "../tx/kit.ts";
 
 // The standards against compiled contracts: the token and the vault of the fixtures, on a node.
-// The two programs are the first of `guides/write-contract` and of `guides/transactions`, as each
-// reads with `Erc20` and `Erc4626` in place of the signatures the page parses.
+// Two programs a reader writes first, with `Erc20` and `Erc4626`: a transfer, then an approval and a
+// deposit.
 
-// --- `guides/write-contract`, `transfer.ts` ----------------------------------------------------------
+// --- a transfer ---------------------------------------------------------------------------------
 
 const transfer = (TOKEN: Address.Address, TO: Address.Address) =>
   Effect.gen(function* () {
@@ -38,7 +38,7 @@ const transfer = (TOKEN: Address.Address, TO: Address.Address) =>
     return { balance, sent: transfer?.value, block: receipt.blockNumber };
   });
 
-// --- `guides/transactions`, `deposit.ts` --------------------------------------------------------
+// --- a deposit ----------------------------------------------------------------------------------
 
 // The standard, and the error this vault reverts with.
 const Vault = Contract.extend(
@@ -84,7 +84,7 @@ anvil("the standards, on a node", (it) => {
     }),
   );
 
-  it.effect("transfer.ts: reads a balance, sends half of it, and decodes the transfer", () =>
+  it.effect("a transfer: reads a balance, sends half of it, and decodes the transfer", () =>
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;
       const result = yield* transfer(token, bob);
@@ -98,7 +98,7 @@ anvil("the standards, on a node", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("deposit.ts: an approval and a deposit, and the vault is its share token", () =>
+  it.effect("a deposit: an approval and a deposit, and the vault is its share token", () =>
     Effect.gen(function* () {
       const { alice, token, vault } = yield* setup;
       assert.strictEqual(yield* Erc4626(vault).asset(), token);

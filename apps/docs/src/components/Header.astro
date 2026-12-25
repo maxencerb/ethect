@@ -6,24 +6,23 @@ import pkg from "@ethect/core/package.json";
 
 import { REPO_URL } from "../../site.mjs";
 import "../styles/navigation.css";
-import { sectionFor, sections } from "./navigation";
+import { tabFor, tabs } from "./navigation";
 import PeakIcon from "./PeakIcon.astro";
 import Sidebar from "./Sidebar.astro";
 import SiteTitle from "./SiteTitle.astro";
 import ThemeSelect from "./ThemeSelect.astro";
 
 const { entry, hasSidebar } = Astro.locals.starlightRoute;
-const section = sectionFor(entry.id);
-const active = section === undefined || section === "Guides" ? section : "Reference";
+const active = tabFor(entry.id);
 ---
 
 <div class="site-bar">
   <SiteTitle />
   <nav class="site-sections print:hidden" aria-label="Sections">
-    {sections.map(({ label, href, tree }) => (
+    {tabs.map(({ label, href, tree }) => (
       <a
         {href}
-        aria-current={active === label ? "true" : undefined}
+        aria-current={active?.tree === tree ? "true" : undefined}
         aria-controls={hasSidebar ? `${tree}-tree` : undefined}
       >
         {label}

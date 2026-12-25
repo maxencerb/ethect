@@ -12,7 +12,7 @@ you get, what the package holds, and what it does not have.
 
 ## What it looks like
 
-```ts {4-5,9-12}
+```ts
 import { Effect } from "effect";
 import { Address, Erc20, Signer, Tx } from "@ethect/core";
 
@@ -51,7 +51,7 @@ and which signer is decided where the program runs: see the
 ### Reads and sends that say what happened
 
 - **Reads merge by themselves.** Reads issued together leave as
-  [one multicall](/guides/reading/), at one block. Nothing has to be gathered by hand.
+  [one multicall](/guides/contracts/), at one block. Nothing has to be gathered by hand.
 - **One line sends, with a key or with a wallet.** [`Tx.send`](/reference/tx/send/) signs,
   sends and waits. Several calls are one prompt on a wallet that batches.
 - **Errors are values.** No effect throws. The custom error of a contract is a
@@ -62,7 +62,7 @@ and which signer is decided where the program runs: see the
 
 - **Found, connected and followed.** The [installed wallets](/reference/wallets/) announce
   themselves, and a [connection](/reference/connection/) follows the account and the chain.
-  [WalletConnect](/guides/walletconnect/) and
+  [WalletConnect](/walletconnect/guides/connect/) and
   [Coinbase's passkey wallet](/guides/coinbase-wallet/) join the same list.
 - **Users sign in.** [`Siwe`](/guides/sign-in/) has the wallet sign a message, and your server
   checks it: the site, the times, the signature, and a nonce that works once.
