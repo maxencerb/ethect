@@ -11,6 +11,7 @@
  * the signature        a key: recovered here, no request
  *                      a contract: the node is on its chain      Chain
  *                                  and it says yes, one eth_call Signature
+ *                                  as it is, when it is deployed
  * the nonce            is taken: once, and by a sign-in that passed every other rule
  *                                                                Nonce
  * ```
@@ -18,9 +19,13 @@
 import { DateTime, Effect, Result } from "effect";
 import * as Message from "../crypto/Message.ts";
 import * as Signature from "../crypto/Signature.ts";
+import * as Account from "../crypto/signature/account.ts";
 import { recoverable } from "../crypto/signature/recoverable.ts";
+import { ask } from "../internal/ask.ts";
 import { chainId as chainOfTransport } from "../internal/chainId.ts";
+import { getCode } from "../rpc/namespaces/eth/state.ts";
 import type * as Transport from "../transport/Transport.ts";
+import { saysHowToDeploy, withoutDeployment } from "./deployment.ts";
 import { SiweMalformed, type SiweNoncesError, SiweRefused } from "./errors.ts";
 import { called, parse, quoted } from "./message.ts";
 import { Nonces } from "./nonces.ts";
@@ -70,10 +75,8 @@ const isSigned = Effect.fnUntraced(function* (
   signature: Signed["signature"],
 ) {
   const { address, chainId, text } = message;
-  const ofKey = Result.flatMap(Message.digest(text), (digest) =>
-    recoverable(signature, digest, address),
-  );
-  if (Result.isSuccess(ofKey)) return true;
+  const digest = Result.getOrThrow(Message.digest(text)); // a text always has one
+  if (Result.isSuccess(recoverable(signature, digest, address))) return true;
   // Its code, and the owners it has, are those of one chain.
   const asked = yield* chainOfTransport;
   if (asked !== chainId) {
@@ -81,6 +84,12 @@ const isSigned = Effect.fnUntraced(function* (
       { _tag: "Chain" },
       `The signature is of no key: if ${address} is a contract, it is one of chain ${chainId}, and the transport is on chain ${asked}`,
     );
+  }
+  // How to deploy the account (ERC-6492) is a call the sender chose. An account that is there is
+  // asked as it is: such a call, run first, could make it the sender's for the length of the check.
+  if (saysHowToDeploy(signature) && (yield* ask(getCode(address, "latest"))) !== "0x") {
+    const own = withoutDeployment(signature);
+    return own !== undefined && (yield* Account.ask(address, digest, own));
   }
   return yield* Signature.verifyMessage({ address, message: text, signature });
 });
@@ -96,7 +105,8 @@ const isSigned = Effect.fnUntraced(function* (
  * ```text
  * service   Nonces, Transport
  * RPC       none for the signature of a key. Else eth_chainId, once per transport and only
- *           when it was given for no chain, then one eth_call
+ *           when it was given for no chain, then one eth_call. Before it, eth_getCode when the
+ *           signature says how to deploy the account: one that is there is asked as it is
  * ```
  */
 export const verify: (

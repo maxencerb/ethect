@@ -145,6 +145,9 @@ made for another site.
 - **A contract account is asked on its own chain.** Deployed (ERC-1271) or not yet (ERC-6492).
   When the transport is on another chain than the message, it is refused with `Chain`. See
   [accounts that are contracts](/guides/sign-in/#accounts-that-are-contracts).
+- **A contract that is deployed is asked as it is.** A signature of ERC-6492 holds a call that deploys
+  the account, and its sender chose that call. It runs only when nothing is at the address yet: run
+  first on an account that is there, it could change who owns it for the length of the check.
 - **`issuedAt` is not checked.** It is the clock of the user's device. How long a sign-in may
   take is the [lifetime of the nonce](/reference/siwe/nonces/#optionslifetime-optional).
 - **The time is the `Clock` of Effect.** A test moves it with `TestClock`.
@@ -199,11 +202,13 @@ The last two say nothing about the user: answer 500 or 503, and let them try aga
   <Case when="it is the account">no request</Case>
   <Case when="it is not">
     <Request to="node" method="eth_chainId">once per transport, and only when it was given for no chain</Request>
-    <Request to="node" method="eth_call">the validator of ERC-6492: does this contract say yes?</Request>
+    <Request to="node" method="eth_getCode">only when the signature says how to deploy the account</Request>
+    <Request to="node" method="eth_call">the account itself when it is there, else the validator of ERC-6492: is this signature its own?</Request>
     <Case when="no" fails="`SiweRefused`" />
   </Case>
   <Request to="other" label="Siwe.Nonces" method="take(nonce)" gives="the message">whether it was there, and it is no longer</Request>
 </Requests>
 
 The `eth_call` is the one of
-[`Signature.verifyMessage`](/reference/signature/verify-message/#under-the-hood).
+[`Signature.verifyMessage`](/reference/signature/verify-message/#under-the-hood), but for a deployed
+account whose signature says how to deploy it: that one is asked `isValidSignature`, with no validator.

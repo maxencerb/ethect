@@ -7,13 +7,14 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { encodeFunctionData, serializeErc6492Signature } from "viem";
 import { anvil as local, mainnet } from "../../src/chains.ts";
-import { type Address, Signer, Signing, Transport } from "../../src/index.ts";
+import { type Address, type Hex, Signer, Signing, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as Account from "../fixtures/contracts/SmartAccount.ts";
 import * as Factory from "../fixtures/contracts/SmartAccountFactory.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { alice, bob, keyOf } from "../signer/local/kit.ts";
 
@@ -79,6 +80,58 @@ anvil("Siwe.verify on a node", (it) => {
       const verified = yield* Siwe.verify({ message, signature: wrapped }, expected);
       assert.strictEqual(verified.address, account);
       assert.strictEqual(yield* Eth.getCode(account, "latest"), "0x");
+    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+  );
+
+  it.effect("asks a deployed account as it is, whatever call comes with the signature", () =>
+    Effect.gen(function* () {
+      const account = yield* deploy(Account, alice.address);
+      const to = (owner: typeof alice) =>
+        encodeFunctionData({ abi: Account.abi, functionName: "setOwner", args: [owner.address] });
+      const calling = (address: Address.Address, data: Hex.Hex, signature: Hex.Hex) =>
+        serializeErc6492Signature({ address, data, signature });
+
+      // Bob signs for an account he does not own, with a call that would give it to him first.
+      const theirs = yield* signedBy(bob, account);
+      const once = calling(account, to(bob), theirs.signature);
+      for (const signature of [
+        once,
+        calling(account, to(bob), once),
+        calling(account, "0x", once),
+      ]) {
+        const verified = Siwe.verify({ message: theirs.message, signature }, expected);
+        assert.strictEqual(yield* reasonOf(verified), "Signature");
+      }
+
+      // A wallet can go on saying how to deploy an account that is there.
+      const { message, signature } = yield* signedBy(alice, account);
+      const counting = Counting.make();
+      const wrapped = calling(account, "0xdeadbeef", signature);
+      const verified = yield* Siwe.verify({ message, signature: wrapped }, expected).pipe(
+        counting.provide,
+      );
+      assert.strictEqual(verified.address, account);
+      const asked = counting.requests.map(({ method }) => method);
+      assert.deepStrictEqual(asked, ["eth_chainId", "eth_getCode", "eth_call"]);
+    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+  );
+
+  it.effect("refuses bytes that end as a signature with a call and hold none", () =>
+    Effect.gen(function* () {
+      const account = yield* deploy(Account, alice.address);
+      const { message } = yield* signedBy(alice, account);
+      const end = "6492".repeat(16);
+      const word = (digits: string) => digits.padStart(64, "0");
+      const bodies = [
+        "",
+        "ab",
+        word("40"),
+        word("1") + word("f".repeat(64)) + word("f".repeat(64)),
+      ];
+      for (const body of bodies) {
+        const verified = Siwe.verify({ message, signature: `0x${body}${end}` }, expected);
+        assert.strictEqual(yield* reasonOf(verified), "Signature", body);
+      }
     }).pipe(Effect.provide(Siwe.noncesInMemory())),
   );
 
