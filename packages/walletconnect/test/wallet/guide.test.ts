@@ -44,7 +44,10 @@ const open = ({
 
   const App = Layer.effectDiscard(Effect.forkScoped(Wallet.run({ onProposal, onRequest }))).pipe(
     Layer.provideMerge(Wallet.onRelay({ metadata })),
-    Layer.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
+    Layer.provide([
+      Signer.privateKey(key),
+      Transport.chains([mainnet, base].map(Transport.publicNode)),
+    ]),
     Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(store)),
     Layer.provide(Layer.succeed(Relay.Relay)(relay)),
     Layer.provide(FetchHttpClient.layer),
