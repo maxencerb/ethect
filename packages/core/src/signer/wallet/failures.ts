@@ -87,11 +87,13 @@ const because = (reason: SignerError["reason"], what: string, cause: RpcError.Rp
 /**
  * What any request that prompts may be refused with, whatever it asks: a request that is already
  * open, another chain than the wallet is on, or the user's no. The words come before the code:
- * Rabby writes 4001 for a no and for an open request, and while it holds no account.
+ * Rabby writes 4001 for a no and for an open request, and while it holds no account. `chainId` is
+ * the chain it asks its user to go to, when it asks that.
  */
 export const prompted = (
   what: string,
   error: Method.Error,
+  chainId?: number,
 ): SignerRejected | SignerError | undefined => {
   if (error._tag !== "RpcError") return undefined;
   if (Refusals.isPending(error)) return because({ _tag: "RequestPending" }, what, error);
@@ -99,14 +101,17 @@ export const prompted = (
   if (!Refusals.isRejected(error)) return undefined;
   return Refusals.isAccountless(error)
     ? because({ _tag: "Unauthorized" }, what, error)
-    : new SignerRejected({ message: `The user refused to ${what}` });
+    : new SignerRejected({
+        message: `The user refused to ${what}`,
+        ...(chainId !== undefined && { chainId }),
+      });
 };
 
 /** The failure of a request the user answers: a no is `SignerRejected`. */
 export const refusal =
-  (what: string) =>
+  (what: string, chainId?: number) =>
   (error: Method.Error): SignerRejected | SignerError =>
-    prompted(what, error) ??
+    prompted(what, error, chainId) ??
     // no node has a part in it: -32002 is about the request itself
     (error._tag === "RpcError" && error.reason._tag === "ResourceUnavailable"
       ? because({ _tag: "RequestPending" }, what, error)

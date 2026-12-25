@@ -167,7 +167,7 @@ const send = (call: Call.Call<unknown, unknown>) =>
 
 | Asked to switch, the wallet | Failure |
 | --- | --- |
-| has a user who refuses | `SignerRejected` |
+| has a user who refuses | `SignerRejected`, whose `chainId` is that chain. The payment was not shown |
 | does not know the chain | `SignerError` `UnknownChain`: `Connection.switchChain(chain)` offers to add it |
 | says it switched, and is still on another chain two seconds later | `SignerError` `ChainMismatch` |
 
@@ -386,7 +386,7 @@ What the wallet answers, by its error code.
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SignerRejected` | | `4001`: the user refused to sign, to send, or to switch chain |
+| `SignerRejected` | | `4001`: the user refused to sign, to send, or to switch chain. [`chainId`](/reference/signer/#failures) says it was the last |
 | `SignerError` | `Unauthorized` | `4100`: the account is not connected to the app. Also a Rabby that holds no account |
 | `SignerError` | `Disconnected` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `ChainMismatch` | the wallet is on another chain, and stays there. Or it refuses what it is asked to sign, because it is for another chain |

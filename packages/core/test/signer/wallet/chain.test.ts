@@ -199,6 +199,7 @@ describe('Signer.wallet: a wallet on another chain, with "switch"', () => {
       const error = yield* Effect.flip(signer.submit({ ...submission, chainId: 10 }));
       assert.strictEqual(error._tag, "SignerRejected");
       assert.strictEqual(error.message, "The user refused to switch to chain 10");
+      assert.strictEqual(error._tag === "SignerRejected" && error.chainId, 10);
       assert.notInclude(asked(provider), "eth_sendTransaction");
     }).pipe(node()),
   );

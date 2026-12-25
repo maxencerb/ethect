@@ -130,7 +130,11 @@ const add = (chain: Chain.Any) =>
     Wallet.addEthereumChain(offered(chain)),
     "RpcError",
     "TransactionRejected",
-    () => new SignerRejected({ message: `The user refused to add chain ${chain.id}` }),
+    () =>
+      new SignerRejected({
+        chainId: chain.id,
+        message: `The user refused to add chain ${chain.id}`,
+      }),
   );
 
 /**
@@ -165,7 +169,7 @@ export const switchTo = (
     Effect.mapError((error) =>
       error._tag === "SignerError" || error._tag === "SignerRejected"
         ? error
-        : refusal(`switch to chain ${id}`)(error),
+        : refusal(`switch to chain ${id}`, id)(error),
     ),
     Effect.andThen(chainId),
   );

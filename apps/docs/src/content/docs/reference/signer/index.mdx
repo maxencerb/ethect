@@ -250,11 +250,31 @@ are asked once more with a higher tip.
 
 ## Failures
 
-A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`: it has a `message`
-and nothing else. It is a plain class, and
+A user who refuses is `Signer.Rejected`, whose `_tag` is `"SignerRejected"`. It has a `message`, and a
+`chainId` when what they refused is to go to that chain.
+
+A signer asks a wallet to change chain by itself, before the payment. A person who refuses that window
+may never have seen the payment: say why you asked.
+
+```ts
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+
+const pay = (to: Address.Address, value: bigint) =>
+  Tx.send({ to, value }).pipe(
+    Effect.as("Paid"),
+    Effect.catchTag("SignerRejected", ({ chainId }) =>
+      Effect.succeed(
+        chainId === undefined
+          ? "" // they said no to the payment
+          : "This payment is on Base: accept the change of network",
+      ),
+    ),
+  );
+```
+
 [`Err.schema(Signer.Rejected)`](/reference/err/schema/) is its Schema, written as
-`{ "_tag": "SignerRejected", "message": "The user refused to sign" }`. `new`
-checks nothing: with fields of their types, it never throws.
+`{ "_tag": "SignerRejected", "message": "The user refused to sign" }`.
 
 Anything else the signer cannot do is `Signer.Error`, whose `_tag` is `"SignerError"`. It is
 a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is written as its own class, an

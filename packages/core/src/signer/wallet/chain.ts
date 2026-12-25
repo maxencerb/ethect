@@ -129,7 +129,9 @@ export const make = (
           ),
         ),
         Effect.mapError((error) =>
-          error._tag === "SignerError" ? error : refusal(`switch to chain ${chainId}`)(error),
+          error._tag === "SignerError"
+            ? error
+            : refusal(`switch to chain ${chainId}`, chainId)(error),
         ),
       );
 

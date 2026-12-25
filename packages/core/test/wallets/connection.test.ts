@@ -1252,10 +1252,11 @@ describe("Connection.switchChain", () => {
       const refused = yield* Effect.flip(Connection.switchChain(10));
       assert.strictEqual(refused._tag, "SignerRejected");
       assert.strictEqual(refused.message, "The user refused to switch to chain 10");
+      assert.strictEqual(refused._tag === "SignerRejected" && refused.chainId, 10);
       assert.deepStrictEqual(yield* Connection.get, before);
       yield* Connection.connect(adding.wallet);
       const unadded = yield* Effect.flip(Connection.switchChain(base));
-      assert.strictEqual(unadded._tag, "SignerRejected");
+      assert.strictEqual(unadded._tag === "SignerRejected" && unadded.chainId, base.id);
       assert.deepStrictEqual((yield* requests(adding)).slice(2), [
         "wallet_switchEthereumChain",
         "wallet_addEthereumChain",
