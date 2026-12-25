@@ -5,7 +5,6 @@ import {
   type Call,
   Connection,
   Erc20,
-  type Hash,
   Signature,
   Signer,
   Signing,
@@ -160,12 +159,6 @@ const waiting = (safe: Address.Address, usdc: Address.Address) =>
     });
   });
 
-const find = (safe: Address.Address, safeTxHash: Hash.Hash) =>
-  Effect.map(
-    Safe.waiting(safe),
-    Array.findFirst((one) => one.safeTxHash === safeTxHash),
-  );
-
 const approve = (transaction: Safe.Transaction) =>
   Effect.gen(function* () {
     const signed = yield* Safe.sign(transaction);
@@ -222,11 +215,12 @@ anvil("guides/send-from-a-safe", (it) => {
           ]);
           // from a link, by the hash that is in it
           const { safeTxHash } = Option.getOrThrow(Safe.submitted(pending));
-          assert.deepStrictEqual(yield* find(safe, safeTxHash), Option.some(found!.transaction));
+          assert.deepStrictEqual(yield* Safe.get(safe, safeTxHash), found!.transaction);
           yield* approve(found!.transaction);
-          // it leaves the queue with its block
-          yield* Effect.repeat(find(safe, safeTxHash), {
-            until: Option.isNone,
+          // the same link, once it was executed
+          const again = Effect.flatMap(Safe.get(safe, safeTxHash), Safe.status);
+          yield* Effect.repeat(again, {
+            until: ({ _tag }) => _tag === "Executed",
             schedule: Schedule.spaced("10 millis"),
           });
         }).pipe(as(bob));

@@ -46,7 +46,7 @@ show a transaction to a person, to ask several owners, or to do without a servic
 | [`Safe.rejection(transaction)`](/reference/safe/prepare/#rejection) | nothing | An empty transaction that takes the place of another. |
 | [`Safe.nextNonce(safe)`](/reference/safe/prepare/#nextnonce) | the queue, the node | The nonce after the last that waits. |
 | [`Safe.waiting(safe)`](/reference/safe/waiting/) | the queue, the node | What the owners still have to sign or execute. |
-| [`Safe.describe(transaction, contracts?)`](/reference/safe/waiting/#describe) | nothing | What it does and what it pays, a line for each. |
+| [`Safe.describe(transaction, contracts?, options?)`](/reference/safe/waiting/#describe) | nothing | What it does and what it pays, a line for each. |
 | [`Safe.get(safe, safeTxHash)`](/reference/safe/get/) | the queue, the node | The transaction of a hash, executed or not. |
 | [`Safe.sign(transaction, options?)`](/reference/safe/sign/) | an owner, the node | Hashes its fields again, then asks for a signature. |
 | [`Safe.propose(transaction)`](/reference/safe/propose/) | the queue | Leaves it to the other owners. |
@@ -88,6 +88,7 @@ show a transaction to a person, to ask several owners, or to do without a servic
 | [`Safe.Fields`](#safefields) | The ten fields its owners sign. |
 | [`Safe.Action`](#safeaction) | One thing a Safe does. |
 | [`Safe.Described`](/reference/safe/waiting/#safedescribed) | An entry of `Safe.describe`: a call, or a refund. |
+| [`Safe.Token`](/reference/safe/waiting/#safetoken) | A token a program knows, for the amounts of `Safe.describe`. |
 | [`Safe.Refund`](/reference/safe/waiting/#saferefund) | What a Safe pays beside the calls of a transaction. |
 | [`Safe.Confirmation`](#safeconfirmation) | The signature of an owner. |
 | [`Safe.Proposed`](/reference/safe/propose/#safeproposed) | The handle of what was proposed, and what the queue did with it. |

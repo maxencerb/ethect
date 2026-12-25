@@ -109,6 +109,14 @@ for (const call of Safe.describe(transaction, [Erc20(token)])) {
   if (call.name === "deposit") continue;
 }
 
+// the tokens a program lists, for their amounts
+expectType<
+  Same<
+    NonNullable<Parameters<typeof Safe.describe>[2]>["tokens"],
+    ReadonlyArray<Safe.Token> | undefined
+  >
+>();
+
 // --- where it stands: of what was submitted, or of the transaction ---
 expectType<Same<Effect.Success<ReturnType<typeof Safe.status>>, Safe.Status | Safe.Missing>>();
 export const both = [Safe.status(pending), Safe.status(transaction)];

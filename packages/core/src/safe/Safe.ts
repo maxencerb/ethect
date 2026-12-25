@@ -212,6 +212,13 @@ export const prepare: <const Calls extends ReadonlyArray<Call.Call<any, any, any
 export const rejection: (transaction: Transaction) => Effect.Effect<Transaction, SafeError> =
   Transactions.rejection;
 
+/** A token a program knows: what makes its units an amount a person reads. */
+export type Token = {
+  readonly address: Address.Address;
+  readonly symbol: string;
+  readonly decimals: number;
+};
+
 /**
  * What a transaction does and pays, for whoever is about to sign it. Each entry has a `text`: a
  * program that prints them all hides nothing.
@@ -220,12 +227,16 @@ export const rejection: (transaction: Transaction) => Effect.Effect<Transaction,
  * contracts given, each at its address, and those of the Safe itself. A call to anything else has
  * no `name`. When somebody asked for a refund, it is the last entry.
  *
+ * `tokens` are those whose amounts are said with their symbol too, after the units: `5000000 = 5
+ * USDC`. Give the ones your program lists: a token says of itself whatever it likes.
+ *
  * It asks nothing, and never fails: a call whose bytes are not exactly what its function writes
  * has no name either.
  */
 export const describe: <const Known extends ReadonlyArray<object> = readonly []>(
   transaction: Pick<Transaction, "safe" | "calls" | "fields">,
   contracts?: Known,
+  options?: { readonly tokens?: ReadonlyArray<Token> },
 ) => ReadonlyArray<Described<Known[number] | Contracts.Bound<typeof SafeContract>>> =
   Describe.describe as never;
 

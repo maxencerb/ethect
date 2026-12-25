@@ -397,9 +397,9 @@ A signature can move everything the Safe holds.
   names another hash than theirs fails with `Mismatch`, before the owner is asked for anything.
 :::
 
-```ts title="review.ts" {9,12-14,25-28,33-34,38-39}
-import { Array, Effect } from "effect";
-import { type Address, Erc20, type Hash } from "@ethect/core";
+```ts title="review.ts"
+import { Effect } from "effect";
+import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 
 // "#42", then "transfer(0x7099…, 2000000000) on 0xA0b8…",
@@ -419,14 +419,6 @@ export const waiting = (safe: Address.Address, usdc: Address.Address) =>
     });
   });
 
-// The hash is the last part of a link of
-// Safe{Wallet}: …&id=multisig_<safe>_<hash>
-export const find = (safe: Address.Address, safeTxHash: Hash.Hash) =>
-  Effect.map(
-    Safe.waiting(safe),
-    Array.findFirst((one) => one.safeTxHash === safeTxHash),
-  );
-
 // The person read it and agrees.
 export const approve = (transaction: Safe.Transaction) =>
   Effect.gen(function* () {
@@ -440,10 +432,13 @@ export const approve = (transaction: Safe.Transaction) =>
   });
 ```
 
-All three run with the signer of the owner itself: `Signer.privateKey(key)`, or `Signer.connected()` in
+Both run with the signer of the owner itself: `Signer.privateKey(key)`, or `Signer.connected()` in
 a page.
 
-- **`find` gives none** for a transaction that was executed, replaced, or never proposed.
+- **From a link,** take the hash at its end, `…&id=multisig_<safe>_<hash>`.
+  [`Safe.get(safe, hash)`](/reference/safe/get/) gives the transaction, executed or not.
+- **To show amounts,** give `Safe.describe` [the tokens you list](/reference/safe/waiting/#safetoken):
+  `2000000000 = 2000 USDC`.
 - **A transaction runs only after those before it.** When it is not its turn, `approve` saves the
   signature and stops. Any owner can execute it later.
 
