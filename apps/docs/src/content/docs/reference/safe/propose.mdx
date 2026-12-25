@@ -45,8 +45,29 @@ A `Tx.Handle` with one field more, `queued`: what the queue did with the transac
 | --- | --- |
 | `"Added"` | the queue did not have it |
 | `"Signed"` | it had it, and has now the signatures that were new |
-| `"Unchanged"` | it had it already, with these signatures. Nobody has to be told |
 | `"Unknown"` | an answer was lost on the way. The queue may have it or not, and may have had it before: [`Safe.status`](/reference/safe/status/) says where it stands |
+| `"Unchanged"` | it had it already, with these signatures |
+
+**Tell the owners on each word but `"Unchanged"`.** A run that lost an answer gets `"Unknown"`, and the
+next one may get `"Unchanged"`. An owner who is told twice looks twice. One who is told nothing signs
+nothing.
+
+```ts
+import { Effect } from "effect";
+import { Safe } from "@ethect/core/safe";
+
+const ask = (
+  signed: Safe.Transaction,
+  tell: (transaction: Safe.Transaction) => Effect.Effect<void>,
+) =>
+  Effect.gen(function* () {
+    const { queued } = yield* Safe.propose(signed);
+    if (queued !== "Unchanged") yield* tell(signed);
+  });
+```
+
+A program that stops between the two lines told nobody, and gets `"Unchanged"` next time. Where that
+matters, write down whom you told.
 
 It is the same handle [`Safe.signer`](/reference/safe/signer/) gives, for
 [`Safe.status`](/reference/safe/status/) and [`Tx.wait`](/reference/tx/wait/). `Tx.wait` asks a

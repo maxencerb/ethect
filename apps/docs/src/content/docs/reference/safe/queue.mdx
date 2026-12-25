@@ -121,7 +121,10 @@ const Queue = SafeQueue.stored.pipe(
 - **It has a row for each signature.** Two owners who sign at the same moment both keep theirs.
 - **What was executed stays in the store.** [`Safe.waiting`](/reference/safe/waiting/) leaves it out:
   it asks the Safe for its nonce.
-- **A row that cannot be read is a failure**, `Unreadable`. It could be a payment that waits.
+- **A row that cannot be read** was cut while it was written, or changed by hand. It is left out with a
+  warning in the log. `Safe.get` of that transaction fails with `Unreadable`: propose it again, and the
+  row is written again.
+- **Two programs that propose the same at once** may both be told `"Added"`.
 - **It lists every key of the store** to find those of a Safe, so give it a store of its own. For many
   Safes, write [a queue of your own](#a-queue-of-your-own), with a column for the Safe.
 
@@ -170,7 +173,9 @@ What a [`Safe.Transaction`](/reference/safe/#safetransaction) holds, without wha
 | `Unauthorized` | the service wants a key, or refuses yours | give one, or a new one |
 | `RateLimited` | too many requests, after the waits it asked for | ask again after the `retryAt` of the reason, a `DateTime.Utc`. Absent when the service did not say |
 | `NotFound` | it has no transaction of this hash | |
+| `LogsMissing` | from [`Safe.get`](/reference/safe/get/#errors): it has none either, and the node cannot say whether the Safe executed it | ask a node that keeps all its logs, before you pay again |
 | `Refused` | it takes no such transaction, or signature. The message has its own words | |
+| `Refused` | it redirects. The message has the host it points to, which is sent nothing: it would see the proposal | give `SafeQueue.at` the new address, when you trust it |
 | `Unavailable` | it did not answer, or answered that it is broken, three times. The store failed, for `SafeQueue.stored` | try later. A given nonce goes on without it |
 | `Unreadable` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/) | |
 

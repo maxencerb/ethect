@@ -53,6 +53,26 @@ const unseen = Effect.fnUntraced(function* (
 const waited = (sent: Effect.Effect<Tx.Pending, any, any>) =>
   Effect.flatMap(sent as Effect.Effect<Tx.Pending>, (pending) => Tx.wait(pending));
 
+const word = (digits: string) => `0x${digits.padStart(64, "0")}` as Hex.Hex;
+
+/** A contract that clears 60 slots. It needs much more gas than it uses: a fifth is given back. */
+const clearing = Effect.gen(function* () {
+  const address = `0x${"4f".repeat(20)}` as Address.Address;
+  const slots = Array.from({ length: 60 }, (_, index) => (index + 1).toString(16).padStart(2, "0"));
+  yield* Anvil.setCode(address, `0x${slots.map((slot) => `600060${slot}55`).join("")}00`);
+  for (const slot of slots) {
+    yield* Anvil.setStorageAt(address, word(slot), word("1"));
+  }
+  return address;
+});
+
+/** Reverts as long as its first slot is empty: a vault that is not open yet. */
+const closed = Effect.gen(function* () {
+  const address = `0x${"4e".repeat(20)}` as Address.Address;
+  yield* Anvil.setCode(address, "0x60005415600857005b60006000fd");
+  return address;
+});
+
 anvil("What an owner of a Safe approves", (it) => {
   it.effect("is no refund that nobody spoke of", () =>
     Effect.gen(function* () {
@@ -171,6 +191,94 @@ anvil("What an owner of a Safe approves", (it) => {
         expect((yield* Safe.info(safe)).nonce).toBe(0);
       }
     }).pipe(quickly),
+  );
+
+  it.effect.each(
+    Safes.versions.flatMap((version) =>
+      [0n, 1n, 100_000n].map((safeTxGas) => ({ version, safeTxGas })),
+    ),
+  )("runs with the gas its calls need, and not what they use: %o", ({ version, safeTxGas }) =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ version, owners: ABC });
+      const to = yield* clearing;
+      const asked = yield* having(yield* Safe.prepare(safe, [{ to, value: 5n }]), { safeTxGas });
+      const signed = yield* Safe.sign(asked).pipe(as(alice));
+      yield* waited(Safe.execute(signed)).pipe(as(Safes.stranger));
+      expect(yield* Safe.status(signed)).toMatchObject({ _tag: "Executed" });
+      expect(yield* Eth.getBalance(to, "latest")).toBe(5n);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is not sent with a gas limit that is too low for its calls", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const to = yield* clearing;
+      const asked = yield* having(yield* Safe.prepare(safe, [{ to, value: 5n }]), {
+        safeTxGas: 1n,
+      });
+      const signed = yield* Safe.sign(asked).pipe(as(alice));
+      const node = Counting.make();
+      const refused = yield* Safe.execute(signed).pipe(
+        Tx.fields({ gas: 250_000n }),
+        node.provide,
+        as(Safes.stranger),
+        Effect.flip,
+      );
+      expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Gas" } });
+      expect(refused.message).toContain("a gas limit of 250000");
+      expect(node.count("eth_sendRawTransaction")).toBe(0);
+      // one that is enough is used as it is
+      const sent = yield* Safe.execute(signed).pipe(
+        Tx.fields({ gas: 700_000n }),
+        Effect.tap((sent) => Tx.wait(sent)),
+        as(Safes.stranger),
+      );
+      const [hash] = sent._tag === "Transactions" ? sent.hashes : [];
+      expect((yield* Eth.getTransactionByHash(hash!))?.gas).toBe(700_000n);
+      expect(yield* Eth.getBalance(to, "latest")).toBe(5n);
+    }).pipe(quickly),
+  );
+
+  it.effect("is not sent by a contract, whose gas nobody can set, when its calls need more", () =>
+    Effect.gen(function* () {
+      const { safe: parent } = yield* Safes.make({ owners: [alice.address] });
+      const { safe } = yield* Safes.make({ owners: ABC, salt: 1n });
+      const to = yield* clearing;
+      const asked = yield* having(yield* Safe.prepare(safe, [{ to, value: 5n }]), {
+        safeTxGas: 1n,
+      });
+      const signed = yield* Safe.sign(asked).pipe(as(alice));
+      const executing = Safe.execute(signed).pipe(Effect.provide(safeOf(parent, alice)));
+      const refused = yield* Effect.flip(executing);
+      expect(refused).toMatchObject({ _tag: "TxUnsupported", reason: { _tag: "Gas" } });
+      expect(refused.message).toContain("from the account of a key");
+      expect((yield* Safe.info(safe)).nonce).toBe(0);
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is proposed by a Safe of several owners, that runs it another day", () =>
+    Effect.gen(function* () {
+      const { safe: parent } = yield* Safes.make({
+        owners: [alice.address, bob.address],
+        threshold: 2,
+      });
+      const { safe } = yield* Safes.make({ owners: ABC, salt: 1n });
+      const to = yield* closed;
+      const asked = yield* having(yield* Safe.prepare(safe, [{ to }]), { safeTxGas: 60_000n });
+      const signed = yield* Safe.sign(asked).pipe(as(carol));
+      // whoever sends it now is told that it fails now
+      const now = yield* Effect.flip(Safe.execute(signed).pipe(as(Safes.stranger)));
+      expect(now).toMatchObject({ _tag: "TxReverted", receipts: [] });
+      const proposed = yield* Safe.execute(signed).pipe(Effect.provide(safeOf(parent, alice)));
+      expect(yield* Safe.status(proposed)).toMatchObject({
+        _tag: "Confirming",
+        notYet: [bob.address],
+      });
+      // and the refusal was of that day
+      yield* Anvil.setStorageAt(to, word("0"), word("1"));
+      yield* waited(Safe.execute(signed)).pipe(as(Safes.stranger));
+      expect(yield* Safe.status(signed)).toMatchObject({ _tag: "Executed" });
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
   it.effect("is what was checked, whatever is done to it meanwhile", () =>
