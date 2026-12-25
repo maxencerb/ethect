@@ -90,7 +90,7 @@ The account that signs.
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
 | `Signer.Error` | `InvalidKey` | what signed for a local signer is not the key of its address |
-| `Signer.Error` | `Unknown` | `raw` is not hex |
+| `Signer.Error` | `Unknown` | `raw` is not hex, or has half a byte: `0x123` |
 
 ## Under the hood
 

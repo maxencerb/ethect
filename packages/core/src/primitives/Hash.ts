@@ -3,6 +3,7 @@
  */
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { Effect, Result } from "effect";
+import * as Bytes from "../crypto/bytes.ts";
 import { typed } from "../internal/quoted.ts";
 import * as Hex from "./Hex.ts";
 
@@ -42,9 +43,12 @@ export const make = (value: string): Effect.Effect<Hash, Hex.InvalidHexError> =>
  */
 export const keccak256 = (bytes: Uint8Array): Hash => Hex.fromBytes(keccak_256(bytes));
 
-/** Keccak-256 of the bytes a hex string stands for, as Solidity hashes a `bytes`. */
+/**
+ * Keccak-256 of the bytes a hex string stands for, as Solidity hashes a `bytes`. Two digits are a
+ * byte: an odd number of them fails.
+ */
 export const keccak256Hex = (hex: Hex.Hex): Effect.Effect<Hash, Hex.InvalidHexError> =>
-  Effect.map(Hex.toBytes(hex), keccak256);
+  Effect.map(Effect.fromResult(Bytes.wholeResult(hex)), keccak256);
 
 const encoder = new TextEncoder();
 

@@ -116,7 +116,7 @@ const signer = Result.isSuccess(recovered) ? recovered.success : undefined;
 | --- | --- |
 | `Signature.Error` | the signature is not 65 bytes of hex, or its `v` is not 0, 1, 27 or 28 |
 | `Signature.Error` | its `r` or its `s` is zero or not below the order of the curve, or no key gives this signature |
-| `Signature.Error` | `raw` is not hex |
+| `Signature.Error` | `raw` is not hex, or has half a byte |
 
 `error.message` says which.
 

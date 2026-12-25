@@ -155,7 +155,8 @@ const isOf = (codeHash: Hash.Hash, code: Hex.Hex) =>
 ```
 
 - **Parameters:** `hex` (`Hex.Hex`).
-- **Returns:** `Effect<Hash.Hash, Hex.InvalidHexError>`. It fails on a string that is no hex.
+- **Returns:** `Effect<Hash.Hash, Hex.InvalidHexError>`. It fails on a string that
+  is no hex, or has half a byte: `0x123`.
 
 ## keccak256Utf8
 

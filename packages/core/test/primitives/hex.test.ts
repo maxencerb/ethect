@@ -111,10 +111,12 @@ describe("Hash.keccak256Hex", () => {
     }),
   );
 
-  it.effect("fails on what is no hex", () =>
+  it.effect("fails on what is no hex, or half a byte", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Hash.keccak256Hex("0xnope"));
       assert.strictEqual(error._tag, "InvalidHexError");
+      const half = yield* Effect.flip(Hash.keccak256Hex("0x123"));
+      assert.strictEqual(half.message, "Expected two hex digits for each byte, got 0x123");
     }),
   );
 });

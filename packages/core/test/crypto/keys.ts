@@ -24,6 +24,11 @@ export const accounts = Array.from({ length: 10 }, (_, addressIndex) => {
 /** A digest, or any other 32 bytes. */
 export const Digest = Hex.sized(32);
 
+/** Bytes of any length, each of two digits: half a byte is refused. */
+export const Whole = Hex.schema.check(
+  Schema.makeFilter((hex) => hex.length % 2 === 0, { expected: "whole bytes" }),
+);
+
 /** A number that picks one of the ten accounts. */
 export const Account = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 9 }));
 

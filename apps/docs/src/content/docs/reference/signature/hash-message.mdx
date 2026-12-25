@@ -85,7 +85,7 @@ const approve = (safe: Address.Address, transaction: Signer.TypedData) =>
 
 | Error | When |
 | --- | --- |
-| `Signature.Error` | `raw` is not hex |
+| `Signature.Error` | `raw` is not hex, or has half a byte |
 | `Signature.Error` | a value of the typed data does not fit its type, or a type is not declared |
 
 ## Under the hood

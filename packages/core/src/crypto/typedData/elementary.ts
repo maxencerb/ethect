@@ -2,7 +2,7 @@
  * The types of Solidity that EIP-712 takes, and their values as it hashes
  * them: each one a 32-byte word, kept here as 64 hex digits.
  */
-import { Predicate, Result } from "effect";
+import { Predicate } from "effect";
 import { word } from "../../internal/integer.ts";
 import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
@@ -68,10 +68,8 @@ export const encoderOf = (type: string): ((value: unknown) => Word | undefined) 
         Predicate.isString(value) ? Hash.keccak256Utf8(value).slice(2) : undefined;
     case "bytes":
       return (value) => {
-        const bytes = Hex.isHex(value) ? Hex.toBytesResult(value) : undefined;
-        return bytes === undefined || Result.isFailure(bytes)
-          ? undefined
-          : Hash.keccak256(bytes.success).slice(2);
+        const bytes = Hex.isHex(value) ? Bytes.whole(value) : undefined;
+        return bytes === undefined ? undefined : Hash.keccak256(bytes).slice(2);
       };
   }
   const fixed = size(type);

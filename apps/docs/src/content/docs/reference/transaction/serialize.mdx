@@ -75,7 +75,7 @@ A transaction before it is signed. What a field may be:
 | --- | --- | --- |
 | `chainId` | `number \| undefined` | every type. `undefined` only in a `legacy` one |
 | `to` | `Address \| undefined` | every type. `undefined` creates a contract, except in `eip4844` and `eip7702` |
-| `data` | `Hex` | every type |
+| `data` | `Hex` | every type. Two digits for each byte |
 | `value` | `bigint` | every type |
 | `nonce` | `number` | every type |
 | `gas` | `bigint` | every type |

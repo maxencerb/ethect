@@ -14,7 +14,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import { type Address, type Hash, Hex, Signature, type Signer } from "../../src/index.ts";
-import { accounts, compact, Digest, mirrored, ok } from "./keys.ts";
+import { accounts, compact, Digest, mirrored, ok, Whole } from "./keys.ts";
 import * as Fixtures from "./typedData.fixtures.ts";
 
 /** 32 bytes that are a key, but for a handful in 2^128: those are skipped. */
@@ -68,7 +68,7 @@ describe("Signature.recover", () => {
     }),
   );
 
-  it.effect.prop("gives who signed raw bytes, as viem does", [Key, Hex.schema], ([key, raw]) =>
+  it.effect.prop("gives who signed raw bytes, as viem does", [Key, Whole], ([key, raw]) =>
     Effect.gen(function* () {
       const account = accountOf(key);
       if (account === undefined) return;
