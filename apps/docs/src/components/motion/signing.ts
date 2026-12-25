@@ -4652,6 +4652,47 @@ export const signing = {
       },
     ],
   },
+  "reference/safe/get": {
+    question: "How is a transaction found once the queue has dropped it?",
+    paths: [
+      {
+        label: "Waiting",
+        summary: "The queue has it, and its hash is computed here.",
+        demo: {
+          api: "Safe.get(safe, 0x9f…e1)",
+          moves: [
+            ["Queue", "get 0x9f…e1", "Found", "#42"],
+            ["test", ["hash of the fields", "0x9f…e1"], "Hash", "The same"],
+          ],
+        },
+        names: ["Ask", "Hash"],
+        steps: [
+          ["Service", "Give the fields and the signatures of this hash.", "SafeQueue.get"],
+          ["Program", "Hash the fields again: they are of this hash.", "EIP-712 hash"],
+        ],
+      },
+      {
+        label: "Executed",
+        summary: "The chain has all of it, in the transaction that ran it.",
+        demo: {
+          api: "Safe.get(safe, 0x9f…e1)",
+          moves: [
+            ["Queue", "get 0x9f…e1", "Fields", "Not there", true],
+            ["Node", "eth_getLogs", "Ran in", "0x51…c4"],
+            ["Node", "0x51…c4", "Fields", "In its calldata"],
+            ["test", ["hash of the fields", "0x9f…e1"], "Hash", "The same"],
+          ],
+        },
+        names: ["Ask", "Logs", "Calldata", "Hash"],
+        steps: [
+          ["Service", "It has dropped the transaction.", "SafeQueueError NotFound"],
+          ["Node", "A log of the Safe has this hash.", "ExecutionSuccess"],
+          ["Node", "Give the transaction that left the log.", "eth_getTransactionByHash"],
+          ["Program", "Read the fields in its calldata, and hash them.", "EIP-712 hash"],
+        ],
+      },
+    ],
+  },
   "reference/safe/sign": {
     question: "What does an owner sign, and who computed it?",
     paths: [

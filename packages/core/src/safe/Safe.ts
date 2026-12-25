@@ -13,6 +13,7 @@
  * | `sign`              | an owner, the node     | hashes its fields again, then asks for a signature     |
  * | `propose`           | the queue              | leaves it to the other owners                          |
  * | `waiting`           | the queue, the node    | what the owners still have to sign or execute          |
+ * | `get`               | the queue, the node    | the transaction of a hash, executed or not             |
  * | `execute`           | whoever pays, the node | runs it, with the signatures it has                    |
  * | `status`, `changes` | the queue, the node    | where it stands                                        |
  */
@@ -35,6 +36,7 @@ import type { Contract as SafeContract } from "./contract.ts";
 import * as Create from "./create.ts";
 import * as Describe from "./describe.ts";
 import * as Execute from "./execute.ts";
+import * as Find from "./find.ts";
 import * as Handle from "./handle.ts";
 import * as Hashes from "./hash.ts";
 import * as Json from "./json.ts";
@@ -321,6 +323,22 @@ export type Proposed = Tx.Handle & {
 export const propose: (
   transaction: Transaction,
 ) => Effect.Effect<Proposed, SafeError | SafeQueueError, SafeQueue.SafeQueue> = Propose.propose;
+
+/**
+ * The transaction of a hash, executed or not: the one a link names, or a line of a journal. The
+ * queue is asked, then the node: what the Safe executed is read from the transaction that executed
+ * it, after every queue has let go of it. What is found has the hash, computed again.
+ *
+ * {@link status} then says where it stands. One that neither has fails with `NotFound`.
+ */
+export const get: (
+  safe: Address.Address,
+  safeTxHash: Hash.Hash,
+) => Effect.Effect<
+  Transaction,
+  SafeError | SafeQueueError | Transport.Error,
+  SafeQueue.SafeQueue | Call.Reader | Transport.Transport
+> = Find.get;
 
 /**
  * What the owners of a Safe still have to sign or execute, by nonce. Each is hashed again: a queue

@@ -83,8 +83,21 @@ const MARGIN = 50n;
 /** The hash an execution log is of: in a topic from 1.4.1, first in the data in 1.3.0. */
 const hashIn = ({ topics, data }: Log.Log): string => topics[1] ?? data.slice(0, 66);
 
+/** One transaction that a Safe ran: the hash its owners signed, and what became of it. */
+export interface Execution {
+  readonly of: string;
+  readonly block: bigint;
+  readonly outcome: { readonly _tag: "Executed" | "Failed"; readonly hash: Hash.Hash };
+}
+
+/** The topics of the logs of its executions. */
+export const RAN = [[Contract.ExecutionSuccess.topic, Contract.ExecutionFailure.topic]] as const;
+
 /** The executions of a Safe among logs. */
-const executions = (safe: Address.Address, logs: ReadonlyArray<Log.Log>) =>
+export const executions = (
+  safe: Address.Address,
+  logs: ReadonlyArray<Log.Log>,
+): ReadonlyArray<Execution> =>
   logs.flatMap((log) => {
     const success = log.topics[0] === Contract.ExecutionSuccess.topic;
     const { blockNumber: block, transactionHash: hash } = log;
@@ -111,10 +124,9 @@ const inLogs: (of: Sent) => Asked = Effect.fnUntraced(function* ({
 }) {
   const now = yield* nonceAt(safe, "latest");
   if (now.nonce <= nonce) return open;
-  const topics = [[Contract.ExecutionSuccess.topic, Contract.ExecutionFailure.topic]];
   const from = smaller(since.block, now.block);
   const logs = yield* between(
-    { address: safe, topics },
+    { address: safe, topics: RAN },
     from > MARGIN ? from - MARGIN : 0n,
     "latest",
   );

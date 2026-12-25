@@ -47,6 +47,7 @@ show a transaction to a person, to ask several owners, or to do without a servic
 | [`Safe.nextNonce(safe)`](/reference/safe/prepare/#nextnonce) | the queue, the node | The nonce after the last that waits. |
 | [`Safe.waiting(safe)`](/reference/safe/waiting/) | the queue, the node | What the owners still have to sign or execute. |
 | [`Safe.describe(transaction, contracts?)`](/reference/safe/waiting/#describe) | nothing | What it does and what it pays, a line for each. |
+| [`Safe.get(safe, safeTxHash)`](/reference/safe/get/) | the queue, the node | The transaction of a hash, executed or not. |
 | [`Safe.sign(transaction, options?)`](/reference/safe/sign/) | an owner, the node | Hashes its fields again, then asks for a signature. |
 | [`Safe.propose(transaction)`](/reference/safe/propose/) | the queue | Leaves it to the other owners. |
 | [`Safe.execute(transaction, options?)`](/reference/safe/execute/) | who pays, the node | Runs it, with the signatures it has. |
