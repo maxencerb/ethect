@@ -1,5 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Block, type Chain, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -31,7 +32,7 @@ const besides = Layer.merge(
   TestSigner.layer({ unattended: true }),
   Layer.succeed(Block.Interval, "20 millis"),
 );
-const platform = NodeServices.layer;
+const platform = Layer.merge(NodeServices.layer, FetchHttpClient.layer);
 
 /** A fresh node for one chain, which is the `Transport`, and what signs for its accounts. */
 export const chain = (chain: Chain.Chain, { fork }: Options = {}) =>

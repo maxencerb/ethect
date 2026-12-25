@@ -1,7 +1,13 @@
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { Context, Effect, Layer, Schema } from "effect";
-import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  FetchHttpClient,
+  HttpRouter,
+  HttpServer,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
 import { Chain, Signer, Transport } from "@ethect/core";
@@ -127,7 +133,7 @@ export const layer = (url: string, knownAs?: `ws://${string}`) => {
       ),
       Layer.provide(Relay.webSocket({ url: knownAs ?? address })),
       Layer.provide(
-        Layer.succeed(Transport.WebSocketConstructor)(
+        Layer.succeed(Socket.WebSocketConstructor)(
           (to) => new WebSocket(to.replace(knownAs ?? address, address)),
         ),
       ),
@@ -139,6 +145,7 @@ export const layer = (url: string, knownAs?: `ws://${string}`) => {
     Layer.provide([KeyValueStore.layerMemory, Transport.chains([node])]),
     Layer.provide(Transport.layer(node)),
     Layer.provideMerge(NodeHttpServer.layer(createServer, { port: 0, host: "127.0.0.1" })),
+    Layer.provide(FetchHttpClient.layer),
   );
 };
 

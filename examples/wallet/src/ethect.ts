@@ -1,4 +1,6 @@
 import { Effect, Fiber, Layer, ManagedRuntime, type Redacted, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { useEffect, useState } from "react";
 import { type Chain, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, base, mainnet } from "@ethect/core/chains";
@@ -37,6 +39,8 @@ const layer = (key: Redacted.Redacted<string>) =>
   Layer.mergeAll(Apps, Signer.privateKey(key), Transport.chains(chains)).pipe(
     Layer.provide([
       Wallets.storage, // where the sessions are, and what was asked and is not answered
+      Socket.layerWebSocketConstructorGlobal,
+      FetchHttpClient.layer,
     ]),
   );
 export type Services = Layer.Success<ReturnType<typeof layer>>;
