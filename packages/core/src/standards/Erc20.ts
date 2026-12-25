@@ -61,19 +61,23 @@ export const decimals = Fn.view("decimals", {
   cache: { timeToLive: "Infinity", capacity: 10_000 },
 });
 
+/** How many tokens there are, in the smallest unit. */
 export const totalSupply = Fn.view("totalSupply", { outputs: uint256 });
 
+/** What an account holds, in the smallest unit of the token. */
 export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [address],
   outputs: uint256,
 });
 
+/** What is left of the amount an owner approved: `spender` can move that much of it. */
 export const allowance = Fn.view<[owner: _, spender: _]>()("allowance", {
   inputs: [address, address],
   outputs: uint256,
 });
 
 // USDT and others return nothing where the EIP says `bool`: a program sends any token one way.
+/** Sends tokens of the account that sends the call: `value` in the smallest unit. */
 export const transfer = orNothing(
   Fn.nonpayable<[to: _, value: _]>()("transfer", {
     inputs: [address, uint256],
@@ -81,6 +85,10 @@ export const transfer = orNothing(
   }),
 );
 
+/**
+ * Lets `spender` move up to `value` of the sender's tokens. It takes the place of the amount
+ * before.
+ */
 export const approve = orNothing(
   Fn.nonpayable<[spender: _, value: _]>()("approve", {
     inputs: [address, uint256],
@@ -88,6 +96,7 @@ export const approve = orNothing(
   }),
 );
 
+/** Moves tokens of an account that approved the sender, out of what is left of its approval. */
 export const transferFrom = orNothing(
   Fn.nonpayable<[from: _, to: _, value: _]>()("transferFrom", {
     inputs: [address, address, uint256],
@@ -95,33 +104,53 @@ export const transferFrom = orNothing(
   }),
 );
 
+/** Tokens moved. From the zero address they were made, and to it they were burned. */
 export const Transfer = Ev.make("Transfer", {
   from: indexed(address),
   to: indexed(address),
   value: uint256,
 });
 
+/** An owner said how much a spender can move. */
 export const Approval = Ev.make("Approval", {
   owner: indexed(address),
   spender: indexed(address),
   value: uint256,
 });
 
+// Under a name: the sentences on its keys reach the built declaration, and an editor shows them at
+// `Erc20(…).transfer`. Written in the call, they are lost.
+const definitions = {
+  /** The name of the token, as `"USD Coin"`. Asked once a day per token and chain. */
+  name,
+  /** The symbol of the token, as `"USDC"`. Asked once a day per token and chain. */
+  symbol,
+  /** How many decimals an amount has: 6 for USDC. Asked once per token and chain, then kept. */
+  decimals,
+  /** How many tokens there are, in the smallest unit. */
+  totalSupply,
+  /** What an account holds, in the smallest unit of the token. */
+  balanceOf,
+  /** What is left of the amount an owner approved: `spender` can move that much of it. */
+  allowance,
+  /** Sends tokens of the account that sends the call: `value` in the smallest unit. */
+  transfer,
+  /**
+   * Lets `spender` move up to `value` of the sender's tokens. It takes the place of the amount
+   * before.
+   */
+  approve,
+  /** Moves tokens of an account that approved the sender, out of what is left of its approval. */
+  transferFrom,
+  /** Tokens moved. From the zero address they were made, and to it they were burned. */
+  Transfer,
+  /** An owner said how much a spender can move. */
+  Approval,
+} as const;
+
 /**
  * The token, as one contract: `Erc20(USDC).balanceOf(owner)` reads, `Erc20(USDC).transfer(to,
  * amount)` is a call to send. Its definitions are under their names on it, `Erc20.transfer`,
  * as they are exported one by one from `@ethect/core/Erc20`.
  */
-export const Erc20 = Contract.make({
-  name,
-  symbol,
-  decimals,
-  totalSupply,
-  balanceOf,
-  allowance,
-  transfer,
-  approve,
-  transferFrom,
-  Transfer,
-  Approval,
-});
+export const Erc20: Contract.At<typeof definitions> = Contract.make(definitions);

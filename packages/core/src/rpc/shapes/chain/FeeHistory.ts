@@ -24,4 +24,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * absent when none was requested.
  */
 export const schema: schema = Schema.Struct(fields);
+/** Fees over a range of blocks starting at `oldestBlock`. */
 export interface FeeHistory extends Schema.Struct.Type<typeof fields> {}

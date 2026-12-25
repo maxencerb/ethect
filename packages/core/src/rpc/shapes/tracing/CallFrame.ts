@@ -17,6 +17,9 @@ export interface configSchema extends Schema.Struct<typeof configFields> {
 
 /** `onlyTopCall` leaves out the calls the top one made; `withLog` adds the logs each call emitted. */
 export const configSchema: configSchema = Schema.Struct(configFields);
+/**
+ * `onlyTopCall` leaves out the calls the top one made; `withLog` adds the logs each call emitted.
+ */
 export interface Config extends Schema.Struct.Type<typeof configFields> {}
 
 const logFields = {
@@ -36,6 +39,7 @@ export interface logSchema extends Schema.Struct<typeof logFields> {
  * it, and `index` its place among the logs of the transaction.
  */
 export const logSchema: logSchema = Schema.Struct(logFields);
+/** A log a call emitted. */
 export interface Log extends Schema.Struct.Type<typeof logFields> {}
 
 // A quantity that may be below zero, written `-0x1`.

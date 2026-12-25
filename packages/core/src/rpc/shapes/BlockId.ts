@@ -7,6 +7,7 @@ import { optional } from "../../internal/schema.ts";
 
 /** A block named by its place in the chain rather than its number. */
 export const tagSchema = Schema.Literals(["latest", "earliest", "pending", "safe", "finalized"]);
+/** A block named by its place in the chain rather than its number. */
 export type Tag = typeof tagSchema.Type;
 
 const numberOrTag = [Quantity.schema, tagSchema] as const;
@@ -17,6 +18,7 @@ export interface numberOrTagSchema extends Schema.Union<typeof numberOrTag> {
 
 /** A block number or a tag. */
 export const numberOrTagSchema: numberOrTagSchema = Schema.Union(numberOrTag);
+/** A block by its number, or by its place in the chain. */
 export type NumberOrTag = bigint | Tag;
 
 const members = [
@@ -38,6 +40,7 @@ export interface schema extends Schema.Union<typeof members> {
  * canonical chain.
  */
 export const schema: schema = Schema.Union(members);
+/** A block by its number, its place in the chain or its hash. */
 export type BlockId =
   | NumberOrTag
   | { readonly blockNumber: bigint }

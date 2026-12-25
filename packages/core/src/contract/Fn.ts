@@ -181,57 +181,63 @@ export type RulesOf<F> =
  * A definition: the name, then what the function takes and returns. `Names` are those of its
  * inputs.
  */
-type Define<M extends Mutability, Names extends ReadonlyArray<unknown>> = <
-  const Name extends string,
-  const Inputs extends ReadonlyArray<Abi.Type<any, any>> = readonly [],
-  const Outputs extends
-    | Abi.Type<any, any>
-    | ReadonlyArray<Abi.Type<any, any>>
-    | Abi.Fields
-    | undefined = readonly [],
-  const Errors extends ReadonlyArray<Err.Any> = readonly [],
->(
-  name: Name,
-  ...definition: Defined<
-    Names,
-    Inputs,
-    {
-      /** The types of what it takes, in order. Left out, it takes nothing. */
-      readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
-      /**
-       * What it returns: a type for one value, a struct included. Several values are a record of
-       * types, or a list of them. Left out, it returns nothing.
-       */
-      readonly outputs?: Outputs;
-      /** @deprecated It is `outputs`, for one value too. */
-      readonly output?: "It is `outputs`, for one value too";
-      /** The custom errors the function can revert with. */
-      readonly errors?: Errors;
-      /**
-       * How its answers are kept: `{ timeToLive: "Infinity" }` for an answer that never changes.
-       * A function that writes takes none: it is not read.
-       */
-      readonly cache?: M extends Reading
-        ? Cache<
-            Returned<Outputs>,
-            Failure<InstanceType<Errors[number]>, ErrorOf<Inputs> | Refusals<Outputs>>
-          >
-        : never;
-      /**
-       * The most gas one call takes: the batching reader puts no more calls in one request than
-       * its `maxGas` holds. A function that writes takes none: it is not read.
-       */
-      readonly gas?: M extends Reading ? bigint : never;
-    }
-  >
-) => Fn<
-  Name,
-  Taken<Inputs, Names>,
-  Returned<Outputs>,
-  InstanceType<Errors[number]>,
-  M,
-  ErrorOf<Inputs> | Refusals<Outputs>
->;
+type Define<M extends Mutability, Names extends ReadonlyArray<unknown>> =
+  /**
+   * Defines a function of a contract: its name, then what it takes and returns, as
+   * `Fn.view("totalSupply", { outputs: Abi.uint256 })`. A call of a `view` or a `pure` function is
+   * read, and one of a `nonpayable` or a `payable` function is sent.
+   */
+  <
+    const Name extends string,
+    const Inputs extends ReadonlyArray<Abi.Type<any, any>> = readonly [],
+    const Outputs extends
+      | Abi.Type<any, any>
+      | ReadonlyArray<Abi.Type<any, any>>
+      | Abi.Fields
+      | undefined = readonly [],
+    const Errors extends ReadonlyArray<Err.Any> = readonly [],
+  >(
+    name: Name,
+    ...definition: Defined<
+      Names,
+      Inputs,
+      {
+        /** The types of what it takes, in order. Left out, it takes nothing. */
+        readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
+        /**
+         * What it returns: a type for one value, a struct included. Several values are a record of
+         * types, or a list of them. Left out, it returns nothing.
+         */
+        readonly outputs?: Outputs;
+        /** @deprecated It is `outputs`, for one value too. */
+        readonly output?: "It is `outputs`, for one value too";
+        /** The custom errors the function can revert with. */
+        readonly errors?: Errors;
+        /**
+         * How its answers are kept: `{ timeToLive: "Infinity" }` for an answer that never changes.
+         * A function that writes takes none: it is not read.
+         */
+        readonly cache?: M extends Reading
+          ? Cache<
+              Returned<Outputs>,
+              Failure<InstanceType<Errors[number]>, ErrorOf<Inputs> | Refusals<Outputs>>
+            >
+          : never;
+        /**
+         * The most gas one call takes: the batching reader puts no more calls in one request than
+         * its `maxGas` holds. A function that writes takes none: it is not read.
+         */
+        readonly gas?: M extends Reading ? bigint : never;
+      }
+    >
+  ) => Fn<
+    Name,
+    Taken<Inputs, Names>,
+    Returned<Outputs>,
+    InstanceType<Errors[number]>,
+    M,
+    ErrorOf<Inputs> | Refusals<Outputs>
+  >;
 
 /**
  * Defines a function of one mutability: `Fn.view("totalSupply", { outputs: Abi.uint256 })`.
@@ -241,6 +247,7 @@ type Define<M extends Mutability, Names extends ReadonlyArray<unknown>> = <
  * function takes the same arguments either way.
  */
 interface Definer<M extends Mutability> extends Define<M, Unnamed> {
+  /** Names the inputs first, for whoever calls: `Fn.view<[owner: _]>()("balanceOf", { … })`. */
   <Names extends ReadonlyArray<unknown> = Unnamed>(): Define<M, Names>;
 }
 

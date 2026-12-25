@@ -16,4 +16,5 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** The four fields of an account in the state trie. */
 export const schema: schema = Schema.Struct(fields);
+/** The four fields of an account in the state trie. */
 export interface Account extends Schema.Struct.Type<typeof fields> {}

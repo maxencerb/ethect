@@ -109,7 +109,9 @@ const bytesAsHex = (types: Type<any, any> | Types, values: unknown) =>
  * your own that refuses a value fails with its own error, beside `AbiError`.
  */
 export const encode: {
+  /** The ABI encoding of a value, `abi.encode(x)`: `Abi.encode(Abi.uint256, 1n)`. */
   <T, E>(type: Type<T, E>, value: NoInfer<T>): Effect.Effect<Hex.Hex, AbiError | E>;
+  /** That of several, `abi.encode(a, b)`: `Abi.encode([Abi.uint256, Abi.string], [1n, "one"])`. */
   <const Items extends Types>(
     types: Items,
     values: NoInfer<Values<Items>>,
@@ -129,7 +131,9 @@ export const encode: {
  * A function you gave to `Abi.map` that throws throws here: there is no effect to hold it.
  */
 export const encodeResult: {
+  /** {@link encode} as a `Result`, for code that is no effect. */
   <T, E>(type: Type<T, E>, value: NoInfer<T>): Result.Result<Hex.Hex, AbiError | E>;
+  /** {@link encode} of several values as a `Result`, for code that is no effect. */
   <const Items extends Types>(
     types: Items,
     values: NoInfer<Values<Items>>,
@@ -181,7 +185,9 @@ const decoded = (types: Type<any, any> | Types, data: Hex.Hex) =>
  * ```
  */
 export const decode: {
+  /** The value ABI-encoded bytes hold, `abi.decode(data, (string))`: `Abi.decode(Abi.string, data)`. */
   <T, E>(type: Type<T, E>, data: Hex.Hex): Effect.Effect<T, AbiError | E>;
+  /** The values they hold, in order: `Abi.decode([Abi.uint256, Abi.string], data)`. */
   <const Items extends Types>(
     types: Items,
     data: Hex.Hex,
@@ -200,7 +206,9 @@ export const decode: {
  * A function you gave to `Abi.map` that throws throws here: there is no effect to hold it.
  */
 export const decodeResult: {
+  /** {@link decode} as a `Result`, for code that is no effect. */
   <T, E>(type: Type<T, E>, data: Hex.Hex): Result.Result<T, AbiError | E>;
+  /** {@link decode} of several values as a `Result`, for code that is no effect. */
   <const Items extends Types>(
     types: Items,
     data: Hex.Hex,

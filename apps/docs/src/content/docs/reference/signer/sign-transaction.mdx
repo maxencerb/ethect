@@ -105,7 +105,8 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
   [`TxLost`](/reference/tx/failures/#txlost). Run `settle` again, and read its warning: it says why the
   node did not take the transaction.
 
-For one call, with a table and a lock, see [Send once, never twice](/guides/send-once/#on-a-server).
+[`Tx.sendOnce`](/reference/tx/send-once/) keeps the signed bytes for you, in a table of yours:
+[a server](/guides/send-once/#on-a-server) shows it.
 
 ### Every field set
 
