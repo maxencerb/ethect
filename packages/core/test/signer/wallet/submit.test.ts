@@ -870,32 +870,70 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
 
   it.effect("a revert of what it sent and saw mined: nobody is told that nothing was sent", () =>
     Effect.gen(function* () {
-      const data = `0x08c379a0${"00".repeat(64)}`;
-      for (const error of [
-        // Hardhat mines it, then answers with its hash beside the data of the revert
-        {
-          code: -32603,
-          message: "Error: VM Exception while processing transaction: reverted with reason 'cap'",
-          data: { message: "reverted with reason 'cap'", txHash: HASH, data },
-        },
-        // ethers, in a wallet made with it: `wait` of a transaction whose status is 0
-        {
-          code: -32603,
-          message: `transaction execution reverted (action="sendTransaction", data=null, reason=null, transaction={ "data": "0x", "to": "${bob}" }, receipt={ "status": 0 }, code=CALL_EXCEPTION, version=6.13.0)`,
-        },
-        // web3.js, once it has the receipt
-        { code: -32000, message: 'Transaction has been reverted by the EVM:\n{"status":false}' },
-      ]) {
-        const { error: failed } = yield* outcome(
-          { eth_sendTransaction: () => Effect.fail(error) },
-          submission,
+      const data = `0x08c379a0${"00".repeat(64)}` as Hex.Hex;
+      const words = "Internal JSON-RPC error.";
+      const evm = "VM Exception while processing transaction: reverted with reason 'cap'";
+      // Hardhat mines it, then answers with its hash beside the data of the revert
+      const hardhat = { message: "reverted with reason 'cap'", txHash: HASH, data };
+      // ethers and viem, in a wallet made with them: once they have a receipt whose status is 0
+      const ethers = "transaction execution reverted";
+      const viem = `Transaction with hash "${HASH}" reverted.`;
+      const itself: Record<string, unknown> = { message: "execution reverted" };
+      itself["data"] = itself;
+      const said = (message: string, data?: unknown) =>
+        Effect.map(
+          outcome(
+            { eth_sendTransaction: () => Effect.fail({ code: -32603, message, data }) },
+            submission,
+          ),
+          ({ error }) => error,
         );
-        assert.strictEqual(tagged(failed), "TxLost Unanswered", error.message);
+      for (const [message, inner] of [
+        [`Error: ${evm}`, hardhat],
+        [words, { cause: hardhat }],
+        // others name it so
+        [evm, { transactionHash: HASH }],
+        // Ganache, with `vmErrorsOnRPCResponse`
+        [evm, { hash: HASH, programCounter: 1, result: data, reason: "cap", message: "revert" }],
+        [ethers],
+        [words, { cause: { message: ethers } }],
+        [
+          `${ethers} (action="sendTransaction", data=null, reason=null, transaction={ "data": "0x", "to": "${bob}" }, receipt={ "status": 0 }, code=CALL_EXCEPTION, version=6.13.0)`,
+        ],
+        [viem],
+        [words, { cause: { message: viem } }],
+        // web3.js, once it has the receipt
+        ['Transaction has been reverted by the EVM:\n{"status":false}'],
+      ] as const) {
+        assert.strictEqual(tagged(yield* said(message, inner)), "TxLost Unanswered", message);
       }
-      // what ethers says when it estimates: nothing was sent
-      const estimate = `execution reverted: "cap" (action="estimateGas", data="${data}", reason="cap", transaction={ "data": "0x", "to": "${bob}" }, code=CALL_EXCEPTION, version=6.13.0)`;
-      const { as } = yield* outcome({ eth_sendTransaction: refuses(-32603, estimate) }, submission);
-      assert.strictEqual(as, "EstimateReverted");
+      // found before anything was sent
+      const custom = "0xe450d38c" as Hex.Hex;
+      for (const [message, inner, held] of [
+        // what ethers says when it estimates
+        [
+          `execution reverted: "cap" (action="estimateGas", data="${data}", reason="cap", transaction={ "data": "0x", "to": "${bob}" }, code=CALL_EXCEPTION, version=6.13.0)`,
+          undefined,
+          undefined,
+        ],
+        // the words of a contract: the timelock of Compound
+        [
+          "execution reverted: Timelock::executeTransaction: Transaction execution reverted.",
+          data,
+          data,
+        ],
+        // Ganache has no hash to give of an estimate
+        [evm, { hash: "0x", result: data }, undefined],
+        // the error of the node, where a wallet puts it
+        [words, { originalError: { code: 3, message: "execution reverted", data } }, data],
+        [words, { cause: { code: 3, message: "execution reverted", data: custom } }, custom],
+        [words, { cause: { message: "execution reverted", data } }, data],
+        ["execution reverted", itself, undefined],
+      ] as const) {
+        const error = yield* said(message, inner);
+        assert(error._tag === "EstimateReverted", message);
+        assert.strictEqual(error.data, held, message);
+      }
     }),
   );
 
