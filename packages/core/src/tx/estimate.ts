@@ -48,6 +48,7 @@ import type {
   Cost,
   EstimatedFields,
   EstimateOptions,
+  Given,
   Fails,
   Fields,
   Reverts,
@@ -230,10 +231,10 @@ export const estimate: <
   // One signature, so that the function is read whole where it is given as a value:
   // `call.pipe(Tx.estimate)`.
   const I extends Sendable | ReadonlyArray<Sendable>,
-  From extends Address.Address | undefined = undefined,
+  const O extends EstimateOptions = {},
 >(
   calls: I,
-  options?: EstimateOptions<From>,
+  options?: Given<EstimateOptions, O>,
 ) => Effect.Effect<
   // one call has one set of fields: `const { fields: [{ gas }] } = yield* Tx.estimate(call)`
   Cost<I extends ReadonlyArray<any> ? ReadonlyArray<EstimatedFields> : readonly [EstimatedFields]>,
@@ -246,7 +247,7 @@ export const estimate: <
   | AbiError
   | Transport.Error,
   // who sends is asked of the signer, unless it is given
-  Transport.Transport | (From extends Address.Address ? never : Sender)
+  Transport.Transport | (O extends { readonly from: Address.Address } ? never : Sender)
 > = ((input: Input, given?: EstimateOptions) =>
   Effect.map(
     costs(input, given, () => Effect.void),

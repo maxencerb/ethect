@@ -260,7 +260,7 @@ expectType<
     typeof byHash,
     Effect.Effect<
       Receipt.Receipt,
-      Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Node,
+      Tx.Reverted<never> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Node,
       Transport.Transport
     >
   >

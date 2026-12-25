@@ -23,7 +23,7 @@ import type { SignerError } from "../../signer/errors.ts";
 import type { Sender } from "../../signer/service.ts";
 import type * as Transport from "../../transport/service.ts";
 import { type TxReverted, TxUnsupported } from "../errors.ts";
-import type { Fails, Preview, PreviewOptions, Reverts, Simulatable } from "../Tx.ts";
+import type { Fails, Given, Preview, PreviewOptions, Reverts, Simulatable } from "../Tx.ts";
 import * as Assets from "./assets.ts";
 import { NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import { pack, unpackAll } from "./pack.ts";
@@ -160,13 +160,19 @@ const measure = Effect.fnUntraced(function* (
  */
 export const preview: <
   const I extends Simulatable | ReadonlyArray<Simulatable>,
-  const Metadata extends boolean = false,
-  From extends Address.Address | undefined = undefined,
+  const O extends PreviewOptions = {},
 >(
   calls: I,
-  options?: PreviewOptions<Metadata, From>,
+  options?: Given<PreviewOptions, O>,
 ) => Effect.Effect<
-  Preview<I extends ReadonlyArray<unknown> ? I : readonly [I], Metadata>,
+  Preview<
+    I extends ReadonlyArray<unknown> ? I : readonly [I],
+    O extends { readonly metadata: infer M extends boolean }
+      ? M
+      : "metadata" extends keyof O
+        ? boolean
+        : false
+  >,
   | TxReverted<Reverts<I>>
   // what a type of your own in the calls fails with
   | Fails<I>
@@ -174,8 +180,8 @@ export const preview: <
   | AbiError
   | Transport.Error
   // who sends is asked of the signer, unless it is given
-  | (From extends Address.Address ? never : SignerError),
-  Transport.Transport | (From extends Address.Address ? never : Sender)
+  | (O extends { readonly from: Address.Address } ? never : SignerError),
+  Transport.Transport | (O extends { readonly from: Address.Address } ? never : Sender)
 > = Effect.fnUntraced(function* (
   calls: Input,
   options?: PreviewOptions,

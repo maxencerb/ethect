@@ -104,7 +104,8 @@ and of [`Tx.submit`](/reference/tx/submit/#optionsbatch-optional) for calls.
 ## from
 
 `Tx.from(account)`, the key `from`. The account that sends. Default the signer's first. Also a
-key of `Tx.plan` and `Tx.submit`.
+key of `Tx.plan` and `Tx.submit`. Where there is no signer, give `Tx.simulate`, `Tx.estimate` and
+`Tx.preview` the key `{ from }`: piped, their type still asks for one.
 
 ## timeout
 
