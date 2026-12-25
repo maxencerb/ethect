@@ -83,6 +83,11 @@ export interface Listening {
   /** The id of a question that was asked before: its answer may be the first to come. */
   readonly expected?: number;
   /**
+   * Run with the answer to `expected`, before the relay is told that it was read. The relay does
+   * not give it again: what the next start needs of it is written here.
+   */
+  readonly noted?: (answer: unknown) => Effect.Effect<void>;
+  /**
    * Called with the id of an answer to a question nobody asked here: another tab of this side did
    * it.
    */
@@ -214,15 +219,17 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
               if (read._tag === "Request") {
                 return Effect.andThen(logged("received", room.topic, read.method), receive(read));
               }
-              const answer = heard.asked.get(String(read.id));
-              return answer === undefined
-                ? (options?.answered?.(read.id) ?? Effect.void)
-                : Effect.asVoid(
-                    Deferred.done(
-                      answer,
-                      Result.match(read.outcome, { onSuccess: Exit.succeed, onFailure: Exit.fail }),
-                    ),
-                  );
+              const id = String(read.id);
+              const answer = heard.asked.get(id);
+              if (answer === undefined) return options?.answered?.(read.id) ?? Effect.void;
+              const { outcome } = read;
+              const given = Deferred.done(
+                answer,
+                Result.match(outcome, { onSuccess: Exit.succeed, onFailure: Exit.fail }),
+              );
+              return Result.isSuccess(outcome) && id === String(expected)
+                ? Effect.andThen(options?.noted?.(outcome.success) ?? Effect.void, given)
+                : Effect.asVoid(given);
             }),
           );
         }),

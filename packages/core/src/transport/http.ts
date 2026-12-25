@@ -10,11 +10,13 @@ import {
   inSpan,
   notFollowed,
   requestOf,
+  type Sent,
   type Told,
 } from "../internal/client.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
+import { isHeld, isRead } from "./methods.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
@@ -79,6 +81,20 @@ const elsewhere = (id: number, { reason }: TransportError) =>
   });
 
 /**
+ * The failure of `method`, when the client of the program sent it more than once by itself: it is
+ * of the last try alone, and nobody saw what became of those before. A node may have taken a
+ * transaction, and refuse the same one at the door. What only reads fails as it did.
+ */
+const repeated = (method: string, { times }: Sent, name: string, failure: Error): Error =>
+  times < 2 || failure.reason._tag === "Unreachable" || isRead(method) || isHeld(method)
+    ? failure
+    : new TransportError({
+        reason: { _tag: "Unreachable" },
+        message: `The HttpClient sent ${method} ${times} times to ${name}, which may have it. The last answer: ${failure.message}`,
+        cause: failure,
+      });
+
+/**
  * The layer of an HTTP transport, whatever its chain: the node at `url`, asked with the client of
  * the program. `batching` is `batched`, for the calls that `options.batch` sends together. It is
  * `undefined` where nobody can give options, and the program then ships none of it.
@@ -102,8 +118,9 @@ export const over = (
       const send = Effect.fnUntraced(function* (
         request: HttpClientRequest.HttpClientRequest,
         answered: Answered,
+        sent: Sent,
       ): Effect.fn.Return<Answer, Error> {
-        const answer = yield* Effect.mapError(ask(request), (cause) => {
+        const answer = yield* Effect.mapError(ask(request, undefined, sent), (cause) => {
           const why = whyOf(cause);
           return seal(
             new TransportError({
@@ -139,7 +156,7 @@ export const over = (
         return { read: (message: unknown) => JsonRpc.read(message, http), json, unanswered };
       });
       const attributes = attributesOf(url);
-      const exchange = (body: string): Effect.Effect<Answer, Error> =>
+      const exchange = (body: string, sent: Sent): Effect.Effect<Answer, Error> =>
         Effect.suspend(() => {
           // read at each request: what is secret is unwrapped here, and is not kept
           const at = asked(url);
@@ -153,6 +170,7 @@ export const over = (
                 ? HttpClientRequest.setHeaders(request, HttpTraceContext.toHeaders(span))
                 : request,
               answered,
+              sent,
             ),
           );
         });
@@ -161,8 +179,9 @@ export const over = (
 
       const single: Transport["Service"]["request"] = (method, params) => {
         const id = nextId++;
+        const sent: Sent = { times: 0 };
         return write(JsonRpc.request(id, method, params)).pipe(
-          Effect.flatMap(exchange),
+          Effect.flatMap((body) => exchange(body, sent)),
           Effect.flatMap(({ read, json, unanswered }) => {
             const message = read(json);
             if (message._tag !== "Answer") return Effect.fail(unanswered());
@@ -177,13 +196,20 @@ export const over = (
                 : failure,
             );
           }),
+          Effect.mapError((failure) => repeated(method, sent, name, failure)),
         );
       };
       const within = limited({ name, timeout: options.timeout });
       if (options.batch === undefined || batching === undefined) {
         return Transport.of({ request: within(single) });
       }
-      const together = batching(options.batch, { nextId: () => nextId++, write, exchange, seal });
+      const together = batching(options.batch, {
+        nextId: () => nextId++,
+        write,
+        exchange,
+        failing: (method, sent, failure) => repeated(method, sent, name, failure),
+        seal,
+      });
       return Transport.of({
         request: within((method, params) =>
           Effect.flatMap(Apart, (isApart) => (isApart ? single : together)(method, params)),

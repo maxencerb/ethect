@@ -214,6 +214,19 @@ time, as the [diagram](#under-the-hood) shows.
   `Transport.bare` ships none of it: a program that reads no contract is smaller on it.
 - **Built where it is provided.** As every layer: provide it once, around the whole program.
   See [Transports](/guides/transports/#provide-it-once).
+- **On Cloudflare Workers, provide it in each request.** A Worker that is done with a request stops
+  what the request had asked, its timers too. A socket opened in one is of no use to another.
+
+  With one runtime for all of them, a request that is cut leaves without an answer what others share
+  with it: its question about the chain, its reads of a function that has a
+  [rule](/reference/call/caching/), and the [new blocks](/reference/block/).
+
+  Whoever joined them may wait for nothing. After five seconds nobody joins them any more, and the
+  next request asks again. A batch with a `window` that the request had opened leaves with the next
+  call.
+
+  A send whose request is cut keeps the turn of its account: the later sends of that account wait
+  behind it.
 
 ## Errors
 

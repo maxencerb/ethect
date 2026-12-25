@@ -102,7 +102,8 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 - **It starts with the latest block.** Each watcher gets it at once, whenever it starts. One that
   joins gets it from the stream, and the node is not asked for it.
 - **One per transport.** However many watch, there is one subscription or one poller. It starts with
-  the first watcher and stops with the last.
+  the first watcher and stops with the last. Nobody joins a poller that is five seconds late: the next
+  one who watches starts another.
 - **No block is skipped, up to 256.** When the head moved by more than one block, the blocks in
   between are read and given in order. Further ahead, the head is given alone: a process that slept a
   night does not read every block of that night.

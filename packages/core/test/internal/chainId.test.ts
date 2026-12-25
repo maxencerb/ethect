@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { Transport, TransportError } from "../../src/index.ts";
 import { register } from "../../src/internal/chain.ts";
 import { chain } from "../harness/chains.ts";
@@ -63,6 +64,22 @@ describe("the chain id of a transport", () => {
       up = true;
       assert.strictEqual(yield* run(Transport.chainId), 1);
       assert.strictEqual(requests.length, 2);
+    }),
+  );
+
+  it.effect("is asked again when the one who asked was cut, and never hears it", () =>
+    Effect.gen(function* () {
+      let isCut = true;
+      const { requests, run } = counting(
+        Effect.suspend(() => (isCut ? Effect.never : Effect.succeed("0x1"))),
+      );
+      yield* Effect.forkChild(run(Transport.chainId), { startImmediately: true });
+      isCut = false;
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual(yield* run(Transport.chainId), 1);
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(yield* run(Transport.chainId), 1);
+      assert.lengthOf(requests, 2);
     }),
   );
 

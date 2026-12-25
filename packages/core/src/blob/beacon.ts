@@ -12,9 +12,10 @@
  * answered in 30 seconds, or fails: a blob is 262 kB of hex. A redirect is not followed: the URL
  * may hold a key, and is for the node that was named.
  */
-import { Duration, Effect, Exit, Layer, Redacted, Schema } from "effect";
+import { Effect, Exit, Layer, Redacted, Schema } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { askingInSpan, neverElsewhere, notFollowed, requestOf } from "../internal/client.ts";
+import { shared } from "../internal/shared.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { asked, attributesOf, named } from "../transport/url.ts";
@@ -93,7 +94,7 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
        * When the chain began and how long a slot lasts, both in milliseconds. A failure is not
        * kept.
        */
-      const clock = yield* Effect.all([get("beacon/genesis", Genesis), get("config/spec", Spec)], {
+      const asking = Effect.all([get("beacon/genesis", Genesis), get("config/spec", Spec)], {
         concurrency: "unbounded",
       }).pipe(
         Effect.flatMap(([genesis, spec]) => {
@@ -104,8 +105,8 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClien
             ? Effect.succeed({ start, slot })
             : Effect.fail(unreachable("does not say how long a slot lasts"));
         }),
-        Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)),
       );
+      const clock = Effect.flatten(shared(asking, Exit.isSuccess));
 
       return {
         blobs: Effect.fnUntraced(function* ({ blockTimestamp, hashes, transaction }) {

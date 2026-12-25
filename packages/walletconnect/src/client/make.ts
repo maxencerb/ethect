@@ -99,6 +99,8 @@ const Waiting = Schema.Struct({
   /** Seconds since 1970. */
   expiry: Schema.Int,
   chains: Schema.Array(Schema.Int),
+  /** The public key of the wallet that approved it, which the relay says once. */
+  wallet: Schema.optionalKey(Schema.String),
   /** Nobody wants its answer any more: the wallet is told so. */
   givenUp: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -121,6 +123,10 @@ const lasting = (timeout: Duration.Input): Effect.Effect<number, WalletConnectEr
 };
 
 type Waiting = typeof Waiting.Type;
+type Note = (more: Pick<Waiting, "wallet" | "givenUp">) => Effect.Effect<void>;
+
+/** The public key in what a wallet answers a proposal it approves. */
+const walletOf = (answer: unknown) => Read.text(Read.fields(answer)["responderPublicKey"]);
 
 type Kept = Sessions.Session<Record.Record>;
 type Failure = InstanceType<typeof Signer.Rejected> | WalletConnectError | RelayError;
@@ -385,7 +391,7 @@ export const make = (
               })
             : refusal(error),
         );
-        const theirs = bytes32(Read.text(Read.fields(result)["responderPublicKey"]));
+        const theirs = bytes32(walletOf(result));
         const key = theirs === undefined ? undefined : Keys.agree(waiting.secret, theirs);
         if (key === undefined) {
           return yield* unsupported("The wallet approved without giving a public key to agree on");
@@ -410,8 +416,11 @@ export const make = (
 
     const pairedAt = ({ key }: Waiting): Channel.Room => ({ topic: Keys.topicOf(key), key });
 
-    /** Listens where the wallet answers a code, until the scope closes. */
-    const listen = (waiting: Waiting) => {
+    /**
+     * Listens where the wallet answers a code, until the scope closes. That it approved is written
+     * before the relay forgets it: a page that is closed right then goes on with it.
+     */
+    const listen = (waiting: Waiting, note: Note) => {
       const room = pairedAt(waiting);
       return channel.listen(
         room,
@@ -420,7 +429,7 @@ export const make = (
           if (request.method !== "wc_pairingPing") return Effect.void;
           return Effect.ignore(channel.answer(room, request, Result.succeed(true)));
         },
-        { expected: waiting.proposal },
+        { expected: waiting.proposal, noted: (answer) => note({ wallet: walletOf(answer) }) },
       );
     };
 
@@ -443,6 +452,12 @@ export const make = (
       Effect.catch(codes.set(pairedAt(waiting).topic, waiting), ({ message }) =>
         Effect.logWarning(message),
       );
+
+    /** Writes a code again, with what is known of it since. */
+    const noting = (waiting: Waiting): Note => {
+      let known = waiting;
+      return (more) => Effect.suspend(() => keep((known = { ...known, ...more })));
+    };
 
     // --- a code -------------------------------------------------------------------------------
 
@@ -472,9 +487,10 @@ export const make = (
         };
         const { key, expiry } = waiting;
         const room = pairedAt(waiting);
+        const note = noting(waiting);
         const code = yield* Scope.fork(scope);
         const { answer } = yield* Effect.gen(function* () {
-          yield* listen(waiting);
+          yield* listen(waiting, note);
           const answer = yield* channel.ask(
             room,
             "wc_sessionPropose",
@@ -493,7 +509,7 @@ export const make = (
           );
           // Before the code is shown: from then on a wallet may answer, and this page be closed.
           yield* alone(codes.lockOf(room.topic));
-          yield* keep(waiting);
+          yield* note({});
           return { answer };
         }).pipe(
           Scope.provide(code),
@@ -524,7 +540,7 @@ export const make = (
             Effect.flatMap((first) =>
               first
                 ? hidden.pipe(
-                    Effect.andThen(keep({ ...waiting, givenUp: true })),
+                    Effect.andThen(note({ givenUp: true })),
                     Effect.andThen(close(waiting)),
                   )
                 : Effect.void,
@@ -599,7 +615,7 @@ export const make = (
       if (lost > now && waiting.relay === (yield* relay.id)) {
         const room = pairedAt(waiting);
         const outcome = yield* outcomeOf;
-        yield* listen(waiting).pipe(
+        yield* listen(waiting, noting(waiting)).pipe(
           Effect.tapError(() => known),
           Effect.retry(pauses),
         );
@@ -607,7 +623,11 @@ export const make = (
           yield* Deferred.interrupt(outcome.made);
           yield* close(waiting);
         }
-        const answer = channel.expect(room, proposal, until, Messages.PROPOSAL_TTL);
+        const { wallet } = waiting;
+        const answer =
+          wallet === undefined
+            ? channel.expect(room, proposal, until, Messages.PROPOSAL_TTL)
+            : Effect.succeed({ responderPublicKey: wallet });
         const following = follow(waiting, answer, outcome);
         // No wallet approved so far. When the code is over, none will any more. What the relay does
         // not say is waited for, and keeps nobody waiting.
@@ -619,7 +639,7 @@ export const make = (
           ),
           Effect.catch(() => Effect.andThen(known, Effect.never)),
         );
-        yield* isGivenUp ? following : Effect.raceFirst(following, nothing);
+        yield* isGivenUp || wallet !== undefined ? following : Effect.raceFirst(following, nothing);
         const session = keptOf(outcome);
         if (session !== undefined) {
           yield* SubscriptionRef.update(older, (all) => [...all, session]);

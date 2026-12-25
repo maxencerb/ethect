@@ -147,7 +147,7 @@ one that carries a key.
 | --- | --- |
 | scheme | `https`, or `http` to `localhost`, `127.0.0.1` and `[::1]` when `hosts` names them |
 | redirects | none is followed. The message names the host it leads to |
-| requests on their way at once, for all the reads of the layer | 16 |
+| requests on their way at once, for all the reads of the layer | 16. A request that the server stopped, as Cloudflare Workers do with a visitor that is gone, counts for 10 seconds |
 | lookups one read follows, one after the other | 4 |
 | time a server has to answer, its body included | 10 seconds |
 | requests of one lookup and those that follow it | 256 |

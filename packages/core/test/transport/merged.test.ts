@@ -6,6 +6,7 @@ import { Eth } from "../../src/rpc.ts";
 import { reasonOf } from "../harness/reasonOf.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { pusher } from "../harness/pushers.ts";
 
@@ -400,6 +401,23 @@ describe("the cooldown of a member that failed", () => {
         yield* TestClock.adjust("1 seconds");
         assert.strictEqual(yield* Eth.blockNumber(), 1n);
       }).pipe(over(Transport.fallback([a.connector, b.connector], { cooldown: "1 minute" })));
+    }),
+  );
+
+  it.effect.each(ways)("is as long when the clock of the machine is set %s", ([, by]) =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      const date = yield* dateSet;
+      yield* Effect.gen(function* () {
+        a.fails = down;
+        assert.strictEqual(yield* Eth.blockNumber(), 2n);
+        a.fails = undefined;
+        yield* date.by(by);
+        yield* TestClock.adjust("29 seconds");
+        assert.strictEqual(yield* Eth.blockNumber(), 2n);
+        yield* TestClock.adjust("1 seconds");
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(over(Transport.fallback([a.connector, b.connector])), date.provide);
     }),
   );
 

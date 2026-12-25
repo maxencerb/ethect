@@ -1,9 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { send, servers, within } from "../../src/internal/http.ts";
 import { type Answer, json, serve } from "../call/ccip/gateway.ts";
 import { clients, until } from "../harness/clients.ts";
+import { cut } from "../harness/cut.ts";
 import { recorded } from "../harness/leaks.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 
@@ -161,5 +163,57 @@ describe("what fetch is told of a server of a lookup", () => {
           assert.deepStrictEqual([...new Headers(inits[index]!.headers)], []);
         }
       }),
+  );
+});
+
+describe("the sixteen places of a layer", () => {
+  /** The servers of a layer, asked over a client that answers all but the first ones. */
+  const layerWith = Effect.fnUntraced(function* (silent: number) {
+    let asked = 0;
+    const client = MockFetch.make(() =>
+      Effect.suspend(() =>
+        ++asked > silent ? Effect.succeed(Response.json({ data: "0x" })) : Effect.never,
+      ),
+    );
+    const of = yield* Effect.provide(servers(undefined), client);
+    const lookup = Effect.flatMap(within(of), (http) => send(http, "https://gateway.test/"));
+    return { lookup, asked: () => asked };
+  });
+
+  it.effect("are given back when the requests that had them were cut", () =>
+    Effect.gen(function* () {
+      const { asked, lookup } = yield* layerWith(16);
+      for (let each = 0; each < 16; each++) yield* cut(lookup);
+      assert.strictEqual(asked(), 16);
+      yield* TestClock.adjust("5 seconds");
+      const early = yield* Effect.forkChild(lookup, { startImmediately: true });
+      yield* TestClock.adjust("4 seconds");
+      assert.isUndefined(early.pollUnsafe());
+      assert.strictEqual(asked(), 16);
+      yield* TestClock.adjust("2 seconds");
+      assert.strictEqual((yield* Fiber.join(early)).status, 200);
+      assert.strictEqual((yield* lookup).status, 200);
+    }),
+  );
+
+  it.effect("are sixteen again once a late one ends after all", () =>
+    Effect.gen(function* () {
+      const { asked, lookup } = yield* layerWith(Infinity);
+      const late = yield* cut(lookup);
+      assert.strictEqual(asked(), 1);
+      yield* TestClock.adjust("11 seconds");
+      const all = yield* Effect.forEach(Array.from({ length: 20 }), () =>
+        Effect.forkChild(Effect.exit(lookup), { startImmediately: true }),
+      );
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(asked(), 17);
+      yield* Fiber.interrupt(late);
+      yield* TestClock.adjust("8 seconds");
+      assert.strictEqual(asked(), 17);
+      // they had their ten seconds: the four that waited are asked
+      yield* TestClock.adjust("2 seconds");
+      assert.strictEqual(asked(), 21);
+      yield* Fiber.interruptAll(all);
+    }),
   );
 });
