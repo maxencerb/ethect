@@ -72,6 +72,8 @@ const scriptedNode = (blockTime = 12) => {
     count: 5,
     /** The block in which the count became that one: at those before it, it is still 5. */
     passedAt: 0,
+    /** What the node says took a nonce. By default it has no such method. */
+    named: undefined as undefined | ((from: unknown, nonce: unknown) => unknown),
     /** What the count of an account at a numbered block fails with. */
     refusal: undefined as Transport.Error | undefined,
     /** What `eth_getBlockReceipts` answers. */
@@ -97,6 +99,10 @@ const scriptedNode = (blockTime = 12) => {
           state.gate,
           Effect.sync(() => state.receipts.get(String(first)) ?? null),
         ).pipe(Effect.tap(() => state.answered));
+      case "eth_getTransactionBySenderAndNonce":
+        return state.named === undefined
+          ? Effect.fail(RpcError.fromWire({ code: -32601, message: "the method does not exist" }))
+          : Effect.succeed(state.named(first, second));
       case "eth_getTransactionByHash":
         return Effect.succeed(state.transactions.get(String(first)) ?? null);
       case "eth_getTransactionCount": {
@@ -1319,6 +1325,44 @@ describe("Tx.wait: a nonce taken before the wait began", () => {
       assert.isAtMost(node.countedAt.length, 13);
       assert.isTrue(node.countedAt.every((block) => block >= 0));
     }),
+  );
+
+  it.effect("the node says what took it: nothing is searched, and no state is needed", () =>
+    Effect.gen(function* () {
+      const node = takenAt(200, 300);
+      node.state.refusal = RpcError.fromWire({ code: -32000, message: "missing trie node" });
+      node.state.named = (from, nonce) =>
+        String(from).toLowerCase() === alice && nonce === "0x5"
+          ? transaction(B, 5, node.chain.wireAt(200))
+          : null;
+      const [got] = yield* ended(node);
+      assert.strictEqual(got?.transactionHash, B);
+      assert.strictEqual(node.count("eth_getTransactionBySenderAndNonce"), 1);
+      // whether it was taken long ago, which that node cannot say
+      assert.deepStrictEqual(node.countedAt, [289]);
+    }),
+  );
+
+  const C = hashOf(0xcc);
+  it.effect.each([
+    ["nothing", () => null],
+    ["one that is in no block", () => transaction(C, 5)],
+    ["one of another nonce", (block) => transaction(C, 4, block)],
+    ["one of another account", (block) => ({ ...transaction(C, 5, block), from: bob })],
+    [
+      "one of a type that may count its nonces apart",
+      (block) => ({ ...transaction(C, 5, block), type: "0x7f", to: null }),
+    ],
+    ["what is no transaction", () => ({ hash: C })],
+  ] as ReadonlyArray<readonly [string, (block: MockChain.WireBlock) => unknown]>)(
+    "the node names %s: the blocks are searched",
+    ([, named]) =>
+      Effect.gen(function* () {
+        const node = takenAt(200, 300);
+        node.state.named = () => named(node.chain.wireAt(200));
+        const [got] = yield* ended(node);
+        assert.strictEqual(got?.transactionHash, B);
+      }),
   );
 
   it.effect("the recent blocks are looked at first, then half way between two", () =>

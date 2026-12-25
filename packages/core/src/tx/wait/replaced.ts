@@ -6,6 +6,9 @@
  *                                         made in less than ten seconds: eth_getBlockByNumber, then
  *                                         eth_getTransactionCount(sender, block)
  *
+ * eth_getTransactionBySenderAndNonce      the transaction itself, from a node that has the method: the
+ *                                         search below is for one that has not, or finds none
+ *
  * eth_getTransactionCount(sender, block)  7 blocks behind the head, then 31, 127, 511, …: until a
  *                                         block at which the nonce was free. Then half way between
  *                                         the two, until they are neighbours
@@ -22,6 +25,7 @@ import { noBlock } from "../../internal/noBlock.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
+import { getTransactionBySenderAndNonce } from "../../rpc/namespaces/eth/transactions.ts";
 import type * as Transaction from "../../rpc/shapes/chain/Transaction.ts";
 import { isNodeFailure } from "../../transport/nodeFailure.ts";
 import type { Error, Transport } from "../../transport/service.ts";
@@ -121,17 +125,21 @@ const isPassing = (error: RpcError) =>
     /\b(header|block) not found\b/i.test(error.message));
 
 /**
- * The transaction that took the nonce of another, the count of their sender being past it.
- *
- * The transaction of `hash` itself, when it is there. Then one that `sentBy` can read took this
- * very nonce. One that it cannot may have used another nonce of the same number: it is the
- * answer only when it is alone. There may be none: an account that runs code can use a nonce
- * without sending a transaction.
- *
- * A node that says it cannot look, since it no longer has the state of a block, is an answer.
- * One that did not get to it is not, and is a failure: the same question may be answered later.
+ * What a node that has the method says took a nonce, whatever block it is in: it needs the state of
+ * none. Only a transaction that is in a block, of that sender and at that very nonce, is an answer.
  */
-export const takerOf = (
+const namedBy = ({ from, nonce }: Sent): Effect.Effect<Taker | undefined, never, Transport> =>
+  ask(getTransactionBySenderAndNonce(from, nonce)).pipe(
+    Effect.map((transaction) => {
+      if (transaction == null || transaction.blockNumber == null) return undefined;
+      const sent = sentBy(transaction);
+      return sent?.from === from && sent.nonce === nonce ? { transaction } : undefined;
+    }),
+    Effect.orElseSucceed(() => undefined),
+  );
+
+/** What took a nonce, found in the block that took it. */
+const searched = (
   hash: Hash.Hash,
   sent: Sent,
   since: bigint | undefined,
@@ -154,4 +162,25 @@ export const takerOf = (
     Effect.catchTag("RpcError", (refused) =>
       isPassing(refused) ? Effect.fail(refused) : Effect.succeed<Taker>({ refused }),
     ),
+  );
+
+/**
+ * The transaction that took the nonce of another, the count of their sender being past it.
+ *
+ * The transaction of `hash` itself, when it is there. Then one that `sentBy` can read took this
+ * very nonce. One that it cannot may have used another nonce of the same number: it is the
+ * answer only when it is alone. There may be none: an account that runs code can use a nonce
+ * without sending a transaction.
+ *
+ * A node that says it cannot look, since it no longer has the state of a block, is an answer.
+ * One that did not get to it is not, and is a failure: the same question may be answered later.
+ */
+export const takerOf = (
+  hash: Hash.Hash,
+  sent: Sent,
+  since: bigint | undefined,
+  head: Block.Head,
+): Effect.Effect<Taker, Error, Transport> =>
+  Effect.flatMap(namedBy(sent), (named) =>
+    named === undefined ? searched(hash, sent, since, head) : Effect.succeed(named),
   );

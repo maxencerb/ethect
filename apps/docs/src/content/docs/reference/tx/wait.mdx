@@ -10,7 +10,7 @@ says [whether it is safe to sign again](#how-a-wait-ends).
 
 ## Usage
 
-```ts title="pay.ts" {9,12}
+```ts title="pay.ts"
 import { Effect } from "effect";
 import { type Address, type Hash, Tx } from "@ethect/core";
 import { Token } from "./token";
@@ -320,9 +320,10 @@ ends the wait, so a wallet on a closed phone does not hold it up.
   sender has in blocks. When the nonce is taken at two heads in a row, and for 10 seconds, it
   looks for [what took it](#when-another-transaction-takes-the-nonce). It looks at once when the nonce
   was taken [long before the wait](#a-wait-that-is-begun-again).
-- **To find it, the node needs the state of that block.** Most nodes keep the last 128. Past
-  them the wait fails with `TxLost`, and its message says so. When the node could not be reached,
-  the wait looks again for a minute, then fails with what the node answered.
+- **To find it, some nodes are asked by its nonce**, with `eth_getTransactionBySenderAndNonce`.
+  The others need the state of that block, and most keep the last 128. Past them the wait fails with
+  `TxLost`, and its message says so. When the node could not be reached, the wait looks again for a
+  minute, then fails with what the node answered.
 - **A transaction nobody has is given two minutes, and three blocks at least.** Then the wait fails
   with `TxLost`, whoever signed it. A wallet sends through a node of its own, and yours may hear of
   it later. [Who keeps a wait going](#who-keeps-a-wait-going) says who can have it.
@@ -499,6 +500,7 @@ For transaction hashes, only the `Transport` is asked.
         <Request to="node" method="eth_getTransactionCount(sender, block)">past its nonce there too: what took it is looked for at once</Request>
       </Case>
       <Case when="past its nonce at two heads in a row, and for 10 s">
+        <Request to="node" method="eth_getTransactionBySenderAndNonce(sender, nonce)">what took it, in one request. A node that has no such method, or names none in a block, is asked the two below</Request>
         <Request to="node" method="eth_getTransactionCount(sender, block)">7 blocks back, then 31, then 127, until its nonce was free. Then half way between, until the block that took it</Request>
         <Request to="node" method="eth_getBlockByNumber(block, true)">what took it</Request>
         <Case when="the same call under another hash">the new hash is followed</Case>
