@@ -111,13 +111,17 @@ The signature: what the signer gave. See [a signature](/reference/signature/#a-s
 - **An account that is not deployed yet is checked too.** Its signature ends with the 32 bytes
   `6492…6492` and says how to deploy it (ERC-6492). The account is deployed for the length of
   the call, then asked. Nothing is sent, and nothing changes on the chain.
+- **An account that is not deployed yet belongs to whoever deploys it.** The sender of the signature
+  chose how. Most wallets have an address made of their first owner, which nobody else can take. The
+  account of an NFT that is for sale is not one of them: a stranger can buy it in that same call.
 - **A deployed account is asked as it is.** How to deploy an account is a call that whoever sent
   the signature chose. It runs only when there is no code at the address. Run on an account that
   is there, it could change who owns it for the length of the check. The signature inside is
   asked of the account alone, so a wallet can go on wrapping its signatures.
 - **A deployed account that needs a call first is `false`.** ERC-6492 also lets that call prepare
   an account that is there, such as one that has to learn a new owner before it knows the
-  signature. Send that call in a transaction, then verify.
+  signature. Or one whose owner is a contract that is not deployed. Send that call in a transaction,
+  then verify.
 - **An empty signature can be good.** A message the owners of a Safe signed on chain has the
   signature `"0x"`, and the Safe knows it. A signature of less than 32 bytes says no way to
   deploy an account, so the account is asked itself.

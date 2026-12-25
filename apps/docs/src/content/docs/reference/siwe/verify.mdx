@@ -133,6 +133,25 @@ somebody else's account. Refuse a request whose `Origin` is not your site, as th
 [guide](/guides/sign-in/) does.
 :::
 
+:::caution[An account that is not deployed yet belongs to whoever deploys it]
+Its signature says how to deploy it, and its sender chose that. Most wallets have an address made of their
+first owner, and nobody else can take it. Some accounts can be created by anyone, who then takes them: the
+account of an NFT that is for sale, or one whose factory sets the owner in a second step.
+:::
+
+Do not give such an account what its address was promised, such as a place in a list. A server that wants
+none of them refuses the signature before it verifies it:
+
+```ts
+import type { Siwe } from "@ethect/core/siwe";
+
+// The end of every signature that says how to deploy its account (ERC-6492).
+const isNotDeployed = ({ signature }: Siwe.Signed) =>
+  signature.endsWith("6492".repeat(16));
+```
+
+Some wallets go on writing it once the account is there. They are refused too.
+
 ## Behavior
 
 - **The cheapest rules come first.** The text, your rules, the times. Then the signature, and
@@ -150,6 +169,8 @@ somebody else's account. Refuse a request whose `Origin` is not your site, as th
 - **A contract that is deployed is asked as it is.** A signature of ERC-6492 holds a call that deploys
   the account, and its sender chose that call. It runs only when nothing is at the address yet: run
   first on an account that is there, it could change who owns it for the length of the check.
+- **A deployed account cannot sign in with an owner that is not deployed.** When its owner is a contract
+  too, that contract has to be there: the call that would deploy it does not run. Deploy the owner first.
 - **`issuedAt` is not checked.** It is the clock of the user's device. How long a sign-in may
   take is the [lifetime of the nonce](/reference/siwe/nonces/#optionslifetime-optional).
 - **The time is the `Clock` of Effect.** A test moves it with `TestClock`.
