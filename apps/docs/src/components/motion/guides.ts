@@ -1789,8 +1789,8 @@ export const guides = {
           api: "Tx.send(call, { capabilities })",
           moves: [
             ["Wallet", "100 USDC + sponsor", "Payment", "Asked"],
-            ["Your server", "Who pays the gas?", "Sponsor", "You"],
-            ["Your server", "Sign that you pay", "Sponsor", "Signed"],
+            ["Server", "Who pays the gas?", "Sponsor", "You"],
+            ["Server", "Sign that you pay", "Sponsor", "Signed"],
             ["Wallet", "Confirm", "Payment", "Paid"],
           ],
         },
