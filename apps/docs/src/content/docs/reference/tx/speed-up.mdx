@@ -127,6 +127,34 @@ const now = (pending: Tx.Pending) =>
 
 Another call at that nonce is a [submit](/reference/tx/submit/) with `fields: { nonce }`.
 
+### Blobs
+
+A pending has the names of its [blobs](/guides/blobs/), and not the blobs, so `Tx.speedUp` refuses it. Send the call
+again with its sidecar, and twice all three fees: nodes take nothing less in its place.
+
+```ts
+import { type Address, type Blob, Tx } from "@ethect/core";
+
+const twice = (fee = 0n) => 2n * fee;
+
+// `sent` is in the `fields` of the pending: the nonce, the gas, the fees
+const bump = (inbox: Address.Address, sent: Tx.Fields, sidecar: Blob.Sidecar) =>
+  Tx.submit(
+    { to: inbox },
+    {
+      fields: {
+        ...sent,
+        sidecar,
+        maxFeePerGas: twice(sent.maxFeePerGas),
+        maxPriorityFeePerGas: twice(sent.maxPriorityFeePerGas),
+        maxFeePerBlobGas: twice(sent.maxFeePerBlobGas),
+      },
+    },
+  );
+```
+
+To cancel it, send a blob as well: nodes take nothing without blobs in the place of a transaction with blobs.
+
 ## A cancellation is a race
 
 Both transactions are out, and a block takes one of them. `Tx.cancel` gives a pending when its
@@ -237,7 +265,7 @@ waited for. `Tx.wait` follows what cannot be replaced, too.
 | --- | --- | --- |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Replacement` | it is a batch or an operation: it has no nonce that your program can take. Do it in the wallet |
 | `Tx.Unsupported` | `Replacement` | the pending does not hold the call that was sent: a wallet sent it, or it was stored without its `calls` |
-| `Tx.Unsupported` | `Replacement` | the transaction carries [blobs](/guides/blobs/#when-it-is-stuck): a node takes only blobs in its place, and a pending does not hold them. Send the call again with its `sidecar` |
+| `Tx.Unsupported` | `Replacement` | the transaction carries [blobs](#blobs): a node takes only blobs in its place, and a pending does not hold them. Send the call again with its `sidecar` |
 | `Tx.Unsupported` | `Replacement` | `Tx.cancel` alone, when [the account delegates](/reference/tx/submit/#authorizations) in the transaction: it takes two nonces, and an empty one takes one. `Tx.speedUp` can send it again |
 | `Tx.Unsupported` | `Replacement` | the signer in context cannot: a wallet, or [`TestSigner`](/reference/testing/test-signer/) |
 | [`Signer.Error`](/reference/signer/#failures) | `ReplacementUnderpriced` | a tenth more is over the `limit`, or the node asks for more |
