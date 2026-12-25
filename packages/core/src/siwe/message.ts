@@ -228,7 +228,8 @@ const given = (fields: Fields): Result.Result<Address.Address, SiweMalformed> =>
       return wrong(field, time, "given as a DateTime of Effect");
     }
   }
-  const { address, domain, resources, scheme } = fields;
+  const { address, chainId, domain, resources, scheme } = fields;
+  if (typeof chainId !== "number") return wrong("chainId", chainId);
   if (resources != null) {
     if (!Array.isArray(resources)) return wrong("resources", resources);
     const at = resources.findIndex((resource) => !isLine(resource));

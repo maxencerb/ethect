@@ -186,7 +186,10 @@ describe("Siwe.make", () => {
         ["domain", [undefined, null, 1]],
         ["address", [undefined, null, 1, ""]],
         ["uri", [undefined, null, new URL("https://example.com")]],
-        ["chainId", [undefined, null, {}]],
+        [
+          "chainId",
+          [undefined, null, {}, "1", "01", 1n, [1], Symbol.iterator, 1.5, -1, Number.NaN],
+        ],
         ["nonce", [undefined, null, 12_345_678, {}]],
         ["statement", [1, {}]],
         ["scheme", [1]],
@@ -200,7 +203,7 @@ describe("Siwe.make", () => {
         for (const value of values) {
           const error = yield* Effect.flip(Siwe.make({ ...least, [field]: value }));
           assert.instanceOf(error, Siwe.Malformed);
-          assert.strictEqual(error.field, field, `${field} ${typeof value}`);
+          assert.strictEqual(error.field, field, `${field} ${String(value)}`);
         }
       }
     }),
