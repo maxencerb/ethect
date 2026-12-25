@@ -480,7 +480,7 @@ anvil("A payment is made once", (it) => {
         yield* Effect.gen(function* () {
           const { look, twice } = yield* waiting(token);
           const looks = [...(yield* twice)];
-          // no answer proves nothing, however often there is none
+          // no answer proves nothing, however often there is none: the look fails with it
           isBusy = true;
           looks.push(yield* look, yield* look, yield* look);
           // it is there: the two minutes start again
@@ -488,7 +488,15 @@ anvil("A payment is made once", (it) => {
           looks.push(yield* look);
           [isThere, isBusy] = [false, false];
           looks.push(...(yield* twice), yield* look, yield* look, yield* look);
-          assert.deepStrictEqual(looks, [...Array(10).fill("pending"), "UnknownBatch"]);
+          assert.deepStrictEqual(looks, [
+            "pending",
+            "pending",
+            "Unknown",
+            "Unknown",
+            "Unknown",
+            ...Array(5).fill("pending"),
+            "UnknownBatch",
+          ]);
         }).pipe(Effect.provide(Mine()), forgetting);
       }).pipe(Effect.provide(Manual)),
   );
@@ -728,6 +736,102 @@ anvil("A payment is made once", (it) => {
         }
         assert.isAtLeast(asked, 8);
       }).pipe(Effect.provide(Mine()), either);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  /**
+   * The bundler of the test is the second of a list. The first one was down as the program sent: it
+   * knows no operation. What the second one is asked by hash is counted.
+   */
+  const second = (asked: { times: number }) => {
+    const first = Transport.fromLayer(
+      Layer.succeed(Transport.Transport)({
+        request: (method) => {
+          if (method === "eth_chainId") return Effect.succeed("0x7a69");
+          return method.startsWith("eth_getUserOperation")
+            ? Effect.succeed(null)
+            : answered(-32601, "Method not found");
+        },
+      }),
+    );
+    return <A, E, R>(program: Effect.Effect<A, E, R>) =>
+      Effect.gen(function* () {
+        const { transport, fees } = yield* Bundler.Bundler;
+        const counted = Transport.Transport.of({
+          request: (method, params) => {
+            if (method === "eth_getUserOperationByHash") asked.times += 1;
+            return transport.request(method, params);
+          },
+        });
+        const list = Transport.fallback([
+          first,
+          Transport.fromLayer(Layer.succeed(Transport.Transport)(counted)),
+        ]);
+        const built = yield* Layer.build(Bundler.layer(anvilChain.pipe(list), { fees }));
+        return yield* Effect.provide(program, built);
+      }).pipe(Effect.scoped);
+  };
+
+  for (const [what, says] of [
+    ["the second of two bundlers has it", undefined],
+    ["the second of two has it, and is an Alto", () => standing("not_submitted")],
+  ] as const) {
+    it.effect(`and not when ${what}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const asked = { times: 0 };
+        const inPool = says === undefined ? <A>(program: A) => program : inAlto(says);
+        yield* Effect.gen(function* () {
+          const { clock, look } = yield* waiting(token);
+          const looks = [yield* look];
+          yield* clock.skip(TWO_MINUTES / 4);
+          looks.push(yield* look);
+          // in the first minute nobody else is asked
+          assert.strictEqual(asked.times, 0);
+          for (const _ of Array(12)) {
+            yield* clock.skip(TWO_MINUTES / 4);
+            looks.push(yield* look);
+          }
+          assert.deepStrictEqual(looks, Array(14).fill("pending"));
+          assert.isAtLeast(asked.times, 4);
+          yield* bundled;
+          assert.strictEqual(yield* look, "included");
+        }).pipe(Effect.provide(Mine()), second(asked), inPool);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  it.effect("but it is lost when neither of two bundlers has it", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      yield* Effect.gen(function* () {
+        const { look, twice } = yield* waiting(token);
+        const looks = [...(yield* twice), yield* look, yield* look, yield* look];
+        assert.deepStrictEqual(looks, [...Array(4).fill("pending"), "UnknownBatch"]);
+      }).pipe(
+        Effect.provide(Mine()),
+        second({ times: 0 }),
+        inAlto(() => standing("not_found")),
+      );
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and when the second of two gives no answer, a look fails with why", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const busy = answered(-32005, "Too many requests");
+      const silent = between((request) => (method, params) => {
+        const isAsked = method === "eth_getUserOperationByHash";
+        return isAsked || method === "pimlico_getUserOperationStatus"
+          ? busy
+          : request(method, params);
+      });
+      yield* Effect.gen(function* () {
+        const { look, twice } = yield* waiting(token);
+        const looks = [...(yield* twice), yield* look, yield* look, yield* look];
+        assert.deepStrictEqual(looks, ["pending", "pending", "Unknown", "Unknown", "Unknown"]);
+      }).pipe(Effect.provide(Mine()), second({ times: 0 }), silent);
     }).pipe(Effect.provide(Manual)),
   );
 

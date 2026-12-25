@@ -19,7 +19,7 @@
  *                                                   (the next look starts where this one ended)
  * bundler   eth_getUserOperationByHash(hash)        it has it, or does not say          → pending
  *                                                   it does not                         → unknown
- *   unknown for a minute:
+ *   unknown for a minute: each bundler of a list, by its hash and
  * bundler   pimlico_getUserOperationStatus(hash)    Alto names its transaction          → as above
  *                                                   it has it, or put it in a block     → pending
  *                                                   no answer: nobody can say           → the failure
@@ -30,8 +30,9 @@
  * That the operation ran, what it did and which logs are its own is read from the receipt the
  * node gives.
  */
-import { Clock, Effect, Result } from "effect";
+import { Clock, Effect, Predicate, Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
+import type { CodecError } from "../../errors/CodecError.ts";
 import { ask as answered } from "../../internal/ask.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -43,6 +44,7 @@ import {
 import { getTransactionReceipt } from "../../rpc/namespaces/eth/transactions.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { isUnasked } from "../../signer/refusals.ts";
+import { OfOne } from "../../transport/ofOne.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { FORGOTTEN, isSure, seen, type Sign } from "../../tx/wait/signs.ts";
@@ -133,41 +135,74 @@ interface Said {
 }
 
 /**
- * What Alto says of an operation. The standard lets a bundler give nothing by the hash of one that
- * waits, and Alto does, however long it waits. Any other bundler does not take the question. With
- * no answer it fails: the bundler may have it.
+ * Asks the bundler. Of several, all are asked until one says that it has it: the operation waits at
+ * the one that took it, which is not the first of the list when that one was down.
  */
-const askAlto = (hash: Hash.Hash): Effect.Effect<Said, Error, Bundler> =>
-  ask(answered(pimlicoStatus(hash))).pipe(
-    Effect.map(({ status, transactionHash }) => ({
-      isHeld: HELD.includes(status),
-      transaction: transactionHash ?? undefined,
-    })),
+const askEach = <A>(
+  method: string,
+  isThere: (answer: unknown) => boolean,
+  question: Effect.Effect<A, Error | CodecError, Transport>,
+): Effect.Effect<A, Error, Bundler> =>
+  Effect.provideService(ask(answered(question)), OfOne, { method, isThere });
+
+/** Whether an answer of Alto says that it has the operation. */
+const isInAlto = (answer: unknown): boolean =>
+  Predicate.hasProperty(answer, "status") && HELD.includes(answer.status as string);
+
+/**
+ * What the bundlers say of an operation that has been unknown for a minute. The standard lets one
+ * give nothing by the hash of an operation that waits, and Alto does, however long it waits: it is
+ * asked in its own way too. Any other bundler does not take that question. When none has it and one
+ * gave no answer, this fails: that one may have it.
+ */
+const askAgain = Effect.fnUntraced(function* (
+  hash: Hash.Hash,
+): Effect.fn.Return<Said, Error, Bundler> {
+  const known = yield* Effect.result(
+    askEach(getUserOperationByHash.method, Predicate.isNotNull, getUserOperationByHash(hash)),
+  );
+  if (Result.isSuccess(known) && known.success !== null) {
+    return { isHeld: true, transaction: known.success.transactionHash ?? undefined };
+  }
+  const { status, transactionHash } = yield* askEach(
+    pimlicoStatus.method,
+    isInAlto,
+    pimlicoStatus(hash),
+  ).pipe(
     Effect.catchIf(
       (error) => isUnasked(error, pimlicoStatus.method),
-      () => Effect.succeed({ isHeld: false }),
+      () => Effect.succeed({ status: "not_found", transactionHash: null }),
     ),
   );
+  const isHeld = HELD.includes(status);
+  if (!isHeld && Result.isFailure(known)) return yield* known.failure;
+  return { isHeld, transaction: transactionHash ?? undefined };
+});
 
 /**
  * What the bundler says of an operation, and whether nobody has known it for two minutes. It may
  * have lost it, or never got it: the chain says nothing of it either, so it may still run.
  */
 const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
-  const known = yield* Effect.result(ask(answered(getUserOperationByHash(hash))));
-  // a bundler that does not say proves nothing
-  if (Result.isFailure(known)) return { isForgotten: false };
-  const now = yield* Clock.currentTimeMillis;
-  const isLate = now - (unknown.get(hash)?.since ?? now) >= LATE;
-  const { isHeld, transaction }: Said =
-    known.success === null && isLate ? yield* askAlto(hash) : { isHeld: known.success !== null };
+  const since = unknown.get(hash)?.since;
+  const isLate = since !== undefined && (yield* Clock.currentTimeMillis) - since >= LATE;
+  const said: Said | undefined = isLate
+    ? yield* askAgain(hash)
+    : yield* ask(answered(getUserOperationByHash(hash))).pipe(
+        Effect.map((known) => ({ isHeld: known !== null })),
+        // a bundler that does not say proves nothing
+        Effect.orElseSucceed(() => undefined),
+      );
+  if (said === undefined) return { isForgotten: false };
+  const { isHeld, transaction } = said;
   if (isHeld) {
     unknown.delete(hash);
     return { isForgotten: false, transaction };
   }
+  const now = yield* Clock.currentTimeMillis;
   // read again: somebody else who looks may have found it meanwhile
   const before = unknown.get(hash) ?? { times: 0, since: now };
-  // counted once both are asked: one answer decides nothing when the machine slept since the last
+  // counted once all are asked: one answer decides nothing when the machine slept since the last
   const sign = isLate ? seen(before, now) : before;
   unknown.set(hash, sign);
   return { isForgotten: isSure(sign, now, FORGOTTEN), transaction };
