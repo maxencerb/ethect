@@ -16,15 +16,20 @@ const pages = new URL("../../../apps/docs/src/content/docs/", test);
 /** The fences of a page that are titled with the name of a file, by that name. */
 export const filesOf = async (page: string) => {
   const source = await readFile(new URL(`${page}.mdx`, pages), "utf8");
-  const fences = source.matchAll(/^```\w+ title="([\w.-]+)".*\n([\s\S]*?)^```$/gm);
-  return new Map(Array.from(fences, ([, name, code]) => [name!, code!]));
+  const files = new Map<string, string>();
+  for (const [, name, code] of source.matchAll(/^```\w+ title="([\w.-]+)".*\n([\s\S]*?)^```$/gm)) {
+    // a page shows a file again with a variation: the file is the first one, as for its reader
+    if (!files.has(name!)) files.set(name!, code!);
+  }
+  return files;
 };
 
 /** How many times a page was written here: a module is loaded once per path. */
 let written = 0;
 
 /**
- * What the files `names` of a page export, all of them together, for as long as the scope.
+ * What the files `names` of a page export, all of them together, for as long as the scope. A file
+ * of another page is `<page>/<file>`, such as `guides/wallet-selection/ethect.tsx`.
  * `chains` is the module of the chains they import, and `artifacts` the creation bytecode of each
  * contract they deploy, by its name.
  */
@@ -35,7 +40,12 @@ export const programs = <Exports>(
   artifacts: Readonly<Record<string, string>> = {},
 ): Effect.Effect<Exports, never, Scope.Scope> =>
   Effect.gen(function* () {
-    const files = yield* Effect.promise(() => filesOf(page));
+    const files = names.map((path) => {
+      const at = path.lastIndexOf("/");
+      return { of: at < 0 ? page : path.slice(0, at), name: path.slice(at + 1) };
+    });
+    // `./ethect` is `./ethect.tsx` when that is the file
+    const siblings = new Map(files.map(({ name }) => [name.replace(/\.tsx?$/, ""), name]));
     const folder = new URL(`.pages/${process.pid}-${written++}/`, test);
     yield* Effect.acquireRelease(
       Effect.promise(() => mkdir(folder, { recursive: true })),
@@ -46,19 +56,22 @@ export const programs = <Exports>(
     for (const [name, object] of Object.entries(artifacts)) {
       yield* Effect.promise(() => write(`${name}.json`, JSON.stringify({ bytecode: { object } })));
     }
-    for (const name of names) {
-      const code = files.get(name);
-      if (code === undefined) return yield* Effect.die(new Error(`${page} shows no ${name}`));
+    for (const { of, name } of files) {
+      const code = (yield* Effect.promise(() => filesOf(of))).get(name);
+      if (code === undefined) return yield* Effect.die(new Error(`${of} shows no ${name}`));
       const here = code
         .replaceAll(`"@ethect/core/chains"`, `"./chains.ts"`)
         .replaceAll(`"@ethect/core"`, `"../../../src/index.ts"`)
         .replaceAll(/"@ethect\/core\/(\w+)"/g, `"../../../src/$1.ts"`)
         .replaceAll(/from "\.\.\/out\/\w+\.sol\/(\w+\.json)"/g, `from "./$1"`)
-        .replaceAll(/from "(\.\/[\w-]+)"/g, `from "$1.ts"`);
+        .replaceAll(
+          /from "\.\/([\w-]+)"/g,
+          (_, name: string) => `from "./${siblings.get(name) ?? `${name}.ts`}"`,
+        );
       yield* Effect.promise(() => write(name, here));
     }
     const modules = yield* Effect.promise(() =>
-      Promise.all(names.map((name) => import(new URL(name, folder).href))),
+      Promise.all(files.map(({ name }) => import(new URL(name, folder).href))),
     );
     return Object.assign({}, ...modules) as Exports;
   });
