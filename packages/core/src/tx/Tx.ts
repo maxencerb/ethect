@@ -4,6 +4,7 @@
  * what was submitted into a block, and {@link send} is the three together.
  * {@link estimate} says what they cost, before anything is sent.
  * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
+ * {@link sendOnce} sends once under a key, whatever happens to the program.
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
@@ -45,6 +46,7 @@ export {
   TxDropped as Dropped,
   TxLost as Lost,
   TxNoContract as NoContract,
+  TxOnceError as OnceError,
   TxPartial as Partial,
   TxReverted as Reverted,
   TxUnexplained as Unexplained,
@@ -68,7 +70,8 @@ export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
 export { cancel, speedUp } from "./replace.ts";
-export { sendOnce } from "./once.ts";
+export { forget, sendOnce } from "./once.ts";
+export { Once } from "./once/service.ts";
 export { send } from "./send.ts";
 export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
@@ -216,10 +219,18 @@ export interface SubmitOptions {
 export interface SubmitCallsOptions extends SubmitOptions, Pick<PlanOptions, "batch"> {}
 
 /** How long to wait, and what a revert may be. */
-export interface WaitOptions<Errors extends Constructors = readonly []> {
+export interface WaitOptions<
+  Errors extends Constructors = readonly [],
+  Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
+> {
   /** How deep the transactions must be. Default `1`: in a block. */
   readonly confirmations?: number | "safe" | "finalized";
-  /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
+  /**
+   * The calls that were submitted. A revert is read with the errors they declare, and the failure
+   * names the one that reverted, as that of {@link send} does.
+   */
+  readonly calls?: Calls;
+  /** The custom errors a revert may be, where the calls are not at hand. With them, these too. */
   readonly errors?: Errors;
   /**
    * How long to wait. No limit by default. Then it fails with a {@link Lost} `TimedOut`, whose
@@ -257,7 +268,7 @@ export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
 
 /** The options of a send, but for `sync`: what was sent is written before it is waited for. */
 export interface SendOnceOptions extends Omit<SendOptions, "sync"> {
-  /** What the payment is called in the store: an invoice, an order. One key is one payment. */
+  /** What the payment is called in the {@link Once}: an invoice, an order. One key is one payment. */
   readonly key: string;
 }
 

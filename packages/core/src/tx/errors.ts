@@ -99,8 +99,8 @@ export const unexplained = (unsure: Unsure, likely: unknown): TxUnexplained =>
 /**
  * Error: a call reverted: on chain, or before anything was sent. Its message names the call where
  * it is known, and `Call.callOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A wallet
- * that runs several calls as one does not say which reverted, and the message names none. A
- * `Tx.wait` is given no call: it says its place alone, when there were several.
+ * that runs several calls as one does not say which reverted, and the message names none.
+ * `Tx.wait` names it when it is given the `calls`, and says its place alone otherwise.
  *
  * It is no Schema. `Err.schema(Tx.Reverted)` is its Schema, which reads every reason as a plain
  * revert: a custom error is known by its class, so it has to be listed, with
@@ -429,6 +429,8 @@ export const isOutcome = <E>(
  * - `Creation`: a deployment, which goes in no batch and takes no capability.
  * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
  *   a wallet sent.
+ * - `Confirmations`: a depth that is no whole number of at least 1. Nothing was waited for either.
+ * - `OtherCalls`: other calls were sent under the key of a `Tx.sendOnce`. They are `sent`.
  *
  * `Atomic`, `UpgradeRejected` and `Gas` say "not together": each call may still go alone,
  * and under `batch: "auto"` `Tx.send` tries that. Any other reason is about a call or its fields,
@@ -443,7 +445,13 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
     | { readonly _tag: "Signing" }
     | { readonly _tag: "Simulation" }
     | { readonly _tag: "Creation" }
-    | { readonly _tag: "Replacement" };
+    | { readonly _tag: "Replacement" }
+    | { readonly _tag: "Confirmations" }
+    | {
+        readonly _tag: "OtherCalls";
+        /** What was sent under the key: `Tx.wait` takes it. */
+        readonly sent: Pending;
+      };
   readonly message: string;
 }> {}
 
@@ -505,6 +513,18 @@ export class TxPartial extends Data.TaggedError("TxPartial")<{
     return `${calls} went out, and ${placeOf(this.failedAt)} did not: ${this.cause.message}`;
   }
 }
+
+/**
+ * Error: a `Tx.Once` could not keep what `Tx.sendOnce` sends, or say what it kept. Nothing was sent:
+ * once something may have been, what the store refuses is logged, and is no failure.
+ *
+ * `new` checks nothing, and never throws.
+ */
+export class TxOnceError extends Data.TaggedError("TxOnceError")<{
+  readonly message: string;
+  /** What the store failed with. */
+  readonly cause: unknown;
+}> {}
 
 /**
  * The same failure, with other fields. Its cause is read by name: an `Error` keeps it out of the

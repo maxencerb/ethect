@@ -78,7 +78,7 @@ const failing = (...args: Parameters<typeof sending>) =>
     return { error: ended.failure, ...more };
   });
 
-const unsupported = (reason: Tx.Unsupported["reason"]["_tag"]) =>
+const unsupported = (reason: Exclude<Tx.Unsupported["reason"]["_tag"], "OtherCalls">) =>
   new Tx.Unsupported({ reason: { _tag: reason }, message: `refused: ${reason}` });
 
 describe("Tx.send: which refusals send the calls one by one", () => {
