@@ -89,11 +89,11 @@ a prompt.
 | --- | --- |
 | is there, and still gives accounts | `connected`, with the accounts and the chain it has now |
 | announces itself within `reconnectTimeout` | the same, once it has |
-| does not show up in time | `disconnected` |
+| does not show up in time | `disconnected`. It is connected if it shows up later |
 | was the host of the page, and is not in the list: the page is open in a tab now | `disconnected`, at once |
 | is not in a list that cannot grow, such as `Wallets.of([])` on a server | `disconnected`, at once |
 | is there, and gives no account: the user removed the app | `disconnected` |
-| is there, and does not answer within `reconnectTimeout` | `disconnected` |
+| is there, and does not answer within `reconnectTimeout` | `disconnected`. It is connected if it answers later |
 | fails, or its provider cannot be had | `disconnected` |
 
 It never fails: a wallet that cannot be reconnected is a connection that is over. Each wait lasts
@@ -188,6 +188,8 @@ for now: a wallet that loads an SDK does it at this point.
 - **A host that is late is connected with no click**, whether it announces itself late or takes long
   to answer. `reconnect` has ended by then, as `disconnected`, and the state stays so until the host
   answers. If the remembered wallet was connected meanwhile, it stays connected.
+- **So is a remembered wallet that is late**, as an extension that starts slowly in a browser that was
+  just opened. It is asked without a prompt, once.
 - **A host that does not connect is in the log**: one warning, with why. A user who refuses is no
   warning.
 - **Once the user has connected or disconnected a wallet, no host is connected by itself**, in this
@@ -280,6 +282,12 @@ Only the wallet is asked. The `Transport` of your program is never used.
     <Request to="program">waits for a wallet with `host: true` in the list</Request>
     <Request to="wallet" method="eth_accounts">one that was too late: no prompt, and no time limit</Request>
     <Case when="it answers, and the user did nothing meanwhile">the host is asked as above</Case>
+  </Phase>
+  <Phase when="it ended `disconnected`, and the remembered wallet was too late">
+    <Request to="wallet" method="eth_accounts">once it is in the list: no prompt, and no time limit</Request>
+    <Case when="accounts, and the user did nothing meanwhile">
+      <Request to="wallet" method="eth_chainId">then `connected`</Request>
+    </Case>
   </Phase>
   <Phase when="`cancel`">
     <Case when="a wallet is being asked" gives="the state it had">the wallet's own `cancel` runs</Case>

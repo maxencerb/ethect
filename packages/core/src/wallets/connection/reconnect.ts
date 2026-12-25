@@ -29,6 +29,9 @@
  *                          page is open somewhere else
  *                          its provider, eth_accounts, eth_chainId: up to `patience` again
  *                            accounts → connected. None, a failure, or too late → disconnected
+ *                          too late, or not there yet: it is waited for, and the page is told nothing of
+ *                          it. Once it gives an account without a prompt → connected, unless the user
+ *                          connected or disconnected a wallet, or another one is connected or asked
  *
  * neither                  disconnected
  *
@@ -93,6 +96,13 @@ interface Connection {
  * nothing more to wait for from it.
  */
 type Host = "none" | "late" | "heard";
+
+/** What is left to wait for once a reconnection has ended: a host, and the remembered wallet. */
+interface Found {
+  readonly host: Host;
+  /** The remembered wallet, when it is not there yet or has not answered yet. */
+  readonly late?: Wanted;
+}
 
 /** Finds a wallet in a list. */
 type Wanted = (list: ReadonlyArray<Listed>) => Listed | undefined;
@@ -235,7 +245,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     });
 
   /** Confirms the remembered wallet. It is the host as well when the page was here before. */
-  const confirm = (from: Reconnecting, wallet: Listed): Effect.Effect<Host> =>
+  const confirm = (from: Reconnecting, wallet: Listed): Effect.Effect<Host | "failed"> =>
     silently(wallet).pipe(
       Effect.flatMap((given) => {
         if (given.connected !== undefined) {
@@ -249,19 +259,22 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
           : settle(from, disconnected);
       }),
       Effect.scoped,
-      Effect.as<Host>("heard"),
+      Effect.as<Host | "failed">("heard"),
       Effect.catch((failed) =>
         Effect.andThen(
           wallet.host ? missed(wallet, failed) : Effect.void,
-          Effect.as(settle(from, disconnected), "late" as const),
+          Effect.as(
+            settle(from, disconnected),
+            wallet.host || failed._tag === "TimeoutError" ? ("late" as const) : ("failed" as const),
+          ),
         ),
       ),
     );
 
   // --- the order it does it in ----------------------------------------------------
 
-  /** With a remembered wallet. Says what it found of a host. */
-  const again = Effect.fnUntraced(function* (from: Reconnecting) {
+  /** With a remembered wallet. */
+  const again = Effect.fnUntraced(function* (from: Reconnecting): Effect.fn.Return<Found> {
     const remembered: Wanted = (list) => list.find((wallet) => wallet.id === from.wallet);
     // The host of the last visit is there from the start, or this page is open somewhere else.
     const find = (wanted: Wanted) =>
@@ -272,21 +285,24 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     const host = Option.isSome(found) && found.value.host === true;
     const another = Option.filter(found, (wallet) => wallet.id !== from.wallet);
     const heard = Option.isSome(another) ? yield* enter(from, another.value) : "none";
-    if ((yield* now).settled !== from) return heard;
+    if ((yield* now).settled !== from) return { host: heard };
     // The host gave nothing, or there is none.
     const wallet = Option.isSome(another) ? yield* find(remembered) : found;
     const confirmed = yield* Option.match(wallet, {
       onNone: () => Effect.as(settle(from, disconnected), "none" as const),
       onSome: (known) => confirm(from, known),
     });
-    if (Option.isSome(another)) return heard;
-    return host ? confirmed : "none";
+    if (host && Option.isNone(another)) {
+      return { host: confirmed === "failed" ? "heard" : confirmed };
+    }
+    const isLate = !from.host && (confirmed === "none" || confirmed === "late");
+    return { host: heard, ...(isLate && { late: remembered }) };
   });
 
   /** With none, the page waits for nothing: the host is in the list, or it comes later. */
   const anew = Effect.fnUntraced(function* (from: Disconnected) {
     const host = hostIn(yield* wallets.get);
-    return host === undefined ? "none" : yield* enter(from, host);
+    return { host: host === undefined ? "none" : yield* enter(from, host) } satisfies Found;
   });
 
   /**
@@ -311,17 +327,59 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
    * Waits for a host that shows up later, or that did not answer in time: some apps give a page its
    * wallet once it has loaded.
    */
+  const lateHost = Effect.fnUntraced(function* (from: Disconnected, found: "none" | "late") {
+    const host = found === "late" ? Option.none() : yield* first(hostIn);
+    const heard = Option.isSome(host) ? yield* enter(from, host.value) : "late";
+    // it was tried, and the user is shown nothing until it can be connected
+    const slow = heard === "late" ? yield* answered(from) : Option.none();
+    if (Option.isSome(slow)) yield* enter(from, slow.value);
+  });
+
+  /**
+   * Connects the remembered wallet once it gives an account, however long it takes: an extension
+   * starts slowly in a browser that was just opened. It shows no prompt, and the page is shown
+   * nothing before. One that answers that it has none, or fails, is asked no more. Says whether it
+   * is connected.
+   */
+  const lateWallet = (from: Disconnected, remembered: Wanted) =>
+    wallets.changes.pipe(
+      Stream.map(remembered),
+      Stream.changes,
+      Stream.switchMap((wallet) =>
+        // The host is waited for on its own.
+        wallet === undefined || wallet.host
+          ? Stream.empty
+          : silent(wallet).pipe(
+              Effect.flatMap((given) =>
+                given.connected === undefined
+                  ? Effect.succeed(false)
+                  : open(wallet, given, (now) =>
+                      now.settled === from && now.asking === undefined && !acted ? now : undefined,
+                    ),
+              ),
+              Effect.scoped,
+              Effect.orElseSucceed(() => false),
+              Stream.fromEffect,
+            ),
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrElse(() => false)),
+    );
+
+  /** Waits for what a reconnection has not heard of, for as long as nothing else is connected. */
   const late = yield* FiberHandle.make();
-  const watch = (from: Disconnected, found: "none" | "late") =>
+  const watch = (from: Disconnected, { host, late: remembered }: Found) =>
     FiberHandle.run(
       late,
-      Effect.gen(function* () {
-        const host = found === "late" ? Option.none() : yield* first(hostIn);
-        const heard = Option.isSome(host) ? yield* enter(from, host.value) : "late";
-        // it was tried, and the user is shown nothing until it can be connected
-        const slow = heard === "late" ? yield* answered(from) : Option.none();
-        if (Option.isSome(slow)) yield* enter(from, slow.value);
-      }),
+      Effect.raceFirst(
+        Effect.andThen(host === "heard" ? Effect.void : lateHost(from, host), Effect.never),
+        // Connected, it keeps its place: no host is waited for any more.
+        remembered === undefined
+          ? Effect.never
+          : Effect.flatMap(lateWallet(from, remembered), (opened) =>
+              opened ? Effect.void : Effect.never,
+            ),
+      ),
     );
 
   /**
@@ -355,7 +413,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     if (from === undefined) return shown(yield* now);
     const found = yield* from.status === "disconnected" ? anew(from) : again(from);
     const { settled } = yield* now;
-    if (found !== "heard" && settled.status === "disconnected") yield* watch(settled, found);
+    if (settled.status === "disconnected") yield* watch(settled, found);
     return shown(yield* now);
   });
 

@@ -125,6 +125,7 @@ nothing.
 | [`reconnect`](/reference/connection/connect/#reconnect) finds the wallet and its accounts | `connected`, with what the wallet says now |
 | `reconnect` finds the wallet that was being asked when the page closed | `connecting`, then `connected` if the user approved meanwhile |
 | `reconnect` finds no wallet in time, or no account | `disconnected` |
+| the remembered wallet shows up, or answers, after that | `connected`, with no prompt, unless the user connected or disconnected a wallet meanwhile |
 | `reconnect` finds the [host](/guides/inside-a-wallet/) of the page | `connecting`, then `connected` once it gives an account |
 | the user refuses the prompt that `reconnect` opened | `disconnected`, with `left` |
 | the user changes account in the wallet | `connected`, with the new accounts |
