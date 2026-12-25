@@ -56,7 +56,7 @@ export const checked = Effect.gen(function* () {
 });
 expectType<Same<Effect.Services<typeof checked>, Signer.Sender | Transport.Transport>>();
 // options made elsewhere say in their type whether the sender is among them
-export const later = (options: Tx.SimulateOptions<Address.Address>) =>
+export const later = (options: Tx.SimulateOptions & { readonly from: Address.Address }) =>
   Tx.simulate({ to: VAULT, data: deposit(100n, user) }, options);
 expectType<Same<Effect.Services<ReturnType<typeof later>>, Transport.Transport>>();
 

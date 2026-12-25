@@ -25,13 +25,14 @@
  *     the same, in the last block        the wait goes on. That block is the last one for a
  *                                        minute → those calls are over
  *   the first time it says so            has its block been there for long? eth_getBlockByNumber
- *     ten blocks, and 15 seconds         → those calls are over. It is not asked again
+ *     ten blocks, and two minutes,       → those calls are over. It is not asked again
+ *     before a head of this minute
  * ```
  *
  * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
  * mined after all. Receipts that all say a success ask for nothing.
  */
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import * as Lookout from "../../internal/lookout.ts";
@@ -42,7 +43,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { type Confirmations, isDeep, reachOf } from "./depth.ts";
 import { isKnown } from "./known.ts";
 import * as Receipts from "./receipts.ts";
-import { isSure, REPLACED, seen, SETTLED, UNREAD } from "./signs.ts";
+import { isFresh, isLongBefore, isSure, seen, UNREAD } from "./signs.ts";
 import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
 
@@ -135,8 +136,8 @@ export const placeOf: (
 
 /**
  * Whether what took the place of other calls did so long before anybody asked: as deep as asked, ten
- * blocks deep, and there for as long as a signer has to say it. No reorganization is likely to undo
- * that, so its signer says it once. A node that cannot say proves nothing.
+ * blocks and two minutes before a head of this minute. No reorganization is likely to undo that, so
+ * its signer says it once. A node that cannot say proves nothing.
  */
 export const isLongPast: (
   hash: Hash.Hash,
@@ -155,10 +156,11 @@ export const isLongPast: (
       { concurrency: "unbounded" },
     );
     if (head?.number == null || block?.hash !== blockHash) return false;
-    const seconds = Number(head.timestamp - block.timestamp);
+    const at = { number: blockNumber, timestamp: block.timestamp };
+    const { number, timestamp } = head;
     return (
-      head.number - blockNumber >= SETTLED &&
-      seconds * 1000 >= REPLACED.lasting &&
+      isFresh({ number, timestamp }, yield* Clock.currentTimeMillis) &&
+      isLongBefore(at, { number, timestamp }) &&
       isDeep(confirmations, receipt, reach)
     );
   },

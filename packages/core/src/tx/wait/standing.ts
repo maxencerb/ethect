@@ -19,7 +19,7 @@
  *   its nonce is taken
  *     its signer sent others at it       eth_getTransactionByHash of each: the one in a block took it
  *     none, or none of those             at 2 heads in a row, and for 10 seconds, or at once when it
- *                                        was taken that long before the wait: by what?  replaced.ts
+ *                                        was taken two minutes before: by what?         replaced.ts
  *     the same call, other fees          it was sped up: the new hash is followed
  *     another call                       it is followed too. As deep as asked          → dropped
  *     not found, or not known to be      → lost

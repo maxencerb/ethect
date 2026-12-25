@@ -23,6 +23,13 @@ export const dryRunOne = <A, E>(call: Call.Call<A, E>) => Tx.simulate(call);
 export const resultsOf = <const C extends ReadonlyArray<Call.Call<any, any>>>(calls: C) =>
   Effect.map(Tx.simulate(calls), ({ results }) => results);
 
+// the options are read as they are given, in a function of one's own as well
+export const priced = <const C extends Tx.Sendable>(call: C) => Tx.estimate(call, { from: user });
+export const pricedFor = <const C extends Tx.Sendable>(call: C, options: Tx.EstimateOptions) =>
+  Tx.estimate(call, options);
+export const measuredFor = <const C extends Tx.Sendable>(call: C, from?: typeof user) =>
+  Tx.simulate(call, { ...(from && { from }), method: "simulateV1" });
+
 // what the calls give and take, with and without what the tokens say of themselves
 export const preview = Tx.preview([write, paid], { from: user });
 export const described = Tx.preview(write, { from: user, metadata: true });

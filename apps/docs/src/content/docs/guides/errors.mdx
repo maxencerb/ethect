@@ -260,7 +260,6 @@ import {
   Contract,
   Erc20,
   Erc4626,
-  Err,
   Tx,
   type Address,
   type Call,
@@ -273,14 +272,14 @@ export const simulate = <
   calls: C,
 ) => Tx.simulate(calls);
 
-// `C` types the reason. `Err.of(calls)` is
-// what the wait decodes the revert with.
+// `C` types the reason, and the calls are
+// what the wait reads the revert with.
 export const wait = <
   const C extends ReadonlyArray<Call.Call<unknown, unknown>>,
 >(
   pending: Tx.Pending,
   calls: C,
-) => Tx.wait(pending, { errors: Err.of(calls) });
+) => Tx.wait(pending, { calls });
 
 const Vault = Contract.extend(
   Erc4626,
@@ -319,8 +318,8 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 - **A widened list loses its errors in the type.** `ReadonlyArray<Call.Call<unknown, unknown>>`
   types every call alike, and `reason` is `unknown`.
-- **`Tx.wait` still needs `Err.of(calls)`.** A pending holds hashes or the id of a batch, not
-  the calls: the wait decodes a revert with the errors you give it, whatever the type says.
+- **`Tx.wait` still needs the `calls`.** A pending holds hashes or the id of a batch: the wait decodes
+  a revert with the errors of the calls you give it, whatever the type says.
 
 ## Every failure
 
@@ -363,6 +362,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
 | `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, or a path or a seed gives no key. `reason` says why |
 | `KeystoreError` | [`Keystore.decrypt`, `Keystore.encrypt`](/reference/keystore/#errors) | The password is wrong, the file is no keystore, or it holds no key. `reason` says which |
+| `TxOnceError` | [`Tx.sendOnce`, `Tx.forget`](/reference/tx/send-once/#txonceerror) | A key could not be read or written. Nothing was sent |
 | `SiweMalformed` | [`Siwe.make`](/reference/siwe/make/#malformed), and what reads a sign-in | The text is no sign-in message, or a field cannot be in one. `field` says which |
 | `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
 | `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |
