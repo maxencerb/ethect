@@ -7,7 +7,7 @@ import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { blobbed, listed, ofEach, set, uncreatable } from "../internal/fields.ts";
 import { type Failure, unmeasured } from "../internal/halts.ts";
-import { leaves } from "../internal/limit.ts";
+import { leaves, own } from "../internal/limit.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -216,37 +216,38 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
-      submit: ({ calls, atomic: together, from, chainId, capabilities, fields: given, delegate }) =>
-        Effect.gen(function* () {
-          yield* leaves("nothing");
-          if (delegate !== undefined) {
-            return yield* unsupported(
-              { _tag: "Signing" },
-              "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
-            );
-          }
-          const lacking = Batch.required(capabilities);
-          if (lacking !== undefined) {
-            return yield* unsupported(
-              { _tag: "Capability" },
-              `TestSigner has no capability "${lacking}"`,
-            );
-          }
-          const fields = ofEach(calls, given);
-          if (fields.some(blobbed)) {
-            return yield* unsupported(
-              { _tag: "Signing" },
-              "TestSigner sends no blobs: send them with Signer.privateKey",
-            );
-          }
-          const refused = calls
-            .map((call, index) => uncreatable(call, fields[index]))
-            .find(Predicate.isNotUndefined);
-          if (refused !== undefined) return yield* refused;
-          return calls.length > 1 && together
-            ? yield* asOne(from, chainId, calls, given)
-            : yield* each(from, chainId, calls, fields);
-        }),
+      submit: own(
+        ({ calls, atomic: together, from, chainId, capabilities, fields: given, delegate }) =>
+          Effect.gen(function* () {
+            if (delegate !== undefined) {
+              return yield* unsupported(
+                { _tag: "Signing" },
+                "TestSigner holds no key: its account signs no authorization, so it delegates to nothing",
+              );
+            }
+            const lacking = Batch.required(capabilities);
+            if (lacking !== undefined) {
+              return yield* unsupported(
+                { _tag: "Capability" },
+                `TestSigner has no capability "${lacking}"`,
+              );
+            }
+            const fields = ofEach(calls, given);
+            if (fields.some(blobbed)) {
+              return yield* unsupported(
+                { _tag: "Signing" },
+                "TestSigner sends no blobs: send them with Signer.privateKey",
+              );
+            }
+            const refused = calls
+              .map((call, index) => uncreatable(call, fields[index]))
+              .find(Predicate.isNotUndefined);
+            if (refused !== undefined) return yield* refused;
+            return calls.length > 1 && together
+              ? yield* asOne(from, chainId, calls, given)
+              : yield* each(from, chainId, calls, fields);
+          }),
+      ),
       replace: irreplaceable("test it with `Signer.privateKey`, on anvil"),
       status: (handle) =>
         Effect.gen(function* () {

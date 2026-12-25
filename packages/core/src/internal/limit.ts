@@ -3,27 +3,45 @@
  * give it (`tx/limited.ts`), and a signer says into it what is about to leave, just before it does.
  *
  * ```text
- * a verb asks a signer       "unnamed": a signer that says nothing here may have sent it
- * a signer of this library   "nothing", as it begins
+ * a signer of this library   it is asked directly, and says itself what leaves
  *   a wallet is asked        "unnamed", or the handle of the id that was chosen here
  *   bytes go to a node       the pending, with the nonce it takes
  *   it was refused           "nothing", or what went out before
+ * a signer of a program      "unnamed" from the moment it is asked, whatever it does: nothing takes
+ *                            that back
+ *   it asks one of these     what leaves for the very same calls is their name, once it is all of
+ *                            them. What leaves for other calls is not theirs, and is not heard
  * ```
+ *
+ * A send inside a send is not heard either: one in an `onSigned`, or in the signer of a program.
  *
  * With no limit nobody listens, and nothing is kept.
  */
 import { Context, Effect } from "effect";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type { Sender } from "../signer/service.ts";
 import type * as Tx from "../tx/Tx.ts";
 
 /** What may have left: nothing, something that has no name here, or what can be waited for. */
 export type Left = "nothing" | "unnamed" | Tx.Pending;
 
+/** What a signer is asked, as far as a limit reads it. */
+interface Request {
+  readonly calls?: ReadonlyArray<unknown>;
+  /** Of a `replace`. */
+  readonly call?: unknown;
+  readonly atomic?: boolean;
+}
+
 export interface Listener {
+  /** Whether the time is over. */
+  readonly isOver: () => boolean;
   /** Takes what is about to leave. `false` once the time is over: it must not leave any more. */
   readonly leaves: (left: Left) => boolean;
   /** Takes the receipts of what is waited for, as far as it is in a block. */
   readonly mined: (receipts: ReadonlyArray<Receipt.Receipt>) => void;
+  /** Who listens to a signer of this library that is asked for this. */
+  readonly within: (request: Request) => Listener;
 }
 
 export const Limit: Context.Reference<Listener | undefined> = Context.Reference<
@@ -44,15 +62,86 @@ export const mined = (
     if (limit !== undefined) limit.mined(receipts());
   });
 
+/** Listens to nothing. It still says when the time is over: nothing leaves after that. */
+export const muted = ({ isOver }: Listener): Listener => {
+  const listener: Listener = {
+    isOver,
+    leaves: (left) => left === "nothing" || !isOver(),
+    mined: () => {},
+    within: () => listener,
+  };
+  return listener;
+};
+
+/** Listens to what a signer of a program has sent through one of these, for the calls it was given. */
+const naming = (limit: Listener, { atomic, calls = [] }: Request): Listener => ({
+  ...muted(limit),
+  leaves: (left) => {
+    // a part of a list would be taken for all of it
+    const isAll =
+      left !== "nothing" &&
+      (left === "unnamed" ||
+        left._tag === "Handle" ||
+        atomic === true ||
+        left.hashes.length >= calls.length);
+    const isInTime = limit.leaves(isAll ? left : "unnamed");
+    return left === "nothing" || isInTime;
+  },
+});
+
+/** The functions of the signers of this library, which say themselves what leaves. */
+const ours = /* @__PURE__ */ new WeakSet<object>();
+
+/** Whether a signer has the `submit` of this library, as it made it. */
+export const isOurs = ({ submit }: Pick<Sender["Service"], "submit">): boolean => ours.has(submit);
+
+/** A `submit` or a `replace` of this library: it is known as one, and listened to when it is asked. */
+export const own = <Q extends Request, A, E, R>(
+  ask: (request: Q) => Effect.Effect<A, E, R>,
+): ((request: Q) => Effect.Effect<A, E, R>) => {
+  const known = (request: Q) =>
+    Effect.flatMap(Limit, (limit) =>
+      limit === undefined
+        ? ask(request)
+        : Effect.provideService(ask(request), Limit, limit.within(request)),
+    );
+  ours.add(known);
+  return known;
+};
+
 /**
- * For a signer that sends through another one: what that one says is about to leave is `named` as
- * this one gives it. It may be a signer of a program, which says nothing.
+ * Asks a signer, whoever wrote it. One of a program may send before, after or beside what it is
+ * asked, so that nobody can say later that nothing left.
  */
+export const asking = <V extends "submit" | "replace">(
+  signer: Pick<Sender["Service"], V>,
+  verb: V,
+  request: Parameters<Sender["Service"][V]>[0],
+): ReturnType<Sender["Service"][V]> =>
+  Effect.flatMap(Limit, (limit) => {
+    const { calls, call }: Request = request;
+    // on the signer itself: one of a program may be a class
+    const ask = (): Effect.Effect<any, any, any> => signer[verb](request as never);
+    if (limit === undefined) return ask();
+    const isKnown = ours.has(signer[verb]);
+    const silent = muted(limit);
+    const listener: Listener = isKnown
+      ? { ...limit, within: (asked) => (asked === request ? limit : silent) }
+      : {
+          ...silent,
+          within: (asked) =>
+            (asked.calls ?? asked.call) === (calls ?? call) ? naming(limit, request) : silent,
+        };
+    const asked = Effect.provideService(ask(), Limit, listener);
+    return isKnown ? asked : Effect.andThen(leaves("unnamed"), asked);
+  }) as never;
+
+/** For a signer that sends through another one: what that one says leaves is `named` as its own. */
 export const relaying =
   (named: (left: "unnamed" | Tx.Pending) => Left) =>
   <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.updateService(
-      Effect.andThen(leaves("unnamed"), sending),
+      sending,
       Limit,
       (limit): Listener | undefined =>
         limit && {

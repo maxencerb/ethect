@@ -10,6 +10,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import { identity } from "effect/Function";
 import * as Socket from "effect/socket/Socket";
 import { TransportError } from "../errors/TransportError.ts";
 import { growing } from "../internal/growing.ts";
@@ -110,11 +111,19 @@ const connectionLost = (cause?: unknown) => {
  * - One in flight when the layer is released fails with `Closed`.
  * - Subscriptions wait for a connection, and survive losing one: each is
  *   issued again on the next.
+ *
+ * A subscription that waits fails with nothing, so the log says that the node is away: a warning
+ * for an outage, however often it is tried, and a line for its end. An outage starts when a try to
+ * connect fails, and ends with a connection that lasts. A server that closes a connection now and
+ * then, and takes the next one, has none: over a week that would be hundreds of lines with nothing
+ * to do about them, so they are for the level of debug. What is logged is written by `seal`, as the
+ * failures are for their caller.
  */
 export const layer = (
   framing: Framing,
   name: string,
   options: Options = {},
+  seal: (error: Error) => Error = identity,
 ): Layer.Layer<Transport | Subscriptions, never, Socket.Socket> =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -128,6 +137,20 @@ export const layer = (
       const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
       let nextId = 0;
       let connections = 0;
+      /** Since when there is no connection that lasts, and whether the log says so. */
+      let outage: { readonly since: number; readonly told: boolean } | undefined;
+
+      /** Ends the outage, once the connection that opened at `since` has lasted. */
+      const lasted = (since: number) =>
+        Effect.suspend(() => {
+          const over = outage;
+          outage = undefined;
+          if (over === undefined || !over.told) return Effect.void;
+          const seconds = Math.max(1, Math.round((since - over.since) / 1000));
+          return Effect.logInfo(
+            `${name} is connected, after ${Duration.format(Duration.seconds(seconds))}`,
+          );
+        }).pipe(Effect.delay(settledAfter));
 
       const failPending = (error: TransportError) =>
         Effect.sync(() => {
@@ -218,6 +241,7 @@ export const layer = (
         );
         const since = yield* Clock.currentTimeMillis;
         yield* SubscriptionRef.set(state, { _tag: "Connected", connection: ++connections, since });
+        if (outage !== undefined) yield* Effect.forkScoped(lasted(since));
         const split = framing.splitter();
         const read = Effect.gen(function* () {
           while (true) {
@@ -245,9 +269,8 @@ export const layer = (
       const attempt = Effect.catch(connection, (error) =>
         Effect.gen(function* () {
           const ended = SubscriptionRef.getUnsafe(state);
-          const settled =
-            ended._tag === "Connected" &&
-            (yield* Clock.currentTimeMillis) - ended.since >= settledAfter;
+          const now = yield* Clock.currentTimeMillis;
+          const settled = ended._tag === "Connected" && now - ended.since >= settledAfter;
           // What the calls in flight are told is why the connection ended;
           // those made until the next one opens, that there is none.
           const down = error.reason._tag === "Unreachable" ? error : unreached(error);
@@ -256,7 +279,19 @@ export const layer = (
             settled ? { _tag: "Connecting" } : { _tag: "Down", error: down },
           );
           yield* failPending(error);
-          if (!settled) return yield* Effect.fail(down);
+          const { since, told } = outage ?? { since: now, told: false };
+          outage = { since, told: told || !settled };
+          if (settled) {
+            return yield* Effect.logDebug(
+              `${name}: another connection is made at once. ${seal(error).message}`,
+            );
+          }
+          if (!told) {
+            yield* Effect.logWarning(
+              `${seal(down).message}. It is tried again, and subscriptions wait`,
+            );
+          }
+          return yield* Effect.fail(down);
         }),
       );
 
@@ -266,7 +301,12 @@ export const layer = (
         Effect.catch((error) =>
           Effect.andThen(
             SubscriptionRef.set(state, { _tag: "Abandoned", error }),
-            failPending(error),
+            Effect.andThen(
+              failPending(error),
+              Effect.logWarning(
+                `${seal(error).message}. It is not tried again: its reconnect schedule has ended`,
+              ),
+            ),
           ),
         ),
         Effect.forkScoped,

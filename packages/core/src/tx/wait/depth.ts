@@ -13,10 +13,28 @@ import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { invalidOption, type TxUnsupported } from "../errors.ts";
 import type { WaitOptions } from "../Tx.ts";
 import { once } from "./shared.ts";
 
 export type Confirmations = WaitOptions["confirmations"];
+
+/**
+ * Refuses a depth that is none. Zero, or what no number was read from, would be deep enough at any
+ * block.
+ */
+export const checkedDepth = (
+  confirmations: Confirmations = 1,
+): Effect.Effect<void, TxUnsupported> =>
+  typeof confirmations === "string" || (Number.isInteger(confirmations) && confirmations >= 1)
+    ? Effect.void
+    : Effect.fail(
+        invalidOption(
+          "confirmations",
+          'a number of blocks, 1 or more, "safe" or "finalized"',
+          confirmations,
+        ),
+      );
 
 /**
  * How far the chain is, for the depth asked: the number of its latest block, or of the block
@@ -30,7 +48,7 @@ export const reachOf = (
   head?: Block.Head,
 ): Effect.Effect<bigint | undefined, Error, Transport> => {
   if (typeof confirmations === "number") {
-    if (!(confirmations > 1)) return Effect.succeed(undefined);
+    if (confirmations === 1) return Effect.succeed(undefined);
     return head === undefined ? ask(blockNumber()) : Effect.succeed(head.number);
   }
   const tagged = ask(getBlockByNumber(confirmations, false));
@@ -51,7 +69,7 @@ export const isDeep = (
   reach: bigint | undefined,
 ): boolean => {
   if (typeof confirmations !== "number") return reach !== undefined && reach >= receipt.blockNumber;
-  if (!(confirmations > 1)) return true;
+  if (confirmations === 1) return true;
   return reach !== undefined && Number(reach - receipt.blockNumber) + 1 >= confirmations;
 };
 

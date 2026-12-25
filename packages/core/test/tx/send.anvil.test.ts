@@ -509,7 +509,7 @@ anvil("Tx.send: several calls, with a local key", (it) => {
       const error = yield* Tx.send({ to: token, data: mint(5n) }).pipe(Effect.flip);
       assert.strictEqual(
         error.message,
-        `mint(5) at ${token} reverted without data: there may be no such function there`,
+        `mint(5) at ${token} reverted without data: there may be no such function there, or it refuses without saying why`,
       );
     }).pipe(Effect.provide(Alice), quickly),
   );

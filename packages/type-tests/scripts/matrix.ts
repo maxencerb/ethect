@@ -8,7 +8,8 @@
  * Rust port, which `vp check` also runs through its linter).
  * Projects: `@ethect/core` and `@ethect/walletconnect` with their tests, and this package's
  * fixtures, which use the built declarations through the `exports` map as an application would,
- * once under Node's module resolution and once under a bundler's. Both have to be built first.
+ * once under Node's module resolution and once under a bundler's. Then those of `senders.ts` with
+ * `strict` alone. The two packages have to be built first.
  *
  * Then the declarations: `tsconfig.declarations.json` compiles `src/exported` with
  * `declaration: true`, as a library or a `composite` package of a monorepo is compiled. Each of
@@ -48,6 +49,7 @@ const PROJECTS = [
   "packages/walletconnect",
   "packages/type-tests",
   "packages/type-tests/tsconfig.bundler.json",
+  "packages/type-tests/tsconfig.strict.json",
 ];
 
 /** Programs that export one of each thing they define or get, compiled with `declaration: true`. */

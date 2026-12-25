@@ -1463,7 +1463,11 @@ export const operations = {
         },
         names: ["Mark", "Sign", "Keep"],
         steps: [
-          ["Service", "Hold nothing under the key. `asked` is written there.", "asked"],
+          [
+            "Service",
+            "Hold nothing under the key. `asked` is written there, in one step.",
+            "Tx.Once",
+          ],
           ["Wallet", "Approve and submit the payment, once. Return the hash.", "One signature"],
           [
             "Service",
@@ -1500,10 +1504,10 @@ export const operations = {
         },
         names: ["Read", "Stop"],
         steps: [
-          ["Service", "Return `asked`: no answer of the wallet was kept.", "asked"],
+          ["Service", "Return `asked`: no answer of the wallet was kept.", "Tx.Once"],
           [
             "Program",
-            "Fail with `Tx.Lost`. A person looks in the wallet, and removes the key to pay again.",
+            "Fail with `Tx.Lost`. A person looks in the wallet, and `Tx.forget` frees the key.",
             "Tx.Lost",
           ],
         ],

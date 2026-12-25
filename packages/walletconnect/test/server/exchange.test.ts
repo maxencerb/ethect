@@ -10,6 +10,7 @@ const limits = {
   size: 1e9,
   topics: 500_000,
   topicsPerSocket: 1000,
+  unacknowledged: 1e9,
 };
 const T = "0a".repeat(32);
 const U = "0b".repeat(32);
@@ -28,13 +29,19 @@ const start = (more: Partial<typeof limits> = {}) => {
   const join = (id: string) => {
     const heard: Array<string> = [];
     const numbers: Array<number> = [];
-    const peer = exchange.join(id, (number, { message }) => {
-      heard.push(message);
-      numbers.push(number);
-    });
+    const state = { isLetGo: false };
+    const peer = exchange.join(
+      id,
+      (number, { message }) => {
+        heard.push(message);
+        numbers.push(number);
+      },
+      () => (state.isLetGo = true),
+    );
     return {
       peer,
       heard,
+      state,
       follow: (...topics: ReadonlyArray<string>) => exchange.follow(peer, topics, clock.now),
       publish: (message: string, { topic = T, ttl = 300 } = {}) =>
         outcomeOf(exchange.publish(peer, { topic, message, tag: 1108 }, ttl, clock.now)),
@@ -144,6 +151,16 @@ describe("what a relay keeps", () => {
     app.publish("four");
     assert.strictEqual(first.heard.at(-1), "four");
     assert.notInclude(second.heard, "four");
+  });
+
+  it("goes back to the socket that asked last of those that are left, also when it asked twice", () => {
+    const { join } = start();
+    const app = join("app");
+    const [one, two, three] = [join("wallet"), join("wallet"), join("wallet")];
+    for (const socket of [one, two, one, three]) socket.follow(T);
+    three.close();
+    assert.strictEqual(app.publish("next"), "done");
+    assert.deepStrictEqual([one.heard, two.heard], [["next"], []]);
   });
 
   it("forgets a message when its time is over, or that of the relay", () => {
@@ -584,6 +601,85 @@ describe("a relay that is full", () => {
     // and the next one stays
     assert.strictEqual(app.publish("next"), "done");
     assert.include(second.heard, "next");
+  });
+});
+
+describe("readers that do not say that they read", () => {
+  const text = "m".repeat(9000);
+  /** A relay with no room left, and one that passes ten messages of ten thousand to readers. */
+  const full = () => {
+    const it = start({ size: 20_000, unacknowledged: 100_000 });
+    const app = it.join("app");
+    const reader = (index: number, id = `reader ${index}`) => {
+      const socket = it.join(id);
+      socket.follow(nameOf(index));
+      return socket;
+    };
+    return {
+      ...it,
+      app,
+      reader,
+      pass: (index: number) => app.publish(text, { topic: nameOf(index) }),
+    };
+  };
+
+  it("are let go when so much has passed, who has a message for the longest time first", () => {
+    const { pass, reader } = full();
+    const readers = Array.from({ length: 10 }, (_, index) => reader(index));
+    for (const index of readers.keys()) assert.strictEqual(pass(index), "done");
+    // the first one says so, and the second one does not
+    readers[0]!.read();
+    assert.strictEqual(pass(0), "done");
+    assert.strictEqual(pass(0), "done");
+    assert.deepStrictEqual(
+      readers.map(({ state }) => state.isLetGo),
+      readers.map((_, index) => index === 1),
+    );
+    // it is there no more, and there was no room for what it had
+    assert.strictEqual(pass(1), "MailboxFull");
+    const again = reader(1);
+    assert.lengthOf(again.heard, 0);
+    assert.strictEqual(pass(1), "done");
+  });
+
+  it("have what they were given on their next socket, when there is room", () => {
+    const { join } = start({ size: 4_000_000, unacknowledged: 250_000 });
+    const publish = (id: string, topic: string) => {
+      const from = join(id);
+      return (count: number) =>
+        Array.from({ length: count }, (_, at) => from.publish(`${at}`.padEnd(99_000), { topic }));
+    };
+    const [one, two] = [join("one"), join("two")];
+    one.follow(T);
+    two.follow(U);
+    // two of a client are counted, a twentieth of it all. Two more pass
+    publish("a", T)(4);
+    one.read(2);
+    assert.deepStrictEqual(publish("b", U)(3), ["done", "done", "done"]);
+    assert.deepStrictEqual([one.state.isLetGo, two.state.isLetGo], [true, false]);
+    const next = join("one");
+    next.follow(T);
+    assert.deepStrictEqual(
+      next.heard.map((text) => text.trim()),
+      ["2", "3"],
+    );
+  });
+
+  it("are given no message that they are let go for: it is refused, and not kept", () => {
+    const { pass, reader } = full();
+    const one = reader(1);
+    for (let count = 0; count < 10; count++) assert.strictEqual(pass(1), "done");
+    assert.strictEqual(pass(1), "MailboxFull");
+    assert.isTrue(one.state.isLetGo);
+    assert.lengthOf(reader(1).heard, 0);
+  });
+
+  it("keep no message out that is longer than all that may pass: it is refused", () => {
+    const { app, reader } = full();
+    const [one, two] = [reader(1), reader(2)];
+    assert.strictEqual(app.publish(text, { topic: nameOf(1) }), "done");
+    assert.strictEqual(app.publish("m".repeat(200_000), { topic: nameOf(2) }), "MailboxFull");
+    assert.deepStrictEqual([one.state.isLetGo, two.state.isLetGo], [false, false]);
   });
 });
 

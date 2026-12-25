@@ -59,7 +59,7 @@
 import { Effect, Predicate } from "effect";
 import { randomBytes } from "../../crypto/random.ts";
 import { ofEach, setIn } from "../../internal/fields.ts";
-import { leaves } from "../../internal/limit.ts";
+import { leaves, own } from "../../internal/limit.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -328,10 +328,10 @@ export const make = (
     return (yield* isSmart(request)) ? yield* batch(request) : yield* one(request);
   });
 
-  return (request) => {
+  return own((request) => {
     if (request.delegate !== undefined) return Effect.fail(Request.unauthorized());
     const refused = fieldsOf(request).map(Request.refused).find(Predicate.isNotUndefined);
     if (refused !== undefined) return Effect.fail(refused);
-    return Effect.andThen(leaves("nothing"), isPlain(request) ? single(request) : batch(request));
-  };
+    return isPlain(request) ? single(request) : batch(request);
+  });
 };
