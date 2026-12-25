@@ -29,6 +29,9 @@ SafeApp.layer({ origins: [/safe\.global/] });
 // @ts-expect-error with its scheme: this one names no site, and nobody would be trusted
 SafeApp.layer({ origins: ["app.safe.global"] });
 
+// --- the page around ---
+expectType<Same<SafeApp.Around["_tag"], "Asking" | "Safe" | "Outside">>();
+
 // --- the Safe, and what it has ---
 expectType<Same<typeof SafeApp.info, Asking<SafeApp.Info>>>();
 expectType<Same<ReturnType<typeof SafeApp.balances>, Asking<ReadonlyArray<SafeApp.Balance>>>>();

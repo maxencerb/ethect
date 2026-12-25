@@ -40,7 +40,7 @@ the receipt, which can take them days.
 | [`SafeApp.signedMessage(message)`](/reference/safe/app/signed-message/) | function | The signature of a message the owners were asked for before. |
 | [`SafeApp.signedTypedData(data)`](/reference/safe/app/signed-message/#signedtypeddata) | function | The same, for typed data. |
 | [`SafeApp.SafeApp`](#the-service) | service | The page around: any question, and what is known of it. |
-| [`SafeApp.Around`](#who-is-around) | type | `"asking"`, `"safe"` or `"other"`. |
+| [`SafeApp.Around`](#who-is-around) | type | What is known of the page around: `Asking`, `Safe` or `Outside`. |
 | [`SafeApp.Error`](#failures) | error | The page around did not give what it was asked for. |
 | [`SafeApp.Options`](/reference/safe/app/layer/#parameters) | type | `origins` and `timeout`, of the layer. |
 | [`SafeApp.Info`](/reference/safe/app/info/#returns) | type | A [`Safe.Info`](/reference/safe/#safeinfo), with `readOnly`. |
@@ -73,21 +73,21 @@ Your reads do not go through it: they go to the node of your `Transport`.
 A page in a frame does not always know in whose. It asks each site it trusts for its Safe, and
 `SafeApp.Around` is what it knows so far.
 
-| `Around` | The page around |
+| `_tag` | The page around |
 | --- | --- |
-| `"asking"` | has been asked, and has not answered yet. When the browser names it, it is a site you trust: the Safe is loading |
-| `"safe"` | is Safe\{Wallet} |
-| `"other"` | is anything else, or there is none. Also one that said nothing for 2 seconds, in [a browser that does not name it](/reference/safe/app/layer/#optionstimeout-optional): a Safe that answers later makes it `"safe"` |
+| `Asking` | has been asked, and has not answered yet. When the browser names it, it is a site you trust: the Safe is loading |
+| `Safe` | is Safe\{Wallet} |
+| `Outside` | is anything else, or there is none. Also one that said nothing for 2 seconds, in [a browser that does not name it](/reference/safe/app/layer/#optionstimeout-optional): a Safe that answers later makes it `Safe` |
 
 ```ts
-import { Effect, Stream } from "effect";
+import { Stream } from "effect";
 import { SafeApp } from "@ethect/core/safe";
 
 // Whether to hide the button that connects a wallet:
 // now, and when Safe{Wallet} answers.
 const isSafe = Stream.unwrap(
-  SafeApp.SafeApp.use((app) => Effect.succeed(app.changes)),
-).pipe(Stream.map((around) => around === "safe"));
+  SafeApp.SafeApp.useSync((app) => app.changes),
+).pipe(Stream.map((around) => around._tag === "Safe"));
 ```
 
 ## Failures

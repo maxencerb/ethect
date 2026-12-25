@@ -83,7 +83,7 @@ Only what needs the Safe waits for it: `SafeApp.info`, and
 - **A page that is in no frame asks nothing.** The same goes for a frame of a site the browser
   says is not one of `origins`: nothing waits.
 - **A Safe that is late is found all the same.** The page asks again, every 5 seconds in the end.
-  Where the browser names the Safe, the page around is `"asking"` until it answers. Elsewhere the app
+  Where the browser names the Safe, the page around is `Asking` until it answers. Elsewhere the app
   goes on without a Safe after `timeout`, and a Safe that answers later is listed then.
 - **Another Safe is another page.** Safe\{Wallet} loads your page again when its user picks another
   Safe. When it does not, the next prompt is refused, and says to load the page again: no other owners
@@ -95,11 +95,11 @@ Only what needs the Safe waits for it: `SafeApp.info`, and
 
 <Requests>
   <Phase when="the layer is built">
-    <Case when="no frame, or the frame of a site that is not named" gives='`"other"`'>nothing is sent</Case>
+    <Case when="no frame, or the frame of a site that is not named" gives="`Outside`">nothing is sent</Case>
     <Request to="wallet" label="the page around" method="getSafeInfo" repeat="again after 100 ms, then 200, 400, … up to 5 s">to each named site, with `postMessage`</Request>
-    <Case when="it answers" gives='`"safe"`'>its origin is the only one listened to from now on</Case>
-    <Case when="nothing yet, and the browser names a site of `origins`" gives='`"asking"`'>for as long as it takes</Case>
-    <Case when="nothing after 2 s, and the browser does not say who is around" gives='`"other"`'>the app goes on, and the page keeps asking</Case>
+    <Case when="it answers" gives="`Safe`">its origin is the only one listened to from now on</Case>
+    <Case when="nothing yet, and the browser names a site of `origins`" gives="`Asking`">for as long as it takes</Case>
+    <Case when="nothing after 2 s, and the browser does not say who is around" gives="`Outside`">the app goes on, and the page keeps asking</Case>
   </Phase>
   <Phase when="the layer's scope closes">
     <Request to="program">the listener is removed</Request>

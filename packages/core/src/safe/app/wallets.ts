@@ -2,8 +2,8 @@
  * The Safe around the page, as a wallet of the list.
  *
  * ```text
- * the page around is "asking" or "safe"   [{ id: "safe", name: "Safe", host: true }]
- * "other"                                 []
+ * the page around is Asking or Safe       [{ id: "safe", name: "Safe", host: true }]
+ * Outside                                 []
  *
  * no `cancel`     a page cannot close a window of Safe{Wallet}: a prompt over one would be answered
  *                 for the wrong request, so `provider.ts` refuses it until the first is over
@@ -48,7 +48,8 @@ export const wallets: Layer.Layer<Wallets, never, SafeApp> = Layer.effect(Wallet
         ({ message }) => new SignerError({ reason: { _tag: "Disconnected" }, message }),
       ),
     };
-    const listed = (around: Around): ReadonlyArray<Wallet> => (around === "other" ? [] : [safe]);
+    const listed = (around: Around): ReadonlyArray<Wallet> =>
+      around._tag === "Outside" ? [] : [safe];
     return {
       get: Effect.map(app.around, listed),
       changes: app.changes.pipe(Stream.map(listed), Stream.changes),
