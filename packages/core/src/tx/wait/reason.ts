@@ -44,7 +44,7 @@ import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
 import * as Transport from "../../transport/service.ts";
 import * as Declared from "../declared.ts";
-import { fits, runs, twice, unanswered } from "../replay.ts";
+import { fits, runs, twice, unanswered, usedAll } from "../replay.ts";
 import { why } from "../why.ts";
 import { carriedBy } from "./known.ts";
 import type { Reverted } from "../Tx.ts";
@@ -121,7 +121,7 @@ const readAgain = Effect.fnUntraced(function* (
   if (sent === null || carried === undefined) return Result.fail(unanswered());
   const request = requestOf(sent, carried);
   const spent = yield* gasOf(sent, receipt);
-  const usedAll = spent.gas === spent.gasUsed && !spent.chargesLimit;
+  const all = usedAll(spent) && !spent.chargesLimit;
   const own = "authorizationList" in sent ? { [sent.from]: { nonce: sent.nonce } } : undefined;
 
   const run = (state?: StateOverride.StateOverride) => {
@@ -142,12 +142,12 @@ const readAgain = Effect.fnUntraced(function* (
       (known): Declared.Known => {
         if (known.unsure?.replay !== "inconclusive" || known.data !== undefined) return known;
         // it passes both times
-        const hint = usedAll ? "gas" : receipt.transactionIndex === 0 ? "first" : undefined;
+        const hint = all ? "gas" : receipt.transactionIndex === 0 ? "first" : undefined;
         return { unsure: { ...known.unsure, ...(hint && { hint }) } };
       },
     );
   };
-  return Result.succeed({ sent, carried, request, usedAll, run });
+  return Result.succeed({ sent, carried, request, usedAll: all, run });
 });
 
 /** Which call reverted, as far as it is known, and why. */
@@ -173,7 +173,7 @@ const foundOf = Effect.fnUntraced(function* (
   if (Result.isFailure(read)) {
     return { place, why: Declared.read(Declared.errorsOf(place, source), read.failure) };
   }
-  const { sent, carried, request, usedAll, run } = read.success;
+  const { sent, carried, request, usedAll: all, run } = read.success;
   const known = yield* run();
   const open = (data: Declared.Known["data"]): Partial<Opened> => {
     if (data === undefined) return {};
@@ -195,7 +195,7 @@ const foundOf = Effect.fnUntraced(function* (
   const more = Effect.gen(function* () {
     let last = first;
     // with no limit, unless its receipt says that a lack of gas is not what it did
-    if (first.data !== undefined && sent.gas != null && (known.unsure === undefined || usedAll)) {
+    if (first.data !== undefined && sent.gas != null && (known.unsure === undefined || all)) {
       const { gas: _, ...free } = request;
       const { data } = yield* runs(free, receipt.blockNumber);
       if (data === undefined) {

@@ -155,6 +155,27 @@ describe("a mined transaction that failed, run again", () => {
       }),
   );
 
+  it.effect("used 2^24 of a higher limit: since Glamsterdam no transaction burns more", () =>
+    Effect.gen(function* () {
+      const [most, sent] = [2 ** 24, { ...transaction, gas: hex(20_000_000) }];
+      const limited = refuses(-32000, "out of gas");
+      const ran = yield* failure(most, { limited, freely: PASSES }, sent);
+      assert.isTrue(ran.error.outOfGas);
+      assert.strictEqual(ran.error.reason._tag, "RevertUnknown");
+      // its block had another state
+      const passed = yield* failure(most, { limited: PASSES }, sent);
+      assert.isTrue(passed.error.outOfGas);
+      // an opcode that is none is told as what it is
+      const invalid = refuses(-32000, "invalid opcode: INVALID");
+      const { error } = yield* failure(most, { limited: invalid, freely: invalid }, sent);
+      assert.isFalse("outOfGas" in error);
+      assert.strictEqual(error.reason._tag, "RevertUnknown");
+      // what used another amount is no halt
+      const left = yield* failure(most + 1, { limited: PASSES }, sent);
+      assert.isFalse("outOfGas" in left.error);
+    }),
+  );
+
   it.effect("reverts with data: that is the reason, and nothing is said of gas", () =>
     Effect.gen(function* () {
       const limited = refuses(3, "execution reverted", broke);
