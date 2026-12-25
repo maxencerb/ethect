@@ -25,4 +25,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * not know the chain rejects it without a name, a currency and RPC URLs.
  */
 export const schema: schema = Schema.Struct(fields);
+/** The chain to add. */
 export interface WalletChain extends Schema.Struct.Type<typeof fields> {}

@@ -8,8 +8,8 @@
  * a read before then    joins it: those of fibers started together, and of programs run together
  * one with another      opens a batch of its own: it does not wait as long as the others, or is
  * `Timeout`, `Retries`  not asked again as they are
- * a read that gives up  leaves it; a batch that every read left is closed: it sends nothing, and
- *                       stops its clock
+ * a read that gives up  leaves it; a batch that every read left is over: it sends nothing, and what
+ *                       it asked is given up, or it would hold a program that ended for the node
  * the batch             is asked in the context of its first read, in the span of its readers
  *                       when they share one, else in none with a link to each (`spans.ts`)
  * ```
@@ -51,13 +51,9 @@ interface Batch {
 
 /**
  * Reads that wait for the others issued with them, then leave as `answer` says. `window`: how
- * long they wait, from the first of them. `stops`: whether an answer that every read gave up on
- * is interrupted, as that of a `Call.all` is.
+ * long they wait, from the first of them.
  */
-export const collector = (
-  answer: Answer,
-  { window = Duration.zero, stops = false }: { window?: Duration.Duration; stops?: boolean } = {},
-) => {
+export const collector = (answer: Answer, window: Duration.Duration = Duration.zero) => {
   let open: ReadonlyArray<Batch> = [];
 
   const send = (batch: Batch) => {
@@ -108,9 +104,8 @@ export const collector = (
       return Effect.sync(() => {
         waiting.delete(entry);
         if (waiting.size > 0) return;
-        const waits = open.includes(batch);
         open = open.filter((other) => other !== batch);
-        if (waits || stops) batch.stop?.();
+        batch.stop?.();
       });
     });
 };

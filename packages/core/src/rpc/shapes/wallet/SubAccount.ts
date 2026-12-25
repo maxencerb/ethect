@@ -19,6 +19,7 @@ export interface keySchema extends Schema.Struct<typeof keyFields> {
 
 /** A key that signs for a sub-account, of a `type` that says what `publicKey` holds. */
 export const keySchema: keySchema = Schema.Struct(keyFields);
+/** A key that signs for a sub-account, of a `type` that says what `publicKey` holds. */
 export interface Key extends Schema.Struct.Type<typeof keyFields> {}
 
 /**
@@ -44,6 +45,11 @@ export const payloadSchema = Schema.Union([
     factoryData: Hex.schema,
   }),
 ]);
+/**
+ * The account to add: one for the wallet to `create`, with the app's `keys` as signers if it gives
+ * any; one already `deployed`; or one `undeployed`, that the wallet can deploy with `factory` and
+ * `factoryData`.
+ */
 export type Payload = typeof payloadSchema.Type;
 
 const fields = {
@@ -58,4 +64,5 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** A sub-account the wallet tracks, with how to deploy it where the wallet knows. */
 export const schema: schema = Schema.Struct(fields);
+/** A sub-account the wallet tracks, with how to deploy it where the wallet knows. */
 export interface SubAccount extends Schema.Struct.Type<typeof fields> {}

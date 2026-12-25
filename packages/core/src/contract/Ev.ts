@@ -230,7 +230,9 @@ const isList = (events: Events | Readonly<Record<string, Any>>): events is Reado
  * a block yet.
  */
 export const decode: {
+  /** The logs that are one of these events, decoded, in the order of the logs. The others are left out. */
   <const E extends Events>(events: E, logs: ReadonlyArray<Wire.Log>): ReadonlyArray<Of<E>>;
+  /** The logs that are one of these events, decoded, each under the key of its event. */
   <const E extends Readonly<Record<string, Any>>>(
     events: E,
     logs: ReadonlyArray<Wire.Log>,

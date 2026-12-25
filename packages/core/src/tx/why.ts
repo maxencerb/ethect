@@ -11,7 +11,7 @@ import type * as Address from "../primitives/Address.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type { Transport } from "../transport/service.ts";
 import * as Declared from "./declared.ts";
-import type { TxReverted } from "./errors.ts";
+import type { Reverted } from "./Tx.ts";
 
 /** Why a call reverted, by what is known of it. It never fails. */
 export const why = (
@@ -40,7 +40,7 @@ export const measured = (
   encoded: ReadonlyArray<Encoded>,
   from: Address.Address,
   stateOverride?: StateOverride.StateOverride,
-): Effect.Effect<never, TxReverted<unknown>, Transport> => {
+): Effect.Effect<never, Reverted<unknown>, Transport> => {
   const source = { calls };
   const found = { call, data, ...(cause && { cause }) };
   const at = Declared.placeOf(found, source);

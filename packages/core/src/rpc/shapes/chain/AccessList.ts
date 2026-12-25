@@ -16,10 +16,12 @@ export interface entrySchema extends Schema.Struct<typeof entryFields> {
 
 /** One account of an access list, with its storage slots. */
 export const entrySchema: entrySchema = Schema.Struct(entryFields);
+/** One account of an access list, with its storage slots. */
 export interface Entry extends Schema.Struct.Type<typeof entryFields> {}
 
 /** An access list. */
 export const schema = Schema.Array(entrySchema);
+/** An access list. */
 export type AccessList = typeof schema.Type;
 
 const resultFields = {
@@ -34,4 +36,5 @@ export interface resultSchema extends Schema.Struct<typeof resultFields> {
 
 /** What `eth_createAccessList` returns. `error` is set when the transaction would fail. */
 export const resultSchema: resultSchema = Schema.Struct(resultFields);
+/** What `eth_createAccessList` returns. */
 export interface Result extends Schema.Struct.Type<typeof resultFields> {}

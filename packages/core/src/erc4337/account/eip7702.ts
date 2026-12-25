@@ -21,6 +21,7 @@ import { typedData } from "../operation/hash.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
 import { STUB } from "./stub.ts";
 
+/** The entry point of the account, and which key it is. */
 export interface Eip7702Options {
   /** The entry point the contract obeys. It names one in its code, 0.8 or a later one. */
   readonly entryPoint: EntryPoint;

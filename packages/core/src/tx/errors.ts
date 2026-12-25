@@ -1,4 +1,4 @@
-import { Data, Effect, Predicate, type Schema } from "effect";
+import { Data, Effect, Predicate } from "effect";
 import { callOf, hint, inWords, messageIn, unread, words } from "../contract/internal/asked.ts";
 import type { Any } from "../contract/internal/call.ts";
 import { shown } from "../contract/internal/text.ts";
@@ -14,8 +14,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
 import type { Error } from "../transport/service.ts";
-import { txRevertedOf } from "./schemas.ts";
-import type { Pending, RevertedSchema, Transactions } from "./Tx.ts";
+import type { Reverted, Pending, Transactions } from "./Tx.ts";
 
 const hasWords = (reason: unknown): reason is { readonly message: string } =>
   Predicate.hasProperty(reason, "message") &&
@@ -99,14 +98,9 @@ export const unexplained = (unsure: Unsure, likely: unknown): TxUnexplained =>
   });
 
 /**
- * Error: a call reverted: on chain, or before anything was sent. Its message names the call where
- * it is known, and `Call.callOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A wallet
- * that runs several calls as one does not say which reverted, and the message names none.
- * `Tx.wait` names it when it is given the `calls`, and says its place alone otherwise.
- *
- * It is no Schema. `Err.schema(Tx.Reverted)` is its Schema, which reads every reason as a plain
- * revert: a custom error is known by its class, so it has to be listed, with
- * {@link TxReverted.schema}. `new` checks nothing, and never throws.
+ * Error: a call reverted. A program knows it as `Tx.Reverted`, declared in `Tx.ts` with what each
+ * field means. That one has the `schema` too, which is not here: a class carries all of its statics
+ * into every program that sends.
  */
 export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<{
   readonly reason: unknown;
@@ -116,31 +110,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   readonly undone?: string;
   readonly cause?: Error;
 }> {
-  /** Why, as one of the errors given, as a plain revert, or that it is not sure. */
   declare readonly reason: E | Revert.Revert | TxUnexplained;
-  /** Which call, when it is known. */
-  declare readonly call?: number;
-  /** Empty when nothing was sent. */
-  declare readonly receipts: ReadonlyArray<Receipt.Receipt>;
-  /**
-   * Set when it was mined and ran out of gas: run again, it fails with the gas it had, and
-   * passes with more. `reason` is then a revert with no data. Or it passes when it is run again,
-   * and its receipt says that it used all its gas: `reason` is then a `Tx.Unexplained`.
-   */
-  declare readonly outOfGas?: true;
-  /**
-   * Set when the calls were undone and none is known to have reverted: what undid them, in a
-   * sentence. The paymaster of a smart account may fail to take its due after the calls. `reason`
-   * is then what that reverted with, and `call` is absent. Or an account without code was sent a
-   * batch: its receipt is a success, and none of the calls ran.
-   */
-  declare readonly undone?: string;
-  /**
-   * What the node said of a call that failed and did not revert, such as one
-   * that ran out of gas, of a revert in words and no data, or why a transaction could not be run
-   * again.
-   */
-  declare readonly cause?: Error;
 
   constructor(fields: {
     readonly reason: E | Revert.Revert | TxUnexplained;
@@ -179,19 +149,6 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
     const said =
       cause !== undefined ? ` (${who}: ${words(cause.message)})` : isEmpty ? hint(this) : "";
     return `${which} reverted${named(this.reason)}${said}`;
-  }
-
-  /**
-   * The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`:
-   * the errors are given as Schemas, `Err.schema(EnforcedPause)`, so that sending ships none of the
-   * machinery of custom errors. Read back, it is a `Tx.Reverted`, and its reason an instance of
-   * its class. A reason the list does not name is written as `Revert.Unknown`, with its revert
-   * data.
-   */
-  static schema<const Errors extends ReadonlyArray<Schema.Top>>(
-    errors: Errors,
-  ): RevertedSchema<Errors[number]["Type"]> {
-    return txRevertedOf(errors) as never;
   }
 }
 
@@ -415,7 +372,7 @@ export class TxLost extends Data.TaggedError("TxLost")<{
  */
 export const isOutcome = <E>(
   error: E,
-): error is E & (TxReverted<unknown> | TxDropped | DepositMissing | DepositUndelivered) =>
+): error is E & (Reverted<unknown> | TxDropped | DepositMissing | DepositUndelivered) =>
   Predicate.isTagged(error, "TxReverted") ||
   Predicate.isTagged(error, "TxDropped") ||
   Predicate.isTagged(error, "DepositMissing") ||
@@ -531,7 +488,7 @@ export class TxPartial extends Data.TaggedError("TxPartial")<{
     | SignerError
     | TxUnsupported
     | TxNoContract
-    | TxReverted<unknown>
+    | Reverted<unknown>
     | AbiError
     | RpcError
     | TransportError;

@@ -57,8 +57,10 @@ export const programs = <Exports>(
         .replaceAll(/from "(\.\/[\w-]+)"/g, `from "$1.ts"`);
       yield* Effect.promise(() => write(name, here));
     }
-    const modules = yield* Effect.promise(() =>
-      Promise.all(names.map((name) => import(new URL(name, folder).href))),
-    );
-    return Object.assign({}, ...modules) as Exports;
+    // One after the other. Asked for two files at once, Vitest can run a file that both import twice.
+    const exported = {};
+    for (const name of names) {
+      Object.assign(exported, yield* Effect.promise(() => import(new URL(name, folder).href)));
+    }
+    return exported as Exports;
   });

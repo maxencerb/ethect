@@ -249,7 +249,7 @@ const through = (
       // the node leaves the authorization out, or takes none: the calls may still go one by one
       Effect.catchIf(
         (error) =>
-          error instanceof TxUnsupported
+          error._tag === "TxUnsupported"
             ? error.reason._tag === "Gas"
             : Refusals.isWithoutDelegation(error),
         ({ message }) => Effect.fail(refused(message)),

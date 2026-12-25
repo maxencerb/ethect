@@ -11,6 +11,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type { Error } from "../transport/service.ts";
 import { TxReverted, unexplained, type Unsure } from "./errors.ts";
+import type { Reverted } from "./Tx.ts";
 
 /**
  * What a revert is read with: the calls of one signature, whose places are known, and errors that
@@ -88,7 +89,7 @@ export const reverted = (
   source: Source,
   receipts: ReadonlyArray<Receipt.Receipt>,
   { reason, cause, outOfGas }: Why = read(errorsOf(known, source), known),
-): TxReverted<unknown> => {
+): Reverted<unknown> => {
   const { calls } = source;
   const call = placeOf(known, source);
   const failure = new TxReverted({

@@ -44,6 +44,10 @@ export interface receiptSchema extends Schema.Struct<typeof receiptFields> {
  * transaction receipt, with only the logs of the batch's own calls.
  */
 export const receiptSchema: receiptSchema = Schema.Struct(receiptFields);
+/**
+ * The receipt of a transaction that carried calls of the batch: a subset of a transaction receipt,
+ * with only the logs of the batch's own calls.
+ */
 export interface Receipt extends Schema.Struct.Type<typeof receiptFields> {}
 
 // EIP-5792 v1 said where a batch stands in words. They read as the codes that replaced them.
@@ -90,4 +94,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * still says where its batch stands.
  */
 export const schema: schema = Schema.Struct(fields);
+/** Where a batch stands. */
 export interface CallsStatus extends Schema.Struct.Type<typeof fields> {}

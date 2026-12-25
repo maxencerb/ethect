@@ -17,7 +17,7 @@ import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../../transport/service.ts";
 import { delegable, deployed } from "../../tx/contract.ts";
-import { type TxNoContract, type TxReverted, TxUnsupported } from "../../tx/errors.ts";
+import { type TxNoContract, TxUnsupported } from "../../tx/errors.ts";
 import { Delegating, Options } from "../../tx/options.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { measured } from "../../tx/why.ts";
@@ -29,6 +29,7 @@ import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import { sender } from "./sender.ts";
 import { explained } from "../unsent.ts";
+import type { Reverted } from "../../tx/Tx.ts";
 
 /** The bytes to sign. Half a byte is refused here: each wallet would read it its own way. */
 const bytesOf = (
@@ -147,7 +148,7 @@ export const signTransaction: <const C extends Call.Call<any, any, any>>(
   | TxUnsupported
   | TxNoContract
   // the errors the call declares
-  | TxReverted<C extends { readonly data: Fn.Data<any, infer E, any, any> } ? E : never>
+  | Reverted<C extends { readonly data: Fn.Data<any, infer E, any, any> } ? E : never>
   // what a type of your own in the call fails with
   | (C extends { readonly data: Fn.Data<any, any, any, infer F> } ? F : never)
   | AbiError
@@ -184,7 +185,7 @@ export const signTransaction: <const C extends Call.Call<any, any, any>>(
   // the gas is measured before anything is signed: the node says there that the call reverts
   return yield* Effect.catchTag(signing, "RpcError", (error) => {
     const failure = unmeasured(error);
-    const reverts: Effect.Effect<never, RpcError | TxReverted<unknown>, Transport.Transport> =
+    const reverts: Effect.Effect<never, RpcError | Reverted<unknown>, Transport.Transport> =
       failure === undefined
         ? Effect.fail(error)
         : measured({ call: 0, ...failure }, calls, [encoded], from);

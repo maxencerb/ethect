@@ -1,45 +1,20 @@
-import {
-  Clock,
-  type Context,
-  Duration,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Redacted,
-  type Tracer,
-} from "effect";
+import { Clock, Duration, Effect, Exit, Layer, Option, Redacted, type Tracer } from "effect";
 import type * as Fiber from "effect/Fiber";
 import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { type Answered, asking, inSpan, leadsTo, notFollowed } from "../internal/fetch.ts";
 import type * as Chain from "../chain/Chain.ts";
 import * as JsonRpc from "./jsonRpc.ts";
+import { type Batching, batched } from "./batched.ts";
 import { type Connector, located } from "./connector.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
-import { oneAnswer } from "./together.ts";
 import { Apart } from "./apart.ts";
 import { asked, attributesOf, headersOf, named, sealing, type Url, whyOf } from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
-
-/** A call of a batch, and how the fiber that waits for it goes on. */
-interface Call {
-  readonly method: string;
-  readonly params: JsonRpc.Params;
-  readonly resume: (outcome: JsonRpc.Outcome) => void;
-}
-
-/** Calls that share a request, from the first of them until each has its outcome. */
-interface Batch {
-  /** Those that somebody waits for. */
-  readonly calls: Set<Call>;
-  /** Interrupts what it is at: its window, then the request. */
-  stop?: () => void;
-}
 
 /** A date as HTTP writes one: `Sun, 06 Nov 1994 08:49:37 GMT`. */
 const httpDate = /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/;
@@ -101,7 +76,7 @@ export const fetching: Effect.Effect<Post> = Effect.map(asking({ redirect: "manu
 }));
 
 /** What came back, as JSON, and the failure of whatever in it is not a JSON-RPC answer. */
-interface Answer {
+export interface Answer {
   readonly json: unknown;
   /** Reads a message of it, with the HTTP status it came with. */
   readonly read: (message: unknown) => JsonRpc.Message;
@@ -140,12 +115,14 @@ const elsewhere = (id: number, { reason }: TransportError) =>
 
 /**
  * The layer of an HTTP transport, whatever its chain: the node at `url`, posted to as `posting`
- * says.
+ * says. `batching` is `batched`, for the calls that `options.batch` sends together. It is
+ * `undefined` where nobody can give options, and the program then ships none of it.
  */
 export const over = <R>(
   url: Url | URL,
   options: Options,
   posting: Effect.Effect<Post, never, R>,
+  batching: Batching | undefined,
 ): Layer.Layer<Transport, never, R> =>
   Layer.effect(Transport)(
     Effect.gen(function* () {
@@ -249,103 +226,10 @@ export const over = <R>(
         );
       };
       const within = limited({ name, timeout: options.timeout });
-      if (options.batch === undefined) return Transport.of({ request: within(single) });
-
-      // The outcome of each call of a batch, by its id as text.
-      const outcomes = ({ read, json, unanswered }: Answer) => {
-        if (!Array.isArray(json)) {
-          // An error in place of the batch is the answer to every call in it.
-          const message = read(json);
-          const refusal: JsonRpc.Outcome =
-            message._tag === "Answer" && Exit.isFailure(message.outcome)
-              ? Exit.mapError(message.outcome, seal)
-              : Exit.fail(unanswered());
-          return () => refusal;
-        }
-        // Answers come back in any order, and a node may leave some out. One
-        // that is not JSON-RPC only fails the call it names.
-        const byId = new Map<string, JsonRpc.Outcome>();
-        for (const element of json) {
-          const message = read(element);
-          if (message._tag === "Answer") {
-            byId.set(JsonRpc.keyOf(message.id), Exit.mapError(message.outcome, seal));
-          }
-          if (message._tag === "Unreadable") {
-            byId.set(JsonRpc.keyOf(message.id), Exit.fail(seal(JsonRpc.malformed(element))));
-          }
-        }
-        return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered());
-      };
-
-      const { window, maxSize = 1000 } = options.batch;
-      const wait = window === undefined ? Effect.yieldNow : Effect.sleep(window);
-      /** The batch that calls join. It takes no more once it leaves. */
-      let open: Batch | undefined;
-
-      const leave = Effect.fnUntraced(function* (batch: Batch) {
-        if (open === batch) open = undefined;
-        const { calls } = batch;
-        // A call that cannot be written fails alone: the batch goes without it.
-        const written: Array<readonly [id: string, call: Call]> = [];
-        const texts: Array<string> = [];
-        for (const call of Array.from(calls)) {
-          const id = nextId++;
-          const text = yield* Effect.exit(write(JsonRpc.request(id, call.method, call.params)));
-          if (Exit.isSuccess(text)) {
-            written.push([String(id), call]);
-            texts.push(text.value);
-          } else {
-            calls.delete(call);
-            call.resume(text);
-          }
-        }
-        if (texts.length === 0) return;
-        const answer = yield* Effect.exit(Effect.map(exchange(`[${texts.join(",")}]`), outcomes));
-        const ended = written.map(([id, { resume }]) => ({
-          resume,
-          outcome: Exit.isFailure(answer) ? answer : answer.value(id),
-        }));
-        // Said before a call goes on: it may be asked again at once.
-        oneAnswer(ended.flatMap(({ outcome }) => Option.toArray(Exit.findErrorOption(outcome))));
-        for (const { outcome, resume } of ended) resume(outcome);
-      });
-
-      /** A batch is asked in the context of its first call, and in no fiber of a call. */
-      const join = (context: Context.Context<never>, call: Call): Batch => {
-        const batch: Batch = open ?? { calls: new Set() };
-        batch.calls.add(call);
-        const run = Effect.runCallbackWith(context);
-        if (batch.calls.size >= maxSize) {
-          batch.stop?.();
-          open = undefined;
-          batch.stop = run(leave(batch));
-        } else if (open === undefined) {
-          open = batch;
-          batch.stop = run(
-            Effect.andThen(
-              wait,
-              Effect.suspend(() => leave(batch)),
-            ),
-          );
-        }
-        return batch;
-      };
-
-      const together: Transport["Service"]["request"] = (method, params) =>
-        Effect.contextWith((context: Context.Context<never>) =>
-          Effect.callback<unknown, Error>((resume) => {
-            const call: Call = { method, params, resume };
-            const batch = join(context, call);
-            return Effect.sync(() => {
-              batch.calls.delete(call);
-              if (batch.calls.size > 0) return;
-              // Nobody waits for any of them: it does not leave, or its request is aborted.
-              if (open === batch) open = undefined;
-              batch.stop?.();
-            });
-          }),
-        );
-
+      if (options.batch === undefined || batching === undefined) {
+        return Transport.of({ request: within(single) });
+      }
+      const together = batching(options.batch, { nextId: () => nextId++, write, exchange, seal });
       return Transport.of({
         request: within((method, params) =>
           Effect.flatMap(Apart, (isApart) => (isApart ? single : together)(method, params)),
@@ -384,4 +268,8 @@ const connector = located({
  * One given as a `Redacted` is a secret: no failure holds it and no span does, host included.
  */
 export const http = (url: Url | URL, options: Options = {}): Connector =>
-  connector(url, over(url, options, fetching), options.timeout);
+  connector(url, over(url, options, fetching, batched), options.timeout);
+
+/** The transport of a public URL, where a chain was given no transport: {@link http}, with no options. */
+export const publicly = (url: string): Connector =>
+  connector(url, over(url, {}, fetching, undefined));

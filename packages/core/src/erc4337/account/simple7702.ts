@@ -14,6 +14,7 @@ import type { SmartAccount } from "../SmartAccount.ts";
 import { delegated, eip7702, type Eip7702Options } from "./eip7702.ts";
 import { execute } from "./execute.ts";
 
+/** Which key the account is, and which version of the contract it runs. */
 export interface Simple7702Options {
   /** Which account of the signer it is. Default: its first one. */
   readonly owner?: Address.Address;

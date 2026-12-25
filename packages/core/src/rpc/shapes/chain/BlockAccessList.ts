@@ -26,8 +26,10 @@ export interface accountSchema extends Schema.Struct<typeof accountFields> {
 
 /** What a block did to one account. */
 export const accountSchema: accountSchema = Schema.Struct(accountFields);
+/** What a block did to one account. */
 export interface Account extends Schema.Struct.Type<typeof accountFields> {}
 
 /** The access list of a block. */
 export const schema = Schema.Array(accountSchema);
+/** The access list of a block. */
 export type BlockAccessList = typeof schema.Type;

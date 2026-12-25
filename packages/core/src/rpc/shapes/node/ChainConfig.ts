@@ -33,6 +33,7 @@ export interface forkSchema extends Schema.Struct<typeof forkFields> {
  * `activationBlock`. `blobSchedule` is `null` on a chain without blobs.
  */
 export const forkSchema: forkSchema = Schema.Struct(forkFields);
+/** The configuration of one fork. */
 export interface Fork extends Schema.Struct.Type<typeof forkFields> {}
 
 const fields = {
@@ -47,4 +48,5 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** The fork in effect, the next one scheduled and the last one known, where there are any. */
 export const schema: schema = Schema.Struct(fields);
+/** The fork in effect, the next one scheduled and the last one known, where there are any. */
 export interface ChainConfig extends Schema.Struct.Type<typeof fields> {}

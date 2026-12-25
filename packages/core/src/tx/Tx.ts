@@ -8,10 +8,11 @@
  * {@link receipt} says where one transaction stands now, without waiting, and
  * {@link isOutcome} whether a failed wait said how it ended.
  */
-import type { Context, Duration, Effect, Schema } from "effect";
+import type { Cause, Context, Duration, Effect, Schema } from "effect";
 import type { Sidecar } from "../blob/sidecar.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
+import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { CodecError } from "../errors/CodecError.ts";
 import type * as RpcError from "../errors/RpcError.ts";
@@ -31,15 +32,17 @@ import type { Signed } from "../signer/Signer.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import { GasMargin as gasMargin } from "../signer/local/gasMargin.ts";
 import type * as Transport from "../transport/service.ts";
-import type {
-  TxDropped,
-  TxLost,
-  TxNoContract,
-  TxPartial,
+import {
+  type TxDropped,
+  type TxLost,
+  type TxNoContract,
+  type TxPartial,
   TxReverted,
-  TxUnsupported,
+  type TxUnexplained,
+  type TxUnsupported,
 } from "./errors.ts";
 import { schema as pending } from "./json.ts";
+import { txRevertedOf } from "./schemas.ts";
 
 export {
   isOutcome,
@@ -48,7 +51,6 @@ export {
   TxNoContract as NoContract,
   TxOnceError as OnceError,
   TxPartial as Partial,
-  TxReverted as Reverted,
   TxUnexplained as Unexplained,
   TxUnsupported as Unsupported,
 } from "./errors.ts";
@@ -560,8 +562,73 @@ export interface RevertedEncoded {
   readonly cause?: RpcError.Encoded | { readonly _tag: "TransportError"; readonly message: string };
 }
 
+/** A call that reverted: what `new Tx.Reverted` gives, and `Tx.send` fails with. */
+export interface Reverted<out E = unknown> extends Cause.YieldableError {
+  readonly _tag: "TxReverted";
+  /** Why, as one of the errors given, as a plain revert, or that it is not sure. */
+  readonly reason: E | Revert.Revert | TxUnexplained;
+  /** Which call, when it is known. */
+  readonly call?: number;
+  /** Empty when nothing was sent. */
+  readonly receipts: ReadonlyArray<Shape.Receipt>;
+  /**
+   * Set when it was mined and ran out of gas: run again, it fails with the gas it had, and
+   * passes with more. `reason` is then a revert with no data. Or it passes when it is run again,
+   * and its receipt says that it used all its gas: `reason` is then a `Tx.Unexplained`.
+   */
+  readonly outOfGas?: true;
+  /**
+   * Set when the calls were undone and none is known to have reverted: what undid them, in a
+   * sentence. The paymaster of a smart account may fail to take its due after the calls. `reason`
+   * is then what that reverted with, and `call` is absent. Or an account without code was sent a
+   * batch: its receipt is a success, and none of the calls ran.
+   */
+  readonly undone?: string;
+  /**
+   * What the node said of a call that failed and did not revert, such as one
+   * that ran out of gas, of a revert in words and no data, or why a transaction could not be run
+   * again.
+   */
+  readonly cause?: Transport.Error;
+}
+
+/**
+ * Error: a call reverted: on chain, or before anything was sent. Its message names the call where
+ * it is known, and `Call.callOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A wallet
+ * that runs several calls as one does not say which reverted, and the message names none.
+ * `Tx.wait` names it when it is given the `calls`, and says its place alone otherwise.
+ *
+ * It is no Schema. `Err.schema(Tx.Reverted)` is its Schema, which reads every reason as a plain
+ * revert: a custom error is known by its class, so it has to be listed, with
+ * `Tx.Reverted.schema`. `new` checks nothing, and never throws.
+ */
+export const Reverted: {
+  new <E = unknown>(fields: {
+    readonly reason: E | Revert.Revert | TxUnexplained;
+    readonly call?: number;
+    readonly receipts: ReadonlyArray<Shape.Receipt>;
+    readonly outOfGas?: true;
+    readonly undone?: string;
+    readonly cause?: Transport.Error;
+  }): Reverted<E>;
+  readonly prototype: Reverted<any>;
+  /**
+   * The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`:
+   * the errors are given as Schemas, `Err.schema(EnforcedPause)`, so that sending ships none of the
+   * machinery of custom errors. Read back, it is a `Tx.Reverted`, and its reason an instance of
+   * its class. A reason the list does not name is written as `Revert.Unknown`, with its revert
+   * data.
+   */
+  schema<const Errors extends ReadonlyArray<Schema.Top>>(
+    errors: Errors,
+  ): RevertedSchema<Errors[number]["Type"]>;
+  // The Schema is put on the class here: a program that sends and never names this one ships none.
+} = Object.assign(TxReverted, {
+  schema: (errors: ReadonlyArray<Schema.Top>) => txRevertedOf(errors) as never,
+});
+
 /** The Schema of a {@link Reverted} whose reason is one of `E`, or a plain revert. */
-export interface RevertedSchema<E> extends Schema.Codec<TxReverted<E>, RevertedEncoded> {}
+export interface RevertedSchema<E> extends Schema.Codec<Reverted<E>, RevertedEncoded> {}
 
 /**
  * Everything sending can fail with. `E` is the errors the calls declare, `F` what a type of
@@ -569,7 +636,7 @@ export interface RevertedSchema<E> extends Schema.Codec<TxReverted<E>, RevertedE
  */
 export type Failure<E, F = never> =
   | SignerRejected
-  | TxReverted<E>
+  | Reverted<E>
   | TxDropped
   | TxLost
   | TxUnsupported

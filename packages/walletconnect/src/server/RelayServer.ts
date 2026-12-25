@@ -31,6 +31,7 @@ export interface Client {
   readonly origin: string | undefined;
 }
 
+/** Where the relay is served, who may connect, and how much it holds. */
 export interface Options {
   /** Where it is served. Default `"/"`. */
   readonly path?: `/${string}`;
@@ -47,6 +48,7 @@ export interface Options {
   readonly allow?: (
     client: Client,
   ) => Effect.Effect<boolean, never, HttpServerRequest.HttpServerRequest>;
+  /** How much the relay takes and keeps. Each has a default. */
   readonly limits?: Limits;
 }
 

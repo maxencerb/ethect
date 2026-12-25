@@ -48,4 +48,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * numbers and timestamps are `bigint`s either way.
  */
 export const schema: schema = Schema.Struct(fields);
+/** The node's head, hard fork and fees, and the endpoint it forks. */
 export interface NodeInfo extends Schema.Struct.Type<typeof fields> {}

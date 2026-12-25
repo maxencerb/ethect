@@ -33,4 +33,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * as JSON numbers here; block numbers are `bigint`s all the same.
  */
 export const schema: schema = Schema.Struct(fields);
+/** The node's version, chain and head. */
 export interface NodeMetadata extends Schema.Struct.Type<typeof fields> {}

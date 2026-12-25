@@ -108,6 +108,8 @@ export interface OpStack extends Chain {
  * `sourceId` and `opStack` make an {@link OpStack} chain.
  */
 export const make: {
+  /** A chain of the OP Stack from its fields, with the chain it settles on. No node is asked. */
   (fields: Fields & Pick<OpStack, "sourceId" | "opStack">): OpStack;
+  /** A chain from its fields, kept as they are given. No node is asked. */
   (fields: Fields): Chain;
 } = (fields: Fields): OpStack => Object.assign(Object.create(Pipeable.Prototype), fields);

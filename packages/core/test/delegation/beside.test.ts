@@ -7,6 +7,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Clock, type Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256 } from "viem";
+import { vi } from "vite-plus/test";
 import {
   Address,
   Delegation,
@@ -21,6 +22,10 @@ import { ok } from "../crypto/keys.ts";
 import { basic, simple7702 } from "../fixtures/delegates.ts";
 import { alice, ANVIL, bob, keyOf } from "../signer/local/kit.ts";
 
+/** Another copy of the package, as a library with a version of its own brings one. */
+vi.resetModules();
+const Theirs = (await import("../../src/index.ts")).Signer as typeof Signer;
+
 interface Options {
   readonly mines?: boolean;
   /** Answers a transaction in the place of the node, or gives nothing: the node takes it. */
@@ -28,13 +33,15 @@ interface Options {
     sent: Transaction.Unsigned,
   ) => Effect.Effect<never, RpcError.RpcError> | undefined;
   readonly measures?: Duration.Input;
+  /** It leaves the authorizations out: the same gas with them and without. */
+  readonly leavesOut?: boolean;
 }
 
 /**
  * A node where alice runs the delegate. It measures gas slowly, so that a send can overtake one. One
  * that does not mine takes what it is sent, and says that nothing changed.
  */
-const node = ({ mines = true, measures = "1 second", answers }: Options = {}) => {
+const node = ({ mines = true, measures = "1 second", answers, leavesOut }: Options = {}) => {
   let [code, nonce] = [Delegation.toCode(simple7702.address), 0];
   const refused = new Set<Hex.Hex>();
   const included: Array<{ readonly batch: boolean; readonly on: Hex.Hex }> = [];
@@ -68,7 +75,9 @@ const node = ({ mines = true, measures = "1 second", answers }: Options = {}) =>
           // more for an authorization, or it was left out
           return Effect.delay(
             Effect.succeed(
-              "authorizationList" in (first as unknown as object) ? "0x186a0" : "0xc350",
+              !leavesOut && "authorizationList" in (first as unknown as object)
+                ? "0x186a0"
+                : "0xc350",
             ),
             measures,
           );
@@ -92,9 +101,16 @@ const node = ({ mines = true, measures = "1 second", answers }: Options = {}) =>
 };
 
 const fees = { maxFeePerGas: 2n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
-const Pipelined = Signer.privateKey(keyOf(alice), {
-  nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
-}).pipe(Delegation.batching(Delegation.simple7702));
+const pipelined = (signer: typeof Signer) =>
+  signer
+    .privateKey(keyOf(alice), { nonces: signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }) })
+    .pipe(Delegation.batching(Delegation.simple7702));
+const Pipelined = pipelined(Signer);
+/** The same, over a signer of a second copy of the package. */
+const copies = [
+  ["", Pipelined],
+  [", with a signer of a second copy of the package", pipelined(Theirs)],
+] as const;
 const one = {
   _tag: "Calls",
   calls: [
@@ -252,6 +268,19 @@ describe("where the account stands, as its signer knows it", () => {
       assert.include(said, stays);
     }).pipe(Effect.provide(Pipelined)),
   );
+
+  for (const [which, Batching] of copies) {
+    it.effect(`a node that takes no authorization runs no batch${which}`, () =>
+      Effect.gen(function* () {
+        const error = yield* on(
+          { leavesOut: true },
+          Effect.flip(batch.pipe(Tx.delegate(simple7702.address))),
+        );
+        const { _tag, reason } = error as Tx.Unsupported;
+        assert.deepStrictEqual([_tag, reason._tag], ["TxUnsupported", "Atomic"]);
+      }).pipe(Effect.provide(Batching)),
+    );
+  }
 
   it.effect("a change that was given up counts, and one that was refused does not", () =>
     Effect.gen(function* () {

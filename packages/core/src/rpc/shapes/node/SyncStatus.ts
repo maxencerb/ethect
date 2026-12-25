@@ -24,6 +24,7 @@ export const progressSchema: progressSchema = Schema.Struct(progressFields).chec
     { expected: "a startingBlock, a currentBlock or a highestBlock" },
   ),
 );
+/** How far a syncing node has come: at least one of the three blocks. */
 export interface Progress extends Schema.Struct.Type<typeof progressFields> {}
 
 // An object that says the node is in sync, whatever else it says.
@@ -50,4 +51,5 @@ export interface schema extends Schema.Union<typeof members> {
 
 /** `false` once the node is in sync, its progress otherwise. */
 export const schema: schema = Schema.Union(members);
+/** `false` for a node that is not syncing, else how far it has come. */
 export type SyncStatus = false | Progress;
