@@ -258,6 +258,13 @@ Without `optional`, a signer that lacks the capability fails with `TxUnsupported
 How long the signer may take. The failure says what may have left:
 [a time limit](/reference/tx/send/#a-time-limit).
 
+### options.limit (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** no limit
+
+The most to pay for a unit of gas, tip included: [`Tx.limit`](/reference/tx/options/#limit).
+
 ### options.fields (optional)
 
 - **Type:** [`Tx.Fields`](#txfields) `| ReadonlyArray<Tx.Fields>`
@@ -283,8 +290,8 @@ not sent. Its nonce is free again.
 - **It has the payments, and nothing else.** The empty transaction that
   [fills a missing nonce](/reference/signer/nonces/#a-missing-nonce) is not given to it.
 
-`from`, `id`, `capabilities`, `timeout` and `fields` are `Tx.SubmitOptions`, for a step. `Tx.SubmitCallsOptions`
-has `batch` too, for calls.
+`from`, `id`, `capabilities`, `timeout`, `limit` and `fields` are `Tx.SubmitOptions`, for a step.
+`Tx.SubmitCallsOptions` has `batch` too, for calls.
 
 ### Tx.OnSigned
 
@@ -452,7 +459,7 @@ A failure says that nothing was sent, but for two: `Tx.Partial` and `Tx.Lost`.
 | `Tx.Unsupported` | `UpgradeRejected` | the user declined the upgrade a batch needs |
 | `Tx.Unsupported` | `Capability` | the signer lacks a capability that is not `optional` |
 | `Tx.Unsupported` | `Gas` | a local key with no gas set: several calls on a node without `eth_simulateV1`, or on Monad, or [authorizations](#authorizations) the node ignored |
-| `Tx.Unsupported` | `Signing` | a transaction type the signer cannot sign, an authorization the chain would pass over, `fields` on a smart account, or `onSigned` with a signer that sends by itself |
+| `Tx.Unsupported` | `Signing` | a transaction type the signer cannot sign, an authorization the chain would pass over, `fields` on a smart account, `onSigned` with a signer that sends by itself, or a `limit` with one that does not pick its fees |
 | `Tx.Unsupported` | `Creation` | a deployment in a wallet's batch, among calls that take several signatures, with a capability, or with authorizations |
 | [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call, or the account calls a function of itself and runs none. Nothing was sent |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
@@ -462,6 +469,7 @@ A failure says that nothing was sent, but for two: `Tx.Partial` and `Tx.Lost`.
 | [`AbiError`](/reference/abi/error/) | | an argument is not a value its type takes |
 | [`Signer.Error`](/reference/signer/#failures) | | the wallet is unreachable, on another chain, or does not hold the account. Or, with a local key, [an earlier nonce is missing](/reference/signer/nonces/#a-missing-nonce) |
 | `Signer.Error` | `InsufficientFunds`, `FeeTooLow`, … | the node refused the transaction. `cause` is its `RpcError` |
+| `Signer.Error` | `FeeTooHigh` | a unit of gas costs more than the [`limit`](/reference/tx/options/#limit). Nothing was signed |
 | `Signer.Error` | `RequestPending` | the wallet is already asking its user something |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or could not be reached. A key whose transaction got no answer [gives its hash](/reference/signer/nonces/#what-the-node-answered) |
 

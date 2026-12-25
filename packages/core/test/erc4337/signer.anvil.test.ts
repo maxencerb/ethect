@@ -113,6 +113,35 @@ anvil("A smart account: what a program is given", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
+  it.effect(
+    "an operation under the limit on its fee, and none while the base fee is above it",
+    () =>
+      Effect.gen(function* () {
+        yield* setup;
+        const { operations, provide } = recorded();
+        yield* Effect.gen(function* () {
+          yield* funded;
+          const gwei = 10n ** 9n;
+          yield* Anvil.setNextBlockBaseFeePerGas(10n * gwei);
+          yield* Anvil.mine(1);
+          const send = Tx.send({ to: bob, data: "0x", value: 1n });
+          const error = yield* Effect.flip(send.pipe(Tx.limit(9n * gwei)));
+          assert(error._tag === "SignerError");
+          assert.deepStrictEqual(error.reason, {
+            _tag: "FeeTooHigh",
+            fee: 10n * gwei,
+            limit: 9n * gwei,
+          });
+          assert.deepStrictEqual(operations, []);
+          yield* send.pipe(Tx.limit(12n * gwei));
+          assert.deepStrictEqual(
+            operations.map(({ maxFeePerGas }) => BigInt(maxFeePerGas!)),
+            [12n * gwei],
+          );
+        }).pipe(Effect.provide(Mine()), provide, Effect.provide(TestBundler.layer()));
+      }),
+  );
+
   it.effect("a revert found before anybody signs, with the error of the contract", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;

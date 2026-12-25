@@ -63,8 +63,8 @@ const programs = <R>(
     yield* eventually(() => isDead);
   });
   /** The next program: a payment that was dropped is made by the next call. */
-  const next = (key: string) =>
-    run(key).pipe(
+  const next = (key: string, options?: Options) =>
+    run(key, options).pipe(
       Effect.retry({
         while: (error) => error._tag === "TxDropped",
         schedule: Schedule.recurs(1),
@@ -105,6 +105,8 @@ const senders = {
 };
 
 hurriedAnvil("Tx.sendOnce, two payments alike and one that never left", (it) => {
+  const gwei = 10n ** 9n;
+
   for (const [name, { calls, signer, made }] of Object.entries(senders)) {
     for (const moved of [false, true]) {
       it.effect(`${name}: both are paid, the fees ${moved ? "moved" : "are the same"}`, () =>
@@ -131,7 +133,28 @@ hurriedAnvil("Tx.sendOnce, two payments alike and one that never left", (it) => 
     }
   }
 
-  const gwei = 10n ** 9n;
+  // both caps are the limit, but for the marks: they have to be there under it too
+  for (const [name, { calls, signer, made }] of Object.entries(senders)) {
+    it.effect(`${name}: both are paid under one limit on the fee`, () =>
+      Effect.gen(function* () {
+        yield* made;
+        const { killed, next, run } = programs(calls, signer);
+        yield* run("before");
+        const before = yield* paid;
+        yield* Anvil.setNextBlockBaseFeePerGas(gwei);
+        yield* Anvil.mine(1);
+        // a cap of 3 gwei is suggested
+        const options = { limit: (3n * gwei) / 2n };
+        yield* killed("first", options);
+        const second = yield* run("second", options);
+        yield* Anvil.mine(100);
+        const first = yield* next("first", options);
+        assert.notStrictEqual(first[0]!.transactionHash, second[0]!.transactionHash);
+        assert.strictEqual((yield* paid) - before, 2n * amount);
+      }).pipe(Effect.provide(TestBundler.layer())),
+    );
+  }
+
   const waiting = Effect.repeat(Txpool.status(), { until: ({ pending }) => pending > 0 });
 
   it.effect("the first one says that it was dropped, and by what: its key is free", () =>

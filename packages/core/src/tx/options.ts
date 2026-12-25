@@ -59,6 +59,19 @@ export const sync = (within: Duration.Input = "5 seconds") => said({ sync: withi
 export const timeout = (limit: Duration.Input) => said({ timeout: limit });
 
 /**
+ * Option: the most a send inside pays for a unit of gas, tip included, in wei. The key `limit` of
+ * `Tx.send`, `Tx.estimate`, `Tx.speedUp` and `Tx.cancel`. `Signer.signTransaction` inside keeps it too.
+ *
+ * With a base fee above it nothing is signed, and the send fails with a `Signer.Error` `FeeTooHigh`.
+ * So it does for a fee of `fields` that is above it. It says nothing of the amount of gas, of what
+ * blobs cost, or of what an L2 charges for its data on Ethereum.
+ *
+ * It takes a signer that picks its fees here: a key, or a smart account. With a wallet the send fails
+ * with `Tx.Unsupported`, and nothing is asked of it.
+ */
+export const limit = (wei: bigint) => said({ limit: wei });
+
+/**
  * Option: how the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and
  * `Tx.plan`.
  */

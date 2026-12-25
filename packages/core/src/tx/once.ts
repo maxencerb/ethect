@@ -93,6 +93,7 @@ import { isOutcome, TxDropped, TxLost, TxOnceError, TxReverted, TxUnsupported } 
 import { durationOf, limited, timedOut } from "./limited.ts";
 import * as Kept from "./once/kept.ts";
 import { Once } from "./once/service.ts";
+import { checked } from "./onSigned.ts";
 import { Options } from "./options.ts";
 import type { send } from "./send.ts";
 import { fromSigned } from "./signed.ts";
@@ -301,9 +302,10 @@ const asking = Effect.fnUntraced(function* (
   const told: typeof besideSend = there[0] === mark ? identity : besideSend;
 
   // nobody was asked for a signature yet
-  const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = together(
-    input,
-    options,
+  const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = Effect.andThen(
+    // a wallet that keeps no limit is asked nothing, not even what it can do
+    Sender.use((signer) => checked(signer, options, sender(signer, options.from))),
+    together(input, options),
   );
   const step = yield* limited(planned, yield* left, (reached) =>
     Effect.fail(timedOut(reached)),
@@ -389,7 +391,7 @@ const asking = Effect.fnUntraced(function* (
     ...(timeout && { timeout }),
   }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
   const pending = yield* restore(submitted).pipe(
-    Effect.provideService(Mark.Marking, (fees) => Mark.write(Mark.of(key), fees)),
+    Effect.provideService(Mark.Marking, (fees, limit) => Mark.write(Mark.of(key), fees, limit)),
     Effect.tap(write),
     Effect.tapError((error) => {
       if (error._tag !== "TxLost" || error.pending === undefined) return refused(error);

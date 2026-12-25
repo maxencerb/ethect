@@ -20,17 +20,19 @@
  */
 import { Effect, type Layer, Predicate } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
+import { smaller } from "../../internal/bigint.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
 import { leaves, own } from "../../internal/limit.ts";
-import { marked } from "../../internal/mark.ts";
+import { Marking } from "../../internal/mark.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
 import { irreplaceable } from "../../signer/irreplaceable.ts";
 import type { Reverted } from "../../signer/Estimate.ts";
+import { market, within } from "../../signer/local/fees.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
 import { unanswered } from "../../signer/unanswered.ts";
@@ -114,8 +116,11 @@ const fieldsOf = (fields: Submission["fields"] = {}): Effect.Effect<Given, TxUns
       );
 };
 
+/** The base fee of the node: the bundler says none. */
+const baseFee = Effect.flatMap(market, ({ base }) => base);
+
 /** The fees that were set, and those of the bundler for what was not. */
-const feesOf = ({
+const suggested = ({
   maxFeePerGas: cap,
   maxPriorityFeePerGas: tip,
 }: Given): Effect.Effect<Fees, Transport.Error, Bundler | Transport.Transport> =>
@@ -125,13 +130,18 @@ const feesOf = ({
         Effect.map(fees, (asked) => {
           const maxFeePerGas =
             cap ?? (tip === undefined || tip < asked.maxFeePerGas ? asked.maxFeePerGas : tip);
-          const suggested = tip ?? asked.maxPriorityFeePerGas;
           return {
             maxFeePerGas,
-            maxPriorityFeePerGas: suggested < maxFeePerGas ? suggested : maxFeePerGas,
+            maxPriorityFeePerGas: smaller(tip ?? asked.maxPriorityFeePerGas, maxFeePerGas),
           };
         }),
       );
+
+/** The fees of an operation, under the `limit` of its send. */
+const feesOf = (given: Given, limit: bigint | undefined) =>
+  Effect.gen(function* () {
+    return yield* within(yield* suggested(given), given, baseFee, limit, yield* Marking);
+  });
 
 /** The failures of an operation, as those of a signer. */
 const asSigner = <A, E, R>(
@@ -223,6 +233,7 @@ const make = Effect.fnUntraced(function* (
   const operate = (
     calls: ReadonlyArray<Execution>,
     given: Given,
+    limit: bigint | undefined,
     passing?: Lanes.Lane,
   ): Effect.Effect<Tx.Handle, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
@@ -240,7 +251,7 @@ const make = Effect.fnUntraced(function* (
                   calls,
                   nonce: lanes.nonce(lane),
                   arrival,
-                  fees: marked(given, feesOf(given)),
+                  fees: feesOf(given, limit),
                   gas: given.gas === undefined ? {} : { callGasLimit: given.gas },
                   paymaster,
                 }),
@@ -289,7 +300,7 @@ const make = Effect.fnUntraced(function* (
         // The chain says that an operation of another program used the nonce, or deployed the
         // account: this one can never run, and is prepared again, once, where that one is not.
         return passing === undefined
-          ? Effect.andThen(leaves("nothing"), operate(calls, given, tried))
+          ? Effect.andThen(leaves("nothing"), operate(calls, given, limit, tried))
           : Effect.fail(refusal);
       }),
     );
@@ -321,6 +332,7 @@ const make = Effect.fnUntraced(function* (
   const sender: Sender["Service"] = {
     accounts: Effect.succeed([address]),
     capabilities: (from) => Effect.as(held(from), capabilities),
+    picksFees: (from) => Effect.as(held(from), true),
     replace: irreplaceable(
       "an operation is for the bundler that has it. `Tx.wait` follows it, and says when it is dropped",
     ),
@@ -332,6 +344,7 @@ const make = Effect.fnUntraced(function* (
         capabilities: asked,
         delegate,
         fields,
+        limit,
       }) {
         yield* held(from);
         if (delegate !== undefined) {
@@ -350,7 +363,10 @@ const make = Effect.fnUntraced(function* (
         const runs = yield* executions(calls);
         const given = yield* fieldsOf(fields);
         yield* callsOnChain(bundler, chainId);
-        return yield* operate(runs, given).pipe(asSigner, Effect.provideService(Bundler, bundler));
+        return yield* operate(runs, given, limit).pipe(
+          asSigner,
+          Effect.provideService(Bundler, bundler),
+        );
       }),
     ),
     status: (handle) =>

@@ -58,6 +58,12 @@ export class Sender extends Context.Service<
      */
     readonly signsHere?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
     /**
+     * Whether the fees of an account are picked here, under the `limit` of a send. A signer whose
+     * fees somebody else picks, such as a wallet, leaves it out: a send with a `limit` then fails
+     * with `Tx.Unsupported`, and nothing is asked of it.
+     */
+    readonly picksFees?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
+    /**
      * Signs the calls as one and hands them to the network. Calls arrive encoded: a signer never
      * sees an ABI.
      *
@@ -73,6 +79,12 @@ export class Sender extends Context.Service<
       readonly id?: string;
       readonly capabilities?: WalletCapabilities.Request;
       readonly fields?: Tx.Fields | ReadonlyArray<Tx.Fields>;
+      /**
+       * The most to pay for a unit of gas, tip included, in wei. When the base fee is above it, or a
+       * fee of `fields`, nothing is signed: `SignerError` `FeeTooHigh`. Given only to a signer that
+       * `picksFees`.
+       */
+      readonly limit?: bigint;
       /**
        * The contract whose code the account takes in the first transaction (EIP-7702), as
        * `Tx.delegate` asks. `authorize` signs it for a nonce: the one the account has when the
@@ -134,6 +146,8 @@ export class Sender extends Context.Service<
       account: Address.Address,
       call: Call.Encoded,
       fields: Tx.Fields,
+      /** As that of `submit`. */
+      limit?: bigint,
     ) => Effect.Effect<
       Signed,
       SignerRejected | TxUnsupported | SignerError | Transport.Error,

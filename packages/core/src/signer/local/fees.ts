@@ -6,10 +6,12 @@ import { Effect } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { smaller } from "../../internal/bigint.ts";
 import { headerByNumber } from "../../internal/blockAt.ts";
+import type { Marks } from "../../internal/mark.ts";
 import { unserved } from "../../internal/unserved.ts";
 import { gasPrice, maxPriorityFeePerGas } from "../../rpc/namespaces/eth/fees.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
+import { SignerError } from "../errors.ts";
 
 /** The fields that price a transaction. */
 export type Fees = Pick<Tx.Fields, "gasPrice" | "maxFeePerGas" | "maxPriorityFeePerGas">;
@@ -85,3 +87,51 @@ export const of: (fields: Tx.Fields, market: Market) => Asked<Fees> = Effect.fnU
     return { maxFeePerGas: 2n * (base ?? 0n) + paid, maxPriorityFeePerGas: paid };
   },
 );
+
+const gwei = (wei: bigint) => `${Number(wei) / 1e9} gwei`;
+
+/**
+ * The fees that were picked, with the mark of a key, and under the `limit` of a send.
+ *
+ * | With a limit                              | The fees are                              |
+ * | ----------------------------------------- | ----------------------------------------- |
+ * | the base fee is above it                  | none: `FeeTooHigh`, nothing is signed     |
+ * | a fee that was `set` is above it          | the same: what was set is never changed   |
+ * | the suggested `gasPrice` is above it      | the same: all of a `gasPrice` is paid     |
+ * | the cap that was picked is above it       | the limit, and a tip that is not above it |
+ * | it has no room for the mark over the base | none: `FeeTooHigh`                        |
+ *
+ * Two payments alike under two keys would have the same fees at the same limit, and be one
+ * transaction. So a mark is never left out for a limit.
+ */
+export const within = Effect.fnUntraced(function* <A extends Fees, E, R>(
+  picked: A,
+  set: Fees,
+  base: Effect.Effect<bigint | undefined, E, R>,
+  limit: bigint | undefined,
+  mark?: Marks,
+): Effect.fn.Return<A, E | SignerError, R> {
+  const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = picked;
+  const own = set.gasPrice ?? set.maxFeePerGas ?? set.maxPriorityFeePerGas;
+  const marks = own === undefined && cap ? mark : undefined;
+  if (limit !== undefined) {
+    const now = (yield* base) ?? 0n;
+    const pays = own ?? picked.gasPrice ?? 0n;
+    let fee = pays > now ? pays : now;
+    if (marks) fee = marks({ maxFeePerGas: fee || 1n, maxPriorityFeePerGas: 0n }).maxFeePerGas;
+    if (fee > limit) {
+      return yield* new SignerError({
+        reason: { _tag: "FeeTooHigh", fee, limit },
+        message: `A unit of gas takes ${gwei(fee)}, and the limit is ${gwei(limit)}: nothing was signed. ${fee === own ? "Lower the fee" : "Send it later"}, or raise the limit`,
+      });
+    }
+    if (cap !== undefined && set.maxFeePerGas === undefined) {
+      picked = {
+        ...picked,
+        maxFeePerGas: smaller(cap, limit),
+        maxPriorityFeePerGas: smaller(limit, tip),
+      };
+    }
+  }
+  return marks ? marks(picked, limit) : picked;
+});

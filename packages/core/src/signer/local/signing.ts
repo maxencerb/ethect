@@ -18,6 +18,7 @@ import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../../transport/service.ts";
 import { delegable, deployed } from "../../tx/contract.ts";
 import { type TxNoContract, TxUnsupported } from "../../tx/errors.ts";
+import { checked } from "../../tx/onSigned.ts";
 import { Delegating, Options } from "../../tx/options.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { measured } from "../../tx/why.ts";
@@ -25,6 +26,7 @@ import { type SignerRejected, SignerError } from "../errors.ts";
 import { Authorizer, Sender, type Signed, Signer, type TypedData } from "../service.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
 import * as Counter from "./counter.ts";
+import { feesOf } from "./drafts.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
 import { sender } from "./sender.ts";
@@ -83,6 +85,7 @@ const delegating = Effect.fnUntraced(function* (
   call: Call.Encoded,
   fields: Tx.Fields,
   to: NonNullable<typeof Delegating.Service>,
+  limit: bigint | undefined,
 ) {
   const chainId = yield* chainOfTransport;
   const own = yield* Effect.fromResult(ownOf(from, chainId, fields));
@@ -101,7 +104,7 @@ const delegating = Effect.fnUntraced(function* (
   const { fees, gas } = yield* Effect.mapError(
     Effect.all(
       {
-        fees: Fees.of(draft, market),
+        fees: feesOf(draft, market, limit),
         gas: Gas.alone(from, call, draft, market.blockGas, under),
       },
       { concurrency: "unbounded" },
@@ -121,7 +124,7 @@ const delegating = Effect.fnUntraced(function* (
  * `Tx.NoContract`, and with `Tx.Reverted` for a call that would revert, unless `gas` is set.
  *
  * What is piped around it holds, and its argument wins: `Tx.from`, `Tx.fields`, where a list has
- * one set, and `Tx.delegate`. A capability asked with `Tx.capabilities` is refused, unless
+ * one set, `Tx.limit` and `Tx.delegate`. A capability asked with `Tx.capabilities` is refused, unless
  * it is `optional`: a transaction has no place for one.
  *
  * ```text
@@ -169,7 +172,8 @@ export const signTransaction: <const C extends Call.Call<any, any, any>>(
   }
   const signer = yield* Sender;
   const from = yield* sender(signer, options.from);
-  const { fields: set } = options;
+  yield* checked(signer, options, Effect.succeed(from));
+  const { fields: set, limit } = options;
   const refused = miscounted(set, 1);
   if (refused !== undefined) return yield* refused;
   const fields = (Array.isArray(set) ? set[0] : set) ?? {};
@@ -179,8 +183,8 @@ export const signTransaction: <const C extends Call.Call<any, any, any>>(
   const encoded = yield* Call.encode(call);
   const to = yield* Delegating;
   const signing = Effect.flatMap(
-    to === undefined ? Effect.succeed(fields) : delegating(from, encoded, fields, to),
-    (fields) => signer.signTransaction(from, encoded, fields),
+    to === undefined ? Effect.succeed(fields) : delegating(from, encoded, fields, to, limit),
+    (fields) => signer.signTransaction(from, encoded, fields, limit),
   );
   // the gas is measured before anything is signed: the node says there that the call reverts
   return yield* Effect.catchTag(signing, "RpcError", (error) => {

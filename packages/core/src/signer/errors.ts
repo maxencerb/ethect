@@ -36,6 +36,8 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    *   above it waits. Its `nonce` is that one
    * - `InsufficientFunds`: the account cannot pay the value and the gas
    * - `FeeTooLow`: the fee is below what the network takes
+   * - `FeeTooHigh`: a unit of gas costs more than the `limit` of the send, or the fee that was set
+   *   is above it. Nothing was signed. Its `fee` and its `limit` are in wei
    * - `GasTooLow`: the gas limit is below what the transaction costs before it runs
    * - `AlreadyKnown`: the network has this very transaction. With a key this is a success
    * - `ReplacementUnderpriced`: a transaction waits at that nonce, and this one does not pay
@@ -57,6 +59,7 @@ export class SignerError extends Data.TaggedError("SignerError")<{
     | { readonly _tag: "MissingNonce"; readonly nonce: number }
     | { readonly _tag: "InsufficientFunds" }
     | { readonly _tag: "FeeTooLow" }
+    | { readonly _tag: "FeeTooHigh"; readonly fee: bigint; readonly limit: bigint }
     | { readonly _tag: "GasTooLow" }
     | { readonly _tag: "AlreadyKnown" }
     | { readonly _tag: "ReplacementUnderpriced" }

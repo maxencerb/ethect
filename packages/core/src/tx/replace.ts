@@ -195,7 +195,7 @@ const replacing = (
       .map((place) => impossible(place, pending))
       .find((why) => why !== undefined);
     if (refused !== undefined) return yield* refused;
-    yield* handed(signer, options.onSigned, Effect.succeed(from));
+    yield* handed(signer, { onSigned: options.onSigned }, Effect.succeed(from));
     const save = yield* saving(options.onSigned);
     // the count of another chain, or of an account that is not held, says nothing of these
     if (places.length > 1) yield* checked(signer, pending);
@@ -263,8 +263,8 @@ const replacing = (
     return sent;
   });
   return (pending, given) =>
-    Effect.flatMap(Options, ({ timeout }) => {
-      const options = merge({ timeout }, given);
+    Effect.flatMap(Options, ({ timeout, limit }) => {
+      const options = merge({ timeout, limit }, given);
       const over = Effect.fnUntraced(function* ({ left }: Reached) {
         // what was sent before is out all along
         const stands = typeof left === "string" ? pending : left;

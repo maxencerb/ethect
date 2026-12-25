@@ -26,6 +26,8 @@ import type { OnSigned } from "./Tx.ts";
 type Given = NonNullable<OnSigned<unknown, any>["onSigned"]>;
 type Saving = (...given: Parameters<Given>) => Effect.Effect<void, SignerError>;
 
+const no = Effect.succeed(false);
+
 /** What the program failed with, by the failure that stands for it. */
 const causes = new WeakMap<SignerError, Cause.Cause<unknown>>();
 
@@ -59,17 +61,28 @@ export const raised = <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<
     return Effect.failCause((cause as Cause.Cause<E> | undefined) ?? Cause.fail(error));
   });
 
-/** Fails when the signer sends what it signs by itself, and `onSigned` would never run. */
+/**
+ * Fails when the signer cannot do what is asked of it: one that sends what it signs by itself never
+ * runs `onSigned`, and one that does not pick its fees keeps no `limit`.
+ */
 export const checked = Effect.fnUntraced(function* (
   signer: Sender["Service"],
-  onSigned: Given | undefined,
+  {
+    onSigned,
+    limit,
+  }: { readonly onSigned?: Given | undefined; readonly limit?: bigint | undefined },
   account: Effect.Effect<Address.Address, SignerError>,
 ) {
-  if (onSigned === undefined) return;
-  if (signer.signsHere !== undefined && (yield* signer.signsHere(yield* account))) return;
-  return yield* new TxUnsupported({
-    reason: { _tag: "Signing" },
-    message:
-      "This signer sends what it signs by itself, as a wallet does: nobody sees the transaction before it leaves, and `onSigned` would never run. Nothing was sent. A signer with a key has it",
-  });
+  let lacks: string | undefined;
+  if (onSigned !== undefined && !(yield* signer.signsHere?.(yield* account) ?? no)) {
+    lacks = "it sends what it signs by itself, and `onSigned` would never run";
+  } else if (limit !== undefined && !(yield* signer.picksFees?.(yield* account) ?? no)) {
+    lacks = "it keeps no `limit` on its fees";
+  }
+  if (lacks !== undefined) {
+    return yield* new TxUnsupported({
+      reason: { _tag: "Signing" },
+      message: `This signer works as a wallet does: ${lacks}. Nothing was sent. Use a signer with a key`,
+    });
+  }
 });

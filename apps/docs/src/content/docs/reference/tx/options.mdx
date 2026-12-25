@@ -1,6 +1,6 @@
 ---
 title: Send options
-description: Tx.confirmations, Tx.batch, Tx.from, Tx.timeout, Tx.sync, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, and Tx.value gives ether to a call.
+description: Tx.confirmations, Tx.batch, Tx.from, Tx.timeout, Tx.limit, Tx.sync, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, and Tx.value gives ether to a call.
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
@@ -120,6 +120,42 @@ import { type Call, Tx } from "@ethect/core";
 const within = (call: Call.Call<unknown, unknown>) =>
   Tx.send(call).pipe(Tx.timeout("2 minutes"));
 ```
+
+## limit
+
+`Tx.limit(wei)`, the key `limit`. The most a send pays for a unit of gas, tip included, in wei. No limit
+by default. Also a key of `Tx.submit`, [`Tx.estimate`](/reference/tx/estimate/#optionslimit-optional),
+[`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/#txreplaceoptions).
+
+```ts
+import { Effect } from "effect";
+import { Amount, type Call, Tx } from "@ethect/core";
+
+const whenCheap = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(
+    Tx.limit(30n * Amount.gwei),
+    Effect.catchReason("SignerError", "FeeTooHigh", ({ fee }) =>
+      Effect.log(`Not sent: gas costs ${fee} wei now`),
+    ),
+  );
+```
+
+| With a limit | The send |
+| --- | --- |
+| the node suggests a cap above it | pays the limit at the most, and its tip is not above it |
+| the base fee of the latest block is above it | fails with [`Signer.Error`](/reference/signer/#failures) `FeeTooHigh`, and nothing is signed |
+| a fee in `fields` is above it | the same |
+| a transaction with a `gasPrice`, on a chain with no base fee or with `type: "legacy"` | the same when the suggested price is above it: all of a `gasPrice` is paid |
+| a wallet or a [Safe](/reference/safe/signer/) sends | fails with `Tx.Unsupported` `Signing`, and nobody is asked |
+
+- **It is for the price of gas alone.** It limits no total, nor the fee of blobs, nor what an L2 charges for
+  its data on Ethereum.
+- **Around a program, it holds for each send in it**, and for `Tx.speedUp` and `Tx.cancel`. The empty transaction that
+  [fills a missing nonce](/reference/signer/nonces/#a-missing-nonce) is under the limit of the send that finds it.
+- **A low limit can make a transaction wait.** The base fee may rise above it once it was sent:
+  [`Tx.speedUp`](/reference/tx/speed-up/) with a higher limit goes on.
+- **A smart account keeps it too**, for the `maxFeePerGas` of its operation. A bundler may refuse one that is
+  low.
 
 ## sync
 
@@ -256,7 +292,7 @@ it had: a `Call.Write<A, E, "payable">`, or a `Call.Creation<E, "payable">`.
 - **Sends follow them, and so does [`Signer.signTransaction`](/reference/signer/sign-transaction/#options-piped-around-it).**
   [`Tx.simulate`](/reference/tx/simulate/#options-piped-around-it) and
   [`Tx.preview`](/reference/tx/preview/) take `Tx.from` and `Tx.delegate`,
-  [`Tx.estimate`](/reference/tx/estimate/) takes those and `Tx.fields`. Reads have
+  [`Tx.estimate`](/reference/tx/estimate/) takes those, `Tx.fields` and `Tx.limit`. Reads have
   [their own options](/reference/call/options/), and no send option reaches them.
 - **The nearest one counts.** An option piped closer to the send wins over one further out,
   and the key of the verb wins over both.

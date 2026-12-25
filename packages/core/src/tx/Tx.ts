@@ -65,6 +65,7 @@ export {
   delegate,
   fields,
   from,
+  limit,
   sync,
   timeout,
   value,
@@ -139,6 +140,8 @@ export interface EstimateOptions {
   readonly from?: Address.Address | undefined;
   /** Fields for every transaction, or one set per call. What is set is kept as it is. */
   readonly fields?: Fields | ReadonlyArray<Fields>;
+  /** The most to pay for a unit of gas, in wei, as the send will have it. See {@link limit}. */
+  readonly limit?: bigint;
 }
 
 /** The {@link Fields} an estimate gives for one call: the gas limit is always there. */
@@ -220,6 +223,11 @@ export interface SubmitOptions {
    */
   readonly fields?: Fields | ReadonlyArray<Fields>;
   /**
+   * The most to pay for a unit of gas, tip included, in wei. No limit by default. While gas costs
+   * more, nothing is signed: a `Signer.Error` `FeeTooHigh`. See {@link limit}.
+   */
+  readonly limit?: bigint;
+  /**
    * How long it may take, a wallet's prompt included. No limit by default. Giving up takes nothing
    * back: the failure says what may have left. See {@link timeout}.
    */
@@ -254,7 +262,7 @@ export interface WaitOptions<
 
 /** What {@link speedUp} and {@link cancel} pay, and how long they may take. */
 export interface ReplaceOptions {
-  /** The most paid for a unit of gas, tip included, in wei. No limit by default. */
+  /** The most paid for a unit of gas, tip included, in wei. No limit by default. See {@link limit}. */
   readonly limit?: bigint;
   /**
    * The fees to pay. One that is not given is raised by an eighth. By default both are, and are

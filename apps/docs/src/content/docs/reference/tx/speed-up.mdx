@@ -188,7 +188,7 @@ now, it is what the node suggests. A node takes a replacement only for enough mo
   gave the `fees`, you get the refusal: `ReplacementUnderpriced`.
 - **`limit` is the most you pay for a unit of gas**, tip included. A raise that is over it pays the
   limit. When the limit is less than a tenth more, nothing is sent.
-- **There is no `limit` unless you give one.** Ten presses, one after the other, multiply the fees by
+- **There is no `limit` unless you give one**, or [`Tx.limit`](/reference/tx/options/#limit) is around it. Ten presses, one after the other, multiply the fees by
   3.25.
 - **A payment under a key keeps its last digits.** They [say which payment it is](/reference/tx/send-once/#two-payments-alike),
   and add 0.017 gwei at the most to the cap.
@@ -225,7 +225,7 @@ The pending, for the same calls, with what was sent. Give it to
 
 | Field | Type | Default |
 | --- | --- | --- |
-| `limit` | `bigint`, in wei | none |
+| `limit` | `bigint`, in wei | none, or what [`Tx.limit`](/reference/tx/options/#limit) said around it |
 | `fees` | `maxFeePerGas`, `maxPriorityFeePerGas`, `gasPrice`: each a `bigint`, optional | [an eighth more](#the-fees), or what the node suggests. With one given, the other is an eighth higher, and the node is not asked |
 | `timeout` | `Duration.Input` | none, or what [`Tx.timeout`](/reference/tx/options/#timeout) said around it. Then it fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `TimedOut` |
 | `onSigned` | [`(signed, { call, kind }) => Effect<unknown, E, R>`](/reference/tx/submit/#optionsonsigned-optional) | none. It has the new transaction before it leaves. `kind` is `raise`, or `cancel` for one that pays nobody. When it fails, nothing is sent, and what waits stays |

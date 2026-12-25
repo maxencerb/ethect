@@ -380,6 +380,14 @@ How deep each transaction must be before its receipt is given. See
 How long the send may take: [a time limit](#a-time-limit). Piped:
 [`Tx.timeout`](/reference/tx/options/#timeout).
 
+### options.limit (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** no limit
+
+The most to pay for a unit of gas, tip included. While gas costs more, nothing is signed:
+`Signer.Error` `FeeTooHigh`. Piped: [`Tx.limit`](/reference/tx/options/#limit), which says all of it.
+
 ### options.sync (optional)
 
 - **Type:** `Duration.Input`

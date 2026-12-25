@@ -196,7 +196,7 @@ with them carries the blobs.
 
 | Piped | Does it hold? |
 | --- | --- |
-| `Tx.from`, `Tx.fields` | yes: `options.from` and `options.fields` win |
+| `Tx.from`, `Tx.fields`, `Tx.limit` | yes: the same key of `options` wins |
 | `Tx.delegate` | yes: the account runs the code of the contract from the first call on, and the first transaction pays for the authorization. `fields` holds none, since nobody signed one: pipe `Tx.delegate` after the send too |
 | `Call.stateOverride` | yes: the calls are measured on that state |
 | `Call.block`, `Call.blockOverride` | no: what a send costs is measured on the latest block |
@@ -272,6 +272,13 @@ const priceFor = (call: Tx.Sendable, visitor?: Address.Address) =>
 What is set is kept as it is. With `gas` set, the call is not measured: `fee` and `maxFee` are
 counted with that limit, and one that is too low is found in its block.
 
+### options.limit (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** that of [`Tx.limit`](/reference/tx/options/#limit) piped around it, else none
+
+The most to pay for a unit of gas, as the send will have it. `maxFee` is counted with it.
+
 ## Behavior
 
 - **It counts as a key sends.** The gas limits and the fees are the ones
@@ -297,6 +304,7 @@ counted with that limit, and one that is too low is found in its block.
 | [`Signer.Error`](/reference/signer/#failures) | `Unknown` | fields that do not go together: a tip above `maxFeePerGas`, or a `gasPrice` with `Tx.delegate` |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Creation` | a deployment that carries authorizations or blobs, those of `Tx.delegate` included |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Gas` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock. And on Monad, whose answer measures nothing. Or `Tx.delegate`, or a state override, on a node that measures no gas with one, such as Scroll's |
+| [`Signer.Error`](/reference/signer/#failures) | `FeeTooHigh` | a unit of gas costs more than the `limit` |
 | [`Signer.Error`](/reference/signer/#failures) | `InsufficientFunds` | the account cannot pay, on a node that takes no override |
 | [`Signer.Error`](/reference/signer/#failures) | `Unauthorized`, `Disconnected` | no `from`, and the signer gives no account |
 | [`AbiError`](/reference/abi/error/) | | an argument is not a value its type takes |

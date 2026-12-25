@@ -725,6 +725,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       Unknown: { _tag: "Unknown" },
       InsufficientFunds: { _tag: "InsufficientFunds" },
       FeeTooLow: { _tag: "FeeTooLow" },
+      FeeTooHigh: { _tag: "FeeTooHigh", fee: 31n, limit: 30n },
       GasTooLow: { _tag: "GasTooLow" },
       AlreadyKnown: { _tag: "AlreadyKnown" },
       ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },
@@ -734,7 +735,8 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
     };
     for (const reason of Object.values(reasons)) {
       const error = new Signer.Error({ reason, message: "No" });
-      const back = across(Err.schema(Signer.Error), error) as Signer.Error;
+      // one of them carries a `bigint`
+      const back = across(Schema.toCodecJson(Err.schema(Signer.Error)), error) as Signer.Error;
       assert.deepStrictEqual(back.reason, reason);
     }
   });

@@ -7,7 +7,7 @@
  *                                  for a step of Tx.plan that was looked at there
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, delegate, onSigned })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, limit, delegate, onSigned })
  * with a `timeout`                 all of it within that: limited.ts
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.
@@ -115,7 +115,7 @@ export const submitting = Effect.fnUntraced(function* (
   options: Asked,
 ) {
   const { calls, atomic, from, chainId } = step;
-  const { id, fields } = options;
+  const { id, fields, limit } = options;
   // calls that do not go as one are a transaction each
   const refused =
     readAmong(calls) ??
@@ -139,6 +139,7 @@ export const submitting = Effect.fnUntraced(function* (
     ...(id !== undefined && { id }),
     ...(Object.keys(capabilities).length > 0 && { capabilities }),
     ...(fields !== undefined && { fields }),
+    ...(limit !== undefined && { limit }),
     ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
     ...(save && { onSigned: (signed, call) => save(signed, { call, kind: "send" }) }),
   }).pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
@@ -194,7 +195,7 @@ export const submit: <
     Effect.gen(function* () {
       const signer = yield* Sender;
       const account = step ? Effect.succeed(step.from) : sender(signer, options.from);
-      yield* checked(signer, options.onSigned, account);
+      yield* checked(signer, options, account);
       step ??= yield* together(input as Input, options);
       return yield* submitting(step, options);
     }),
