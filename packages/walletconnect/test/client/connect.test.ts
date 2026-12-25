@@ -7,6 +7,7 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Predicate,
   Queue,
   Result,
@@ -33,7 +34,7 @@ const shown = (service: WalletConnect.WalletConnect["Service"]) =>
   Effect.gen(function* () {
     const codes = yield* Queue.unbounded<WalletConnect.Code | undefined>();
     yield* service.code.pipe(
-      Stream.runForEach((code) => Queue.offer(codes, code)),
+      Stream.runForEach((code) => Queue.offer(codes, Option.getOrUndefined(code))),
       Effect.forkScoped,
     );
     return codes;

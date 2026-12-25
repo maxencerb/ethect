@@ -79,7 +79,7 @@ WalletConnect.connect({ chains: [] });
 expectType<
   Same<
     typeof WalletConnect.code,
-    Stream.Stream<WalletConnect.Code | undefined, never, WalletConnect.WalletConnect>
+    Stream.Stream<Option.Option<WalletConnect.Code>, never, WalletConnect.WalletConnect>
   >
 >();
 

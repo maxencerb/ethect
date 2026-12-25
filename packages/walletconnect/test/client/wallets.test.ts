@@ -43,9 +43,9 @@ const other: Wallets.Wallet = {
 
 /** The code that is shown, once there is one. */
 const code = WalletConnect.code.pipe(
-  Stream.filter((code) => code !== undefined),
+  Stream.filter(Option.isSome),
   Stream.runHead,
-  Effect.map(Option.getOrThrow),
+  Effect.map((shown) => Option.getOrThrow(shown).value),
 );
 
 const state = (wanted: (state: Connection.State) => boolean) =>
@@ -182,7 +182,7 @@ describe("WalletConnect as a wallet of the list", () => {
 
           yield* Connection.disconnect;
           const shown = yield* Stream.runHead(WalletConnect.code);
-          assert.isUndefined(Option.getOrThrow(shown));
+          assert.isTrue(Option.isNone(Option.getOrThrow(shown)));
           const asked = yield* Fiber.await(asking);
           assert(Exit.isFailure(asked) && Cause.hasInterruptsOnly(asked.cause));
           assert.deepInclude(yield* Effect.flip(Deferred.await(script)), {
@@ -239,10 +239,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* Effect.forkChild(Effect.exit(connect));
         yield* code;
         yield* Connection.connect(other);
-        yield* WalletConnect.code.pipe(
-          Stream.filter((shown) => shown === undefined),
-          Stream.runHead,
-        );
+        yield* WalletConnect.code.pipe(Stream.filter(Option.isNone), Stream.runHead);
 
         const connecting = yield* Effect.forkChild(connect);
         const { uri } = yield* code;

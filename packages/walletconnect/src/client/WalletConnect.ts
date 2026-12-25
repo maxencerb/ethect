@@ -2,7 +2,7 @@
  * An app's side of WalletConnect: it shows a code, a wallet scans it, and what comes back is a
  * provider like any other wallet's.
  */
-import { type DateTime, type Duration, type Effect, Layer, Stream } from "effect";
+import { type DateTime, type Duration, type Effect, Layer, type Option, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "@ethect/core/Chain";
 import type * as Eip1193 from "@ethect/core/Eip1193";
@@ -131,10 +131,10 @@ export const changes: Stream.Stream<ReadonlyArray<Session>, never, WalletConnect
 );
 
 /**
- * The code that waits for a wallet, and `undefined` once it is no longer needed. For a page that
+ * The code that waits for a wallet, and none once it is no longer needed. For a page that
  * connects through `Connection`, and has to show the code of whoever asked.
  */
-export const code: Stream.Stream<Code | undefined, never, WalletConnect> = Stream.unwrap(
+export const code: Stream.Stream<Option.Option<Code>, never, WalletConnect> = Stream.unwrap(
   WalletConnect.useSync((service) => service.code),
 );
 

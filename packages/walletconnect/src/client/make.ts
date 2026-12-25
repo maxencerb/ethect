@@ -24,6 +24,7 @@ import {
   Duration,
   Effect,
   Exit,
+  Option,
   Result,
   Schema,
   Scope,
@@ -138,7 +139,7 @@ export const make = (
     const context = yield* Effect.context<never>();
     const channel = yield* Channel.make(relay);
     const codes = Store.collection(store, "walletconnect/app/code/", Waiting);
-    const shown = yield* SubscriptionRef.make<Code | undefined>(undefined);
+    const shown = yield* SubscriptionRef.make(Option.none<Code>());
 
     /** What waits for the wallet to say what it approved, by the topic of the session. */
     const settling = new Map<
@@ -467,14 +468,17 @@ export const make = (
         );
 
         const outcome: Outcome = yield* Deferred.make<Session, Failure>();
-        const hidden = SubscriptionRef.update(shown, (now) => (now === current ? undefined : now));
+        const hidden = SubscriptionRef.update(
+          shown,
+          Option.filter((now) => now !== current),
+        );
         const ended = Effect.andThen(hidden, Effect.ignore(codes.remove(room.topic)));
         const giveUp = Effect.flatMap(Deferred.interrupt(outcome), (first) =>
           first ? Effect.andThen(ended, close(waiting)) : Effect.void,
         );
         const uri = Uri.write({ topic: room.topic, key, expiry });
         const current: Code = { uri, cancel: giveUp };
-        yield* SubscriptionRef.set(shown, current);
+        yield* SubscriptionRef.set(shown, Option.some(current));
         // its time is over, though the relay may still be asked for an answer that came before
         yield* Effect.sleep(lasts * 1000).pipe(Effect.andThen(hidden), Effect.forkIn(code));
         yield* follow(

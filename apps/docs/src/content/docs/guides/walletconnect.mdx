@@ -153,8 +153,9 @@ export const useWallets = () => useStream(Wallets.changes, []);
 export const useConnection = (initial: Connection.State) =>
   useStream(Connection.changes, initial);
 ```
-```tsx title="ScanCode.tsx" {9,13-14}
+```tsx title="ScanCode.tsx" {10,15-16}
 import type { ReactNode } from "react";
+import { Option } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 import { run, useStream } from "./ethect";
 
@@ -162,12 +163,13 @@ import { run, useStream } from "./ethect";
 declare const QRCodeSVG: (props: { value: string; size?: number }) => ReactNode;
 
 export function ScanCode() {
-  const code = useStream(WalletConnect.code, undefined);
-  if (!code) return null; // no code is waiting: approved, refused, or closed
+  const code = useStream(WalletConnect.code, Option.none());
+  // no code is waiting: approved, refused, or closed
+  if (Option.isNone(code)) return null;
   return (
     <dialog open>
-      <QRCodeSVG value={code.uri} size={256} />
-      <button onClick={() => void run(code.cancel)}>Close</button>
+      <QRCodeSVG value={code.value.uri} size={256} />
+      <button onClick={() => void run(code.value.cancel)}>Close</button>
     </dialog>
   );
 }
