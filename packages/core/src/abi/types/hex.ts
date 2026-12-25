@@ -24,10 +24,11 @@ export const address: Type<Address.Address> = elementary(word("address", "addres
 
 /**
  * Whether a text is `0x` and hex digits. A long one, such as the code of a contract, is decoded to
- * know: where the engine reads hex itself, that is several times faster than a pattern.
+ * know: past a thousand characters that costs less than a pattern, and much less where the engine
+ * reads hex itself.
  */
 const isHex = (value: string): boolean =>
-  value.length > 256 ? Result.isSuccess(Hex.toBytesResult(value)) : EITHER.test(value);
+  value.length > 1024 ? Result.isSuccess(Hex.toBytesResult(value)) : EITHER.test(value);
 
 /** `bytes`: any number of whole bytes. */
 export const bytes: Reference<Hex.Hex> = reference(

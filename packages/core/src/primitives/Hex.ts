@@ -231,6 +231,9 @@ export const toBytesResult = (hex: string): Result.Result<Uint8Array, HexError> 
   // Past 64 bytes, Effect's decoder hands the digits to the native `Uint8Array.fromHex` where
   // there is one. Up to that, they are read here, in place: no copy of them, no closure.
   if (digits > 128) {
+    // That of Node 26 reads a letter past U+00FF as its low byte, so that a Cyrillic letter is a
+    // digit: a text that takes more bytes than characters in UTF-8 has one, and is refused.
+    if (new TextEncoder().encode(hex).length !== hex.length) return invalidHex(hex);
     const bytes = Encoding.decode(wholeBytes(hex.slice(2)));
     return Result.isSuccess(bytes) ? Result.succeed(bytes.success) : invalidHex(hex);
   }
