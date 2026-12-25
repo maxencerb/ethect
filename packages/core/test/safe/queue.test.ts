@@ -854,6 +854,36 @@ describe("SafeQueue.stored", () => {
       expect(proposed.queued).toBe("Unknown");
     }),
   );
+
+  it.effect("has a word for the owners to be told, whichever run lost an answer", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice, bob]);
+      for (const lost of [0, 1]) {
+        const rows = new Map<string, string>();
+        let writes = 0;
+        const words = yield* over(
+          () =>
+            Effect.forEach([1, 2, 3], () =>
+              Effect.map(Safe.propose(transaction), ({ queued }) => queued),
+            ),
+          {
+            keys: Effect.sync(() => [...rows.keys()]),
+            get: (key) => Effect.sync(() => rows.get(key)),
+            // it writes the row, and its answer is lost
+            set: (key, value) =>
+              Effect.suspend(() => {
+                rows.set(key, String(value));
+                return writes++ === lost ? full() : Effect.void;
+              }),
+          },
+        );
+        expect(words[0]).toBe("Unknown");
+        expect(words.slice(1)).toEqual(
+          lost === 0 ? ["Signed", "Unchanged"] : ["Unchanged", "Unchanged"],
+        );
+      }
+    }),
+  );
 });
 
 describe("Safe.propose", () => {
