@@ -22,7 +22,7 @@
 import {
   Clock,
   Deferred,
-  Duration,
+  type Duration,
   Effect,
   Exit,
   Option,
@@ -38,6 +38,7 @@ import * as Channel from "../protocol/channel.ts";
 import { WalletConnectError } from "../protocol/errors.ts";
 import { bytes32 } from "../protocol/hex.ts";
 import * as Keys from "../protocol/keys.ts";
+import { lasting as lastingOf } from "../protocol/lasting.ts";
 import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
@@ -99,20 +100,17 @@ const Waiting = Schema.Struct({
  * proposal. A `timeout` may come from a configuration, as anything.
  */
 const lasting = (timeout: Duration.Input): Effect.Effect<number, WalletConnectError> => {
-  const seconds = Option.match(Duration.fromInput(timeout), {
-    onNone: () => 0,
-    onSome: Duration.toSeconds,
-  });
-  if (seconds > 0) {
-    return Effect.succeed(Math.min(Math.max(1, Math.floor(seconds)), Messages.PROPOSAL_TTL));
+  const millis = lastingOf("timeout", timeout, "2 minutes");
+  if (Result.isFailure(millis)) {
+    return Effect.fail(
+      new WalletConnectError({
+        reason: { _tag: "InvalidOption" },
+        message: `${millis.failure}: no code was made`,
+      }),
+    );
   }
-  const given = typeof timeout === "number" ? String(timeout) : JSON.stringify(timeout);
-  return Effect.fail(
-    new WalletConnectError({
-      reason: { _tag: "InvalidOption" },
-      message: `\`timeout\` is a duration above zero, as "2 minutes" is, and ${given} is not: no code was made`,
-    }),
-  );
+  const seconds = Math.floor(millis.success / 1000);
+  return Effect.succeed(Math.min(Math.max(1, seconds), Messages.PROPOSAL_TTL));
 };
 
 type Waiting = typeof Waiting.Type;

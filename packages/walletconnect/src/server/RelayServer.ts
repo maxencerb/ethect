@@ -57,12 +57,8 @@ const undecided: Access.Refusal = {
   message: "This relay cannot say whether the client is allowed",
 };
 
-/** Said when there are too many sockets already. */
-const full: Access.Refusal = {
-  status: 503,
-  code: 1013,
-  message: "This relay is full: try again later",
-};
+/** Said when there are too many sockets already: in all, or of one client. */
+const full = (message: string): Access.Refusal => ({ status: 503, code: 1013, message });
 
 /** Tells a client why it is refused, as the answer of its request or as the close of a socket. */
 const refuse = Effect.fnUntraced(function* (
@@ -101,7 +97,23 @@ export const layer = ({
     const limits = complete(given);
     const exchange = Exchange.make(limits);
     const waiting: Connection.Waiting = { total: 0 };
+    /** How many sockets there are, and how many each client has. */
     let sockets = 0;
+    const socketsOf = new Map<string, number>();
+    const opened = (id: string, more: 1 | -1) =>
+      Effect.sync(() => {
+        sockets += more;
+        const now = (socketsOf.get(id) ?? 0) + more;
+        if (now === 0) socketsOf.delete(id);
+        else socketsOf.set(id, now);
+      });
+    const roomFor = (id: string): Result.Result<string, Access.Refusal> => {
+      if (sockets >= limits.sockets)
+        return Result.fail(full("This relay is full: try again later"));
+      return (socketsOf.get(id) ?? 0) >= limits.socketsPerClient
+        ? Result.fail(full("This client has too many sockets here: close one, and try again"))
+        : Result.succeed(id);
+    };
     yield* Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.sync(() => exchange.sweep(now)),
     ).pipe(Effect.delay("1 minute"), Effect.forever, Effect.forkScoped);
@@ -147,19 +159,15 @@ export const layer = ({
     const connected = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const query = new URLSearchParams(request.url.split("?")[1]);
-      const allowed = yield* admitted(query, request.headers["origin"]);
-      const isFull = Result.isSuccess(allowed) && sockets >= limits.sockets;
-      const client = isFull ? Result.fail(full) : allowed;
+      const client = Result.flatMap(yield* admitted(query, request.headers["origin"]), roomFor);
       if (Result.isFailure(client)) {
         return yield* refuse(request, client.failure, query.get("useOnCloseEvent") === "true");
       }
-      yield* Effect.acquireRelease(
-        Effect.sync(() => sockets++),
-        () => Effect.sync(() => sockets--),
-      );
+      const id = client.success;
+      yield* Effect.acquireRelease(opened(id, 1), () => opened(id, -1));
       const socket = yield* request.upgrade;
       const wire = Wire.of(request);
-      yield* Connection.serve({ client: client.success, exchange, limits, socket, waiting, wire });
+      yield* Connection.serve({ client: id, exchange, limits, socket, waiting, wire });
       return HttpServerResponse.empty();
     }).pipe(
       Effect.scoped,
