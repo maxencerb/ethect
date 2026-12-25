@@ -54,6 +54,22 @@ Call it again with the same key. What it does depends on how far the last visit 
 | closed while a batch, a Safe or a smart account was asked | waits for that. What it is was kept before it left |
 | stopped while a key of the program signed | sends it, once |
 
+### A prompt that outlives the call
+
+A time limit, or a component that is taken away, ends the call and not the prompt of the wallet. While the
+page is still there, what the person answers then is kept as well.
+
+| They answer late | The next call |
+| --- | --- |
+| yes | gives the receipts. Nothing is signed |
+| no | asks the wallet again |
+| nothing yet | fails with a `Tx.Lost` `Unanswered`. For a batch, asks the wallet what became of it |
+
+- **Over [WalletConnect](/walletconnect/), a `timeout` ends the request too.** The wallet is told the limit, and
+  what it answers later is not heard: the key stays until `Tx.forget`.
+- **The wallet has to be asked for these calls itself.** What one answers that pays for a
+  [Safe](/reference/safe/signer/), or that a signer of your own asks, is not kept.
+
 ### Other calls under the key
 
 One key is one payment. Other calls under it are not sent, and fail with a
@@ -207,6 +223,7 @@ the wallet forgot its batch, or when another one is connected.
 | How it ended | The key |
 | --- | --- |
 | nothing was sent: refused in the wallet, or it would revert | free |
+| refused in the wallet once the call was over, and the page is still there | free |
 | interrupted before anybody was asked: a page that is left, a component that is taken away | free |
 | all of it reverted, or [was dropped](/reference/tx/failures/#txdropped) | free |
 | the calls of a [smart account](/reference/erc4337/smart-account/) or of a Safe reverted, in a transaction that is a success | free |
@@ -302,7 +319,7 @@ One limit for the plan, the signature and the wait together. It fails as
 | --- | --- |
 | nothing left, and no wallet was asked | free: the next call may sign |
 | another tab is being asked, or a store does not answer | as the other one leaves it |
-| the wallet shows its prompt | stays. For a batch, a Safe or a smart account, with what it is: the next call waits for that |
+| the wallet shows its prompt | stays, until [its person answers](#a-prompt-that-outlives-the-call). For a batch, a Safe or a smart account, with what it is: the next call waits for that |
 | it was sent | stays, with what was sent: the next call waits for it |
 
 Two calls under one key each keep to their own limit.
