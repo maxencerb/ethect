@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Scope, Stream } from "effect";
+import { Effect, Option, Schema, Scope, Stream } from "effect";
 import { type Address, Connection, Signer, Wallets } from "../../src/index.ts";
 
 /** The provider of a wallet this test never asks: reaching it is a defect. */
@@ -42,6 +42,27 @@ describe("Wallets", () => {
       assert.deepStrictEqual(yield* known(Wallets.get), [metamask, rabby]);
     }),
   );
+
+  it.effect("find is the wallet of an id, and none when the list lacks it", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* known(Wallets.find("io.rabby")), Option.some(rabby));
+      assert.deepStrictEqual(yield* known(Wallets.find("injected")), Option.none());
+    }),
+  );
+
+  it("info is plain data, which the Schema of the same name reads back", () => {
+    const Text = Schema.fromJsonString(Wallets.Info);
+    const drawn: Wallets.Wallet = { ...rabby, icon: "data:image/png;base64,AA==", host: true };
+    for (const [wallet, plain] of [
+      [metamask, { id: "io.metamask", name: "io.metamask" }],
+      [drawn, { id: "io.rabby", name: "io.rabby", icon: "data:image/png;base64,AA==" }],
+    ] as const) {
+      assert.deepStrictEqual(Wallets.info(wallet), plain);
+      assert.deepStrictEqual(Schema.decodeSync(Text)(Schema.encodeSync(Text)(plain)), plain);
+      // a wallet given in its place is written as its plain data
+      assert.deepStrictEqual(Schema.encodeSync(Wallets.Info)(wallet), plain);
+    }
+  });
 
   it.effect("changes is its stream", () =>
     Effect.gen(function* () {

@@ -1,6 +1,6 @@
 /** Sources of wallets, composed before they are given what they need. */
 import { type Signer, Wallets } from "@ethect/core";
-import { Effect, type Layer } from "effect";
+import { Effect, type Layer, Schema } from "effect";
 import type { HttpClient } from "effect/http";
 import { expectType, type Same } from "../assert.js";
 
@@ -29,3 +29,7 @@ export const Beside = beside(Phone);
 expectType<Same<typeof Beside, Needy>>();
 
 export const Storage = Wallets.storage;
+// what a picker shows, as data of one's own
+export const Picker = Schema.Struct({ wallets: Schema.Array(Wallets.Info) });
+export const infoOf = (wallet: Wallets.Wallet) => Wallets.info(wallet);
+export const found = (id: string) => Wallets.find(id);

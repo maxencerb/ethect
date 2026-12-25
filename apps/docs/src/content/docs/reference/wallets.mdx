@@ -38,8 +38,10 @@ Effect.runFork(
 | [`Wallets.revoking`](#revoking) | function | The same wallet, which also forgets the page when the user disconnects. For `Wallets.map`. |
 | [`Wallets.storage`](#storage) | layer | The `localStorage` of the page, for the wallets that keep something. Memory when the browser refuses it. |
 | [`Wallets.get`](#get) | effect | The wallets known now. |
+| [`Wallets.find(id)`](#find) | function | The wallet of an `id`, or none. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
 | [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get` and `changes`. |
+| [`Wallets.info(wallet)`](#info), `Wallets.Info` | function, schema | What a picker shows of a wallet, as plain data: `id`, `name` and `icon`. |
 | [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect`, `forget` and `cancel`. |
 
 ## Wallet
@@ -392,6 +394,43 @@ no wallet at all.
 
 The wallets known now. Right after `Wallets.browser` is built, it already has the wallets that
 were installed when the page loaded: they answer before the layer is ready.
+
+## find
+
+- **Type:** `(id: string) => Effect<Option<Wallets.Wallet>, never, Wallets.Wallets>`
+
+The wallet of an `id`, or none while the list does not have it. An extension that loads late is in it
+later: [`changes`](#changes) says so.
+
+```ts
+import { Effect, Option } from "effect";
+import { Connection, Wallets } from "@ethect/core";
+
+const onPick = (id: string) =>
+  Effect.gen(function* () {
+    const wallet = yield* Wallets.find(id);
+    if (Option.isNone(wallet)) return yield* Connection.get;
+    return yield* Connection.connect(wallet.value);
+  });
+```
+
+## info
+
+- **Type:** `(wallet: Wallets.Wallet) => Wallets.Info`
+
+What a picker shows of a wallet, as plain data: its `id`, `name` and `icon`. A wallet holds effects,
+so it cannot be in a message, a store or JSON. `find` gives the wallet back from the `id`.
+
+```ts
+import { Effect, Schema } from "effect";
+import { Wallets } from "@ethect/core";
+
+const shown = Effect.map(Wallets.get, (wallets) => wallets.map(Wallets.info));
+// [{ id: "io.metamask", name: "MetaMask", icon: "data:image/svg+xml;…" }]
+
+// `Wallets.Info` is a Schema too: a list of them in the model of a page.
+const Model = Schema.Struct({ wallets: Schema.Array(Wallets.Info) });
+```
 
 ## changes
 
