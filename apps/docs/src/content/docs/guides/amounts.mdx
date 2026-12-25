@@ -136,7 +136,7 @@ import { worth } from "./worth.ts";
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 const dollars = await worth(OWNER).pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -153,8 +153,10 @@ import { mainnet } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
 
 const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {

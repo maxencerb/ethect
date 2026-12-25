@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { ConfigProvider, Effect, Fiber, Layer, type ManagedRuntime } from "effect";
+import { Config, ConfigProvider, Effect, Fiber, Layer, type ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { anvil as local, base } from "../../src/chains.ts";
@@ -130,7 +130,9 @@ anvil("guides/transports", (it) => {
     Effect.gen(function* () {
       const { httpUrl } = yield* AnvilNode.AnvilNode;
       const error = yield* Call.blockNumber.pipe(
-        Effect.provide(Transport.layer(base.pipe(Transport.httpFromEnv("RPC_URL")))),
+        Effect.provide(
+          Transport.layer(base.pipe(Transport.httpConfig(Config.Redacted("RPC_URL")))),
+        ),
         Effect.provide(FetchHttpClient.layer),
         environment({ RPC_URL: httpUrl }),
         Effect.flip,
@@ -149,7 +151,7 @@ anvil("guides/transports", (it) => {
       const { runtime } = yield* programs<{
         readonly runtime: ManagedRuntime.ManagedRuntime<Transport.Transport | Call.Reader, unknown>;
       }>("guides/transports", ["runtime.ts"], chains, {}, (code) =>
-        code.replace(`webSocketFromEnv("WS_URL")`, `webSocket("${wsUrl}")`),
+        code.replace(`webSocketConfig(Config.Redacted("WS_URL"))`, `webSocket("${wsUrl}")`),
       );
       const height = yield* Eth.blockNumber();
       const read = Effect.promise(() => runtime.runPromise(Call.blockNumber));

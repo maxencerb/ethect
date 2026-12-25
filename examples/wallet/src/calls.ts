@@ -166,7 +166,7 @@ export const calls = (request: Wallet.Request, ask: Asked) =>
   }).pipe(Transport.on(request.chainId));
 
 /** The fee, rounded up. That of several calls is set by the signer, later: it cannot be promised. */
-const feeOf = (wei: bigint, isGuess: boolean, chain: Chain.Any) => {
+const feeOf = (wei: bigint, isGuess: boolean, chain: Chain.Chain) => {
   const step = 10n ** 12n;
   const amount = Amount.format(((wei + step - 1n) / step) * step, 18);
   const more = chain.opStack ? `, and what ${chain.name} takes to publish it` : "";

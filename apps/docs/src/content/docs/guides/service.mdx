@@ -86,7 +86,7 @@ export const SavingsLive = (address: Address.Address) =>
 The services of ethect are given here, and nowhere else:
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -96,10 +96,10 @@ import { SavingsLive } from "./savings-live.ts";
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
-const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 const App = SavingsLive(VAULT).pipe(
   Layer.provide(Key),
-  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 

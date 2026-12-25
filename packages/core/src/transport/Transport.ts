@@ -6,7 +6,8 @@
  *
  * ```text
  * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
- * by the environment   Transport.httpFromEnv("RPC_URL"), webSocketFromEnv("RPC_WS_URL")
+ * the chain's own      Transport.http(), webSocket()
+ * by the environment   Transport.httpConfig(config), webSocketConfig(config)
  * several, as one      Transport.fallback([…]), weighted([…]), routed([…], route)
  * one of your own      Transport.fromLayer(layer)
  * around its requests  Transport.wrap({ init, request }), Transport.measured
@@ -33,7 +34,6 @@ import {
   type Scope,
   type Stream,
 } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import { rpcError, transportError } from "../errors/schemas.ts";
@@ -52,8 +52,8 @@ export {
   on,
   TransportUnknownChain as UnknownChain,
 } from "./chains.ts";
+export { httpConfig, webSocketConfig } from "./config.ts";
 export { fromLayer } from "./connector.ts";
-export { httpFromEnv, webSocketFromEnv } from "./env.ts";
 export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
 export { http } from "./http.ts";
@@ -192,7 +192,7 @@ export interface PushConnection {
  * transport needs, such as the `HttpClient` of `Transport.http`, and `Provided` what it
  * gives: `Transport`, and `Subscriptions` too when it can push.
  */
-export interface Connected<R = never, Provided = Transport> extends Chain.Any {
+export interface Connected<R = never, Provided = Transport> extends Chain.Chain {
   readonly transport: Layer.Layer<Provided, never, R>;
 }
 
@@ -203,19 +203,16 @@ export interface Connected<R = never, Provided = Transport> extends Chain.Any {
  * compile where a layer is wanted.
  */
 export type Connector<R = never, Provided = Transport> = (
-  chain: Chain.Any,
+  chain: Chain.Chain,
 ) => Connected<R, Provided>;
 
-/**
- * What the transport of a chain needs. A chain that was given none is reached over HTTP, at
- * its public URL: it needs an `HttpClient`.
- */
-export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : HttpClient.HttpClient;
+/** What the transport of a chain needs: an `HttpClient` for one over HTTP. */
+export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : never;
 
 /**
  * What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. Of a
- * condition, `url ? mainnet.pipe(Transport.webSocket(url)) : mainnet`, it is what both sides
- * give.
+ * condition, `url ? base.pipe(Transport.webSocket(url)) : base.pipe(Transport.http())`, it is
+ * what both sides give.
  */
 export type Provides<Entry> = [Entry] extends [Connected<any, Transport | Subscriptions>]
   ? Transport | Subscriptions
@@ -266,10 +263,10 @@ export interface Retrying {
  */
 export interface Self<Model> {
   /** The chain the transport is for. */
-  readonly chain: Chain.Any;
+  readonly chain: Chain.Chain;
   /**
    * Where the transport goes, and never its URL: the host of the URL, `<redacted>` for a
-   * secret one, `ipc`, `eip1193`, `custom` for a layer of your own, and
+   * secret one, `ipc`, `eip1193`, `custom` for a transport you wrote, and
    * `fallback(a.example, b.example)` for a merged one.
    */
   readonly transport: string;
@@ -284,15 +281,14 @@ export interface Self<Model> {
  *
  * ```ts
  * base.pipe(Transport.http(url), logged); // after a transport
- * mainnet.pipe(logged); // a chain that was given none: its public URL
  * Transport.fallback([flow(Transport.http(url), logged), Transport.http(backup)]); // one member
  * ```
  *
- * A wrap is no connector: it has to be told what it wraps, the transport of a chain or the
- * public URL of one that has none. So a wrap alone in the list of a merged transport does not
- * compile: `flow(Transport.http(url), logged)` is the member.
+ * A wrap is no connector: it has to be told which transport it wraps. So a chain alone does not
+ * compile, `mainnet.pipe(logged)`, and neither does a wrap alone in the list of a merged
+ * transport: `flow(Transport.http(url), logged)` is the member.
  */
-export type Wrap<R = never> = <C extends Chain.Chain | Connected<any, any>>(
+export type Wrap<R = never> = <C extends Connected<any, any>>(
   chain: C,
 ) => Connected<Needs<C> | R, Provides<C>>;
 

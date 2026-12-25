@@ -69,8 +69,8 @@ declare const backup: string;
 // after a transport
 const one = base.pipe(Transport.http(main), logged);
 
-// a chain that was given no transport: around its public URL
-const open = mainnet.pipe(logged);
+// after the node that the chain names
+const open = mainnet.pipe(Transport.http(), logged);
 
 // around several transports as one: each request of the program, once
 const whole = base.pipe(
@@ -286,8 +286,11 @@ import { base, mainnet } from "@ethect/core/chains";
 
 declare const logged: Transport.Wrap;
 
-// a chain alone, and a chain with its transport
-const chains = [mainnet, base.pipe(Transport.webSocket("wss://base.example"))];
+// one over HTTP, and one over a WebSocket
+const chains = [
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+  base.pipe(Transport.webSocket("wss://base.example")),
+];
 
 const Chains = Transport.chains(chains.map(logged)).pipe(
   Layer.provide([
@@ -306,15 +309,16 @@ The list says what each of its transports needs, in a variable and after `map`: 
 `Transport.Wrap<R>`
 
 A function of a chain that gives the chain with its transport wrapped:
-`<C extends Chain.Chain | Transport.Connected>(chain: C) => Transport.Connected<Transport.Needs<C> | R, Transport.Provides<C>>`.
+`<C extends Transport.Connected>(chain: C) => Transport.Connected<Transport.Needs<C> | R, Transport.Provides<C>>`.
 
 - It needs what the transport it wraps needs, and `R`: what `init` and `request` need. The
   scope of the layer is given to `init`, and is not in `R`.
 - It provides what the transport it wraps provides: `Transport`, and `Subscriptions` when that
   one pushes.
-- It is no [`Transport.Connector`](/reference/transport/#types): a wrap takes a chain alone or
-  a chain with its transport, and says nothing of how a node is reached. As a member of
-  several transports as one, it is written [with its transport](#where-a-wrap-goes).
+- It is no [`Transport.Connector`](/reference/transport/#types): a wrap takes a chain
+  with its transport, and says nothing of how a node is reached. `mainnet.pipe(logged)` does not
+  compile. As a member of several transports as one, it is written
+  [with its transport](#where-a-wrap-goes).
 
 ## Parameters
 
@@ -322,7 +326,7 @@ One object.
 
 ### init (optional)
 
-- **Type:** `(where: { chain: Chain.Any, transport: string }) => Effect<Model, never, R | Scope>`
+- **Type:** `(where: { chain: Chain.Chain, transport: string }) => Effect<Model, never, R | Scope>`
 - **Default:** none: `model` is `undefined`
 
 Makes what the wrap remembers. It is called once for each transport, when its layer is built,
@@ -358,8 +362,8 @@ What `request` is told, as its third argument. The `subscribe` of a
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `chain` | [`Chain.Any`](/reference/chain/#any) | the chain the transport is for |
-| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted>` for a secret one, `ipc`, `eip1193`, `custom` for a layer of your own, `fallback(a.example, b.example)` for a merged one |
+| `chain` | [`Chain.Chain`](/reference/chain/) | the chain the transport is for |
+| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted>` for a secret one, `ipc`, `eip1193`, `custom` for a transport you wrote, `fallback(a.example, b.example)` for a merged one |
 | `model` | `Model` | what `init` made for this transport. `undefined` without an `init` |
 
 ## Behavior
@@ -393,7 +397,7 @@ What `request` is told, as its third argument. The `subscribe` of a
 - **As a member, it comes with its transport.** `flow(Transport.http(url), logged)` is a
   member. A wrap alone in the list of a merged transport does not compile: it is no
   `Transport.Connector`, and the error is on that entry of the list.
-- **A program that names no wrap ships none.** One wrap around `Transport.http` adds 1.0 kB
+- **A program that names no wrap ships none.** One wrap around `Transport.http` adds 0.9 kB
   to a minified bundle, 0.3 kB gzipped, and nothing of streams. Around a `Transport.fallback`
   it adds 0.7 kB.
 
@@ -404,7 +408,7 @@ A wrap adds no failure of its own.
 | Error | When |
 | --- | --- |
 | a `Transport.Error` | what `request` fails with: the failure of the node, or one it made |
-| `TransportUnknownChain`, from the layer | the chain was given no transport and has no public URL: as [without the wrap](/reference/transport/layer/#errors) |
+| `TransportUnknownChain`, from the layer | the transport that is wrapped found no node: as [without the wrap](/reference/transport/layer/#errors) |
 
 ## Under the hood
 

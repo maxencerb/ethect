@@ -15,7 +15,7 @@ const url = "https://node.test";
 
 describe("over HTTP, from a page", () => {
   it.effect.each([
-    ["the public URL of the chain", mainnet],
+    ["the node that the chain names", mainnet.pipe(Transport.http())],
     ["a URL", mainnet.pipe(Transport.http(url))],
     ["a secret URL", mainnet.pipe(Transport.http(Redacted.make(url)))],
     ["calls in a batch", mainnet.pipe(Transport.http(url, { batch: {} }))],
@@ -88,7 +88,7 @@ describe("what is given for a URL", () => {
   Redacted.wipeUnsafe(wiped);
 
   const none =
-    "Transport.http was given no URL for Ethereum (chain 1). Give one, or leave Transport.http out: a chain with no transport is read at its public URL.";
+    "Transport.http was given no URL for Ethereum (chain 1). Give one, or write Transport.http() for the one that the chain names.";
   const unreadable =
     "Transport.http was given a URL that cannot be read for Ethereum (chain 1): it starts with https://, or http://";
 
@@ -106,14 +106,36 @@ describe("what is given for a URL", () => {
       none,
     ],
     [
-      "undefined, for a chain with no public URL",
+      "undefined, for a chain that names none",
       chain(1, { rpc: { http: [] } }).pipe(Transport.http(absent)),
       "Transport.http was given no URL for Chain 1 (chain 1). Give one.",
     ],
     [
       "undefined, of a WebSocket",
       mainnet.pipe(Transport.webSocket(absent)),
-      "Transport.webSocket was given no URL for Ethereum (chain 1). Give one, or use Transport.http.",
+      "Transport.webSocket was given no URL for Ethereum (chain 1). Give one.",
+    ],
+    [
+      "undefined, of a WebSocket, for a chain that names one",
+      chain(1, { rpc: { http: [], webSocket: ["wss://node.test"] } }).pipe(
+        Transport.webSocket(absent),
+      ),
+      "Transport.webSocket was given no URL for Chain 1 (chain 1). Give one, or write Transport.webSocket() for the one that the chain names.",
+    ],
+    [
+      "none, for a chain that names none",
+      chain(1, { rpc: { http: [] } }).pipe(Transport.http()),
+      "Chain 1 (chain 1) has no URL in its rpc.http. Give one, chain.pipe(Transport.http(url))",
+    ],
+    [
+      "none, of a WebSocket, for a chain that names none",
+      mainnet.pipe(Transport.webSocket()),
+      "Ethereum (chain 1) has no URL in its rpc.webSocket. Give one, chain.pipe(Transport.webSocket(url))",
+    ],
+    [
+      "none, of a WebSocket, for a chain that names no URL",
+      chain(1, { rpc: { http: [], webSocket: ["node.test"] } }).pipe(Transport.webSocket()),
+      "The first URL in the rpc.webSocket of Chain 1 (chain 1) cannot be read: it starts with wss://, or ws://",
     ],
     ["the word undefined", mainnet.pipe(Transport.http("undefined")), unreadable],
     ["no scheme", mainnet.pipe(Transport.http("node.test/v2/k3y")), unreadable],
@@ -143,7 +165,9 @@ describe("what is given for a URL", () => {
       );
       const oneOfSeveral = Eth.chainId().pipe(
         Transport.on(mainnet),
-        Effect.provide(Transport.chains([anvil, given]).pipe(Layer.provide(needs))),
+        Effect.provide(
+          Transport.chains([anvil.pipe(Transport.http()), given]).pipe(Layer.provide(needs)),
+        ),
         Effect.flip,
       );
       // the same on a server and in a page, where a browser would read a path of the page
@@ -190,9 +214,8 @@ describe("what is given for a URL", () => {
     const maybe = undefined as string | undefined;
     // @ts-expect-error a URL that may be absent
     Transport.http(maybe);
-    // the condition is a chain, with a transport or without
     const layer: Layer.Layer<Transport.Transport, Transport.UnknownChain> = Transport.bare(
-      maybe ? mainnet.pipe(Transport.http(maybe)) : mainnet,
+      mainnet.pipe(maybe ? Transport.http(maybe) : Transport.http()),
     ).pipe(Layer.provide(FetchHttpClient.layer));
     assert.isTrue(Layer.isLayer(layer));
   });

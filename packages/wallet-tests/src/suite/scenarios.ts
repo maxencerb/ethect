@@ -188,7 +188,7 @@ const chains = Scenario.make(
   Effect.gen(function* () {
     const setting = yield* Setting;
     yield* arrived;
-    const to = (chain: number | Chain.Any) => outcome(Connection.switchChain(chain), "switched");
+    const to = (chain: number | Chain.Chain) => outcome(Connection.switchChain(chain), "switched");
     const known = yield* approving(to(setting.other.id));
     const unknown = yield* approving(to(setting.stranger.id));
     const refused = yield* refusing(to(chainOf(setting.stranger)));

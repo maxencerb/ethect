@@ -32,7 +32,7 @@ const Coinbase = CoinbaseWallet.layer({
 
 const App = Connection.page({ wallets: CoinbaseWallet.wallets }).pipe(
   Layer.provideMerge(Coinbase),
-  Layer.provideMerge(Transport.layer(base)),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
   Layer.provideMerge(Wallets.storage),
   Layer.provide(FetchHttpClient.layer),
 );

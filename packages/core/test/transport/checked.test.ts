@@ -505,7 +505,7 @@ describe("the chain of a transport that pushes", () => {
         .pipe(Stream.runDrain, Effect.flip, over(a.connector, 10));
       assert.strictEqual(
         error.message,
-        "The transport custom given for Chain 10 (chain 10) is on chain 1",
+        "The transport ipc given for Chain 10 (chain 10) is on chain 1",
       );
       assert.strictEqual(a.subscribed(), 0);
     }),
@@ -523,7 +523,7 @@ describe("the chain of a transport that pushes", () => {
         );
       assert.strictEqual(
         error.message,
-        "The transport custom given for Chain 10 (chain 10) is on chain 1",
+        "The transport ipc given for Chain 10 (chain 10) is on chain 1",
       );
       assert.strictEqual(b.subscribed(), 0);
     }),

@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Arbitrum One.
  *
- * Given no transport, it is read at a public node: `arb1.arbitrum.io`.
+ * `Transport.http()` asks `arb1.arbitrum.io`, a public node.
  */
 export const arbitrum: Chain.Chain = Chain.make({
   id: 42_161,

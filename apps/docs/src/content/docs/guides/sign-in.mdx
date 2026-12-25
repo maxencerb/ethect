@@ -123,9 +123,10 @@ import { chain, site } from "./site";
 
 // Built once, for the life of the server: the nonces are kept in it.
 const runtime = ManagedRuntime.make(
-  Layer.merge(Siwe.Nonces.memory(), Transport.layer(chain)).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  ),
+  Layer.merge(
+    Siwe.Nonces.memory(),
+    Transport.layer(chain.pipe(Transport.http())),
+  ).pipe(Layer.provide(FetchHttpClient.layer)),
 );
 
 export const handle = async (request: Request): Promise<Response> => {

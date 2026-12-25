@@ -3,7 +3,7 @@
  * `@ethect/core/chains` are made with {@link make}, and so is one of your own.
  *
  * ```text
- * a transport     reads the chain it is given for: Transport.layer(chain), Transport.chains([chain])
+ * a transport     is told the chain it is for: chain.pipe(Transport.http(url))
  * a wallet        is offered it: Connection.switchChain(chain)
  * ```
  */
@@ -38,8 +38,9 @@ export interface Fields {
     readonly decimals: number;
   };
   /**
-   * Public URLs that need no key. The first HTTP one is where a chain with no transport of
-   * its own is reached, and all of them are what a wallet is offered.
+   * Where its nodes are. `Transport.http()` asks the first of `http`, and `Transport.webSocket()` the
+   * first of `webSocket`. A wallet that adds the chain is given every one of `http`: a URL with a key
+   * in it goes in `Transport.http(url)`, and not here.
    */
   readonly rpc: {
     readonly http: ReadonlyArray<string>;
@@ -73,25 +74,11 @@ export interface Fields {
 }
 
 /**
- * A chain, alone or with a transport: what reads a chain whichever way it is reached is given
- * one. A connector is, and puts its transport in place of any the chain had.
+ * A chain. It has no node: it is piped into a transport to say how it is reached,
+ * `base.pipe(Transport.http(url))`, and that is the same chain with its node, a
+ * `Transport.Connected`. `Transport.layer` and `Transport.chains` take no other.
  */
-export interface Any extends Fields, Pipeable.Pipeable {
-  /** How the chain is reached, once a connector said it: see `Transport.Connected`. */
-  readonly transport?: unknown;
-}
-
-/**
- * A chain alone. It is piped into a transport to say how it is reached:
- * `base.pipe(Transport.http(url))`, which is a `Transport.Connected` and no longer a `Chain`.
- */
-export interface Chain extends Any {
-  /**
-   * A chain alone has no transport. So a list of chains tells those that were given one from
-   * those that were not, and remembers what each transport needs.
-   */
-  readonly transport?: never;
-}
+export interface Chain extends Fields, Pipeable.Pipeable {}
 
 /**
  * A chain of the OP Stack: it says which chain it settles on, and where its contracts are there.

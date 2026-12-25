@@ -308,11 +308,11 @@ describe("the chains of @ethect/core/chains", () => {
   });
 
   it.each(names.filter((name) => name !== "anvil"))(
-    "%s names its public node when hovered",
+    "%s says which node it names when hovered",
     (name) => {
       const source = readFileSync(new URL(`../src/chains/${name}.ts`, import.meta.url), "utf8");
       const { host } = new URL(chains[name].rpc.http[0]!);
-      assert.include(source, `Given no transport, it is read at a public node: \`${host}\`.\n */`);
+      assert.include(source, `\`Transport.http()\` asks \`${host}\`, a public node.\n */`);
     },
   );
 

@@ -49,7 +49,7 @@ const signed = await Signature.verifyTypedData({
   signature:
     "0x2f7241dead6695787d1c0ee93a783dc55c55e97bb5bb0b289f5085d6f2f43925249737082374f49a788acfae03101b23bdb6c91c950935d410494f9a18258de31b",
 }).pipe(
-  Effect.provide(Transport.bare(mainnet)),
+  Effect.provide(Transport.bare(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 ); // true

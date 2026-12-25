@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Robinhood Chain, a rollup that settles on Ethereum. Multicall3 is there from its first block.
  *
- * Given no transport, it is read at a public node: `rpc.mainnet.chain.robinhood.com`.
+ * `Transport.http()` asks `rpc.mainnet.chain.robinhood.com`, a public node.
  */
 export const robinhood: Chain.Chain = Chain.make({
   id: 4663,

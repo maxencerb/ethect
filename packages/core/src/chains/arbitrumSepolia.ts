@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Arbitrum Sepolia, the testnet of Arbitrum One.
  *
- * Given no transport, it is read at a public node: `sepolia-rollup.arbitrum.io`.
+ * `Transport.http()` asks `sepolia-rollup.arbitrum.io`, a public node.
  */
 export const arbitrumSepolia: Chain.Chain = Chain.make({
   id: 421_614,

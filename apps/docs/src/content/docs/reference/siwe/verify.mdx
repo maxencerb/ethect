@@ -17,9 +17,10 @@ import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
 
-const Server = Layer.merge(Siwe.Nonces.memory(), Transport.layer(mainnet)).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Server = Layer.merge(
+  Siwe.Nonces.memory(),
+  Transport.layer(mainnet.pipe(Transport.http())),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const accountOf = (body: unknown) =>
   Effect.gen(function* () {

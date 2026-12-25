@@ -168,7 +168,7 @@ declare const key: Redacted.Redacted<string>;
 export const robot = Wallet.unattended({ chains: [mainnet, base] });
 expectType<Same<typeof robot, Effect.Effect<never, never, Needs>>>();
 export const running = robot.pipe(
-  Effect.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
+  Effect.provide([Signer.privateKey(key), Transport.chains([mainnet, base].map(Transport.http()))]),
   Effect.provide(FetchHttpClient.layer),
   Effect.provide(Live),
 );

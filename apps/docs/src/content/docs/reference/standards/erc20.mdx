@@ -16,7 +16,7 @@ The `name`, the `symbol` and the `decimals` of a token are asked once per chain,
 [kept](#what-is-kept) for as long as the program runs. `Call.uncached` asks again.
 
 ```ts
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -41,8 +41,10 @@ const program = Effect.gen(function* () {
 
 // A key and a node, both read from the environment as secrets.
 const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
@@ -316,9 +318,10 @@ const Caching = Call.caching({
   ],
 });
 
-export const App = Layer.merge(Transport.layer(mainnet), Caching).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+export const App = Layer.merge(
+  Transport.layer(mainnet.pipe(Transport.http())),
+  Caching,
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 A test that deploys a token again at one address, on a chain of the same id, reads what was kept

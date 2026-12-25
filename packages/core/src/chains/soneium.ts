@@ -5,7 +5,7 @@ import { multicall3, opStack } from "./deployments.ts";
 /**
  * Soneium, an OP Stack chain that settles on Ethereum. Multicall3 is there from its first block.
  *
- * Given no transport, it is read at a public node: `rpc.soneium.org`.
+ * `Transport.http()` asks `rpc.soneium.org`, a public node.
  */
 export const soneium: Chain.OpStack = Chain.make({
   id: 1868,

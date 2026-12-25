@@ -15,7 +15,7 @@ export const owned = <R>(answer: (method: string) => Effect.Effect<unknown, neve
 export const http = Transport.http("https://rpc.example");
 export const connected = mainnet.pipe(http);
 export const one = Transport.layer(connected);
-export const publicNode = Transport.layer(base);
+export const ownNode = Transport.layer(base.pipe(Transport.http()));
 export const chains = Transport.chains([
   connected,
   base.pipe(Transport.webSocket("wss://base.example")),
@@ -66,19 +66,23 @@ export const measuredSubscriptions = Transport.measuredSubscriptions;
 export const metrics = Transport.metrics;
 export const wrapped = mainnet.pipe(http, limited, logged);
 export const wrappedLayer = Transport.layer(wrapped);
-export const wrappedPublic = Transport.layer(base.pipe(Transport.measured));
+export const wrappedPublic = Transport.layer(base.pipe(Transport.http(), Transport.measured));
 export const wrappedMember = Transport.fallback([flow(http, limited), http]);
 export const wrappedChains = Transport.chains([
   mainnet.pipe(http, Transport.measured),
   base.pipe(Transport.webSocket("wss://base.example"), placed),
 ]);
 // a list kept in a variable, and mapped: each chain keeps what its transport needs
-export const list = [mainnet, base.pipe(Transport.webSocket("wss://base.example"))];
+export const list = [
+  mainnet.pipe(Transport.http()),
+  base.pipe(Transport.webSocket("wss://base.example")),
+];
 export const listed = Transport.chains(list);
 export const listedMeasured = Transport.chains(list.map(Transport.measured));
 // what a program of its own writes around them
-export const watching = <C extends Chain.Chain>(chain: C) => chain.pipe(placed, Transport.measured);
-export const watchingEither = <C extends Chain.Chain | Transport.Connected<any, any>>(chain: C) =>
+export const watching = <C extends Transport.Connected<any, any>>(chain: C) =>
+  chain.pipe(placed, Transport.measured);
+export const watchingPushed = <C extends Transport.Connected<any, any>>(chain: C) =>
   placed(Transport.measuredSubscriptions(chain));
 export const throttled = <R, Provided>(connector: Transport.Connector<R, Provided>) =>
   flow(connector, limited);
@@ -87,10 +91,8 @@ export const keeping = <Model, R>(init: () => Effect.Effect<Model, never, R>) =>
 export const keepingPushed = <Model, R>(init: () => Effect.Effect<Model, never, R>) =>
   Transport.wrapSubscriptions({ init, subscribe: (params, next) => next(params) });
 export const told = <Model>(self: Transport.Self<Model>) => self.model;
-export const reached = (chain: Chain.Any) => chain.rpc.http;
-export const listing = <
-  const Entries extends ReadonlyArray<Chain.Chain | Transport.Connected<any, any>>,
->(
+export const reached = (chain: Chain.Chain) => chain.rpc.http;
+export const listing = <const Entries extends ReadonlyArray<Transport.Connected<any, any>>>(
   entries: Entries,
 ) => Transport.chains(entries);
 export const needing = <R>(wrap: Transport.Wrap<R>) => Transport.layer(mainnet.pipe(http, wrap));

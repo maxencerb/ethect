@@ -46,7 +46,7 @@ A test holds both sides, so its relay can be in memory. `Wallet.unattended` says
 
 ```ts title="hello.ts"
 import { NodeRuntime } from "@effect/platform-node";
-import { Console, Effect, Layer } from "effect";
+import { Config, Console, Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
@@ -69,8 +69,10 @@ const hello = Effect.gen(function* () {
 const Test = Layer.mergeAll(
   AppSide,
   WalletSide,
-  Signer.privateKeyFromEnv("PRIVATE_KEY"), // the key of the wallet
-  Transport.chains([anvil]), // asked nothing: a text needs no node
+  // the key of the wallet
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  // asked nothing: a text needs no node
+  Transport.chains([anvil.pipe(Transport.http())]),
 ).pipe(
   Layer.provide([Relay.memory, KeyValueStore.layerMemory]),
   Layer.provide(FetchHttpClient.layer),
@@ -140,7 +142,7 @@ import { anvil } from "@ethect/core/chains";
 import { Phone } from "./walletconnect.ts";
 
 export const runtime = ManagedRuntime.make(
-  Layer.merge(Phone, Transport.layer(anvil)).pipe(
+  Layer.merge(Phone, Transport.layer(anvil.pipe(Transport.http()))).pipe(
     Layer.provide(FetchHttpClient.layer),
   ),
 );
@@ -150,9 +152,9 @@ export const runtime = ManagedRuntime.make(
 The wallet of [Answer an app](/walletconnect/guides/wallet/) takes `Answering`, and the same chain. The marked lines are
 new:
 
-```ts title="wallet.ts" {6-7,9,16}
+```ts title="wallet.ts" {6-7,9,16,21}
 import { NodeServices } from "@effect/platform-node";
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { Signer, Transport } from "@ethect/core";
@@ -170,8 +172,8 @@ const Apps = Answering.pipe(Layer.provide(Folder));
 
 export const WalletLive = Layer.mergeAll(
   Apps,
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.chains(chains),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.chains([anvil.pipe(Transport.http())]),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
@@ -198,7 +200,7 @@ A text needs no node. For a payment, start `anvil`, and take the key of one of i
 ## Variations
 
 **With the wallet picker.** [Its page](/walletconnect/guides/picker/) takes the same `walletconnect.ts`. In its other
-files, write `anvil` for `mainnet`.
+files, write `anvil` for `mainnet`, with its node.
 
 **On a free port.** A test of two programs, or of the official SDK, lets the machine choose the port:
 

@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import {
+  Config,
   Context,
   type Duration,
   Effect,
@@ -136,10 +137,15 @@ describe("types", () => {
     expectTypeOf(Transport.webSocket("ws://localhost:8545")).toEqualTypeOf<
       Transport.Connector<Socket.WebSocketConstructor, Pushing>
     >();
-    expectTypeOf(Transport.httpFromEnv("RPC_URL")).toEqualTypeOf<
+    expectTypeOf(Transport.httpConfig(Config.Redacted("RPC_URL"))).toEqualTypeOf<
       Transport.Connector<HttpClient.HttpClient>
     >();
-    expectTypeOf(Transport.webSocketFromEnv("WS_URL")).toEqualTypeOf<
+    expectTypeOf(Transport.webSocketConfig(Config.String("WS_URL"))).toEqualTypeOf<
+      Transport.Connector<Socket.WebSocketConstructor, Pushing>
+    >();
+    // with no URL, the node is the one that the chain names
+    expectTypeOf(Transport.http()).toEqualTypeOf<Transport.Connector<HttpClient.HttpClient>>();
+    expectTypeOf(Transport.webSocket()).toEqualTypeOf<
       Transport.Connector<Socket.WebSocketConstructor, Pushing>
     >();
     expectTypeOf(Transport.http("http://localhost:8545")).toEqualTypeOf<
@@ -160,8 +166,7 @@ describe("types", () => {
     expectTypeOf(Transport.layer(mainnet.pipe(Transport.ipc()))).toEqualTypeOf<
       Layer.Layer<Pushing | Call.Reader, Transport.UnknownChain, Socket.Socket>
     >();
-    // a chain alone is asked at its public URL
-    expectTypeOf(Transport.layer(mainnet)).toEqualTypeOf<
+    expectTypeOf(Transport.layer(mainnet.pipe(Transport.http()))).toEqualTypeOf<
       Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
     >();
     expectTypeOf(Transport.subscriptionsOver).returns.toEqualTypeOf<
@@ -316,7 +321,7 @@ describe("types", () => {
     Transport.wrap({
       init: (where) => {
         expectTypeOf(where).toEqualTypeOf<{
-          readonly chain: Chain.Any;
+          readonly chain: Chain.Chain;
           readonly transport: string;
         }>();
         return Effect.succeed(where.chain.id);
@@ -362,8 +367,7 @@ describe("types", () => {
     expectTypeOf(Transport.layer(base.pipe(webSocket, audited))).toEqualTypeOf<
       Of<Pushing | Call.Reader, Socket.WebSocketConstructor | Audit | Budget>
     >();
-    // a chain that was given no transport is wrapped at its public URL
-    expectTypeOf(Transport.layer(mainnet.pipe(logged))).toEqualTypeOf<
+    expectTypeOf(Transport.layer(mainnet.pipe(Transport.http(), logged))).toEqualTypeOf<
       Of<Transport.Transport | Call.Reader, HttpClient.HttpClient>
     >();
     // one after another, and around several transports as one
@@ -379,7 +383,7 @@ describe("types", () => {
     const member = flow(webSocket, audited);
     expectTypeOf(member).toEqualTypeOf<
       (
-        chain: Chain.Any,
+        chain: Chain.Chain,
       ) => Transport.Connected<Socket.WebSocketConstructor | Audit | Budget, Pushing>
     >();
     expectTypeOf(Transport.fallback([member, http])).toEqualTypeOf<
@@ -390,7 +394,7 @@ describe("types", () => {
     >();
     // over a list of chains, each chain is wrapped where it is written
     expectTypeOf(
-      Transport.chains([mainnet.pipe(logged), base.pipe(webSocket, audited)]),
+      Transport.chains([mainnet.pipe(Transport.http(), logged), base.pipe(webSocket, audited)]),
     ).toEqualTypeOf<
       Layer.Layer<
         Transport.Chains | Call.Reader,
@@ -400,7 +404,7 @@ describe("types", () => {
     >();
 
     expectTypeOf<Transport.Self<number>>().toEqualTypeOf<{
-      readonly chain: Chain.Any;
+      readonly chain: Chain.Chain;
       readonly transport: string;
       readonly model: number;
     }>();
@@ -461,7 +465,7 @@ describe("types", () => {
     });
     Transport.wrapSubscriptions({
       init: ({ chain, transport }) => {
-        expectTypeOf(chain).toEqualTypeOf<Chain.Any>();
+        expectTypeOf(chain).toEqualTypeOf<Chain.Chain>();
         expectTypeOf(transport).toEqualTypeOf<string>();
         return Effect.map(Semaphore.make(8), () => `${chain.name} ${transport}`);
       },
@@ -491,7 +495,7 @@ describe("types", () => {
     expectTypeOf(Transport.layer(base.pipe(http, audited))).toEqualTypeOf<
       Of<Transport.Transport | Call.Reader, HttpClient.HttpClient | Audit | Budget>
     >();
-    expectTypeOf(Transport.layer(mainnet.pipe(watched))).toEqualTypeOf<
+    expectTypeOf(Transport.layer(mainnet.pipe(Transport.http(), watched))).toEqualTypeOf<
       Of<Transport.Transport | Call.Reader, HttpClient.HttpClient>
     >();
     // with a wrap of requests, in either order, and as a member
@@ -612,7 +616,7 @@ describe("types of the main APIs", () => {
     >();
     // however many ask for one client, it is asked for once
     const chains = Transport.chains([
-      mainnet,
+      mainnet.pipe(Transport.http()),
       base.pipe(Transport.webSocket("wss://base.example")),
       sepolia.pipe(Transport.http("https://sepolia.example")),
     ]);
@@ -628,14 +632,13 @@ describe("types of the main APIs", () => {
   it("a list of chains kept in a variable remembers what its transports need", () => {
     type Needed = HttpClient.HttpClient | Socket.Socket;
     const list = [
-      mainnet,
+      mainnet.pipe(Transport.http()),
       base.pipe(Transport.ipc()),
       sepolia.pipe(Transport.http("https://sepolia.example")),
     ];
-    // a chain alone and one with a transport are two types: the list keeps each
+    // two transports are two types: the list keeps each
     expectTypeOf(list).toEqualTypeOf<
       Array<
-        | Chain.Chain
         | Transport.Connected<Socket.Socket, Transport.Transport | Transport.Subscriptions>
         | Transport.Connected<HttpClient.HttpClient>
       >
@@ -676,19 +679,28 @@ describe("types of the main APIs", () => {
       // @ts-expect-error nor after a wrap over the list
       void Effect.runPromise(Effect.provide(height, measured));
       const connected = base.pipe(Transport.http("https://base.example"));
-      // @ts-expect-error a list said to hold chains alone holds no chain with a transport
-      const alone: Array<Chain.Chain> = [mainnet, connected];
-      // @ts-expect-error a chain that may or may not have a transport does not say what it needs
-      Transport.layer(mainnet as Chain.Any);
-      return alone;
+      // a list said to hold chains no longer says how each is reached
+      const unsaid: Array<Chain.Chain> = [mainnet, connected];
+      // @ts-expect-error so it is none of a program's chains
+      Transport.chains(unsaid);
+      // @ts-expect-error a chain alone has no transport
+      Transport.layer(mainnet);
+      // @ts-expect-error a transport that is not called is none
+      Transport.layer(mainnet.pipe(Transport.http));
+      // @ts-expect-error a URL that is absent is not one that was left out
+      Transport.http(undefined);
+      // @ts-expect-error nor is that of a WebSocket
+      Transport.webSocket(undefined);
+      // @ts-expect-error and is none in a list of chains
+      Transport.chains([base.pipe(Transport.http()), mainnet]);
+      // @ts-expect-error there is nothing to wrap
+      mainnet.pipe(Transport.measured);
     };
     expectTypeOf(refused).toBeFunction();
 
     // a chain with a transport is a chain still, and one alone has none
-    expectTypeOf<Transport.Connected>().toExtend<Chain.Any>();
-    expectTypeOf<Chain.Chain>().toExtend<Chain.Any>();
-    expectTypeOf<Transport.Connected>().not.toExtend<Chain.Chain>();
-    expectTypeOf<Chain.Chain["transport"]>().toEqualTypeOf<undefined>();
+    expectTypeOf<Transport.Connected>().toExtend<Chain.Chain>();
+    expectTypeOf<Chain.Chain>().not.toExtend<Transport.Connected<any, any>>();
     expectTypeOf(Transport.on).toBeCallableWith(mainnet);
     expectTypeOf(Transport.on).toBeCallableWith(base.pipe(Transport.http("https://base.example")));
   });

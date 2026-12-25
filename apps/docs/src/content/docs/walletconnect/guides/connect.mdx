@@ -130,7 +130,7 @@ import { mainnet } from "@ethect/core/chains";
 import { Phone } from "./walletconnect";
 
 export const runtime = ManagedRuntime.make(
-  Layer.merge(Phone, Transport.layer(mainnet)).pipe(
+  Layer.merge(Phone, Transport.layer(mainnet.pipe(Transport.http()))).pipe(
     Layer.provide(FetchHttpClient.layer),
   ),
 );

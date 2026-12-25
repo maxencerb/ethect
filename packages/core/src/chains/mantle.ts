@@ -6,7 +6,7 @@ import { multicall3 } from "./deployments.ts";
  * Mantle, a rollup that settles on Ethereum. Gas is paid in MNT. The WebSocket is not the one of
  * Mantle, which refuses `eth_blockNumber`.
  *
- * Given no transport, it is read at a public node: `rpc.mantle.xyz`.
+ * `Transport.http()` asks `rpc.mantle.xyz`, a public node.
  */
 export const mantle: Chain.Chain = Chain.make({
   id: 5000,

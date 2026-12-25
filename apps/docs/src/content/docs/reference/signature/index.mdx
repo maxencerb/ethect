@@ -11,7 +11,9 @@ import { FetchHttpClient } from "effect/http";
 import { Address, Hex, Signature, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.bare(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
+const Node = Transport.bare(mainnet.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // the multisig that runs the app: a contract, with no key of its own
 const ADMIN = Address.makeUnsafe("0x849D52316331967b6fF1198e5E32A0eB168D039d");

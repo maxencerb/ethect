@@ -11,13 +11,13 @@ A local key that signs messages and typed data, and sends nothing. The key is al
 ## Usage
 
 ```ts title="sign.ts"
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 import { Signer, SignOnly } from "@ethect/core";
 
 declare const order: Signer.TypedData;
 
 // The key is read from the environment as a secret.
-const Key = SignOnly.privateKeyFromEnv("PRIVATE_KEY");
+const Key = SignOnly.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 
 const program = Effect.gen(function* () {
   const message = yield* Signer.signMessage("hello"); // under EIP-191
@@ -78,12 +78,12 @@ with one account: the address of the key. Building it fails with `SignerError`
 The private key: 32 bytes of hex, with the `0x` prefix or without it, in either case. It has
 to be above zero and below the order of secp256k1.
 
-## privateKeyFromEnv
+## privateKeyConfig
 
-`(name: string) => Layer<Signer.Signer | Signer.Authorizer | Signer.Digests, Signer.Error>`
+`(config: Config<Redacted<string>>) => Layer<Signer.Signer | Signer.Authorizer | Signer.Digests, Signer.Error>`
 
-`SignOnly.privateKey` with the key in a variable of the environment, read as
-[`Signer.privateKeyFromEnv`](/reference/signer/private-key/#privatekeyfromenv) reads it. What it
+`SignOnly.privateKey` with the key that a `Config` of Effect says, read as
+[`Signer.privateKeyConfig`](/reference/signer/private-key/#privatekeyconfig) reads it. What it
 fails with names the variable, and never what is in it.
 
 ## Behavior
@@ -105,7 +105,7 @@ fails with names the variable, and never what is in it.
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Error` | `InvalidKey` | the value is no key: the layer is not built |
-| `Signer.Error` | `MissingKey` | the variable of `privateKeyFromEnv` is not set, or is empty: the layer is not built |
+| `Signer.Error` | `MissingKey` | the variable of `privateKeyConfig` is not set, is empty, or cannot be read: the layer is not built |
 | `Signer.Error` | `Unauthorized` | `from` is not the address of the key |
 | `Signer.Error` | `Unknown` | the typed data cannot be hashed: `message` says which type or field |
 

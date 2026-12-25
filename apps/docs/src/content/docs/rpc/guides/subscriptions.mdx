@@ -14,13 +14,13 @@ For the events of a contract, take [Watch events](/guides/events/). For new bloc
 A subscription is a `Stream`: many values over time. Nothing is asked until it runs.
 
 ```ts title="main.ts"
-import { Effect, Stream } from "effect";
+import { Config, Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const node = Transport.webSocketFromEnv("WS_URL");
+const node = Transport.webSocketConfig(Config.Redacted("WS_URL"));
 
 await Eth.subscribe.newHeads().pipe(
   Stream.take(2), // without this line, it goes on for good
@@ -108,7 +108,7 @@ The failure ends the stream.
 | Failure | What happened | What to do |
 | --- | --- | --- |
 | `RpcError` | the node does not have this subscription | another node, or ask again as above |
-| `TransportError` | the transport gave up on the connection. By default it never does. With `Transport.webSocketFromEnv("WS_URL", { reconnect: Schedule.recurs(3) })` it tries three times more, also when a connection drops later | check the URL, or give [`reconnect`](/reference/transport/reconnecting/#reconnecting) longer pauses |
+| `TransportError` | the transport gave up on the connection. By default it never does. With `Transport.webSocketConfig(Config.Redacted("WS_URL"), { reconnect: Schedule.recurs(3) })` it tries three times more, also when a connection drops later | check the URL, or give [`reconnect`](/reference/transport/reconnecting/#reconnecting) longer pauses |
 | `CodecError` | an item has another shape | [describe the item yourself](/rpc/subscription/make/) |
 
 ## Next

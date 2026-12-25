@@ -208,7 +208,7 @@ export const disconnect: Effect.Effect<void, never, Connection> = Connection.use
  * answers the switch, a payment for another chain fails the same way.
  */
 export const switchChain = (
-  chain: number | Chain.Any,
+  chain: number | Chain.Chain,
 ): Effect.Effect<void, Signer.Rejected | Signer.Error, Connection> =>
   Connection.use((connection) => connection.switchChain(chain));
 

@@ -13,7 +13,7 @@ import type { Wallet } from "./service.ts";
 export const unattended = ({
   chains,
 }: {
-  readonly chains: ReadonlyArray<Chain.Any>;
+  readonly chains: ReadonlyArray<Chain.Chain>;
 }): Effect.Effect<never, never, Wallet | Signer.Signer | Signer.Sender | Transport.Chains> =>
   run({
     onProposal: ({ approve }) =>

@@ -11,21 +11,22 @@ The account of a key, as a smart account that keeps its address and what it hold
 ## Usage
 
 ```ts title="pay-key.ts"
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
 
-const service = base.pipe(Transport.httpFromEnv("SERVICE_URL"));
+const service = base.pipe(Transport.httpConfig(Config.Redacted("SERVICE_URL")));
 
 export const Account = SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
   Layer.provide([
-    Signer.privateKeyFromEnv("PRIVATE_KEY"), // signs, and holds no ether
+    // signs, and holds no ether
+    Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
     Paymaster.layer(service), // pays
     Bundler.layer(service), // sends
   ]),
-  Layer.provideMerge(Transport.layer(base)),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
@@ -60,7 +61,7 @@ The same, for a contract you wrote. It takes the
 [`Delegate`](/reference/delegation/batching/#delegate) that `Delegation.batching` takes.
 
 ```ts title="sponsored.ts"
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -75,18 +76,22 @@ const Mine = Delegation.erc7821(
   Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
 );
 // it sends and pays, and has to serve the entry point of the contract
-const service = mainnet.pipe(Transport.httpFromEnv("SERVICE_URL"));
+const service = mainnet.pipe(
+  Transport.httpConfig(Config.Redacted("SERVICE_URL")),
+);
 
 export const Sponsored = SmartAccount.sponsored(
   SmartAccount.eip7702(Mine, { entryPoint: EntryPoint.v09 }),
 ).pipe(
   Layer.provide([
-    Signer.privateKeyFromEnv("PRIVATE_KEY"),
+    Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
     Paymaster.layer(service),
     Bundler.layer(service),
   ]),
   Layer.provideMerge(
-    Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+    Transport.layer(
+      mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+    ),
   ),
   Layer.provide(FetchHttpClient.layer),
 );

@@ -14,8 +14,10 @@ import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-// Base, at its first public URL
-const Public = Transport.layer(base).pipe(Layer.provide(FetchHttpClient.layer));
+// Base, at its public node
+const Public = Transport.layer(base.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // Base, at your node
 const Mine = Transport.layer(
@@ -95,8 +97,9 @@ average.
 
 ### A local node
 
-`anvil` is a local node where it listens by default: `http://127.0.0.1:8545`, and
-`ws://127.0.0.1:8545`. A fresh one has no contract, so the chain names none. It is
+`anvil` is a local node where it listens by default: `anvil.pipe(Transport.http())` asks
+`http://127.0.0.1:8545`, and `anvil.pipe(Transport.webSocket())` opens `ws://127.0.0.1:8545`. A
+fresh one has no contract, so the chain names none. It is
 [`local`](/reference/chain/#a-local-chain): every anvil is chain 31337, so the answers read on
 one are kept by its transport, never by chain. A test that starts its own anvil reads its own
 contracts, at an address an earlier test used too.
@@ -110,7 +113,8 @@ and of their bridge on the chain they settle on. That is what
 
 ### A chain that is not here
 
-Write it with [`Chain.make`](/reference/chain/#make). It is used the same way.
+Write it with [`Chain.make`](/reference/chain/#make), with your node in it:
+[`Transport.http()`](/reference/transport/http/#the-node-of-the-chain) asks the first URL of `rpc.http`.
 
 ```ts
 import { Layer } from "effect";
@@ -123,10 +127,12 @@ const mine = Chain.make({
   id: 99_999,
   name: "My chain",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpc: { http: ["https://rpc.my-chain.example"] },
+  rpc: { http: ["http://10.0.0.5:8545"] },
 });
 
-const Mine = Transport.layer(mine).pipe(Layer.provide(FetchHttpClient.layer));
+const Mine = Transport.layer(mine.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 ### Change a field
@@ -137,7 +143,8 @@ A chain is plain data: spread it into `Chain.make`.
 import { Chain } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-// Base, with another public URL first
+// Base, with another node first:
+// the one that `Transport.http()` asks
 const mine = Chain.make({
   ...base,
   rpc: { http: ["https://base.example", ...base.rpc.http] },
@@ -146,9 +153,10 @@ const mine = Chain.make({
 
 ## What is public
 
-The URLs of `rpc` are public endpoints that need no key. They are what a wallet is offered when
-it is asked to add the chain, and a chain given without a transport is asked at the first one.
-Use them to try something. For an application, give the chain your own node:
+The URLs of `rpc` in these chains are public endpoints that need no key. They are what a wallet is
+offered when it is asked to add the chain, and the first one is what
+[`Transport.http()`](/reference/transport/http/#the-node-of-the-chain) asks. Use them to try something.
+For an application, give the chain your own node:
 [`base.pipe(Transport.http(url))`](/reference/transport/http/).
 
 These nodes limit how many requests you send, and some keep little history:

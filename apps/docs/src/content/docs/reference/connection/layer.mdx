@@ -97,7 +97,7 @@ const Server = (cookies: string | null) =>
       Connection.layer({ initial: Connection.fromCookie(cookies) }),
     ),
     Layer.provideMerge(Wallets.of([])),
-    Layer.provideMerge(Transport.layer(mainnet)),
+    Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
     Layer.provide(FetchHttpClient.layer),
   );
 ```

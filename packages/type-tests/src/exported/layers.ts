@@ -18,11 +18,17 @@ declare const ethereum: Eip1193.Provider;
 
 // The transport, and the reader that batches: what most programs want.
 export const App = Transport.layer(mainnet.pipe(Transport.http(url)));
-export const Apps = Transport.chains([mainnet.pipe(Transport.http(url)), base]);
+export const Apps = Transport.chains([
+  mainnet.pipe(Transport.http(url)),
+  base.pipe(Transport.http()),
+]);
 
 // The transport alone, for a program that reads no contract.
 export const Lean = Transport.bare(mainnet.pipe(Transport.http(url)));
-export const Leans = Transport.bareChains([mainnet.pipe(Transport.http(url)), base]);
+export const Leans = Transport.bareChains([
+  mainnet.pipe(Transport.http(url)),
+  base.pipe(Transport.http()),
+]);
 
 // A wallet, on the chain its user chose: with the reader that batches, or alone.
 export const Dapp = Eip1193.layer(ethereum);

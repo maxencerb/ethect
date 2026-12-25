@@ -31,7 +31,8 @@ const App = Signer.connected().pipe(
   // 4. signs with the connected wallet
   Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
-  Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
+  // 1. the node it reads from
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 

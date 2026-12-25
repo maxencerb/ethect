@@ -9,7 +9,9 @@ import { USDC } from "./contracts.ts";
 // nothing for ten seconds, it does not answer.
 const url = import.meta.env["VITE_RPC_URL"];
 const here = import.meta.env.DEV ? anvil : mainnet;
-export const chain = url ? here.pipe(Transport.http(url, { timeout: "10 seconds" })) : here;
+export const chain = here.pipe(
+  url ? Transport.http(url, { timeout: "10 seconds" }) : Transport.http(),
+);
 
 /** The gas service, through the server of the app, which has its key: `server/gas.ts`. */
 const service = here.pipe(Transport.http(`${location.origin}/api/gas`, { timeout: "10 seconds" }));

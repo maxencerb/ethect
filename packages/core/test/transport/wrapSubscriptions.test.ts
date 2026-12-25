@@ -84,7 +84,7 @@ describe("Transport.wrapSubscriptions", () => {
         yield* until(() => seen.length === 1);
         assert.deepStrictEqual(seen, [11n]);
         // without `init`, the model is `undefined`
-        assert.deepStrictEqual(taken, ["1 custom undefined newHeads 0xa1"]);
+        assert.deepStrictEqual(taken, ["1 ipc undefined newHeads 0xa1"]);
         // and each time it is taken, as `Block.watch` and `Ev.watch` read them
         const { opened } = yield* Transport.Subscriptions;
         const items: Array<unknown> = [];
@@ -98,8 +98,8 @@ describe("Transport.wrapSubscriptions", () => {
         yield* until(() => items.length === 1);
         assert.deepStrictEqual(items, [{ ...header(2), number: "0xc" }]);
         assert.deepStrictEqual(taken, [
-          "1 custom undefined newHeads 0xa1",
-          "1 custom undefined newHeads 0xa2",
+          "1 ipc undefined newHeads 0xa1",
+          "1 ipc undefined newHeads 0xa2",
         ]);
         // the first subscription is another one: it was pushed nothing under the second id
         assert.deepStrictEqual(seen, [11n]);
@@ -164,7 +164,7 @@ describe("Transport.wrapSubscriptions", () => {
         assert.strictEqual(yield* Eth.blockNumber(), 7n);
       }).pipe(over(chain(1).pipe(node.connector, watched)));
       assert.deepStrictEqual(node.calls, ["eth_chainId", "eth_blockNumber"]);
-      // HTTP, said or as the public URL of a chain that was given no transport
+      // HTTP, at a URL or at the node that a chain names
       const web = MockHttp.make((body) =>
         Effect.succeed(
           MockHttp.json(MockHttp.result(body, body.method === "eth_chainId" ? "0x1" : "0x9")),
@@ -173,7 +173,7 @@ describe("Transport.wrapSubscriptions", () => {
       const open = chain(1, { rpc: { http: ["https://public.example"] } });
       for (const wrapped of [
         chain(1).pipe(Transport.http("https://a.example"), watched),
-        open.pipe(watched),
+        open.pipe(Transport.http(), watched),
       ]) {
         yield* Effect.gen(function* () {
           assert.isFalse(yield* canPush);
@@ -250,10 +250,7 @@ describe("Transport.wrapSubscriptions", () => {
         yield* until(() => seen.length === 2);
         assert.deepStrictEqual(seen, [1n, 2n]);
       }).pipe(over(chain(1).pipe(Transport.fallback([a.connector, b.connector]), told)));
-      assert.deepStrictEqual(taken, [
-        "fallback(custom, custom) 0xa1",
-        "fallback(custom, custom) 0xb1",
-      ]);
+      assert.deepStrictEqual(taken, ["fallback(ipc, ipc) 0xa1", "fallback(ipc, ipc) 0xb1"]);
     }),
   );
 
@@ -358,11 +355,11 @@ describe("the model of a wrap of subscriptions", () => {
         yield* until(() => a.subscribed() === 2);
         a.push(2);
         yield* until(() => second.seen.length === 1);
-        assert.deepStrictEqual(yield* counts, ["1 custom: 2"]);
+        assert.deepStrictEqual(yield* counts, ["1 ipc: 2"]);
       }).pipe(over(wrapped));
       // another layer of the same chain is another transport: it has a model of its own
       yield* Effect.void.pipe(over(wrapped));
-      assert.deepStrictEqual(yield* counts, ["1 custom: 2", "1 custom: 0"]);
+      assert.deepStrictEqual(yield* counts, ["1 ipc: 2", "1 ipc: 0"]);
     }),
   );
 
@@ -373,9 +370,9 @@ describe("the model of a wrap of subscriptions", () => {
       yield* Effect.gen(function* () {
         // the member that does not push has none: nothing ran for it
         assert.deepStrictEqual(yield* counts, [
-          "1 custom: 0",
-          "1 custom: 0",
-          "1 fallback(custom, custom, custom): 0",
+          "1 ipc: 0",
+          "1 ipc: 0",
+          "1 fallback(ipc, custom, ipc): 0",
         ]);
         const { seen } = yield* watching;
         yield* until(() => a.subscribed() === 1);
@@ -387,9 +384,9 @@ describe("the model of a wrap of subscriptions", () => {
         b.push(3);
         yield* until(() => seen.length === 3);
         assert.deepStrictEqual(yield* counts, [
-          "1 custom: 1",
-          "1 custom: 2",
-          "1 fallback(custom, custom, custom): 3",
+          "1 ipc: 1",
+          "1 ipc: 2",
+          "1 fallback(ipc, custom, ipc): 3",
         ]);
       }).pipe(
         over(

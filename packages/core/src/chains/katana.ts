@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Katana, a rollup that settles on Ethereum. Multicall3 is there from its first block.
  *
- * Given no transport, it is read at a public node: `rpc.katana.network`.
+ * `Transport.http()` asks `rpc.katana.network`, a public node.
  */
 export const katana: Chain.Chain = Chain.make({
   id: 747_474,

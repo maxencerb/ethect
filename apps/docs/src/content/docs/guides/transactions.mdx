@@ -60,8 +60,10 @@ import { mainnet } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
 
 const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {

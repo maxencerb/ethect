@@ -22,7 +22,7 @@ const ADDRESS = Address.makeUnsafe(
 const program = Eth.getAccount(ADDRESS, "latest");
 
 const account = await program.pipe(
-  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

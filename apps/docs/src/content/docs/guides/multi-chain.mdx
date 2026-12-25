@@ -69,7 +69,7 @@ export const pay = (network: Network, to: Address.Address, typed: string) => {
 
 ## 3. Wire it
 
-`Transport.chains` takes a node for each chain. A chain alone asks its public node:
+`Transport.chains` takes a node for each chain. To try, take the public ones that they name:
 
 ```ts title="balances.ts"
 import { Effect, Layer } from "effect";
@@ -78,7 +78,7 @@ import { Address, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { balance } from "./balance.ts";
 
-const Nodes = Transport.chains([mainnet, base]).pipe(
+const Nodes = Transport.chains([mainnet, base].map(Transport.http())).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -102,10 +102,10 @@ import { base, mainnet } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
 
 const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
   Transport.chains([
-    mainnet.pipe(Transport.httpFromEnv("ETHEREUM_RPC_URL")),
-    base.pipe(Transport.httpFromEnv("BASE_RPC_URL")),
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("ETHEREUM_RPC_URL"))),
+    base.pipe(Transport.httpConfig(Config.Redacted("BASE_RPC_URL"))),
   ]),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 

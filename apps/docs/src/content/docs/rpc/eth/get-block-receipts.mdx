@@ -16,7 +16,7 @@ import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const receipts = await Eth.getBlockReceipts("latest").pipe(
-  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

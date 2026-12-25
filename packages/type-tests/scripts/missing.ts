@@ -13,7 +13,7 @@ const HEADING = "### The compiler names what is missing";
 /** The page that says what a write that nobody sends fails with. */
 const WRITES = "apps/docs/src/content/docs/reference/fn/view.mdx";
 
-const BEFORE = `import { Effect, Layer, ManagedRuntime, type Redacted, Stream } from "effect";
+const BEFORE = `import { type Config, Effect, Layer, ManagedRuntime, type Redacted, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { Address, Connection, Erc20, Signer, Transport, Tx, Wallets } from "@ethect/core";
@@ -22,14 +22,14 @@ import { Ens } from "@ethect/core/ens";
 import { Eth } from "@ethect/core/rpc";
 
 declare const key: Redacted.Redacted<string>;
+declare const config: Config.Config<Redacted.Redacted<string>>;
 declare const url: string;
 declare const name: string;
-const chain = mainnet;
 const token = Erc20(Address.zero);
-const node = Transport.layer(chain);
-const socket = Transport.layer(chain.pipe(Transport.webSocket(url)));
+const node = Transport.layer(mainnet.pipe(Transport.http(url)));
+const socket = Transport.layer(mainnet.pipe(Transport.webSocket(url)));
 const runtime = ManagedRuntime.make(node.pipe(Layer.provide(FetchHttpClient.layer)));
-export const unused = [runtime, Stream, Effect, FetchHttpClient, Socket, Connection, Signer, Tx, Wallets, base, Ens, Eth, key, url, name, token, node, socket];
+export const unused = [runtime, Stream, Effect, FetchHttpClient, Socket, Connection, Signer, Tx, Wallets, base, Ens, Eth, key, config, url, name, token, node, socket];
 `;
 
 /** A program that lacks one thing, by what the compiler calls it, and the same with what the page gives. */
@@ -40,7 +40,7 @@ const PROGRAMS: { readonly [name: string]: (given: string | undefined) => string
   Subscriptions: (transport) =>
     transport === undefined
       ? run(HEADS, "node", HTTP)
-      : run(HEADS, `Transport.layer(chain.pipe(${transport}))`, WEB_SOCKET),
+      : run(HEADS, `Transport.layer(mainnet.pipe(${transport}))`, WEB_SOCKET),
   WebSocketConstructor: (layer) => run("token.balanceOf(Address.zero)", "socket", layer),
   Chains: (layer) => run("token.balanceOf(Address.zero).pipe(Transport.on(base))", layer, HTTP),
   Sender: (layer) => run("token.approve(Address.zero, 1n).pipe(Tx.send)", layer, "node", HTTP),

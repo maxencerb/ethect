@@ -18,7 +18,7 @@ import { Eth } from "@ethect/core/rpc";
 const receipt = await Eth.getTransactionReceipt(
   "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3",
 ).pipe(
-  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

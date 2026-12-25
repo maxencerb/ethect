@@ -6,7 +6,7 @@ import { multicall3 } from "./deployments.ts";
  * Stable. Gas is paid in USDT0, which has 18 decimals there and 6 as an ERC-20. The first URL has
  * the state of the last minute, the second one of the last four days.
  *
- * Given no transport, it is read at a public node: `rpc.stable.xyz`.
+ * `Transport.http()` asks `rpc.stable.xyz`, a public node.
  */
 export const stable: Chain.Chain = Chain.make({
   id: 988,

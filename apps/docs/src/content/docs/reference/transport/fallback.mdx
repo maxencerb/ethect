@@ -24,12 +24,12 @@ import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-// Your node first, and the public URL when it fails.
+// Your node first, and the public one when it fails.
 const Base = Transport.layer(
   base.pipe(
     Transport.fallback([
       Transport.http("https://base.example"),
-      Transport.http("https://mainnet.base.org"),
+      Transport.http(),
     ]),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -174,7 +174,7 @@ is one transport of the list:
 | Field | Type | Holds |
 | --- | --- | --- |
 | `index` | `number` | its place in the list |
-| `name` | `string` | what it is: the host of its URL, `<redacted>` for a secret URL, `ipc`, `eip1193`, or `custom` for a layer of your own. A merged member is `fallback(a.example, b.example)` |
+| `name` | `string` | what it is: the host of its URL, `<redacted>` for a secret URL, `ipc`, `eip1193`, or `custom` for a transport you wrote. A merged member is `fallback(a.example, b.example)` |
 | `request` | `(request: Transport.Request) => Effect<unknown, Transport.Error>` | sends a request to that member alone |
 
 Nothing is done for `route`: no member is asked a second time, and none cools down. It is
@@ -209,7 +209,7 @@ import { base } from "@ethect/core/chains";
 declare const main: string;
 declare const backup: string;
 
-// Two paid nodes share the requests, and the public URL answers when both fail.
+// Two paid nodes share the requests, and the public one answers when both fail.
 const Base = Transport.layer(
   base.pipe(
     Transport.fallback([
@@ -217,7 +217,7 @@ const Base = Transport.layer(
         [Transport.http(main), 1],
         [Transport.http(backup), 1],
       ]),
-      Transport.http("https://mainnet.base.org"),
+      Transport.http(),
     ]),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));

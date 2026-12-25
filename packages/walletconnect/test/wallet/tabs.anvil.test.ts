@@ -74,7 +74,9 @@ const opened = Effect.fnUntraced(function* (seed: number, chain: Chain.Chain) {
   const key = Redacted.make(`0x${digits.padStart(64, "0")}` as const);
   const [account] = yield* Signer.accounts.pipe(Effect.provide(Signer.privateKey(key)));
   const shop = Address.makeUnsafe(`0x${digits.padStart(40, "1")}`);
-  const onNode = Effect.provide(Transport.layer(near).pipe(Layer.provide(FetchHttpClient.layer)));
+  const onNode = Effect.provide(
+    Transport.layer(near.pipe(Transport.http())).pipe(Layer.provide(FetchHttpClient.layer)),
+  );
   yield* onNode(AnvilRpc.setBalance(account!, 10n ** 20n));
   const { app, relay, store, wallet } = yield* Phone.reached(
     { chains: [chain], accounts: [account!] },
@@ -86,7 +88,9 @@ const opened = Effect.fnUntraced(function* (seed: number, chain: Chain.Chain) {
       Layer.build(
         Layer.mergeAll(
           Signer.privateKey(key),
-          Layer.fresh(Transport.chains([chain])).pipe(Layer.provide(FetchHttpClient.layer)),
+          Layer.fresh(Transport.chains([chain.pipe(Transport.http())])).pipe(
+            Layer.provide(FetchHttpClient.layer),
+          ),
           Layer.succeed(Wallet.Wallet)(wallet),
         ),
       ),

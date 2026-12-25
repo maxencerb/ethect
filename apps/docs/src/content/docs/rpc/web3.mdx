@@ -13,7 +13,7 @@ import { anvil } from "@ethect/core/chains";
 import { Web3 } from "@ethect/core/rpc";
 
 const client = await Web3.clientVersion().pipe(
-  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(Transport.layer(anvil.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

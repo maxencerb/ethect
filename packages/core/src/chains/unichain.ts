@@ -5,7 +5,7 @@ import { multicall3, opStack } from "./deployments.ts";
 /**
  * Unichain, an OP Stack chain that settles on Ethereum.
  *
- * Given no transport, it is read at a public node: `mainnet.unichain.org`.
+ * `Transport.http()` asks `mainnet.unichain.org`, a public node.
  */
 export const unichain: Chain.OpStack = Chain.make({
   id: 130,

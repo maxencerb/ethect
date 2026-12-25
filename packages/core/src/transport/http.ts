@@ -221,18 +221,11 @@ export const over = (
 /** How the URL of an HTTP transport starts. */
 export const schemes = "https://, or http://";
 
-const connector = located({
-  verb: "Transport.http",
-  schemes,
-  instead: (chain) =>
-    chain.rpc.http.length === 0
-      ? undefined
-      : "leave Transport.http out: a chain with no transport is read at its public URL",
-});
+const connector = located({ kind: "http", schemes });
 
 /**
- * Transport: POSTs each call to `url`, for the chain it is piped into:
- * `base.pipe(Transport.http(url))`.
+ * Transport: POSTs each call to a node, for the chain it is piped into: the one at `url`,
+ * `base.pipe(Transport.http(url))`, or the one that the chain names, `base.pipe(Transport.http())`.
  *
  * It asks with the `HttpClient` in context: `FetchHttpClient.layer` in a page and anywhere else, or
  * the one of your platform, such as `NodeHttpClient.layerUndici`. What is set on that client, such
@@ -246,9 +239,29 @@ const connector = located({
  * the host, the port and the HTTP status, and never the URL. A failure names a `url` by its host.
  * One given as a `Redacted` is a secret: no failure holds it and no span does, host included.
  */
-export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
-  connector(url, over(url, options, batched), options.timeout);
-
-/** The transport of a public URL, where a chain was given no transport: {@link http}, with no options. */
-export const publicly = (url: string): Connector<HttpClient.HttpClient> =>
-  connector(url, over(url, {}, undefined));
+export const http: {
+  /**
+   * Transport: POSTs each call to the node that the chain names, the first URL of its `rpc.http`:
+   * `mainnet.pipe(Transport.http())`, or `[mainnet, base].map(Transport.http())`.
+   *
+   * A chain of your own names yours. One of `@ethect/core/chains` names a public node: somebody else
+   * runs it, takes few requests and sees all of them. The layer of a chain that names none fails with
+   * `TransportUnknownChain`.
+   *
+   * It asks with the `HttpClient` in context, such as `FetchHttpClient.layer`.
+   */
+  (): Connector<HttpClient.HttpClient>;
+  /**
+   * Transport: POSTs each call to `url`, for the chain it is piped into:
+   * `base.pipe(Transport.http(url))`.
+   *
+   * It asks with the `HttpClient` in context, such as `FetchHttpClient.layer`. A failure names `url` by
+   * its host. One given as a `Redacted` is a secret: no failure holds it and no span does.
+   */
+  (url: Url | URL, options?: Options): Connector<HttpClient.HttpClient>;
+} = (...given: [] | [url: Url | URL, options?: Options | undefined]) => {
+  // counted, and not looked at: a URL that is `undefined` was meant to be one
+  if (given.length === 0) return connector.own((url) => over(url, {}, undefined));
+  const [url, options = {}] = given;
+  return connector.at(url, over(url, options, batched), options.timeout);
+};

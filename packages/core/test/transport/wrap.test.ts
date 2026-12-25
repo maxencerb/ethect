@@ -12,6 +12,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 import { flow } from "effect/Function";
 import { Address, Call, RpcError, Transport, TransportError } from "../../src/index.ts";
@@ -139,6 +140,26 @@ describe("Transport.wrap", () => {
     }),
   );
 
+  it.effect("is told the name of a transport of ethect that a layer of your own holds", () =>
+    Effect.gen(function* () {
+      const names: Array<string> = [];
+      const told = Transport.wrap({
+        init: ({ transport }) => Effect.sync(() => void names.push(transport)),
+        request: (request, next) => next(request),
+      });
+      const http = chain(1).pipe(Transport.http("https://a.example/v1/key"));
+      const { layer: client } = web(() => "0x1");
+      /** A layer that has its client: nothing is left to give. */
+      const mine = (layer: Layer.Layer<Transport.Transport, unknown, HttpClient.HttpClient>) =>
+        Transport.fromLayer(layer.pipe(Layer.provide(client), Layer.orDie));
+      const members = [mine(Transport.bare(http)), mine(Transport.layer(http)), node(7).connector];
+      for (const member of members) {
+        yield* Effect.provide(Effect.void, Transport.layer(chain(1).pipe(member, told)));
+      }
+      assert.deepStrictEqual(names, ["a.example", "a.example", "custom"]);
+    }),
+  );
+
   it.effect("sends a request on changed", () =>
     Effect.gen(function* () {
       const a = node(7);
@@ -242,7 +263,7 @@ describe("Transport.wrap", () => {
     }),
   );
 
-  it.effect("wraps the public URL of a chain that was given no transport", () =>
+  it.effect("wraps the node that a chain names, as any other", () =>
     Effect.gen(function* () {
       const nodes = web(() => "0x9");
       const wheres: Array<string> = [];
@@ -258,7 +279,7 @@ describe("Transport.wrap", () => {
       });
       assert.strictEqual(
         yield* Eth.blockNumber().pipe(
-          Effect.provide(Transport.layer(mine.pipe(told))),
+          Effect.provide(Transport.layer(mine.pipe(Transport.http(), told))),
           Effect.provide(nodes.layer),
         ),
         9n,
@@ -280,12 +301,12 @@ describe("Transport.wrap", () => {
       const seen: Array<string> = [];
       const nodes = web(() => "0x9");
       const alone = yield* Eth.blockNumber().pipe(
-        Effect.provide(Transport.layer(chain(5))),
+        Effect.provide(Transport.layer(chain(5).pipe(Transport.http()))),
         Effect.provide(nodes.layer),
         Effect.flip,
       );
       const wrapped = yield* Eth.blockNumber().pipe(
-        Effect.provide(Transport.layer(chain(5).pipe(noting("wrap", seen)))),
+        Effect.provide(Transport.layer(chain(5).pipe(Transport.http(), noting("wrap", seen)))),
         Effect.provide(nodes.layer),
         Effect.flip,
       );
@@ -294,7 +315,7 @@ describe("Transport.wrap", () => {
       // and under Transport.chains, where it is said when the chain is used
       const listed = yield* Eth.blockNumber().pipe(
         Transport.on(5),
-        Effect.provide(Transport.chains([chain(5).pipe(noting("wrap", seen))])),
+        Effect.provide(Transport.chains([chain(5).pipe(Transport.http(), noting("wrap", seen))])),
         Effect.provide(nodes.layer),
         Effect.flip,
       );

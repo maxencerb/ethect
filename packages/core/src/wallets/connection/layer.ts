@@ -573,7 +573,7 @@ export const sharing = (
         );
       });
 
-      const switchChain = Effect.fnUntraced(function* (chain: number | Chain.Any) {
+      const switchChain = Effect.fnUntraced(function* (chain: number | Chain.Chain) {
         const wallet = yield* current;
         const asked = typeof chain === "number" ? chain : chain.id;
         const { settled } = SubscriptionRef.getUnsafe(kept);

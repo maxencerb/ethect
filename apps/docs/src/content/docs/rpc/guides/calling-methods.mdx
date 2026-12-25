@@ -24,14 +24,14 @@ import { Eth } from "@ethect/core/rpc";
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 const sent = await Eth.getTransactionCount(OWNER, "latest").pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 console.log(sent);
 ```
 
-With no URL, `mainnet` is asked through a public node. To give the URL of yours, see
+`Transport.http()` asks the public node that `mainnet` names. To give the URL of yours, see
 [Choose a node](/guides/transports/).
 
 ## Run it

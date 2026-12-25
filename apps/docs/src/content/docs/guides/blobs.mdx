@@ -86,8 +86,10 @@ import { post } from "./post.ts";
 
 const Script = Layer.mergeAll(
   Kzg,
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
@@ -108,7 +110,9 @@ import { read } from "./read.ts";
 const Beacon = Layer.unwrap(
   Effect.map(Config.Redacted("BEACON_URL"), (url) => Blob.beacon(url)),
 );
-const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL")));
+const Node = Transport.layer(
+  mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+);
 
 const program = Effect.gen(function* () {
   const data = yield* read(yield* Hash.make(process.argv[2] ?? ""));

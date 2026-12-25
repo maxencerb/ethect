@@ -11,8 +11,8 @@ React.
 
 ## 1. Define
 
-The wallets of the browser, and a public node to read from. For [a node of your own](/guides/transports/), pipe its
-URL into the chain: `mainnet.pipe(Transport.http(url))`.
+The wallets of the browser, and a node to read from. `Transport.http()` is the public one that `mainnet` names, and
+`Transport.http(url)` is [yours](/guides/transports/).
 
 ```ts title="app.ts"
 import { Layer } from "effect";
@@ -22,7 +22,7 @@ import { mainnet } from "@ethect/core/chains";
 
 export const App = Layer.merge(
   Connection.page({ wallets: Wallets.browser }),
-  Transport.layer(mainnet),
+  Transport.layer(mainnet.pipe(Transport.http())),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
@@ -221,7 +221,7 @@ export const App = Connection.page({
   ]),
 }).pipe(
   Layer.provideMerge(Remote),
-  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide([
     Socket.layerWebSocketConstructorGlobal,
     FetchHttpClient.layer,

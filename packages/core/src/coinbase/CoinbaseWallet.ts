@@ -34,7 +34,7 @@ export interface Options {
     readonly icons?: ReadonlyArray<string>;
   };
   /** The chains of the app. The account starts on the first one. */
-  readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
+  readonly chains: readonly [Chain.Chain, ...ReadonlyArray<Chain.Chain>];
   /**
    * Where the wallet is, over https: whoever is between could answer in its place. Only one on
    * localhost may do without. Default: `https://keys.coinbase.com/connect`.

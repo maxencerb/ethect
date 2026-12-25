@@ -1,13 +1,13 @@
 ---
 title: Transport.layer
-description: The transport of an application on one chain, and the reader that batches. It takes a chain, with or without the way to reach it, and checks the node against it. Transport.bare gives the transport alone.
+description: The transport of an application on one chain, and the reader that batches. It takes a chain with the way to reach it, and checks the node against it. Transport.bare gives the transport alone.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 The transport of an application on one chain, and the [reader](/reference/call/reader/) that
-batches. It takes a [chain](/reference/chain/), with or without the way to reach it, and gives
-the `Layer` a program is provided with. [`Transport.bare`](#bare) gives the transport alone.
+batches. It takes a [chain](/reference/chain/) with the way to reach it, and gives the `Layer` a
+program is provided with. [`Transport.bare`](#bare) gives the transport alone.
 
 ## Usage
 
@@ -46,10 +46,15 @@ const block = Call.blockNumber.pipe(
 );
 ```
 
-### A chain alone
+A chain alone does not compile either: nothing says how to reach it. The error is
+`Property 'transport' is missing in type 'Chain'`.
 
-A chain given without a transport is asked over HTTP, at its first public URL: a node that somebody
-else runs. The hover of the chain names it: `mainnet` is read at ethereum.reth.rs.
+### The node of the chain
+
+With no URL, [`Transport.http()`](/reference/transport/http/#the-node-of-the-chain) asks the node that the
+chain names. For `mainnet` it is a public one, which takes few requests and is for trying something.
+For `anvil` it is the one on your machine, and in
+[a chain you define](/reference/chains/#a-chain-that-is-not-here) it is yours.
 
 ```ts
 import { Layer } from "effect";
@@ -57,14 +62,13 @@ import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
-const Public = Transport.layer(mainnet).pipe(
+const Mainnet = Transport.layer(mainnet.pipe(Transport.http())).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
-const Local = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
+const Local = Transport.layer(anvil.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
-
-A public URL is rate limited: it is for trying something. `anvil` is
-`http://127.0.0.1:8545`.
 
 ### A transport that pushes
 
@@ -98,7 +102,7 @@ const Base = Transport.layer(
   base.pipe(
     Transport.fallback([
       Transport.http("https://base.example"),
-      Transport.http("https://mainnet.base.org"),
+      Transport.http(), // when yours fails
     ]),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -147,25 +151,25 @@ A read on `Transport.bare` alone does not compile: its type asks for
 
 A layer that provides `Transport` and [`Call.Reader`](/reference/call/reader/), the reader that
 batches, and `Subscriptions` when the transport of the chain can push. `Transport.bare` gives
-the same without `Call.Reader`. It needs what that transport needs: an `HttpClient` for a chain alone
-and for [`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
+the same without `Call.Reader`. It needs what that transport needs: an `HttpClient` for
+[`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
 [`Transport.webSocket`](/reference/transport/web-socket/).
 
 ## Parameters
 
 ### chain
 
-- **Type:** `Chain.Chain`, or `Transport.Connected<R, Provided>`
+- **Type:** `Transport.Connected<R, Provided>`
 
-The chain, as it is or piped into a transport. A `Transport.Connected` is what
+The chain, piped into a transport. A `Transport.Connected` is what
 `chain.pipe(Transport.http(url))` gives: the same chain, with the transport it is reached by.
 
 | Type | Is |
 | --- | --- |
 | `Transport.Connector<R, Provided>` | the way to reach a node, for a chain to come: `(chain) => Transport.Connected<R, Provided>`. What `Transport.http(url)` and the others return |
 | `Transport.Connected<R, Provided>` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node |
-| `Transport.Needs<Chain>` | what the transport of a chain needs: `R`, or an `HttpClient` for a chain alone |
-| `Transport.Provides<Chain>` | what it provides: `Provided`, or `Transport` for a chain alone. Of a condition between two chains, what both provide |
+| `Transport.Needs<Chain>` | what the transport of a chain needs: `R` |
+| `Transport.Provides<Chain>` | what it provides: `Provided`. Of a condition between two chains, what both provide |
 
 `connected.transport` is the layer of the node as it is, whatever its chain: nothing is
 checked, and nothing of the chain is known to what reads through it. Provide
@@ -204,8 +208,8 @@ time, as the [diagram](#under-the-hood) shows.
   [when a node fails](/guides/transports/#when-a-node-fails).
 - **Once the layer is released, a request fails** with the reason `Closed`. A fiber that outlives
   the program the layer was provided to meets it.
-- **A chain with nothing to reach it fails the layer.** No transport, and no URL in
-  `rpc.http`: `TransportUnknownChain` says to give it one.
+- **A chain with no node fails the layer.** Its transport found no URL where it looks for one, and
+  `TransportUnknownChain` says what to give.
 - **What the chain sets belongs to that transport.** A layer of your own that wraps the
   `Transport` service is another transport: it knows nothing of the chain, and asks as a
   transport provided alone does. Wrap the node before the chain, with
@@ -232,7 +236,7 @@ time, as the [diagram](#under-the-hood) shows.
 
 | Error | When |
 | --- | --- |
-| `TransportUnknownChain`, from the layer | the chain has no transport and no public URL, or `Transport.http` or `Transport.webSocket` was given a URL that is absent or cannot be read |
+| `TransportUnknownChain`, from the layer | the chain has no node: the URL that its transport was given, that a `Config` says or that the chain names is absent, or cannot be read |
 | `TransportError`, reason `WrongChain`, from every request | the node is on another chain. The reason has both ids, `expected` and `actual`, and the message says them: `The transport base.example given for Base (chain 8453) is on chain 1` |
 
 The first is a mistake in what the program was given, and is in the type of the layer:

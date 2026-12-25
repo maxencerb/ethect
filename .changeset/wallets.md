@@ -33,7 +33,7 @@ A page can go from `Disconnected` to `Connected` long after it opened, when its 
   ```ts
   const App = Layer.merge(
     Connection.page({ wallets: Wallets.browser }),
-    Transport.layer(mainnet),
+    Transport.layer(mainnet.pipe(Transport.http())),
   ).pipe(Layer.provide(FetchHttpClient.layer));
   ```
 

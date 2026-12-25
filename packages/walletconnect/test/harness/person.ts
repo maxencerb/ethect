@@ -32,7 +32,7 @@ export const phone = (name = "Pocket"): Effect.Effect<Phone, never, Scope.Scope>
           metadata: { name, description: "", url: "https://wallet.example", icons: [] },
         }),
         Signer.privateKey(key),
-        Transport.chains([mainnet]),
+        Transport.chains([mainnet.pipe(Transport.http())]),
       ).pipe(
         Layer.provide([
           KeyValueStore.layerMemory,

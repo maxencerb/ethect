@@ -23,7 +23,7 @@ import { Ens } from "@ethect/core/ens";
 // ENS lives on mainnet, whatever chain the
 // app reads: it takes its own transport.
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -47,8 +47,10 @@ import { Ens } from "@ethect/core/ens";
 import { Eth } from "@ethect/core/rpc";
 
 // The app reads Base.
-const Base = Transport.layer(base);
-const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
+const Base = Transport.layer(base.pipe(Transport.http()));
+const Names = Ens.layer().pipe(
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
+);
 
 const App = Layer.merge(Base, Names).pipe(Layer.provide(FetchHttpClient.layer));
 
@@ -79,7 +81,7 @@ const App = Ens.layer().pipe(
   Layer.provideMerge(
     Transport.chains([
       mainnet.pipe(Transport.http("https://rpc.example.com")),
-      base,
+      base.pipe(Transport.http("https://base.example")),
     ]),
   ),
   Layer.provide(FetchHttpClient.layer),
@@ -91,7 +93,7 @@ const App = Ens.layer().pipe(
 Read the URL as a secret. It is then in no failure, log or span, and no gateway is told it.
 
 ```ts
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -99,7 +101,9 @@ import { Ens } from "@ethect/core/ens";
 
 const Names = Ens.layer().pipe(
   Layer.provide(
-    Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL"))),
+    Transport.layer(
+      mainnet.pipe(Transport.httpConfig(Config.Redacted("MAINNET_RPC_URL"))),
+    ),
   ),
   Layer.provide(FetchHttpClient.layer),
 );
@@ -121,7 +125,7 @@ import { Ens } from "@ethect/core/ens";
 const Names = Ens.layer({
   hosts: ["api.coinbase.com", "ipfs.io"], // *.base.eth, and avatars on IPFS
 }).pipe(
-  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
@@ -162,7 +166,7 @@ const Names = Ens.layer({
     arweave: "https://arweave.example",
   },
 }).pipe(
-  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
@@ -222,7 +226,7 @@ metadata is followed only without `hosts`: Arweave's gateway answers with one.
   [`Call.Reader`](/reference/call/reader/) there is when the layer is built, with offchain
   lookups followed on top of it. A `Call.ccipRead` below would follow them first, and fail with a
   `TransportError`: give the names the reader without it, and `hosts` here. By default that reader merges the lookups made together into
-  one `eth_call`. Build the layer on `Layer.merge(Transport.bare(mainnet), reader)` to choose
+  one `eth_call`. Build the layer on `Layer.merge(Transport.bare(chain), reader)` to choose
   another: [`Call.batching(…)`](/reference/call/batching/) tunes the merging for the names, and
   `Call.direct` turns it off.
 - **A lookup is read at the latest block of its own chain, and is told nothing piped.**

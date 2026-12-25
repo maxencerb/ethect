@@ -6,7 +6,7 @@ import { multicall3, opStack } from "./deployments.ts";
  * World Chain, an OP Stack chain that settles on Ethereum. Multicall3 is there from its first
  * block.
  *
- * Given no transport, it is read at a public node: `worldchain-mainnet.g.alchemy.com`.
+ * `Transport.http()` asks `worldchain-mainnet.g.alchemy.com`, a public node.
  */
 export const worldchain: Chain.OpStack = Chain.make({
   id: 480,

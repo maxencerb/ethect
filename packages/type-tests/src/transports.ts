@@ -9,7 +9,7 @@ import {
   type TransportError,
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Context, Effect, Layer, Schedule, type Scope, Semaphore, Stream } from "effect";
+import { Config, Context, Effect, Layer, Schedule, type Scope, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
 import type { HttpClient } from "effect/http";
 import type { Socket } from "effect/socket";
@@ -28,8 +28,10 @@ expectType<
 >();
 Transport.webSocket(new URL("wss://node.example/ws"));
 const ipc = Transport.ipc();
-const httpFromEnv = Transport.httpFromEnv("RPC_URL", { headers: { "x-api-key": "key" } });
-const webSocketFromEnv = Transport.webSocketFromEnv("RPC_URL");
+const httpConfig = Transport.httpConfig(Config.Redacted("RPC_URL"), {
+  headers: { "x-api-key": "key" },
+});
+const webSocketConfig = Transport.webSocketConfig(Config.Redacted("RPC_URL"));
 declare const provider: Eip1193.Provider;
 const wallet = Transport.eip1193(provider);
 
@@ -38,8 +40,22 @@ const wallet = Transport.eip1193(provider);
 expectType<Same<typeof http, Transport.Connector<HttpClient.HttpClient>>>();
 expectType<Same<typeof batched, typeof http>>();
 expectType<Same<typeof webSocket, Transport.Connector<Socket.WebSocketConstructor, Pushing>>>();
-expectType<Same<typeof httpFromEnv, typeof http>>();
-expectType<Same<typeof webSocketFromEnv, typeof webSocket>>();
+expectType<Same<typeof httpConfig, typeof http>>();
+expectType<Same<typeof webSocketConfig, typeof webSocket>>();
+// any `Config` of a URL is taken: one that is no secret, a second name, one made of a key
+Transport.httpConfig(Config.URL("RPC_URL"));
+Transport.httpConfig(Config.String("RPC_URL").pipe(Config.withDefault("https://rpc.example")));
+Transport.httpConfig(
+  Config.Redacted("RPC_URL").pipe(Config.orElse(() => Config.URL("RPC_BACKUP"))),
+);
+// @ts-expect-error a name is read with the `Config` that says whether it is a secret
+Transport.httpConfig("RPC_URL");
+// @ts-expect-error a number is no URL
+Transport.webSocketConfig(Config.Port("PORT"));
+// with no URL, it is the node that the chain names, and the same transport
+const [ownHttp, ownWebSocket] = [Transport.http(), Transport.webSocket()];
+expectType<Same<typeof ownHttp, typeof http>>();
+expectType<Same<typeof ownWebSocket, typeof webSocket>>();
 expectType<Same<typeof ipc, Transport.Connector<Socket.Socket, Pushing>>>();
 expectType<Same<typeof wallet, Transport.Connector<never, Pushing>>>();
 // a wallet is on the chain its user chose: its provider alone is a layer, with the reader, or
@@ -225,7 +241,7 @@ Transport.wrap({
 });
 Transport.wrap({
   init: ({ chain, transport }) => {
-    expectType<Same<typeof chain, Chain.Any>>();
+    expectType<Same<typeof chain, Chain.Chain>>();
     expectType<Same<typeof transport, string>>();
     return Effect.map(Semaphore.make(8), (permits) => ({ permits, at: chain.id }));
   },
@@ -274,21 +290,26 @@ const around = {
   // it pushes when its transport does, and only then
   webSocket: Transport.layer(mainnet.pipe(webSocket, streamed)),
   never: Transport.layer(mainnet.pipe(http, streamed)),
-  // a chain that was given no transport is wrapped at its public URL
-  public: Transport.layer(mainnet.pipe(logged)),
+  // the node that the chain names is one like another
+  own: Transport.layer(mainnet.pipe(Transport.http(), logged)),
   // one after another, and around several transports as one
   both: Transport.layer(mainnet.pipe(Transport.fallback([http, webSocket]), limited, audited)),
   // as a member, it is composed with its transport
   member: Transport.fallback([flow(webSocket, audited), http]),
   // over the chains of a program, each is wrapped where it is written
-  chains: Transport.chains([mainnet.pipe(logged), mainnet.pipe(webSocket, audited)]),
+  chains: Transport.chains([
+    mainnet.pipe(Transport.http(), logged),
+    mainnet.pipe(webSocket, audited),
+  ]),
 };
+// @ts-expect-error a wrap is around the transport of a chain, and a chain alone has none
+mainnet.pipe(logged);
 expectType<
   Same<typeof around.http, Of<Transport.Transport, HttpClient.HttpClient | Audit | Budget>>
 >();
 expectType<Same<typeof around.webSocket, Of<Pushing, Socket.WebSocketConstructor | Audit>>>();
 expectType<Same<typeof around.never, Of<Transport.Transport, HttpClient.HttpClient | Audit>>>();
-expectType<Same<typeof around.public, Of<Transport.Transport, HttpClient.HttpClient>>>();
+expectType<Same<typeof around.own, Of<Transport.Transport, HttpClient.HttpClient>>>();
 expectType<
   Same<
     typeof around.both,
