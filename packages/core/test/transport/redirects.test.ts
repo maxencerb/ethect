@@ -80,9 +80,12 @@ describe.each(clients)("a node that redirects, asked with %s", (_, client) => {
         // and it never ends
         response.writeHead(302, { location: "https://other.test/" }).write("<html>");
       });
-      const error = yield* sending.pipe(Effect.flip, over(node.url));
-      assert.include(error.message, `${node.host} redirects to other.test, `);
-      yield* until(() => isClosed);
+      yield* Effect.gen(function* () {
+        const error = yield* Effect.flip(sending);
+        assert.include(error.message, `${node.host} redirects to other.test, `);
+        // while the client is there still: the end of its layer closes every connection
+        yield* until(() => isClosed);
+      }).pipe(over(node.url));
     }).pipe(Effect.scoped),
   );
 });
