@@ -4,10 +4,12 @@
  * and the AnchorStateRegistry says which ones the portal trusts.
  */
 import { Effect, Option, Result } from "effect";
+import { array } from "../../abi/types/array.ts";
 import { bool } from "../../abi/types/elementary.ts";
 import { bytes32 } from "../../abi/types/fixedBytes.ts";
-import { address } from "../../abi/types/hex.ts";
+import { address, bytes } from "../../abi/types/hex.ts";
 import { uint32, uint64, uint8, uint256 } from "../../abi/types/integers.ts";
+import { struct } from "../../abi/types/struct.ts";
 import { all } from "../../call/all.ts";
 import type * as Call from "../../call/Call.ts";
 import * as Contract from "../../contract/Contract.ts";
@@ -18,15 +20,25 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { isNever } from "./moments.ts";
 
-/**
- * The list of the games. `findLatestGames` is not read: it looks for one type through the whole
- * list, and takes more gas than a node gives when a chain has just moved to a new one.
- */
+/** A game as `findLatestGames` lists it. `metadata` packs its type, its time and its address. */
+const found = struct({
+  index: uint256,
+  metadata: bytes32,
+  timestamp: uint64,
+  rootClaim: bytes32,
+  extraData: bytes,
+});
+
+/** The list of the games. */
 export const Factory = Contract.make({
   gameCount: Fn.view("gameCount", { outputs: uint256 }),
   gameAtIndex: Fn.view<[index: _]>()("gameAtIndex", {
     inputs: [uint256],
     outputs: { gameType: uint32, timestamp: uint64, proxy: address },
+  }),
+  findLatestGames: Fn.view<[gameType: _, start: _, count: _]>()("findLatestGames", {
+    inputs: [uint32, uint256, uint256],
+    outputs: array(found),
   }),
 });
 
@@ -109,6 +121,27 @@ export const listed = (
         }),
       ),
     { concurrency: "unbounded" },
+  );
+
+/**
+ * The games of one type from `start` down, `count` of them at most. The factory goes through its
+ * list to find them, which takes more gas than a node gives when they are far: only for a list
+ * whose end has none.
+ */
+export const latestOf = (
+  factory: Address.Address,
+  type: number,
+  start: bigint,
+  count: number,
+): Effect.Effect<ReadonlyArray<Listed>, Call.Error, Call.Reader | Transport> =>
+  Effect.map(Factory(factory).findLatestGames(type, start, BigInt(count)), (games) =>
+    games.map(({ index, metadata, timestamp: createdAt }) => ({
+      index,
+      // the last 20 bytes of what is packed
+      address: `0x${metadata.slice(-40)}` as Address.Address,
+      type,
+      createdAt,
+    })),
   );
 
 /** How a game goes. */

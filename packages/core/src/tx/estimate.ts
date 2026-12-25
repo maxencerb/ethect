@@ -114,10 +114,18 @@ export interface Costing {
 }
 
 /**
- * What each call would use and pay, from whom, and the contract of `Tx.delegate`, for which the
- * first transaction pays an authorization: what {@link estimate} adds up.
+ * What each call would use and pay, and the contract of `Tx.delegate`, for which the first
+ * transaction pays an authorization: what {@link estimate} adds up. `beside` is what else is to be
+ * asked of who sends, in the same round trip as the gas.
  */
-export const costs = Effect.fnUntraced(function* (input: Input, given?: EstimateOptions) {
+export const costs = Effect.fnUntraced(function* <A>(
+  input: Input,
+  given: EstimateOptions | undefined,
+  beside: (
+    from: Address.Address,
+    fields: ReadonlyArray<Fields>,
+  ) => Effect.Effect<A, Transport.Error, Transport.Transport>,
+) {
   const { from: said, fields: asked }: EstimateOptions = merge(yield* Options, given);
   const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
     ? input
@@ -145,10 +153,11 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
   const runsCode =
     delegate !== undefined || encoded.some(({ to }) => to?.toLowerCase() === from.toLowerCase());
   const market = yield* Fees.market;
-  const { gas, prices } = yield* Effect.all(
+  const { gas, prices, others } = yield* Effect.all(
     {
       gas: gasOf(from, encoded, drafts, market, under, runsCode),
       prices: Effect.forEach(fields, (fields) => priced(fields, market)),
+      others: beside(from, fields),
     },
     { concurrency: "unbounded" },
   ).pipe(
@@ -169,7 +178,7 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
       blobs,
     };
   });
-  return { from, each, delegate };
+  return { each, delegate, others };
 });
 
 /**
@@ -239,4 +248,7 @@ export const estimate: <
   // who sends is asked of the signer, unless it is given
   Transport.Transport | (From extends Address.Address ? never : Sender)
 > = ((input: Input, given?: EstimateOptions) =>
-  Effect.map(costs(input, given), ({ each }) => summed(each))) as never;
+  Effect.map(
+    costs(input, given, () => Effect.void),
+    ({ each }) => summed(each),
+  )) as never;
