@@ -90,8 +90,6 @@ export const rules = once(() => {
   const combining = new Set(marks);
   /** The characters a message does not print: it writes their code point. */
   const escaped = set();
-  // the characters that may change under NFC: the reference needs them to explain a name, not to normalise it
-  sorted();
 
   const chunks = readSortedArrays(next);
   const unrestricted = next();
