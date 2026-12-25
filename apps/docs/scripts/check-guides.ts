@@ -58,7 +58,6 @@ const LOOKUP = new Set([
 
 /** Pages older than these rules. */
 const NOT_YET = new Set([
-  "concepts/how-it-works",
   "getting-started/bundle-size",
   "getting-started/coming-from-viem",
   "getting-started/installation",
