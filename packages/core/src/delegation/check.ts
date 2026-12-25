@@ -1,10 +1,12 @@
 /**
  * Whether the chain would apply an authorization, by the steps it takes itself (EIP-7702). It
- * passes over one that fails any of them, and says nothing.
+ * passes over one that fails any of them, and says nothing. The contract is no step of the chain:
+ * whoever signs chooses it.
  *
  * ```text
  * its chain is 0 or this one           eth_chainId, once per transport
  * someone signed it                    recovered here
+ * it is for the contract asked about   compared here, when the options name one
  * the account has no code of its own   eth_getCode               ┐ sent together
  * the account is at its nonce          eth_getTransactionCount   ┘
  * ```
@@ -23,8 +25,9 @@ import { DelegationSkipped as Skipped } from "./errors.ts";
 
 export const check: (
   authorization: Authorization.Authorization,
+  options?: { readonly delegate: Address.Address },
 ) => Effect.Effect<Address.Address, Skipped | Transport.Error, Transport.Transport> =
-  Effect.fnUntraced(function* (authorization) {
+  Effect.fnUntraced(function* (authorization, options) {
     const signed = Signed.recover(authorization);
     if (Result.isFailure(signed)) {
       const { message } = signed.failure;
@@ -33,6 +36,12 @@ export const check: (
     const authority = signed.success;
     const skipped = (reason: Skipped["reason"], message: string) =>
       new Skipped({ reason, authority, message });
+    if (options !== undefined && authorization.address !== options.delegate) {
+      return yield* skipped(
+        { _tag: "Delegate" },
+        `The authorization is signed for the contract ${authorization.address}, and not for ${options.delegate}`,
+      );
+    }
     const here = yield* chainId;
     if (authorization.chainId !== 0n && authorization.chainId !== BigInt(here)) {
       return yield* skipped(

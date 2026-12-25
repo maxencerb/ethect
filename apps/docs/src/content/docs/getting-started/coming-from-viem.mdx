@@ -366,7 +366,7 @@ A transport is a layer, given once: see [Choose a node](/guides/transports/).
 | `custom(provider)` | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | [`Eip1193.layer`](/reference/eip1193/#layer) is the wallet on whatever chain it is on |
 | a client per chain | [`Transport.chains([mainnet, base])`](/reference/transport/chains/) | A part of the program says its chain with `Transport.on(base)` |
 | `fallback([…])` | [`Transport.fallback([…])`](/reference/transport/fallback/) | It moves on from a failure of the node, and never from a revert. What a node signs itself, as `eth_sendTransaction`, does not go to a second one. A member that failed is asked after the others for 30 seconds |
-| `fallback([…], { shouldThrow })` | the `when` of `Transport.fallback` | The opposite question: whether another node is worth asking |
+| `fallback([…], { shouldThrow })` | the `while` of `Transport.fallback` | The opposite question: whether another node is worth asking |
 | `fallback([…], { rank })` | none | No member is pinged. [`Transport.weighted`](/reference/transport/fallback/#weighted) shares the requests by weights you write |
 | `viem/chains` | [`@ethect/core/chains`](/reference/chains/) | More than thirty chains, under viem's names. [`Chain.make`](/reference/chain/) writes another, as `defineChain` does |
 | `chain.contracts.multicall3`, `chain.blockTime` | the same fields of a [`Chain`](/reference/chain/) | Read by the transport of the chain: [what the chain sets](/reference/transport/layer/#what-the-chain-sets) |

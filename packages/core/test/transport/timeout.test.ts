@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { Transport } from "../../src/index.ts";
+import { Eip1193, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
@@ -373,16 +373,39 @@ describe("Transport.Timeout", () => {
     }),
   );
 
-  it.effect("a wallet has none: its user is thinking", () =>
-    Effect.gen(function* () {
-      const provider = MockProvider.make([
-        MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
-        { method: "personal_sign", respond: () => Effect.never },
-      ]);
-      const signing = Transport.Transport.use((wallet) =>
-        wallet.request("personal_sign", ["0x00"]),
-      ).pipe(Effect.provide(Transport.bare(chain(1).pipe(Transport.eip1193(provider)))));
-      assert.strictEqual(yield* ended(signing, "1 day"), undefined);
-    }),
-  );
+  describe("over a wallet", () => {
+    /** A wallet that says its chain, and nothing else. */
+    const provider = MockProvider.make([
+      MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
+      ...["eth_blockNumber", "eth_subscribe", "personal_sign"].map((method) => ({
+        method,
+        respond: () => Effect.never,
+      })),
+    ]);
+
+    it.effect.each([
+      ["of a chain", Transport.bare(chain(1).pipe(Transport.eip1193(provider)))],
+      ["on whichever chain it is", Eip1193.bare(provider)],
+    ] as const)("%s, a read has it, and what asks a person has none", ([, layer]) =>
+      Effect.gen(function* () {
+        const reading = Eth.blockNumber().pipe(Effect.provide(layer));
+        assert.strictEqual(yield* ended(reading, "29 seconds"), undefined);
+        assert.deepStrictEqual(messageOf(yield* ended(reading, "30 seconds")), late("The wallet"));
+        const sooner = Effect.provideService(Transport.Timeout, "2 seconds");
+        assert.deepStrictEqual(
+          messageOf(yield* ended(sooner(reading), "2 seconds")),
+          late("The wallet", "2s"),
+        );
+        const asked = (method: string) =>
+          Transport.Transport.use((wallet) => wallet.request(method, [])).pipe(
+            sooner,
+            Effect.provide(layer),
+          );
+        const subscribing = yield* ended(asked("eth_subscribe"), "2 seconds");
+        assert.strictEqual(messageOf(subscribing)[0], "Timeout");
+        // its user is thinking
+        assert.strictEqual(yield* ended(asked("personal_sign"), "1 day"), undefined);
+      }),
+    );
+  });
 });

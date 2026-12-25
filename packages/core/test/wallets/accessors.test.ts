@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Scope, Stream } from "effect";
+import { Effect, Option, Schema, Scope, Stream } from "effect";
 import { type Address, Connection, Signer, Wallets } from "../../src/index.ts";
 
 /** The provider of a wallet this test never asks: reaching it is a defect. */
@@ -10,9 +10,9 @@ const metamask = wallet("io.metamask");
 const rabby = wallet("io.rabby");
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
-const connecting: Connection.State = { status: "connecting", wallet: "io.metamask" };
+const connecting: Connection.State = { _tag: "Connecting", wallet: "io.metamask" };
 const connected: Connection.Connected = {
-  status: "connected",
+  _tag: "Connected",
   wallet: "io.metamask",
   accounts: [alice],
   chainId: 1,
@@ -43,6 +43,27 @@ describe("Wallets", () => {
     }),
   );
 
+  it.effect("find is the wallet of an id, and none when the list lacks it", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(yield* known(Wallets.find("io.rabby")), Option.some(rabby));
+      assert.deepStrictEqual(yield* known(Wallets.find("injected")), Option.none());
+    }),
+  );
+
+  it("info is plain data, which the Schema of the same name reads back", () => {
+    const Text = Schema.fromJsonString(Wallets.Info);
+    const drawn: Wallets.Wallet = { ...rabby, icon: "data:image/png;base64,AA==", host: true };
+    for (const [wallet, plain] of [
+      [metamask, { id: "io.metamask", name: "io.metamask" }],
+      [drawn, { id: "io.rabby", name: "io.rabby", icon: "data:image/png;base64,AA==" }],
+    ] as const) {
+      assert.deepStrictEqual(Wallets.info(wallet), plain);
+      assert.deepStrictEqual(Schema.decodeSync(Text)(Schema.encodeSync(Text)(plain)), plain);
+      // a wallet given in its place is written as its plain data
+      assert.deepStrictEqual(Schema.encodeSync(Wallets.Info)(wallet), plain);
+    }
+  });
+
   it.effect("changes is its stream", () =>
     Effect.gen(function* () {
       const lists = yield* known(Stream.runCollect(Wallets.changes));
@@ -58,7 +79,7 @@ describe("Connection", () => {
     Connection.Connection,
     Connection.Connection.of({
       get: Effect.succeed(connecting),
-      changes: Stream.make({ status: "disconnected" }, connecting),
+      changes: Stream.make({ _tag: "Disconnected" }, connecting),
       connect: (wallet) =>
         Effect.as(
           Effect.sync(() => calls.push(wallet)),
@@ -83,7 +104,7 @@ describe("Connection", () => {
   it.effect("changes is its stream", () =>
     Effect.gen(function* () {
       const states = yield* state(Stream.runCollect(Connection.changes));
-      assert.deepStrictEqual(states, [{ status: "disconnected" }, connecting]);
+      assert.deepStrictEqual(states, [{ _tag: "Disconnected" }, connecting]);
     }),
   );
 

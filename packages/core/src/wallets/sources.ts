@@ -18,7 +18,7 @@ export const all = <
     Layer.Layer<Wallets, any, any>
   >,
 >(
-  ...sources: Sources
+  sources: Sources,
 ): Layer.Layer<Wallets, Layer.Error<Sources[number]>, Layer.Services<Sources[number]>> =>
   Layer.effect(Wallets)(
     Effect.gen(function* () {

@@ -38,7 +38,7 @@ const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob
 const connected = (
   accounts: Connection.Connected["accounts"],
   chainId: number,
-): Connection.Connected => ({ status: "connected", wallet: "test.wallet", accounts, chainId });
+): Connection.Connected => ({ _tag: "Connected", wallet: "test.wallet", accounts, chainId });
 
 anvil("guide: let the user pick a wallet", (it) => {
   it.effect("the picker: a list that fills in, a click, and a state that follows the wallet", () =>
@@ -51,7 +51,7 @@ anvil("guide: let the user pick a wallet", (it) => {
       // The first render has no wallet, and neither has the list the stream starts with. Each
       // wallet that announces itself is one more render.
       const wallets = useWallets();
-      const connection = useConnection({ status: "disconnected" });
+      const connection = useConnection({ _tag: "Disconnected" });
       yield* eventually(() => wallets.renders.length === 2);
       assert.deepStrictEqual(wallets.renders, [[], []]);
       yield* source.announce(wallet.wallet);
@@ -66,10 +66,10 @@ anvil("guide: let the user pick a wallet", (it) => {
       // A click on the wallet: one prompt, and the state says how it went.
       const exit = yield* click(Connection.connect(last(wallets.renders)[0]!));
       assert.deepStrictEqual(exit, Exit.succeed(connected([alice], ANVIL)));
-      yield* eventually(() => last(connection.renders).status === "connected");
+      yield* eventually(() => last(connection.renders)._tag === "Connected");
       assert.deepStrictEqual(
-        connection.renders.map((state) => state.status),
-        ["disconnected", "disconnected", "connecting", "connected"],
+        connection.renders.map((state) => state._tag),
+        ["Disconnected", "Disconnected", "Connecting", "Connected"],
       );
       assert.deepStrictEqual(yield* asked(wallet), ["eth_requestAccounts", "eth_chainId"]);
 
@@ -85,7 +85,7 @@ anvil("guide: let the user pick a wallet", (it) => {
 
       // Disconnect: no request, and the wallet is no longer listened to.
       assert.isTrue(Exit.isSuccess(yield* click(Connection.disconnect)));
-      yield* eventually(() => last(connection.renders).status === "disconnected");
+      yield* eventually(() => last(connection.renders)._tag === "Disconnected");
       assert.deepStrictEqual(yield* asked(wallet), ["eth_requestAccounts", "eth_chainId"]);
       assert.strictEqual(yield* wallet.listenerCount("accountsChanged"), 0);
 
@@ -111,8 +111,8 @@ anvil("guide: let the user pick a wallet", (it) => {
       const asking = yield* asked(wallet);
 
       const after = yield* ethect(Wallets.of([wallet.wallet]), { document });
-      const connection = after.useConnection({ status: "disconnected" });
-      yield* eventually(() => last(connection.renders).status === "connected");
+      const connection = after.useConnection({ _tag: "Disconnected" });
+      yield* eventually(() => last(connection.renders)._tag === "Connected");
       assert.deepStrictEqual(last(connection.renders), connected([alice], ANVIL));
       assert.deepStrictEqual((yield* asked(wallet)).slice(asking.length), [
         "eth_accounts",
@@ -126,11 +126,11 @@ anvil("guide: let the user pick a wallet", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const { click, useConnection } = yield* ethect(Wallets.of([wallet.wallet]));
-      const connection = useConnection({ status: "disconnected" });
+      const connection = useConnection({ _tag: "Disconnected" });
       yield* click(Connection.connect(wallet.wallet));
       yield* wallet.setAccounts([]);
-      yield* eventually(() => last(connection.renders).status === "disconnected");
-      assert.deepStrictEqual(last(connection.renders), { status: "disconnected" });
+      yield* eventually(() => last(connection.renders)._tag === "Disconnected");
+      assert.deepStrictEqual(last(connection.renders), { _tag: "Disconnected" });
     }),
   );
 
@@ -159,16 +159,16 @@ anvil("guide: let the user pick a wallet", (it) => {
       assert.instanceOf(exit.pipe(failure), Signer.Rejected);
       yield* Effect.promise(() => onPick(refusing.wallet, (text) => shown.push(text)));
       assert.deepStrictEqual(shown, ["You refused the connection"]);
-      const connection = useConnection({ status: "disconnected" });
+      const connection = useConnection({ _tag: "Disconnected" });
       yield* eventually(() => connection.renders.length === 2);
-      assert.deepStrictEqual(last(connection.renders), { status: "disconnected" });
+      assert.deepStrictEqual(last(connection.renders), { _tag: "Disconnected" });
 
       yield* Effect.promise(() => onPick(wallet.wallet, (text) => shown.push(text)));
       assert.strictEqual(shown[1], `Connected as ${alice}`);
       // A refusal by another wallet leaves the connected one as it is.
       yield* Effect.promise(() => onPick(refusing.wallet, (text) => shown.push(text)));
       assert.strictEqual(shown[2], "You refused the connection");
-      assert.strictEqual((yield* click(Connection.get)).pipe(value)?.status, "connected");
+      assert.strictEqual((yield* click(Connection.get)).pipe(value)?._tag, "Connected");
     }),
   );
 
@@ -177,13 +177,13 @@ anvil("guide: let the user pick a wallet", (it) => {
       const { alice } = yield* users;
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const { runtime, run, click, useConnection } = yield* ethect(Wallets.of([wallet.wallet]));
-      const connection = useConnection({ status: "disconnected" });
+      const connection = useConnection({ _tag: "Disconnected" });
 
       // With `run`: the promise of the first click resolves, with an Exit that says so.
       const first = run(Connection.connect(silent));
-      yield* eventually(() => last(connection.renders).status === "connecting");
+      yield* eventually(() => last(connection.renders)._tag === "Connecting");
       assert.deepStrictEqual(last(connection.renders), {
-        status: "connecting",
+        _tag: "Connecting",
         wallet: "silent.wallet",
       });
       const second = yield* click(Connection.connect(wallet.wallet));
@@ -197,7 +197,7 @@ anvil("guide: let the user pick a wallet", (it) => {
         () => "resolved",
         () => "rejected",
       );
-      yield* eventually(() => last(connection.renders).status === "connecting");
+      yield* eventually(() => last(connection.renders)._tag === "Connecting");
       yield* click(Connection.connect(wallet.wallet));
       assert.strictEqual(yield* Effect.promise(() => rejected), "rejected");
     }),
@@ -210,10 +210,10 @@ anvil("guide: let the user pick a wallet", (it) => {
       const { click, useWallets, useConnection } = yield* ethect(Wallets.of([wallet.wallet]));
       yield* click(Connection.connect(wallet.wallet));
       const wallets = useWallets();
-      const connection = useConnection({ status: "disconnected" });
+      const connection = useConnection({ _tag: "Disconnected" });
       yield* eventually(() => wallets.renders.length === 2 && connection.renders.length === 2);
       assert.strictEqual(last(wallets.renders)[0]?.id, "test.wallet");
-      assert.strictEqual(last(connection.renders).status, "connected");
+      assert.strictEqual(last(connection.renders)._tag, "Connected");
     }),
   );
 
@@ -243,7 +243,7 @@ anvil("guide: let the user pick a wallet", (it) => {
       const lists: Array<ReadonlyArray<string>> = [];
       const states: Array<string> = [];
       const show = (wallets: ReadonlyArray<Wallets.Wallet>) => lists.push(wallets.map((w) => w.id));
-      const render = (state: Connection.State) => states.push(state.status);
+      const render = (state: Connection.State) => states.push(state._tag);
 
       // The list, again each time a wallet announces itself.
       const watchWallets = Wallets.changes.pipe(
@@ -262,7 +262,7 @@ anvil("guide: let the user pick a wallet", (it) => {
         yield* Connection.connect(wallet.wallet);
         yield* eventually(() => states.length === 3);
         assert.deepStrictEqual(lists, [["test.wallet"]]);
-        assert.deepStrictEqual(states, ["disconnected", "connecting", "connected"]);
+        assert.deepStrictEqual(states, ["Disconnected", "Connecting", "Connected"]);
       }).pipe(
         Effect.provide(Connection.layer().pipe(Layer.provideMerge(Wallets.of([wallet.wallet])))),
       );

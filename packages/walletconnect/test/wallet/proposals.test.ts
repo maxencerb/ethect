@@ -8,6 +8,7 @@ import * as Messages from "../../src/protocol/messages.ts";
 import { RelayError } from "../../src/relay/errors.ts";
 import * as App from "../harness/app.ts";
 import { memory } from "../harness/ask.ts";
+import { drowsy, settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 import { tap } from "../harness/tap.ts";
@@ -27,6 +28,14 @@ const refusalOf = <A>(exit: Exit.Exit<A, unknown>): any =>
     ? exit.cause.reasons.map((reason) => "error" in reason && reason.error)[0]
     : undefined;
 
+/** A store with what another one holds now. */
+const copyOf = (store: KeyValueStore.KeyValueStore) =>
+  Effect.gen(function* () {
+    const copy = yield* App.store;
+    for (const key of yield* store.keys) yield* copy.set(key, (yield* store.get(key))!);
+    return copy;
+  }).pipe(Effect.orDie);
+
 describe("a code", () => {
   it.effect("shows what its app asks for", () =>
     Effect.gen(function* () {
@@ -35,8 +44,18 @@ describe("a code", () => {
       yield* wallet.pair(uri);
       const proposal = yield* Phone.next(wallet.proposals);
       assert.deepStrictEqual(proposal.app, App.metadata);
-      assert.deepStrictEqual(proposal.chainIds, [1, 10]);
-      assert.deepStrictEqual(proposal.methods, ["personal_sign"]);
+      const nothing = { chainIds: [], methods: [] };
+      const old = yield* Dapp.show(relay, {
+        requiredNamespaces: { eip155: { chains: ["eip155:1"], methods: ["eth_sign"], events: [] } },
+        optionalNamespaces: Dapp.wishing([10, 1], ["personal_sign", "eth_sign"]).optionalNamespaces,
+      });
+      assert.deepStrictEqual(proposal.required, nothing);
+      assert.deepStrictEqual(proposal.optional, { chainIds: [1, 10], methods: ["personal_sign"] });
+      yield* proposal.reject;
+      yield* wallet.pair(old.uri);
+      const { optional, required } = yield* Phone.next(wallet.proposals);
+      assert.deepStrictEqual(required, { chainIds: [1], methods: ["eth_sign"] });
+      assert.deepStrictEqual(optional, { chainIds: [10], methods: ["personal_sign"] });
       assert.strictEqual(proposal.expiresAt.epochMilliseconds, 300_000);
     }),
   );
@@ -167,7 +186,7 @@ describe("a code", () => {
       });
       // answered after what the thief sent was read
       assert.isTrue(yield* Effect.flatten(channel.ask(pairing, "wc_pairingPing", {})));
-      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      yield* settled;
       assert.deepStrictEqual(seen, [App.metadata.name]);
     }),
   );
@@ -224,12 +243,14 @@ describe("a yes", () => {
       );
       yield* wallet.pair(uri);
       const settling = yield* Effect.forkChild(settle());
-      const { approve } = yield* Phone.next(wallet.proposals);
-      const session = yield* approve({
+      const { approve, preview } = yield* Phone.next(wallet.proposals);
+      const offer = {
         chains: [App.mainnet, App.base],
         accounts: [alice, bob],
         scopedProperties: { "eip155:1": { atomic: { status: "supported" } } },
-      });
+      };
+      const shown = yield* preview(offer);
+      const session = yield* approve(offer);
       const { params } = yield* Fiber.join(settling);
       assert.deepStrictEqual(params["namespaces"], {
         eip155: {
@@ -248,6 +269,9 @@ describe("a yes", () => {
       assert.notProperty(params, "sessionProperties");
       assert.strictEqual(params["expiry"], 7 * 24 * 60 * 60);
       const got = yield* session.get;
+      // what the person said yes to
+      assert.deepStrictEqual(shown, got);
+      assert.strictEqual((yield* Effect.flip(preview(offer))).reason._tag, "Ended");
       assert.strictEqual(got.expiresAt.epochMilliseconds, 7 * 24 * 60 * 60 * 1000);
       assert.deepStrictEqual(got.methods, ["personal_sign", "wallet_sendCalls"]);
       const [listed] = yield* wallet.sessions;
@@ -301,7 +325,12 @@ describe("a yes", () => {
       const { answer, uri } = yield* Dapp.show(relay, Dapp.wishing([10]));
       yield* wallet.pair(uri);
       const proposal = yield* Phone.next(wallet.proposals);
-      const error = yield* Effect.flip(proposal.approve({ chains: App.chains, accounts: [alice] }));
+      const offer = { chains: App.chains, accounts: [alice] };
+      const before = published.length;
+      const early = yield* Effect.flip(proposal.preview(offer));
+      assert.lengthOf(published, before);
+      const error = yield* Effect.flip(proposal.approve(offer));
+      assert.strictEqual(early.message, error.message);
       assert.strictEqual(error.reason._tag, "Unsupported");
       assert.include(error.message, "it asked for 10, and the wallet has 1, 8453");
       assert.strictEqual((yield* Effect.flip(answer)).code, 5100);
@@ -395,6 +424,9 @@ describe("a yes", () => {
       away = 0;
       const session = yield* approve(offer);
       assert.strictEqual((yield* Fiber.join(settling)).room.topic, session.topic);
+      // the first end anybody is told of is that of the session there was
+      yield* session.disconnect;
+      assert.strictEqual((yield* Phone.next(wallet.ended)).session, session);
     }),
   );
 
@@ -457,6 +489,24 @@ describe("a yes", () => {
     }),
   );
 
+  it.effect("makes no session after a sleep, though no timer said that the time is over", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const { published, relay, wallet } = yield* setUp;
+        const { uri } = yield* Dapp.show(relay);
+        yield* wallet.pair(uri);
+        const { approve, over } = yield* Phone.next(wallet.proposals);
+        const before = published.length;
+        sleep(6 * 60 * 1000);
+        const error = yield* Effect.flip(approve({ chains: App.chains, accounts: [alice] }));
+        assert.strictEqual(error.reason._tag, "Ended");
+        yield* over;
+        assert.strictEqual(published.length, before);
+        assert.deepStrictEqual(yield* wallet.sessions, []);
+      }),
+    ),
+  );
+
   it.effect("that the app refuses is over, and it is told nothing it does not know", () =>
     Effect.gen(function* () {
       const { published, relay, wallet } = yield* setUp;
@@ -471,6 +521,7 @@ describe("a yes", () => {
       yield* TestClock.adjust("1 second");
       assert.deepStrictEqual(yield* wallet.sessions, []);
       assert.deepStrictEqual((yield* session.get).accounts, []);
+      assert.deepStrictEqual(yield* Phone.next(wallet.ended), { _tag: "App", session });
       assert.notInclude(
         published.map(({ tag }) => tag),
         1112,
@@ -509,6 +560,61 @@ describe("a no", () => {
 });
 
 describe("the next start", () => {
+  it.effect("finishes a yes that was cut off, and does not ask for it again", () =>
+    Effect.gen(function* () {
+      // closed before the app has what was approved, and before it has the key to read it with
+      for (const tag of [1102, 1101]) {
+        const relay = yield* memory;
+        const store = yield* App.store;
+        const phone = yield* Scope.make();
+        const reached = yield* Deferred.make<void>();
+        const wallet = yield* Scope.provide(
+          Phone.open(
+            {
+              ...relay,
+              publish: (message) =>
+                message.tag === tag
+                  ? Effect.andThen(Deferred.succeed(reached, undefined), Effect.never)
+                  : relay.publish(message),
+            },
+            store,
+          ),
+          phone,
+        );
+        const { settle, uri } = yield* Dapp.show(relay);
+        yield* wallet.pair(uri);
+        const settling = yield* Effect.forkChild(settle());
+        const { approve } = yield* Phone.next(wallet.proposals);
+        const properties = { atomic: "supported" };
+        yield* Effect.forkScoped(
+          Effect.exit(
+            approve({ chains: App.chains, accounts: [alice], sessionProperties: properties }),
+          ),
+        );
+        yield* Deferred.await(reached);
+        // what a process that is gone leaves in its store
+        const left = yield* copyOf(store);
+        yield* Scope.close(phone, Exit.void);
+
+        const again = yield* Phone.open(relay, left);
+        const { params, room } = yield* Fiber.join(settling);
+        assert.deepStrictEqual(params["sessionProperties"], properties);
+        const waiting = yield* Effect.forkChild(Phone.next(again.proposals));
+        yield* TestClock.adjust("1 second");
+        assert.isUndefined(waiting.pollUnsafe());
+        yield* Fiber.interrupt(waiting);
+        assert.deepStrictEqual(
+          (yield* again.sessions).map(({ topic }) => topic),
+          [room.topic],
+        );
+        assert.deepStrictEqual(
+          (yield* left.keys).filter((key) => key.includes("/code/")),
+          [],
+        );
+      }
+    }),
+  );
+
   it.effect("has the proposal nobody answered, though the relay gives it no more", () =>
     Effect.gen(function* () {
       const relay = yield* memory;
@@ -526,7 +632,7 @@ describe("the next start", () => {
         store,
       );
       const proposal = yield* Phone.next(again.proposals);
-      assert.deepStrictEqual(proposal.chainIds, [1, 8453]);
+      assert.deepStrictEqual(proposal.optional.chainIds, [1, 8453]);
       assert.strictEqual(proposal.expiresAt.epochMilliseconds, 300_000);
       const settling = yield* Effect.forkChild(settle());
       yield* proposal.approve({ chains: App.chains, accounts: [alice] });

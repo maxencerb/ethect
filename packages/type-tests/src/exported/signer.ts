@@ -17,6 +17,7 @@ export const connectedAlone = SignOnly.connected();
 // a signer passed on under a name of your own, with its options and all
 export const follows = Signer.connected;
 export const followsAlone = SignOnly.connected;
+export const pagesAlone = SignOnly.page;
 export const ofDigests = Signer.fromSign;
 export const ofDigestsAlone = SignOnly.fromSign;
 export const kmsOf = (digests: Parameters<typeof SignOnly.fromSign>[0]) =>

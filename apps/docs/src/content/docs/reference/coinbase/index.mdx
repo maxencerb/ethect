@@ -131,7 +131,7 @@ import { Wallets } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
 // The wallets of the browser first, then this one.
-const Sources = Wallets.all(Wallets.browser, CoinbaseWallet.wallets);
+const Sources = Wallets.all([Wallets.browser, CoinbaseWallet.wallets]);
 ```
 
 | The page is | The list has |
@@ -249,7 +249,7 @@ The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wal
 | `4001` | `SignerRejected` | the user refuses or closes the popup, or the app gives the request up: `cancel`, `disconnect` |
 | `-32603` | [`TxLost`](/reference/tx/failures/#txlost) `Unanswered`, with its `pending` for a batch | the same, once the wallet was asked for a payment: `eth_sendTransaction`, `wallet_sendCalls`. The user may have approved it just before |
 | `4100` | `SignerError` `Unauthorized` | no account is connected |
-| `4100` | `SignerError` `Unauthorized` | the wallet forgot this page: the session is dropped, and `Connection` is `disconnected` |
+| `4100` | `SignerError` `Unauthorized` | the wallet forgot this page: the session is dropped, and `Connection` is `Disconnected` |
 | `4100` | `SignerError` `Unauthorized` | another tab disconnected the wallet, or connected it again, meanwhile |
 | `4200` | `TxUnsupported` `Creation` | a call without `to` |
 | `4200` | `TxUnsupported` `Signing` | a transaction with a nonce, a gas limit, fees or an access list |

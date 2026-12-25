@@ -356,10 +356,10 @@ their types, it never throws.
 
 | When | `message` |
 | --- | --- |
-| `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has 1, 8453` |
-| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for chain 1. Give one, or leave Transport.http out: a chain with no transport is read at its public URL.` |
-| `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for chain 1: it starts with https://, or http://` |
-| the variable of [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) is not set | `Transport.httpFromEnv has no URL for chain 1: the variable RPC_URL is not set, or is empty` |
+| `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has Ethereum (chain 1), Base (chain 8453)` |
+| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for Ethereum (chain 1). Give one, or leave Transport.http out: a chain with no transport is read at its public URL.` |
+| `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for Ethereum (chain 1): it starts with https://, or http://` |
+| the variable of [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) is not set | `Transport.httpFromEnv has no URL for Ethereum (chain 1): the variable RPC_URL is not set, or is empty` |
 | a chain was given no transport, and has no URL in `rpc.http` | `Chain 10 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))` |
 
 ## Behavior

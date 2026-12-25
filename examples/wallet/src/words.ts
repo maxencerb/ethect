@@ -35,22 +35,31 @@ export const who = ({ name, url }: Wallet.Metadata) => {
 /** The host of an address, in letters nobody can mistake: `xn--…` for one in another alphabet. */
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : undefined);
 
-/** An app that wants to connect. */
-export const connecting = ({ app, chainIds }: Wallet.Proposal): Words => {
+/** An app that wants to connect, and what it would get. It gets nothing when the two share no chain. */
+export const connecting = (
+  { app, optional, required }: Wallet.Proposal,
+  session: Wallet.Approved | undefined,
+): Words => {
   const { name, site } = who(app);
-  const shared = chains.filter(({ id }) => chainIds.includes(id)).map((chain) => chain.name);
-  const others = chainIds.filter((id) => chainOf(id) === undefined).join(", ");
+  const others = [...required.chainIds, ...optional.chainIds]
+    .filter((id) => chainOf(id) === undefined)
+    .join(", ");
   const facts = [
     ["It calls itself", name],
     ["It says its site is", site],
   ] as const;
-  if (shared.length === 0) {
+  if (session === undefined) {
     return {
       title: "This app cannot use your wallet",
-      warnings: [`It asks for a chain this wallet does not have: ${others}`],
+      warnings: [
+        others
+          ? `It asks for a chain this wallet does not have: ${others}`
+          : "It needs something this wallet does not do",
+      ],
       facts,
     };
   }
+  const shared = chains.filter(({ id }) => session.accounts.some(({ chainId }) => chainId === id));
   return {
     title: "Connect an app to your wallet?",
     warnings: [
@@ -59,7 +68,10 @@ export const connecting = ({ app, chainIds }: Wallet.Proposal): Words => {
     facts: [
       ...facts,
       ["It will see", "your address, and what it holds"],
-      ["It may ask you", `to sign and to pay on ${shared.join(" and ")}. You are asked each time`],
+      [
+        "It may ask you",
+        `to sign and to pay on ${shared.map((chain) => chain.name).join(" and ")}. You are asked each time`,
+      ],
       ...(others ? [["Not on this wallet", `chain ${others}`] as const] : []),
     ],
     yes: "Connect",
