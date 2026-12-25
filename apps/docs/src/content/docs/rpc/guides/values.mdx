@@ -92,7 +92,8 @@ What you pass in is always checked whole, and so is what a contract returns.
 
 ## Use a schema alone
 
-Each type of the wire has its schema. Read with it what did not come from a method, such as the body of a webhook:
+Each type has its schema. Read with it what did not come from a method, such as the body of a webhook. A body of
+another shape fails with a `SchemaError`:
 
 ```ts
 import { Schema } from "effect";

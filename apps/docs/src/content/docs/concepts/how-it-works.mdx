@@ -11,10 +11,8 @@ A balance of USDC, from one line of code to the bytes a node receives, and back 
 
 <TwoServices />
 
-A program asks a node, and somebody who signs. Each function says in its type which of the two it needs, and does not
-compile without it.
-
-The program names no node and no key. So the same one runs in a script, in a page, and [in a test](/guides/testing/).
+Each function says in its type which of the two it needs, and does not compile without it. The program names no node
+and no key, so the same one runs in a script, in a page, and [in a test](/guides/testing/).
 
 ## From a function to a request
 
@@ -46,8 +44,8 @@ argument follows, in 32 bytes:
   000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa96045 the owner
 ```
 
-**3. A request.** Reads that start together are [put in one](/reference/call/batching/). This one is alone, so it
-leaves as it is, in plain JSON-RPC:
+**3. A request.** Reads that start together are put in [one `eth_call`](/reference/call/batching/). This one is
+alone, so it leaves as it is, in plain JSON-RPC:
 
 ```json
 {
@@ -110,5 +108,4 @@ the type of the program. [Handle errors](/guides/errors/) starts there.
 - [Read contracts](/guides/contracts/): many values in one request
 - [Send a transaction](/guides/transactions/): the program of the table above
 - [Effect basics](/guides/effect-essentials/): what `Effect`, `pipe` and a layer are
-- [Parts you can replace](/reference/call/reader/#who-asks-for-it): how reads leave, how signed bytes go out
 - [Call a method](/rpc/guides/calling-methods/): the layer below, one function for each method
