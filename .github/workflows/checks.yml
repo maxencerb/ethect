@@ -75,7 +75,7 @@ jobs:
           replay: ${{ inputs.replay }}
       - uses: ./.github/actions/foundry
       - name: Tests
-        run: vp run @ethect/core#test${{ inputs.night && ':night' || '' }} -- --shard=${{ matrix.shard }}/4
+        run: vp run @ethect/core#test${{ inputs.night && ':night' || '' }} --shard=${{ matrix.shard }}/4
 
   # Every other package, then the wallets that apps are tested with, held to the real ones, and the
   # code MetaMask and Rainbow publish. The extensions themselves run at night.
@@ -126,4 +126,4 @@ jobs:
         run: vp run build:packages
       # `check:code` checks the types of the apps
       - name: Tests
-        run: vp run test:examples${{ inputs.night && ':night' || '' }} -- --shard=${{ matrix.shard }}/2
+        run: vp run test:examples${{ inputs.night && ':night' || '' }} --shard=${{ matrix.shard }}/2
