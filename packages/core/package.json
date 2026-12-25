@@ -35,6 +35,7 @@
     "./Hash": "./dist/primitives/Hash.mjs",
     "./Hex": "./dist/primitives/Hex.mjs",
     "./Quantity": "./dist/primitives/Quantity.mjs",
+    "./Rlp": "./dist/primitives/Rlp.mjs",
     "./Abi": "./dist/abi/Abi.mjs",
     "./Fn": "./dist/contract/Fn.mjs",
     "./Err": "./dist/contract/Err.mjs",

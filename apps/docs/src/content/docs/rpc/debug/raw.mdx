@@ -20,8 +20,8 @@ Each returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-
 The methods about a block take a [`BlockId`](/rpc/types/block-id/): a number, a tag or an
 object that names the block by hash. The param is required.
 
-ethect has no RLP decoder: the bytes are returned as [`Hex`](/reference/primitives/hex/), for
-you to hash, compare or hand to another tool.
+The bytes are returned as [`Hex`](/reference/primitives/hex/), for you to hash or compare.
+[`Rlp.decode`](/reference/primitives/rlp/#decode) reads the fields of a header or a block in them.
 
 ## getRawHeader
 
