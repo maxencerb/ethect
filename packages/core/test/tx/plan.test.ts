@@ -203,7 +203,7 @@ describe("Tx.submit: several calls that take several signatures", () => {
 describe("Tx.send: when a list is split", () => {
   it.effect("for calls the signer does not take together, and for no other refusal", () =>
     Effect.gen(function* () {
-      const splits = (reason: Tx.Unsupported["reason"]["_tag"]) =>
+      const splits = (reason: Exclude<Tx.Unsupported["reason"]["_tag"], "OtherCalls">) =>
         Effect.gen(function* () {
           const signer = scripted({
             capabilities: () => Effect.succeed({ atomic: "supported", unattended: false, all: {} }),

@@ -27,7 +27,7 @@
  */
 import { Effect } from "effect";
 import { chainId } from "../internal/chainId.ts";
-import type { Calls, Input } from "../internal/calls.ts";
+import { type Calls, type Input, isCalls } from "../internal/calls.ts";
 import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
 import { sender } from "../signer/local/sender.ts";
@@ -39,9 +39,6 @@ import { creation, type TxNoContract, TxUnsupported } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./options.ts";
 import type { Fails, PlanOptions, Reverts, Sendable, SendOptions, Step } from "./Tx.ts";
-
-/** Whether several calls were given, and not one. */
-export const isCalls = (input: Input): input is Calls => Array.isArray(input);
 
 /** Who sends, and on which chain: what every step says. */
 export const origin = (

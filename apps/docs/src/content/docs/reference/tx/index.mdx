@@ -33,7 +33,9 @@ const atOnce = Tx.send(calls);
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Tx.send(calls, options?)`](/reference/tx/send/) | function | All of it: `plan`, then `submit` and `wait` for each signature. One call gives a receipt, several give one receipt per transaction, in order. |
-| [`Tx.sendOnce(calls, { key })`](/reference/tx/send-once/) | function | `Tx.send`, once under a key of a store: a double click, a reload or a crash asks for no second signature. |
+| [`Tx.sendOnce(calls, { key })`](/reference/tx/send-once/) | function | `Tx.send`, once under a key: a double click, a reload or a crash asks for no second signature. |
+| [`Tx.Once`](/reference/tx/send-once/#txonce) | service | What `Tx.sendOnce` keeps under each key: `Tx.Once.page` for a page, `Tx.Once.stored` for one process, `Tx.Once.make` for several servers. |
+| [`Tx.forget(key)`](/reference/tx/send-once/#txforget) | function | Frees a key of `Tx.sendOnce` when a person looked in their wallet, and the payment is not there. |
 | [`Tx.plan(calls, options?)`](/reference/tx/plan/) | function | How many signatures the calls take, and what is in each. Asks nothing of the user. |
 | [`Tx.submit(step, options?)`](/reference/tx/submit/) | function | One step, or calls that make one: what the signer is asked at once. Hands it to the network and does not wait. |
 | [`Tx.wait(pending, options?)`](/reference/tx/wait/) | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
@@ -58,6 +60,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) | error | The `reason` of a revert that is not sure, with what is `likely`: run again before its block and after it, the transaction did not revert alike. |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | error | What was sent will never be mined: another transaction took its nonce. |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | error | Nobody knows how it ended. It may still be mined: look in the wallet before you sign again. |
+| [`Tx.OnceError`](/reference/tx/send-once/#txonceerror) | error | A `Tx.Once` could not read or write a key. Nothing was sent. |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | error | The signer cannot do what was asked. `reason` says what. |
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | error | Some of the calls went out before one was refused. `sent` has them. |
 | [`Tx.isOutcome(error)`](/reference/tx/failures/#txisoutcome) | function | Whether a failed wait said how it ended: `Tx.Reverted` or `Tx.Dropped`, or an end of a deposit to an L2. Anything else is no end: nobody knows, or nobody answered. |
@@ -76,7 +79,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.PlanOptions`](/reference/tx/plan/#parameters) | type | `batch` and `from`. |
 | [`Tx.SubmitOptions`](/reference/tx/submit/#parameters) | type | `from`, `id`, `capabilities` and `fields`: the options for a step. |
 | [`Tx.SubmitCallsOptions`](/reference/tx/submit/#parameters) | type | The same with `batch`: the options for calls. |
-| [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, and the `errors` a revert may be. |
+| [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, `timeout`, and what a revert is read with: the `calls`, or their `errors`. |
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
 | [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `limit` and the `fees` of `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |

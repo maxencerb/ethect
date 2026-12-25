@@ -58,6 +58,7 @@ import type { CodecError } from "../../errors/CodecError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
+import * as Now from "../../internal/now.ts";
 import { Synced } from "../../internal/synced.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -77,10 +78,10 @@ const pauses = Schedule.exponential("200 millis").pipe(
 );
 
 /** For a node that does not answer, or that says to wait. */
-export const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }));
+export const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }), Now.counted);
 
 /** For a node that says it has what it does not show: longer than a block of Ethereum. */
-const shortly = pauses.pipe(Schedule.upTo({ duration: "15 seconds" }));
+const shortly = pauses.pipe(Schedule.upTo({ duration: "15 seconds" }), Now.counted);
 
 /**
  * What is done each time a node says that the account has something else to send first.

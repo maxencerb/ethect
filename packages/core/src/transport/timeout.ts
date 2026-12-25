@@ -4,8 +4,9 @@
  * for what only reads. What may ask its user has no limit, and neither has a subscription once the
  * node took it.
  */
-import { Clock, Context, Duration, Effect, Option } from "effect";
+import { Context, Duration, Effect, Option } from "effect";
 import { TransportError } from "../errors/TransportError.ts";
+import * as Now from "../internal/now.ts";
 import type { Error } from "./service.ts";
 import type { Through } from "./through.ts";
 
@@ -42,7 +43,7 @@ export const Timeout: Context.Reference<Duration.Input> = Context.Reference<Dura
 
 /**
  * What `node` answers to `method`, in the time whoever asks gives it, or else in its own. With
- * `since`, the time that passed since then is already spent.
+ * `since`, a time of `Now.now`, what passed since then is already spent.
  */
 export const within = <A>(
   { name, timeout = standard }: Node,
@@ -68,7 +69,7 @@ export const within = <A>(
       });
     return since === undefined
       ? inTime(allowed)
-      : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      : Effect.flatMap(Now.now, (now) =>
           inTime(Duration.subtract(allowed, Duration.millis(now - since))),
         );
   });

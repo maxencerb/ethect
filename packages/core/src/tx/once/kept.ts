@@ -1,0 +1,41 @@
+/**
+ * What is under a key, as text:
+ *
+ * ```text
+ * {"_tag":"Asked","id":"0x…","calls":"0x…"}         a wallet is asked. Until it answers, nobody knows
+ *                                                   whether it was sent. For several calls as one, `sent`
+ *                                                   is the batch, whose id was chosen before
+ * {"_tag":"Unsigned","id":"0x…","calls":"0x…"}      a key of the program signs it. Nothing left: what it
+ *                                                   signs is written here before that
+ * {"_tag":"Sent","calls":"0x…","sent":{…}}          what is waited for, as `Tx.toJson` writes it. With the
+ *   "raw":"0x…"                                     bytes, when a key of the program signed them
+ * ```
+ *
+ * `calls` says which calls these are, as one hash. `id` is of one run: what it wrote is told from what
+ * another one wrote of the same calls.
+ */
+import { Effect, Schema } from "effect";
+import * as Call from "../../call/Call.ts";
+import type { Calls } from "../../internal/calls.ts";
+import { contentOf } from "../../internal/content.ts";
+import { textOf } from "../../internal/json.ts";
+import { absent } from "../../internal/schema.ts";
+import * as Hash from "../../primitives/Hash.ts";
+import * as Hex from "../../primitives/Hex.ts";
+import { schema as pending } from "../json.ts";
+
+const Kept = Schema.Union([
+  Schema.TaggedStruct("Asked", { id: Hash.schema, calls: Hash.schema, sent: absent(pending) }),
+  Schema.TaggedStruct("Unsigned", { id: Hash.schema, calls: Hash.schema }),
+  Schema.TaggedStruct("Sent", { calls: Hash.schema, sent: pending, raw: absent(Hex.schema) }),
+]);
+
+export type Kept = typeof Kept.Type;
+
+export const { toJson, fromJson } = textOf(Kept);
+
+/** What calls do, as one hash: the target, the ether and the data of each, in order. */
+export const contentsOf = (calls: Calls) =>
+  Effect.map(Effect.forEach(calls, Call.encode), (encoded) =>
+    Hash.keccak256Utf8(encoded.map(contentOf).join()),
+  );

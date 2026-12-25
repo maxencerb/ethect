@@ -232,6 +232,7 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
   | Tx.Reverted<InstanceType<Errors[number]>>
   | DepositMissing
   | DepositUndelivered
+  | Tx.Unsupported
   | Transport.UnknownChain
   | Transport.Error,
   Transport.Transport

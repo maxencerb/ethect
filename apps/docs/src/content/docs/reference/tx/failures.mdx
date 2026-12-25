@@ -47,7 +47,7 @@ The `_tag` of each is its name without the dot: `"TxReverted"`, `"SignerRejected
 | [`Tx.Dropped`](#txdropped) | `wait`, `send` | another transaction took the nonce |
 | [`Tx.Partial`](#txpartial) | `submit`, `send`, `speedUp`, `cancel` | a list was stopped half way |
 | [`Tx.Lost`](#txlost) | `submit`, `wait`, `send` | nobody knows how it ended |
-| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `send`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this |
+| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `wait`, `send`, `sendOnce`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this |
 | [`Tx.NoContract`](#txnocontract) | `plan`, `submit`, `send` | there is no contract at the address of the call, or where `Tx.delegate` says |
 | [`Signer.Rejected`](/reference/signer/) | `submit`, `send`, `speedUp`, `cancel` | the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait`, `send`, `speedUp`, `cancel` | the signer or the network refused, and `reason` says why |
@@ -86,14 +86,14 @@ A program that waits again asks it first. `settled` waits until it is known how 
 
 ```ts title="settled.ts"
 import { Effect, Schedule } from "effect";
-import { type Call, Err, Tx } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
 
 /** Waits until it is known how it ended, however long nobody answers. */
 export const settled = <E>(
   pending: Tx.Pending,
   calls: ReadonlyArray<Call.Call<unknown, E>>,
 ) =>
-  Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+  Tx.wait(pending, { calls }).pipe(
     Effect.retry({
       // over, lost, or of another chain: asking again changes nothing
       while: (error) =>
@@ -552,6 +552,8 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `Simulation` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 | `Creation` | a deployment, a call with no `to`, is asked to go in a batch, with a capability, an authorization or blobs, or of a signer that creates no contract, such as a [smart account](/reference/erc4337/smart-account/) | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
 | `Replacement` | this cannot be [sped up or cancelled](/reference/tx/speed-up/#errors) here: a wallet sent it, a wallet is asked to, it carries blobs, it was stored without its `calls`, or its account delegates in it, which only `Tx.speedUp` can send again | read the `message`: it says which. `Tx.wait` still follows it |
+| `Confirmations` | `confirmations` is no whole number of at least 1. Nothing was asked of anybody | give one, or `"safe"` or `"finalized"` |
+| `OtherCalls` | other calls were sent under the key of a [`Tx.sendOnce`](/reference/tx/send-once/#other-calls-under-the-key). `sent` is what was sent | `Tx.wait(reason.sent)` follows that. Another payment takes another key |
 
 ## Tx.NoContract
 

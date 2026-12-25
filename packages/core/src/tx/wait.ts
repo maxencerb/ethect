@@ -38,7 +38,8 @@
  */
 import { Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
 import * as Block from "../chain/Block.ts";
-import type { Constructors } from "../internal/calls.ts";
+import * as Err from "../contract/Err.ts";
+import { type Constructors, type Input, isCalls } from "../internal/calls.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
@@ -51,11 +52,12 @@ import { Sender } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Known, type Source, reverted } from "./declared.ts";
-import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { changed, TxDropped, TxLost, type TxReverted, type TxUnsupported } from "./errors.ts";
 import { limited, timedOut } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
-import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
+import type { Handle, Pending, Reverts, Sendable, Transactions, WaitOptions } from "./Tx.ts";
+import { checkedDepth } from "./wait/depth.ts";
 import { type Ended, follow } from "./wait/follow.ts";
 import { idle } from "./wait/idle.ts";
 import { isLongPast, placeOf } from "./wait/proof.ts";
@@ -63,7 +65,7 @@ import { succeeded } from "./wait/reason.ts";
 import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
 
-type Options = WaitOptions<Constructors>;
+type Options = WaitOptions<Constructors, Input>;
 
 /**
  * The receipts of what ended well, or how it did not. Nobody knowing comes first: nothing is said
@@ -456,36 +458,83 @@ export const settled = (
   );
 };
 
+/**
+ * What a revert is read with. Hashes are one per call: a list that has not as many is of other calls
+ * too, such as those of a later step, and its errors alone are read.
+ */
+const sourceOf = (pending: Hash.Hash | Pending, { calls: given, errors }: Options): Source => {
+  if (given === undefined) return { errors };
+  const calls = isCalls(given) ? given : [given];
+  const count =
+    typeof pending === "string"
+      ? 1
+      : pending._tag === "Transactions" && pending.atomic !== true
+        ? pending.hashes.length
+        : calls.length;
+  return count === calls.length
+    ? { calls, errors }
+    : { errors: [...Err.of(calls), ...(errors ?? [])] };
+};
+
 /** Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. */
 export const wait: {
-  (
+  <
+    const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly [],
+    const Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
+  >(
     transaction: Hash.Hash,
-    options?: WaitOptions,
+    options?: WaitOptions<Errors, Calls>,
   ): Effect.Effect<
     Receipt.Receipt,
-    TxReverted<never> | TxDropped | TxLost | Transport.Error,
-    Transport.Transport
-  >;
-  <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
-    pending: Transactions,
-    options?: WaitOptions<Errors>,
-  ): Effect.Effect<
-    ReadonlyArray<Receipt.Receipt>,
-    | TxReverted<InstanceType<Errors[number]>>
+    | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
     | TxDropped
     | TxLost
+    | TxUnsupported
+    | Transport.Error,
+    Transport.Transport
+  >;
+  <
+    const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly [],
+    const Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
+  >(
+    pending: Transactions,
+    options?: WaitOptions<Errors, Calls>,
+  ): Effect.Effect<
+    ReadonlyArray<Receipt.Receipt>,
+    | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
+    | TxDropped
+    | TxLost
+    | TxUnsupported
     | TransportUnknownChain
     | Transport.Error,
     Transport.Transport
   >;
-  <const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly []>(
+  <
+    const Errors extends ReadonlyArray<new (value: any) => unknown> = readonly [],
+    const Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
+  >(
     pending: Pending,
-    options?: WaitOptions<Errors>,
+    options?: WaitOptions<Errors, Calls>,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    | TxReverted<InstanceType<Errors[number]>>
+    | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
     | TxDropped
     | TxLost
+    | TxUnsupported
+    | TransportUnknownChain
+    | SignerError
+    | Transport.Error,
+    Sender | Transport.Transport
+  >;
+  // the last one is that of a pipe: Effect.flatMap(submitted, Tx.wait)
+  (
+    pending: Pending,
+  ): Effect.Effect<
+    ReadonlyArray<Receipt.Receipt>,
+    | TxReverted<never>
+    | TxDropped
+    | TxLost
+    | TxUnsupported
     | TransportUnknownChain
     | SignerError
     | Transport.Error,
@@ -495,23 +544,25 @@ export const wait: {
   // A signer is needed for a handle alone, which the signatures say.
   Effect.flatMap(Set, ({ confirmations, timeout }): Effect.Effect<any, any, any> => {
     const options: Options = merge({ confirmations, timeout }, given);
-    const errors = options.errors ?? [];
+    const source = sourceOf(pending, options);
     if (typeof pending !== "string") {
       // it is on a chain, and is waited for there: one read back from storage meets any transport
       const waiting = Effect.andThen(
         onChain(pending.chainId, "What was submitted", "wait for it"),
-        settled(pending, { errors }, options),
+        settled(pending, source, options),
       );
-      return limited(waiting, options.timeout, ({ receipts }) =>
+      const waited = limited(waiting, options.timeout, ({ receipts }) =>
         Effect.fail(timedOut({ left: pending, receipts })),
       );
+      return Effect.andThen(checkedDepth(options.confirmations), waited);
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
     const waiting = follow([{ hash: pending }], options.confirmations).pipe(
-      Effect.flatMap((ended) => judged(ended, { errors }, () => ({}))),
+      Effect.flatMap((ended) => judged(ended, source, () => ({}))),
       Effect.map(([receipt]) => receipt),
     );
-    return limited(waiting, options.timeout, ({ receipts }) =>
+    const waited = limited(waiting, options.timeout, ({ receipts }) =>
       Effect.fail(new TxLost({ reason: { _tag: "TimedOut" }, transaction: pending, receipts })),
     );
+    return Effect.andThen(checkedDepth(options.confirmations), waited);
   });

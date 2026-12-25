@@ -4,7 +4,8 @@
  * transaction that is no batch.
  */
 import { assert } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
+import { KeyValueStore } from "effect/persistence";
 import { Address, Delegation, type Hex, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -42,6 +43,8 @@ const revokedMeanwhile = () => {
         : ask(method as never, params),
   );
 };
+
+const Kept = Layer.provide(Tx.Once.stored, KeyValueStore.layerMemory);
 
 /** The account delegates, and a batch is submitted that will run nothing. */
 const lost = Effect.gen(function* () {
@@ -82,6 +85,24 @@ anvil("a batch of an account that lost its code", (it) => {
       yield* Tx.send(calls, { batch: "atomic" });
       assert.deepStrictEqual(yield* held, [1n, 1n]);
     }).pipe(Effect.provide(Alice.pipe(Delegation.batching(delegate))), quickly),
+  );
+
+  it.effect("frees the key it was sent under: the next Tx.sendOnce pays", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      yield* Delegation.set(Delegation.simple7702.address);
+      const pay = Tx.sendOnce(calls, { key: "invoice-7", batch: "atomic" });
+      const before = yield* held;
+      const failed = yield* Effect.flip(pay.pipe(revokedMeanwhile()));
+      assert.strictEqual(failed._tag, "TxReverted");
+      assert.deepStrictEqual(yield* held, before);
+      const receipts = yield* pay;
+      assert.deepStrictEqual(yield* pay, receipts);
+      assert.deepStrictEqual(
+        yield* held,
+        before.map((balance) => balance + 1n),
+      );
+    }).pipe(Effect.provide(Batching), Effect.provide(Kept), quickly),
   );
 
   it.effect("fails the same after a reload", () =>
