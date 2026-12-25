@@ -216,7 +216,7 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
     </Case>
     <Case when="the chain says nothing of it either">
       <Request to="other" label="the bundler" method="eth_getUserOperationByHash">does it still have it?</Request>
-      <Request to="other" label="the bundler" method="pimlico_getUserOperationStatus">once it has not for a minute. Alto gives nothing by the hash of an operation that waits, and says here that it has it: the two minutes start again. With no answer, nobody can say, and `Tx.wait` asks again</Request>
+      <Request to="other" label="the bundler" method="pimlico_getUserOperationStatus">asked too, once it has not had it for a minute. Alto gives nothing by the hash of an operation that waits, and says here that it has it: the two minutes then start again. With no answer, nobody can say, and `Tx.wait` asks again</Request>
       <Case when="it does not, at three looks in a row, and for two minutes" fails="`TxLost`">nobody can say whether it will run</Case>
     </Case>
     <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
