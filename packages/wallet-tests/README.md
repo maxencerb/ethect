@@ -77,11 +77,12 @@ picture of each page, what the page logged, and each request a wallet made. Set
 does something else says so in its driver, with the reason.
 
 `results/` has what each wallet was seen to do. The tests write these files, and the documentation
-page is made from them. After a wallet or a scenario changed, write them again, then the page:
+page is made from them. After a wallet or a scenario changed, write them again, then the page. In
+`packages/wallet-tests`:
 
 ```sh
-vp run @ethect/wallet-tests#test:extensions -- -u
-vp run @ethect/wallet-tests#test:node -- -u
+vp test run test/extensions --no-file-parallelism -u
+vp test run test/node/page.test.ts -u
 ```
 
 ## A new version of a wallet
@@ -95,6 +96,6 @@ For Rabby, in `packages/wallet-tests`:
    else: write it in `differs`, with the reason.
 3. When every scenario passes, run it again with `-u`: it writes `results/rabby.json`. While one
    fails, `-u` writes nothing.
-4. Run `vp run test:node -- -u`: it writes the documentation page, and says where the profile of
-   `TestWallet` is no longer what the wallet does. That one is in
+4. Run `vp test run test/node/page.test.ts -u`: it writes the documentation page. Then
+   `vp run test:node` says where the profile of `TestWallet` is no longer what the wallet does. That one is in
    `packages/core/src/testing/profiles.ts` and `quirks.ts`.
