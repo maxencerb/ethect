@@ -28,8 +28,8 @@ contract Oracle {
 }
 ```
 
-A field you leave out is asked of the node before the transaction is signed. With the gas and the fees set, nothing is
-left to ask:
+When you leave a field out, the signer asks the node for it before it signs. With the gas and the fees set, it asks
+nothing:
 
 ```ts title="oracle.ts"
 import { Abi, Address, Amount } from "@ethect/core";

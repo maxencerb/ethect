@@ -36,8 +36,8 @@ export const deposit = (to: Address.Address, value: bigint) =>
 ```
 
 :::caution[Two ways to lose the ether]
-From a smart account, give an address that you know is yours on Base: the same address there may be nobody's. And send
-the deposit with `Transport.on(mainnet)`, as here: the address of the bridge is nobody's on another chain.
+From a smart account, give an address that you know is yours on Base: the same address there may belong to nobody. And
+send the deposit with `Transport.on(mainnet)`, as here: on another chain, there is no bridge at that address.
 :::
 
 ## 2. Wire it
@@ -197,8 +197,8 @@ servers: [send once](/guides/send-once/).
 
 ## Variations
 
-**A token.** Approve it first: the bridge takes it from your account. Ask Base which token it stands for, since a deposit
-with the wrong pair is lost. A token comes back with
+**A token.** Approve it first: the bridge takes it from your account. Ask Base which token it stands for: with the
+wrong pair, the deposit is lost. A token comes back with
 [`Withdrawal.erc20`](/reference/op-stack/withdrawal/#erc20).
 
 ```ts title="deposit-token.ts"

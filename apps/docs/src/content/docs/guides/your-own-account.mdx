@@ -228,8 +228,8 @@ Deposited: 0x7135b19bb8b1a239aa63b7ace5994ec5f597518abb341be0ae2721e6a6c6694b
 
 ## Variations
 
-**A second key, with a limit.** A bot spends 12 USDC a day from your account, and a thief of its key no more than that. It
-is another contract, so `contract.ts` changes, and `move.ts` has the account run the new one:
+**A second key, with a limit.** A bot spends 12 USDC a day from your account. Whoever steals its key gets no more
+than that. It is another contract, so `contract.ts` changes, and `move.ts` has the account run the new one:
 
 <Files>
 ```solidity title="BotAccount.sol"
@@ -413,7 +413,8 @@ The code can move everything the account holds, so ask of each function who may 
 
 <AccountCallers />
 
-- **Set nothing in the constructor.** It writes in the storage of the contract, and the account reads its own.
+- **Set nothing in the constructor.** Your account runs the code of the contract with its own storage, so it never sees
+  what the constructor wrote.
 - **A leaked key is still a leaked account.** The contract adds ways in, and closes none.
 - **Have it audited.** OpenZeppelin's parts are. What you make of them is not.
 
