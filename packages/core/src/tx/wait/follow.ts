@@ -178,11 +178,13 @@ const followed = Effect.fnUntraced(function* (
 ): Effect.fn.Return<ReadonlyArray<Followed>, Error, Transport> {
   const asked = yield* Effect.forEach(
     transactions,
-    Effect.fnUntraced(function* (tx) {
-      const receipt = (yield* handed(tx.hash)) ?? (yield* Receipts.of(tx.hash));
-      return { ...tx, receipt, fresh: true };
-    }),
-    { concurrency: "unbounded" },
+    (tx) =>
+      handed(tx.hash).pipe(
+        Effect.flatMap((receipt) => (receipt ? Effect.succeed(receipt) : Receipts.of(tx.hash))),
+        Effect.map((receipt): Followed => ({ ...tx, receipt, fresh: true })),
+      ),
+    // one alone needs no fiber of its own
+    { concurrency: transactions.length === 1 ? 1 : "unbounded" },
   );
   const receipts = asked.flatMap((tx) => tx.receipt ?? []);
   // One is in no block yet: the heads say when. What was read stands at the first of them.
