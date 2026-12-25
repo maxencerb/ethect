@@ -23,7 +23,7 @@ import * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import * as Authorization from "../rpc/shapes/chain/Authorization.ts";
-import type { Pending, pendingSchema } from "./Tx.ts";
+import type { Pending } from "./Tx.ts";
 
 /** What one transaction went out with. What its signer did not say is absent. */
 const Fields = Schema.Struct({
@@ -80,8 +80,8 @@ const Stored = Schema.Union([
   }),
 ]);
 
-// The data it encodes to is the one `pendingSchema.Encoded` says.
-const checked: Schema.Codec<typeof Stored.Type, pendingSchema.Encoded> = Stored;
+// The data it encodes to is the one `Pending.Encoded` says.
+const checked: Schema.Codec<typeof Stored.Type, Pending.Encoded> = Stored;
 
 /**
  * A pending, decoded from JSON data. Its keys are written in the order of the fields of its
@@ -90,7 +90,7 @@ const checked: Schema.Codec<typeof Stored.Type, pendingSchema.Encoded> = Stored;
  * Encoding takes a key set to `undefined`, which a program without `exactOptionalPropertyTypes`
  * may write in a pending. Decoding never gives one: what it gives is a {@link Pending}.
  */
-export const schema = checked as pendingSchema;
+export const schema = checked as Pending.Codec;
 
 const text = textOf(schema);
 

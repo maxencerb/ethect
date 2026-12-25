@@ -598,7 +598,7 @@ number. The same handler then has no call left to send.
 A call that reverts, or is lost, after others were mined is a `Tx.Reverted` or a `Tx.Lost`. Its
 `receipts` have the others.
 
-Its `sent` is written as [`Tx.pendingSchema`](/reference/tx/storing/#txpendingschema) writes a
+Its `sent` is written as [`Tx.Pending`](/reference/tx/storing/#txpending) writes a
 pending, which is the data [`Tx.toJson`](/reference/tx/storing/#txtojson) writes. A `Tx.Handle`
 is not read as `sent`: only transactions go out one by one. Its `cause` is written as its own class.
 With line breaks added:

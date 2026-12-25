@@ -454,7 +454,7 @@ export class TxNoContract extends Data.TaggedError("TxNoContract")<{
  * Every call went out long before: `failedAt` is their number, and no call is left to send.
  *
  * It is no Schema: `Err.schema(Tx.Partial)` is its Schema, which writes what went out as
- * `Tx.pendingSchema` writes a pending. `new` checks nothing, and never throws.
+ * `Tx.Pending` writes a pending. `new` checks nothing, and never throws.
  */
 export class TxPartial extends Data.TaggedError("TxPartial")<{
   /** All that went out: it can be waited for. */

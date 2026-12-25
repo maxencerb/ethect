@@ -289,7 +289,7 @@ export declare namespace Step {
  * What a signer answered. Plain data: it can be stored, and waited for later.
  * {@link toJson} writes it as text and {@link fromJson} reads it back,
  * {@link fromSigned} makes one of a transaction that was signed and not sent, and
- * {@link pendingSchema} is its schema, for a field of data of one's own.
+ * `Tx.Pending` is its schema too, for a field of data of one's own.
  */
 export type Pending = Transactions | Handle;
 
@@ -405,9 +405,9 @@ export declare namespace Handle {
     | { readonly _tag: "dropped"; readonly replacedBy?: Hash.Hash };
 }
 
-/** The type of {@link pendingSchema}, under a name: the types built on it stay short. */
-export interface pendingSchema extends Schema.Codec<Pending, pendingSchema.Encoded> {}
-export declare namespace pendingSchema {
+export declare namespace Pending {
+  /** The type of the schema, under a name: the types built on it stay short. */
+  interface Codec extends Schema.Codec<Pending, Encoded> {}
   /**
    * A {@link Pending} as JSON data: each `bigint` a hex quantity, each address in its
    * EIP-55 form, each count a number. A key set to `undefined` is read as absent.
@@ -469,7 +469,7 @@ export declare namespace pendingSchema {
 /**
  * Schema: reads and writes a {@link Pending}: it decodes JSON data to a pending and encodes one to
  * the data {@link toJson} writes as text. For a pending in data a framework keeps, such as the
- * arguments of a command or a message: `Schema.Struct({ pending: Tx.pendingSchema })`.
+ * arguments of a command or a message: `Schema.Struct({ pending: Tx.Pending })`.
  *
  * - **Encoding** writes each `bigint` as a hex quantity, each address in its EIP-55 form, and the
  *   nonces and the chain id as numbers. A key set to `undefined` is left out.
@@ -477,7 +477,7 @@ export declare namespace pendingSchema {
  *   `JSON.stringify` wrote of a pending before one held its fees. A key it does not know is
  *   left out.
  */
-export const pendingSchema: pendingSchema = pending;
+export const Pending: Pending.Codec = pending;
 
 /**
  * The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or
