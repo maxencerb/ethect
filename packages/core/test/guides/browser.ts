@@ -1,0 +1,101 @@
+/**
+ * A browser for the files of a page: a window of happy-dom, the extensions installed in it, and what
+ * React renders. The files are those the page shows, so loading them again is a visit.
+ */
+import { Effect, type Scope } from "effect";
+import { Window } from "happy-dom";
+import type { ReactNode } from "react";
+import type { TestWallet } from "../../src/testing.ts";
+import { ANNOUNCE, REQUEST } from "../wallets/page.ts";
+import { eventually } from "./ethect.ts";
+
+/** The globals of a page. A test file runs one page at a time. */
+const NAMES = ["window", "document", "location", "Event"] as const;
+
+export interface Browser {
+  readonly document: Document;
+  /** The text of the page. */
+  readonly text: () => string;
+  /** Clicks the button that has this text, once it is there. */
+  readonly click: (label: string) => Effect.Effect<void>;
+  /** Waits until the page has this text. */
+  readonly shows: (text: string) => Effect.Effect<void>;
+  /** Renders, or takes over the HTML that is there. Gives what React reported. */
+  readonly render: (
+    node: ReactNode,
+    how?: "render" | "hydrate",
+  ) => Effect.Effect<Array<unknown>, never, Scope.Scope>;
+}
+
+export const browser = (options: {
+  readonly url?: string;
+  readonly cookie?: string;
+  readonly html?: string;
+  readonly wallets?: ReadonlyArray<TestWallet.TestWallet>;
+}): Effect.Effect<Browser, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const window = new Window({ url: options.url ?? "https://app.example.com/" });
+    const document = window.document as unknown as Document;
+    if (options.cookie) document.cookie = options.cookie;
+    document.body.innerHTML = `<div id="root">${options.html ?? ""}</div>`;
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+        const { location, Event } = window;
+        Object.assign(globalThis, { window, document, location, Event });
+        return before;
+      }),
+      (before) =>
+        Effect.sync(() =>
+          NAMES.forEach((name, i) => {
+            if (before[i]) Object.defineProperty(globalThis, name, before[i]);
+            else Reflect.deleteProperty(globalThis, name);
+          }),
+        ),
+    );
+    for (const { wallet, provider } of options.wallets ?? []) {
+      const { id: rdns, name, icon = "data:image/svg+xml," } = wallet;
+      const detail = { info: { uuid: rdns, rdns, name, icon }, provider };
+      const announce = () =>
+        void window.dispatchEvent(new window.CustomEvent(ANNOUNCE, { detail }));
+      window.addEventListener(REQUEST, announce);
+    }
+    const root = document.getElementById("root")!;
+    const text = () => root.textContent ?? "";
+    return {
+      document,
+      text,
+      shows: (expected) => eventually(() => text().includes(expected)),
+      click: (label) =>
+        Effect.gen(function* () {
+          const button = () =>
+            [...document.querySelectorAll("button")].find((one) => one.textContent.includes(label));
+          yield* eventually(() => button() !== undefined);
+          button()!.click();
+        }),
+      render: (node, how = "render") =>
+        Effect.gen(function* () {
+          // It reads what the page is as it loads: `window` is there first.
+          const { createRoot, hydrateRoot } = yield* Effect.promise(
+            () => import("react-dom/client"),
+          );
+          const reported: Array<unknown> = [];
+          const onRecoverableError = (error: unknown) => void reported.push(error);
+          yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              if (how === "hydrate") return hydrateRoot(root, node, { onRecoverableError });
+              const created = createRoot(root, { onRecoverableError });
+              created.render(node);
+              return created;
+            }),
+            (mounted) =>
+              Effect.promise(async () => {
+                mounted.unmount();
+                // React ends its work in the turns that follow
+                for (let turn = 0; turn < 3; turn++) await new Promise((r) => setImmediate(r));
+              }),
+          );
+          return reported;
+        }),
+    };
+  });
