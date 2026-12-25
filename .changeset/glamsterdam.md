@@ -32,4 +32,5 @@ yield* Ev.logs(Erc20.Transfer, { address: Ev.ether, args: { to: me }, fromBlock 
 - `Tx.wait` said that a batch had succeeded when the account ran none of it. The gas of such a transaction is another one since the fork.
 - `Tx.preview` counted ether twice on a node that gives its own log of a transfer beside that of the chain, as anvil does.
 - `Tx.Reverted` had no `outOfGas` for a transaction with a limit above 2^24: it burns 2^24, and the rest comes back.
+- `AnvilNode.placeSafe` succeeded without the contracts on an anvil that runs the fork, whose blocks are too small for them. It fails, and says with which `--gas-limit` to start it.
 - `Eth.getBlockAccessList` failed with a `CodecError` on geth, whose fields have other names.

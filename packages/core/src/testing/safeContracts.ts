@@ -60,7 +60,8 @@ const wrong = (message: string, cause?: unknown) =>
  * copy: `"proxies/SafeProxyFactory.sol/SafeProxyFactory"`. Code that is not what Safe published
  * fails, and nothing is sent.
  *
- * The last account of the node sends one transaction for each contract that is missing.
+ * The last account of the node sends one transaction for each contract that is missing. One that
+ * reverts fails: on a node that runs Glamsterdam, a block needs more than anvil's 30,000,000 gas.
  */
 export const placeSafe = Effect.fnUntraced(function* (
   read: (contract: string) => string,
@@ -86,15 +87,21 @@ export const placeSafe = Effect.fnUntraced(function* (
       if (Result.isFailure(code) || published !== at) {
         return yield* wrong(`The code of ${contract} is not that of Safe ${version}`);
       }
-      return { at, code: code.success };
+      return { at, contract, code: code.success };
     }),
   );
   const from = (yield* ask(accounts())).at(-1);
   if (from === undefined) return yield* wrong("The node has no unlocked account");
   yield* ask(setCode(PUBLISHER, yield* ask(getCode(DEPLOYER, "latest"))));
-  for (const { at, code } of creations) {
+  for (const { at, contract, code } of creations) {
     if ((yield* ask(getCode(at, "latest"))) !== "0x") continue;
-    yield* ask(sendTransactionSync({ from, to: PUBLISHER, data: Hex.concat([SALT, code]) }));
+    const data = Hex.concat([SALT, code]);
+    const { status } = yield* ask(sendTransactionSync({ from, to: PUBLISHER, data }));
+    if (status === "reverted") {
+      return yield* wrong(
+        `${contract} could not be published: its transaction reverted. Since Glamsterdam, a contract this large takes more gas than a block of anvil has. Start the node with \`--gas-limit 200000000\``,
+      );
+    }
   }
 }) as (
   read: (contract: string) => string,
