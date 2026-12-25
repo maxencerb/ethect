@@ -96,6 +96,12 @@ page is still there, what the person answers then is kept as well.
 - **The wallet has to be asked for these calls itself.** What one answers that pays for a
   [Safe](/reference/safe/signer/), or that a signer of your own asks, is not kept.
 
+### A request that its server stopped
+
+Cloudflare Workers stop what a request had asked once its visitor leaves. With one runtime for all
+requests, a call that waits for that one, with the same key, notices after seven seconds. It then goes on
+as [after a reload](#after-a-reload): what was sent is waited for, and is not signed again.
+
 ### Other calls under the key
 
 One key is one payment. Other calls under it are not sent, and fail with a

@@ -5,6 +5,7 @@ import { keccak256, parseTransaction } from "viem";
 import { type Call, Signer, Transport, Tx } from "../../../src/index.ts";
 import { cut } from "../../harness/cut.ts";
 import * as MockPool from "../../harness/mockPool.ts";
+import { table } from "../../tx/table.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import { look, quiet } from "../../../src/signer/local/look.ts";
 import { alice, ANVIL, bob, carol, keyOf, pay } from "./kit.ts";
@@ -121,6 +122,29 @@ describe("a send that its server stopped", () => {
           }
           return true;
         }).pipe(Effect.provide(Signer.privateKey(keyOf(alice)))),
+      );
+    }),
+  );
+
+  it.effect("is paid once when its visitor comes back with the same key", () =>
+    atEach((leftAt, arrives) => {
+      const { node, asked, comesBack, on, paid, ended } = server(leftAt, arrives);
+      const once = Tx.sendOnce(forBob, { key: "invoice-7", fields });
+      return on(
+        Effect.gen(function* () {
+          yield* cut(once);
+          if (asked.length <= leftAt) return false;
+          let last = yield* ended(once);
+          for (let again = 0; again < 2 && last._tag === "Failure"; again++)
+            last = yield* ended(once);
+          assert.strictEqual(last._tag, "Success");
+          yield* Deferred.succeed(comesBack, undefined);
+          yield* TestClock.adjust("1 minute");
+          node.mine();
+          assert.lengthOf(paid(), 1);
+          assert.strictEqual(new Set(node.sends).size, 1);
+          return true;
+        }).pipe(Effect.provide([Signer.privateKey(keyOf(alice)), table().Table])),
       );
     }),
   );

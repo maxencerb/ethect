@@ -61,6 +61,7 @@ import {
 import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { type Alive, alive, stopped } from "../internal/alive.ts";
 import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
@@ -366,8 +367,13 @@ const under = Effect.fnUntraced(function* (
   >;
 });
 
-/** How the one that asks for a key ended. Nothing when it gave up: whoever waits looks itself. */
-type Answer = Deferred.Deferred<Exit.Exit<Sent, Refusal> | undefined>;
+/** The one that asks for a key. */
+interface Asking {
+  /** How it ended. Nothing when it gave up: whoever waits looks itself. */
+  readonly answer: Deferred.Deferred<Exit.Exit<Sent, Refusal> | undefined>;
+  /** Who it is, once it began: it may be stopped with the request of a server that it was in. */
+  who?: Alive;
+}
 
 /** Whether it was cut, or its time was over: that is about itself, and not about the key. */
 const gaveUp = (cause: Cause.Cause<Refusal | Overtaken>): boolean =>
@@ -380,30 +386,48 @@ const gaveUp = (cause: Cause.Cause<Refusal | Overtaken>): boolean =>
   );
 
 /** The answers that are on their way, by service, and by the calls and their key. */
-const going = new WeakMap<Service, Map<string, Answer>>();
+const going = new WeakMap<Service, Map<string, Asking>>();
 
 /** The same for whoever asks for a key while another fiber does: one of them looks and signs. */
 const alone = (once: Service, options: Asked, input: Input): Effect.Effect<Sent, Refusal, Needs> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.suspend(() => {
-      const all = going.get(once) ?? new Map<string, Answer>();
+      const all = going.get(once) ?? new Map<string, Asking>();
       going.set(once, all);
       const { contents, left } = options;
       const key = `${contents} ${options.key}`;
       const there = all.get(key);
       if (there !== undefined) {
+        const { answer } = there;
+        // what the one that was stopped wrote is under the key, as that of another program would be
+        const gone = Effect.map(
+          Effect.repeat(
+            stopped(() => (there.who === undefined ? [] : [there.who])),
+            { until: (isStopped) => isStopped },
+          ),
+          () => {
+            if (all.get(key) === there) all.delete(key);
+            return undefined;
+          },
+        );
         // the other one may have it signed after this one gave up
-        const heard = Effect.andThen(leaves("unnamed"), Deferred.await(there));
+        const heard = Effect.andThen(
+          leaves("unnamed"),
+          Effect.raceFirst(Deferred.await(answer), gone),
+        );
         return Effect.flatMap(left, (left) =>
           restore(limited(heard, left, (reached) => Effect.fail(timedOut(reached)))),
         ).pipe(Effect.flatMap((exit) => exit ?? restore(alone(once, options, input))));
       }
-      const answer: Answer = Deferred.makeUnsafe();
-      all.set(key, answer);
-      return Effect.onExit(restore(under(once, options, input)), (exit) => {
-        all.delete(key);
+      const mine: Asking = { answer: Deferred.makeUnsafe() };
+      all.set(key, mine);
+      const asking = alive(under(once, options, input), (who) => {
+        mine.who = who;
+      });
+      return Effect.onExit(restore(asking), (exit) => {
+        if (all.get(key) === mine) all.delete(key);
         const isNoAnswer = Exit.isFailure(exit) && gaveUp(exit.cause);
-        return Deferred.succeed(answer, isNoAnswer ? undefined : exit);
+        return Deferred.succeed(mine.answer, isNoAnswer ? undefined : exit);
       });
     }),
   );
