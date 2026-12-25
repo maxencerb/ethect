@@ -11,6 +11,8 @@ const VITALIK = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045" as Address.Address;
 const address = (value: Hex.Hex) => encodeAbiParameters([{ type: "address" }], [value]);
 const found = (account: Ens.Account) => Result.succeed(Option.some(account));
 
+const refused = (message: string) => new Ens.Error({ reason: { _tag: "InvalidName" }, message });
+
 /** What a text gives, over a reader that answers every read with `answer`, and the reads made. */
 const typing = (
   typed: string,
@@ -120,9 +122,54 @@ describe("Ens.lookup", () => {
       ];
       for (const [typed, message] of said) {
         const { result, reads } = yield* typing(typed, () => Effect.die("nothing is read"));
-        const refused = new Ens.Error({ reason: { _tag: "InvalidName" }, message });
-        assert.deepStrictEqual(result, Result.fail(refused));
+        assert.deepStrictEqual(result, Result.fail(refused(message)));
         assert.strictEqual(reads, 0);
+      }
+    }),
+  );
+
+  it.effect("an address with .eth after it is refused, but where it leads to that address", () =>
+    Effect.gen(function* () {
+      const digits = Address.checksum(VITALIK).slice(2);
+      const other = `0x${"2379".repeat(10)}` as const;
+      const end = "write the address alone";
+      for (const options of [undefined, { chainId: 8453 }]) {
+        const leads = (to: Hex.Hex) =>
+          Names.resolved(
+            options === undefined ? address(to) : encodeAbiParameters([{ type: "bytes" }], [to]),
+          );
+        const wide = digits.replace(/\d/g, (digit) => String.fromCodePoint(0xff10 + Number(digit)));
+        for (const typed of [
+          `0x${digits}.eth`,
+          `${digits}.eth`,
+          `0X${digits}.cb.id`,
+          `0x${wide}.eth`,
+        ]) {
+          const shown = `${typed} is an address with ${typed.slice(typed.indexOf("."))} after it`;
+          const stranger = yield* typing(typed, () => leads(other), options);
+          const elsewhere = `${shown}. As a name it leads to another account, ${other}: ${end}`;
+          assert.deepStrictEqual(stranger.result, Result.fail(refused(elsewhere)));
+          const nobody = yield* typing(typed, () => leads(Address.zero), options);
+          const nowhere = `${shown}. As a name it leads nowhere: ${end}`;
+          assert.deepStrictEqual(nobody.result, Result.fail(refused(nowhere)));
+          const itself = yield* typing(typed, () => leads(VITALIK), options);
+          const name = typed.toLowerCase().replace(wide.toLowerCase(), digits.toLowerCase());
+          assert.deepStrictEqual(itself.result, found({ address: VITALIK, name }));
+        }
+      }
+    }),
+  );
+
+  it.effect("an address is not shown under a name that is another address", () =>
+    Effect.gen(function* () {
+      const digits = VITALIK.slice(2);
+      for (const name of [`0x${"c02a".repeat(10)}.eth`, `${"c02a".repeat(10)}.eth`]) {
+        const { result } = yield* typing(VITALIK, () => Names.reversed(name));
+        assert.deepStrictEqual(result, found({ address: VITALIK }));
+      }
+      for (const name of [`0x${digits}.eth`, `${digits}.eth`]) {
+        const { result } = yield* typing(Address.checksum(VITALIK), () => Names.reversed(name));
+        assert.deepStrictEqual(result, found({ address: VITALIK, name }));
       }
     }),
   );

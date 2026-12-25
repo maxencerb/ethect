@@ -130,6 +130,7 @@ A lookup gives an `Option`. `EnsError` is for what went wrong, never for what is
 | a gateway of an offchain name refuses the lookup, with a 4xx | `Option.none` |
 | the primary name of an address does not point back to it | `Option.none` |
 | the name does not normalise, or looks like an address or a private key | `EnsError`, `InvalidName` |
+| the address of a name such as `0xd8da…6045.eth`, which leads elsewhere | `EnsError`, `InvalidName` |
 | the chain asked for is no chain id | `EnsError`, `Resolver` |
 | a gateway of an offchain name does not answer | `EnsError`, `Gateway` |
 | the Universal Resolver reverts, or an answer does not decode | `EnsError`, `Resolver` |
@@ -170,6 +171,7 @@ const recipient = (typed: string) =>
 | --- | --- | --- |
 | `InvalidName` | the name does not normalise, or may be a private key | `Not a valid name: `, then the reason |
 | `InvalidName` | what was typed looks like an address | what is wrong with the address |
+| `InvalidName` | an address with `.eth` after it, and the name does not lead to that address | where it leads |
 | `Gateway` | a server an offchain name sent the lookup to did not answer | which gateway, and what it did |
 | `Resolver` | a contract reverted where it may not, answered what does not decode, or asked for a lookup it may not ask for | what it did |
 | `Resolver` | what is asked for cannot be asked of a resolver: a `chainId` that is no chain id | what was given |
