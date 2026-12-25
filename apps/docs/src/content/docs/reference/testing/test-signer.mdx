@@ -17,6 +17,7 @@ import { TestSigner } from "@ethect/core/testing";
 | --- | --- | --- |
 | [`TestSigner.layer(options?)`](#returns) | layer | A signer that reports the `atomic` and `unattended` it is given. |
 | [`TestSigner.accounts`](#testsigneraccounts) | constant | The ten accounts anvil starts with. |
+| [`TestSigner.keys`](#testsignerkeys) | constant | Their private keys, in the same order. |
 | [`TestSigner.Options`](#parameters) | type | `atomic`, `unattended` and `accounts`, all optional. |
 
 ## Usage
@@ -205,6 +206,20 @@ They are those of the test mnemonic that anvil and Hardhat share, `test test tes
 test test test test test junk`. Everyone has their keys: never send anything of value to them. A
 node started with `--mnemonic` or fewer `--accounts` has others: read them with
 [`Eth.accounts`](/rpc/eth/accounts/).
+
+## `TestSigner.keys`
+
+The private keys of these accounts, in the same order, for a test of a program that signs with a key.
+Each is a `Redacted`, as [`Signer.privateKey`](/reference/signer/private-key/) takes it.
+
+```ts
+import { Signer } from "@ethect/core";
+import { TestSigner } from "@ethect/core/testing";
+
+const Alice = Signer.privateKey(TestSigner.keys[0]);
+```
+
+The layer of `TestSigner` does not use them: its node signs.
 
 ## Behavior
 
