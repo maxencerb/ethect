@@ -44,6 +44,6 @@ export class Relay extends Context.Service<
      * Where the connection stands: the state there is first, and then each one that follows. It
      * ends when the relay is closed.
      */
-    readonly state: Stream.Stream<State>;
+    readonly changes: Stream.Stream<State>;
   }
 >()("@ethect/walletconnect/Relay") {}

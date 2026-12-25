@@ -41,8 +41,8 @@ const draw = (factories: ReadonlyArray<Case[0]>) =>
 
 const signatureOf = (paymaster: Case[1], { auth, signature }: Generated): Hex.Hex => {
   if (paymaster === "no signature") return "0x";
-  const bytes = paymaster === "signature" ? Hex.concat(auth.r, signature) : "0x";
-  return Hex.concat(bytes, `0x${Hex.size(bytes).toString(16).padStart(4, "0")}`, MARK);
+  const bytes = paymaster === "signature" ? Hex.concat([auth.r, signature]) : "0x";
+  return Hex.concat([bytes, `0x${Hex.size(bytes).toString(16).padStart(4, "0")}`, MARK]);
 };
 
 const operationOf = ([factory, paymaster, generated]: Case) => {
@@ -60,7 +60,7 @@ const operationOf = ([factory, paymaster, generated]: Case) => {
     factoryData: factory === "none" ? undefined : factoryData,
     ...(paymaster !== "none" && {
       ...sponsor,
-      paymasterData: Hex.concat(paymasterData, signatureOf(paymaster, generated)),
+      paymasterData: Hex.concat([paymasterData, signatureOf(paymaster, generated)]),
     }),
     ...(delegates && {
       eip7702Auth: {
@@ -99,7 +99,7 @@ anvil("The hash of an operation", (it) => {
       return yield* Eth.call(
         { to, data },
         "latest",
-        eip7702Auth && { [sender]: { code: Hex.concat("0xef0100", eip7702Auth.address) } },
+        eip7702Auth && { [sender]: { code: Hex.concat(["0xef0100", eip7702Auth.address]) } },
       );
     });
 

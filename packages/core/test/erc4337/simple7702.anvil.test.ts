@@ -138,9 +138,9 @@ anvil("The account of a key that runs a contract", (it) => {
         yield* Effect.gen(function* () {
           const me = yield* Signer.address;
           assert.strictEqual(me, alice.address);
-          assert.deepStrictEqual(yield* Delegation.of(me), Option.none());
+          assert.deepStrictEqual(yield* Delegation.get(me), Option.none());
           yield* Tx.send(giving(token, me));
-          assert.deepStrictEqual(yield* Delegation.of(me), Option.some(delegate));
+          assert.deepStrictEqual(yield* Delegation.get(me), Option.some(delegate));
           yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
         }).pipe(Effect.provide(Mine({ version })), provide, Effect.provide(TestBundler.layer()));
         assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
@@ -202,7 +202,7 @@ anvil("The account of a key that runs a contract", (it) => {
             ["eth_sendUserOperation", true],
           ],
         );
-        assert.deepStrictEqual(yield* Delegation.of(alice.address), Option.some(delegate));
+        assert.deepStrictEqual(yield* Delegation.get(alice.address), Option.some(delegate));
       }),
   );
 
@@ -213,9 +213,9 @@ anvil("The account of a key that runs a contract", (it) => {
         const me = yield* Signer.address;
         yield* Tx.send(giving(token, me));
         yield* Delegation.revoke.pipe(Effect.provide(Signer.privateKey(key(0))));
-        assert.deepStrictEqual(yield* Delegation.of(me), Option.none());
+        assert.deepStrictEqual(yield* Delegation.get(me), Option.none());
         yield* Tx.send(giving(token, me));
-        assert.deepStrictEqual(yield* Delegation.of(me), Option.some(delegate));
+        assert.deepStrictEqual(yield* Delegation.get(me), Option.some(delegate));
       }).pipe(Effect.provide(Bundled));
     }),
   );
@@ -234,8 +234,11 @@ anvil("The account of a key that runs a contract", (it) => {
         error.message,
         `The account ${alice.address} delegates to ${basic.address} already, and not to ${Delegation.simple7702.address}: it is left as it is, since it may hold state and owners of its own. Delegation.set replaces it`,
       );
-      assert.strictEqual(Option.getOrThrow(UserOperation.refused(error)).reason._tag, "Deployment");
-      assert.deepStrictEqual(yield* Delegation.of(alice.address), Option.some(basic.address));
+      assert.strictEqual(
+        Option.getOrThrow(UserOperation.reasonOf(error)).reason._tag,
+        "Deployment",
+      );
+      assert.deepStrictEqual(yield* Delegation.get(alice.address), Option.some(basic.address));
     }),
   );
 
@@ -334,7 +337,7 @@ anvil("The account of a key that runs a contract", (it) => {
           Tx.fields({ authorizationList: [signed.eip7702Auth!] }),
           Effect.provide(Signer.privateKey(key(1))),
         );
-        assert.deepStrictEqual(yield* Delegation.of(account.address), Option.some(delegate));
+        assert.deepStrictEqual(yield* Delegation.get(account.address), Option.some(delegate));
       }).pipe(Effect.provide([Signer.privateKey(key(0)), TestBundler.layer()]));
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }),

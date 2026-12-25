@@ -177,7 +177,7 @@ layer(Chain, { excludeTestServices: true })("the account", (it) => {
       assert.strictEqual(yield* run.ended, 0, run.output());
       assert.strictEqual((yield* holdings(ALICE)).usdc - before.usdc, 12_500_000n);
       assert.notInclude(run.output(), "junk");
-      assert.isTrue(Option.isNone(yield* Delegation.of(Address.makeUnsafe(record().from))));
+      assert.isTrue(Option.isNone(yield* Delegation.get(Address.makeUnsafe(record().from))));
     }),
   );
 });

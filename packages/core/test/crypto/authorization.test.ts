@@ -261,7 +261,7 @@ describe("Signer.signAuthorization", () => {
       }
     }).pipe(
       Effect.provide(
-        Signer.all(Signer.privateKey(Redacted.make(alice.hex)), Signer.privateKey(key)),
+        Signer.all([Signer.privateKey(Redacted.make(alice.hex)), Signer.privateKey(key)]),
       ),
       onChain(10),
     ),

@@ -32,14 +32,25 @@
  * who listens to it later.
  */
 import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
-import { Clock, Deferred, Duration, Effect, Exit, Latch, Queue, Result, type Scope } from "effect";
+import {
+  Clock,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Latch,
+  Queue,
+  Result,
+  type Scope,
+} from "effect";
 import { WebSocketConstructor } from "@ethect/core/Transport";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import { lasting } from "../protocol/lasting.ts";
 import * as Read from "../protocol/read.ts";
-import { audienceOf, dialed, nameOf } from "./address.ts";
+import { audienceOf, dialed, nameOf, type Url } from "./address.ts";
 import { BATCH, endOf, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
@@ -115,7 +126,10 @@ interface Ending {
 }
 
 export const make = (
-  options: Options & { readonly keptAs: string },
+  options: Options & {
+    readonly url: Url;
+    readonly keptAs: string;
+  },
 ): Effect.Effect<Relay["Service"], never, KeyValueStore | Scope.Scope> =>
   Effect.gen(function* () {
     const makeSocket = yield* WebSocketConstructor;
@@ -136,7 +150,7 @@ export const make = (
       );
       return {
         id,
-        state: states.stream,
+        changes: states.stream,
         publish: () => invalid,
         refresh: () => invalid,
         subscribe: () => invalid,
@@ -615,7 +629,7 @@ export const make = (
         // one that it served is no stranger to the relay: its token ran out, and the next is new
         if (unwanted === true && !hasServed()) {
           called.closeUnsafe();
-          states.set({ _tag: "Away", since, error });
+          states.set({ _tag: "Away", since: DateTime.makeUnsafe(since), error });
           yield* giveUp(error);
           yield* Effect.raceAllFirst([called.await, anew.await, Effect.sleep("5 minutes")]);
           continue;
@@ -623,7 +637,8 @@ export const make = (
         trouble = error;
         const hasLasted = now - from >= SETTLED;
         // one that lasted is replaced at once, and nobody was away
-        if (!hasLasted || !hasServed()) states.set({ _tag: "Away", since, error });
+        if (!hasLasted || !hasServed())
+          states.set({ _tag: "Away", since: DateTime.makeUnsafe(since), error });
         if (hasLasted) misses = 0;
         else {
           const pause = Effect.sleep(Math.min(5000, 500 * 1.5 ** misses++));
@@ -646,7 +661,7 @@ export const make = (
     // --- the service ----------------------------------------------------------------------------
 
     return {
-      state: states.stream,
+      changes: states.stream,
       id,
       publish: (outgoing) => {
         const { topic, message, tag, ttl, prompt = false } = outgoing;

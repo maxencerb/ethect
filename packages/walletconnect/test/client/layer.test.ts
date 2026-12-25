@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
-import { Effect, Layer, Stream } from "effect";
+import { DateTime, Effect, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { WalletConnect } from "../../src/index.ts";
@@ -14,7 +14,7 @@ describe("WalletConnect.layer", () => {
       const live = yield* LiveRelay.make;
       yield* Effect.gen(function* () {
         const seen: Array<Relay.State> = [];
-        yield* Relay.state.pipe(
+        yield* Relay.changes.pipe(
           Stream.runForEach((state) => Effect.sync(() => void seen.push(state))),
           Effect.forkScoped,
         );
@@ -29,7 +29,9 @@ describe("WalletConnect.layer", () => {
         live.unreachable = true;
         live.drop();
         yield* until("Away");
-        assert.deepInclude(seen.at(-1), { since: LiveRelay.START + 10_000 });
+        assert.deepInclude(seen.at(-1), {
+          since: DateTime.makeUnsafe(LiveRelay.START + 10_000),
+        });
       }).pipe(
         Effect.provide(
           WalletConnect.layer({ projectId: "abc", metadata, chains }).pipe(

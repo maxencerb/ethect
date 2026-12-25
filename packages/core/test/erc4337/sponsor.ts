@@ -54,7 +54,7 @@ export const sponsor = Effect.fnUntraced(function* (
   );
   const fields = (signature: Hex.Hex): Paymaster.Sponsorship => ({
     paymaster,
-    paymasterData: Hex.concat(ALWAYS, signature),
+    paymasterData: Hex.concat([ALWAYS, signature]),
   });
   const stub = fields(
     "0xfffffffffffffffffffffffffffffff0000000000000000000000000000000007aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1c",

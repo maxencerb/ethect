@@ -330,7 +330,7 @@ anvil("reference: the failures of Tx", (it) => {
       const approve = { to: usdc, data: Token.approve(vault, 1000n) };
       assert.strictEqual(yield* outcome([approve]), "Mined: 1 receipts");
       // the error of the vault is not declared by raw bytes, which declare none: a plain revert
-      const data = yield* Fn.encode(Vault.deposit(CAP + 1n, me));
+      const data = yield* Fn.encodeCall(Vault.deposit(CAP + 1n, me));
       assert.strictEqual(yield* outcome([{ to: vault, data }]), "Reverted, after 0 receipts");
       const refusal = yield* outcome([approve]).pipe(
         Effect.provideService(Signer.Sender, {

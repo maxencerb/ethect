@@ -3,6 +3,7 @@ import { vi } from "vite-plus/test";
 import {
   Clock,
   Context,
+  DateTime,
   Effect,
   Exit,
   Fiber,
@@ -40,7 +41,7 @@ const until = (condition: () => boolean) =>
 const pause = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
 const over = (live: LiveRelay.LiveRelay, kept: KeyValueStore.KeyValueStore) =>
-  Relay.webSocket({ url: "wss://relay.example.com" }).pipe(
+  Relay.webSocket("wss://relay.example.com").pipe(
     Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
   );
 
@@ -376,7 +377,7 @@ describe("two tabs of an app", () => {
       const watching = (relay: Relay.Relay["Service"]) =>
         Effect.gen(function* () {
           const seen: Array<Relay.State> = [];
-          yield* relay.state.pipe(
+          yield* relay.changes.pipe(
             Stream.runForEach((state) => Effect.sync(() => void seen.push(state))),
             Effect.forkScoped,
           );
@@ -417,7 +418,7 @@ describe("two tabs of an app", () => {
       const states = yield* SubscriptionRef.make<Relay.State>({ _tag: "Connected" });
       const own = Layer.succeed(Relay.Relay)({
         id: Effect.succeed("a client"),
-        state: SubscriptionRef.changes(states),
+        changes: SubscriptionRef.changes(states),
         publish: () => Effect.void,
         subscribe: () => Effect.void,
         refresh: () => Effect.void,
@@ -425,13 +426,13 @@ describe("two tabs of an app", () => {
       const { relay } = yield* tab(Relay.acrossTabs(own));
       const seen: Array<Relay.State> = [];
       yield* relay.publish(message("one"));
-      yield* relay.state.pipe(
+      yield* relay.changes.pipe(
         Stream.runForEach((state) => Effect.sync(() => void seen.push(state))),
         Effect.forkScoped,
       );
       yield* until(() => seen.at(-1)?._tag === "Connected");
       const error = new Relay.Error({ reason: { _tag: "Unreachable" }, message: "No network" });
-      yield* SubscriptionRef.set(states, { _tag: "Away", since: 0, error });
+      yield* SubscriptionRef.set(states, { _tag: "Away", since: DateTime.makeUnsafe(0), error });
       yield* relay.publish(message("two"));
       yield* pause;
       assert.deepStrictEqual(
@@ -986,10 +987,14 @@ describe("two tabs of an app", () => {
       const { relay } = yield* tab(Relay.acrossTabs(Layer.succeed(Relay.Relay)(own.relay)));
       yield* relay.publish(message("one"));
       const now = Effect.map(
-        Stream.runHead(relay.state),
+        Stream.runHead(relay.changes),
         Option.map(({ _tag }) => _tag),
       );
       assert.deepStrictEqual(yield* now, Option.some("Away"));
+      // a time crosses between tabs as a number, and is a time again here
+      const [away] = yield* Stream.runCollect(Stream.take(relay.changes, 1));
+      assert(away?._tag === "Away");
+      assert.deepStrictEqual(away.since, DateTime.makeUnsafe(1));
       page.dispatch("freeze");
       page.dispatch("resume");
       assert.deepStrictEqual(yield* now, Option.some("Idle"));

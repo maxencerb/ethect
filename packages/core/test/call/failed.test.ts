@@ -3,7 +3,6 @@ import { Cause, Effect, Equal, Exit, HashSet, Option, Result, Schema } from "eff
 import { encodeErrorResult } from "viem";
 import {
   Abi,
-  AbiError,
   type Address,
   Call,
   Contract,
@@ -269,14 +268,13 @@ describe("Call.callOf", () => {
 
   it.effect("also when it is an AbiError: it takes the name of no read", () =>
     Effect.gen(function* () {
-      const mine = new AbiError.AbiError({ message: "not listed" });
+      const mine = new Abi.Error({ message: "not listed" });
       const { stack } = mine;
       const Listed = Abi.address.pipe(
         Abi.mapOrFail({
-          decode: (_address: Address.Address): Result.Result<string, AbiError.AbiError> =>
+          decode: (_address: Address.Address): Result.Result<string, Abi.Error> =>
             Result.fail(mine),
-          encode: (_name: string): Result.Result<Address.Address, AbiError.AbiError> =>
-            Result.fail(mine),
+          encode: (_name: string): Result.Result<Address.Address, Abi.Error> => Result.fail(mine),
         }),
       );
       const definition = { outputs: Listed } as const;
@@ -364,9 +362,7 @@ describe("what the read adds to a failure", () => {
         Effect.flip(silent.provide(Erc20(TOKEN).symbol())),
       );
       assert.isTrue(Equal.equals(answers[0], answers[1]));
-      assert.isTrue(
-        Equal.equals(answers[0], new AbiError.AbiError({ message: answers[0]!.message })),
-      );
+      assert.isTrue(Equal.equals(answers[0], new Abi.Error({ message: answers[0]!.message })));
     }),
   );
 

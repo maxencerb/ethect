@@ -1,7 +1,7 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
-  AbiError,
+  Abi,
   Address,
   Blob,
   Delegation,
@@ -34,7 +34,7 @@ const lookFor = ". It may have gone through, or still do: look in the wallet bef
 /** Every failure of the library: its tag, and the message it has. */
 const failures = [
   [
-    new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
+    new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
     "AbiError",
     "uint8 takes 0 to 255, got 256",
   ],
@@ -292,7 +292,7 @@ describe("failures", () => {
           | Tx.Unsupported
           | Tx.NoContract
           | Tx.Partial
-          | AbiError.AbiError
+          | Abi.Error
           | Signer.Error
           | Transport.Error
         >

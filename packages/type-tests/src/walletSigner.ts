@@ -56,4 +56,4 @@ expectType<Same<Extract<Failure, { readonly _tag: "TxUnsupported" }>, Tx.Unsuppo
 export const login = SignOnly.wallet(provider, { onWrongChain: "fail" });
 expectType<Same<typeof login, Layer.Layer<Signer.Signer>>>();
 // @ts-expect-error capabilities are asked by a signer that sends
-SignOnly.wallet(provider, { capabilitiesRequestTimeout: "1 second" });
+SignOnly.wallet(provider, { capabilitiesTimeout: "1 second" });

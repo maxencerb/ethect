@@ -152,7 +152,7 @@ const short = Abi.encode([Abi.uint24, Abi.bool], [3000]);
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | a value is not one its type takes: out of range, of the wrong length, a field missing |
+| [`AbiError`](/reference/abi/error/) | a value is not one its type takes: out of range, of the wrong length, a field missing |
 | `AbiError` | a list of types is given another number of values |
 | `AbiError` | a type is not a Solidity type: an `Abi.fromSchema` of a Schema that was not built on the Schema of a type |
 | `AbiError` | a type is a definition Solidity has no type for: `T[0]`, a tuple of nothing, a field named `0` |

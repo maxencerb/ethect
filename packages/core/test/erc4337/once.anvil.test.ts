@@ -47,6 +47,7 @@ import {
   hurried,
   key,
   Mine,
+  overOnce,
   Owned,
   recorded,
   sentTo,
@@ -93,7 +94,7 @@ const incrementNonce = Effect.fnUntraced(function* (me: Address.Address) {
   yield* Eth.sendTransactionSync({
     from: me,
     to: EntryPoint.v06.address,
-    data: yield* Fn.encode(increment(0n)),
+    data: yield* Fn.encodeCall(increment(0n)),
   });
 });
 
@@ -1336,7 +1337,11 @@ anvil("A send that is cut while the bundler has its operation", (it) => {
         const mute = muted(arrives);
         yield* Effect.gen(function* () {
           const pay = giving(token, yield* funded);
-          const lost = yield* Effect.flip(Tx.send(pay, { timeout: "2 seconds" }));
+          // the bundler was given the operation, and says nothing
+          const lost = yield* Tx.send(pay, { timeout: "1 hour" }).pipe(
+            Effect.flip,
+            overOnce(() => mute.says.taken === 1),
+          );
           assert.instanceOf(lost, Tx.Lost);
           const pending = lost.pending as Tx.Handle;
           assert.strictEqual(pending._tag, "Handle");

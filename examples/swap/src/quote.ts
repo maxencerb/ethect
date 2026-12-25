@@ -18,12 +18,12 @@ const fee = (millionths: number): Hex.Hex => `0x${millionths.toString(16).padSta
 
 /** Every way from one token to the other: through one pool, or through two with WETH between. */
 const paths = (from: Token, to: Token): ReadonlyArray<Hex.Hex> => {
-  const direct = FEES.map((first) => Hex.concat(from.address, fee(first), to.address));
+  const direct = FEES.map((first) => Hex.concat([from.address, fee(first), to.address]));
   if (from.address === WETH || to.address === WETH) return direct;
   return [
     ...direct,
     ...FEES.flatMap((first) =>
-      FEES.map((second) => Hex.concat(from.address, fee(first), WETH, fee(second), to.address)),
+      FEES.map((second) => Hex.concat([from.address, fee(first), WETH, fee(second), to.address])),
     ),
   ];
 };

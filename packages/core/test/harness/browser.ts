@@ -30,7 +30,7 @@ export const page = Effect.fnUntraced(function* (
       dialogs.push("create");
       const passkey = await Effect.runPromise(passkeys.create({ name: publicKey!.user.name }));
       made.set(passkey.id, passkey);
-      const spki = bytes(Hex.concat(SPKI, passkey.publicKey));
+      const spki = bytes(Hex.concat([SPKI, passkey.publicKey]));
       return { id: passkey.id, response: { getPublicKey: () => spki } };
     },
     get: async ({ publicKey }: CredentialRequestOptions) => {

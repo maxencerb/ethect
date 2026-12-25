@@ -5,7 +5,6 @@
  */
 import {
   Abi,
-  AbiError,
   Call,
   CodecError,
   Err,
@@ -27,7 +26,7 @@ export const ReadFailure = Schema.Union([
   Err.schema(Revert.Reason),
   Err.schema(Revert.Panic),
   Err.schema(Revert.Unknown),
-  Err.schema(AbiError.AbiError),
+  Err.schema(Abi.Error),
   Err.schema(Transport.UnknownChain),
 ]);
 export const SendFailure = Schema.Union([

@@ -102,7 +102,7 @@ const funded = (user: Address.Address) =>
 - **Each call is a request of its own that carries the override**: one for most, two for a
   hash.
 - **The getter needs Multicall3 at that block.** Where it is not deployed, the read fails with
-  an [`AbiError`](/reference/errors/abi-error/): it returned no data.
+  an [`AbiError`](/reference/abi/error/): it returned no data.
 - **`from` and `gas` alone change nothing of the chain.** A read with only those keeps the
   plain method.
 
@@ -251,7 +251,7 @@ As [any read](/reference/call/#what-a-read-fails-with). None declares an error o
 | Error | When |
 | --- | --- |
 | [`Revert.Unknown`](/reference/revert/#what-is-unknown) | `Call.baseFee` on a chain that has no base fee |
-| [`AbiError`](/reference/errors/abi-error/) | a read with an override, at a block where Multicall3 is not deployed: nothing came back |
+| [`AbiError`](/reference/abi/error/) | a read with an override, at a block where Multicall3 is not deployed: nothing came back |
 | [`TransportError`](/reference/errors/transport-error/) | the node does not have the block the read is at: `MalformedResponse`, "The node has no block …" |
 | [`RpcError`](/reference/errors/rpc-error/), `TransportError` | the node answered with an error, or did not answer |
 

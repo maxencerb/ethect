@@ -42,7 +42,7 @@ const Manual = TestBundler.layer({ manual: true });
 const refused = <A, E, R>(sending: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Effect.flip(sending), (error) =>
     error instanceof Signer.Error
-      ? Effect.succeed({ error, refusal: Option.getOrThrow(UserOperation.refused(error)) })
+      ? Effect.succeed({ error, refusal: Option.getOrThrow(UserOperation.reasonOf(error)) })
       : Effect.die(error),
   );
 

@@ -50,7 +50,7 @@ const watched = Transport.wrapSubscriptions({
  * and is never sent a second time.
  */
 const routed = (node: string, backup: string) =>
-  Transport.custom([Transport.http(node), Transport.http(backup)], (request, [mine, other]) =>
+  Transport.routed([Transport.http(node), Transport.http(backup)], (request, [mine, other]) =>
     request.method === "eth_sendTransaction"
       ? mine.request(request)
       : mine

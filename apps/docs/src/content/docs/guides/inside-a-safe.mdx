@@ -405,7 +405,7 @@ export const signIn = (message: string) =>
 - **To sign in with Ethereum**, write the text with [`Siwe.make`](/reference/siwe/make/), and check
   it with [`Siwe.verify`](/reference/siwe/verify/) on your server, which takes the signature of a
   Safe. A nonce lasts 10 minutes there by default: give several owners
-  [a longer `lifetime`](/reference/siwe/nonces/#noncesinmemory).
+  [a longer `timeToLive`](/reference/siwe/nonces/#optionstimetolive-optional).
 - **A sign-in the user gives up in your page stays open in Safe\{Wallet}.** The next prompt fails
   with `SignerError`, and says to close that window first.
 - **Check any other message with [`Signature.verifyMessage`](/reference/signature/verify-message/)**, which asks

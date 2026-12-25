@@ -13,7 +13,8 @@ const isSame = (one: State, other: State) =>
   one._tag === other._tag &&
   (one._tag !== "Away" ||
     other._tag !== "Away" ||
-    (one.since === other.since && one.error.message === other.error.message));
+    (one.since.epochMilliseconds === other.since.epochMilliseconds &&
+      one.error.message === other.error.message));
 
 export const make: Effect.Effect<States, never, Scope.Scope> = Effect.gen(function* () {
   const said = yield* Effect.acquireRelease(

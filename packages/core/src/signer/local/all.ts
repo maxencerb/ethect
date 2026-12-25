@@ -129,7 +129,7 @@ type Built<L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>> = La
  * are an `Authorizer`, so are they together, for the accounts of those. So for `Digests`.
  */
 export const all = <const L extends ReadonlyArray<Layer.Layer<Signer | Sender, any, any>>>(
-  ...signers: L
+  signers: L,
 ): Layer.Layer<
   Signer | Sender | Extract<Layer.Success<L[number]>, Authorizer | Digests>,
   Layer.Error<L[number]>,

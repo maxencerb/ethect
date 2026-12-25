@@ -39,7 +39,7 @@ const connected = Effect.gen(function* () {
   } = {};
   const own: Relay.Relay["Service"] = {
     id: Effect.suspend(() => broken.id ?? relay.id),
-    state: relay.state,
+    changes: relay.changes,
     publish: (message) => (broken.publish ?? relay.publish)(message),
     subscribe: (topic, receive) => (broken.subscribe ?? relay.subscribe)(topic, receive),
     refresh: relay.refresh,

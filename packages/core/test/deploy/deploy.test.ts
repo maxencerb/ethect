@@ -177,7 +177,7 @@ describe("Deploy: a contract to deploy", () => {
       assert.strictEqual(deploy.mutability, "payable");
       assert.strictEqual(
         yield* Deploy.initCode(deploy(1n)),
-        Hex.concat("0x6001", Hex.padStart("0x01", 32)),
+        Hex.concat(["0x6001", Hex.padStart("0x01", 32)]),
       );
     }),
   );
@@ -226,7 +226,7 @@ describe("Deploy.deterministic", () => {
       const init = yield* Deploy.initCode(deployTreasury(...args));
       assert.deepStrictEqual(yield* Call.encode(deployment), {
         to: Deploy.factory,
-        data: Hex.concat(salt, init),
+        data: Hex.concat([salt, init]),
         value: 0n,
       });
       assert.strictEqual(deployment.data.salt, salt);

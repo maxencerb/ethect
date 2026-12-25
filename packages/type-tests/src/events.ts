@@ -1,14 +1,5 @@
 /** Past events, live events and pages of events, as an application writes them against the built package. */
-import {
-  Abi,
-  type AbiError,
-  type Address,
-  Block,
-  Ev,
-  type Hash,
-  type Hex,
-  Transport,
-} from "@ethect/core";
+import { Abi, type Address, Block, Ev, type Hash, type Hex, Transport } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 import { type Context, Effect, Schedule, Stream } from "effect";
 import { expectType, type Same } from "./assert.js";
@@ -19,7 +10,7 @@ declare const treasury: Address.Address;
 declare const nameHash: Hash.Hash;
 
 /** What every function of the events fails with: the transport's failures, or a filter value its field refuses. */
-type Failure = Transport.Error | AbiError.AbiError;
+type Failure = Transport.Error | Abi.Error;
 /** What a stream of events fails with beside: the chain is another one, or a very deep reorg came. */
 type Followed = Failure | Ev.Replaced;
 

@@ -78,8 +78,7 @@ describe("secrets", () => {
       const relayOf = (kept: KeyValueStore.KeyValueStore) =>
         Effect.map(
           Layer.build(
-            Relay.webSocket({
-              url: Redacted.make("wss://marker.example.com/?key=marker"),
+            Relay.webSocket(Redacted.make("wss://marker.example.com/?key=marker"), {
               projectId: "marker",
             }).pipe(Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)])),
           ),
@@ -188,7 +187,7 @@ describe("secrets", () => {
       const relayOf = (kept: KeyValueStore.KeyValueStore) =>
         Effect.map(
           Layer.build(
-            Relay.webSocket({ url: "wss://relay.example.com" }).pipe(
+            Relay.webSocket("wss://relay.example.com").pipe(
               Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
             ),
           ),

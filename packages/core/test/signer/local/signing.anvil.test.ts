@@ -460,7 +460,7 @@ anvil("Signer.signTransaction looks before it signs, as Tx.submit does", (it) =>
       yield* Anvil.setCode(address, code);
       yield* Eth.sendRawTransaction(delegated.raw);
       yield* Tx.wait(Tx.fromSigned(delegated));
-      assert.deepStrictEqual(yield* Delegation.of(alice.address), Option.some(address));
+      assert.deepStrictEqual(yield* Delegation.get(alice.address), Option.some(address));
     }).pipe(Effect.provide(Alice)),
   );
 
@@ -570,7 +570,7 @@ anvil("signers that sign elsewhere send", (it) => {
 
 anvil("Signer.all", (it) => {
   const Kms = Signer.fromSign(signingWith(bob.address, kms(bob)));
-  const Team = Signer.all(Alice, Kms, Signer.privateKey(keyOf(bob)));
+  const Team = Signer.all([Alice, Kms, Signer.privateKey(keyOf(bob))]);
 
   it.effect("holds every account of every signer, each once", () =>
     Effect.gen(function* () {
@@ -610,7 +610,7 @@ anvil("Signer.all", (it) => {
       const First = Signer.fromSign(signingWith(bob.address, kms(bob), seen));
       const never = Signer.fromSign(signingWith(bob.address, () => "0x"));
       yield* Signer.signMessage("hello", { from: bob.address }).pipe(
-        Effect.provide(Signer.all(Alice, First, never)),
+        Effect.provide(Signer.all([Alice, First, never])),
       );
       assert.strictEqual(seen.length, 1);
     }),
@@ -636,7 +636,7 @@ anvil("Signer.all", (it) => {
 
   it.effect("fails to be built when one of its signers does", () =>
     Effect.gen(function* () {
-      const Broken = Signer.all(Alice, Signer.privateKey(Redacted.make("not a key")));
+      const Broken = Signer.all([Alice, Signer.privateKey(Redacted.make("not a key"))]);
       const error = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(Broken)));
       assert.strictEqual(error.reason._tag, "InvalidKey");
     }),

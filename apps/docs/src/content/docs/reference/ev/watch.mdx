@@ -253,7 +253,7 @@ reads `Block.Retry` itself, or ends.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
+| [`AbiError`](/reference/abi/error/) | a value of `args` is not one its field takes: nothing was sent |
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered a request with an error that a narrower range does not avoid |
 | [`TransportError`](/reference/errors/transport-error/) | a request failed, or the transport of a socket gave up reconnecting |

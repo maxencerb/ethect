@@ -1,7 +1,6 @@
 /** `Tx.simulate`, as an application uses it before it asks for a signature. */
 import {
   Abi,
-  type AbiError,
   type Address,
   Err,
   Fn,
@@ -44,7 +43,7 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
 const burn = Fn.nonpayable<[value: _]>()("burn", { inputs: [Abi.uint256] });
 
 /** What any simulation can fail with, beyond a call that reverts. */
-type Failure = Tx.Unsupported | AbiError.AbiError | Transport.Error;
+type Failure = Tx.Unsupported | Abi.Error | Transport.Error;
 type Declared = InsufficientAllowance | ExceededMaxDeposit;
 
 // --- who sends -------------------------------------------------------------------

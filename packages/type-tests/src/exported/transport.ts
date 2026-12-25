@@ -32,7 +32,7 @@ export const shared = Transport.weighted([
   [http, 3],
   [Transport.eip1193(provider), 1],
 ]);
-export const routed = Transport.custom([either, shared], (request, [first, second]) =>
+export const routed = Transport.routed([either, shared], (request, [first, second]) =>
   request.method === "eth_sendRawTransaction" ? second.request(request) : first.request(request),
 );
 export const merged = Transport.layer(mainnet.pipe(routed));

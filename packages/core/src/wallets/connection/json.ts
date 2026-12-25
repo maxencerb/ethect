@@ -62,7 +62,7 @@ export const toJson = (state: State): string => {
  * connection as `Reconnecting`. The accounts are read in any case, lowercase as stored before as
  * well as checksummed.
  */
-export const fromJson = (text: string | undefined): Disconnected | Reconnecting =>
+export const fromJson = (text: string | null | undefined): Disconnected | Reconnecting =>
   Option.match(read(text), {
     onNone: () => disconnected,
     onSome: (stored) => {

@@ -302,5 +302,5 @@ export const asSignerError = (refusal: UserOperationRefused): SignerError =>
  * `SignerError` for every signer, and this one says why. None for a failure of another kind, and
  * for one read back from JSON, which has kept its message alone.
  */
-export const refused = (error: SignerError): Option.Option<UserOperationRefused> =>
+export const reasonOf = (error: SignerError): Option.Option<UserOperationRefused> =>
   error instanceof SignerRefused ? Option.some(error.refusal) : Option.none();

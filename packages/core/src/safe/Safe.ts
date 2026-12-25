@@ -20,8 +20,8 @@
 import { type DateTime, type Duration, Effect, type Layer, type Option, type Stream } from "effect";
 import type * as Call from "../call/Call.ts";
 import type * as Contracts from "../contract/Contract.ts";
+import type * as Abi from "../abi/Abi.ts";
 import type * as Fn from "../contract/Fn.ts";
-import type * as AbiError from "../errors/AbiError.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -201,7 +201,7 @@ export const prepare: <const Calls extends ReadonlyArray<Call.Call<any, any, any
         ? F
         : never
       : never)
-  | AbiError.AbiError
+  | Abi.Error
   | SafeError
   | Tx.Unsupported
   | Transport.Error,
@@ -410,7 +410,7 @@ export const execute: (
   | Tx.Lost
   | Signer.Rejected
   | Signer.Error
-  | AbiError.AbiError
+  | Abi.Error
   | Transport.UnknownChain
   | Transport.Error,
   Signer.Sender | Call.Reader | Transport.Transport

@@ -294,7 +294,7 @@ anvil("Safe.signer", (it) => {
       expect(
         yield* Effect.flip(Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, dan)))),
       ).toMatchObject({ _tag: "SignerError", reason: { _tag: "Unauthorized" } });
-      const both = Signer.all(signerOf(alice), signerOf(bob));
+      const both = Signer.all([signerOf(alice), signerOf(bob)]);
       const [receipt] = yield* Tx.send([pay(1n)]).pipe(
         Effect.provide(Safe.signer(safe, { owner: bob.address }).pipe(Layer.provide(both))),
       );
@@ -621,7 +621,7 @@ anvil("Safe.signer", (it) => {
       }
       expect(owner.asked).toEqual([]);
       expect((yield* Safe.info(safe)).nonce).toBe(0);
-      expect(yield* Delegation.of(alice.address)).toEqual(Option.none());
+      expect(yield* Delegation.get(alice.address)).toEqual(Option.none());
     }).pipe(Effect.provide(SafeQueue.memory)),
   );
 

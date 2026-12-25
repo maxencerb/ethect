@@ -1,7 +1,6 @@
 /** Contracts from signatures and from a JSON ABI, as an application declares and uses them. */
 import {
   Abi,
-  type AbiError,
   type Address,
   Call,
   Contract,
@@ -21,7 +20,7 @@ declare const user: Address.Address;
 declare const data: Hex.Hex;
 
 /** What any read can fail with, beyond the errors of its contract. */
-type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+type ReadError = Revert.Revert | Abi.Error | Transport.Error;
 /** What a function returns. */
 type Returned<D> = D extends Fn.Data<infer A, any, any> ? A : never;
 
@@ -270,7 +269,7 @@ expectType<
 // the name itself is no function: it has no signature of its own
 expectType<Same<typeof Erc721.safeTransferFrom.signature, undefined>>();
 // @ts-expect-error so what it returned is not decoded by hand: one of its functions is
-export const notOne = () => Fn.decode(Erc721.safeTransferFrom, data);
+export const notOne = () => Fn.decodeOutput(Erc721.safeTransferFrom, data);
 
 // a declared error is a typed failure, and an indexed field can be filtered on
 const owner = Erc721.ownerOf(1n);
@@ -389,8 +388,8 @@ expectType<
 declare const loaded: ReadonlyArray<unknown>;
 const Loose = Abi.fromJson(loaded);
 const anything = Loose["anything"];
-// each key is any of the four kinds: `Fn.is` says it is a function, which takes any arguments
-export const called = Fn.is(anything) ? anything(1n, "two", [3]) : undefined;
+// each key is any of the four kinds: `Fn.isFn` says it is a function, which takes any arguments
+export const called = Fn.isFn(anything) ? anything(1n, "two", [3]) : undefined;
 expectType<
   Same<typeof called, Fn.Data<unknown, InstanceType<Err.Any>, Fn.Mutability> | undefined>
 >();

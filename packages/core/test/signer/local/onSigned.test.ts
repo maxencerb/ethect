@@ -323,7 +323,7 @@ describe("onSigned, with a signer that sends by itself", () => {
       assert.lengthOf(node.sends, 0);
       yield* Tx.submit(payment, { from: alice.address, fields: set, onSigned });
       assert.lengthOf(saved, 1);
-    }).pipe(Effect.provide(Signer.all(Alice, Signer.wallet(provider))), node.provide);
+    }).pipe(Effect.provide(Signer.all([Alice, Signer.wallet(provider)])), node.provide);
   });
 });
 

@@ -66,7 +66,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         assert.strictEqual(yield* coinbase.opened, 2);
         assert.strictEqual((yield* Siwe.verify(again, expected)).address, alice);
       }).pipe(Effect.provide(App(coinbase)));
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("refused, connects nothing: it is one prompt for both", () =>
@@ -84,7 +84,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
         assert.strictEqual(yield* coinbase.opened, 1);
       }).pipe(Effect.provide(App(coinbase)));
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect(

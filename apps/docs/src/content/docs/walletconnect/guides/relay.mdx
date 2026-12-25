@@ -67,7 +67,7 @@ const wallet = {
 };
 
 // No project id: this relay does not ask for one.
-const Mine = Relay.webSocket({ url: "ws://localhost:8787" });
+const Mine = Relay.webSocket("ws://localhost:8787");
 
 const AppLive = WalletConnect.onRelay({
   metadata: app,

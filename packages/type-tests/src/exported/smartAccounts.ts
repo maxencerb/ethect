@@ -49,7 +49,7 @@ export const steps = {
   pack: UserOperation.pack,
   unpack: UserOperation.unpack,
   logs: UserOperation.logs,
-  refused: UserOperation.refused,
+  refused: UserOperation.reasonOf,
 };
 
 export const entryPoint = EntryPoint.Contract(EntryPoint.v08.address);

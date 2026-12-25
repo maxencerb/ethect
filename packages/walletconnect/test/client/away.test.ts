@@ -25,7 +25,7 @@ const settled = Effect.forEach(Array.from({ length: 100 }), () => Effect.yieldNo
 const relayOf = (live: LiveRelay.LiveRelay, kept: KeyValueStore.KeyValueStore) =>
   Effect.map(
     Layer.build(
-      Relay.webSocket({ url: "wss://relay.example.com" }).pipe(
+      Relay.webSocket("wss://relay.example.com").pipe(
         Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
       ),
     ),

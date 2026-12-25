@@ -28,7 +28,7 @@ export type Definitions = Readonly<Record<string, Definition>>;
 const isFunction = (definition: unknown): definition is Fn.Any =>
   typeof definition === "function" && FnTypeId in definition;
 const isEvent = (definition: unknown): definition is Ev.Any => eventOf(definition) !== undefined;
-// an error is a class `Err.make` built, as `Err.is` says
+// an error is a class `Err.make` built, as `Err.isErr` says
 const isError = (definition: unknown): definition is Err.Any => errorOf(definition) !== undefined;
 const isDefinition = (value: unknown): value is Definition =>
   isFunction(value) || isOverloaded(value) || isEvent(value) || isError(value);
