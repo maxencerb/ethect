@@ -735,6 +735,40 @@ describe("a client that takes too much", () => {
     }),
   );
 
+  it.live("has so many sockets, and the others are let in", () =>
+    Effect.gen(function* () {
+      const url = yield* serve({ limits: { socketsPerClient: 2 } });
+      const of = seed();
+      const [one] = [yield* open(url, { of }), yield* open(url, { of })];
+      assert.strictEqual((yield* (yield* open(url, { of })).closed).code, 1013);
+      yield* (yield* open(url)).ask("irn_subscribe", { topic: topic() });
+      one.close();
+      yield* one.closed;
+      yield* Effect.sleep("50 millis");
+      yield* (yield* open(url, { of })).ask("irn_subscribe", { topic: topic() });
+    }),
+  );
+
+  it.live("reads, and never says so: it is let go when there is no room for others", () =>
+    Effect.gen(function* () {
+      const url = yield* serve({ limits: { size: 20_000, unacknowledged: 20_000 } });
+      const [app, silent, good] = [
+        yield* open(url),
+        yield* open(url, { reads: false }),
+        yield* open(url),
+      ];
+      const rooms = [topic(), topic()] as const;
+      yield* silent.ask("irn_subscribe", { topic: rooms[0] });
+      yield* good.ask("irn_subscribe", { topic: rooms[1] });
+      const publish = (name: string) =>
+        app.ask("irn_publish", { topic: name, message: "m".repeat(14_000), tag: 1108, ttl: 300 });
+      assert.isTrue((yield* publish(rooms[0])).result);
+      for (let count = 0; count < 3; count++) assert.isTrue((yield* publish(rooms[1])).result);
+      const { code, reason } = yield* silent.closed;
+      assert.deepStrictEqual([code, reason], [1008, "This client does not say what it read"]);
+    }),
+  );
+
   it.live("is read more slowly, and nobody waits for it", () =>
     Effect.gen(function* () {
       const url = yield* serve({ limits: { requestsPerSecond: 80 } });
