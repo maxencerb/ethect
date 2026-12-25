@@ -45,8 +45,9 @@ export interface ConnectOptions {
   /** The methods the app calls. Default: every one that `Signer` and `Connection` send. */
   readonly methods?: ReadonlyArray<string>;
   /**
-   * How long the code is good for: five minutes at most, the default. The wallet is told, and
-   * `approval` fails with `NoAnswer` once it is over.
+   * How long the code is good for. Five minutes is the default and the most: a longer one, such as
+   * `"1 hour"`, is five minutes. The wallet is told, and `approval` fails with `NoAnswer` once it is
+   * over. One that is no duration, or none above zero, makes no code: `InvalidOption`.
    */
   readonly timeout?: Duration.Input;
   /** Told to the wallet as they are (CAIP-25). */
@@ -148,9 +149,10 @@ export const onRelay = (
  * WalletConnect on Reown's relay, the one every wallet is on. Its project id is made on
  * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. A socket
  * is open while there is something to listen to, one for all the tabs of an app: see
- * `Relay.acrossTabs`.
+ * `Relay.acrossTabs`. It gives that relay too, so that a page can say with `Relay.state` that the
+ * network is away.
  */
 export const layer = (
   options: Options & { readonly projectId: string },
-): Layer.Layer<WalletConnect, never, KeyValueStore> =>
-  Layer.provide(onRelay(options), Relays.acrossTabs(Relays.reown(options)));
+): Layer.Layer<WalletConnect | Relay, never, KeyValueStore> =>
+  Layer.provideMerge(onRelay(options), Relays.acrossTabs(Relays.reown(options)));

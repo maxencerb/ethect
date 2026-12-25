@@ -48,13 +48,15 @@ export const request = (
   });
 
 /**
- * Keeps the other tabs out of what goes by this name, until the scope closes. Without Web Locks it
- * keeps nobody out: a program that is not a page has its store for itself.
+ * Keeps the other tabs out of what goes by this name, until the scope closes, and says whether it
+ * does. Without Web Locks it keeps nobody out: a program that is not a page has its store for itself.
  */
-export const alone = (name: string): Effect.Effect<void, never, Scope.Scope> =>
+export const alone = (name: string): Effect.Effect<boolean, never, Scope.Scope> =>
   Effect.suspend(() => {
     const { locks } = (globalThis.navigator ?? {}) as Partial<Navigator>;
     return locks === undefined
-      ? Effect.void
-      : Effect.flatMap(request(locks, name), ({ got, lost }) => Effect.raceFirst(got, lost));
+      ? Effect.succeed(false)
+      : Effect.flatMap(request(locks, name), ({ got, lost }) =>
+          Effect.raceFirst(Effect.as(got, true), Effect.as(lost, false)),
+        );
   });

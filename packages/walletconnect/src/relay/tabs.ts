@@ -19,7 +19,7 @@
  * it wants, as when there is a new first tab. One that was not told is found out: a first tab that
  * does not say within 3 seconds that it heard a question has its lock taken by the tab that asked.
  * What a tab was asked before it was stopped, it does not do when it wakes: whoever asked still
- * asks, or was told since that nothing was sent.
+ * asks, or was told since that nothing was sent. Nor does it ask for a message whose time is over.
  *
  * A first tab that was closed may have sent what it was asked to publish. What the next one says of
  * it is not certain then: it is asked again, for as long as the message is good.
@@ -27,6 +27,7 @@
  * What goes between tabs is what goes through the relay: sealed messages, and no key.
  */
 import { Clock, Deferred, Effect, Exit, Latch, Queue, Scope, Stream } from "effect";
+import { endOf } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Locks from "./locks.ts";
 import { pauses } from "./pauses.ts";
@@ -83,10 +84,15 @@ type Said =
 
 interface Asked {
   readonly ask: Question;
+  /** When there is nothing left to ask, in milliseconds since 1970. */
+  readonly until: number;
   readonly done: Deferred.Deferred<void, RelayError>;
   /** Whether the first tab said lately that it is on it. */
   heard: boolean;
-  /** The tab that was on it, and whether there was another one: the word of one may come late. */
+  /**
+   * The tab that was on it, and whether it was asked for once more since, of another tab or by one
+   * that was stopped: the word of the first time may come late.
+   */
   by: string | undefined;
   passed: boolean;
 }
@@ -163,8 +169,12 @@ export const make = (
       channel.postMessage(what);
       Queue.offerUnsafe(said, what);
     };
-    const askFor = (call: number, ask: Question) =>
-      say({ _tag: "Ask", from: me, call, ask, at: clock.currentTimeMillisUnsafe() });
+    /** A tab that was stopped has its timers late: what is over by now is not asked again. */
+    const askFor = (call: number, { ask, done, until }: Asked) => {
+      const at = clock.currentTimeMillisUnsafe();
+      if (at < until) return say({ _tag: "Ask", from: me, call, ask, at });
+      Deferred.doneUnsafe(done, Exit.fail(unconfirmed("the message is no longer good")));
+    };
 
     // --- the first tab --------------------------------------------------------------------------
 
@@ -292,7 +302,7 @@ export const make = (
           if (!call.passed || call.ask._tag !== "Publish" || error.reason._tag === "Unconfirmed") {
             return Deferred.fail(call.done, error);
           }
-          // another tab that was the first may have sent it: it is asked again
+          // it may have been sent all the same, by this tab or another one: it is asked again
           return error.reason._tag === "Unreachable"
             ? Effect.void
             : Deferred.fail(call.done, unconfirmed(error.message));
@@ -308,7 +318,7 @@ export const make = (
         case "First":
           // it knows nothing of what the one before was asked
           terms++;
-          for (const [call, { ask }] of asked) askFor(call, ask);
+          for (const [call, entry] of asked) askFor(call, entry);
           return renewed.release;
         default:
           return Effect.void;
@@ -321,6 +331,8 @@ export const make = (
         const number = ++calls;
         const entry: Asked = {
           ask,
+          until:
+            ask._tag === "Publish" ? endOf(ask.message, clock.currentTimeMillisUnsafe()) : Infinity,
           done: Deferred.makeUnsafe(),
           heard: false,
           by: undefined,
@@ -329,7 +341,7 @@ export const make = (
         const again = Effect.gen(function* () {
           while (true) {
             entry.heard = false;
-            askFor(number, ask);
+            askFor(number, entry);
             yield* Effect.sleep(HEARING);
             if (!entry.heard) yield* silence.open;
           }
@@ -385,6 +397,9 @@ export const make = (
       awake: () => {
         if (awake.isOpen()) return;
         awake.openUnsafe();
+        // Asked again, a message may be sent now. What the first tab said of it before, that nothing
+        // was sent, may be on its way still.
+        for (const entry of asked.values()) entry.passed = true;
         // what was said meanwhile may never come: the first tab may be another one
         Queue.offerUnsafe(said, { _tag: "First" });
         if (inboxes.size === 0) states.set({ _tag: "Idle" });
@@ -442,9 +457,12 @@ export const make = (
       state: states.stream,
       id: relay.id,
       publish: (message) =>
-        Effect.timeoutOrElse(call({ _tag: "Publish", message }), {
-          duration: message.ttl * 1000,
-          orElse: () => Effect.fail(unconfirmed("the message is no longer good")),
+        Effect.suspend(() => {
+          const now = clock.currentTimeMillisUnsafe();
+          return Effect.timeoutOrElse(call({ _tag: "Publish", message }), {
+            duration: Math.max(0, endOf(message, now) - now),
+            orElse: () => Effect.fail(unconfirmed("the message is no longer good")),
+          });
         }),
       // the first tab is done once one of the tabs read what came, and this one may be another
       refresh: (topic) =>

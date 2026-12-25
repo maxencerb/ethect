@@ -285,7 +285,12 @@ export const make = Effect.fnUntraced(function* (options: {
     const { data, result } = opened;
     return {
       said: "error" in result ? refused(asked, result.error) : Effect.succeed(result.value),
-      learn: (session) => ({ ...session, ...Protocol.told(data) }),
+      learn: (session) => {
+        const { chains, ...rest } = Protocol.told(data);
+        // a chain it does not tell again, or not so that it can be read, keeps its node
+        const others = session.chains.filter(({ id }) => !chains.some((each) => each.id === id));
+        return { ...session, ...rest, chains: [...chains, ...others] };
+      },
     };
   });
 

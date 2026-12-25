@@ -86,6 +86,9 @@ const signIn = Schema.decodeUnknownOption(
   ]),
 );
 
+/** How long the popup hears another request once it has answered, as Coinbase documents it. */
+const LINGERS = "200 millis";
+
 /** A window the page opened, from the side of the wallet. */
 interface Shown {
   readonly tell: (message: unknown) => void;
@@ -94,11 +97,16 @@ interface Shown {
   introduced: boolean;
   /** How many requests are not answered yet. */
   waiting: number;
+  /** How many it has answered. */
+  answers: number;
+  /** Until the page lets go of it. */
+  readonly scope: Scope.Scope;
 }
 
 /**
- * The wallet's side of the protocol, over the node of the transport in context. Its popup closes
- * itself once the person has answered, as the real one does a moment later.
+ * The wallet's side of the protocol, over the node of the transport in context. Its popup hears
+ * another request for 200 ms after an answer, then closes itself, as the real one is documented to.
+ * The time is that of the program: under `TestClock`, the test adjusts it.
  *
  * Through `layer`, what the page reads at the URLs of `chains` is answered here, and no request
  * leaves the program. A page in a real browser asks those URLs itself: name a node it can reach.
@@ -206,11 +214,21 @@ export const make = (
       // The popup answers nobody it was not told of.
       if (read === undefined || !window.introduced) return Effect.void;
       window.waiting++;
-      return Effect.map(content(read), (content) => {
+      return Effect.gen(function* () {
+        const answer = yield* content(read);
         const id = crypto.randomUUID();
-        window.tell({ id, requestId: read.id, sender: keys.public, content });
+        window.tell({ id, requestId: read.id, sender: keys.public, content: answer });
         window.waiting--;
-        if (!("handshake" in read.content) && window.waiting === 0) leave(window);
+        const mine = ++window.answers;
+        if ("handshake" in read.content) return;
+        yield* Effect.sleep(LINGERS).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              if (window.waiting === 0 && window.answers === mine) leave(window);
+            }),
+          ),
+          Effect.forkIn(window.scope),
+        );
       });
     };
 
@@ -232,15 +250,21 @@ export const make = (
             closed: false,
             introduced: false,
             waiting: 0,
+            answers: 0,
+            scope: yield* Effect.scope,
           };
           shown = window;
           yield* Effect.addFinalizer(() => Effect.sync(() => leave(window)));
           window.tell({ event: "PopupLoaded", id: crypto.randomUUID() });
           return {
             post: (message) =>
-              Effect.sync(() => {
+              Effect.suspend(() => {
                 const copy: unknown = structuredClone(message);
-                if (!window.closed) Effect.runFork(receive(window, copy));
+                if (window.closed) return Effect.void;
+                // what the person approves is done, whether the page is still there or not
+                return Effect.asVoid(
+                  Effect.forkDetach(receive(window, copy), { startImmediately: true }),
+                );
               }),
             focus: Effect.void,
             closed: Effect.sync(() => window.closed),

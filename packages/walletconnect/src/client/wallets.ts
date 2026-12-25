@@ -20,6 +20,7 @@ import type * as Eip1193 from "@ethect/core/Eip1193";
 import * as Wallets from "@ethect/core/Wallets";
 import { codes, failure, make as provided, type Rejection, unsent } from "./provider.ts";
 import { type Session, WalletConnect } from "./service.ts";
+import { asked } from "./session.ts";
 
 /** The events of a session, which the wallet of the list says in its place. */
 const EVENTS = ["accountsChanged", "chainChanged", "disconnect", "message"];
@@ -87,6 +88,8 @@ const make = Effect.gen(function* () {
 
   const { emit, provider } = provided(context, (method, params) =>
     Effect.gen(function* () {
+      // before the store is read: a payment made for one chain must not leave for another
+      const chainId = used && asked.get(used)?.chain();
       const known = yield* Effect.flatMap(
         Effect.mapError(service.sessions, (error) => failure(error)),
         pick,
@@ -102,19 +105,21 @@ const make = Effect.gen(function* () {
           });
         }
       }
-      const asked = known ?? (yield* paired);
+      const session = known ?? (yield* paired);
+      const own = asked.get(session);
+      if (own !== undefined) return yield* own.ask(method, params, chainId);
       return yield* Effect.tryPromise({
-        try: () => asked.request({ method, params }),
+        try: () => session.request({ method, params }),
         catch: (error) => error as Rejection,
       });
     }),
   );
-  const request: Eip1193.Provider["request"] = (asked) => {
+  const request: Eip1193.Provider["request"] = (args) => {
     // a script that is no program of Effect has no fiber, and is refused in its place
-    const asker = asked.method === "eth_requestAccounts" ? Fiber.getCurrent() : undefined;
-    if (asker === undefined) return provider.request(asked);
+    const asker = args.method === "eth_requestAccounts" ? Fiber.getCurrent() : undefined;
+    if (asker === undefined) return provider.request(args);
     askers.add(asker);
-    return provider.request(asked).finally(() => askers.delete(asker));
+    return provider.request(args).finally(() => askers.delete(asker));
   };
 
   // --- the wallet of the list ---------------------------------------------------------------

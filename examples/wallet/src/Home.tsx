@@ -2,6 +2,7 @@ import { Effect, Stream } from "effect";
 import { type FormEvent, useMemo, useState } from "react";
 import { Address, Amount, Block, Call, type Chain, Signer, Transport } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
+import { Relay } from "@ethect/walletconnect/relay";
 import { Wallet } from "@ethect/walletconnect/wallet";
 import { useActivity } from "./activity.ts";
 import { chains, type Run, useStream } from "./ethect.ts";
@@ -13,10 +14,14 @@ const account = Stream.fromEffect(Signer.address).pipe(
   Stream.catch(() => Stream.empty), // a key always has its address
 );
 
+/** Without the relay an answer is kept, and "Done" does not mean that the app knows. */
+const away = Stream.map(Relay.state, ({ _tag }) => _tag === "Away");
+
 export function Home({ run }: { readonly run: Run }) {
   const address = useStream<Address.Address | undefined>(run, account, undefined);
   const open = useStream(run, question, undefined);
   const notice = useStream(run, notices, "");
+  const isAway = useStream(run, away, false);
   return (
     <main>
       <header>
@@ -32,6 +37,12 @@ export function Home({ run }: { readonly run: Run }) {
         </section>
       )}
       <p role="status">{notice}</p>
+      {isAway && (
+        <p role="alert">
+          The relay cannot be reached. What you answer goes out once it is back, if the app still
+          waits.
+        </p>
+      )}
       {open && <QuestionView key={open.id} question={open} />}
       <Pair run={run} />
       <Sessions run={run} />

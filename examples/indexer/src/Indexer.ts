@@ -1,6 +1,5 @@
 import { Context, Effect, Layer, Ref, Result, Schedule, Stream } from "effect";
 import { Block, Call, Erc20, Ev, Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
 import { events, label, type Page, type Source } from "./source.ts";
 import { Store } from "./Store.ts";
 
@@ -13,26 +12,6 @@ export interface Status extends Source {
 
 /** After a failure: one second, then twice as long each time, and at most thirty. */
 const patiently = Schedule.min([Schedule.exponential("1 second"), Schedule.spaced("30 seconds")]);
-
-/** Deeper than any reorg of the chains that are followed. */
-const REORG = 64n;
-
-/**
- * Where to go on from. A reorg that happened while nothing was indexing is found here: the last
- * block saved that is still on the chain is before it. And `Ev.pages` never goes back before the
- * block it starts at, so it starts lower than a reorg can reach: `save` replaces what was there.
- */
-const resume = Effect.fn("resume")(function* (source: Source) {
-  const { savedBlocks } = yield* Store;
-  for (const saved of yield* savedBlocks(source)) {
-    const block = yield* Eth.getBlockByNumber(saved.number, false);
-    if (block?.hash === saved.hash) {
-      const start = saved.number + 1n - REORG;
-      return start > source.fromBlock ? start : source.fromBlock;
-    }
-  }
-  return source.fromBlock;
-});
 
 /** The name of the token and its decimals. A token may have neither: they are optional in ERC-20. */
 const describe = Effect.fn("describe")(function* (source: Source) {
@@ -83,13 +62,16 @@ const make = (sources: ReadonlyArray<Source>) =>
       }
     });
 
-    /** The past of a source, then each new block, for as long as the program runs. */
+    /**
+     * The past of a source, then each new block, for as long as the program runs. It goes on from
+     * the last page saved, and a reorg that happened while nothing was indexing is found there.
+     */
     const follow = (source: Source) =>
       Stream.unwrap(
         Effect.gen(function* () {
           yield* describe(source);
-          const fromBlock = yield* resume(source);
-          return Ev.pages(events, { address: source.address, fromBlock });
+          const { address, fromBlock } = source;
+          return Ev.pages(events, { address, fromBlock, after: yield* store.ends(source) });
         }),
       ).pipe(
         // Before the retry: a page that could not be saved is read again, as one that was not read.

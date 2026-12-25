@@ -40,6 +40,7 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
 
       const button = useStream(CoinbaseWallet.blocked, Option.none());
       yield* eventually(() => button.renders.length === 2);
+      yield* coinbase.close;
       yield* coinbase.block(true);
       const paid = run(Tx.send({ to: bob, value: 1n }));
       yield* eventually(() => Option.isSome(last(button.renders)));
@@ -55,6 +56,7 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
       assert.isTrue(Option.isNone(last(button.renders)));
 
       // Cancel: the user said no
+      yield* coinbase.close;
       yield* coinbase.block(true);
       const given = run(Tx.send({ to: bob, value: 1n }));
       yield* eventually(() => Option.isSome(last(button.renders)));

@@ -71,7 +71,7 @@ const session = await runtime.runPromise(connect);
 
 WalletConnect on Reown's relay. Existing wallets are all on that one.
 
-- **Type:** `Layer<WalletConnect, never, KeyValueStore>`
+- **Type:** `Layer<WalletConnect | Relay, never, KeyValueStore>`
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -88,6 +88,9 @@ It needs one service:
 | Service | In a browser | On Node |
 | --- | --- | --- |
 | `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | [`KeyValueStore.layerFileSystem(directory)`](#on-node) |
+
+It gives its relay beside `WalletConnect`. Your page can then say that the network is away with
+[`Relay.state`](/walletconnect/relay/#state), and has nothing more to wire.
 
 The socket is the `WebSocket` of the platform, or what
 [`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor) opens.
@@ -126,6 +129,12 @@ const WalletConnectLive = WalletConnect.layer({
 ```
 
 Whoever reads that directory can use the sessions: keep it out of your repository.
+
+The tabs of a browser share one store, and write to it one at a time. Two programs on Node have nothing
+that keeps them apart: give each one a store of its own.
+
+A record that this version of the package cannot read is left as it is. A tab with another version of
+your app may use it. The log says so, at debug level.
 
 :::caution[The store holds keys]
 The keys of the sessions are in the store as text. In memory they are `Redacted`, and no failure, log
@@ -189,6 +198,7 @@ removed, so the address is safe to use in a link.
 | `NoAnswer` | For a code: no wallet approved before its `timeout`. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
 | `Unsupported` | The wallet approved no account on a chain that was asked, or cannot do what was asked. |
 | `InvalidUri` | A text is no WalletConnect code, or its time is over. |
+| `InvalidOption` | A `timeout` is no duration, such as `"120"`, or none above zero. No code was made. |
 | `Ended` | The session is over. Or its identity at the relay was lost: the message says which. |
 | `Closed` | The layer the session comes from is closed. Keep it open with a `ManagedRuntime`, or use the session inside the program. |
 | `Storage` | The `KeyValueStore` could not be read or written. Its error is the `cause`. |
@@ -252,6 +262,9 @@ wallet on a real phone has been tried yet, nor the current version of the kit. I
     </Case>
     <Case when="it holds a code of a page that closed, which is still good">
       <Request to="other" label="the relay" method="irn_subscribe">listens for the wallet that approves it</Request>
+      <Case when="that page gave it up">
+        <Request to="other" label="the relay" method="irn_publish">`wc_pairingDelete`: the wallet is told now</Request>
+      </Case>
     </Case>
     <Case when="a session ended while the relay was away">
       <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`: the wallet is told now</Request>

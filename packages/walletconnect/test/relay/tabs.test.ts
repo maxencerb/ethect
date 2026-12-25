@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
 import { start, store } from "../harness/app.ts";
 import { requested, until as listed } from "../harness/ask.ts";
+import { drowsy } from "../harness/clock.ts";
 import * as Page from "../harness/page.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
 import { alice, approving, scan } from "../harness/wallet.ts";
@@ -544,6 +545,70 @@ describe("two tabs of an app", () => {
       first.close();
     }),
   );
+
+  describe("a tab that wakes, and that waited for its message to be sent", () => {
+    /** A tab that is stopped as it waits. Another one is first, and says what a test has it say. */
+    const waking = (more: Partial<Relay.Outgoing>, sleeps: Effect.Effect<void>) =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const own = yield* tab(over(live, yield* store));
+        const id = yield* own.relay.id;
+        yield* stopped(id);
+        const channel = yield* Effect.acquireRelease(
+          Effect.sync(() => new BroadcastChannel(nameOf(id))),
+          (channel) => Effect.sync(() => channel.close()),
+        );
+        const asked: Array<{ readonly from: string; readonly call: number }> = [];
+        const say = (word: object) => {
+          const { call, from: to } = asked[0]!;
+          channel.postMessage({ to, call, by: "first", state: { _tag: "Connected" }, ...word });
+        };
+        channel.onmessage = ({ data }) => {
+          if (data._tag !== "Ask" || data.ask._tag !== "Publish") return;
+          asked.push(data);
+          say({ _tag: "Heard" });
+        };
+        const page = yield* Page.install;
+        const { relay } = yield* tab(Relay.acrossTabs(Layer.succeed(Relay.Relay)(own.relay)));
+        const publishing = yield* Effect.forkChild(
+          Effect.exit(relay.publish({ ...message("pay"), ...more })),
+        );
+        yield* until(() => asked.length === 1);
+        page.dispatch("pagehide");
+        yield* sleeps;
+        page.dispatch("pageshow");
+        yield* pause;
+        return { asked, publishing, say };
+      });
+
+    it.effect("does not have it sent once its time is over", () =>
+      drowsy((sleep) =>
+        Effect.gen(function* () {
+          const { asked, publishing } = yield* waking(
+            { until: LiveRelay.START + 60_000 },
+            Effect.sync(() => sleep(120_000)),
+          );
+          assert.lengthOf(asked, 1);
+          // the first time it was asked, the other tab may have done it
+          const error = yield* Effect.flip(Effect.flatten(Fiber.join(publishing)));
+          assert.strictEqual(error.reason._tag, "Unconfirmed");
+        }),
+      ),
+    );
+
+    it.effect("does not take what was said of it before for the end of it: it asked again", () =>
+      Effect.gen(function* () {
+        const { asked, publishing, say } = yield* waking({}, pause);
+        assert.lengthOf(asked, 2);
+        const why = { reason: { _tag: "Unreachable" }, message: "Nothing was sent" };
+        say({ _tag: "Done", why });
+        yield* pause;
+        assert.isUndefined(publishing.pollUnsafe());
+        say({ _tag: "Done" });
+        assert.isTrue(Exit.isSuccess(yield* Fiber.join(publishing)));
+      }),
+    );
+  });
 
   it.effect("a tab that wakes does not do what it was asked while it was stopped", () =>
     Effect.gen(function* () {

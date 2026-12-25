@@ -10,17 +10,19 @@
  *                                                            the page shows once a wallet is asked
  *   asked for again while it opens                           the same window, once it is there
  *   given up while it opens                                  closed as soon as it is there
- *   it has answered all it was asked                         the wallet closes it itself, a moment later:
- *                                                            another one opens. The browser refuses, with
- *                                                            no click: it is used again if it is still
- *                                                            there after a second
+ *   it has answered all it was asked                         the wallet keeps it 200 ms for another
+ *                                                            request, then closes it. It is used again
+ *                                                            for 150 ms. Later, another one opens. The
+ *                                                            browser refuses, with no click: it is used
+ *                                                            again if it is still there after a second
+ *   given up while it waits for the first one to go          fails, and none opens
  * PopupLoaded        the page says who it is, and the requests go out
  * PopupUnload, or the window is gone                         what waits is refused: 4001. A payment
  *                                                            that was posted may be sent: -32603
  * the page fails, and nobody else asks in it                 the window is closed
  * no PopupLoaded after `loadTimeout`                         fails, and the window is closed
- * gone before PopupLoaded    HEAD, the page's own address: does its `Cross-Origin-Opener-Policy`
- *                            cut the window off? It is named, with its cure. Else 4001
+ * gone before PopupLoaded    HEAD, the page's own address: may its `Cross-Origin-Opener-Policy`
+ *                            have cut the window off? It is named, with its cure. Else 4001
  * ```
  */
 import {
@@ -47,6 +49,12 @@ const LOOK = "500 millis";
 
 /** How long a request waits for somebody to show the button that opens the popup. */
 const LISTENER = "1 second";
+
+/**
+ * How long a window that has answered is asked again, in ms. The wallet keeps it for 200: the rest
+ * is the way there.
+ */
+const HEARS = 150;
 
 /** How long a window that has answered may take to close itself. */
 const LEAVING = "1 second";
@@ -77,8 +85,11 @@ interface Opened extends Conversation {
   readonly over: Effect.Effect<void>;
   /** How many requests are in it. */
   users: number;
-  /** Whether it has answered them all: it may close itself at any moment. */
-  leaving: boolean;
+  /**
+   * When it last answered. With nothing left to answer, it closes itself soon after. `Infinity`
+   * when it has not answered, or did not close: it is there for the next request.
+   */
+  answered: number;
 }
 
 /** A request the browser refused a window to, until somebody clicks. */
@@ -154,7 +165,7 @@ const addressOf = (url: string): Effect.Effect<URL, Failure> =>
 /** The policies that leave a window the page opened its opener. */
 const sharing = ["", "unsafe-none", "same-origin-allow-popups"];
 
-/** The policy of this page that cuts its popups off, asked of its own server. */
+/** The policy of this page, asked of its own server, when it may be what cut a popup off. */
 const cutting = Effect.fnUntraced(
   function* (ask: Ask): Effect.fn.Return<string | undefined, unknown> {
     const here = globalThis.location as Location | undefined;
@@ -187,6 +198,8 @@ export const make = Effect.fnUntraced(function* (options: {
   let current: Opened | undefined;
   let waiting: Waiting | undefined;
   let opening: Opening | undefined;
+  /** What waits for a window to go is given up with this. */
+  let leaving = Deferred.makeUnsafe<never, Failure>();
 
   /** Whoever waits for a window gets this one, or the reason there is none. */
   const settle = (exit: Exit.Exit<Opened, Failure>) =>
@@ -197,10 +210,12 @@ export const make = Effect.fnUntraced(function* (options: {
       return SubscriptionRef.set(blocked, Option.none());
     });
 
-  /** Whoever waits for a window, or for the one that opens now, gets none. */
+  /** Whoever waits for a window, for the one that opens now, or for one to go, gets none. */
   const stop = (failure: Failure) =>
     Effect.suspend(() => {
       if (opening !== undefined) opening.stopped = failure;
+      Deferred.doneUnsafe(leaving, Effect.fail(failure));
+      leaving = Deferred.makeUnsafe();
       return settle(Exit.fail(failure));
     });
 
@@ -256,7 +271,7 @@ export const make = Effect.fnUntraced(function* (options: {
       end,
       over: Effect.ignore(Deferred.await(over)),
       users: 0,
-      leaving: false,
+      answered: Infinity,
       ask: (sender, content, pays = false) => {
         let posted = false;
         const ended = Effect.mapError(Deferred.await(over), (failure) => {
@@ -271,7 +286,9 @@ export const make = Effect.fnUntraced(function* (options: {
           const request = Protocol.request(id, sender, content, yield* Clock.currentTimeMillis);
           posted = true;
           yield* page.post(request);
-          return yield* Deferred.await(answer);
+          const said = yield* Deferred.await(answer);
+          opened.answered = yield* Clock.currentTimeMillis;
+          return said;
         });
         return Effect.raceFirst(ended, answered);
       },
@@ -303,7 +320,7 @@ export const make = Effect.fnUntraced(function* (options: {
           policy === undefined
             ? closed
             : unopened(
-                `This page is served with "Cross-Origin-Opener-Policy: ${policy}", which cuts the popup of the wallet off: serve it with "same-origin-allow-popups"`,
+                `The popup of the wallet was gone before it loaded. It was closed, or the header of this page cut it off, "Cross-Origin-Opener-Policy: ${policy}": then serve it with "same-origin-allow-popups"`,
               ),
         ),
       ),
@@ -379,17 +396,21 @@ export const make = Effect.fnUntraced(function* (options: {
 
   /** Waits for a window that has answered to go. One that does not is there for the next request. */
   const leave = (window: Opened) =>
-    Effect.andThen(
-      Effect.timeoutOption(window.over, LEAVING),
-      Effect.sync(() => void (window.leaving = false)),
+    Effect.suspend(() => Effect.raceFirst(Deferred.await(leaving), window.over)).pipe(
+      Effect.timeoutOption(LEAVING),
+      Effect.andThen(Effect.sync(() => void (window.answered = Infinity))),
     );
+
+  /** Whether a window still hears what it is asked now. */
+  const hears = ({ answered, users }: Opened) =>
+    Effect.map(Clock.currentTimeMillis, (now) => users > 0 || now - answered < HEARS);
 
   /** The window of the wallet: the one that is there, or a new one. */
   const open: (method: string) => Effect.Effect<Opened, Failure> = Effect.fnUntraced(
     function* (method): Effect.fn.Return<Opened, Failure> {
       const there = current;
       if (there !== undefined && (yield* there.page.closed)) yield* there.end(closed);
-      else if (there !== undefined && !there.leaving) {
+      else if (there !== undefined && (yield* hears(there))) {
         return yield* Effect.as(there.page.focus, there);
       }
       return yield* Effect.catch(attempt, (failure) => {
@@ -408,9 +429,7 @@ export const make = Effect.fnUntraced(function* (options: {
         return ask(window).pipe(
           Effect.onExit((exit) => {
             const left = --window.users;
-            if (left > 0) return Effect.void;
-            window.leaving = true;
-            if (Exit.isSuccess(exit)) return Effect.void;
+            if (left > 0 || Exit.isSuccess(exit)) return Effect.void;
             const error = failureOf(exit.cause, "The page failed while the wallet was asked");
             return error instanceof Refused ? Effect.void : window.end(error);
           }),
