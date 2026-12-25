@@ -351,7 +351,10 @@ export const oneCounter: Signer.Nonces = {
   use: (account, chainId, send, count = 1) =>
     Effect.gen(function* () {
       const key = `${chainId}:${account}`;
-      const counted = yield* Eth.getTransactionCount(account, "pending");
+      const counted = yield* Eth.getTransactionCount(account, "pending").pipe(
+        // an answer that is no number
+        Effect.catchTag("CodecError", (error) => Effect.die(error)),
+      );
       const nonce = Math.max(next.get(key) ?? 0, counted);
       const sent = yield* send(nonce);
       next.set(key, nonce + count);
