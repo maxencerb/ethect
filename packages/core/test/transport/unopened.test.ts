@@ -219,12 +219,14 @@ describe("a WebSocket URL with a user and a password", () => {
             }),
           ),
         );
-      const read = Effect.flip(Eth.chainId());
-      yield* read.pipe(
-        Effect.andThen(read.pipe(Effect.provide(over("two")))),
-        Effect.provide(over("one")),
-      );
-      assert.sameMembers([...new Set(asked)], ["one opens one.test", "two opens two.test"]);
-    }),
+      // the layers of one program are built with one of these: what they share is built once
+      const memoMap = Layer.makeMemoMapUnsafe();
+      const scope = yield* Effect.scope;
+      for (const name of ["one", "two"]) {
+        const built = yield* Layer.buildWithMemoMap(over(name), memoMap, scope);
+        yield* Effect.flip(Eth.chainId()).pipe(Effect.provide(built));
+      }
+      assert.deepStrictEqual([...new Set(asked)], ["one opens one.test", "two opens two.test"]);
+    }).pipe(Effect.scoped),
   );
 });
