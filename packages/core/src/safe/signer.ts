@@ -33,6 +33,7 @@ import { chainId as transportChainId } from "../internal/chainId.ts";
 import { ask } from "../internal/ask.ts";
 import { setIn } from "../internal/fields.ts";
 import { leaves, own, relaying } from "../internal/limit.ts";
+import { Runs } from "../internal/runs.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -349,6 +350,8 @@ const build = Effect.fnUntraced(function* (
     const isUsed = found._tag === "Open" && found.isUsed === true;
     if (ended === undefined) return yield* waiting(handle, sent.value, isUsed);
     asked.delete(handle.id);
+    const runs = isUsed ? "used" : found._tag === "Open" ? sent.value.nonce : "never";
+    (yield* Runs)?.(handle.id, runs);
     switch (ended._tag) {
       case "Executed":
         return { _tag: "Included", hashes: [ended.hash] };

@@ -49,6 +49,7 @@ only one of the two can run.
 
 **It is the same when another account pays for the transaction.** The owner signed then too. After a
 `TxReverted`, read the `nonce` with [`Safe.status`](/reference/safe/status/), and give it to submit again.
+[`Tx.sendOnce`](/reference/tx/send-once/#from-a-safe-that-another-account-pays-for) does it by itself.
 
 ```ts
 import { Effect } from "effect";

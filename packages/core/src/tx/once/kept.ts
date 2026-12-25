@@ -10,6 +10,8 @@
  * {"_tag":"Sent","calls":"0x…","sent":{…}}          what is waited for, as `Tx.toJson` writes it. With the
  *   "raw":"0x…"                                     bytes, when a key of the program signed them
  *   "mined":["0x…"]                                 the transactions of a handle, once it gave receipts
+ * {"_tag":"Reverted","calls":"0x…","sent":{…}}      a transaction of a Safe, which reverted. Its owner
+ *                                                   signed it, and anybody can still execute it
  * ```
  *
  * `calls` says which calls these are, as one hash. `id` is of one run: what it wrote is told from what
@@ -34,6 +36,7 @@ const Kept = Schema.Union([
     raw: absent(Hex.schema),
     mined: absent(Schema.Array(Hash.schema)),
   }),
+  Schema.TaggedStruct("Reverted", { calls: Hash.schema, sent: pending }),
 ]);
 
 export type Kept = typeof Kept.Type;
