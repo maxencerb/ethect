@@ -86,9 +86,9 @@ describe("what is given for a URL", () => {
   Redacted.wipeUnsafe(wiped);
 
   const none =
-    "Transport.http was given no URL for chain 1. Give one, or leave Transport.http out: a chain with no transport is read at its public URL.";
+    "Transport.http was given no URL for Ethereum (chain 1). Give one, or leave Transport.http out: a chain with no transport is read at its public URL.";
   const unreadable =
-    "Transport.http was given a URL that cannot be read for chain 1: it starts with https://, or http://";
+    "Transport.http was given a URL that cannot be read for Ethereum (chain 1): it starts with https://, or http://";
 
   it.effect.each([
     ["undefined", mainnet.pipe(Transport.http(absent)), none],
@@ -106,12 +106,12 @@ describe("what is given for a URL", () => {
     [
       "undefined, for a chain with no public URL",
       chain(1, { rpc: { http: [] } }).pipe(Transport.http(absent)),
-      "Transport.http was given no URL for chain 1. Give one.",
+      "Transport.http was given no URL for Chain 1 (chain 1). Give one.",
     ],
     [
       "undefined, of a WebSocket",
       mainnet.pipe(Transport.webSocket(absent)),
-      "Transport.webSocket was given no URL for chain 1. Give one, or use Transport.http.",
+      "Transport.webSocket was given no URL for Ethereum (chain 1). Give one, or use Transport.http.",
     ],
     ["the word undefined", mainnet.pipe(Transport.http("undefined")), unreadable],
     ["no scheme", mainnet.pipe(Transport.http("node.test/v2/k3y")), unreadable],
@@ -129,7 +129,7 @@ describe("what is given for a URL", () => {
     [
       "no scheme, of a WebSocket",
       mainnet.pipe(Transport.webSocket("node.test/v2/k3y")),
-      "Transport.webSocket was given a URL that cannot be read for chain 1: it starts with wss://, or ws://",
+      "Transport.webSocket was given a URL that cannot be read for Ethereum (chain 1): it starts with wss://, or ws://",
     ],
   ] as const)("says what to write, before anything is sent: %s", ([, given, message]) =>
     Effect.gen(function* () {

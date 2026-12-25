@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3 } from "./deployments.ts";
 
-/** Polygon PoS. */
+/**
+ * Polygon PoS.
+ *
+ * Given no transport, it is read at a public node: `polygon.drpc.org`.
+ */
 export const polygon: Chain.Chain = Chain.make({
   id: 137,
   name: "Polygon",

@@ -642,7 +642,10 @@ describe("the chain of each member", () => {
         Effect.flip,
       );
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 8453 });
-      assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 8453");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 1 (chain 1) is on chain 8453",
+      );
       // it is not moved on from: the other member was not asked
       assert.deepStrictEqual(a.calls, ["eth_chainId", "eth_chainId", "eth_blockNumber"]);
       assert.deepStrictEqual(b.calls, []);
@@ -657,7 +660,10 @@ describe("the chain of each member", () => {
         a.fails = down;
         const error = yield* Effect.flip(Eth.blockNumber());
         assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 10 });
-        assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
+        assert.strictEqual(
+          error.message,
+          "The transport custom given for Chain 1 (chain 1) is on chain 10",
+        );
         // what was read of the wrong chain was not given, and nobody was asked in its place
         assert.deepStrictEqual([b.calls, c.calls], [["eth_chainId", "eth_blockNumber"], []]);
         // the next request asks again, and fails the same way, whatever `when` says
@@ -684,7 +690,10 @@ describe("the chain of each member", () => {
         assert.deepStrictEqual(b.calls, ["eth_chainId", "eth_blockNumber"]);
         b.fails = undefined;
         const error = yield* Effect.flip(Eth.blockNumber());
-        assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
+        assert.strictEqual(
+          error.message,
+          "The transport custom given for Chain 1 (chain 1) is on chain 10",
+        );
         assert.strictEqual(b.calls.filter((method) => method === "eth_chainId").length, 2);
       }).pipe(over(Transport.fallback([a.connector, b.connector], { cooldown: 0 })));
     }),
@@ -966,7 +975,7 @@ describe("Transport.custom", () => {
       );
       assert.strictEqual(
         error.message,
-        "The transport <redacted:backup> given for chain 1 is on chain 10",
+        "The transport <redacted:backup> given for Chain 1 (chain 1) is on chain 10",
       );
       assert.notInclude(JSON.stringify(error), key);
     }),
@@ -1006,7 +1015,10 @@ describe("a merged transport in another", () => {
       yield* Effect.gen(function* () {
         a.fails = down;
         const error = yield* Effect.flip(Eth.blockNumber());
-        assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 5");
+        assert.strictEqual(
+          error.message,
+          "The transport custom given for Chain 1 (chain 1) is on chain 5",
+        );
         assert.deepStrictEqual(asked(c), [0]);
       }).pipe(over(nested));
     }),

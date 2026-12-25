@@ -89,7 +89,7 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
   reason the node may have received it, a plain `Unreachable` included: over HTTP, a connection
   cut before the answer is one. Look for the transaction before you send another.
 - **A node on another chain is `WrongChain`.** Its message is
-  `The transport rpc.example.com given for chain 1 is on chain 8453`. It is a mistake in the
+  `The transport rpc.example.com given for Ethereum (chain 1) is on chain 8453`. It is a mistake in the
   URL: it is never asked again by the layer, and `Transport.fallback` does not move on from it.
 - **The message says how the answer starts**, by its first 100 characters, for a
   `MalformedResponse` and an `HttpStatus`. An HTML page is said by its title:

@@ -43,7 +43,8 @@ const block = Call.blockNumber.pipe(
 
 ### A chain alone
 
-A chain given without a transport is asked over HTTP, at its first public URL.
+A chain given without a transport is asked over HTTP, at its first public URL: a node that somebody
+else runs. The hover of the chain names it: `mainnet` is read at `ethereum.reth.rs`.
 
 ```ts {4-5}
 import { Transport } from "@ethect/core";
@@ -199,7 +200,7 @@ time, as the [diagram](#under-the-hood) shows.
 | Error | When |
 | --- | --- |
 | `TransportUnknownChain`, from the layer | the chain has no transport and no public URL, or `Transport.http` or `Transport.webSocket` was given a URL that is absent or cannot be read |
-| `TransportError`, reason `WrongChain`, from every request | the node is on another chain. The reason has both ids, `expected` and `actual`, and the message says them: `The transport base.example given for chain 8453 is on chain 1` |
+| `TransportError`, reason `WrongChain`, from every request | the node is on another chain. The reason has both ids, `expected` and `actual`, and the message says them: `The transport base.example given for Base (chain 8453) is on chain 1` |
 
 The first is a mistake in what the program was given, and is in the type of the layer:
 `Layer.orDie` removes it from there. The second is in the type of every request already.

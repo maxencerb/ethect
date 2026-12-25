@@ -5,6 +5,8 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Polygon Amoy, the testnet of Polygon. The first URL has all the past, the second one the state
  * of the last two minutes.
+ *
+ * Given no transport, it is read at a public node: `polygon-amoy.gateway.tenderly.co`.
  */
 export const polygonAmoy: Chain.Chain = Chain.make({
   id: 80_002,

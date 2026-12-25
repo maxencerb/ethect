@@ -85,7 +85,10 @@ it.effect("guides/custom-transports: a layer of your own is given to a chain", (
       Effect.flip,
     );
     assert.strictEqual(refused._tag, "TransportError");
-    assert.strictEqual(refused.message, "The transport custom given for chain 31337 is on chain 1");
+    assert.strictEqual(
+      refused.message,
+      "The transport custom given for Anvil (chain 31337) is on chain 1",
+    );
   }),
 );
 

@@ -33,7 +33,7 @@ anvil("Transport.chains", (it) => {
     Effect.gen(function* () {
       const error = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 31337 });
-      assert.include(error.message, "given for chain 1 is on chain 31337");
+      assert.include(error.message, "given for Ethereum (chain 1) is on chain 31337");
     }).pipe(Effect.provide(Chains)),
   );
 });
