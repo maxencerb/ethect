@@ -27,11 +27,10 @@ import { TestSafe } from "@ethect/core/testing";
 The app keeps its layers, with `page.layer` in place of
 [`SafeApp.layer()`](/reference/safe/app/layer/). Here two owners have to sign.
 
-```ts title="payment.test.ts" collapse={1-23} {27-30,34,41-42}
+```ts title="payment.test.ts" collapse={1-22} {26-28,33,40-41}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Block, Connection, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -44,7 +43,7 @@ const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 const Chain = Layer.provideMerge(Http, Node);
 const quickly = Effect.provideService(Block.Interval, "10 millis");
 

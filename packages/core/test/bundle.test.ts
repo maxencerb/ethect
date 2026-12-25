@@ -205,7 +205,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // a contract made by hand, and one parsed: none of the four
     const none = await bundled(
       `import { Abi, Contract, Fn } from ${entry("index")};
-       const balanceOf = Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 });
+       const balanceOf = Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 });
        console.log(Contract.extend(Contract.make({ balanceOf }), Abi.parse(["error Paused()"])));`,
     );
     assert.deepStrictEqual(holds(none), []);
@@ -255,7 +255,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
   it("a program ships the reader of signatures when it parses signatures, and only then", async () => {
     // a message of the reader of signatures
     const reader = "A struct has one member or more";
-    const made = `Contract.make({ pause: Fn.nonpayable()("pause", { inputs: [] }) })`;
+    const made = `Contract.make({ pause: Fn.nonpayable("pause") })`;
     const without = [
       // the functions and the events of a token and of a vault
       `import { Erc20, Erc4626 } from ${entry("index")};
@@ -689,7 +689,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
         `import { Effect } from "effect";
          import { ${imports} } from ${entry("index")};
          import { mainnet } from ${entry("chains")};
-         const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+         const asset = Fn.view("asset", { outputs: Abi.address });
          Effect.runFork(
            Call.all([asset().at("0x0000000000000000000000000000000000000002"), ${made}]).pipe(
              Effect.provide(Transport.layer(mainnet)),
@@ -700,7 +700,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notMatch(neither, oneOf);
     const named = await program(
       "Abi, Call, Fn, Transport",
-      `Fn.view()("symbol", { inputs: [], output: Abi.oneOf(Abi.string, Abi.bytes32) })().at("0x0000000000000000000000000000000000000001")`,
+      `Fn.view("symbol", { outputs: Abi.oneOf(Abi.string, Abi.bytes32) })().at("0x0000000000000000000000000000000000000001")`,
     );
     assert.match(named, oneOf);
     const erc20 = await program(
@@ -720,8 +720,8 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
          import { Abi, Call, Erc20, Fn, Transport } from ${entry("index")};
          import { mainnet } from ${entry("chains")};
          const token = Erc20("0x0000000000000000000000000000000000000001");
-         const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-         const token2 = Fn.view()("token", { inputs: [], output: Abi.address });
+         const asset = Fn.view("asset", { outputs: Abi.address });
+         const token2 = Fn.view("token", { outputs: Abi.address });
          Effect.runFork(
            Call.all([token.decimals(), ${made}]).pipe(Effect.provide(Transport.layer(mainnet))),
          );`,

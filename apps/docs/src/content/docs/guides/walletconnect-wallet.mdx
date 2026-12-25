@@ -41,10 +41,8 @@ You need four things:
   </TabItem>
 </Tabs>
 
-```ts title="wallet.ts" {20-23,32,38,65-67}
+```ts title="wallet.ts" {18-20,30,36,61-62}
 import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
 import { Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
@@ -95,8 +93,6 @@ const App = Layer.effectDiscard(
   Layer.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
   Layer.provide(Wallets.storage), // where sessions are kept
   // how a socket is opened
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-  Layer.provide(FetchHttpClient.layer),
 );
 
 export const runtime = ManagedRuntime.make(App);

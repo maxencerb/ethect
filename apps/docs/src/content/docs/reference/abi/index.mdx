@@ -205,7 +205,7 @@ const Percent = Abi.uint16.pipe(
 
 const quote = Fn.view<[fee: _]>()("quote", {
   inputs: [Percent],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 const data = Fn.encode(quote(120)); // Effect<Hex, AbiError | OverHundred>

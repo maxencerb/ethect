@@ -10,7 +10,6 @@
  * snippet gate of the docs app compiles them.
  */
 import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Semaphore, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import { Block, Connection, Signer, Transport, TransportError, Wallets } from "../../src/index.ts";
 import { AnvilNode, type TestWallet } from "../../src/testing.ts";
@@ -51,7 +50,6 @@ export const ethect = <Also = never>(
       Layer.provideMerge(remembered(options)),
       Layer.provideMerge(wallets),
       Layer.provideMerge(Transport.layer(local.pipe(Transport.http(node.httpUrl)))),
-      Layer.provide(FetchHttpClient.layer),
     );
     type Services = Layer.Success<typeof App>;
     const silent = new TransportError.TransportError({

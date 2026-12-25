@@ -10,9 +10,8 @@ extension nor the phone app, which [`Wallets.browser`](/reference/wallets/#brows
 is `@ethect/core/coinbase`. [The guide](/guides/coinbase-wallet/) adds it to an app with a wallet
 picker.
 
-```ts {9-15,25}
+```ts {8-12,24}
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -27,7 +26,7 @@ const App = Signer.connected().pipe(
     }),
   ),
   Layer.provideMerge(Transport.layer(base)),
-  Layer.provide([Wallets.storage, FetchHttpClient.layer]),
+  Layer.provide(Wallets.storage),
 );
 
 // Run it from a click: it opens the popup.

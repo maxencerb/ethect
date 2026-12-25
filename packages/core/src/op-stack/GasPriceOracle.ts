@@ -16,32 +16,32 @@ import { GAS_PRICE_ORACLE } from "./predeploys.ts";
  */
 export const getL1Fee = Fn.view<[transaction: _]>()("getL1Fee", {
   inputs: [bytes],
-  output: uint256,
+  outputs: uint256,
 });
 
 /** The most `getL1Fee` can be for a transaction of this many bytes, not signed. */
 export const getL1FeeUpperBound = Fn.view<[unsignedSize: _]>()("getL1FeeUpperBound", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 /** What the operator of the chain charges for this much gas, in wei. */
 export const getOperatorFee = Fn.view<[gasUsed: _]>()("getOperatorFee", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 /** The base fee of the L1, as the chain last heard of it. */
-export const l1BaseFee = Fn.view()("l1BaseFee", { inputs: [], output: uint256 });
+export const l1BaseFee = Fn.view("l1BaseFee", { outputs: uint256 });
 
 /** The blob base fee of the L1, as the chain last heard of it. */
-export const blobBaseFee = Fn.view()("blobBaseFee", { inputs: [], output: uint256 });
+export const blobBaseFee = Fn.view("blobBaseFee", { outputs: uint256 });
 
 /** The weight of the L1 base fee in the L1 fee. */
-export const baseFeeScalar = Fn.view()("baseFeeScalar", { inputs: [], output: uint32 });
+export const baseFeeScalar = Fn.view("baseFeeScalar", { outputs: uint32 });
 
 /** The weight of the L1 blob base fee in the L1 fee. */
-export const blobBaseFeeScalar = Fn.view()("blobBaseFeeScalar", { inputs: [], output: uint32 });
+export const blobBaseFeeScalar = Fn.view("blobBaseFeeScalar", { outputs: uint32 });
 
 /** The oracle, at its address: `GasPriceOracle.getOperatorFee(21_000n)`. */
 export const GasPriceOracle = Contract.make({

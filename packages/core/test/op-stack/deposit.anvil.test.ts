@@ -182,7 +182,7 @@ local(
   "ether sent over the bridge to who refuses it is kept by the messenger of Base, and asked for again",
   Effect.gen(function* () {
     const value = 10n ** 15n;
-    const bridgeETHTo = Fn.payable()("bridgeETHTo", {
+    const bridgeETHTo = Fn.payable("bridgeETHTo", {
       inputs: [Abi.address, Abi.uint32, Abi.bytes],
     });
     const receipt = yield* bridgeETHTo(TO, 200_000, "0x")

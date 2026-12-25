@@ -32,24 +32,22 @@ const reading = <A>(data: View<A>["data"], state: OfState["state"]): Read<A> & O
 /** A chain id as a transport gives it: a `number`. */
 const id = uint256.pipe(map({ decode: Number, encode: BigInt }));
 
-const getBlockNumber = Fn.view()("getBlockNumber", { inputs: [], output: uint256 });
-const getCurrentBlockTimestamp = Fn.view()("getCurrentBlockTimestamp", {
-  inputs: [],
-  output: uint256,
+const getBlockNumber = Fn.view("getBlockNumber", { outputs: uint256 });
+const getCurrentBlockTimestamp = Fn.view("getCurrentBlockTimestamp", {
+  outputs: uint256,
 });
-const getChainId = Fn.view()("getChainId", { inputs: [], output: id });
-const getBasefee = Fn.view()("getBasefee", { inputs: [], output: uint256 });
-const getCurrentBlockGasLimit = Fn.view()("getCurrentBlockGasLimit", {
-  inputs: [],
-  output: uint256,
+const getChainId = Fn.view("getChainId", { outputs: id });
+const getBasefee = Fn.view("getBasefee", { outputs: uint256 });
+const getCurrentBlockGasLimit = Fn.view("getCurrentBlockGasLimit", {
+  outputs: uint256,
 });
 const getEthBalance = Fn.view<[addr: _]>()("getEthBalance", {
   inputs: [address],
-  output: uint256,
+  outputs: uint256,
 });
 const getBlockHash = Fn.view<[blockNumber: _]>()("getBlockHash", {
   inputs: [uint256],
-  output: bytes32,
+  outputs: bytes32,
 });
 
 /** Reads the number of the block the read is at. */
