@@ -12,8 +12,8 @@
     "@noble/hashes": "catalog:",
     "effect": "catalog:",
     "esbuild": "0.28.2",
-    "ox": "0.14.67",
-    "tinybench": "^6.2.5",
+    "ox": "1.10.7",
+    "tinybench": "^6.2.6",
     "viem": "catalog:"
   },
   "devDependencies": {
