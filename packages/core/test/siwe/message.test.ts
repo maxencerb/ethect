@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { createSiweMessage, parseSiweMessage } from "viem/siwe";
 import { Address } from "../../src/index.ts";
 import { Siwe } from "../../src/siwe.ts";
+import { cases } from "../harness/night.ts";
 import * as Vectors from "./vectors/index.ts";
 
 const alice = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" as Address.Address;
@@ -416,6 +417,6 @@ describe("Siwe, beside viem and the reference", () => {
         },
       );
     },
-    { arbitrary: { runs: 1_000 } },
+    { arbitrary: { runs: cases({ day: 100, night: 10_000 }) } },
   );
 });

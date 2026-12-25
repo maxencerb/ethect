@@ -54,7 +54,12 @@ anvil("Siwe.verify on a node", (it) => {
       assert.strictEqual((yield* Siwe.verify(signed, expected)).address, account);
       assert.strictEqual(yield* reasonOf(Siwe.verify(signed, expected)), "Nonce");
       const another = yield* signedBy(bob, account);
-      assert.strictEqual(yield* reasonOf(Siwe.verify(another, expected)), "Signature");
+      const refused = yield* Effect.flip(Siwe.verify(another, expected));
+      assert.strictEqual(refused._tag === "SiweRefused" && refused.reason._tag, "Signature");
+      assert.strictEqual(
+        refused.message,
+        `The signature of this message is not of the key of ${account}, and no contract there, on chain ${ANVIL}, says it is its own`,
+      );
       const elsewhere = yield* signedBy(alice, account, 1);
       assert.strictEqual(
         yield* reasonOf(Siwe.verify(elsewhere, { domain: "app.example.com" })),

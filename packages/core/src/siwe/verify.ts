@@ -148,7 +148,7 @@ export const verify: (
   if (!(yield* isSigned(message, signature))) {
     return yield* refuse(
       { _tag: "Signature" },
-      `The signature is not one of ${address} for this message`,
+      `The signature of this message is not of the key of ${address}, and no contract there, on chain ${message.chainId}, says it is its own`,
     );
   }
   if (!(yield* nonces.take(message.nonce))) {

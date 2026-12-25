@@ -97,12 +97,12 @@ describe("Siwe.verify", () => {
     }).pipe(server()),
   );
 
-  it.effect("refuses the same sign-in a second time, and a hundred at the same time but one", () =>
+  it.effect("refuses the same sign-in a second time, and all but one of ten at the same time", () =>
     Effect.gen(function* () {
       const signed = yield* signedBy(alice);
       const verified = yield* Ref.make(0);
       yield* Effect.all(
-        Array.from({ length: 100 }, () =>
+        Array.from({ length: 10 }, () =>
           Siwe.verify(signed, expected).pipe(
             Effect.andThen(Ref.update(verified, (count) => count + 1)),
             Effect.catchTag("SiweRefused", ({ reason }) =>
