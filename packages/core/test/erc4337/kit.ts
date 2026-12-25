@@ -145,7 +145,7 @@ const LIMIT = 30_000;
 
 /**
  * A clock on which a pause is over at once: minutes of patience take no time in a test. A limit
- * is over after a second, since what it is put on is a real process that has to answer.
+ * is over after three seconds, since what it is put on is a real process that has to answer.
  */
 export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Clock.clockWith((real) => {
@@ -165,7 +165,7 @@ export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         });
         return until - now < LIMIT
           ? Effect.andThen(over, Effect.yieldNow)
-          : Effect.andThen(real.sleep(Duration.seconds(1)), over);
+          : Effect.andThen(real.sleep(Duration.seconds(3)), over);
       },
     } as Clock.Clock);
   });
