@@ -242,9 +242,10 @@ request. How many a status takes depends on where the withdrawal is:
 | `ReadyToFinalize` | 2 |
 | `ChallengePeriod` | 3 |
 | `WaitingToProve` | 4 |
-| `ReadyToProve` | 5. Up to 11 for a withdrawal of months ago on Base |
+| `ReadyToProve` | 5. Up to 12 on Base, once the withdrawal is some hours old |
 
-One more when several accounts proved it, and one more when the claim of its proof fell.
+One more when several accounts proved it, and one more when the claim of its proof fell. Two more
+when somebody filled the end of the list with games the portal does not trust.
 
 <Requests>
   <Request to="node" label="node of Ethereum" method="eth_call">the portal: finalised, paused, its delays, the number of proofs and who made the first</Request>
@@ -257,6 +258,6 @@ One more when several accounts proved it, and one more when the claim of its pro
     <Request to="node" label="node of Ethereum" method="eth_call">how its game goes</Request>
   </Case>
   <Case when="there is none, or its game fell">
-    <Request to="node" label="node of Ethereum" method="eth_call" repeat="2 to 9">the last twenty games, what each is about, and how those that cover the withdrawal go. For an old withdrawal, the first games made after it too</Request>
+    <Request to="node" label="node of Ethereum" method="eth_call" repeat="2 to 10">the last twenty games, whether the portal trusts each, what it is about, and how those that cover the withdrawal go. For an old withdrawal, the first games made after it too</Request>
   </Case>
 </Requests>

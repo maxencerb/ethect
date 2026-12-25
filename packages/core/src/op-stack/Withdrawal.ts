@@ -379,9 +379,10 @@ export const describe: (withdrawal: Withdrawal) => Moved = described;
  * ```text
  * service   Call.Reader, Transport, of the L1
  * RPC       eth_call, several reads in each: 1 when it is finalised, 2 for a token; 2 when it can be
- *           finalised, 3 while its proof waits; 4 before there is a claim, 5 to 11 to choose one,
- *           11 being for a withdrawal of months ago on Base. When several accounts proved it, one
- *           more, and one more when the claim of its proof fell
+ *           finalised, 3 while its proof waits; 4 before there is a claim, 5 to choose one, and up
+ *           to 12 on Base once the withdrawal is some hours old. One more when several accounts
+ *           proved it, one more when the claim of its proof fell, and two more when the last games
+ *           of the chain are of a type the portal does not trust
  * ```
  */
 export const status: (

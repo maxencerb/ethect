@@ -188,6 +188,61 @@ describe("a game is one to prove with", () => {
     }),
   );
 
+  it.effect("though a stranger fills the end of the list with games nobody trusts", () =>
+    Effect.gen(function* () {
+      const stranger = { type: 0, respected: false, sequence: 5_000n };
+      const made = (ago: bigint): L1.Game => ({
+        createdAt: NOW - ago * HOUR,
+        sequence: NOW - ago * HOUR - 60n,
+      });
+      const trusted = [30n, 5n, 4n, 3n, 2n, 1n].map(made);
+      const ask = (games: ReadonlyArray<L1.Game>, of = withdrawal) =>
+        L1.make({ type: SUPER, games, proofs: [] }).status(of);
+      // the withdrawal is of two hours ago: only the last trusted game covers it
+      for (const strangers of [1, 19, 20, 60]) {
+        const games = [...trusted, ...Array.from({ length: strangers }, () => stranger)];
+        assert.deepStrictEqual(placesOf(yield* ask(games)), [5], `${strangers}`);
+        // and the pace is that of the trusted ones
+        const late = { ...withdrawal, timestamp: NOW - 60n };
+        const waiting = yield* ask(games, late);
+        assert.deepStrictEqual(waiting, yield* ask(trusted, late), `${strangers}`);
+        assert(waiting._tag === "WaitingToProve");
+        assert.isDefined(waiting.until);
+      }
+    }),
+  );
+
+  it.effect("the newest and the oldest of those that are trusted, between two types", () =>
+    Effect.gen(function* () {
+      // one of the other type after each, and four after the last
+      const games = Array.from({ length: 20 }, (_, index): L1.Game => ({
+        createdAt: NOW - BigInt(100 - 4 * index) * 60n,
+        ...(index % 5 !== 0 && { type: 0, respected: false, sequence: 5_000n }),
+      }));
+      const l1 = L1.make({ type: SUPER, games, proofs: [] });
+      const places = placesOf(yield* l1.status(withdrawal));
+      assert.sameMembers(places, [0, 5, 10, 15]);
+    }),
+  );
+
+  it.effect("no older one when the oldest that was read is of before the withdrawal", () =>
+    Effect.gen(function* () {
+      const games = Array.from({ length: 60 }, (_, index) => ({
+        createdAt: NOW - BigInt(60 - index) * HOUR,
+        sequence: NOW - BigInt(60 - index) * HOUR - HOUR,
+        clock: 60n * DAY,
+      }));
+      const at = (ago: bigint) => ({ ...withdrawal, timestamp: NOW - ago * HOUR });
+      // the oldest of the twenty is made after this one, and is about a time before it
+      const recent = L1.make({ type: SUPER, games, proofs: [] });
+      yield* recent.status({ ...withdrawal, timestamp: NOW - 20n * HOUR - HOUR / 2n });
+      assert.strictEqual(recent.requests(), 5);
+      const old = L1.make({ type: SUPER, games, proofs: [] });
+      assert.strictEqual(placesOf(yield* old.status(at(50n)))[0], 11);
+      assert.isAbove(old.requests(), 5);
+    }),
+  );
+
   it.effect("an older one that ends sooner, though the newest of the list lies", () =>
     Effect.gen(function* () {
       const games = Array.from({ length: 60 }, (_, index) => ({
@@ -486,6 +541,21 @@ describe("the delays of a chain", () => {
       assert.deepStrictEqual(yield* afterProof(recent), expected);
       // one that is older is not looked at
       assert.deepStrictEqual(yield* afterProof([ends(700n), ...recent, ends(24n)]), expected);
+    }),
+  );
+
+  it.effect("are those of the type that is trusted, whatever a stranger makes", () =>
+    Effect.gen(function* () {
+      const stranger = { type: 0, respected: false, clock: 900n * HOUR };
+      const slow = { clock: 90n * HOUR };
+      const expected = Duration.sum(hours(90 + 84), sec(1));
+      for (const strangers of [3, 20, 60]) {
+        const games = [slow, ...Array.from({ length: strangers }, () => stranger)];
+        assert.deepStrictEqual(yield* afterProof(games), expected, `${strangers}`);
+        // one that was of that type before the type was trusted is not looked at
+        const early = { respected: false, clock: 900n * HOUR };
+        assert.deepStrictEqual(yield* afterProof([slow, early]), expected);
+      }
     }),
   );
 
