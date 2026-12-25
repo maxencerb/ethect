@@ -138,6 +138,10 @@ sent by both can be the same operation, which runs once.
 - **One that the bundler lost ends the wait with [`TxLost`](/reference/tx/failures/#txlost)**, reason
   `UnknownBatch`, once the bundler has not known it for two minutes. It may still run: look at the
   balance before you send again. While the bundler has it, the wait goes on, as for a transaction.
+- **A read that failed is no proof.** While the node does not answer, nothing is called lost. The
+  look is made again at the next block, and after a minute of this the wait fails with a
+  `SignerError` that names the request, as `eth_getLogs`. A node that refuses the question for good
+  leaves only the bundler to ask: the message of `TxLost` then names what was refused.
 - **A first operation in doubt is given again.** Each send behind it first hands the bundler the
   same signed operation. It has the same hash, so it runs once. If that is no use, the send is
   refused, and the message says that nobody knows whether the first one is on its way.
@@ -146,10 +150,10 @@ sent by both can be the same operation, which runs once.
   reloaded does it. The new operation takes the same nonce, so the chain runs one of the two.
 - **After a refusal, the account is looked for again.** A reorganization can take away the block
   that deployed it. The send then starts again, and deploys it.
-- **A signer built again knows none of its earlier operations.** Of a handle you kept, it has what
-  the bundler says, and never answers `dropped`: what the bundler does not know is lost after two
-  minutes. Keep one signer for as long as a person is signed
-  in.
+- **A signer built again finds an operation by its hash**: at the bundler, then in the logs of the
+  entry point, 10,000 blocks back. It does not know the nonce of that operation, so it never
+  answers `dropped`: one that can never run is lost after two minutes. Keep one signer for as long
+  as a person is signed in.
 
 ## Errors
 
@@ -209,10 +213,14 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
     <Case when="none, or no answer">
       <Request to="node" method="eth_call">is its nonce used?</Request>
       <Request to="node" method="eth_blockNumber">if it is: up to which block the logs are read. The next look starts 64 blocks below it</Request>
-      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`, with the transaction of that one. A node that refuses says nothing</Request>
+      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`, with the transaction of that one. When the node does not answer, the look fails and names this request</Request>
       <Request to="node" method="eth_getCode">if not, for one that deploys its account: is that there without it?</Request>
       <Request to="node" method="eth_getLogs">if it is: which operation deployed it. This one is `dropped`, with the transaction of that one</Request>
       <Request to="node" method="eth_getCode">when no log says it: was it there 10 blocks ago? This one is then `dropped`, and `pending` until then</Request>
+    </Case>
+    <Case when="none, for an operation of a signer that was built before">
+      <Request to="node" method="eth_blockNumber">up to which block the logs are read</Request>
+      <Request to="node" method="eth_getLogs">did it run? In the last 64 blocks, then 1,000, then 10,000. The next look starts 64 blocks below the last one</Request>
     </Case>
     <Case when="the chain says nothing of it either">
       <Request to="other" label="the bundler" method="eth_getUserOperationByHash">does it still have it?</Request>

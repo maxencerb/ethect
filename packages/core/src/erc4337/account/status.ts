@@ -6,9 +6,8 @@
  * node      eth_getTransactionReceipt(transaction)
  *             the logs of the entry point           → included, or reverted and with what: a call,
  *                                                     or a paymaster that could not take its due
- *   the bundler has no receipt, does not answer, or names a transaction that has nothing of it,
- *   and this program sent the operation:
- * node      operation/fate.ts                       its nonce is used by it: as above
+ *   the bundler has no receipt, does not answer, or names a transaction that has nothing of it:
+ * node      operation/fate.ts                       it ran: as above
  *                                                   by another one, or that one deployed the
  *                                                   account                             → dropped,
  *                                                   and which transaction has that one
@@ -17,6 +16,9 @@
  *                                                   and less than that                  → pending
  *                                                   nobody says                         → below
  *                                                   (the next look starts where this one ended)
+ *                                                   the node did not answer, and the bundler
+ *                                                   does not know it either: nobody can say
+ *                                                                                       → the failure
  * bundler   eth_getUserOperationByHash(hash)        it has it, or does not say          → pending
  *                                                   it does not                         → unknown
  *   unknown for a minute: each bundler of a list, by its hash and
@@ -27,6 +29,9 @@
  *   unknown for two minutes, and at 3 looks in a row since both are asked               → UnknownBatch
  * ```
  *
+ * An operation this program did not send is one of a page that was opened again: its hash is all that
+ * is known, and the node is asked whether it ran, in the last 64 blocks, then 1,000, then 10,000.
+ *
  * That the operation ran, what it did and which logs are its own is read from the receipt the
  * node gives.
  */
@@ -34,6 +39,7 @@ import { Clock, Effect, Predicate, Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
 import type { CodecError } from "../../errors/CodecError.ts";
 import { ask as answered } from "../../internal/ask.ts";
+import * as Bounded from "../../internal/bounded.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import {
@@ -49,7 +55,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { FORGOTTEN, isSure, seen, type Sign } from "../../tx/wait/signs.ts";
 import { ask, type Bundler } from "../bundler/service.ts";
-import { fateOf } from "../operation/fate.ts";
+import { fateOf, FURTHER, type Given, type Unread, unreadBecause } from "../operation/fate.ts";
 import { type Outcome, outcomeOf } from "../operation/logs.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
 import type { First } from "./first.ts";
@@ -193,11 +199,11 @@ const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
         // a bundler that does not say proves nothing
         Effect.orElseSucceed(() => undefined),
       );
-  if (said === undefined) return { isForgotten: false };
+  if (said === undefined) return { isKnown: undefined, isForgotten: false };
   const { isHeld, transaction } = said;
   if (isHeld) {
     unknown.delete(hash);
-    return { isForgotten: false, transaction };
+    return { isKnown: true, isForgotten: false, transaction };
   }
   const now = yield* Clock.currentTimeMillis;
   // read again: somebody else who looks may have found it meanwhile
@@ -205,16 +211,21 @@ const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
   // counted once all are asked: one answer decides nothing when the machine slept since the last
   const sign = isLate ? seen(before, now) : before;
   unknown.set(hash, sign);
-  return { isForgotten: isSure(sign, now, FORGOTTEN), transaction };
+  return { isKnown: false, isForgotten: isSure(sign, now, FORGOTTEN), transaction };
 });
 
 /** The operations the bundler did not know at the last look, and since when. */
 export type Unknown = Map<Hash.Hash, Sign>;
 
+/** What is asked of the node about an operation, and from which block on. */
+export interface Looked extends Pick<Given, "nonce" | "deploys" | "since" | "reaches"> {}
+
 /** What a signer keeps of its operations: each look at one of them is told to it. */
 export interface Kept extends Pick<First<unknown, unknown>, "over"> {
   readonly lanes: Lanes;
   readonly unknown: Unknown;
+  /** The operations it did not send, and was asked about. */
+  readonly others: Bounded.Bounded<Hash.Hash, Looked>;
 }
 
 export const statusOf: (
@@ -222,7 +233,7 @@ export const statusOf: (
   kept: Kept,
   hash: Hash.Hash,
 ) => Effect.Effect<Tx.Handle.Status, AbiError | SignerError | Error, Bundler | Transport> =
-  Effect.fnUntraced(function* (account, { lanes, over, unknown }, hash) {
+  Effect.fnUntraced(function* (account, { lanes, over, unknown, others }, hash) {
     const { address: sender, entryPoint } = account;
     /** What was found of it, told to what the signer keeps. */
     const told = ({ status, usedAt }: Found): Tx.Handle.Status => {
@@ -232,14 +243,22 @@ export const statusOf: (
       return status;
     };
     const said = yield* Effect.result(ask(answered(getUserOperationReceipt(hash))));
-    const named = Result.isSuccess(said) ? said.success?.receipt.transactionHash : undefined;
+    let named = Result.isSuccess(said) ? said.success?.receipt.transactionHash : undefined;
     const flight = lanes.flight(hash);
     let found = named && (yield* inside(account, named, hash));
-    if (found === undefined && flight !== undefined) {
-      const fate = yield* fateOf({ entryPoint, sender, hash, ...flight });
+    let unread: Unread | undefined;
+    if (found === undefined) {
+      const looked: Looked = flight ??
+        Bounded.get(others, hash) ?? {
+          deploys: false,
+          reaches: FURTHER,
+        };
+      const fate = yield* fateOf({ entryPoint, sender, hash, ...looked });
       switch (fate._tag) {
         case "ran":
           found = yield* inside(account, fate.transaction, hash);
+          // the logs are there before the receipt
+          named = fate.transaction;
           break;
         case "over": {
           const { by, usedAt } = fate;
@@ -254,20 +273,37 @@ export const statusOf: (
           found = { status: pending };
           break;
         case "open":
-          if (fate.seen !== undefined) flight.since = fate.seen;
+          unread = fate.unread;
+          if (fate.seen === undefined) break;
+          if (flight === undefined) {
+            const { nonce, deploys } = looked;
+            Bounded.set(others, hash, { nonce, deploys, since: fate.seen });
+          } else flight.since = fate.seen;
       }
     }
     if (found !== undefined) return told(found);
     // the node has nothing of it yet: what the bundler could not say may be the reason
-    if (Result.isFailure(said)) return yield* said.failure;
     if (named !== undefined) return pending;
-    const { isForgotten, transaction } = yield* lookUp(hash, unknown);
+    if (Result.isFailure(said)) return yield* said.failure;
+    const { isKnown, isForgotten, transaction } = yield* lookUp(hash, unknown);
     const late = transaction && (yield* inside(account, transaction, hash));
     if (late !== undefined) return told(late);
+    // it may be in a block all the same: that nobody knows it is not said before the node is heard
+    if (!isKnown && unread !== undefined && !unread.isRefused) {
+      const { why } = unread;
+      const asked = isKnown === undefined ? "did not say whether it has" : "does not know";
+      return yield* new SignerError({
+        reason: { _tag: "Unknown" },
+        message: `The bundler ${asked} the operation ${hash}, and ${unreadBecause(unread)}`,
+        ...(why._tag === "RpcError" && { cause: why }),
+      });
+    }
     if (isForgotten) {
       return yield* new SignerError({
         reason: { _tag: "UnknownBatch" },
-        message: `The bundler does not know the operation ${hash}, and the chain does not show that it ran`,
+        message: `The bundler does not know the operation ${hash}, and ${
+          unread === undefined ? "the chain does not show that it ran" : unreadBecause(unread)
+        }`,
       });
     }
     return pending;

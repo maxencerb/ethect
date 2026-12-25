@@ -36,7 +36,7 @@ import { Bundler, ask as toBundler } from "../bundler/service.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
 import type { UserOperation } from "../UserOperation.ts";
 import { asked } from "./asked.ts";
-import { fateOf, FURTHER } from "./fate.ts";
+import { fateOf, FURTHER, unreadBecause } from "./fate.ts";
 import { deploys } from "./forms.ts";
 import { hash } from "./hash.ts";
 import { heldBy } from "./reads.ts";
@@ -137,14 +137,17 @@ export const sent = (
           reaches: FURTHER,
         }),
       ).pipe(
-        Effect.map(({ _tag }) => _tag),
         // a node that does not say proves nothing
-        Effect.catch(() => Effect.succeed("open" as const)),
+        Effect.catch(({ message }) =>
+          Effect.succeed({ _tag: "asked", why: `the node did not say: ${message}` } as const),
+        ),
         Effect.flatMap((fate) => {
-          if (fate === "ran") return Effect.succeed(sure);
-          return lost || (fate === "open" && isSpent(refusal))
-            ? maybe(refusal.message)
-            : Effect.fail(refusal);
+          if (fate._tag === "ran") return Effect.succeed(sure);
+          const isOpen = fate._tag === "open" || fate._tag === "asked";
+          if (!lost && !(isOpen && isSpent(refusal))) return Effect.fail(refusal);
+          const why =
+            fate._tag === "asked" ? fate.why : isOpen && fate.unread && unreadBecause(fate.unread);
+          return maybe(why ? `${refusal.message}, and ${why}` : refusal.message);
         }),
       );
 

@@ -3,7 +3,7 @@
  * nodes that lose their answers, that are behind, and that say what is wrong.
  */
 import { assert } from "@effect/vitest";
-import { Clock, Context, Deferred, Effect, Fiber, Layer, Logger } from "effect";
+import { Clock, Context, Deferred, Effect, Fiber, Layer, Logger, Result } from "effect";
 import { anvil as anvilChain } from "../../src/chains.ts";
 import { uint192 } from "../../src/abi/types/integers.ts";
 import * as Fn from "../../src/contract/Fn.ts";
@@ -494,7 +494,11 @@ anvil("A payment is made once", (it) => {
             "Unknown",
             "Unknown",
             "Unknown",
-            ...Array(5).fill("pending"),
+            "pending",
+            "pending",
+            "pending",
+            "pending",
+            "pending",
             "UnknownBatch",
           ]);
         }).pipe(Effect.provide(Mine()), forgetting);
@@ -631,7 +635,8 @@ anvil("A payment is made once", (it) => {
 
   /**
    * The page of a payment that ran is opened again: it has the handle, and nothing else. Its Alto
-   * has a status of the operation, and may have a receipt.
+   * has a status of the operation, and may have a receipt. The node does not show it: it is further
+   * below than what is looked through.
    */
   const reopened = <A, E, R>(
     seen: (page: {
@@ -665,12 +670,96 @@ anvil("A payment is made once", (it) => {
           : request(method, params);
       });
       const clock = aheadOfTime();
+      const unseen = betweenNode(
+        (request) => (method, params) =>
+          method === "eth_getLogs" ? Effect.succeed([]) : request(method, params),
+      );
       yield* seen({ clock, ran, says, look: whatIsSaid(clock, pending) }).pipe(
         Effect.provide(Mine()),
         alto,
+        unseen,
       );
     }).pipe(Effect.provide(Manual));
   const nowhere = `0x${"ab".repeat(32)}` as Hash.Hash;
+
+  /** A payment that ran, a bundler that forgot it, and what the node answers to `eth_getLogs`. */
+  const forgotten = Effect.fnUntraced(function* (says: {
+    logs?: Effect.Effect<never, Transport.Error> | undefined;
+  }) {
+    const { token } = yield* setup;
+    let isForgotten = false;
+    const forgetting = between(
+      (request) => (method, params) =>
+        isForgotten && method.startsWith("eth_getUserOperation")
+          ? Effect.succeed(null)
+          : request(method, params),
+    );
+    const refusing = betweenNode(
+      (request) => (method, params) =>
+        (method === "eth_getLogs" ? says.logs : undefined) ?? request(method, params),
+    );
+    const clock = aheadOfTime();
+    /** What ten minutes of looks at it say, each once. */
+    const looks = (pending: Tx.Pending) =>
+      Effect.gen(function* () {
+        const said = new Set<string>();
+        for (const _ of Array(20)) {
+          const one = yield* Effect.result(clock.provide(lookAt(pending)));
+          said.add(
+            Result.isSuccess(one)
+              ? one.success._tag
+              : `${one.failure._tag === "SignerError" ? one.failure.reason._tag : one.failure._tag}: ${one.failure.message}`,
+          );
+          yield* clock.skip(TWO_MINUTES / 4);
+        }
+        return [...said];
+      });
+    return yield* Effect.gen(function* () {
+      const { pending } = yield* waiting(token);
+      yield* bundled;
+      isForgotten = true;
+      return {
+        inSession: yield* looks(pending),
+        opened: yield* looks(pending).pipe(Effect.provide(Mine())),
+      };
+    }).pipe(Effect.provide(Mine()), forgetting, refusing);
+  });
+
+  it.effect("and not when its page is opened again, and the bundler has forgotten it", () =>
+    Effect.gen(function* () {
+      const { inSession, opened } = yield* forgotten({});
+      assert.deepStrictEqual([inSession, opened], [["included"], ["included"]]);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  for (const [what, logs] of [
+    ["has too many requests: HTTP 429", httpStatus(429)],
+    ["has too many requests, and says so", answered(-32005, "Too many requests")],
+    ["is restarted: HTTP 503", httpStatus(503)],
+    ["does not answer", silence],
+  ] as const) {
+    it.effect(`and not because the node ${what}: each look fails, and says at what`, () =>
+      Effect.gen(function* () {
+        const { inSession, opened } = yield* forgotten({ logs });
+        for (const [said, ...others] of [inSession, opened]) {
+          assert.match(said!, /^Unknown: .* 0x[0-9a-f]{64}, and .*: eth_getLogs failed with "/);
+          assert.deepStrictEqual(others, []);
+        }
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
+
+  it.effect("and is lost when the node never says it, with what it refuses", () =>
+    Effect.gen(function* () {
+      const refused = answered(-32600, "eth_getLogs is limited to a range of 10 blocks");
+      const { inSession, opened } = yield* forgotten({ logs: refused });
+      for (const [first, second, ...others] of [inSession, opened]) {
+        assert.strictEqual(first, "pending");
+        assert.match(second!, /^UnknownBatch: .*: eth_getLogs failed with "eth_getLogs is limited/);
+        assert.deepStrictEqual(others, []);
+      }
+    }).pipe(Effect.provide(Manual)),
+  );
 
   it.effect("and not when Alto names the transaction it is in, though it has no receipt", () =>
     reopened(
@@ -1076,7 +1165,8 @@ anvil("UserOperation.send, for an operation whose nonce another one used", (it) 
       const { said, layer } = warnings();
       const hash = yield* provide(send).pipe(Effect.provide(layer));
       assert.match(hash, /^0x[0-9a-f]{64}$/);
-      assert.strictEqual(said.length, 1);
+      assert.lengthOf(said, 1);
+      assert.match(said[0]!, /AA25.*eth_getLogs failed with "eth_getLogs is limited/);
       assert.deepStrictEqual(from, [64n, 1_000n]);
     }).pipe(Effect.provide(TestBundler.layer())),
   );

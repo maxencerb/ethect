@@ -37,7 +37,8 @@ export interface Lane {
 }
 
 /** An operation this program sent: what the chain is asked about it. */
-export interface Flight extends Pick<Given, "nonce" | "deploys"> {
+export interface Flight extends Pick<Given, "deploys"> {
+  readonly nonce: bigint;
   readonly lane: Lane;
   /** Where the next look for it starts: the block it was given at, then the last one looked at. */
   since: bigint;

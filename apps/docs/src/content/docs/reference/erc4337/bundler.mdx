@@ -48,12 +48,10 @@ A bundler serves the few methods of ERC-7769. Your reads go to your node, and so
 and the receipt of an operation. Many services have both at one URL: give that URL twice.
 :::
 
-:::caution[Two services have two pools]
-An operation waits at the one service that took it, and the other one does not know it. When the
-first of a `fallback` was down as you sent, and answers again, [`Tx.wait`](/reference/tx/wait/) can
-end as `TxLost` after two minutes though the second one still has the operation. The balance does not
-show it: before you pay again, ask the second one for it with
-[`getUserOperationByHash`](/rpc/bundlerrpc/#getuseroperationbyhash).
+:::note[Two services have two pools]
+An operation waits at the one service that took it, and the other one does not know it. So
+[`Tx.wait`](/reference/tx/wait/) asks each service of the list before it says that an operation is
+lost: one that has it is enough, and one that does not answer proves nothing.
 :::
 
 ## Fees

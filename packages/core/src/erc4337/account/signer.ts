@@ -17,6 +17,7 @@
  */
 import { Effect, type Layer, Predicate } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
+import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -46,10 +47,13 @@ import type { Fees, UserOperation } from "../UserOperation.ts";
 import { wrapped } from "./erc6492.ts";
 import * as First from "./first.ts";
 import * as Lanes from "./lanes.ts";
-import { statusOf, type Unknown } from "./status.ts";
+import { type Kept, statusOf, type Unknown } from "./status.ts";
 
 /** How long a send waits for the first operation of its account. */
 const PATIENCE = "2 minutes";
+
+/** How many operations that it did not send are kept, for who asks about one of them again. */
+const REMEMBERED = 1_024;
 
 /** The kind of the handles it gives: the id of one is the hash of an operation. */
 const KIND = "erc4337";
@@ -148,6 +152,7 @@ const make = Effect.fnUntraced(function* (
   const held = holds(address);
   const lanes = Lanes.make(account, firstNonceKey);
   const unknown: Unknown = new Map();
+  const others: Kept["others"] = Bounded.make(REMEMBERED);
 
   const handleOf = (id: Hash.Hash): Tx.Handle => ({
     _tag: "Handle",
@@ -312,7 +317,7 @@ const make = Effect.fnUntraced(function* (
               `A smart account gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
             ),
           )
-        : statusOf(account, { lanes, over, unknown }, handle.id as Hash.Hash).pipe(
+        : statusOf(account, { lanes, over, unknown, others }, handle.id as Hash.Hash).pipe(
             Effect.provideService(Bundler, bundler),
             Effect.mapError((error) => {
               if (error._tag === "SignerError") return error;
