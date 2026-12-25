@@ -116,6 +116,7 @@ type Doubles =
   | "TestBundler"
   | "TestCoinbase"
   | "TestPasskey"
+  | "TestPaymaster"
   | "TestSafe"
   | "TestSigner"
   | "TestWallet";

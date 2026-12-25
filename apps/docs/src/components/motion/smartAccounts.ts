@@ -410,6 +410,49 @@ export const smartAccounts = {
       },
     ],
   },
+  "reference/testing/test-paymaster": {
+    question: "Who pays for the gas in a test?",
+    paths: [
+      {
+        label: "It pays",
+        summary: "A contract on the anvil of the test pays for the operation.",
+        demo: {
+          api: "TestPaymaster.layer()",
+          moves: [
+            ["Anvil", "anvil_setCode", "Paymaster", "0x7e57…ba5e"],
+            ["Anvil", "depositTo", "Paymaster", "10 ETH"],
+            ["Paymaster", "approve", "Operation", "Paid for"],
+          ],
+        },
+        names: ["Contract", "Deposit", "Pay"],
+        steps: [
+          ["Node", "Put the contract on the chain, for the first operation.", "anvil_setCode"],
+          ["Node", "Leave ether for it in the entry point.", "eth_sendTransactionSync"],
+          ["Service", "`approve` says yes: the operation names the contract.", "Pay"],
+        ],
+      },
+      {
+        label: "It refuses",
+        summary: "The test says no, as a service would. Nobody signs.",
+        demo: {
+          api: "TestPaymaster.layer({ approve: () => false })",
+          moves: [
+            ["Paymaster", "approve", "Operation", "Refused"],
+            ["Program", "fails", "Error", "Paymaster"],
+          ],
+        },
+        names: ["Refuse", "Fail"],
+        steps: [
+          ["Service", "`approve` says no.", "Refuse"],
+          [
+            "Program",
+            "The send fails: nobody signed, and nothing was sent.",
+            "UserOperation.Refused",
+          ],
+        ],
+      },
+    ],
+  },
   "reference/testing/test-bundler": {
     question: "What runs an operation in a test?",
     paths: [
