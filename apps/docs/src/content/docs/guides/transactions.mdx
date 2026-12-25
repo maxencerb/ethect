@@ -33,7 +33,7 @@ and waits until it is in a block.
 ```ts title="pay.ts"
 import { Effect } from "effect";
 import { Amount, Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { usdc } from "./usdc.ts";
 
 /** Sends an amount a person typed, such as "1.5". */
 export const pay = (to: Address.Address, typed: string) =>
@@ -56,7 +56,7 @@ a page it is the wallet the user connected.
 import { Config, Effect, Layer } from "effect";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { pay } from "./pay";
+import { pay } from "./pay.ts";
 
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
@@ -73,7 +73,7 @@ console.log(await program.pipe(Effect.provide(Script), Effect.runPromise));
 ```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import type { Address } from "@ethect/core";
 import { run } from "./ethect"; // from "Connect a wallet"
-import { pay } from "./pay";
+import { pay } from "./pay.ts";
 
 export const PayButton = ({ to }: { to: Address.Address }) => (
   <button onClick={() => void run(pay(to, "1.5"))}>Send 1.5 USDC</button>
@@ -109,7 +109,7 @@ transaction per call: the first can land and the second fail, unless you [batch 
 ```ts
 import { Effect } from "effect";
 import { Erc4626, Signer, Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { usdc } from "./usdc.ts";
 
 const deposit = (vault: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
@@ -126,7 +126,7 @@ const deposit = (vault: Address.Address, amount: bigint) =>
 ```ts
 import { Effect } from "effect";
 import { Erc20, Ev, Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { usdc } from "./usdc.ts";
 
 const received = (to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
@@ -143,7 +143,7 @@ was sent, or to limit how long you wait:
 ```ts title="submit.ts"
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { usdc } from "./usdc.ts";
 
 export const quick = (to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
