@@ -71,9 +71,8 @@ import { Reverted } from "../Estimate.ts";
 import * as Refusals from "../refusals.ts";
 import type { Sender } from "../service.ts";
 import type { IsContract } from "./account.ts";
-import type { Chain } from "./chain.ts";
 import { type Code, failure, refusedToSend } from "./failures.ts";
-import type { Link } from "./link.ts";
+import type { Link, Prompt } from "./link.ts";
 import { named } from "./named.ts";
 import * as Request from "./request.ts";
 
@@ -234,7 +233,7 @@ const isPlain = ({ calls, capabilities = {} }: Submission) => {
 
 export const make = (
   wallet: Link,
-  chain: Chain,
+  prompt: Prompt,
   isContract: IsContract,
   capabilitiesOf: CapabilitiesOf,
 ): Submit => {
@@ -250,12 +249,11 @@ export const make = (
   const one = (request: Submission): Effect.Effect<Tx.Transactions, Failure> => {
     const { calls, chainId, from } = request;
     const transaction = Request.transaction(from, chainId, calls[0]!, fieldsOf(request)[0]);
-    return chain
-      .on(
-        chainId,
-        wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(refusedAlone(request))),
-      )
-      .pipe(Effect.map((hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId })));
+    return prompt(
+      from,
+      chainId,
+      wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(refusedAlone(request))),
+    ).pipe(Effect.map((hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId })));
   };
 
   /** The calls as one batch: a handle. Nothing is asked of a wallet that could not take them. */
@@ -301,7 +299,7 @@ export const make = (
       Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed({ id })),
       Effect.mapError(afterAskingBatch(handle)),
     );
-    const answer = yield* chain.on(chainId, sent);
+    const answer = yield* prompt(from, chainId, sent);
     const hashes = named(answer, chainId);
     return { ...handle, id: answer.id, ...(hashes !== undefined && { hashes }) };
   });

@@ -99,6 +99,13 @@ So the wallet is asked to sign or to send for an account of the state, and for n
 fails with `SignerError` `Unauthorized`, and the message names both accounts. Read the address again
 in the program that sends.
 
+The account is looked at once more right before the prompt. A payment may have waited behind another
+one, or for the user to agree to change chain.
+
+A wallet may share several accounts. Any of them can be asked for, and only the wallet knows which one
+it will sign with: MetaMask takes the one you name, and Rabby refuses all but the active one. To pay
+from the account the wallet is on, send from `Signer.address`, the first of the state.
+
 ### On a server
 
 With the [layers of a server](/reference/connection/layer/#on-a-server), the state is the one
@@ -206,7 +213,7 @@ The `Connection` is asked which wallet is connected. The wallet is asked the res
   </Phase>
   <Phase when="`capabilities`, `submit`, `status`, `signMessage`, `signTypedData`, `signTransaction`">
     <Case when="the state is `Connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signer.wallet`</Case>
-    <Case when="the account is none of the state" fails='`SignerError` `Unauthorized`'>no request</Case>
+    <Case when="the account is none of the state" fails='`SignerError` `Unauthorized`'>no request. Looked at again right before the prompt, and the wallet then signs nothing</Case>
     <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="the user connects another wallet">`status` asks the one that is still connected. The others fail, as below</Case>
     <Case when="anything else" fails='`SignerError` `Disconnected`' />

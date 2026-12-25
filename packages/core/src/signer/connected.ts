@@ -12,7 +12,9 @@
  *
  * The wallet is asked to sign or to send for an account of the state only. Its user may have
  * changed account since a program read `accounts`, and some wallets do not read the `from` of a
- * request: they would sign with the account they are on.
+ * request: they would sign with the account they are on. The account is looked at when the program
+ * asks, and again right before the prompt: a request waits for its turn, and for the wallet to
+ * change chain.
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
 import type { Address } from "../primitives/Address.ts";
@@ -22,7 +24,6 @@ import { Connection, noWallet, type Session } from "../wallets/connection/servic
 import { SignerError } from "./errors.ts";
 import { both, type Sender, Signer } from "./service.ts";
 import type { WalletOptions } from "./Signer.ts";
-import type { Told } from "./wallet/chain.ts";
 import { make, signer } from "./wallet/make.ts";
 
 /** What asking for an account that the wallet does not share fails with. The wallet is not asked. */
@@ -40,10 +41,26 @@ const notShared = (account: Address, accounts: ReadonlyArray<Address>) =>
  * `chainChanged` when a signature moves it.
  */
 const following = <A>(
-  build: (provider: Eip1193.Provider, told?: Told) => Effect.Effect<A, never, Scope.Scope>,
+  build: (
+    provider: Eip1193.Provider,
+    followed: Parameters<typeof make>[2],
+  ) => Effect.Effect<A, never, Scope.Scope>,
 ) =>
   Effect.gen(function* () {
     const connection = yield* Connection;
+    const accountsOr = <E, R>(otherwise: Effect.Effect<ReadonlyArray<Address>, E, R>) =>
+      Effect.flatMap(connection.get, (state) =>
+        state._tag === "Connected" || state._tag === "Reconnecting"
+          ? Effect.succeed(state.accounts)
+          : otherwise,
+      );
+    const accounts = accountsOr(
+      Effect.andThen(connection.session, accountsOr(Effect.fail(noWallet()))),
+    );
+    const shares = (account: Address) =>
+      Effect.flatMap(accounts, (shared) =>
+        shared.includes(account) ? Effect.void : Effect.fail(notShared(account, shared)),
+      );
     /**
      * What was built for each wallet that was signed with. It lasts as long as the wallet is
      * connected.
@@ -55,27 +72,13 @@ const following = <A>(
         const known = built.get(session);
         if (known !== undefined) return Effect.succeed(known);
         const told = isOpen(session) ? session.answered : undefined;
-        return Scope.provide(build(session.provider, told), session.scope).pipe(
+        return Scope.provide(build(session.provider, { told, shares }), session.scope).pipe(
           Effect.tap((made) => Effect.sync(() => built.set(session, made))),
         );
       }).pipe(Semaphore.withPermit(building));
     const current = Effect.flatMap(connection.session, of);
-    const accountsOr = <E, R>(otherwise: Effect.Effect<ReadonlyArray<Address>, E, R>) =>
-      Effect.flatMap(connection.get, (state) =>
-        state._tag === "Connected" || state._tag === "Reconnecting"
-          ? Effect.succeed(state.accounts)
-          : otherwise,
-      );
-    const accounts = accountsOr(
-      Effect.andThen(connection.session, accountsOr(Effect.fail(noWallet()))),
-    );
     /** The wallet to sign with as `account`. */
-    const as = (account: Address) =>
-      Effect.tap(current, () =>
-        Effect.flatMap(accounts, (shared) =>
-          shared.includes(account) ? Effect.void : Effect.fail(notShared(account, shared)),
-        ),
-      );
+    const as = (account: Address) => Effect.tap(current, () => shares(account));
     return { accounts, current, as, still: Effect.flatMap(connection.openSession, of) };
   });
 
@@ -91,7 +94,7 @@ export const connected = (
 ): Layer.Layer<Signer | Sender, never, Connection> =>
   both(
     Effect.map(
-      following((provider, told) => make(provider, options, told)),
+      following((provider, followed) => make(provider, options, followed)),
       ({ accounts, current, as, still }) => ({
         signer: {
           accounts,
@@ -126,7 +129,7 @@ export const signing = (
 ): Layer.Layer<Signer, never, Connection> =>
   Layer.effect(Signer)(
     Effect.map(
-      following((provider, told) => signer(provider, options, told)),
+      following((provider, followed) => signer(provider, options, followed)),
       ({ accounts, as }) => ({
         accounts,
         signMessage: (account, message) =>
