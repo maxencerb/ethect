@@ -23,6 +23,15 @@ const nodes = {
 const both = <A, E>(program: Effect.Effect<A, E, Transport.Transport>) =>
   Effect.all([program.pipe(Effect.provide(nodes.anvil)), program.pipe(Effect.provide(nodes.mock))]);
 
+/**
+ * Until the node has mined what it can. Anvil says the hash of a transaction a moment before it
+ * mines it, and the next one may come first: one time in 200 on a slow machine.
+ */
+const mined = Effect.all([
+  Eth.getTransactionCount(alice, "latest"),
+  Eth.getTransactionCount(alice, "pending"),
+]).pipe(Effect.repeat({ until: ([latest, pending]) => latest === pending }));
+
 const base = {
   type: "eip1559",
   chainId: 31337,
@@ -118,6 +127,7 @@ describe("MockProvider.node, beside anvil", () => {
                   Effect.succeed({ refused: Refusals.of(error) ?? "for another reason" }),
                 ),
               );
+              yield* mined;
             }
             yield* Effect.sleep("30 millis");
             const place = yield* Effect.all({
@@ -205,7 +215,7 @@ describe("MockProvider.node, beside anvil", () => {
       );
       const created = Effect.gen(function* () {
         const hash = yield* Eth.sendTransaction({ from: alice, data, gas: 200_000n });
-        yield* Effect.sleep("30 millis");
+        yield* mined;
         const receipt = (yield* Eth.getTransactionReceipt(hash))!;
         const block = (yield* Eth.getBlockByNumber("latest", false))!;
         return [receipt.logsBloom, block.logsBloom, receipt.logs[0]!.topics];
