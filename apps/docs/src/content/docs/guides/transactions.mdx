@@ -138,8 +138,6 @@ const received = (to: Address.Address, amount: bigint) =>
 **One step at a time.** `Tx.send` is three functions in a row. Call them yourself to show the steps, to store what
 was sent, or to limit how long you wait:
 
-<SendPlan />
-
 ```ts title="submit.ts"
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
@@ -152,6 +150,8 @@ export const quick = (to: Address.Address, amount: bigint) =>
     return yield* Tx.wait(pending, { timeout: "2 minutes" });
   });
 ```
+
+<SendPlan />
 
 :::caution[Give the limit as an option]
 `Tx.send` takes `{ timeout: "2 minutes" }` too, and says [`TxLost`](/reference/tx/failures/#txlost) when something may
