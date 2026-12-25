@@ -1,62 +1,53 @@
 ---
 title: Write your own smart account
-description: Your account keeps its address and its key, and runs a contract you wrote (EIP-7702). Several calls as one transaction, a second key with a limit per day, gas paid by someone else, and the tests.
+description: Your account keeps its address and its key, and runs a contract you wrote (EIP-7702). Several calls as one transaction, gas paid by someone else, and a second key with a limit per day.
 ---
 
-import { AccountCallers, Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { AccountCallers, Files, Trace } from '~/components/docs';
 
-Your account keeps its address, its key and its tokens, and runs a contract you wrote. It can then
-send several calls as one transaction, or let a bot spend 100 USDC a day and no more.
+Your account keeps its address, its key and its tokens, and runs a contract that you wrote (EIP-7702). `Tx.send` then
+sends several calls as one transaction, and a paymaster can pay for them.
 
-- **To send several calls as one and nothing else, you need no contract of your own.** Public ones do
-  it: see [Batch from a key](/guides/batch-from-a-key/).
-- **It takes a key**, in a script or on a server. A browser wallet runs the contract that its maker
-  chose.
+You need a private key, the URL of a node and a [Foundry](https://getfoundry.sh) project. For several calls and nothing
+else, [a public contract](/guides/batch-from-a-key/) is enough.
 
-This is an approval and a deposit, sent as one transaction by an account that runs `MyAccount`:
+## 1. Define
+
+The contract, made of [OpenZeppelin's parts](https://docs.openzeppelin.com/contracts/5.x/accounts), and where it is:
 
 <Files>
 ```solidity title="MyAccount.sol"
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity ^0.8.29;
 
-import {
-    ERC7821
-} from "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
-import {
-    IERC1271
-} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
-import {
-    ERC1155Holder
-} from "@openzeppelin/contracts/token/ERC1155/utils/ERC1155Holder.sol";
-import {
-    ERC721Holder
-} from "@openzeppelin/contracts/token/ERC721/utils/ERC721Holder.sol";
-import {
-    SignerEIP7702
-} from "@openzeppelin/contracts/utils/cryptography/signers/SignerEIP7702.sol";
+import {Account} from "@openzeppelin/contracts/account/Account.sol";
+import {ERC7821} from
+    "@openzeppelin/contracts/account/extensions/draft-ERC7821.sol";
+import {ERC1155Holder} from
+    "@openzeppelin/contracts/token/ERC1155/utils/ERC1155Holder.sol";
+import {ERC721Holder} from
+    "@openzeppelin/contracts/token/ERC721/utils/ERC721Holder.sol";
+import {SignerEIP7702} from
+    "@openzeppelin/contracts/utils/cryptography/signers/SignerEIP7702.sol";
 
-/// What your account runs. ERC7821 is the batch: only the account
-/// itself may ask for one.
+/// What your account runs. It obeys its key.
 contract MyAccount is
-    ERC7821,
-    SignerEIP7702,
-    IERC1271,
-    ERC721Holder,
-    ERC1155Holder
+    Account, SignerEIP7702, ERC7821, ERC721Holder, ERC1155Holder
 {
-    /// The account still receives ether.
-    receive() external payable virtual {}
+    /// Who may ask for a batch: the account itself, and the contract of
+    /// ERC-4337 once `Account` has checked the signature of the key.
+    function _erc7821AuthorizedExecutor(
+        address caller, bytes32, bytes calldata
+    ) internal view override returns (bool) {
+        return caller == address(this) || caller == address(entryPoint());
+    }
 
-    /// Its signature is still the one of its key.
+    /// Its signature is still the one of its key (ERC-1271).
     function isValidSignature(bytes32 hash, bytes calldata signature)
-        external
-        view
-        returns (bytes4)
+        external view returns (bytes4)
     {
         return _rawSignatureValidation(hash, signature)
-            ? IERC1271.isValidSignature.selector
-            : bytes4(0xffffffff);
+            ? this.isValidSignature.selector : bytes4(0xffffffff);
     }
 }
 ```
@@ -64,36 +55,96 @@ contract MyAccount is
 import { Address, Delegation, Deploy, Hash } from "@ethect/core";
 import artifact from "../out/MyAccount.sol/MyAccount.json" with { type: "json" };
 
-// Its constructor takes nothing.
-const deployMyAccount = Deploy.parse([], artifact.bytecode.object);
-
-/** The contract to deploy, at one address on every chain. */
-export const deployment = deployMyAccount().pipe(
+/** Its deployment, at one address on every chain. */
+export const deployment = Deploy.parse([], artifact.bytecode.object)().pipe(
   Deploy.deterministic(Hash.keccak256Utf8("my account v1")),
 );
 
-/** What your account runs, at the address that `deploy.ts` prints. */
+/** What the account runs, at the address that `deploy.ts` prints. */
 export const Mine = Delegation.erc7821(
-  Address.makeUnsafe("0xb5Ad7B96A42bF7EA91880D2E98631fC361B90fB5"),
+  Address.makeUnsafe("0x15b59E9720d1E387b0997aBbF64D186DF74F88A9"),
 );
 ```
-```ts title="script.ts" {8}
+</Files>
+
+`Mine` says how the contract takes several calls: with the `execute` of ERC-7821. For another function,
+[write `encode`](/reference/delegation/batching/#delegate).
+
+## 2. Write the program
+
+Nothing in it knows which contract the account runs.
+
+```ts title="deposit.ts"
+import { Effect } from "effect";
+import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+/** Steakhouse USDC, a vault of Morpho. */
+const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
+
+export const deposit = (amount: bigint) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    const [receipt] = yield* Tx.send(
+      [Erc20(USDC).approve(VAULT, amount), Erc4626(VAULT).deposit(amount, me)],
+      { batch: "atomic" }, // one transaction, or nothing is sent
+    );
+    return receipt?.transactionHash;
+  });
+```
+
+## 3. Wire it
+
+With `App`, the account pays for its gas. With `Sponsored`, a paymaster does, and the key holds no ether.
+
+<Files>
+```ts title="app.ts"
 import { Layer } from "effect";
 import { Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Mine } from "./my-account";
+import { Mine } from "./my-account.ts";
 
-// A key and a node, both read from the environment as secrets.
-export const Script = Layer.merge(
+export const App = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(Delegation.batching(Mine)),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
+```
+```ts title="sponsored.ts"
+import { Layer } from "effect";
+import { Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import {
+  Bundler,
+  EntryPoint,
+  Paymaster,
+  SmartAccount,
+} from "@ethect/core/erc4337";
+import { Mine } from "./my-account.ts";
+
+// a service that sends and pays, for entry point 0.9
+const service = mainnet.pipe(Transport.httpFromEnv("SERVICE_URL"));
+
+/**
+ * In place of `App`. The entry point is the one of OpenZeppelin's `Account`.
+ */
+export const Sponsored = SmartAccount.sponsored(
+  SmartAccount.eip7702(Mine, { entryPoint: EntryPoint.v09 }),
+).pipe(
+  Layer.provide([
+    Signer.privateKeyFromEnv("PRIVATE_KEY"),
+    Paymaster.layer(service),
+    Bundler.layer(service),
+  ]),
+  Layer.provideMerge(
+    Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  ),
 );
 ```
 ```ts title="deploy.ts"
 import { Effect } from "effect";
 import { Deploy, Tx } from "@ethect/core";
-import { deployment } from "./my-account";
-import { Script } from "./script";
+import { App } from "./app.ts";
+import { deployment } from "./my-account.ts";
 
 // Once on each chain. Run again, it sends nothing.
 const deploy = Deploy.find(deployment).pipe(
@@ -102,609 +153,216 @@ const deploy = Deploy.find(deployment).pipe(
   ),
 );
 
-console.log(await deploy.pipe(Effect.provide(Script), Effect.runPromise));
-// 0xb5Ad…0fB5
+console.log(await deploy.pipe(Effect.provide(App), Effect.runPromise));
 ```
-```ts title="deposit.ts"
+```ts title="main.ts"
 import { Effect } from "effect";
-import { Address, Erc20, Erc4626, Signer, Tx } from "@ethect/core";
-import { Script } from "./script";
+import { App } from "./app.ts";
+import { deposit } from "./deposit.ts";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-
-const deposit = Effect.gen(function* () {
-  const me = yield* Signer.address;
-  // 100 USDC, in one transaction
-  const [receipt] = yield* Tx.send(
-    [
-      Erc20(USDC).approve(VAULT, 100_000_000n),
-      Erc4626(VAULT).deposit(100_000_000n, me),
-    ],
-    { batch: "atomic" }, // or nothing is sent
-  );
-  return receipt?.transactionHash;
-});
-
-console.log(await deposit.pipe(Effect.provide(Script), Effect.runPromise));
+const hash = await deposit(100_000_000n) // 100 USDC
+  .pipe(Effect.provide(App), Effect.runPromise);
+console.log(`Deposited: ${hash}`);
 ```
 </Files>
 
-To run it, take a [Foundry](https://getfoundry.sh) project, with `libs = ["lib", "node_modules"]` in its
-`foundry.toml`. The contract goes in `src`, and the programs in a folder beside it, such as `scripts`.
+The first send makes the account run the contract, in the same transaction. This is what each feature asks of the contract:
+
+| You want | The contract has | Without it |
+| --- | --- | --- |
+| several calls as one | `execute` and `supportsExecutionMode` of ERC-7821, or a batch function that you name | `TxUnsupported`: nothing is sent |
+| gas paid by someone else | `validateUserOp` of ERC-4337, and a batch that the entry point may ask for | the bundler refuses |
+| to sign in, or sign an order | `isValidSignature` of ERC-1271 | a contract that asks the account hears no |
+| to receive ether | `receive()` | the payment reverts |
+| to receive NFTs | `onERC721Received`, `onERC1155Received`, `onERC1155BatchReceived` | the transfer reverts |
+| `Tx.wait`, receipts and their logs | nothing | |
+
+## Run it
+
+The contract goes in `src`, and the programs in `scripts`. Set `libs = ["lib", "node_modules"]` in `foundry.toml`, then:
 
 ```sh
 npm install @ethect/core@alpha effect @openzeppelin/contracts@5.6.1
 forge build
+export RPC_URL=https://… PRIVATE_KEY=0x…
+node scripts/deploy.ts # write what it prints in my-account.ts
+node scripts/main.ts
 ```
 
-Then run `deploy.ts`, write the address it prints in `my-account.ts`, and run `deposit.ts`.
-[Test your app](/guides/testing/) has a node on your machine to try it on first.
+```text
+0x0553297b458277476d52f2f782f4c4c340043e1e
+Deposited: 0xa027be1a01c6e3e63e37783e44acaf3bb4808e41e65501df34b979c90458a997
+```
 
-The contract is made of [OpenZeppelin](https://docs.openzeppelin.com/contracts/5.x/accounts)'s
-parts, which are [audited](https://github.com/OpenZeppelin/openzeppelin-contracts/tree/master/audits).
-Keep the version you tested: ERC-7821 is not final, and a minor version may change a file whose name
-starts with `draft`.
+## Variations
 
-**The first batch makes the account run the contract**, in that same transaction. This is called
-delegating (EIP-7702). The contract stays there after the script ends, until you
-[replace it](#a-new-version) or [stop](/guides/batch-from-a-key/#stop).
-
-## What each feature asks of the contract
-
-| You want | The contract has | Without it |
-| --- | --- | --- |
-| [several calls as one](/reference/tx/send/), with `batch: "atomic"` | `execute(bytes32,bytes)` and `supportsExecutionMode(bytes32)` of ERC-7821, or [a batch function of its own](#a-batch-function-of-its-own) | nothing is sent: `Tx.Unsupported` |
-| to know which call failed | `executeBatch((address,uint256,bytes)[])`, which reverts with `ExecuteError(uint256,bytes)` | you get the error of the call, and not its place in the list |
-| to receive ether | `receive()` | a payment to the account reverts |
-| to receive NFTs | `onERC721Received` for an ERC-721 sent with `safeTransferFrom`, and `onERC1155Received` and `onERC1155BatchReceived` for any ERC-1155 | the transfer reverts |
-| to sign in, or sign an order | `isValidSignature(bytes32,bytes)` of ERC-1271 | a contract that asks the account hears no: most ask as soon as it has code |
-| [someone else to pay the gas](#someone-else-pays-the-gas) | `validateUserOp` of ERC-4337, and a batch that the entry point may ask for | the bundler refuses the operation |
-| a rule of your own | [a function that checks who calls](#a-second-key-with-a-limit-per-day) | |
-
-`MyAccount` has the lines on batches, ether, NFTs and signatures. A key alone receives and signs
-without any code. Once it has some, everyone asks the code.
-
-## Who may call it
-
-The code can move everything the account holds. So the question for each function is who calls it.
-
-<AccountCallers />
-
-`ERC7821` answers for `execute`: the account itself, and nobody else. Your key can sign a transaction
-from the account to itself, and that is what `Delegation.batching` sends. For a function of yours,
-write the check.
-
-## A second key, with a limit per day
-
-A bot pays for things from your account, with a key of its own. It may spend 100 USDC a day. If that
-key leaks, the thief may spend 100 USDC a day too, until you take the limit back.
+**A second key, with a limit.** A bot spends 100 USDC a day from your account, and a thief of its key no more than that.
+`allow` runs with `App`, and `pay` with the key of the bot alone.
 
 <Files>
 ```solidity title="BotAccount.sol"
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity ^0.8.29;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {
-    SafeERC20
-} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {
-    SlotDerivation
-} from "@openzeppelin/contracts/utils/SlotDerivation.sol";
+import {SafeERC20} from
+    "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {MyAccount} from "./MyAccount.sol";
 
-/// An account with a second key, which has a limit per token and day.
-contract BotAccount is MyAccount {
-    using SafeERC20 for IERC20;
-
-    struct Limit {
-        uint256 perDay;
-        uint256 spent;
-        uint256 day;
-    }
-
-    /// @custom:storage-location erc7201:my-app.BotAccount.limits
-    struct Limits {
-        mapping(address key => mapping(IERC20 token => Limit)) byKey;
-    }
-
-    event Limited(
-        address indexed key, IERC20 indexed token, uint256 perDay
-    );
-
+/// A second key spends up to a limit each day. The slot is that of
+/// `cast index-erc7201 my-app.BotAccount`: no other contract writes there.
+contract BotAccount is MyAccount layout at
+    0xe4a133299be63ee2ba186442b5f595b53ba9c4cc9105b812ace2c82e646a8f00
+{
     error OnlyTheAccount();
-    error NoLimit(address key);
     error OverTheLimit(uint256 left);
 
-    /// A key may spend `perDay` of a token a day. Zero takes it back.
-    function limit(address key, IERC20 token, uint256 perDay) external {
+    /// By key and token, and what was spent by day too.
+    mapping(address => mapping(IERC20 => uint256)) public perDay;
+    mapping(address => mapping(IERC20 => mapping(uint256 => uint256))) spent;
+
+    /// The account itself gives a limit. Zero takes it back.
+    function limit(address key, IERC20 token, uint256 amount) external {
         if (msg.sender != address(this)) revert OnlyTheAccount();
-        _limits().byKey[key][token].perDay = perDay;
-        emit Limited(key, token, perDay);
+        perDay[key][token] = amount;
     }
 
-    /// What the key may still spend today.
-    function left(address key, IERC20 token)
-        public
-        view
-        returns (uint256)
-    {
-        Limit storage its = _limits().byKey[key][token];
-        uint256 spent = its.day == _today() ? its.spent : 0;
-        return its.perDay > spent ? its.perDay - spent : 0;
-    }
-
-    /// The key that calls sends `amount` of the account's tokens.
+    /// The key that calls spends from the account.
     function spend(IERC20 token, address to, uint256 amount) external {
-        Limit storage its = _limits().byKey[msg.sender][token];
-        if (its.perDay == 0) revert NoLimit(msg.sender);
-        uint256 most = left(msg.sender, token);
-        if (amount > most) revert OverTheLimit(most);
-        if (its.day != _today()) (its.day, its.spent) = (_today(), 0);
-        its.spent += amount;
-        token.safeTransfer(to, amount);
-    }
-
-    /// Days since 1970: a new one begins at midnight, UTC.
-    function _today() private view returns (uint256) {
-        return block.timestamp / 1 days;
-    }
-
-    /// A place of its own in the storage of the account (ERC-7201),
-    /// whatever ran there before.
-    function _limits() private pure returns (Limits storage $) {
-        bytes32 slot =
-            SlotDerivation.erc7201Slot("my-app.BotAccount.limits");
-        assembly ("memory-safe") {
-            $.slot := slot
-        }
+        uint256 most = perDay[msg.sender][token];
+        uint256 day = block.timestamp / 1 days;
+        uint256 used = spent[msg.sender][token][day];
+        uint256 left = most > used ? most - used : 0;
+        if (most == 0 || amount > left) revert OverTheLimit(left);
+        spent[msg.sender][token][day] = used + amount;
+        SafeERC20.safeTransfer(token, to, amount);
     }
 }
 ```
-```ts title="bot-account.ts"
-import { Abi, Address, Delegation, Deploy, Hash } from "@ethect/core";
-import artifact from "../out/BotAccount.sol/BotAccount.json" with { type: "json" };
+```ts title="bot.ts"
+import { Effect } from "effect";
+import { Abi, type Address, Amount, Erc20, Ev, Signer, Tx } from "@ethect/core";
 
-const deployBotAccount = Deploy.parse([], artifact.bytecode.object);
-
-/** The contract to deploy, at one address on every chain. */
-export const deployment = deployBotAccount().pipe(
-  Deploy.deterministic(Hash.keccak256Utf8("bot account v1")),
-);
-
-/** Its own functions, and why it refuses. */
-export const BotAccount = Abi.parse([
-  "function limit(address key, address token, uint256 perDay)",
-  "function left(address key, address token) view returns (uint256)",
+const BotAccount = Abi.parse([
+  "function limit(address key, address token, uint256 amount)",
   "function spend(address token, address to, uint256 amount)",
-  "error OnlyTheAccount()",
-  "error NoLimit(address key)",
   "error OverTheLimit(uint256 left)",
 ]);
+type Token = Address.Address;
 
-/** What your account runs. */
-export const Mine = Delegation.erc7821(
-  Address.makeUnsafe("0xeF5853542505FB0b2d4Ab3073335f3D294a2a35a"),
-);
-```
-```ts title="allow.ts"
-import { Effect } from "effect";
-import { Address, Amount, Signer, Tx } from "@ethect/core";
-import { BotAccount } from "./bot-account";
-
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-
-/** Run with your key: 100 USDC a day for the bot, and ether for gas. */
-export const allow = (bot: Address.Address) =>
+/** Your key: a limit for the bot, and 0.01 ether for its gas. */
+export const allow = (bot: Address.Address, token: Token, perDay: bigint) =>
   Effect.gen(function* () {
     // your account is the contract: its functions are at your address
     const mine = BotAccount(yield* Signer.address);
     return yield* Tx.send(
-      [
-        mine.limit(bot, USDC, 100_000_000n),
-        { to: bot, value: Amount.ether / 100n },
-      ],
+      [mine.limit(bot, token, perDay), { to: bot, value: Amount.ether / 100n }],
       { batch: "atomic" },
     );
   });
-```
-```ts title="bot.ts"
-import { Effect } from "effect";
-import { Address, Erc20, Ev, Tx } from "@ethect/core";
-import { BotAccount } from "./bot-account";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-
-/** Run with the key of the bot: pays from the account of `owner`. */
+/** The key of the bot: pays from the account of `owner`. */
 export const pay = (
   owner: Address.Address,
+  token: Token,
   to: Address.Address,
-  amount: bigint,
 ) =>
-  BotAccount(owner)
-    .spend(USDC, to, amount)
-    .pipe(
-      Tx.send,
-      Effect.map(({ logs }) => {
-        const paid = Ev.decode(Erc20.Transfer, logs);
-        return paid.some((event) => event.to === to) ? "Paid" : "Not paid";
-      }),
-      Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
-        Effect.succeed(`Not sent: ${left} left for today`),
-      ),
-    );
+  Effect.gen(function* () {
+    const spend = BotAccount(owner).spend(token, to, 5_000_000n); // 5 USDC
+    const { logs } = yield* Tx.send(spend);
+    // an account that runs another contract takes the call and does nothing
+    const paid = Ev.decode(Erc20.Transfer, logs);
+    return paid.some((event) => event.to === to) ? "Paid" : "Not paid";
+  }).pipe(
+    Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
+      Effect.succeed(`Not sent: ${left} left for today`),
+    ),
+  );
 ```
 </Files>
 
-- **`allow` runs with your key.** Give it `Script`, with `Mine` imported from `./bot-account`.
-- **Did the account run `MyAccount` first?** Then `allow` fails with `Tx.Unsupported`: a contract is
-  replaced only when you say so. Send it once with `Tx.delegate(Mine.address)`, as in
-  [A new version](#a-new-version).
-- **`pay` runs with the key of the bot.** Its signer is `Signer.privateKey(key)`, without
-  `Delegation.batching`. The account of the bot runs no contract: it calls yours, and pays the gas.
-- **The limit can go alone too.** `Tx.send(mine.limit(bot, USDC, 100_000_000n))`, as the very first
-  transaction of the account,
-  [delegates in it](/reference/delegation/batching/#a-function-of-the-account-itself).
-- **To take it back**, send `mine.limit(bot, USDC, 0n)`.
-- **A day begins at midnight, UTC.** Around midnight, the bot can spend the limit of two days within a
-  minute.
-- **The limit is on the amount.** A token that takes a fee on top of it takes more from the account.
-- **It is found before anything is signed.** Over the limit, `pay` sends nothing and costs nothing.
-- **`pay` looks at what moved.** An account that runs another contract may take the call and do
-  nothing: that is a success too.
-
-### Its state
-
-An account may run several contracts in its life, and they all write in the same storage. In
-Solidity, the first variable of a contract is at slot 0. So a new contract would read there what the
-one before it wrote.
-
-`BotAccount` keeps its limits under a name of its own, `my-app.BotAccount.limits`
-([ERC-7201](https://eips.ethereum.org/EIPS/eip-7201)). Choose a name that no other contract has, and
-write no variable outside of it.
-
-## Put it on your chains
-
-`deploy.ts` puts the contract at one address on every chain, so `my-account.ts` holds one constant.
-The address follows from the bytecode and the salt, whoever sends it: see
-[the same address on every chain](/reference/deploy/#deterministic).
-
-Every contract of this page is deployed in the same way: `deploy.ts` with the `deployment` of its file.
-The address it prints goes into that file.
-
-- **Yours is another address than the one here.** The compiler and its settings change the bytecode.
-- **One copy serves everyone.** Each account that runs it has its own state, at its own address.
-- **Forget a chain, and nothing is sent there.** With `batch: "atomic"`, the first batch is refused
-  with `Tx.Unsupported`. A send with `Tx.delegate` is refused with `Tx.NoContract`.
-
-### A new version
-
-A change in the contract gives it another address. Your account keeps running the old one, and a batch
-through the new one is refused. Say once that it replaces it:
+**A new version.** A contract that changed has another address, and nothing replaces the old one until you say so. What the
+old one stored is still there.
 
 ```ts title="move.ts"
 import { Effect } from "effect";
-import { type Address, Signer, Tx } from "@ethect/core";
-import { BotAccount, Mine } from "./bot-account";
+import { Delegation } from "@ethect/core";
+import { App } from "./app.ts";
+import { Mine } from "./my-account.ts";
 
-export const move = (bot: Address.Address, usdc: Address.Address) =>
-  Effect.gen(function* () {
-    const mine = BotAccount(yield* Signer.address);
-    return yield* Tx.send(mine.limit(bot, usdc, 50_000_000n)).pipe(
-      Tx.delegate(Mine.address),
-    );
-  });
+const move = Delegation.set(Mine.address);
+
+await move.pipe(Effect.provide(App), Effect.runPromise);
 ```
 
-What the old one stored is still there. Keep the name of the state, and only add fields at the end of
-it.
+**A test.** Somebody else asks your account for a batch, and gets nothing:
 
-## A batch function of its own
-
-A contract that is not ERC-7821 works too. Say how it is told to run several calls, with
-`{ address, encode }` in place of `Delegation.erc7821(address)`:
-
-<Files>
-```solidity title="PlainAccount.sol"
-// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
-
-/// An account with a batch function of its own, and no library.
-contract PlainAccount {
-    struct Call {
-        address to;
-        uint256 value;
-        bytes data;
-    }
-
-    error OnlyTheAccount();
-    error ExecuteError(uint256 index, bytes reason);
-
-    receive() external payable {}
-
-    /// Runs every call, or none of them.
-    function executeBatch(Call[] calldata calls) external payable {
-        if (msg.sender != address(this)) revert OnlyTheAccount();
-        for (uint256 i = 0; i < calls.length; i++) {
-            (bool ok, bytes memory reason) =
-                calls[i].to.call{value: calls[i].value}(calls[i].data);
-            if (!ok) revert ExecuteError(i, reason);
-        }
-    }
-}
-```
-```ts title="plain-account.ts"
-import { Abi, Address, Deploy, Fn, Hash } from "@ethect/core";
-import type { Delegation } from "@ethect/core";
-import artifact from "../out/PlainAccount.sol/PlainAccount.json" with { type: "json" };
-
-const deployPlainAccount = Deploy.parse([], artifact.bytecode.object);
-
-export const deployment = deployPlainAccount().pipe(
-  Deploy.deterministic(Hash.keccak256Utf8("plain account v1")),
-);
-
-const PlainAccount = Abi.parse([
-  "struct Execution { address to; uint256 value; bytes data; }",
-  "function executeBatch(Execution[] calls) payable",
-]);
-
-export const Mine: Delegation.Delegate = {
-  address: Address.makeUnsafe("0x46d20687a2Ec5D4eb3B1fF972f11eA36EA383331"),
-  encode: (calls) => Fn.encode(PlainAccount.executeBatch(calls)),
-};
-```
-</Files>
-
-`encode` gives the data of the call that the account makes to itself. It has to run every call, or
-none. With this function and this `ExecuteError`, a batch that reverts says
-[which call failed](/reference/tx/failures/#txreverted), in `error.call`.
-
-This contract receives no NFT and answers for no signature: see
-[the table](#what-each-feature-asks-of-the-contract).
-
-## Someone else pays the gas
-
-An account with no ether can send too, through [ERC-4337](/guides/smart-accounts/): you sign what the
-account does, a *bundler* sends it, and a *paymaster* pays. The contract checks the signature, with
-`validateUserOp`. OpenZeppelin's `Account` has it.
-
-<Files>
-```solidity title="GaslessAccount.sol"
-// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
-
-import {Account} from "@openzeppelin/contracts/account/Account.sol";
-import {BotAccount} from "./BotAccount.sol";
-import {MyAccount} from "./MyAccount.sol";
-
-/// The same account, for ERC-4337: the entry point may ask for a batch
-/// that the key has signed.
-contract GaslessAccount is BotAccount, Account {
-    receive() external payable override(MyAccount, Account) {}
-
-    function _erc7821AuthorizedExecutor(
-        address caller,
-        bytes32,
-        bytes calldata
-    ) internal view override returns (bool) {
-        return caller == address(this)
-            || caller == address(entryPoint());
-    }
-}
-```
-```ts title="gasless.ts"
-import { EntryPoint, SmartAccount } from "@ethect/core/erc4337";
-import { Mine } from "./gasless-account";
-
-/** In place of `Signer.privateKey(key)`, over which it is provided. */
-export const Gasless = SmartAccount.sponsored(
-  SmartAccount.eip7702(Mine, { entryPoint: EntryPoint.v09 }),
-);
-```
-```ts title="gasless-account.ts"
-import { Address, Delegation, Deploy, Hash } from "@ethect/core";
-import artifact from "../out/GaslessAccount.sol/GaslessAccount.json" with { type: "json" };
-
-const deployGaslessAccount = Deploy.parse([], artifact.bytecode.object);
-
-export const deployment = deployGaslessAccount().pipe(
-  Deploy.deterministic(Hash.keccak256Utf8("gasless account v1")),
-);
-
-export const Mine = Delegation.erc7821(
-  Address.makeUnsafe("0x162F8bf66CFcAcE6D301c04323DA4F6c5AD867F3"),
-);
-```
-</Files>
-
-Give `Gasless` the key, a bundler and a paymaster, as
-[From a server](/guides/smart-accounts/#from-a-server) does. The programs of this page then run with
-it as they are. `allow` gives ether to the bot: leave that call out when the account has none.
-
-- **The entry point is the one of the contract.** It is the contract of ERC-4337 that checks
-  operations and runs them. OpenZeppelin's `Account` obeys version 0.9. Ask your service for that one,
-  or give another in your contract: `function entryPoint() public pure override returns (IEntryPoint)`.
-- **The entry point may call `execute`**, once `validateUserOp` accepted a signature of your key. That
-  is the function added to `GaslessAccount`: without it, every batch reverts.
-
-## Test it
-
-Three things to know before the contract holds money: a stranger gets nothing, the limit holds, and
-the next day it is full again. On a node of your machine, with the contract really deployed:
-
-<Files>
-```ts title="account.test.ts" collapse={1-15} {37,53-56,83-86,88-89}
+```ts title="account.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
-import { Call, Delegation, Deploy, Erc20 } from "@ethect/core";
-import { Signer, Tx } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { Anvil } from "@ethect/core/rpc";
+import { Delegation, Signer, Tx } from "@ethect/core";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
-import token from "../out/TestToken.sol/TestToken.json" with { type: "json" };
-import { BotAccount, deployment, Mine } from "./bot-account";
+import { deployment, Mine } from "./my-account.ts";
 
-// A fresh anvil for each test, and a transport that reaches it.
-const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = AnvilNode.http();
-const Chain = Layer.provideMerge(Http, Node);
-
-const [owner, bot, stranger, shop] = TestSigner.accounts;
+const [owner, stranger] = TestSigner.accounts;
+// the first key of anvil, which everybody knows
 const Owner = Signer.privateKey(
-  // anvil's first key, which everybody knows
   Redacted.make(
     "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
   ),
-).pipe(Delegation.batching(Mine));
-
-const deployToken = Deploy.parse(
-  ["constructor(address holder)"],
-  token.bytecode.object,
+);
+const World = TestSigner.layer().pipe(
+  Layer.provideMerge(AnvilNode.http()),
+  Layer.provideMerge(AnvilNode.layer()),
+  Layer.provide(NodeServices.layer),
 );
 
-/** The account runs the contract, and the bot may spend 100 a day. */
-const setup = Effect.gen(function* () {
-  yield* Tx.send(deployment);
-  const test = yield* deployToken(owner).pipe(
-    Tx.send,
-    Effect.flatMap(Deploy.deployed),
+layer(World, { excludeTestServices: true })("my account", (it) => {
+  it.effect("does nothing for a stranger", () =>
+    Effect.gen(function* () {
+      yield* Tx.send(deployment);
+      yield* Delegation.set(Mine.address).pipe(Effect.provide(Owner));
+      const data = yield* Mine.encode([
+        { to: stranger, value: 1n, data: "0x" },
+      ]);
+      const theft = Tx.send({ to: owner, data }).pipe(Tx.from(stranger));
+      assert.strictEqual((yield* Effect.flip(theft))._tag, "TxReverted");
+    }),
   );
-  yield* Tx.send(BotAccount(owner).limit(bot, test, 100n));
-  return test;
-}).pipe(Effect.provide(Owner));
-
-// The node signs for the bot and the stranger: `Tx.from` says which.
-const World = Layer.provideMerge(TestSigner.layer(), Chain);
-
-layer(World, { buildPerTest: true, excludeTestServices: true })(
-  "my account",
-  (it) => {
-    it.effect("does nothing for a stranger", () =>
-      Effect.gen(function* () {
-        const test = yield* setup;
-        const steal = yield* Call.encode(
-          Erc20(test).transfer(stranger, 1_000n),
-        );
-        const attempts = [
-          { to: owner, data: yield* Mine.encode([steal]) },
-          BotAccount(owner).limit(stranger, test, 1_000n),
-          BotAccount(owner).spend(test, stranger, 1n),
-        ];
-        for (const attempt of attempts) {
-          const error = yield* Tx.send(attempt).pipe(
-            Tx.from(stranger),
-            Effect.flip,
-          );
-          assert.strictEqual(error._tag, "TxReverted");
-        }
-        assert.strictEqual(yield* Erc20(test).balanceOf(owner), 1_000n);
-      }),
-    );
-
-    it.effect("lets the bot spend its limit, each day", () =>
-      Effect.gen(function* () {
-        const test = yield* setup;
-        const spend = (amount: bigint) =>
-          BotAccount(owner)
-            .spend(test, shop, amount)
-            .pipe(
-              Tx.send,
-              Tx.from(bot),
-              Effect.as("paid" as const),
-              Effect.catchReason("TxReverted", "OverTheLimit", ({ left }) =>
-                Effect.succeed(left),
-              ),
-            );
-        assert.strictEqual(yield* spend(60n), "paid");
-        assert.strictEqual(yield* spend(41n), 40n); // what is left
-        assert.strictEqual(yield* spend(40n), "paid");
-        assert.strictEqual(yield* spend(1n), 0n);
-
-        yield* Anvil.increaseTime(86_400);
-        yield* Anvil.mine();
-        assert.strictEqual(yield* spend(100n), "paid");
-        assert.strictEqual(yield* Erc20(test).balanceOf(shop), 200n);
-      }),
-    );
-  },
-);
+});
 ```
-```solidity title="TestToken.sol"
-// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
-
-import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
-
-/// A token for the tests of an account: all of it is the holder's.
-contract TestToken is ERC20 {
-    constructor(address holder) ERC20("Test", "TEST") {
-        _mint(holder, 1_000);
-    }
-}
-```
-</Files>
-
-```sh
-npm install -D vitest @effect/vitest @effect/platform-node
-```
-
-[Test your app](/guides/testing/) explains the layers. Two more tests are worth their lines: a batch
-in which one call reverts, and every function of yours called by somebody who should not.
 
 ## Before it holds money
 
-- **Ask of each function who may call it.** One that anybody can call belongs to anybody.
-- **Set nothing in the constructor.** It runs once, for the contract, and writes in the storage of the
-  contract. Your account reads its own storage, which is empty. A constant or an `immutable` is in the
-  code, and works.
-- **A function that names an owner checks that the account itself calls it**, as `limit` does. Do not
-  count on being the first to call it. Whoever has the signature by which your account delegates, such
-  as the bundler that pays the gas, can send it alone and call that function before you. `MyAccount`
-  has no such function: its owner is the key of the account.
-- **What it stored stays** when the account stops, or runs another contract. The limit of the bot is
-  back the day the account runs `BotAccount` again. Take the limit back first.
-- **Some contracts refuse callers with code.** Your account has some now.
-- **Your key can still do everything.** The contract adds ways in, and closes none: a leaked key is a
-  leaked account.
-- **Have it audited.** OpenZeppelin's parts are, and what you make of them is not.
+The code can move everything the account holds, so ask of each function who may call it:
 
-What is the same with any contract, such as the two nonces of the first batch and one pending
-transaction at a time, is in
-[Batch from a key](/guides/batch-from-a-key/#before-you-use-a-key-that-holds-money).
+<AccountCallers />
+
+- **Set nothing in the constructor.** It writes in the storage of the contract, and the account reads its own.
+- **A leaked key is still a leaked account.** The contract adds ways in, and closes none.
+- **Have it audited.** OpenZeppelin's parts are. What you make of them is not.
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `TxUnsupported` | the contract is not on this chain, runs no batch, or the account runs another one. Nothing was sent | `deploy.ts` on this chain, or `move.ts` |
+| `TxReverted` | a call failed, so none happened | show `message`. `reason` is [the error of the contract](/guides/errors/) |
+| `SignerError` | not enough ether. With `Sponsored`, `validateUserOp` or the service refused | show `message`: [each reason](/reference/erc4337/user-operation/refused/) |
+| `TxLost` | it may have been sent | [know what was sent](/guides/send-once/) before you send again |
 
 ## Under the hood
 
+The first deposit, the same with a paymaster, and the bot:
+
 <Trace />
 
-<Requests>
-  <Phase when="`allow(bot)`, the first batch of the account">
-    <Request to="node" method='eth_getCode(account, "latest")'>none: the account has to delegate</Request>
-    <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of your contract: does it run a batch? Asked once per chain</Request>
-    <Request to="program">the calls become the data of one call, with `encode` of your delegate</Request>
-    <Request to="node" method="eth_estimateGas({ execute, authorizationList })">the calls run on an account that has the code</Request>
-    <Request to="node" method="eth_sendRawTransaction(raw)">one transaction of the account to itself, which delegates</Request>
-  </Phase>
-  <Phase when="`pay(owner, to, amount)`, by the bot">
-    <Request to="node" method='eth_getCode(owner, "pending")'>does the owner still run a contract? Asked at each send</Request>
-    <Case when="no code" fails="`Tx.NoContract`">the owner stopped: nothing is sent</Case>
-    <Request to="node" method="eth_estimateGas({ spend })">runs `spend` as the bot</Request>
-    <Case when="over the limit" fails="`Tx.Reverted`">with `OverTheLimit` as its reason: nothing is signed</Case>
-    <Request to="node" method="eth_sendRawTransaction(raw)">a transaction of the bot to the account of the owner</Request>
-    <Request to="program">`Paid`, when the receipt has a `Transfer` to `to`</Request>
-  </Phase>
-</Requests>
+[`Delegation.batching`](/reference/delegation/batching/#under-the-hood) has each request.
 
-The whole list of a first batch is in
-[Batch from a key](/guides/batch-from-a-key/#under-the-hood).
+## Next
 
-## Next steps
-
-- [`Delegation.batching`](/reference/delegation/batching/): what a `Delegate` is, and each refusal.
-- [`SmartAccount.eip7702`](/reference/erc4337/smart-account/simple7702/#eip7702): the same contract,
-  for ERC-4337.
-- [An account of your own](/reference/erc4337/smart-account/custom/): a smart account at an address
-  of its own, with an owner of another kind.
-- [Contracts](/guides/contracts/): `Abi.parse`, and a contract from its JSON ABI.
+- [Which code to trust, and how to stop](/guides/batch-from-a-key/#choose-the-contract)
+- [A smart account at an address of its own](/reference/erc4337/smart-account/custom/), with an owner of another kind
+- [`SmartAccount.eip7702`](/reference/erc4337/smart-account/simple7702/#eip7702): the account of `Sponsored`
+- [The same address on every chain](/guides/deploy/#the-same-address-on-every-chain)

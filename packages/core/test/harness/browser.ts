@@ -36,7 +36,10 @@ export const page = Effect.fnUntraced(function* (
     get: async ({ publicKey }: CredentialRequestOptions) => {
       dialogs.push("get");
       const { allowCredentials, challenge } = publicKey!;
-      const id = Base64Url.encode(allowCredentials![0]!.id as Uint8Array);
+      // with none named, the person picks: the last one they made
+      const id = allowCredentials
+        ? Base64Url.encode(allowCredentials[0]!.id as Uint8Array)
+        : [...made.keys()].at(-1)!;
       const { authenticatorData, clientDataJson, r, s } = await Effect.runPromise(
         passkeys.sign(made.get(id)!, Hex.fromBytes(challenge as Uint8Array)),
       );
@@ -53,7 +56,8 @@ export const page = Effect.fnUntraced(function* (
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       vi.stubGlobal("location", new URL(origin));
-      vi.stubGlobal("navigator", { credentials });
+      // React reads which browser it is in
+      vi.stubGlobal("navigator", { userAgent: "", credentials });
     }),
     () => Effect.sync(() => vi.unstubAllGlobals()),
   );

@@ -83,7 +83,13 @@ export const browser = (options: {
       document,
       text,
       leave: Effect.sync(() => void visit++),
-      shows: (expected) => eventually(() => text().includes(expected)),
+      shows: (expected) =>
+        eventually(() => text().includes(expected)).pipe(
+          Effect.timeoutOrElse({
+            duration: "8 seconds",
+            orElse: () => Effect.die(new Error(`It says "${text()}", and not "${expected}"`)),
+          }),
+        ),
       click: (label) =>
         Effect.gen(function* () {
           const button = () =>

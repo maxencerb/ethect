@@ -198,7 +198,7 @@ What `send` answers is what the signer acts on. The whole table is on
   [what the node forgot](/reference/signer/nonces/#what-the-node-forgets) once more: with yours, the
   signer does not know that the node ever had it. This holds for a `send` that writes the bytes down
   and calls `eth_sendRawTransaction`. To write them down,
-  [sign first and send later](/guides/batch-from-a-key/#sign-now-send-later).
+  [sign first and send later](/reference/signer/sign-transaction/#a-batch-now-or-later).
 - **A wait for what your `send` took has no end of its own.** The node may never see it, so its
   silence says nothing. [Give the wait a timeout](#when-the-relay-gives-up).
 - **What your `send` never answered for ends in a `TxLost`,** two minutes into the wait, and its

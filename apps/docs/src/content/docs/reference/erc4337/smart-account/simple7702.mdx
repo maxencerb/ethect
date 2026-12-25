@@ -25,7 +25,7 @@ With a paymaster, a key that holds no ETH can act at once: the bundler sends the
 and the paymaster pays for it.
 
 A key that pays for its own gas needs no bundler. To send several calls as one transaction, see
-[Batch from a key](/guides/batch-from-a-key/).
+[Approve and act in one transaction](/guides/batch-from-a-key/).
 
 ### simple7702Delegated
 
@@ -60,7 +60,7 @@ const App = SmartAccount.sponsored(
 ```
 
 The contract has a `validateUserOp` that accepts a signature of the key, and lets the entry point
-run a batch. [Write your own smart account](/guides/your-own-account/#someone-else-pays-the-gas)
+run a batch. [Write your own smart account](/guides/your-own-account/#1-define)
 has one, and its test.
 
 ## Returns
