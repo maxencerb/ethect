@@ -63,7 +63,6 @@ const NOT_YET = new Set([
   "guides/send-once",
   "guides/simulation",
   "guides/transaction-button",
-  "walletconnect/guides/relay",
 ]);
 
 const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
