@@ -115,6 +115,10 @@ answer that they do not have it. Ask your provider for a node that serves whole 
 
 Each request has 30 seconds to be answered. After that, the read fails with `Unreachable`.
 
+When the chain began and how long a slot lasts are asked with the first read, and kept. The reads
+that are made meanwhile wait for that answer, five seconds after it was asked at most: then the next
+one asks again.
+
 ## Source
 
 The service that has the blobs of mined transactions. Provide your own for an archive, or for a

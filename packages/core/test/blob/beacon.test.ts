@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { Blob, type Hash, type Hex } from "../../src/index.ts";
 import { type Asked, json, make } from "../ens/fakeHttp.ts";
 import { blobOf, first, second, sidecarOf } from "../fixtures/blobs.ts";
+import { cut } from "../harness/cut.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 
@@ -136,6 +137,26 @@ describe("Blob.beacon", () => {
         assert.strictEqual(error.reason._tag, "Unreachable", path);
         assert.include(error.message, "beacon.example did not answer in 30 seconds", path);
       }
+    }),
+  );
+
+  it.effect("asks for the clock of the chain again when the read that asked was cut", () =>
+    Effect.gen(function* () {
+      const { blobs, one } = yield* named;
+      let isCut = true;
+      const beacon = node(blobs, {
+        "/beacon/genesis": () => (isCut ? Effect.never : json(genesis)),
+      });
+      yield* Effect.gen(function* () {
+        yield* cut(read([one]));
+        assert.lengthOf(beacon.requests, 2);
+        isCut = false;
+        yield* TestClock.adjust("5 seconds");
+        assert.deepStrictEqual(yield* read([one]), [blobs.get(one)!]);
+        // it is kept from then on
+        assert.deepStrictEqual(yield* read([one]), [blobs.get(one)!]);
+        assert.lengthOf(beacon.requests, 6);
+      }).pipe(over(beacon));
     }),
   );
 
