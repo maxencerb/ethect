@@ -252,29 +252,34 @@ export const body = Effect.gen(function* () {
   )(authorization);
 });
 ```
-```ts title="server.ts" {13-15,17,19-22}
+```ts title="server.ts" {17-19,21-23,28}
 import { Data, Effect, Schema } from "effect";
 import { Address, Delegation, Tx } from "@ethect/core";
 import { Authorization } from "@ethect/core/rpc";
 
-class NotOurContract extends Data.TaggedError("NotOurContract")<{}> {}
+class AlreadyPaid extends Data.TaggedError("AlreadyPaid")<{}> {}
 
 const Json = Schema.fromJsonString(Authorization.schema);
+
+/** What you paid for: the account that signed, and its nonce. */
+const paid = new Set<string>();
 
 export const sponsor = (body: string) =>
   Effect.gen(function* () {
     const authorization = yield* Schema.decodeEffect(Json)(body);
-    // Whoever signs chooses the contract: pay for the one you know.
-    if (authorization.address !== Delegation.simple7702.address) {
-      return yield* new NotOurContract();
-    }
-    // Who signed, and that the signature is still good.
-    const account = yield* Delegation.check(authorization);
+    // Who signed, that it is still good, and for the contract you pay for.
+    const account = yield* Delegation.check(authorization, {
+      delegate: Delegation.simple7702.address,
+    });
+    // The same request may come many times before the first is mined.
+    const key = `${account} ${authorization.nonce}`;
+    if (paid.has(key)) return yield* new AlreadyPaid();
+    paid.add(key);
     // An empty transaction: it only carries the signature.
     yield* Tx.send(
       { to: Address.zero },
       { fields: { authorizationList: [authorization] } },
-    );
+    ).pipe(Effect.tapError(() => Effect.sync(() => paid.delete(key))));
     return yield* Delegation.of(account);
   });
 ```
@@ -282,6 +287,8 @@ export const sponsor = (body: string) =>
 
 The chain ignores a signature that is no longer good, and mines the transaction all the same.
 `check` finds that before you pay, and `Delegation.of` says whether it worked.
+
+With several servers, keep `paid` in your database, where the key is unique.
 
 **You pay for the delegation, not for what the account does next.** It still needs ether to send
 its own batches.
