@@ -1,6 +1,5 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { mainnet } from "../../src/chains.ts";
 import { Call, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -56,7 +55,7 @@ const asEthereum = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
     Transport.layer(mainnet.pipe(Transport.http(httpUrl))),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 
 layer(Layer.provideMerge(asEthereum, Transports.node({ args: ["--chain-id", "1"] })), {
   buildPerTest: true,

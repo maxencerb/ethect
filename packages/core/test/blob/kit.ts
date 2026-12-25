@@ -21,7 +21,7 @@ export class Named extends Err.make("Named", { blob: Abi.bytes32 }) {}
 
 /** The contract of {@link namesItsBlob}. */
 export const Blobs = Contract.make({
-  name: Fn.nonpayable()("name", { inputs: [] }),
+  name: Fn.nonpayable("name"),
   Named,
 });
 

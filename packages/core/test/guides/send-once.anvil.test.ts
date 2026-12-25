@@ -264,7 +264,7 @@ anvil("guide: send once, never twice", (it) => {
     Effect.gen(function* () {
       const { tab, forget, started, prompts } = yield* shop({
         silent: ["eth_sendTransaction"],
-        patience: "100 millis",
+        patience: "1 second",
       });
       const { pay } = yield* tab();
       assert.strictEqual(yield* pay, "Unsure");

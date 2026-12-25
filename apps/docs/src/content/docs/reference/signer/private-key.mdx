@@ -14,22 +14,15 @@ took the one before it. [More at once](#more-transactions-at-once) is an option.
 ## Usage
 
 ```ts title="script.ts"
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer } from "effect";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-// The key is read from the environment as a secret, and given as it is.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+// The key and the URL are read from the environment as secrets.
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
 
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
@@ -50,16 +43,18 @@ A key that is a `string` can be logged, serialised, or end up in an error. A
 [`Redacted`](https://effect.website/docs/data-types/redacted/) cannot.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
+import { Redacted } from "effect";
 import { Signer } from "@ethect/core";
 
-const FromEnvironment = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
-);
+declare const key: string; // from a secret store, never written in the code
+
+const Holder = Signer.privateKey(Redacted.make(key));
 
 // @ts-expect-error a private key is never a plain string
-Signer.privateKey(process.env["PRIVATE_KEY"] ?? "");
+Signer.privateKey(key);
 ```
+
+[`privateKeyFromEnv`](#privatekeyfromenv) reads a key from the environment, and keeps it a secret.
 
 ### A key in an encrypted file
 
@@ -73,16 +68,13 @@ chain of [`Transport.chains`](/reference/transport/chains/), each with a nonce c
 own.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Layer } from "effect";
 import { Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
-const App = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Layer.merge(Signer.privateKey(key), Transport.chains([mainnet, base])),
-  ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const App = Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
+  Layer.provideMerge(Transport.chains([mainnet, base])),
+);
 
 const onMainnet = Signer.capabilities().pipe(Transport.on(mainnet));
 // A transaction signed under this is a transaction of Base.
@@ -95,16 +87,11 @@ Pass [`Signer.Nonces.pipelined`](/reference/signer/nonces/#pipelined) to have up
 transactions of the account on their way.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
-const Fast = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Signer.privateKey(key, {
-      nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
-    }),
-  ),
-);
+const Fast = Signer.privateKeyFromEnv("PRIVATE_KEY", {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 ```
 
 ## Returns
@@ -131,6 +118,24 @@ to be above zero and below the order of secp256k1.
 
 How nonces are handed out, and how many transactions of the account may be on their way at
 once.
+
+## privateKeyFromEnv
+
+`(name: string, options?) => Layer<Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests, Signer.Error>`
+
+`Signer.privateKey` with the key in a variable of the environment, and the same options. The
+variable is read through Effect's `Config` when the layer is built, so a `ConfigProvider` of the
+program answers too.
+
+```ts {4}
+import { Signer } from "@ethect/core";
+
+// PRIVATE_KEY=0xac09…
+const Holder = Signer.privateKeyFromEnv("PRIVATE_KEY");
+```
+
+A variable that is not set, or is empty, fails the layer with `Signer.Error` `MissingKey`. One that
+holds no key fails it with `InvalidKey`. The message names the variable, and never what is in it.
 
 ## generatePrivateKey
 
@@ -187,6 +192,7 @@ A key that has to be written down is a [seed phrase](/guides/seed-phrases/):
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Error` | `InvalidKey` | the value is no key: the layer is not built |
+| `Signer.Error` | `MissingKey` | the variable of `privateKeyFromEnv` is not set, or is empty: the layer is not built. The reason has its name, `variable` |
 | `Signer.Error` | `Unauthorized` | `from` is not the address of the key |
 | `Signer.Error` | `ChainMismatch` | the calls are for another chain than the transport's |
 | `Signer.Error` | `MissingNonce` | an earlier nonce of the account [is missing](/reference/signer/nonces/#a-missing-nonce): nothing was sent |

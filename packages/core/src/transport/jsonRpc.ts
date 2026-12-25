@@ -2,10 +2,9 @@
  * The JSON-RPC 2.0 envelope, as plain as strict nodes require: a request is
  * `jsonrpc`, `id`, `method` and `params`, and nothing else.
  */
-import { Effect, Exit, Option, Predicate, Schema } from "effect";
+import { Effect, Exit, Predicate, Schema } from "effect";
 import * as RpcError from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { optional } from "../internal/schema.ts";
 import { toJson } from "../internal/untyped.ts";
 import type { Params } from "./Transport.ts";
 
@@ -41,34 +40,31 @@ export type Message =
   | { readonly _tag: "Notification"; readonly subscription: string; readonly result: unknown }
   | { readonly _tag: "Unreadable"; readonly id: unknown };
 
-const Envelope = Schema.Union([
-  // The error for a request the node could not read comes with a `null` id, or none.
-  Schema.Struct({ id: optional(Schema.Unknown), error: RpcError.Wire }),
-  Schema.Struct({ id: Schema.Unknown, result: Schema.Unknown }),
-  // `eth_subscription`, or a namespace's own.
-  Schema.Struct({
-    method: Schema.String,
-    params: Schema.Struct({ subscription: Schema.String, result: Schema.Unknown }),
-  }),
-]);
-const decodeEnvelope = Schema.decodeUnknownOption(Envelope);
+const isWire = Schema.is(RpcError.Wire);
 
-/** Reads one message, already parsed. `http` is the HTTP error status it came with, if any. */
-export const read = (message: unknown, http?: RpcError.Http): Message =>
-  Option.match(decodeEnvelope(message), {
-    onNone: () => ({
-      _tag: "Unreadable",
-      id: Predicate.hasProperty(message, "id") ? message.id : undefined,
-    }),
-    onSome: (envelope): Message => {
-      if ("params" in envelope) return { _tag: "Notification", ...envelope.params };
-      const outcome =
-        "error" in envelope
-          ? Exit.fail(RpcError.fromWire(envelope.error, http))
-          : Exit.succeed(envelope.result);
-      return { _tag: "Answer", id: envelope.id, outcome };
-    },
-  });
+/**
+ * Reads one message, already parsed. `http` is the HTTP error status it came with, if any. The
+ * envelope is three fields, looked at by hand: this is on the way of every answer.
+ */
+export const read = (message: unknown, http?: RpcError.Http): Message => {
+  if (!Predicate.isObject(message)) return { _tag: "Unreadable", id: undefined };
+  const { error, id, method, params, result } = message as { readonly [field: string]: unknown };
+  // The error for a request the node could not read comes with a `null` id, or none.
+  if (error !== undefined && isWire(error)) {
+    return { _tag: "Answer", id, outcome: Exit.fail(RpcError.fromWire(error, http)) };
+  }
+  if ("id" in message && "result" in message) {
+    return { _tag: "Answer", id, outcome: Exit.succeed(result) };
+  }
+  // `eth_subscription`, or a namespace's own.
+  if (Predicate.isString(method) && Predicate.isObject(params)) {
+    const { subscription } = params as { readonly subscription?: unknown };
+    if (Predicate.isString(subscription) && "result" in params) {
+      return { _tag: "Notification", subscription, result: params.result };
+    }
+  }
+  return { _tag: "Unreadable", id };
+};
 
 /** How much of an answer that cannot be read is said: enough to know a page of HTML. */
 const shown = 100;
@@ -104,11 +100,12 @@ export const stringify = (message: unknown): Effect.Effect<string, TransportErro
       }),
   });
 
-const decodeJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
-
 /** Parses incoming text as JSON. */
 export const parse = (text: string): Effect.Effect<unknown, TransportError> =>
-  Effect.mapError(decodeJson(text), (cause) => malformed(text, cause));
+  Effect.try({
+    try: () => JSON.parse(text) as unknown,
+    catch: (cause) => malformed(text, cause),
+  });
 
 const decodeSubscriptionId = Schema.decodeUnknownEffect(Schema.String);
 

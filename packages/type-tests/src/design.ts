@@ -4,7 +4,6 @@
  * them changes the API that was agreed. Nothing here ever executes.
  */
 import { Effect, Layer, Option, type Redacted, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import {
   Abi,
   type Address,
@@ -133,18 +132,18 @@ export class Deposit extends Ev.make("Deposit", {
 }) {}
 
 export const Vault = Contract.make({
-  totalAssets: Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 }),
+  totalAssets: Fn.view("totalAssets", { outputs: Abi.uint256 }),
   maxWithdraw: Fn.view<[owner: _]>()("maxWithdraw", {
     inputs: [Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   previewDeposit: Fn.view<[assets: _]>()("previewDeposit", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
     inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     errors: [ExceededMaxDeposit],
   }),
   Deposit, // an event
@@ -152,7 +151,7 @@ export const Vault = Contract.make({
 });
 
 export const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
   withdraw: Fn.nonpayable<[amount: _]>()("withdraw", { inputs: [Abi.uint256] }),
 });
 
@@ -177,7 +176,7 @@ export class Position extends Abi.Class<Position>("Position")({
 
 export const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
-  output: Position,
+  outputs: Position,
 });
 
 export const supply = Fn.nonpayable<[market: _, assets: _, shares: _, onBehalf: _, data: _]>()(
@@ -189,8 +188,7 @@ export const supply = Fn.nonpayable<[market: _, assets: _, shares: _, onBehalf: 
 );
 
 // Several returned values, by name.
-export const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+export const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 
@@ -199,7 +197,7 @@ export class NonexistentToken extends Err.make("ERC721NonexistentToken", {
 }) {}
 export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 
@@ -691,7 +689,6 @@ export const onDisconnect = Connection.disconnect;
 // ENS lives on mainnet, whatever chain the app reads: it takes its own transport and reader.
 export const Names = Ens.layer().pipe(
   Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))),
-  Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
 );
 
 export const names = Effect.gen(function* () {
@@ -714,7 +711,7 @@ export const notRun: Effect.Effect<unknown, unknown, unknown> = Vault(VAULT).dep
 // @ts-expect-error the transport alone gives no reader: a read does not run on it
 export const onLean: Effect.Effect<bigint, unknown> = Erc20(USDC)
   .balanceOf(user)
-  .pipe(Effect.provide(Layer.provide(Lean, FetchHttpClient.layer)));
+  .pipe(Effect.provide(Lean));
 // @ts-expect-error only a payable function takes a value
 Tx.send({ to: USDC, data: Erc20.approve(VAULT, 1n), value: 1n });
 // @ts-expect-error data has no address: the call gives it
@@ -722,7 +719,7 @@ Tx.send(Erc20.approve(VAULT, 1n));
 // @ts-expect-error a key that reads as a number would jump the order
 Abi.struct({ loanToken: Abi.address, 1: Abi.uint256 });
 // @ts-expect-error the names are one per input
-Fn.view<[owner: _, extra: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 });
+Fn.view<[owner: _, extra: _]>()("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 });
 // @ts-expect-error a private key is never a plain string
 Signer.privateKey("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
 // @ts-expect-error an amount is not an address

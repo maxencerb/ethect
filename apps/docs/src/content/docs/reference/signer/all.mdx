@@ -53,15 +53,10 @@ Any signer fits, not only those that sign here. What the result needs and can fa
 what its signers need and can fail with.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
 import { type Eip1193, Signer } from "@ethect/core";
 
 const withWallet = (provider: Eip1193.Provider) =>
-  Layer.unwrap(
-    Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-      Signer.all(Signer.wallet(provider), Signer.privateKey(key)),
-    ),
-  );
+  Signer.all(Signer.wallet(provider), Signer.privateKeyFromEnv("PRIVATE_KEY"));
 // it provides Signer, Sender, Authorizer and Digests:
 // the last two for the account of the key
 ```

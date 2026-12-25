@@ -1,6 +1,5 @@
 // What a page that wraps ether needs, and what it does: the programs of `wallet-app` show it.
 import { Effect, Layer, ManagedRuntime, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import {
   Abi,
   Address,
@@ -18,8 +17,8 @@ import { mainnet } from "@ethect/core/chains";
 import { TOKENS, URL } from "./constants.ts";
 
 const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
-  balanceOf: Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
+  deposit: Fn.payable("deposit"),
+  balanceOf: Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 }),
 });
 const weth = Weth(Address.makeUnsafe(TOKENS[3]));
 
@@ -27,7 +26,6 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(document.cookie) })),
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(URL)))),
-  Layer.provide(FetchHttpClient.layer),
 );
 const runtime = ManagedRuntime.make(App);
 

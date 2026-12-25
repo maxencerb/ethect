@@ -206,16 +206,11 @@ it.** None of those is mined until something takes it. `gap` says what happens w
 take it, and it has no default: `"fill"` costs gas.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
-const Fast = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Signer.privateKey(key, {
-      nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
-    }),
-  ),
-);
+const Fast = Signer.privateKeyFromEnv("PRIVATE_KEY", {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 ```
 
 | `gap` | A hole that no send is left to take | It costs |
@@ -327,7 +322,7 @@ one sent, and goes on after it. Two sends at the same moment take the same nonce
 strategy that shares one counter: a row lock in a database does it.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
 /**
@@ -345,11 +340,7 @@ const shared: Signer.Nonces = {
     withRow(`${chainId}:${account}`, count, send),
 };
 
-const Worker = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Signer.privateKey(key, { nonces: shared }),
-  ),
-);
+const Worker = Signer.privateKeyFromEnv("PRIVATE_KEY", { nonces: shared });
 ```
 
 `send` fails with what the node answered: an `RpcError` for a refusal, a `TransportError` when

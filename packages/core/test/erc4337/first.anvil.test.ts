@@ -90,7 +90,7 @@ anvil("The first operation of an account", (it) => {
         addOwnerAddress: Fn.nonpayable<[owner: _]>()("addOwnerAddress", { inputs: [Abi.address] }),
         isOwnerAddress: Fn.view<[account: _]>()("isOwnerAddress", {
           inputs: [Abi.address],
-          output: Abi.bool,
+          outputs: Abi.bool,
         }),
       });
       yield* Effect.gen(function* () {

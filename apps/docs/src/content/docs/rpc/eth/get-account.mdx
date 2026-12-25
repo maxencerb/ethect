@@ -8,9 +8,8 @@ Not served by every client.
 
 ## Usage
 
-```ts {11}
+```ts {10}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -23,7 +22,6 @@ const program = Eth.getAccount(ADDRESS, "latest");
 
 const account = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // {

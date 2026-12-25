@@ -737,13 +737,13 @@ anvil("Tx.wait: what a signer says of a revert", (it) => {
 
 anvil("Tx.send: what a signer says of a revert", (it) => {
   // Two errors of one signature: each contract has its own class for it.
-  class PausedHere extends Err.make("Paused", {}) {}
-  class PausedThere extends Err.make("Paused", {}) {}
+  class PausedHere extends Err.make("Paused") {}
+  class PausedThere extends Err.make("Paused") {}
   const paused: Hex.Hex = "0x9e87fac8";
   const to = `0x${"9b".repeat(20)}` as Address.Address;
   const poke = [
-    { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedHere] })() },
-    { to, data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedThere] })() },
+    { to, data: Fn.nonpayable("poke", { errors: [PausedHere] })() },
+    { to, data: Fn.nonpayable("poke", { errors: [PausedThere] })() },
   ] as const;
   /** A contract at `to`, which does nothing: a call is not sent where there is none. */
   const contract = Anvil.setCode(to, "0x00");

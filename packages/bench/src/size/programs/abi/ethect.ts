@@ -5,7 +5,7 @@ import { ACCOUNT, RESULT } from "../constants.ts";
 
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 const program = Effect.gen(function* () {

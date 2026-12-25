@@ -1,7 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, it, layer } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { anvil } from "../../src/chains.ts";
 import {
   Abi,
@@ -40,7 +39,7 @@ const Http = Layer.unwrap(
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
 );
-const Chain = Layer.provideMerge(Http, Node).pipe(Layer.provide(FetchHttpClient.layer));
+const Chain = Layer.provideMerge(Http, Node);
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(
   "guides/testing: a payment",

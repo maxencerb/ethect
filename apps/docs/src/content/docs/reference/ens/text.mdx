@@ -9,17 +9,13 @@ A text record of a name, or none when the record is empty.
 
 ## Usage
 
-```ts {13,16}
+```ts {9,12}
 import { Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
-);
+const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
 
 const program = Effect.gen(function* () {
   const url = yield* Ens.text("vitalik.eth", "url");
@@ -116,7 +112,7 @@ The `Transport` of [the layer](/reference/ens/layer/) is asked, through
     <Request to="program" label="decode">`(bytes result, address resolver)` → the text. No request</Request>
   </Phase>
   <Phase when="an offchain name: the `eth_call` reverts with `OffchainLookup`">
-    <Request to="other" label="HttpClient" method="GET or POST">to the gateway its resolver names</Request>
+    <Request to="other" label="fetch" method="GET or POST">to the gateway its resolver names</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data: the call back }, "latest")' />
   </Phase>
 </Requests>

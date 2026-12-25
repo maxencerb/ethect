@@ -3,7 +3,6 @@
  * the Universal Resolver.
  */
 import { Context, Effect, Layer, type Option } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
 import { servers } from "../internal/http.ts";
@@ -134,13 +133,13 @@ export const namehash = (name: string): Effect.Effect<Hex.Hex, EnsError> =>
 
 /**
  * ENS through its Universal Resolver, on the chain of the transport it is given.
- * Offchain names and avatars are fetched with the `HttpClient` in context. Its
+ * Offchain names and avatars are fetched with the `fetch` of the platform. Its
  * reads go through the `Call.Reader` it is built with (`Transport.layer` gives
  * one), at the latest block: the read options piped around a lookup do not
  * reach them.
  *
  * ```text
- * service   needs Transport, HttpClient and Call.Reader; gives Ens
+ * service   needs Transport and Call.Reader; gives Ens
  * RPC       eth_call to the Universal Resolver, through the reader. An NFT avatar: also
  *           eth_chainId, and the token's URI read the same way
  * ```
@@ -157,13 +156,13 @@ export const layer = (
      */
     readonly hosts?: ReadonlyArray<string>;
   } = {},
-): Layer.Layer<Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader> =>
+): Layer.Layer<Ens, never, Transport.Transport | Call.Reader> =>
   Layer.effect(Ens)(
     Effect.gen(function* () {
       // The names have a transport of their own: every read of a lookup is made on it.
       const transport = yield* Service.Transport;
       const onTransport = Effect.provideService(Service.Transport, transport);
-      const asked = yield* servers(yield* HttpClient.HttpClient, options.hosts);
+      const asked = yield* servers(options.hosts);
       const reading = read(following(yield* Call.Reader, asked));
       const resolving: Resolving = {
         resolver: options.resolver ?? mainnet,

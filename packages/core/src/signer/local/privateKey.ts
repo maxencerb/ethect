@@ -1,5 +1,6 @@
 import { Effect, type Layer, Predicate, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../crypto/Secp256k1.ts";
+import { variable } from "../../internal/variable.ts";
 import { SignerError } from "../errors.ts";
 import type { Authorizer, Digests, Sender, Signer } from "../service.ts";
 import { type OfDigests, ofDigests, sending } from "./digests.ts";
@@ -8,6 +9,13 @@ import type { LocalOptions } from "./nonces.ts";
 /** What a value that is no key fails with. Its message is always the same: it quotes nothing. */
 const invalid = () =>
   new SignerError({ reason: { _tag: "InvalidKey" }, message: new Secp256k1.InvalidKey().message });
+
+/** A key that is nowhere to be found. */
+const missing = (variable: string, wrong: string) =>
+  new SignerError({
+    reason: { _tag: "MissingKey", variable },
+    message: `There is no private key: the variable ${variable} ${wrong}`,
+  });
 
 /**
  * The one place the key is read. Its bytes are made from the `Redacted` for
@@ -62,3 +70,32 @@ export const privateKey = (
   options?: LocalOptions,
 ): Layer.Layer<Signer | Sender | Authorizer | Digests, SignerError> =>
   sending(signatures(key), options);
+
+/**
+ * Layer: {@link privateKey}, with the key in a variable of the environment:
+ * `Signer.privateKeyFromEnv("PRIVATE_KEY")`.
+ *
+ * The variable is read through Effect's `Config` when the layer is built, so a `ConfigProvider` of
+ * the program answers too. One that is not set fails the layer with `SignerError` `MissingKey`, and
+ * one that holds no key with `InvalidKey`. Both name the variable, and never what is in it.
+ */
+export const privateKeyFromEnv = (
+  name: string,
+  options?: LocalOptions,
+): Layer.Layer<Signer | Sender | Authorizer | Digests, SignerError> => {
+  const read = Effect.matchEffect(variable(name), {
+    onFailure: () => Effect.fail(missing(name, "cannot be read")),
+    onSuccess: (key) =>
+      key === undefined
+        ? Effect.fail(missing(name, "is not set, or is empty"))
+        : Effect.mapError(
+            signatures(key),
+            ({ message, reason }) =>
+              new SignerError({
+                reason,
+                message: `The variable ${name} holds no private key: ${message}`,
+              }),
+          ),
+  });
+  return sending(read, options);
+};

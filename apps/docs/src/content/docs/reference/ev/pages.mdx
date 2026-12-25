@@ -10,9 +10,8 @@ indexer can stop and start again without missing or repeating an event.
 
 ## Usage
 
-```ts {14-27}
+```ts {13-22}
 import { Effect, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -40,11 +39,7 @@ const program = Effect.gen(function* () {
   );
 });
 
-await program.pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
+await program.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
 ```
 
 The past comes in ranges as wide as the node accepts. Once the stream has caught up with the

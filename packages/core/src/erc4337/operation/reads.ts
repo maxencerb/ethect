@@ -19,11 +19,11 @@ import type { EntryPoint } from "../EntryPoint.ts";
 
 export const getNonce = Fn.view<[sender: _, key: _]>()("getNonce", {
   inputs: [address, uint192],
-  output: uint256,
+  outputs: uint256,
 });
 export const balanceOf = Fn.view<[account: _]>()("balanceOf", {
   inputs: [address],
-  output: uint256,
+  outputs: uint256,
 });
 
 const read = readBy(direct);

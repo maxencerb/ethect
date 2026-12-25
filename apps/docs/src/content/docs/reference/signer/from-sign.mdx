@@ -68,17 +68,12 @@ fees, the gas and the nonce are asked of the `Transport` of whoever calls it.
 transaction says which key signs it.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 import { Treasury } from "./treasury";
 
-const Team = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    // the first account is the one of the key:
-    // the sender when no `from` is given
-    Signer.all(Signer.privateKey(key), Treasury),
-  ),
-);
+const Team = // the first account is the one of the key:
+  // the sender when no `from` is given
+  Signer.all(Signer.privateKeyFromEnv("PRIVATE_KEY"), Treasury);
 ```
 
 ## Returns

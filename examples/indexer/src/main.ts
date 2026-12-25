@@ -1,6 +1,5 @@
 import { NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { App } from "./app.ts";
@@ -33,6 +32,6 @@ const Main = Effect.gen(function* () {
       ]),
     ),
   );
-}).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer));
+}).pipe(Layer.unwrap);
 
 NodeRuntime.runMain(Layer.launch(Main));

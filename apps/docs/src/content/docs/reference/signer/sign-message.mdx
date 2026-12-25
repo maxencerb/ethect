@@ -11,12 +11,10 @@ sent.
 ## Usage
 
 ```ts
-import { Config, Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
-const Script = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
-);
+const Script = Signer.privateKeyFromEnv("PRIVATE_KEY");
 
 // 65 bytes of hex: r, s, then v as 27 or 28
 const signature = await Signer.signMessage("I agree to the terms").pipe(

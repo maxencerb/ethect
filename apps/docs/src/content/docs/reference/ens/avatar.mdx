@@ -9,17 +9,13 @@ The `avatar` record of a name, turned into a URL an image can be loaded from.
 
 ## Usage
 
-```ts {13,14}
+```ts {9-10}
 import { Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
-);
+const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
 
 const program = Effect.gen(function* () {
   const avatar = yield* Ens.avatar("ens.eth");
@@ -122,8 +118,8 @@ redirect is followed.
 <Trace />
 
 The `Transport` of [the layer](/reference/ens/layer/) is asked, through
-[`Call.Reader`](/reference/call/reader/), and the `HttpClient` when the avatar is an NFT whose
-metadata is on a server.
+[`Call.Reader`](/reference/call/reader/), and a server when the avatar is an NFT whose metadata is
+on one.
 
 <Requests>
   <Phase when="`Ens.avatar(name)`">
@@ -133,7 +129,7 @@ metadata is on a server.
   <Phase when="the record names a token: `eip155:<chain>/<erc721|erc1155>:<contract>/<id>`">
     <Request to="node" label="Transport" method="eth_chainId">once if the transport has no known chain: to know which chain the names are on</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: contract, data }, "latest")'>`tokenURI(id)`, or `uri(id)` for ERC-1155</Request>
-    <Request to="other" label="HttpClient" method="GET">of the metadata, unless it is onchain. `{id}` replaced in an ERC-1155 template</Request>
+    <Request to="other" label="fetch" method="GET">of the metadata, unless it is onchain. `{id}` replaced in an ERC-1155 template</Request>
     <Request to="program" label="a URI">the image the metadata names → a URL. No request</Request>
   </Phase>
 </Requests>
