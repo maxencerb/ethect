@@ -807,24 +807,24 @@ export const guides = {
     ],
   },
   "guides/ens-lookup": {
-    question: "How does the recipient field turn a name into an address?",
+    question: "How does the field turn a name into an account?",
     paths: [
       {
         label: "Mainnet",
         summary: "Resolve `vitalik.eth` through the ENS resolver on Ethereum.",
         demo: {
-          api: 'Ens.address("Vitalik.ETH")',
+          api: 'Ens.lookup("Vitalik.ETH")',
           moves: [
             ["decode", "Vitalik.ETH", "Name", "vitalik.eth"],
             ["Mainnet", "vitalik.eth", "Record", "0xd8dA…6045"],
-            ["decode", "0xd8dA…6045", "Found", "true"],
+            ["decode", "0xd8dA…6045", "Account", "vitalik.eth"],
           ],
         },
-        names: ["Name", "Resolve", "Address"],
+        names: ["Name", "Resolve", "Account"],
         steps: [
           [
             "Program",
-            "`Ens.address` normalises `Vitalik.ETH` to `vitalik.eth` locally.",
+            "`Ens.lookup` normalises `Vitalik.ETH` to `vitalik.eth` locally.",
             "vitalik.eth",
           ],
           [
@@ -834,8 +834,8 @@ export const guides = {
           ],
           [
             "Program",
-            "`recipient` unwraps `Option.some` and returns `{ found: true, address }`.",
-            "Address found",
+            "The account is that address, with the name that was typed.",
+            "Account found",
           ],
         ],
       },
@@ -843,12 +843,12 @@ export const guides = {
         label: "Gateway",
         summary: "Ask a gateway for an offchain record, then verify its answer onchain.",
         demo: {
-          api: 'Ens.address("jesse.base.eth")',
+          api: 'Ens.lookup("jesse.base.eth")',
           moves: [
             ["Node", "jesse.base.eth", "Lookup", "Offchain"],
             ["Gateway", "GET record", "Answer", "0xab…42"],
             ["Node", "verify 0xab…42", "Answer", "Verified"],
-            ["decode", "Verified", "Found", "true"],
+            ["decode", "Verified", "Account", "jesse.base.eth"],
           ],
         },
         names: ["Lookup", "Gateway", "Verify", "Address"],
@@ -879,11 +879,11 @@ export const guides = {
         label: "No record",
         summary: "Handle a name with no address record as an empty result.",
         demo: {
-          api: "Ens.address → Option.none()",
+          api: "Ens.lookup → Option.none()",
           moves: [
             ["Node", "addr(node)", "Record", "0x"],
             ["decode", "0x", "Option", "None"],
-            ["store", "None", "Found", "false"],
+            ["store", "None", "Shown", "No address"],
           ],
         },
         names: ["Empty", "Decode", "Return"],
@@ -891,14 +891,10 @@ export const guides = {
           ["Node", "The resolver returns an empty address record.", "Empty record"],
           [
             "Program",
-            "`Ens.address` succeeds with `Option.none()` rather than failing.",
+            "`Ens.lookup` succeeds with `Option.none()` rather than failing.",
             "Option.none()",
           ],
-          [
-            "Program",
-            "`recipient` returns `found: false` and “This name has no address”.",
-            "found: false",
-          ],
+          ["Program", "`profile` returns “This name has no address”.", "No address"],
         ],
       },
     ],
