@@ -108,6 +108,29 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.isBelow(code.length, 300);
   });
 
+  it("a definition nobody uses takes with it what its arguments spread and read", async () => {
+    const modules = {
+      probe: `import { Schema } from "effect";
+        const texts = { low: ["nonce too low"], known: ["already known"] };
+        const words = (texts) => new RegExp(texts.join("|"));
+        const base = { hash: Schema.String };
+        export const Pending = Schema.Struct({ ...base, place: Schema.Null });
+        export const low = words(texts.low);
+        export const named = new Map([["low", words(texts.low)]]);
+        export const zero = "0x00";`,
+    };
+    const unused = await bundled(`import { zero } from "probe"; console.log(zero);`, { modules });
+    for (const gone of ["Schema", "texts", "RegExp", "hash"]) assert.notInclude(unused, gone);
+    const used = await bundled(
+      `import { low, named } from "probe"; globalThis.probed = [low, named.get("low")].join();`,
+      { modules },
+    );
+    assert.notInclude(used, "Schema");
+    const context: { probed?: string } = {};
+    runInNewContext(used, context);
+    assert.strictEqual(context.probed, "/nonce too low/,/nonce too low/");
+  });
+
   it("an application ships a constant and no error class beside it, even one that is a Schema", async () => {
     // A module as the package writes one: a constant, and an error class that is its own Schema.
     // The base of the class reads `Schema.String` and `Schema.Literals`: marked pure, the call
@@ -523,6 +546,16 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     for (const other of [validator, nonces, prompt, recap, "eth_call"]) {
       assert.notInclude(browser, other);
     }
+    // nor, with the wallet that signs, what a node says of a transaction
+    const page = await bundled(
+      `import { Effect } from "effect";
+       import { Signing } from ${entry("index")};
+       import { Siwe } from ${entry("siwe")};
+       globalThis.signIn = (wallet, fields) =>
+         Siwe.signIn(fields).pipe(Effect.provide(Signing.wallet(wallet)));`,
+    );
+    assert.include(page, "personal_sign");
+    for (const other of ["nonce too low", "blockTimestamp"]) assert.notInclude(page, other);
     const server = await using("Siwe.nonce, Siwe.noncesInMemory, Siwe.verify");
     assert.include(server, validator);
     assert.include(server, nonces);
