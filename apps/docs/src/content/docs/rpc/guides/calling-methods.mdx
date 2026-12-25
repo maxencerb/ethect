@@ -29,7 +29,8 @@ const sent = await Eth.getTransactionCount(OWNER, "latest").pipe(
 console.log(sent);
 ```
 
-A chain alone asks its public node. For yours, see [Choose a node](/guides/transports/).
+With no URL, `mainnet` is asked through a public node. To give the URL of yours, see
+[Choose a node](/guides/transports/).
 
 ## Run it
 
@@ -107,7 +108,7 @@ const client = Web3.clientVersion(); // "reth/v2.12.1-…"
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `RpcError` | the node answered with an error. [`reason`](/reference/errors/rpc-error/#reasons) says which: `MethodNotFound`, `InvalidParams`… | another node, or other params |
+| `RpcError` | the node answered with an error. [`reason._tag`](/reference/errors/rpc-error/#reasons) says which: `"MethodNotFound"`, `"InvalidParams"`… | another node, or other params |
 | `TransportError` | the node did not answer. A read was asked again already | show "try again" |
 | `CodecError` | a param is not valid, and nothing was sent. Or the answer has another shape | read `message`: it names the field. Then [describe the answer yourself](/rpc/guides/custom-methods/) |
 
