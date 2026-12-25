@@ -10,7 +10,7 @@ import {
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const user: Address.Address;
@@ -20,7 +20,10 @@ type Lookup<A> = Effect.Effect<Option.Option<A>, Failure, Ens.Ens>;
 
 // --- the layer: a transport and a reader of its own ---
 expectType<
-  Same<ReturnType<typeof Ens.layer>, Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader>>
+  Same<
+    ReturnType<typeof Ens.layer>,
+    Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader | HttpClient.HttpClient>
+  >
 >();
 
 export const Names = Ens.layer({

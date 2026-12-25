@@ -283,14 +283,36 @@ const around = {
   // over the chains of a program, each is wrapped where it is written
   chains: Transport.chains([mainnet.pipe(logged), mainnet.pipe(webSocket, audited)]),
 };
-expectType<Same<typeof around.http, Of<Transport.Transport, Audit | Budget>>>();
-expectType<Same<typeof around.webSocket, Of<Pushing, Audit>>>();
-expectType<Same<typeof around.never, Of<Transport.Transport, Audit>>>();
-expectType<Same<typeof around.public, Of<Transport.Transport, HttpClient.HttpClient>>>();
-expectType<Same<typeof around.both, Of<Pushing, Audit | Budget>>>();
-expectType<Same<typeof around.member, Transport.Connector<Audit | Budget, Pushing>>>();
 expectType<
-  Same<typeof around.chains, Layer.Layer<Transport.Chains | Call.Reader, never, Audit | Budget>>
+  Same<typeof around.http, Of<Transport.Transport, HttpClient.HttpClient | Audit | Budget>>
+>();
+expectType<Same<typeof around.webSocket, Of<Pushing, Socket.WebSocketConstructor | Audit>>>();
+expectType<Same<typeof around.never, Of<Transport.Transport, HttpClient.HttpClient | Audit>>>();
+expectType<Same<typeof around.public, Of<Transport.Transport, HttpClient.HttpClient>>>();
+expectType<
+  Same<
+    typeof around.both,
+    Of<Pushing, HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget>
+  >
+>();
+expectType<
+  Same<
+    typeof around.member,
+    Transport.Connector<
+      HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget,
+      Pushing
+    >
+  >
+>();
+expectType<
+  Same<
+    typeof around.chains,
+    Layer.Layer<
+      Transport.Chains | Call.Reader,
+      never,
+      HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget
+    >
+  >
 >();
 Transport.wrap({
   // @ts-expect-error a wrap answers, or fails as a node fails
@@ -320,7 +342,7 @@ Transport.weighted([
 expectType<
   Same<
     ReturnType<typeof Transport.fallback<[typeof http, ReturnType<typeof member>]>>,
-    Transport.Connector<Audit, Pushing>
+    Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor | Audit, Pushing>
   >
 >();
 

@@ -65,8 +65,9 @@ const fromEnvironment = Effect.map(Config.Redacted("RPC_URL"), Transport.http);
 expectType<Same<Effect.Success<typeof fromEnvironment>, ReturnType<typeof Transport.http>>>();
 
 const read = Eth.blockNumber();
+const Served = Layer.provide(Chains, FetchHttpClient.layer);
 // @ts-expect-error against several chains, a program that does not say its chain does not compile
-void Effect.runPromise(Effect.provide(read, Chains));
+void Effect.runPromise(Effect.provide(read, Served));
 
 const onBase = read.pipe(Transport.on(base));
 // by its id as well: the chain a wallet is on is a number
@@ -76,7 +77,7 @@ type Read = Effect.Error<typeof read>;
 expectType<
   Same<typeof onBase, Effect.Effect<bigint, Read | Transport.UnknownChain, Transport.Chains>>
 >();
-void Effect.runPromise(Effect.provide(onBase, Chains));
+void Effect.runPromise(Effect.provide(onBase, Served));
 
 // a stream is put on a chain the same way
 const heads = Block.watch.pipe(Transport.on(8453));

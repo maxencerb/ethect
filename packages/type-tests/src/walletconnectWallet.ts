@@ -9,6 +9,7 @@ import * as Alone from "@ethect/walletconnect/wallet/Wallet";
 import { Context, type DateTime, Effect, Layer, type Redacted, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { expectType, type Same } from "./assert.js";
 
 expectType<Same<keyof typeof Entry, "Wallet">>();
@@ -25,7 +26,12 @@ const metadata: Wallet.Metadata = {
 
 export const Live = Wallet.layer({ projectId: "abc", metadata });
 // with its relay, for a page that shows whether the network is there
-expectType<Same<typeof Live, Layer.Layer<Wallet.Wallet | Relay.Relay, never, KeyValueStore>>>();
+expectType<
+  Same<
+    typeof Live,
+    Layer.Layer<Wallet.Wallet | Relay.Relay, never, KeyValueStore | Socket.WebSocketConstructor>
+  >
+>();
 // @ts-expect-error an app shows who answers: a wallet has to say it
 Wallet.layer({ projectId: "abc" });
 

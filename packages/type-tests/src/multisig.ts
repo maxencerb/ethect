@@ -14,7 +14,7 @@ import { base } from "@ethect/core/chains";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 import { Effect, Layer, type Option, type Redacted, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const safe: Address.Address;
@@ -53,8 +53,18 @@ const Bot = Safe.signer(safe).pipe(
 expectType<Same<Extract<Layer.Success<typeof Bot>, Signer.Sender>, Signer.Sender>>();
 
 // --- the queue ---
-expectType<Same<ReturnType<typeof SafeQueue.hosted>, Layer.Layer<SafeQueue.SafeQueue>>>();
-expectType<Same<ReturnType<typeof SafeQueue.at>, Layer.Layer<SafeQueue.SafeQueue>>>();
+expectType<
+  Same<
+    ReturnType<typeof SafeQueue.hosted>,
+    Layer.Layer<SafeQueue.SafeQueue, never, HttpClient.HttpClient>
+  >
+>();
+expectType<
+  Same<
+    ReturnType<typeof SafeQueue.at>,
+    Layer.Layer<SafeQueue.SafeQueue, never, HttpClient.HttpClient>
+  >
+>();
 expectType<
   Same<
     typeof SafeQueue.stored,

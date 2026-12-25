@@ -13,13 +13,13 @@ import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
 import { TestCoinbase, type TestWallet } from "@ethect/core/testing";
 import { Effect, Layer, type Option, type Scope, type Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 const metadata = { name: "Test dapp", icons: ["https://example.com/icon.png"] };
 
 // --- the layers: what the wallet keeps is in a store, and its reads go over HTTP ---
-type Needs = KeyValueStore.KeyValueStore;
+type Needs = KeyValueStore.KeyValueStore | HttpClient.HttpClient;
 expectType<
   Same<
     ReturnType<typeof CoinbaseWallet.layer>,
@@ -105,7 +105,9 @@ expectType<
   >
 >();
 expectType<Same<TestCoinbase.TestCoinbase["wallet"], TestWallet.TestWallet>>();
-expectType<Same<TestCoinbase.TestCoinbase["layer"], Layer.Layer<Popup.Popup>>>();
+expectType<
+  Same<TestCoinbase.TestCoinbase["layer"], Layer.Layer<Popup.Popup | HttpClient.HttpClient>>
+>();
 
 // what the wallet cannot do has a reason of its own
 expectType<Same<Extract<Tx.Unsupported["reason"]["_tag"], "Creation">, "Creation">>();
