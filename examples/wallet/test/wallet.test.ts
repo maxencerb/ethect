@@ -7,6 +7,7 @@ import {
   expect,
   fund,
   linkOf,
+  PASSWORD,
   paste,
   question,
   say,
@@ -47,6 +48,29 @@ describe.concurrent("the wallet and the shop", () => {
     await expect(activity(wallet)).toContainText("Done");
   });
 
+  test("pays once when it is closed after the yes, and before the answer", async ({ world }) => {
+    const shop = await customer(world);
+    world.node("loses"); // the node has the transaction, and its answer is lost
+    await buy(shop);
+    await say(world.wallet, "Send");
+    await expect(activity(world.wallet)).toContainText("0x");
+    // the hash is written before the bytes leave: the node has to have them
+    const sent = Eth.getTransactionCount(Address.makeUnsafe(world.address), "latest");
+    await expect.poll(() => world.run(sent)).toBe(1);
+    await world.wallet.close();
+
+    world.node("up");
+    const wallet = await world.tab();
+    await unlock(wallet);
+    await expect(status(shop)).toHaveText(/It may have signed and sent it/);
+    await expect(question(wallet)).toHaveCount(0);
+    await expect(activity(wallet)).toHaveCount(1);
+    await expect(activity(wallet)).toContainText("Done");
+    await expect(wallet.getByLabel("Account").locator("strong")).toHaveText(/^9\.98/);
+  });
+});
+
+describe.runIf(process.env["NIGHT"]).concurrent("the wallet and the shop, at night", () => {
   test("tells the app when the person refuses to connect, then to pay", async ({ world }) => {
     const { wallet } = world;
     const shop = await world.shop();
@@ -77,27 +101,6 @@ describe.concurrent("the wallet and the shop", () => {
     await expect(title(wallet)).toHaveText("Give 0.01 ETH");
     await say(wallet, "Send");
     await expect(status(shop)).toHaveText("Thank you! Your rose is on its way");
-  });
-
-  test("pays once when it is closed after the yes, and before the answer", async ({ world }) => {
-    const shop = await customer(world);
-    world.node("loses"); // the node has the transaction, and its answer is lost
-    await buy(shop);
-    await say(world.wallet, "Send");
-    await expect(activity(world.wallet)).toContainText("0x");
-    // the hash is written before the bytes leave: the node has to have them
-    const sent = Eth.getTransactionCount(Address.makeUnsafe(world.address), "latest");
-    await expect.poll(() => world.run(sent)).toBe(1);
-    await world.wallet.close();
-
-    world.node("up");
-    const wallet = await world.tab();
-    await unlock(wallet);
-    await expect(status(shop)).toHaveText(/It may have signed and sent it/);
-    await expect(question(wallet)).toHaveCount(0);
-    await expect(activity(wallet)).toHaveCount(1);
-    await expect(activity(wallet)).toContainText("Done");
-    await expect(wallet.getByLabel("Account").locator("strong")).toHaveText(/^9\.98/);
   });
 
   test("has two apps at once, one question after the other", async ({ world }) => {
@@ -192,6 +195,7 @@ describe.concurrent("the wallet and the shop", () => {
     await paste(wallet, link.replace(/expiryTimestamp=\d+/, "expiryTimestamp=1700000000"));
     await expect(status(wallet)).toHaveText(/too old/);
     await connect(wallet, link);
+    await world.faster(10); // it waits a while for the app to answer
     await paste(wallet, link);
     await expect(status(wallet)).toHaveText(/used already/);
     await expect(apps(wallet)).toHaveCount(1);
@@ -212,6 +216,7 @@ describe.concurrent("the wallet and the shop", () => {
     const { wallet } = world;
     const shop = await world.shop();
     const link = await linkOf(shop);
+    await world.faster(10);
     world.relay("down");
     await paste(wallet, link);
     await expect(status(wallet)).toHaveText(/relay.* cannot be reached/);
@@ -219,11 +224,20 @@ describe.concurrent("the wallet and the shop", () => {
     await connect(wallet, link);
   });
 
-  test("opens with its password alone, and is not made twice", async ({ world }) => {
-    const wallet = await world.tab();
-    await unlock(wallet, "not the password");
-    await expect(status(wallet)).toHaveText("This is not the password");
-    await unlock(wallet);
-    await expect(wallet.getByLabel("Account").locator("code")).toHaveText(world.address);
+  test("is made with a password, opens with it alone, and is not made twice", async ({ world }) => {
+    const { wallet } = world;
+    await wallet.evaluate(() => localStorage.clear());
+    await wallet.reload();
+    await wallet.getByLabel("Password").fill(PASSWORD);
+    await wallet.getByLabel("The same again").fill(PASSWORD);
+    await wallet.getByRole("button", { name: "Make it" }).click();
+    const address = await wallet.getByLabel("Account").locator("code").innerText();
+    expect(address).not.toBe(world.address);
+
+    const later = await world.tab();
+    await unlock(later, "not the password");
+    await expect(status(later)).toHaveText("This is not the password");
+    await unlock(later);
+    await expect(later.getByLabel("Account").locator("code")).toHaveText(address);
   });
 });
