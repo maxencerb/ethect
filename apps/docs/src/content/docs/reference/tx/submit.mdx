@@ -7,13 +7,18 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Signs one step and hands it to the network. It gives what to wait for, and does not wait.
 
-A step is what the signer is asked to do at once. A wallet signs it once. A key signs one
-transaction for each call in it, or one for all with
-[`Delegation.batching`](/reference/delegation/batching/).
+- **With a key, a call that reverts is not sent.** With a wallet, nothing checks:
+  [ask first](/reference/tx/send/#with-a-wallet-check-first).
+- **A key signs one transaction per call.** The first can be mined and the second fail. With
+  [`Delegation.batching`](/reference/delegation/batching/) it signs one for all.
+- **A key pays up to twice the base fee, and the tip.** Its gas limit is the estimate and
+  [a fifth more](/reference/tx/gas-margin/). [`fields`](#txfields) sets both.
+- **The node is asked [whether there is a contract](#is-there-a-contract)** at the first call: once,
+  or three times when there is none.
 
 ## Usage
 
-```ts title="pay.ts" {6,8}
+```ts title="pay.ts"
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
@@ -35,7 +40,7 @@ and give it to [`Tx.wait`](/reference/tx/wait/) when you want.
 A [step](/reference/tx/plan/#txstep) of [`Tx.plan`](/reference/tx/plan/) is submitted as it
 is. Calls are planned first, and have to be one step.
 
-```ts {11-14}
+```ts
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 // Planned first, and they must be one step. On a wallet that does not batch:
@@ -62,7 +67,7 @@ const deposit = (
 
 To have them as one transaction or not at all, say it with [`batch`](#optionsbatch-optional):
 
-```ts {5}
+```ts
 import { type Call, Tx } from "@ethect/core";
 
 const allOrNothing = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
@@ -76,7 +81,7 @@ Store a pending [with `Tx.toJson`](/reference/tx/storing/), and it survives a re
 its chain, and is
 [waited for on that chain](/reference/tx/wait/#on-the-chain-it-was-submitted-on).
 
-```ts {6-8,13}
+```ts
 import { Effect, Option } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 
@@ -100,7 +105,7 @@ A wallet batch is known by an id. Chosen by you and stored before the prompt, th
 asked about after a reload, also when the page closed before the wallet answered. Left out,
 the signer makes one.
 
-```ts {8}
+```ts
 import { type Call, Tx } from "@ethect/core";
 
 const together = (
@@ -117,7 +122,7 @@ What `fields` sets is not estimated. With the gas and the fees set, a local sign
 the node nothing before it sends. Only [whether there is a contract](#is-there-a-contract) is asked:
 once, or at each send for an account that delegates.
 
-```ts {10}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const fast = (
@@ -138,7 +143,7 @@ a [method of your own](/rpc/method/make/), and give the answer in `fields`. On L
 depends on how large the transaction is, and `linea_estimateGas` knows it: a transfer pays a tip
 several times lower.
 
-```ts title="linea.ts" {7,21,23}
+```ts title="linea.ts"
 import { Effect, Schema } from "effect";
 import { Call, Quantity, Signer, Tx } from "@ethect/core";
 import { Method, TransactionRequest } from "@ethect/core/rpc";
@@ -229,7 +234,7 @@ uses it. The same id twice is the same batch: nothing is sent again.
 EIP-5792 capabilities to ask of the wallet, by name. Each is an object the wallet reads, with
 one field read here: `optional`.
 
-```ts {5-9}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 const sponsored = (usdc: Address.Address, to: Address.Address, url: string) =>
@@ -340,7 +345,6 @@ guide [Send blobs](/guides/blobs/) has the whole program.
 - **The reason is read with the errors of the call that failed, then with those of the other
   calls.** A call often reverts with an error of a contract it calls, such as the token a
   vault pulls from: another call of the step may be the one that declares it.
-- **A wallet estimates nothing.** Its revert shows later, in [`Tx.wait`](/reference/tx/wait/).
 - **What is not set is estimated as the node sees it.** Some nodes measure a call on their
   pending state, where a transaction that is stuck has already run. Another call at its nonce,
   measured there, can get less gas than it needs alone: set `gas` with the `nonce`.

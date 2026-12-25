@@ -190,12 +190,23 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
 });
 
 /**
- * Sends calls and waits until they are in a block: the verb to start with. It is `plan`, then
- * `submit` and `wait` for each signature. A call is what a contract gives,
- * `Erc20(USDC).transfer(to, amount)`, sent with `.pipe(Tx.send)`, a list of them, raw bytes, or
- * ether alone, `{ to, value }`. `value` goes only with a payable function (`Tx.value`), raw bytes
- * or no data. Its options are its second argument, or piped after it: `Tx.confirmations`,
- * `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`, `Tx.sync`. The argument wins.
+ * Sends calls and waits until they are in a block: `Tx.send({ to, value })`,
+ * `Erc20(USDC).transfer(to, amount).pipe(Tx.send)`, or a list of them. One call gives its receipt, a
+ * list gives a list.
+ *
+ * - A list may be several transactions: the first can be mined, and the second fail. A batch the
+ *   wallet refuses becomes one prompt per call. `batch: "atomic"` is all or nothing.
+ * - With a key, a call that reverts is not sent. A wallet is asked with no check: `Tx.simulate` says
+ *   it before the prompt.
+ * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
+ *   `fields` sets both. It sends one transaction at a time, unless `Signer.Nonces` says more.
+ * - A key signs and sends once more after "nonce too low", and sends again, with the same bytes,
+ *   what the node forgot.
+ * - The node is asked whether the first call has a contract: once, or three times when it has none.
+ *
+ * It is `plan`, then `submit` and `wait` for each signature. Its options are its second argument, or
+ * piped after it: `Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`,
+ * `Tx.sync`. The argument wins.
  *
  * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:
  * `InsufficientFunds`, `FeeTooLow`, `RequestPending`, … It is never the `RpcError` reason of
