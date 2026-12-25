@@ -266,14 +266,9 @@ export const make = Effect.fnUntraced(function* (options: {
       return yield* Effect.fail(internal("The wallet answered what is not of its protocol"));
     }
     const { data, result } = opened;
-    const { capabilities, chains } = data ?? {};
     return {
       said: "error" in result ? refused(asked, result.error) : Effect.succeed(result.value),
-      learn: (session) => ({
-        ...session,
-        ...(chains === undefined ? {} : { chains: Protocol.nodes(chains) }),
-        ...(capabilities === undefined ? {} : { capabilities }),
-      }),
+      learn: (session) => ({ ...session, ...Protocol.told(data) }),
     };
   });
 

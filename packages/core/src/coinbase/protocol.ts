@@ -20,7 +20,6 @@
  * one the page answers in.
  */
 import { Option, Predicate, Redacted, Schema } from "effect";
-import { optional } from "../internal/schema.ts";
 import type { Sealed } from "./sealing.ts";
 
 /**
@@ -118,22 +117,39 @@ export const answer = (
     ? { to: message.requestId, answer: answered(message) }
     : undefined;
 
-const Opened = Schema.Struct({
-  result: Schema.Union([
-    Schema.Struct({ error: Schema.Unknown }),
-    Schema.Struct({ value: Schema.optionalKey(Schema.Unknown) }),
-  ]),
-  data: optional(
-    Schema.Struct({
-      chains: optional(Schema.Record(Schema.String, Schema.String)),
-      capabilities: optional(Schema.Record(Schema.String, Schema.Unknown)),
-    }),
-  ),
-});
 /** What an answer says once it is opened. */
-export type Opened = typeof Opened.Type;
-export const opened = Schema.decodeUnknownOption(Opened);
+export const opened = Schema.decodeUnknownOption(
+  Schema.Struct({
+    result: Schema.Union([
+      Schema.Struct({ error: Schema.Unknown }),
+      Schema.Struct({ value: Schema.optionalKey(Schema.Unknown) }),
+    ]),
+    data: Schema.optionalKey(Schema.Unknown),
+  }),
+);
 
-/** The nodes the wallet named, by chain id: their URLs may hold a key of its own. */
-export const nodes = (chains: { readonly [id: string]: string }) =>
-  Object.entries(chains).map(([id, url]) => ({ id: Number(id), url: Redacted.make(url) }));
+const fields = (value: unknown, key: string): Readonly<Record<string, unknown>> | undefined => {
+  const field = Predicate.hasProperty(value, key) ? value[key] : undefined;
+  return Predicate.isObject(field) ? field : undefined;
+};
+
+/**
+ * What the wallet tells beside its answer: the nodes it names, and what it can do. What cannot be
+ * read is left out, one chain at a time. The answer may be the hash of a payment, and stands.
+ */
+export const told = (data: unknown) => {
+  const chains = fields(data, "chains");
+  const capabilities = fields(data, "capabilities");
+  return {
+    ...(chains && {
+      chains: Object.entries(chains).flatMap(([key, url]) => {
+        const id = Number(key);
+        return Number.isSafeInteger(id) && Predicate.isString(url)
+          ? // the URL may hold a key of the wallet's own
+            [{ id, url: Redacted.make(url) }]
+          : [];
+      }),
+    }),
+    ...(capabilities && { capabilities }),
+  };
+};

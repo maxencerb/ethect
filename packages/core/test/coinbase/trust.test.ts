@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HASH, wire } from "../signer/wallet/scripted.ts";
-import { SIGNATURE } from "./app.ts";
+import { SIGNATURE, store } from "./app.ts";
 import { connects, type Heard, type Said, scripted } from "./scripted.ts";
 
 const HELLO = ["0x68656c6c6f", wire.alice];
@@ -86,4 +86,37 @@ describe("CoinbaseWallet: a window that goes once it has answered", () => {
       }
     }),
   );
+});
+
+describe("CoinbaseWallet: what it tells beside its answer", () => {
+  it.live("a chain that is none is left out: the session is there at the next request", () =>
+    Effect.gen(function* () {
+      const chains = {
+        mainnet: "https://nodes.example.com",
+        8453: "https://nodes.example.com/8453",
+      };
+      const wallet = yield* scripted({
+        answer: (heard) => ({ ...yes(heard)!, data: { chains } }),
+      });
+      const app = yield* wallet.page(store().layer);
+      yield* app.ask("eth_requestAccounts");
+      assert.deepStrictEqual(yield* app.ask("eth_accounts"), [wire.alice]);
+    }),
+  );
+
+  for (const data of [null, "none", { chains: { 1: null } }, { chains: [], capabilities: "all" }]) {
+    it.live(`${JSON.stringify(data)} does not hide the hash of a payment`, () =>
+      Effect.gen(function* () {
+        const wallet = yield* scripted({
+          answer: (heard) => ({
+            ...yes(heard)!,
+            ...(heard.action.method === "eth_sendTransaction" && { data }),
+          }),
+        });
+        const app = yield* wallet.page();
+        yield* app.ask("eth_requestAccounts");
+        assert.strictEqual(yield* app.ask("eth_sendTransaction", PAYMENT), HASH);
+      }),
+    );
+  }
 });
