@@ -1929,93 +1929,65 @@ export const guides = {
     ],
   },
   "rpc/guides/wallets": {
-    question: "What does the provider receive when you sign in?",
+    question: "What does the wallet receive when a page asks what it may do?",
     paths: [
       {
-        label: "On OP Mainnet",
-        summary: "Sign in when the wallet is already on OP Mainnet.",
+        label: "Connected",
+        summary: "Ask a wallet that already shares an account with the page.",
         demo: {
-          api: "signIn → personal_sign",
+          api: "allowed → wallet_getPermissions",
           moves: [
-            ["Wallet", "accounts?", "Account", "0xf39f…2266"],
-            ["Wallet", "eth_chainId", "Chain", "0xa"],
-            ["pack", ["0x5369…65", "0xf39f…2266"], "Sign", "Ready"],
-            ["Wallet", "personal_sign", "Sign", "0xa3…1b"],
+            ["Wallet", "wallet_getPermissions", "Answer", "1 permission"],
+            ["decode", "parentCapability", "Allowed", "eth_accounts"],
           ],
         },
-        names: ["Accounts", "Chain", "Sign", "Return"],
+        names: ["Ask", "Read"],
         steps: [
-          [
-            "Wallet",
-            "`eth_requestAccounts` prompts for access and returns the chosen accounts.",
-            "eth_requestAccounts",
-          ],
-          ["Provider", "`eth_chainId` returns `0xa`, so no switch is needed.", "OP Mainnet: 0xa"],
-          [
-            "Program",
-            "`personal_sign` takes the bytes of “Sign in to Example”, then the account.",
-            "personal_sign",
-          ],
-          ["Wallet", "Return the signature. The app’s node receives no request.", "Signed message"],
-        ],
-      },
-      {
-        label: "Add the chain",
-        summary: "Add OP Mainnet to the wallet and switch to it before signing.",
-        demo: {
-          api: "signIn → wallet_addEthereumChain",
-          moves: [
-            ["Wallet", "eth_chainId", "Chain", "0x1"],
-            ["Wallet", "switch 0xa", "OP", "Unknown", true],
-            ["Wallet", "add OP", "OP", "Added"],
-            ["Wallet", "switch 0xa", "Chain", "0xa"],
-            ["Wallet", "personal_sign", "Signature", "0xa3…1b"],
-          ],
-        },
-        names: ["Mismatch", "Unknown", "Add", "Switch", "Sign"],
-        steps: [
-          [
-            "Wallet",
-            "After account access, `eth_chainId` reports another chain.",
-            "Different chain",
-          ],
-          ["Provider", "A switch to `0xa` fails with `UnrecognizedChain`.", "UnrecognizedChain"],
-          [
-            "Program",
-            "Call `wallet_addEthereumChain` with the OP Mainnet settings.",
-            "wallet_addEthereumChain",
-          ],
-          [
-            "Program",
-            "Ask `wallet_switchEthereumChain` again before requesting a signature.",
-            "Switch to 0xa",
-          ],
-          ["Wallet", "`personal_sign` returns the signature on approval.", "Signature returned"],
-        ],
-      },
-      {
-        label: "Decline",
-        summary: "Close the account prompt and end sign-in without a signature.",
-        demo: {
-          api: "signIn → UserRejectedRequest",
-          moves: [
-            ["Wallet", "accounts?", "Reply", "4001", true],
-            ["decode", "4001", "Error", "Rejected", true],
-            ["store", "Rejected", "Account", "undefined"],
-          ],
-        },
-        names: ["Cancel", "Reject", "Recover"],
-        steps: [
-          ["Wallet", "The user closes the account prompt.", "Prompt closed"],
           [
             "Provider",
-            "Error `4001` becomes an `RpcError` with reason `UserRejectedRequest`.",
-            "UserRejectedRequest",
+            "`request` gets `wallet_getPermissions`. No prompt opens.",
+            "wallet_getPermissions",
           ],
           [
             "Program",
-            "`signIn` returns `undefined` without switching chains or signing.",
-            "Return undefined",
+            "`parentCapability` names the method that the page may call.",
+            "eth_accounts",
+          ],
+        ],
+      },
+      {
+        label: "Not connected",
+        summary: "Ask a wallet that has not met the page yet.",
+        demo: {
+          api: "allowed → wallet_getPermissions",
+          moves: [
+            ["Wallet", "wallet_getPermissions", "Answer", "[]"],
+            ["decode", "[]", "Allowed", "none"],
+          ],
+        },
+        names: ["Ask", "Read"],
+        steps: [
+          ["Provider", "The wallet answers an empty list.", "wallet_getPermissions"],
+          ["Program", "The page may do nothing yet, and that is no failure.", "Empty list"],
+        ],
+      },
+      {
+        label: "No such method",
+        summary: "Ask a wallet that does not have the method.",
+        demo: {
+          api: "allowed → UnsupportedMethod",
+          moves: [
+            ["Wallet", "wallet_getPermissions", "Reply", "4200", true],
+            ["decode", "4200", "Error", "Unsupported", true],
+          ],
+        },
+        names: ["Ask", "Fail"],
+        steps: [
+          ["Wallet", "The wallet refuses with the code `4200`.", "4200"],
+          [
+            "Program",
+            "The code becomes an `RpcError` with the reason `UnsupportedMethod`.",
+            "UnsupportedMethod",
           ],
         ],
       },
