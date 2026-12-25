@@ -54,7 +54,7 @@ jobs:
         with:
           tasks: docs
           replay: ${{ inputs.replay }}
-      - name: Build everything, then check the code and the coverage of the pages
+      - name: Build everything, then check the types of the site, the code and the coverage of the pages
         run: vp run check:docs
 
   # Against anvil and recorded exchanges, never the network. One worker per core, as vitest picks:
@@ -97,7 +97,7 @@ jobs:
           path: ~/.cache/ethect-wallet-tests/handlers
           key: wallet-handlers-${{ hashFiles('packages/wallet-tests/handlers/**', 'packages/wallet-tests/src/node/handlers.ts') }}
       - name: Tests of the packages beside the core
-        run: vp run --filter './packages/*' --filter '!@ethect/core' test
+        run: vp run --no-bail --filter './packages/*' --filter '!@ethect/core' test
       - name: Tests of the wallets
         run: vp run @ethect/wallet-tests#test:node
 
