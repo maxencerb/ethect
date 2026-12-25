@@ -80,8 +80,11 @@ const following = <A>(
   });
 
 /**
- * Layer: the wallet the app is connected to, whichever it is at the time. It signs and sends. The
- * options are those of `Signer.wallet`, for the signer of each wallet.
+ * Layer: the wallet the app is connected to, whichever it is at the time. It signs and sends.
+ *
+ * It asks the wallet to change chain by itself, before a signature for another chain than the one
+ * the wallet is on. With `onWrongChain: "fail"` it never does. The options are those of
+ * `Signer.wallet`, for the signer of each wallet.
  */
 export const connected = (
   options?: WalletOptions,

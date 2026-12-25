@@ -71,8 +71,8 @@ export const wallet = (
 
 /**
  * The wallet the app is connected to, whichever it is at the time, as a signer that sends
- * nothing. Its accounts are those of the connection. The options are those of
- * `SignOnly.wallet`, for the signer of each wallet.
+ * nothing. Its accounts are those of the connection. It asks the wallet to change chain by itself,
+ * before typed data for another one: `onWrongChain: "fail"` has it never do so.
  */
 export const connected = (options?: {
   readonly onWrongChain?: "switch" | "fail";
