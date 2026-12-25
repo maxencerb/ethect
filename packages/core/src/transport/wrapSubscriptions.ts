@@ -47,7 +47,7 @@ export const wrapSubscriptions =
   <Model = undefined, R = never, RInit = never>(wrapping: {
     readonly init?: (where: {
       /** The chain the transport is for. */
-      readonly chain: Chain.Any;
+      readonly chain: Chain.Chain;
       /** Where the transport goes, and never its URL: see `Transport.Self`. */
       readonly transport: string;
     }) => Effect.Effect<Model, never, RInit | Scope.Scope>;
@@ -57,7 +57,7 @@ export const wrapSubscriptions =
       self: Self<Model>,
     ) => Stream.Stream<Opened, Error, R>;
   }): Wrap<R | Exclude<RInit, Scope.Scope>> =>
-  <C extends Chain.Chain | Connected<any, any>>(chain: C) =>
+  <C extends Connected<any, any>>(chain: C) =>
     around(chain, (inner, pusher, where) => {
       const request = ({ method, params }: Request) => inner.request(method, params);
       // A transport that does not push has nothing to wrap: it is left as it is.

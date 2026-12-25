@@ -17,7 +17,7 @@ const hashFrom = (text: string) =>
   );
 
 /** What crossed the bridge, in words, with the names tokens have on the chain it left. */
-const inShort = (moved: Deposit.Moved, from: Chain.Any) => {
+const inShort = (moved: Deposit.Moved, from: Chain.Chain) => {
   switch (moved._tag) {
     case "Ether":
       return `${show(moved.amount, ETH.decimals)} ETH`;

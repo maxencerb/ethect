@@ -15,10 +15,10 @@ Whoever reads it can take everything, for good. Give a script an account of its 
 ## 1. From the environment
 
 ```ts title="whoami.ts"
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 import { Signer } from "@ethect/core";
 
-const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 const program = Signer.address.pipe(Effect.provide(Key));
 console.log(await Effect.runPromise(program));
 ```
@@ -176,7 +176,7 @@ Nothing is sent: the layer fails before the program starts.
 
 | Failure | What happened |
 | --- | --- |
-| `SignerError`, reason `MissingKey` | the variable is not set, or is empty. The message names it |
+| `SignerError`, reason `MissingKey` | the variable is not set, is empty, or cannot be read. The message names it |
 | `SignerError`, reason `InvalidKey` | what is there is no key. The message does not repeat it |
 | `ConfigError` | `MNEMONIC` or `KEYSTORE` is not set. The message names it |
 | `PlatformError`, reason `NotFound` | there is no file at `KEYSTORE` |

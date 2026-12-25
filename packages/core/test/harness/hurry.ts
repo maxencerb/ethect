@@ -1,7 +1,7 @@
 /**
  * Clocks on which a pause is short. A test against a node cannot have the test clock, since a node
  * takes its time, and one that waits for a next look or a next block waits for real. On these, no
- * time limit is over while the node answers, however slow the machine is.
+ * time limit is over while the node answers, nor because the machine stalls.
  */
 import { Clock, Duration, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
@@ -13,6 +13,9 @@ const SPEED = 10;
 
 /** The longest pause that is made short, in ms. Longer ones are time limits: all of theirs is real. */
 const LONGEST = 5_000;
+
+/** A pause goes by in turns of the event loop, each of so many ms at most. */
+const TURN = 5;
 
 const quicker = (real: Clock.Clock, { still }: Asked): Clock.Clock => {
   /** How much further it is than the real one, in ms. */
@@ -30,20 +33,25 @@ const quicker = (real: Clock.Clock, { still }: Asked): Clock.Clock => {
       const all = Duration.toMillis(duration);
       if (all > LONGEST) return real.sleep(duration);
       return Effect.suspend(() => {
-        const begun = performance.now();
-        const before = still();
         const end = real.currentTimeMillisUnsafe() + ahead + all;
-        const rest: Effect.Effect<void> = Effect.suspend(() => {
-          const gone = performance.now() - begun + (still() - before) * (SPEED - 1);
-          if (gone < all) {
-            const left = Math.max(1, (all - gone) / SPEED);
-            return Effect.andThen(real.sleep(Duration.millis(left)), rest);
+        const rest = (gone: number): Effect.Effect<void> => {
+          if (gone >= all) {
+            // the clock is moved to the end of the pause: several at the same time end together
+            ahead = Math.max(ahead, end - real.currentTimeMillisUnsafe());
+            return Effect.void;
           }
-          // the clock is moved to the end of the pause: several at the same time end together
-          ahead = Math.max(ahead, end - real.currentTimeMillisUnsafe());
-          return Effect.void;
-        });
-        return rest;
+          const turn = Math.max(1, Math.min(TURN, (all - gone) / SPEED));
+          const before = still();
+          return Effect.andThen(
+            real.sleep(Duration.millis(turn)),
+            // A turn that took longer counts as one: the machine had no time for the test, and a
+            // time limit that goes quicker would be over before what it waits for has begun.
+            Effect.suspend(() =>
+              rest(gone + turn + Math.min(turn, still() - before) * (SPEED - 1)),
+            ),
+          );
+        };
+        return rest(0);
       });
     },
   };

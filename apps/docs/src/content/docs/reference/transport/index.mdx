@@ -32,9 +32,10 @@ is no layer.
 | Constructor | Provides | Connects to |
 | --- | --- | --- |
 | [`Transport.http(url)`](/reference/transport/http/) | `Transport` | a node over HTTP, with an `HttpClient` |
-| [`Transport.httpFromEnv(name)`](/reference/transport/http/#httpfromenv) | `Transport` | the same, at the URL in a variable of the environment |
+| [`Transport.httpConfig(config)`](/reference/transport/http/#httpconfig) | `Transport` | the same, at the URL that a `Config` says, such as a variable of the environment |
+| [`Transport.publicNode`](/reference/transport/http/#publicnode) | `Transport` | the same, at the public node of the chain, which somebody else runs. It is for trying something |
 | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | `Transport`, `Subscriptions` | a node over WebSocket, with a `WebSocketConstructor` |
-| [`Transport.webSocketFromEnv(name)`](/reference/transport/web-socket/#websocketfromenv) | `Transport`, `Subscriptions` | the same, at the URL in a variable of the environment |
+| [`Transport.webSocketConfig(config)`](/reference/transport/web-socket/#websocketconfig) | `Transport`, `Subscriptions` | the same, at the URL that a `Config` says |
 | [`Transport.ipc()`](/reference/transport/ipc/) | `Transport`, `Subscriptions` | a node on the same machine, with a `Socket` |
 | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | `Transport`, `Subscriptions` | a wallet, through its EIP-1193 provider. It needs nothing |
 | [`Transport.fromLayer(layer)`](/reference/transport/from-layer/) | what the layer provides | a transport of your own, or the mock of a test. It needs what the layer needs |
@@ -71,7 +72,7 @@ The [Transports guide](/guides/transports/) explains how to choose one.
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain, and the [reader](/reference/call/reader/) that batches. The node is asked `eth_chainId` with the first request, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). A chain given without a transport is asked over HTTP at its public URL. |
+| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain, and the [reader](/reference/call/reader/) that batches. The node is asked `eth_chainId` with the first request, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). |
 | [`Transport.chains(chains)`](/reference/transport/chains/) | layer | Every chain of an app on several, as a list. See [Several chains](#several-chains). |
 | [`Transport.bare(chain)`](/reference/transport/layer/#bare) | layer | The transport alone, without the reader. For a program that reads no contract, or picks its reader. |
 | [`Transport.bareChains(chains)`](/reference/transport/chains/#barechains) | layer | The chains alone, without the reader. |
@@ -223,18 +224,18 @@ at once, and each part of the program says which chain it is on.
 | --- | --- |
 | `Transport.Error` | what a transport can fail with: `RpcError \| TransportError`. Also a value: the Schema of that type, to declare in the failure of a query or of a command |
 | `Transport.Url` | where a node is: a `string`, or a `Redacted<string>` for a URL with a key in it, which is then [never written](/reference/transport/http/#url) |
-| `Transport.Connector` | a transport before it is told its chain: `(chain: Chain.Any) => Transport.Connected`. What `Transport.http(url)` and the others return, and what a chain is [piped into](/reference/transport/layer/#chain) |
-| `Transport.Connected` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node. A [`Chain.Any`](/reference/chain/#any), and no longer a `Chain.Chain` |
-| `Transport.Needs`, `Transport.Provides` | what the transport of a chain needs and provides. For a chain given without a transport: an `HttpClient`, and `Transport`. Of a condition, `Subscriptions` only when both sides push |
+| `Transport.Connector` | a transport before it is told its chain: `(chain: Chain.Chain) => Transport.Connected`. What `Transport.http(url)` and the others return, and what a chain is [piped into](/reference/transport/layer/#chain) |
+| `Transport.Connected` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node. It goes wherever a [`Chain.Chain`](/reference/chain/#a-chain-and-its-node) goes |
+| `Transport.Needs`, `Transport.Provides` | what the transport of a chain needs and provides. Of a condition, `Subscriptions` only when both sides push |
 | `Transport.ProvidesSome` | what a transport made of several provides, of the list of its members: `Subscriptions` when one of them pushes |
 | `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |
 | `Transport.Request` | a request as a merged transport sees it: `{ method, params }` |
 | `Transport.Member` | one transport of a merged one, built: its `index`, its `name` and its `request`. What the `route` of [`Transport.routed`](/reference/transport/fallback/#routed) is given |
-| `Transport.Wrap` | what [`Transport.wrap`](/reference/transport/wrap/#returns) and `Transport.wrapSubscriptions` give: a function of a chain, alone or with its transport, that gives the chain with its transport wrapped. `Transport.Wrap<R>` needs `R` beside what its transport needs. It is no `Transport.Connector` |
+| `Transport.Wrap` | what [`Transport.wrap`](/reference/transport/wrap/#returns) and `Transport.wrapSubscriptions` give: a function of a chain with its transport, that gives the chain with that transport wrapped. `Transport.Wrap<R>` needs `R` beside what its transport needs. It is no `Transport.Connector` |
 | `Transport.Self` | what the `request` of a wrap and the `subscribe` of a wrap of subscriptions [are told](/reference/transport/wrap/#self): `{ chain, transport, model }` |
 | `Transport.Retrying` | the options of [`Transport.fallback` and `Transport.weighted`](/reference/transport/fallback/#options-optional): `while` and `cooldown` |
 | `Transport.Params` | the `params` of a request: an array, or an object for the few methods that take them by name |
-| `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) and of `Transport.httpFromEnv` |
+| `Transport.HttpOptions` | the options of [`Transport.http`](/reference/transport/http/#options-optional) and of `Transport.httpConfig` |
 | `Transport.SocketOptions` | the options of [`Transport.webSocket`](/reference/transport/web-socket/#options-optional) and [`Transport.ipc`](/reference/transport/ipc/#options-optional) |
 | `Transport.Opened` | a subscription as the node holds it on one connection: the `id` it answered `eth_subscribe` with, and the `items` it pushes under it. What [`opened`](#opened) emits. |
 | `Transport.PushConnection` | what [`Transport.subscriptionsOver`](/reference/transport/subscriptions-over/#connection) takes: `request`, `items`, `scope`, and `connections` and `isLive` for a transport that reconnects |

@@ -11,10 +11,10 @@ is sent.
 ## Usage
 
 ```ts
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 import { Abi, Address, Signer, TypedData } from "@ethect/core";
 
-const Script = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const Script = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 
 const Order = TypedData.make("Order", {
   maker: Abi.address,

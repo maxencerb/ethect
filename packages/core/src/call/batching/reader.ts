@@ -55,7 +55,7 @@ const settingsOf = (options: Batching) => ({
  */
 const placeOf = (
   multicall: Batching["multicall"],
-  chain: Chain.Any | undefined,
+  chain: Chain.Chain | undefined,
 ): { readonly address: Address.Address; readonly since: bigint | false | undefined } => {
   if (multicall === "deployless") return { address: Multicall3.address, since: false };
   if (multicall !== undefined) return { address: multicall, since: undefined };

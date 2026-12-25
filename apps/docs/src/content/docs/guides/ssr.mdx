@@ -42,7 +42,7 @@ export const accountOf = (state: Connection.State) =>
 [`Call.recorded`](/reference/call/dehydrate/#recorded) gives what the read kept, to send it with the HTML:
 
 ```ts title="load.ts"
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Config, Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Connection, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -50,9 +50,9 @@ import { accountOf, read } from "./read";
 
 // Built once, for the life of the server. The URL holds a key, and stays here.
 const node = ManagedRuntime.make(
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  ),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ).pipe(Layer.provide(FetchHttpClient.layer)),
 );
 
 /** What the page of this visitor starts from. */

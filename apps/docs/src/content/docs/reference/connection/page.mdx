@@ -27,7 +27,7 @@ import { mainnet } from "@ethect/core/chains";
 
 const App = Layer.merge(
   Connection.page({ wallets: Wallets.browser }),
-  Transport.layer(mainnet),
+  Transport.layer(mainnet.pipe(Transport.publicNode)),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Built once, for the life of the page.

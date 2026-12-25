@@ -5,8 +5,9 @@
  * folder of this process that is removed after, and imported. What it imports from `@ethect/core` is
  * the source of the library. So is what it imports from `@ethect/walletconnect`: the tests of that
  * package run its pages, and there both packages share one source of the core. The artifact of a
- * contract, that the compiler of the reader writes in `out/`, is one the test gives. Nothing else
- * changes in it: what a page only declares, `declare const`, is a global that the test gives.
+ * contract, that the compiler of the reader writes in `out/`, is one the test gives. The anvil of the
+ * reader, at port 8545, is the one the test names in its `chains`. Nothing else changes in it: what a
+ * page only declares, `declare const`, is a global that the test gives.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -68,6 +69,10 @@ export const programs = <Exports>(
       const code = (yield* Effect.promise(() => filesOf(of))).get(name);
       if (code === undefined) return yield* Effect.die(new Error(`${of} shows no ${name}`));
       const here = edit(code)
+        .replaceAll(
+          /Transport\.http\(\s*"http:\/\/127\.0\.0\.1:8545",?\s*\)/g,
+          "Transport.publicNode",
+        )
         .replaceAll(`"@ethect/core/chains"`, `"./chains.ts"`)
         .replaceAll(`"@ethect/core"`, `"../../../src/index.ts"`)
         .replaceAll(/"@ethect\/core\/([\w-]+)"/g, `"../../../src/$1.ts"`)
@@ -100,10 +105,14 @@ export const environment = Effect.fnUntraced(function* (
   variables: Readonly<Record<string, string>>,
 ) {
   const provider = yield* ConfigProvider.ConfigProvider;
-  const { load } = ConfigProvider.fromUnknown(variables);
+  const { load, mapInput } = ConfigProvider.fromUnknown(variables);
   yield* Effect.acquireRelease(
-    Effect.sync(() => vi.spyOn(provider, "load").mockImplementation(load)),
-    (given) => Effect.sync(() => given.mockRestore()),
+    Effect.sync(() => [
+      vi.spyOn(provider, "load").mockImplementation(load),
+      // one made of it, as `ConfigProvider.nested` makes, reads the same
+      vi.spyOn(provider, "mapInput").mockImplementation(mapInput),
+    ]),
+    (given) => Effect.sync(() => given.forEach((spy) => spy.mockRestore())),
   );
 });
 

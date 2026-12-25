@@ -156,8 +156,9 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
   A wrapper put around the built `Transport`, after the chain, is another transport: it knows
   nothing of the chain. A [`Transport.wrap`](/reference/transport/wrap/) is put before the
   layer is built, and is the transport of the chain.
-- **Its name is `custom`.** Where a transport is named, as the `name` of a
-  [member](/reference/transport/fallback/#route), a layer of your own has no host to show.
+- **A transport you wrote is named `custom`.** Where a transport is named, as the `name` of a
+  [member](/reference/transport/fallback/#route), it has no host to show. One of ethect in the
+  layer keeps its name: the host of its URL, or `ipc`.
 - **Built with the layer of the chain.** Once for `Transport.layer`, and the first time its
   chain is used for `Transport.chains`. What it keeps, a counter or a cache, lives as long.
 

@@ -9,9 +9,10 @@ An account with a key can take the code of a contract as its own (EIP-7702). It 
 that contract does, such as several calls in one transaction.
 
 ```ts
+import { Config } from "effect";
 import { Delegation, Signer } from "@ethect/core";
 
-const Script = Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
+const Script = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")).pipe(
   Delegation.batching(Delegation.simple7702),
 );
 ```

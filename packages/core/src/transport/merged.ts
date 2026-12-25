@@ -17,7 +17,7 @@
 import { Context, Effect, Layer, Option, type Scope } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { checked } from "./checked.ts";
-import { type Connected, connect, named, nodeOf } from "./connector.ts";
+import { type Connected, connect, goingTo, nodeOf } from "./connector.ts";
 import { gated, heldBy } from "./held.ts";
 import { checking, type Here, hereOf } from "./here.ts";
 import { askEach, OfOne } from "./ofOne.ts";
@@ -39,6 +39,11 @@ export interface Assembled {
   readonly here?: Here | undefined;
 }
 
+/** The same, with the node it goes to: each of its members was built, and has its name. */
+interface Placed extends Assembled {
+  readonly node: Node;
+}
+
 /**
  * One transport for `chain`, made of the transports of `members`. They are built with it and
  * closed with it, and `assemble` says what is made of them: it runs once, when the transport
@@ -46,21 +51,20 @@ export interface Assembled {
  * What it needs is needed by the transport, and what it opens is closed with it.
  */
 export const assembled = <R>(
-  chain: Chain.Any,
+  chain: Chain.Chain,
   members: ReadonlyArray<Connected<any, any>>,
-  node: Node,
   assemble: (
     transports: ReadonlyArray<Transport["Service"]>,
     // of each, in the same order: `undefined` for one that cannot push
     pushers: ReadonlyArray<Subscriptions["Service"] | undefined>,
-  ) => Effect.Effect<Assembled, never, R | Scope.Scope>,
+  ) => Effect.Effect<Placed, never, R | Scope.Scope>,
 ): Connected<any, any> => {
   const transport = Layer.effectContext(
     Effect.gen(function* () {
       const built = yield* Effect.forEach(members, (each) =>
         Layer.build(each.transport as Layer.Layer<Transport>),
       );
-      const { request, subscriptions, here } = yield* assemble(
+      const { node, request, subscriptions, here } = yield* assemble(
         built.map((context) => Context.get(context, Transport)),
         built.map((context) =>
           Option.getOrUndefined(
@@ -68,7 +72,7 @@ export const assembled = <R>(
           ),
         ),
       );
-      const service = Transport.of({ request: (method, params) => request({ method, params }) });
+      const service = goingTo({ request: (method, params) => request({ method, params }) }, node);
       const requests = Context.make(
         Transport,
         here === undefined ? service : checking(service, here),
@@ -78,7 +82,7 @@ export const assembled = <R>(
         : Context.add(requests, Subscriptions, subscriptions);
     }),
   );
-  return connect(chain, named(transport, node));
+  return connect(chain, transport);
 };
 
 /**
@@ -101,10 +105,9 @@ export const merged =
   ): Connector<Needs<ReturnType<Members[number]>>, ProvidesSome<Members>> =>
   (chain) => {
     const connected = members.map((member) => member(chain));
-    const nodes = connected.map(nodeOf);
-    const name = `${kind}(${nodes.map((node) => node.name).join(", ")})`;
-    return assembled(chain, connected, { name }, (built, pushers) =>
+    return assembled(chain, connected, (built, pushers) =>
       Effect.gen(function* () {
+        const nodes = built.map(nodeOf);
         // Each member is checked against the chain, the first time it is used.
         const checks = yield* Effect.forEach(built, (transport, index) => {
           const own = hereOf(transport);
@@ -136,6 +139,7 @@ export const merged =
           };
         };
         return {
+          node: { name: `${kind}(${nodes.map(({ name }) => name).join(", ")})` },
           request: members((index) => {
             const send = checks[index]!.through(built[index]!.request);
             return ({ method, params }) => send(method, params);

@@ -171,7 +171,7 @@ const staying = (
  * Its chain is the one it was given for, wherever the wallet is: `Transport.chainId` asks nothing,
  * and a signer that finds the wallet elsewhere is the one to move it.
  */
-const following = (chain: Chain.Any, provider: Eip1193.Provider) =>
+const following = (chain: Chain.Chain, provider: Eip1193.Provider) =>
   Layer.effectContext(
     Effect.map(Layer.build(layer(provider)), (context) => {
       const inner = Context.get(context, Transport);

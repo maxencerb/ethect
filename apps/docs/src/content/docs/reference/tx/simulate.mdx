@@ -35,7 +35,7 @@ const program = Effect.gen(function* () {
 });
 
 const shares = await program.pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

@@ -14,7 +14,9 @@ import { anvil } from "@ethect/core/chains";
 import { Net } from "@ethect/core/rpc";
 
 const networkId = await Net.version().pipe(
-  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(
+    Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
+  ),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

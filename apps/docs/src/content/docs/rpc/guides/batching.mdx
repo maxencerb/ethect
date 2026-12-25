@@ -14,13 +14,13 @@ for the other methods, such as fees, blocks and receipts.
 without it, each call waits for the one before.
 
 ```ts title="main.ts"
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const node = Transport.httpFromEnv("RPC_URL", { batch: {} });
+const node = Transport.httpConfig(Config.Redacted("RPC_URL"), { batch: {} });
 
 const fees = await Effect.all(
   { block: Eth.blockNumber(), gasPrice: Eth.gasPrice() },
@@ -67,9 +67,12 @@ once.
 **A node with a limit.** Hosted nodes limit the calls of one request. Here 250 calls leave as 100, 100 and 50:
 
 ```ts
+import { Config } from "effect";
 import { Transport } from "@ethect/core";
 
-const node = Transport.httpFromEnv("RPC_URL", { batch: { maxSize: 100 } });
+const node = Transport.httpConfig(Config.Redacted("RPC_URL"), {
+  batch: { maxSize: 100 },
+});
 ```
 
 **One call may fail.** A node may have dropped an old block, or not have a new one. `Effect.result` keeps the error of

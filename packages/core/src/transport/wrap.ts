@@ -23,8 +23,7 @@ export type { Self, Wrap } from "./Transport.ts";
 
 /**
  * Wrap: around the requests of a transport: a function of a chain that gives the chain with its
- * transport wrapped. It pipes after a transport, `base.pipe(Transport.http(url), logged)`, and
- * wraps the public URL of a chain that was given none, `mainnet.pipe(logged)`.
+ * transport wrapped. It pipes after a transport: `base.pipe(Transport.http(url), logged)`.
  *
  * ```ts
  * // At most 8 requests at a time to each node.
@@ -49,7 +48,7 @@ export const wrap =
   <Model = undefined, R = never, RInit = never>(wrapping: {
     readonly init?: (where: {
       /** The chain the transport is for. */
-      readonly chain: Chain.Any;
+      readonly chain: Chain.Chain;
       /** Where the transport goes, and never its URL: see `Transport.Self`. */
       readonly transport: string;
     }) => Effect.Effect<Model, never, RInit | Scope.Scope>;
@@ -59,7 +58,7 @@ export const wrap =
       self: Self<Model>,
     ) => Effect.Effect<unknown, Error, R>;
   }): Wrap<R | Exclude<RInit, Scope.Scope>> =>
-  <C extends Chain.Chain | Connected<any, any>>(chain: C) =>
+  <C extends Connected<any, any>>(chain: C) =>
     around(chain, (inner, pusher, where) =>
       Effect.map(started<Model, R, RInit>(wrapping.init, where), ({ self, within }) => {
         /** `request` around a way to send a request. */

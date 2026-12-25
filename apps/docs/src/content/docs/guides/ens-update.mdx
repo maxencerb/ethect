@@ -12,7 +12,7 @@ Names are kept on Ethereum, so one node reads and writes them. Its URL and the k
 environment:
 
 ```ts title="app.ts"
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -20,10 +20,12 @@ import { Ens } from "@ethect/core/ens";
 
 export const App = Layer.merge(
   Ens.layer(),
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
 ).pipe(
   Layer.provideMerge(
-    Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+    Transport.layer(
+      mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+    ),
   ),
   Layer.provide(FetchHttpClient.layer),
 );

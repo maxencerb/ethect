@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { assert } from "@effect/vitest";
-import { ConfigProvider, Effect, Layer, Redacted } from "effect";
+import { Config, ConfigProvider, Effect, Layer, Redacted } from "effect";
 import { Keystore, Signer, type Transport, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -148,7 +148,7 @@ anvil("guides/keys", (it) => {
   ])("a variable that has no key: $reason, and its value is not said", ({ variables, reason }) =>
     Effect.gen(function* () {
       const failure = yield* Signer.address.pipe(
-        Effect.provide(Signer.privateKeyFromEnv("PRIVATE_KEY")),
+        Effect.provide(Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"))),
         environment(variables as Record<string, string>),
         Effect.flip,
       );

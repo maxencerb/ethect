@@ -129,7 +129,7 @@ const App = Connection.page({
 }).pipe(
   Layer.provideMerge(SafeApp.layer()), // the page around
   Layer.provideMerge(SafeQueue.hosted()), // what its owners were asked for
-  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Layer.provide(FetchHttpClient.layer),
 );
 export type Services = Layer.Success<typeof App>;

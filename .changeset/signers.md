@@ -22,8 +22,8 @@
 
 **New**
 
-- **[`Signer.privateKeyFromEnv("PRIVATE_KEY")`](https://ethect.dev/reference/signer/private-key/)** reads a key through Effect's `Config`. One that is not set fails with `Signer.Error`, reason `MissingKey`, and the name of the variable.
-- **[`SignOnly.privateKeyFromEnv`](https://ethect.dev/reference/sign-only/private-key/)** is the same for a key that sends nothing.
+- **[`Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"))`](https://ethect.dev/reference/signer/private-key/#privatekeyconfig)** takes the key that a `Config` of Effect says. One that is not set fails with `Signer.Error`, reason `MissingKey`, and the name of the variable.
+- **[`SignOnly.privateKeyConfig`](https://ethect.dev/reference/sign-only/private-key/#privatekeyconfig)** is the same for a key that sends nothing.
 - **[`Signature.fromDer`](https://ethect.dev/reference/signature/from-der/)** reads the signature of a KMS, for `Signer.fromSign`:
 
   ```ts

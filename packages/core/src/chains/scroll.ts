@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Scroll, a rollup that settles on Ethereum.
  *
- * Given no transport, it is read at a public node: `rpc.scroll.io`.
+ * Its `Transport.publicNode` is `rpc.scroll.io`.
  */
 export const scroll: Chain.Chain = Chain.make({
   id: 534_352,

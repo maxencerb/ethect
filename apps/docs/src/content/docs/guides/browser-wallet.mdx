@@ -41,7 +41,9 @@ const wallets = Effect.gen(function* () {
 
 wallets.pipe(
   Effect.scoped,
-  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(
+    Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
+  ),
   Effect.provide(FetchHttpClient.layer),
   Effect.runFork,
 );
@@ -111,9 +113,13 @@ import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
+const node = import.meta.env.DEV
+  ? anvil.pipe(Transport.http("http://127.0.0.1:8545"))
+  : mainnet.pipe(Transport.publicNode);
+
 export const App = Layer.merge(
   Connection.page({ wallets: Wallets.browser }),
-  Transport.layer(import.meta.env.DEV ? anvil : mainnet),
+  Transport.layer(node),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 </Files>
@@ -232,7 +238,7 @@ const rabby = Effect.gen(function* () {
 | --- | --- | --- |
 | neither wallet is in the list | `test-wallets.ts` is not loaded | with another bundler than Vite, test `process.env.NODE_ENV === "development"` |
 | "could not say which chain it is on" | no node answers | start `anvil`. In CI, install Foundry first |
-| "does not know chain 1" | the page reads mainnet, and the wallets are on `anvil` | give `Transport.layer` the chain `anvil` in development |
+| "does not know chain 1" | the page reads mainnet, and the wallets are on `anvil` | in development, give `Transport.layer` the chain `anvil` and its node |
 | a button "Switch to Ethereum" | the picker is made for mainnet | leave it: a build is on mainnet, and does not show it |
 
 ## Next

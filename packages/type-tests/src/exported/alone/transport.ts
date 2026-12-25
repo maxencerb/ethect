@@ -7,7 +7,7 @@
 import * as Chain from "@ethect/core/Chain";
 import * as Err from "@ethect/core/Err";
 import * as Transport from "@ethect/core/Transport";
-import { Effect, Layer, Schedule, Schema, Semaphore, Stream } from "effect";
+import { Config, Effect, Layer, Schedule, Schema, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
 
 export const mainnet = Chain.make({
@@ -19,10 +19,18 @@ export const mainnet = Chain.make({
 export const connected = mainnet.pipe(Transport.http("https://mainnet.example"));
 export const chains = Transport.chains([connected]);
 export const one = Transport.layer(connected);
+// the node somebody else runs, and one whose URL is read where the program runs
+export const publicNode = Transport.layer(mainnet.pipe(Transport.publicNode));
+export const configured = Transport.layer(
+  mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+);
+export const configuredSocket = mainnet.pipe(
+  Transport.webSocketConfig(Config.Redacted("RPC_WS_URL")),
+);
 // the node of one chain of the list, for a layer that takes a transport
 export const ofOne = Transport.fromChains(connected);
 export const ofOneGiven = Layer.provide(Transport.fromChains(1), chains);
-export const ofAny = (chain: Chain.Any | number) => Transport.fromChains(chain);
+export const ofAny = (chain: Chain.Chain | number) => Transport.fromChains(chain);
 export const either = Transport.fallback([
   Transport.http("https://mainnet.example"),
   Transport.webSocket("wss://mainnet.example"),
@@ -59,17 +67,23 @@ export const measuredSubscriptions = Transport.measuredSubscriptions;
 export const metrics = Transport.metrics;
 export const wrapped = mainnet.pipe(Transport.http("https://mainnet.example"), limited, logged);
 export const wrappedLayer = Transport.layer(wrapped);
-export const wrappedPublic = Transport.layer(mainnet.pipe(Transport.measured));
+export const wrappedPublic = Transport.layer(
+  mainnet.pipe(Transport.publicNode, Transport.measured),
+);
 export const wrappedMember = Transport.fallback([
   flow(Transport.http("https://mainnet.example"), limited),
   either,
 ]);
 // a list kept in a variable, and mapped: each chain keeps what its transport needs
-export const list = [mainnet, mainnet.pipe(Transport.webSocket("wss://mainnet.example"))];
+export const list = [
+  mainnet.pipe(Transport.publicNode),
+  mainnet.pipe(Transport.webSocket("wss://mainnet.example")),
+];
 export const listed = Transport.chains(list);
 export const listedMeasured = Transport.chains(list.map(Transport.measured));
-export const watching = <C extends Chain.Chain>(chain: C) => chain.pipe(placed, Transport.measured);
-export const watchingEither = <C extends Chain.Chain | Transport.Connected<any, any>>(chain: C) =>
+export const watching = <C extends Transport.Connected<any, any>>(chain: C) =>
+  chain.pipe(placed, Transport.measured);
+export const watchingPushed = <C extends Transport.Connected<any, any>>(chain: C) =>
   placed(Transport.measuredSubscriptions(chain));
 export const throttled = <R, Provided>(connector: Transport.Connector<R, Provided>) =>
   flow(connector, limited);
@@ -78,10 +92,8 @@ export const keeping = <Model, R>(init: () => Effect.Effect<Model, never, R>) =>
 export const keepingPushed = <Model, R>(init: () => Effect.Effect<Model, never, R>) =>
   Transport.wrapSubscriptions({ init, subscribe: (params, next) => next(params) });
 export const told = <Model>(self: Transport.Self<Model>) => self.model;
-export const reached = (chain: Chain.Any) => chain.rpc.http;
-export const listing = <
-  const Entries extends ReadonlyArray<Chain.Chain | Transport.Connected<any, any>>,
->(
+export const reached = (chain: Chain.Chain) => chain.rpc.http;
+export const listing = <const Entries extends ReadonlyArray<Transport.Connected<any, any>>>(
   entries: Entries,
 ) => Transport.chains(entries);
 export const needing = <R>(around: Transport.Wrap<R>) =>

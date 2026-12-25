@@ -57,7 +57,7 @@ function Balance({
   address,
 }: {
   readonly run: Run;
-  readonly chain: Chain.Any;
+  readonly chain: Chain.Chain;
   readonly address: Address.Address;
 }) {
   const held = useMemo(

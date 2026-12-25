@@ -12,14 +12,14 @@ script or a bot with a key of its own, on a chain with fast blocks.
 ## Usage
 
 ```ts title="pay.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 const Payer = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(base.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(base.pipe(Transport.httpConfig(Config.Redacted("RPC_URL")))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {

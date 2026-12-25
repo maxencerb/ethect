@@ -125,7 +125,7 @@ export const execute = (hash: Hash.Hash) =>
 too.
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Hash, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -135,9 +135,11 @@ import { propose } from "./propose.ts";
 import { sign, waiting } from "./sign.ts";
 
 const Owner = Layer.mergeAll(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"), // of one owner
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")), // of one owner
   SafeQueue.hosted(),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const [command, ...args] = process.argv.slice(2);
@@ -185,7 +187,7 @@ export const Folder = SafeQueue.stored.pipe(
 );
 ```
 ```ts title="new-safe.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -205,8 +207,10 @@ const program = Effect.gen(function* () {
 });
 
 const Node = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 console.log(await program.pipe(Effect.provide(Node), Effect.runPromise));
 ```
@@ -260,14 +264,14 @@ Begin with a small amount: we ran this on a fork, never on Safe's service.
 a page, the owner is [the connected wallet](/reference/safe/signer/#in-a-page).
 
 ```ts title="pay.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, type Call, Signer, Tx } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
 export const Treasury = (safe: Address.Address) =>
   Safe.signer(safe).pipe(
-    Layer.provide(Signer.privateKeyFromEnv("PRIVATE_KEY")),
+    Layer.provide(Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"))),
     Layer.provideMerge(SafeQueue.hosted()),
     Layer.provide(FetchHttpClient.layer),
   );

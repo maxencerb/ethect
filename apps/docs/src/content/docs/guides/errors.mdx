@@ -92,7 +92,7 @@ others.
 ## 3. Wire it
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -100,8 +100,10 @@ import { give } from "./give.ts";
 import { ownerOf } from "./owner-of.ts";
 
 const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 const friend = Address.makeUnsafe("0x…"); // who gets the token
 
@@ -147,13 +149,13 @@ const symbol = (token: Address.Address) =>
 wrong. Catch after `Effect.provide`, and you have those too:
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Node = Transport.layer(
-  mainnet.pipe(Transport.httpFromEnv("RPC_URL")),
+  mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 await Call.blockNumber.pipe(
@@ -167,7 +169,7 @@ await Call.blockNumber.pipe(
   ),
   Effect.runPromise,
 );
-// Transport.httpFromEnv has no URL for Ethereum (chain 1):
+// Transport.httpConfig found no URL for Ethereum (chain 1):
 // the variable RPC_URL is not set, or is empty
 ```
 
@@ -191,7 +193,7 @@ export const read = Schema.decodeUnknownEffect(Json); // in the page
 ```
 
 The key in the URL of your node is never in it, when the server reads that URL with
-[`Transport.httpFromEnv`](/guides/transports/#2-give-your-own).
+[`Transport.httpConfig`](/guides/transports/#2-give-your-own).
 
 ## When it fails
 

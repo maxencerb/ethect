@@ -31,7 +31,7 @@ const program = Effect.gen(function* () {
 
 // the transport and the reader: Transport.layer gives both
 const change = await program.pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -140,11 +140,11 @@ type Run = Effect.Effect<bigint, unknown>; // nothing left to give
 const read = Erc20(USDC).balanceOf(USER);
 // @ts-expect-error: Call.Reader is missing, Transport.bare gives no reader
 const lean: Run = read.pipe(
-  Effect.provide(Transport.bare(mainnet)),
+  Effect.provide(Transport.bare(mainnet.pipe(Transport.publicNode))),
   Effect.provide(FetchHttpClient.layer),
 );
 const full: Run = read.pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Effect.provide(FetchHttpClient.layer),
 );
 ```

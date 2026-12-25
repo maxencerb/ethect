@@ -118,7 +118,7 @@ interface Node {
   readonly silent?: Answer;
   readonly receipt?: object;
   readonly block?: Answer;
-  readonly chain?: Chain.Any;
+  readonly chain?: Chain.Chain;
 }
 
 /** A run is before its block or after it: by the block it is asked at. */

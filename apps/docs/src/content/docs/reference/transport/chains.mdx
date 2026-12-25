@@ -21,10 +21,10 @@ import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 // Every chain the program reads: mainnet
-// at this URL, and Base at its public one.
+// at this URL, and Base at its public node.
 const Chains = Transport.chains([
   mainnet.pipe(Transport.http("https://rpc.example.com")),
-  base,
+  base.pipe(Transport.publicNode),
 ]).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
@@ -55,7 +55,7 @@ import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Chains = Transport.chains([mainnet, base]).pipe(
+const Chains = Transport.chains([mainnet, base].map(Transport.publicNode)).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -93,20 +93,19 @@ const heightOf = (chainId: number) =>
 
 ### A URL with a key in it
 
-Read it from the environment as a secret, and give it as it is. See
-[the `url` of `Transport.http`](/reference/transport/http/#url).
+Read it from the environment as a secret, with
+[`Transport.httpConfig`](/reference/transport/http/#httpconfig).
 
 ```ts
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 const Chains = Transport.chains([
-  mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
-  base,
+  mainnet.pipe(Transport.httpConfig(Config.Redacted("MAINNET_RPC_URL"))),
+  base.pipe(Transport.httpConfig(Config.Redacted("BASE_RPC_URL"))),
 ]).pipe(Layer.provide(FetchHttpClient.layer));
-// Layer<Transport.Chains, ConfigError>
 ```
 
 ### Several nodes for a chain
@@ -121,12 +120,12 @@ import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 const Chains = Transport.chains([
-  mainnet,
-  // your node first, and the public URL when it fails
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+  // your node first, and the public one when it fails
   base.pipe(
     Transport.fallback([
       Transport.http("https://base.example"),
-      Transport.http("https://mainnet.base.org"),
+      Transport.publicNode,
     ]),
   ),
 ]).pipe(Layer.provide(FetchHttpClient.layer));
@@ -144,15 +143,20 @@ import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
-// a chain alone, and a chain with its transport
-const chains = [mainnet, base.pipe(Transport.webSocket("wss://base.example"))];
+// one over HTTP, and one over a WebSocket
+const chains = [
+  mainnet.pipe(Transport.http("https://rpc.example.com")),
+  base.pipe(Transport.webSocket("wss://base.example")),
+];
 
 const Chains = Transport.chains(chains);
-// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains | Call.Reader, never,
+//   HttpClient | WebSocketConstructor>
 
 // every chain measured
 const Measured = Transport.chains(chains.map(Transport.measured));
-// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains | Call.Reader, never,
+//   HttpClient | WebSocketConstructor>
 
 // nothing is left to give
 const Live = Chains.pipe(
@@ -161,24 +165,23 @@ const Live = Chains.pipe(
     FetchHttpClient.layer,
   ]),
 );
-// Layer<Transport.Chains>
+// Layer<Transport.Chains | Call.Reader>
 ```
 
-A chain with its transport is no `Chain.Chain`: the type of the list keeps the two apart, and
-with them what each transport needs. See [`Chain.Any`](/reference/chain/#any).
+Leave the type of the list to TypeScript: it says that each chain has a node, and what its transport
+needs. A list typed by hand loses both.
 
 | The list is typed | `Transport.chains` |
 | --- | --- |
 | by what is in it, as above | takes it, and its layer needs what the transports need |
-| `Array<Chain.Chain>` | takes it: every chain is alone, and asked at its public URL. A chain with a transport does not go in such a list |
-| `Array<Chain.Any>` | does not compile: the list no longer says how its chains are reached |
+| `Array<Chain.Chain>` | does not compile: the type says of no chain that it has a node, even when one has. `chains.map(Transport.publicNode)` gives each its public one |
 
 ## Returns
 
 `Layer<Transport.Chains | Call.Reader, never, R>`
 
 A layer that provides `Transport.Chains` and the reader that batches, which serves every chain,
-and needs what its transports need: an `HttpClient` for a chain alone and for
+and needs what its transports need: an `HttpClient` for
 [`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
 [`Transport.webSocket`](/reference/transport/web-socket/).
 
@@ -186,14 +189,14 @@ and needs what its transports need: an `HttpClient` for a chain alone and for
 
 ### chains
 
-- **Type:** `ReadonlyArray<Chain.Chain | Transport.Connected<R, Provided>>`
+- **Type:** `ReadonlyArray<Transport.Connected<R, Provided>>`
 
-The chains, each as it is or piped into a transport.
+The chains, each piped into a transport.
 
 | Entry | Its node |
 | --- | --- |
-| `base` | asked over HTTP, at the first URL of `rpc.http`. A public URL is rate limited: it is for trying something |
 | `base.pipe(Transport.http(url))` | the one at `url`. Any transport fits: a socket, several [as one](/reference/transport/fallback/), one [of your own](/reference/transport/from-layer/) |
+| `base.pipe(Transport.publicNode)` | [the public one](/reference/transport/http/#publicnode), which somebody else runs. It is for trying something |
 
 A transport that can push gives its [`Subscriptions`](/reference/transport/#subscriptions) to
 what is on its chain.
@@ -232,7 +235,7 @@ import { base, mainnet } from "@ethect/core/chains";
 // the chains alone: sends and plain requests on each
 export const Leans = Transport.bareChains([
   mainnet.pipe(Transport.http("https://rpc.example.com")),
-  base,
+  base.pipe(Transport.http("https://base.example")),
 ]);
 
 // the chains, and one eth_call per read on each of them
@@ -285,7 +288,7 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `chain` | `Chain.Any \| number` | The chain, alone or with a transport, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
+| `chain` | `Chain.Chain \| number` | The chain, with a node or without, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
 
 ## fromChains
 
@@ -306,7 +309,7 @@ const App = Ens.layer().pipe(
   Layer.provideMerge(
     Transport.chains([
       mainnet.pipe(Transport.http("https://rpc.example.com")),
-      base,
+      base.pipe(Transport.http("https://base.example")),
     ]),
   ),
   Layer.provide(FetchHttpClient.layer),
@@ -330,7 +333,7 @@ const profile = (user: Address.Address) =>
 - **Kept in a constant, it is one layer.** Effect builds a layer once in a build: one
   `fromChains(1)` given to two `Transport.chains` in one build has the list that was built first.
   Write the call at each place.
-- **`chain`** is a `Chain.Any | number`, as for [`Transport.on`](#on): only the id is read.
+- **`chain`** is a `Chain.Chain | number`, as for [`Transport.on`](#on): only the id is read.
 - **It fails the layer** with [`TransportUnknownChain`](#unknownchain) when the chain is not in the
   list, or when nothing reaches it. No request is made when the layer is built.
 
@@ -383,10 +386,10 @@ their types, it never throws.
 | When | `message` |
 | --- | --- |
 | `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has Ethereum (chain 1), Base (chain 8453)` |
-| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for Ethereum (chain 1). Give one, or leave Transport.http out: a chain with no transport is read at its public URL.` |
+| `Transport.http` was given a URL that is absent | `Transport.http was given no URL for Ethereum (chain 1). Give one, or use Transport.publicNode, which somebody else runs.` |
 | `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for Ethereum (chain 1): it starts with https://, or http://` |
-| the variable of [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) is not set | `Transport.httpFromEnv has no URL for Ethereum (chain 1): the variable RPC_URL is not set, or is empty` |
-| a chain was given no transport, and has no URL in `rpc.http` | `Chain 10 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))` |
+| the variable of [`Transport.httpConfig`](/reference/transport/http/#httpconfig) is not set | `Transport.httpConfig found no URL for Ethereum (chain 1): the variable RPC_URL is not set, or is empty` |
+| [`Transport.publicNode`](/reference/transport/http/#publicnode), for a chain with no URL in `rpc.http` | `My chain (chain 99999) has no public node. Give it one of yours, chain.pipe(Transport.http(url))` |
 
 ## Behavior
 
@@ -429,7 +432,7 @@ Only the `Transport` of the chain is asked.
 
 <Requests>
   <Phase when="`Transport.on(base)`, the first time anything is on that chain, or a layer over `Transport.fromChains(base)`">
-    <Request to="program">the transport of Base is built: the one it was piped into, or HTTP at its public URL</Request>
+    <Request to="program">the transport of Base is built: the one it was piped into</Request>
   </Phase>
   <Phase when="the first request on that chain">
     <Request to="node" method="eth_chainId">with it when it reads, before it when it sends</Request>
