@@ -44,7 +44,7 @@ const gasUsedPercent = (block: Block.Header): number =>
 | --- | --- | --- |
 | `hash` | `Hash \| null` | `null` on a pending block, from a node that has no hash for it yet |
 | `parentHash` | `Hash` | |
-| `sha3Uncles` | `Hash` | |
+| `sha3Uncles` | `Hash` (optional) | absent from the blocks of Celo before it was a rollup |
 | `miner` | `Address \| null` | the fee recipient. `null` on a pending block, from a node that has none yet |
 | `stateRoot` | `Hash` | |
 | `transactionsRoot` | `Hash` | |
@@ -76,7 +76,7 @@ const gasUsedPercent = (block: Block.Header): number =>
 | Field | Type | Notes |
 | --- | --- | --- |
 | `size` | `bigint` | the encoded block, in bytes. Required on a block, optional on a header alone. |
-| `uncles` | `ReadonlyArray<Hash>` | always empty since the merge |
+| `uncles` | `ReadonlyArray<Hash>` | always empty since the merge, and on a chain that has none |
 | `withdrawals` | `ReadonlyArray<`[`Withdrawal`](/rpc/types/withdrawal/)`>` (optional) | since Shanghai |
 | `transactions` | `ReadonlyArray<Hash>` in `Block.Block` | |
 | `transactions` | `ReadonlyArray<`[`Transaction`](/rpc/types/transaction/)`>` in `Block.Full` | |

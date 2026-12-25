@@ -402,6 +402,18 @@ describe("answers recorded from the nodes themselves", () => {
     }),
   );
 
+  it.effect("Celo, before it was a rollup: a block has no uncles, and no hash of them", () =>
+    Effect.gen(function* () {
+      const block = (yield* read(
+        blockByNumber,
+        recordedFrom("celo/eth_getBlockByNumber-before-rollup.io"),
+      ))!;
+      assert.notProperty(block, "sha3Uncles");
+      assert.deepStrictEqual(block.uncles, []);
+      assert.strictEqual(block.transactions.length, 1);
+    }),
+  );
+
   it.effect("Monad: the error of a simulated call that reverted has no code, and is a revert", () =>
     Effect.gen(function* () {
       const [block] = yield* read(

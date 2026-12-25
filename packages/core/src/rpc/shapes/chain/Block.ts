@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import * as Address from "../../../primitives/Address.ts";
 import * as Hash from "../../../primitives/Hash.ts";
 import * as Hex from "../../../primitives/Hex.ts";
-import { nullish } from "../../../internal/schema.ts";
+import { emptyIfAbsent, nullish } from "../../../internal/schema.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as Transaction from "./Transaction.ts";
 import * as Withdrawal from "./Withdrawal.ts";
@@ -17,7 +17,8 @@ import * as Withdrawal from "./Withdrawal.ts";
 const header = {
   hash: Schema.NullOr(Hash.schema),
   parentHash: Hash.schema,
-  sha3Uncles: Hash.schema,
+  // absent from the blocks of Celo before it was a rollup, whose consensus has no uncles
+  sha3Uncles: nullish(Hash.schema),
   miner: Schema.NullOr(Address.wireSchema),
   stateRoot: Hash.schema,
   transactionsRoot: Hash.schema,
@@ -50,7 +51,7 @@ export interface Header extends Schema.Schema.Type<typeof headerSchema> {}
 
 const body = {
   size: Quantity.schema,
-  uncles: Schema.Array(Hash.schema),
+  uncles: emptyIfAbsent(Hash.schema),
   withdrawals: nullish(Schema.Array(Withdrawal.schema)),
 };
 
