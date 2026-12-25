@@ -15,7 +15,7 @@ expectType<Same<typeof SafeApp.wallets, Layer.Layer<Wallets.Wallets, never, Safe
 
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
 );

@@ -149,7 +149,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("sign-in, at night", () => {
     // The next visit remembers another account, and its wallet is slow to say anything.
     const [, , carol] = await app.run(Eth.accounts());
     const remembered = Connection.toCookie({
-      status: "connected",
+      _tag: "Connected",
       wallet: "test.plain",
       accounts: [carol!],
       chainId: 31337,

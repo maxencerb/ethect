@@ -3,6 +3,7 @@
  * `@ethect/core`.
  */
 import * as Connection from "@ethect/core/Connection";
+import { Schema } from "effect";
 
 type Wallet = Parameters<typeof Connection.connect>[0];
 
@@ -17,3 +18,10 @@ export const watchOne = (token: Parameters<typeof Connection.watchAsset>[0]) =>
 
 export const read = (cookies: string | null) => Connection.fromCookie(cookies);
 export const write = Connection.toCookie;
+// a state as a field of data of one's own
+export const Session = Schema.Struct({ user: Schema.String, wallet: Connection.State });
+export const withState = <const Fields extends Schema.Struct.Fields>(fields: Fields) =>
+  Schema.Struct({ ...fields, wallet: Connection.State });
+export const encodeState = Schema.encodeEffect(Connection.State);
+export const accountsIn = (state: Connection.State.Encoded) =>
+  state._tag === "Connected" ? state.accounts : [];

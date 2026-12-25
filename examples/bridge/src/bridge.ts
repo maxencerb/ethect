@@ -160,7 +160,7 @@ export const quote = (
 export const bring = (chain: Chain.Chain) =>
   Effect.gen(function* () {
     const state = yield* Connection.get;
-    if (state.status === "connected" && state.chainId === chain.id) return;
+    if (state._tag === "Connected" && state.chainId === chain.id) return;
     yield* Connection.switchChain(chain);
   });
 

@@ -29,7 +29,7 @@ describe("TestWallet.announce", () => {
         assert.strictEqual(yield* listed!.provider, mine.provider);
         yield* Connection.connect(listed!);
         assert.deepStrictEqual(yield* Connection.get, {
-          status: "connected",
+          _tag: "Connected",
           wallet: "test.local",
           accounts: [alice],
           chainId: 31337,

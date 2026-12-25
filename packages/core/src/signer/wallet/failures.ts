@@ -136,7 +136,7 @@ export const refusedToSend = (
  */
 export const orUnknownChain =
   <A2, E2, R2>(instead: (cause: RpcError.RpcError) => Effect.Effect<A2, E2, R2>) =>
-  <A, R>(change: Effect.Effect<A, Method.Error, R>) =>
+  <A, R>(change: Effect.Effect<A, Method.Error | SignerError, R>) =>
     Effect.catchReasons(change, "RpcError", {
       UnrecognizedChain: (_, cause) => instead(cause),
       InvalidRequest: (_, cause) => instead(cause),

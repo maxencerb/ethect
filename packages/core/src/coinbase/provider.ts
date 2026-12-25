@@ -526,6 +526,6 @@ export const make = Effect.fnUntraced(function* (options: {
       if (!passing.includes(true)) return Effect.void;
       return passing.includes(false) ? dropped : give;
     }),
-    provider,
+    provider: { ...provider, namesChain: true },
   };
 });

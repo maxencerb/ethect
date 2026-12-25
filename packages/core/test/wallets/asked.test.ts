@@ -13,15 +13,15 @@ import {
 } from "../signer/wallet/scripted.ts";
 import { announcing, app, interrupted, listed, turn, watched } from "./app.ts";
 
-const disconnected = { status: "disconnected" } as const;
+const disconnected = { _tag: "Disconnected" } as const;
 
 const connectedTo = (wallet: string, account: Address.Address = alice) =>
-  ({ status: "connected", wallet, accounts: [account], chainId: 1 }) as const;
+  ({ _tag: "Connected", wallet, accounts: [account], chainId: 1 }) as const;
 
 /** What storage held: a connection to the wallet `id`. */
 const stored = (id: string, account: Address.Address = alice): Connection.Reconnecting => ({
   ...connectedTo(id, account),
-  status: "reconnecting",
+  _tag: "Reconnecting",
 });
 
 /** A wallet that gives its account with no prompt: it is installed and permitted, or has a session. */
@@ -54,7 +54,7 @@ const phone = (provider = waiting()) => {
 /** What the page wrote when it closed while the phone was asked. */
 const closed = (before: Connection.State = disconnected) =>
   Effect.gen(function* () {
-    if (before.status === "connected") {
+    if (before._tag === "Connected") {
       yield* Connection.connect(listed(before.wallet, ready(before.accounts[0])));
     }
     yield* Effect.forkChild(Connection.connect(phone().wallet));
@@ -66,13 +66,13 @@ describe("Connection.reconnect: the wallet that was being asked when the page cl
   it.effect("is connected with no prompt: its user approved meanwhile", () =>
     Effect.gen(function* () {
       const initial = yield* closed();
-      assert.deepStrictEqual(initial, { status: "disconnected", asked: "phone" });
+      assert.deepStrictEqual(initial, { _tag: "Disconnected", asked: "phone" });
       const { events, provider, wallet } = phone(ready());
       yield* Effect.gen(function* () {
         const states = yield* watched;
         assert.deepStrictEqual(yield* Connection.reconnect, connectedTo("phone"));
         yield* turn;
-        const connecting = { status: "connecting", wallet: "phone" } as const;
+        const connecting = { _tag: "Connecting", wallet: "phone" } as const;
         assert.deepStrictEqual(states, [initial, connecting, connectedTo("phone")]);
         // the page may be loaded again before it answers
         assert.deepStrictEqual(Connection.fromJson(Connection.toJson(connecting)), initial);
@@ -99,7 +99,7 @@ describe("Connection.reconnect: the wallet that was being asked when the page cl
       yield* Effect.gen(function* () {
         const opening = yield* Effect.forkChild(Connection.reconnect);
         yield* TestClock.adjust("900 millis");
-        assert.strictEqual((yield* Connection.get).status, "connecting");
+        assert.strictEqual((yield* Connection.get)._tag, "Connecting");
         accounts = [wire.alice];
         yield* TestClock.adjust("200 millis");
         assert.deepStrictEqual(yield* Fiber.join(opening), connectedTo("phone"));
@@ -138,7 +138,7 @@ describe("Connection.reconnect: the wallet that was being asked when the page cl
         yield* turn;
         assert.deepStrictEqual(states, [
           initial,
-          { status: "connecting", wallet: "phone", replaces: stored("before", bob) },
+          { _tag: "Connecting", wallet: "phone", replaces: stored("before", bob) },
           connectedTo("phone"),
         ]);
         assert.strictEqual(ended, 1);
@@ -169,7 +169,7 @@ describe("Connection.reconnect: the wallet that was being asked when the page cl
             const replaces = settled.length === 0 ? {} : { replaces: settled[0] };
             assert.deepStrictEqual<ReadonlyArray<unknown>>(states, [
               initial,
-              { status: "connecting", wallet: "phone", ...replaces },
+              { _tag: "Connecting", wallet: "phone", ...replaces },
               ...settled,
               before,
             ]);
@@ -241,7 +241,7 @@ describe("Connection.reconnect: the wallet that was being asked when the page cl
       const initial = yield* closed();
       const acts = [
         [Connection.connect(listed("picked", ready(bob))), connectedTo("picked", bob)],
-        [Connection.disconnect, { status: "disconnected", left: "phone" }],
+        [Connection.disconnect, { _tag: "Disconnected", left: "phone" }],
         [Connection.cancel, disconnected],
       ] as const;
       for (const [act, ends] of acts) {
@@ -303,18 +303,18 @@ describe("Connection.cancel", () => {
     Effect.gen(function* () {
       for (const before of [
         disconnected,
-        { status: "disconnected", left: "phone" },
+        { _tag: "Disconnected", left: "phone" },
         connectedTo("before", bob),
       ] as const) {
         const { events, wallet } = phone();
         yield* Effect.gen(function* () {
           const states = yield* watched;
-          if (before.status === "connected") {
+          if (before._tag === "Connected") {
             yield* Connection.connect(listed("before", ready(bob)));
           }
           const click = yield* Effect.forkChild(Connection.connect(wallet));
           yield* turn;
-          assert.strictEqual((yield* Connection.get).status, "connecting");
+          assert.strictEqual((yield* Connection.get)._tag, "Connecting");
           yield* Connection.cancel;
           yield* turn;
           // no failure: nobody refused
@@ -347,7 +347,7 @@ describe("Connection.cancel", () => {
         yield* Connection.cancel;
         yield* source.announce({ ...listed("host", ready()), host: true });
         yield* turn;
-        assert.strictEqual((yield* Connection.get).status, "connected");
+        assert.strictEqual((yield* Connection.get)._tag, "Connected");
       }).pipe(app(undefined, source.layer));
     }),
   );
@@ -385,7 +385,7 @@ describe("Signer.connected, while a wallet is being asked", () => {
       assert.notInclude(asked(before), "personal_sign");
       const shown = yield* Connection.changes.pipe(Stream.take(1), Stream.runCollect);
       assert.deepStrictEqual<ReadonlyArray<unknown>>(shown, [
-        { status: "connecting", wallet: "phone", replaces: connectedTo("before") },
+        { _tag: "Connecting", wallet: "phone", replaces: connectedTo("before") },
       ]);
     }).pipe(
       Effect.provide(

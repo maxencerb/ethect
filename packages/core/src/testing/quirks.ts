@@ -735,13 +735,17 @@ export const batchesElsewhere = (profile: Profile | undefined): boolean =>
 
 /**
  * What becomes of a request its user has not answered when the page moves the wallet to another
- * chain. Seen in each wallet, over nodes that count what they are sent.
+ * chain.
  *
  * | Wallet             | The open request                                       |
  * | ------------------ | ------------------------------------------------------ |
- * | MetaMask, and none | is refused with 4001                                   |
  * | Rabby, Ambire      | stays, and is sent on the chain it was made on         |
  * | Rainbow            | stays, and is sent on the chain the wallet is on then  |
+ * | any other          | is refused with 4001                                   |
+ *
+ * The first two were seen in the wallets, over nodes that count what they are sent. MetaMask 13.61.1
+ * was seen to do another thing, which is not played here: it does not answer the switch while a
+ * request is open, and sends that one on the chain it was made on.
  */
 export const whenMoved = (profile: Profile | undefined): "refused" | "stays" | "follows" => {
   switch (profile?._tag) {

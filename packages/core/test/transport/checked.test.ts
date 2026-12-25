@@ -174,7 +174,7 @@ describe("the chain of a transport, asked with its first request", () => {
           });
           assert.strictEqual(
             error.message,
-            "The transport custom given for chain 1 is on chain 8453",
+            "The transport custom given for Chain 1 (chain 1) is on chain 8453",
           );
         }
         assert.strictEqual(yield* Eth.chainId(), 8453);
@@ -461,7 +461,10 @@ describe("the chain of a transport that pushes", () => {
       const error = yield* Eth.subscribe
         .newHeads()
         .pipe(Stream.runDrain, Effect.flip, over(a.connector, 10));
-      assert.strictEqual(error.message, "The transport custom given for chain 10 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 10 (chain 10) is on chain 1",
+      );
       assert.strictEqual(a.subscribed(), 0);
     }),
   );
@@ -476,7 +479,10 @@ describe("the chain of a transport that pushes", () => {
           Effect.flip,
           over(Transport.fallback([a.connector, b.connector]), 10),
         );
-      assert.strictEqual(error.message, "The transport custom given for chain 10 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 10 (chain 10) is on chain 1",
+      );
       assert.strictEqual(b.subscribed(), 0);
     }),
   );
@@ -498,7 +504,10 @@ describe("the chain of a transport that pushes", () => {
       );
       const blocks = yield* Stream.runDrain(Block.watch).pipe(Effect.flip, over(byHand, 10));
       for (const { message } of [heads, blocks]) {
-        assert.strictEqual(message, "The transport custom given for chain 10 is on chain 1");
+        assert.strictEqual(
+          message,
+          "The transport custom given for Chain 10 (chain 10) is on chain 1",
+        );
       }
     }),
   );

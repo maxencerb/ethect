@@ -132,6 +132,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "DelegationSkipped", reason: { _tag: "Signature" }, message: "Nobody signed it" },
   ],
   [
+    Delegation.Skipped,
+    new Delegation.Skipped({ reason: { _tag: "Delegate" }, message: "For another contract" }),
+    { _tag: "DelegationSkipped", reason: { _tag: "Delegate" }, message: "For another contract" },
+  ],
+  [
     Tx.Dropped,
     new Tx.Dropped({
       reason: { _tag: "Replaced" },
@@ -304,12 +309,12 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     TransportError.TransportError,
     new TransportError.TransportError({
       reason: { _tag: "WrongChain", expected: 1, actual: 10 },
-      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+      message: "The transport rpc.example.com given for Ethereum (chain 1) is on chain 10",
     }),
     {
       _tag: "TransportError",
       reason: { _tag: "WrongChain", expected: 1, actual: 10 },
-      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+      message: "The transport rpc.example.com given for Ethereum (chain 1) is on chain 10",
     },
   ],
   [

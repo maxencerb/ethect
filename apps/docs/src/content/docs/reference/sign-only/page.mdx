@@ -1,0 +1,83 @@
+---
+title: SignOnly.page
+description: The wallets of a page that signs in and sends nothing, in one layer. It lists them, connects the one the user picks, finds it again at the next visit, and signs with it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The wallets of a page that signs in, and never sends: which there are, which one is connected, and the
+signer of that one. It is [`Connection.page`](/reference/connection/page/) without what sends.
+
+- **A cookie remembers the wallet** for a year, for every tab of the site.
+- **The remembered wallet is asked again** when the page opens, without a prompt.
+- **A wallet the page runs inside may prompt** as the page opens.
+  [Which ones](/reference/wallets/#the-wallet-a-page-runs-in), and how to leave them out.
+
+`remember: false` does none of the three.
+
+## Usage
+
+```ts
+import { Effect, ManagedRuntime } from "effect";
+import { Connection, Signer, SignOnly, Wallets } from "@ethect/core";
+
+const App = SignOnly.page({ wallets: Wallets.browser });
+
+// Built once, for the life of the page.
+const runtime = ManagedRuntime.make(App);
+
+// A click on a wallet of the list, then a signature.
+const signIn = (wallet: Wallets.Wallet) =>
+  Effect.gen(function* () {
+    yield* Connection.connect(wallet);
+    return yield* Signer.signMessage("Sign in to Example");
+  });
+
+const onClick = (wallet: Wallets.Wallet) => runtime.runPromise(signIn(wallet));
+```
+
+No node is asked anything: the page needs no `Transport`. A send does not compile over it.
+
+It is three layers, which you can also write out:
+
+```ts
+import { Layer } from "effect";
+import { Connection, SignOnly, Wallets } from "@ethect/core";
+
+const Page = SignOnly.connected().pipe(
+  Layer.provideMerge(Connection.remembered()),
+  Layer.provideMerge(Wallets.browser),
+);
+```
+
+## Returns
+
+`Layer<Signer.Signer | Connection.Connection | Wallets.Wallets, E, R>`
+
+`E` and `R` are what the `wallets` fail with and need. With `Wallets.browser`, both are `never`.
+
+## Parameters
+
+| Option | Type | Default | Is |
+| --- | --- | --- | --- |
+| `wallets` | `Layer<Wallets.Wallets, E, R>` | required | every wallet of the page: [`Wallets.browser`](/reference/wallets/#browser), or several sources with [`Wallets.all`](/reference/wallets/#all) |
+| `remember` | `boolean \| Connection.CookieOptions` | `true` | whether the page finds its wallet again. Give [the options of the cookie](/reference/connection/cookie/#parameters) to change it |
+| `reconnectTimeout` | `Duration.Input` | `"2 seconds"` | how long the wallet of the last visit is waited for: to show up, then to answer |
+| `onWrongChain` | `"switch" \| "fail"` | `"switch"` | that of [`SignOnly.connected`](/reference/sign-only/connected/#optionsonwrongchain-optional), for typed data |
+
+## Under the hood
+
+<Trace />
+
+It sends no request of its own.
+
+<Requests>
+  <Phase when="building the layer">
+    <Request to="program">builds the `wallets`, then the connection</Request>
+    <Case when="`remember: false`">nothing is asked</Case>
+    <Request to="wallet">what [`Connection.reconnect`](/reference/connection/connect/#reconnect) asks, once</Request>
+  </Phase>
+  <Phase when="a signature">
+    <Request to="wallet">what [`SignOnly.connected`](/reference/sign-only/connected/#under-the-hood) asks</Request>
+  </Phase>
+</Requests>

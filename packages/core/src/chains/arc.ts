@@ -5,6 +5,8 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Arc. Gas is paid in USDC, which has 18 decimals there and 6 as an ERC-20. Multicall3 is there
  * from its first block.
+ *
+ * Given no transport, it is read at a public node: `rpc.mainnet.arc.io`.
  */
 export const arc: Chain.Chain = Chain.make({
   id: 5042,

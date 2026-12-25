@@ -21,6 +21,8 @@ const at = (place: number) => `0x${place.toString(16).padStart(40, "0")}` as Add
 /** ERC-165, of `setText` by name and of `text` by node. */
 const BY_NAME = "0xc7279f88";
 const BY_NODE = "0x59d1d43c";
+/** ENSIP-10: it answers for the names under those it was given to. */
+const WILDCARD = "0x9061b923";
 
 interface Contract {
   /** What it says is behind it. Absent: it has no such function, and reverts. */
@@ -32,8 +34,11 @@ interface Contract {
   readonly written?: ReturnType<typeof Names.reverting> | Hex.Hex;
 }
 
-/** The names over a Universal Resolver that gives `at(1)`, and the contracts there are. */
-const over = (contract: (address: Address.Address) => Contract) =>
+/**
+ * The names over a Universal Resolver that gives `at(1)`, and the contracts there are. With an
+ * `offset`, that is the resolver of a parent of the name.
+ */
+const over = (contract: (address: Address.Address) => Contract, offset = 0n) =>
   Names.make({
     answer: ({ to, data }: Call.Request) => {
       const { functionName, args } = decodeFunctionData({ abi, data });
@@ -41,7 +46,7 @@ const over = (contract: (address: Address.Address) => Contract) =>
         return encodeFunctionResult({
           abi,
           functionName,
-          result: [at(1), `0x${"00".repeat(32)}`, 0n],
+          result: [at(1), `0x${"00".repeat(32)}`, offset],
         });
       const { behind, has, multicall, written = "0x" } = contract(to!);
       if (functionName === "setText" || functionName === "setAddr") return written;
@@ -86,6 +91,26 @@ describe("Ens.resolver", () => {
         multicall: false,
       });
       assert.isFalse(names.requests.some(({ to }) => to === at(2)));
+    }),
+  );
+
+  it.effect("of a parent, is the name's when it answers for the names under it, else none", () =>
+    Effect.gen(function* () {
+      const of = (has: ReadonlyArray<string>) => over(() => ({ has, multicall: true }), 6n);
+      // a record written there would be read by nobody
+      assert.isNull(yield* resolverOf(of([BY_NODE])));
+      assert.isNull(yield* resolverOf(of([BY_NAME])));
+      const parents = yield* resolverOf(of([BY_NAME, WILDCARD]));
+      assert.deepStrictEqual(parents, { address: at(1), takes: "name", multicall: true });
+      // a relay answers for every name: the one behind it is the one it gives
+      const behind = over(
+        (address) =>
+          address === at(1)
+            ? { behind: { resolver: at(2) }, has: [WILDCARD] }
+            : { has: [BY_NODE], multicall: true },
+        6n,
+      );
+      assert.strictEqual((yield* resolverOf(behind))?.address, at(2));
     }),
   );
 
@@ -162,6 +187,16 @@ describe("Ens.canWrite", () => {
         for (const { to, from, block, batch } of tried)
           assert.deepStrictEqual([to, from, block, batch], [at(1), account, "latest", false]);
       }
+    }),
+  );
+
+  it.effect("is false where the resolver would take a record that no lookup reads", () =>
+    Effect.gen(function* () {
+      const written = encodeFunctionResult({ abi, functionName: "multicall", result: [] });
+      const names = over(() => ({ has: [BY_NODE], multicall: true, written }), 6n);
+      assert.isFalse(yield* may(names));
+      const error = yield* Effect.flip(Effect.provide(Ens.records("alice.eth"), names.layer));
+      assert.strictEqual(error.message, "alice.eth has no resolver: it has to be given one first");
     }),
   );
 

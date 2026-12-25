@@ -6,15 +6,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 import * as Entry from "@ethect/walletconnect";
 import * as RelayEntry from "@ethect/walletconnect/relay";
-import {
-  type DateTime,
-  Effect,
-  Layer,
-  type Option,
-  Redacted,
-  type Scope,
-  type Stream,
-} from "effect";
+import { type DateTime, Effect, Layer, type Option, Redacted, type Scope, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import { expectType, type Same } from "./assert.js";
 
@@ -120,7 +112,7 @@ expectType<
 >();
 export const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
   Layer.provideMerge(Live),
   Layer.provideMerge(
     Transport.chains([
@@ -153,7 +145,9 @@ export const silent = Layer.succeed(Relay.Relay)({
   publish: () => Effect.void,
   subscribe: () => Effect.void,
   refresh: () => Effect.void,
+  state: Stream.never,
 });
+expectType<Same<typeof Relay.state, Stream.Stream<Relay.State, never, Relay.Relay>>>();
 expectType<
   Same<
     ReturnType<Relay.Relay["Service"]["subscribe"]>,

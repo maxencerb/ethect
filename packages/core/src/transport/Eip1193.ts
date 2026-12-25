@@ -28,6 +28,13 @@ export interface Provider {
   request(args: { readonly method: string; readonly params?: unknown }): Promise<unknown>;
   on(event: string, listener: (payload: any) => void): unknown;
   removeListener(event: string, listener: (payload: any) => void): unknown;
+  /**
+   * Its wallet is told the chain of each request, the one the provider was on when it was asked, and
+   * answers it there whatever chain the provider goes to since. WalletConnect and Coinbase Wallet do.
+   * An extension that signs on the chain it is on does not: while it shows a payment, a switch to
+   * another chain is refused with `SignerError` `RequestPending`.
+   */
+  readonly namesChain?: true;
 }
 
 /**

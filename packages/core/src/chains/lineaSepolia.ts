@@ -5,6 +5,8 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Linea Sepolia, the testnet of Linea. It settles on Sepolia. The time between its blocks is the
  * one measured.
+ *
+ * Given no transport, it is read at a public node: `rpc.sepolia.linea.build`.
  */
 export const lineaSepolia: Chain.Chain = Chain.make({
   id: 59_141,

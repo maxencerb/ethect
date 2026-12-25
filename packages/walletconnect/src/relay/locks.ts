@@ -7,20 +7,25 @@ import { Deferred, Effect, Exit, type Scope } from "effect";
 /**
  * Asks for a lock, or takes it from whoever has it, until the scope closes. It gives two waits:
  * `got` for the lock, and `lost` for its end, which comes first where a page may not have locks.
+ * `release` gives it back at once, in a page that is about to be stopped.
  */
 export const request = (
   locks: LockManager,
   name: string,
   steal = false,
 ): Effect.Effect<
-  { readonly got: Effect.Effect<void>; readonly lost: Effect.Effect<void> },
+  {
+    readonly got: Effect.Effect<void>;
+    readonly lost: Effect.Effect<void>;
+    readonly release: () => void;
+  },
   never,
   Scope.Scope
 > =>
   Effect.gen(function* () {
     const got = yield* Deferred.make<void>();
     const lost = yield* Deferred.make<void>();
-    yield* Effect.acquireRelease(
+    const release = yield* Effect.acquireRelease(
       Effect.sync(() => {
         const waiting = new AbortController();
         let release = () => {};
@@ -39,7 +44,7 @@ export const request = (
       }),
       (release) => Effect.sync(release),
     );
-    return { got: Deferred.await(got), lost: Deferred.await(lost) };
+    return { got: Deferred.await(got), lost: Deferred.await(lost), release };
   });
 
 /**

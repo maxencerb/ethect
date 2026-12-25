@@ -9,12 +9,14 @@
  *               one that needs what no wallet of Ethereum has   refused, `Unsupported`
  *
  * approve       a key pair is drawn. The two sides now share a key, and a topic
- *               the session is kept, and its topic listened to
+ *               the yes is written beside the code, then the session. Its topic is listened to
  *               wc_sessionSettle → the session's topic: what is approved
  *               the public key → the pairing's topic: only now can the app read the first
  *               the app refuses what it got   the session is forgotten
  *
  * the next start    a code whose person has not answered yet: its proposal is there again
+ *                   one whose yes was cut off: the same is said to the app once more. An app that
+ *                   has the session already listens to its code no more
  * ```
  *
  * The app answers when it can: on a phone its page sleeps while the wallet is in front. So
@@ -51,12 +53,23 @@ import { RelayError } from "../relay/errors.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
+import { disconnected } from "./codes.ts";
 import { methods } from "./methods.ts";
 import type { Offer, Proposal, Session, Wallet } from "./service.ts";
 import * as Waiting from "./waiting.ts";
 
 type Kept = KeptSession<Record>;
 type Failure = WalletConnectError | RelayError;
+
+/** A yes as it is told: what is approved, then the key to read it with. */
+const Yes = Schema.Struct({
+  /** The topic of its session. A yes with no session was told to nobody. */
+  session: Schema.String,
+  publicKey: Schema.String,
+  /** Of `wc_sessionSettle`. */
+  params: Schema.Record(Schema.String, Schema.Unknown),
+});
+type Yes = typeof Yes.Type;
 
 /** A code that was read, until its proposal is answered. */
 const Code = Schema.Struct({
@@ -70,6 +83,8 @@ const Code = Schema.Struct({
       params: Schema.Unknown,
     }),
   ),
+  /** Written before the app is told, and gone with the code once it was. */
+  yes: Schema.optionalKey(Yes),
 });
 type Code = typeof Code.Type;
 
@@ -109,6 +124,18 @@ const ended = new WalletConnectError({
     "This proposal is over: it was answered, or its code is too old. Show a new code in the app",
 });
 
+/** The part of an offer that an app asked for. */
+const agreed = (asked: Namespaces.Asked, offer: Offer) =>
+  Namespaces.agreed(asked, {
+    chains: offer.chains.map(({ id }) => id),
+    accounts: offer.accounts,
+    methods: offer.methods ?? methods,
+  });
+
+/** Whether nothing was sent, for a relay that is away. */
+const isUnreachable = (error: Failure | Messages.Refusal) =>
+  error._tag === "RelayError" && error.reason._tag === "Unreachable";
+
 export interface Pairings {
   readonly pair: Wallet["Service"]["pair"];
   readonly proposals: Wallet["Service"]["proposals"];
@@ -117,10 +144,12 @@ export interface Pairings {
 export const make = ({
   channel,
   metadata,
+  refused,
   relay,
   seen,
   sessions,
   store,
+  undone,
 }: {
   readonly channel: Channel.Channel;
   readonly relay: Relay["Service"];
@@ -128,6 +157,10 @@ export const make = ({
   readonly metadata: Metadata;
   readonly sessions: Sessions<Record>;
   readonly seen: (session: Kept) => Session;
+  /** Told before a session is forgotten that the app refused. */
+  readonly refused: (session: Kept) => void;
+  /** The same, of one that is taken back: its app was not told, or nobody knows. */
+  readonly undone: (session: Kept) => void;
 }): Effect.Effect<Pairings, never, Scope.Scope> =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
@@ -155,7 +188,7 @@ export const make = ({
     ) {
       const sending = channel.answer(room, request, outcome).pipe(
         Effect.retry({
-          while: (error) => error._tag === "RelayError" && error.reason._tag === "Unreachable",
+          while: isUnreachable,
           schedule: pauses,
         }),
         Effect.timeoutOption(Messages.PROPOSAL_TTL * 1000),
@@ -166,11 +199,28 @@ export const make = ({
 
     // --- a yes ----------------------------------------------------------------------------------
 
+    /** Tells the app of a session. What it gives waits for what the app says to it. */
+    const tell = Effect.fnUntraced(function* (
+      room: Channel.Room,
+      request: Pick<Messages.Request, "id">,
+      session: Kept,
+      { params, publicKey }: Yes,
+    ) {
+      const settled = yield* sessions.ask(session, "wc_sessionSettle", params);
+      yield* channel.answer(
+        room,
+        { _tag: "Request", id: request.id, method: "wc_sessionPropose", params: null },
+        Result.succeed({ relay: { protocol: "irn" }, responderPublicKey: publicKey }),
+      );
+      return settled;
+    });
+
     /**
      * Makes the session, and tells the app. What fails before the app knows of it leaves nothing.
      */
     const settle = Effect.fnUntraced(function* (
       code: Open,
+      kept: Code,
       request: Messages.Request,
       app: Metadata,
       grant: Namespaces.Grant,
@@ -194,18 +244,10 @@ export const make = ({
       const since = yield* Clock.currentTimeMillis;
       const expiry = Math.floor(since / 1000) + Messages.SESSION_TTL;
       const session = yield* sessions.join({ topic: Keys.topicOf(key), key });
-      const settled = yield* Effect.gen(function* () {
-        yield* sessions.keep(session, {
-          topic: session.topic,
-          key,
-          relay: yield* relay.id,
-          peer: app,
-          grants: [grant],
-          expiry,
-          since,
-          applied: {},
-        });
-        const settled = yield* sessions.ask(session, "wc_sessionSettle", {
+      const yes: Yes = {
+        session: session.topic,
+        publicKey: own.public,
+        params: {
           relay: { protocol: "irn" },
           controller: { publicKey: own.public, metadata },
           namespaces: Namespaces.written(grant),
@@ -217,21 +259,31 @@ export const make = ({
           ...(offer.scopedProperties === undefined
             ? {}
             : { scopedProperties: offer.scopedProperties }),
+        },
+      };
+      const settled = yield* Effect.gen(function* () {
+        // before the session: one that is there with no yes beside its code would be asked for again
+        yield* noted(codes.set(code.room.topic, { ...kept, yes }));
+        yield* sessions.keep(session, {
+          topic: session.topic,
+          key,
+          relay: yield* relay.id,
+          peer: app,
+          grants: [grant],
+          expiry,
+          since,
+          applied: {},
         });
-        yield* channel.answer(
-          code.room,
-          request,
-          Result.succeed({ relay: { protocol: "irn" }, responderPublicKey: own.public }),
-        );
-        return settled;
+        return yield* tell(code.room, request, session, yes);
       }).pipe(
-        Effect.tapError((error) =>
+        Effect.tapError((error) => {
+          undone(session);
           // The app may have what went out, and nobody said so: it is told that there is no
           // session.
-          error._tag === "RelayError" && error.reason._tag === "Unconfirmed"
-            ? sessions.end(session)
-            : sessions.forget(session),
-        ),
+          return error._tag === "RelayError" && error.reason._tag === "Unconfirmed"
+            ? sessions.end(session, disconnected)
+            : sessions.forget(session);
+        }),
       );
       yield* settled.pipe(
         Effect.catch((error) =>
@@ -240,7 +292,10 @@ export const make = ({
             ? Effect.void
             : Effect.andThen(
                 Effect.logWarning(`The app refused the session: ${error.message}`),
-                sessions.forget(session),
+                Effect.suspend(() => {
+                  refused(session);
+                  return sessions.forget(session);
+                }),
               ),
         ),
         Effect.forkIn(session.scope),
@@ -250,22 +305,24 @@ export const make = ({
 
     const approving = Effect.fnUntraced(function* (
       code: Open,
+      kept: Code,
       request: Messages.Request,
       app: Metadata,
       asked: Namespaces.Asked,
       offer: Offer,
     ) {
-      const grant = Namespaces.agreed(asked, {
-        chains: offer.chains.map(({ id }) => id),
-        accounts: offer.accounts,
-        methods: offer.methods ?? methods,
-      });
+      // a machine that slept had no timer say so
+      if (kept.expiry <= (yield* seconds)) {
+        yield* close(code);
+        return yield* ended;
+      }
+      const grant = agreed(asked, offer);
       if (Result.isFailure(grant)) {
         yield* answer(code.room, request, Result.fail(new Messages.Refusal(grant.failure)));
         yield* close(code);
         return yield* unsupported(grant.failure.message);
       }
-      const session = yield* settle(code, request, app, grant.success, offer).pipe(
+      const session = yield* settle(code, kept, request, app, grant.success, offer).pipe(
         Effect.catchTag("Refusal", ({ message }) => Effect.fail(unsupported(message))),
       );
       yield* close(code);
@@ -277,8 +334,8 @@ export const make = ({
     /** Shows what an app proposes, or refuses what no wallet of Ethereum can give. */
     const propose = Effect.fnUntraced(function* (
       code: Open,
+      kept: Code,
       request: Messages.Request,
-      expiry: number,
     ) {
       const { optionalNamespaces, proposer, requiredNamespaces } = Read.fields(request.params);
       const asked = Namespaces.asked(requiredNamespaces, optionalNamespaces);
@@ -288,6 +345,7 @@ export const make = ({
         return yield* close(code);
       }
       const app = Read.metadata(Read.fields(proposer)["metadata"]);
+      const { chains, methods, required } = asked.success;
       /** Whether an answer is on its way: one that could not be sent leaves the proposal open. */
       let taken = false;
       const once = <A, E>(
@@ -308,11 +366,23 @@ export const make = ({
         });
       const proposal: Proposal = {
         app,
-        chainIds: asked.success.chains,
-        methods: asked.success.methods,
-        expiresAt: DateTime.makeUnsafe(expiry * 1000),
+        required: { chainIds: required.chains, methods: required.methods },
+        optional: {
+          chainIds: chains.filter((id) => !required.chains.includes(id)),
+          methods: methods.filter((name) => !required.methods.includes(name)),
+        },
+        expiresAt: DateTime.makeUnsafe(kept.expiry * 1000),
+        preview: Effect.fnUntraced(function* (offer) {
+          const now = yield* seconds;
+          if (Deferred.isDoneUnsafe(code.over) || kept.expiry <= now) return yield* ended;
+          const grant = agreed(asked.success, offer);
+          if (Result.isFailure(grant)) return yield* unsupported(grant.failure.message);
+          const expiresAt = DateTime.makeUnsafe((now + Messages.SESSION_TTL) * 1000);
+          const { accounts, events, methods } = grant.success;
+          return { accounts, methods, events, expiresAt };
+        }),
         approve: (offer) =>
-          once(approving(code, request, app, asked.success, offer), Effect.fail(ended)),
+          once(approving(code, kept, request, app, asked.success, offer), Effect.fail(ended)),
         reject: once(
           Effect.andThen(answer(code.room, request, Result.fail(Messages.rejected)), close(code)),
           Effect.void,
@@ -332,10 +402,8 @@ export const make = ({
       kept: Code,
       listening: <E>(listen: Effect.Effect<void, E>) => Effect.Effect<void, E>,
     ) {
-      const { expiry } = kept;
       const { room } = code;
-      const { topic } = room;
-      yield* Effect.sleep(expiry * 1000 - (yield* Clock.currentTimeMillis)).pipe(
+      yield* Effect.sleep(kept.expiry * 1000 - (yield* Clock.currentTimeMillis)).pipe(
         Effect.andThen(close(code)),
         Effect.forkIn(code.scope),
       );
@@ -347,10 +415,13 @@ export const make = ({
             // A code is good for one proposal. Whoever saw it may send another one.
             return Deferred.isDoneUnsafe(code.proposed) || !isAnswerable
               ? Effect.void
-              : Effect.andThen(
-                  noted(codes.set(topic, { ...kept, proposal: { id, params } })),
-                  propose(code, request, expiry),
-                );
+              : Effect.suspend(() => {
+                  const proposed = { ...kept, proposal: { id, params } };
+                  return Effect.andThen(
+                    noted(codes.set(room.topic, proposed)),
+                    propose(code, proposed, request),
+                  );
+                });
           case "wc_pairingDelete":
             return close(code);
           case "wc_pairingPing":
@@ -371,7 +442,7 @@ export const make = ({
       };
       if (kept.proposal !== undefined) {
         const { id, params } = kept.proposal;
-        yield* propose(code, { _tag: "Request", id, method: "wc_sessionPropose", params }, expiry);
+        yield* propose(code, kept, { _tag: "Request", id, method: "wc_sessionPropose", params });
       }
       yield* listening(channel.listen(room, receive).pipe(Scope.provide(code.scope)));
     });
@@ -426,7 +497,21 @@ export const make = ({
         yield* Scope.close(holding, Exit.void);
         return isGood ? undefined : yield* codes.remove(topic);
       }
-      const code = yield* opened({ topic, key: read.key });
+      const room = { topic, key: read.key };
+      const { proposal, yes } = read;
+      const made = yes && (yield* sessions.all).find((session) => session.topic === yes.session);
+      if (proposal !== undefined && yes !== undefined && made !== undefined) {
+        // The person said yes, and the wallet was closed before the app had all of it. What the app
+        // answers changes nothing: one that has the session already may refuse to have it twice.
+        yield* tell(room, proposal, made, yes).pipe(
+          Effect.retry({ while: isUnreachable, schedule: pauses }),
+          Effect.timeoutOption(read.expiry * 1000 - now),
+          Effect.catch(({ message }) => Effect.logWarning(message)),
+        );
+        yield* codes.remove(topic);
+        return yield* Scope.close(holding, Exit.void);
+      }
+      const code = yield* opened(room);
       yield* Scope.addFinalizer(code.scope, Scope.close(holding, Exit.void));
       yield* follow(code, read, (listen) =>
         Effect.forkIn(Effect.retry(listen, pauses), code.scope).pipe(Effect.asVoid),

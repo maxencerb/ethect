@@ -34,7 +34,7 @@ describe("Wallets.revoking", () => {
           const states = yield* watched;
           yield* Connection.disconnect;
           yield* turn;
-          const left: Connection.State = { status: "disconnected", left: "test.wallet" };
+          const left: Connection.State = { _tag: "Disconnected", left: "test.wallet" };
           assert.deepStrictEqual(states.slice(1), [left], like?._tag);
           const last = (yield* made.requests).at(-1);
           assert.deepStrictEqual(last, { method: REVOKE, params: [{ eth_accounts: {} }] });
@@ -58,7 +58,7 @@ describe("Wallets.revoking", () => {
           const wallet = Wallets.revoking(listed("old.wallet", provider));
           yield* Connection.connect(wallet);
           yield* Connection.disconnect;
-          assert.strictEqual((yield* Connection.get).status, "disconnected");
+          assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
         }
       }).pipe(app()),
   );
@@ -84,7 +84,7 @@ describe("Wallets.revoking", () => {
         const leaving = yield* Effect.forkChild(Connection.disconnect);
         yield* turn;
         // the app has the state at once
-        assert.strictEqual((yield* Connection.get).status, "disconnected");
+        assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
         assert.deepStrictEqual(order, ["revoke", "own"]);
         yield* TestClock.adjust("999 millis");
         assert.isUndefined(leaving.pollUnsafe());
@@ -95,7 +95,7 @@ describe("Wallets.revoking", () => {
 
   /** The connection an earlier visit stored: this page has asked the wallet nothing yet. */
   const stored = {
-    status: "reconnecting",
+    _tag: "Reconnecting",
     wallet: "stored.wallet",
     accounts: [alice],
     chainId: 1,
@@ -200,7 +200,7 @@ describe("Wallets.revoking", () => {
       ]).pipe(Wallets.map(Wallets.revoking));
       yield* Effect.gen(function* () {
         const state = yield* Connection.reconnect;
-        assert.deepInclude(state, { status: "connected", wallet: "host.wallet" });
+        assert.deepInclude(state, { _tag: "Connected", wallet: "host.wallet" });
         yield* turn;
         assert.deepStrictEqual(yield* methods(remembered), []);
       }).pipe(app({ initial: stored }, wallets));

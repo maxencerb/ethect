@@ -51,7 +51,7 @@ const told = (connector: Transport.Connector, name = method) =>
   }).pipe(
     Effect.provide(Transport.layer(chain(1).pipe(connector))),
     // a pause before the same question would wait for the clock of the test
-    Effect.provideService(Transport.Retries, { when: () => false }),
+    Effect.provideService(Transport.Retries, { while: () => false }),
   );
 
 /** The question is for the one member that has it. */

@@ -10,7 +10,7 @@ answer it or its time is over, even if the wallet closes meanwhile.
 
 ## Usage
 
-```ts {10,12}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
@@ -46,6 +46,7 @@ Which function to take:
 | the user said yes, or it is a `Read` | [`Wallet.answer(request)`](#answer) |
 | the user said no | `request.reject` |
 | it is a method of your own | [`request.answerWith(work)`](#answerwith) |
+| you show a question about a transaction | [`Wallet.estimate(request)`](#estimate), first |
 | you want to do something before or after signing | `request.answerWith(Wallet.handle(request).pipe(…))` |
 | nobody is there: a test | [`Wallet.unattended`](/walletconnect/wallet/#unattended), for the whole wallet |
 
@@ -66,7 +67,7 @@ A transaction is of one of two kinds:
 
 | `sends` | The app called | `fields` holds |
 | --- | --- | --- |
-| `true` | `eth_sendTransaction` | the `gas` and the `accessList` the app set. Your wallet decides the fee and the nonce: [what you add here](/walletconnect/guides/show-a-request/#the-most-it-can-cost) is used. |
+| `true` | `eth_sendTransaction` | the `gas` and the `accessList` the app set. Your wallet decides the fee and the nonce: [`Wallet.estimate`](#estimate) sets the fee here. |
 | `false` | `eth_signTransaction`: it wants the signed bytes, to send them itself | all the app set, its fee and its nonce too. Show the most it can cost: the value, and `gas` times the highest fee. |
 
 ### What an app cannot do
@@ -92,6 +93,47 @@ The rest is taken out or written out, and the request goes on:
 | hides a text beside the typed data that is signed | `ask.data` without it |
 | hides characters in a message, or turns them around | `ask.text` with those characters written out |
 | sets the fee or the nonce of a transaction you send | `ask.fields` without them |
+
+## estimate
+
+- **Type:** `(request: Wallet.Request) => Effect<{ fee, maxFee, request }, Tx.Reverted | Tx.Unsupported | Signer.Error | AbiError | Transport.Error | Transport.UnknownChain, Transport.Chains>`
+
+What the request costs in wei, beside the ether it sends. Show it, then answer the `request` it gives.
+
+```ts
+import { Effect } from "effect";
+import { Amount } from "@ethect/core";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const confirm: (
+  question: Wallet.Ask,
+  fee: string,
+) => Effect.Effect<boolean>;
+
+const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
+  const { maxFee, request } = yield* Wallet.estimate(asked);
+  const fee = `at most ${Amount.format(maxFee, 18)} ETH`;
+  const yes = yield* confirm(request.ask, fee);
+  yield* yes === true ? Wallet.answer(request) : request.reject;
+});
+```
+
+| `ask._tag` | `maxFee` | `request` |
+| --- | --- | --- |
+| `Transaction` | The most it can cost. | Has the gas and the highest fee in `ask.fields`: your signer goes no higher. |
+| `Calls` | The most they would cost now. Your signer finds the fee of each when it sends it, and may pass it. | The one you gave. |
+| any other | `0n` | The one you gave. |
+
+`fee` is what it would cost at the price of the latest block.
+
+- **The gas an app sets is kept.** A large one makes a large `maxFee`.
+- **It fails when the call would revert, or when no node answers.** You can ask the question all the same. Give it a
+  time limit with `Effect.timeout`: it has none.
+- **On a chain of the OP Stack**, such as Base, the fee to publish the data comes on top.
+  [`Fee.estimate`](/reference/op-stack/fee/) counts it.
+
+It asks the node what [`Tx.estimate`](/reference/tx/estimate/) asks: `eth_estimateGas`, or `eth_simulateV1` for
+several calls, then the latest block and `eth_maxPriorityFeePerGas`. A message asks it nothing.
 
 ## answer
 
@@ -119,7 +161,8 @@ gives `null`.
   sending goes on after that.
 
 If the work crashes or is interrupted, the app is told that it may have been done. A crash is logged, and your
-program goes on.
+program goes on. If the tab that does the work is closed, the app is told so at the next start, or once the user
+answers the same question in another tab.
 
 ### True or false
 
@@ -129,7 +172,7 @@ program goes on.
 | `true` | the store takes or reads nothing, and the app was told so | was not done |
 | `false` | nobody waits any more: another tab answered, the time is over, or the session is | was not done |
 
-```ts {7-13}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 

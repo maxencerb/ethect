@@ -82,7 +82,7 @@ anvil("What became of a transaction of a Safe", (it) => {
           expect((yield* node.provide(Safe.status(handle)))._tag).toBe("NonceUsed");
           const waited = Effect.gen(function* () {
             const status = Signer.Sender.use((sender) => sender.status(handle));
-            expect(yield* status).toEqual({ _tag: "pending" });
+            expect(yield* status).toEqual({ _tag: "Pending" });
             yield* clock.skip(15_000);
             return yield* Effect.flip(status);
           }).pipe(clock.provide, Effect.provide(safeOf(safe, alice)), node.provide);
