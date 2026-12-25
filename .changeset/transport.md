@@ -26,12 +26,12 @@ Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" });
 
 **New**
 
-- **[`Transport.httpFromEnv`](https://ethect.dev/reference/transport/http/)**, **[`Transport.webSocketFromEnv`](https://ethect.dev/reference/transport/web-socket/)** and **[`Signer.privateKeyFromEnv`](https://ethect.dev/reference/signer/private-key/)** read through Effect's `Config`. A failure names the variable, and never its value.
+- **[`Transport.httpConfig`](https://ethect.dev/reference/transport/http/#httpconfig)**, **[`Transport.webSocketConfig`](https://ethect.dev/reference/transport/web-socket/#websocketconfig)** and **[`Signer.privateKeyConfig`](https://ethect.dev/reference/signer/private-key/#privatekeyconfig)** take a `Config` of Effect. A failure names the variable, and never its value.
 
   ```ts
   const Script = Layer.merge(
-    Signer.privateKeyFromEnv("PRIVATE_KEY"),
-    Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+    Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+    Transport.layer(mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL")))),
   ).pipe(Layer.provide(FetchHttpClient.layer));
   ```
 
@@ -52,5 +52,5 @@ Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" });
 - When the clock of the machine was set back an hour, a node of `Transport.fallback` that had failed once came last for that hour. It comes back after its cooldown.
 - A subscription on a wrong `wss://` URL waited for ever and printed nothing. The log has one warning for each outage, and a line for its end.
 - A node or a socket that does not answer says why: a page of HTML, the text of an HTTP error, a server without TLS, a request the browser blocked.
-- A failure names the chain, `Ethereum (chain 1)`, where it gave the number alone. The hover of `mainnet` says whose public node it asks.
+- A failure names the chain, `Ethereum (chain 1)`, where it gave the number alone. The hover of `mainnet` names its public node.
 - A call in a JSON-RPC batch costs about a tenth less to send.
