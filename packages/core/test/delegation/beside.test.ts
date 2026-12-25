@@ -315,6 +315,8 @@ describe("where the account stands, as its signer knows it", () => {
         Effect.gen(function* () {
           yield* takes(basic.address);
           yield* Signer.Nonces.reset(alice.address);
+          yield* pays;
+          // above the nonce of the revoke, which would be refused if it still waited
           const again = yield* says(batch);
           yield* Signer.Nonces.reset(alice.address);
           return [again, yield* says(takes(Address.zero, 0))];
