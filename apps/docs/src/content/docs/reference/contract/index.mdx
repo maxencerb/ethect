@@ -25,7 +25,7 @@ export class Deposit extends Ev.make("Deposit", {
 }) {}
 
 export const Vault = Contract.make({
-  totalAssets: Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 }),
+  totalAssets: Fn.view("totalAssets", { output: Abi.uint256 }),
   maxDeposit: Fn.view<[receiver: _]>()("maxDeposit", {
     inputs: [Abi.address],
     output: Abi.uint256,

@@ -52,16 +52,15 @@ const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   output: Abi.address,
   errors: [NonexistentToken],
 });
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
   output: Position,
 });
-const wrap = Fn.payable()("deposit", { inputs: [] });
-const version = Fn.pure()("version", { inputs: [], output: Abi.string });
+const wrap = Fn.payable("deposit");
+const version = Fn.pure("version", { output: Abi.string });
 
 /** What a read can fail with, beyond the errors of its function. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
@@ -94,6 +93,25 @@ describe("the types of Fn", () => {
     void (() => deposit(100n));
     // @ts-expect-error the names are one for each input
     void (() => Fn.view<[owner: _, spender: _]>()("balanceOf", { inputs: [Abi.address] }));
+  });
+
+  it("a function that takes nothing leaves its inputs out, on its own and in a contract", () => {
+    const wrap = Fn.payable("deposit");
+    expectTypeOf(wrap).toEqualTypeOf<Fn.Fn<"deposit", readonly [], void, never, "payable">>();
+    const { deposit, count } = Contract.make({
+      deposit: Fn.payable("deposit"),
+      count: Fn.view("count", { output: Abi.uint256, cache: { timeToLive: "Infinity" } }),
+    });
+    expectTypeOf(deposit).toEqualTypeOf(wrap);
+    expectTypeOf(count).toEqualTypeOf<Fn.Fn<"count", readonly [], bigint, never, "view">>();
+    // @ts-expect-error it takes nothing
+    void (() => count(1n));
+    // the call that names the inputs may name none
+    expectTypeOf(Fn.payable()("deposit")).toEqualTypeOf(wrap);
+    // @ts-expect-error the names are those of inputs that are there
+    void (() => Fn.view<[owner: _]>()("balanceOf", { inputs: [] }));
+    // @ts-expect-error a definition is no list of types
+    void (() => Fn.view("balanceOf", [Abi.address]));
   });
 
   it("a function's own name is its name, as it was written", () => {
@@ -310,11 +328,10 @@ describe("the types of Contract", () => {
     // a call, the result of a simulation or of a batch, would be `any` after it.
     const Token = Contract.make({
       mint: Fn.nonpayable<[to: _, value: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
-      wrap: Fn.payable()("deposit", { inputs: [] }),
-      sync: Fn.view()("sync", { inputs: [] }),
+      wrap: Fn.payable("deposit"),
+      sync: Fn.view("sync"),
       pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], output: Abi.bool }),
-      getReserves: Fn.view()("getReserves", {
-        inputs: [],
+      getReserves: Fn.view("getReserves", {
         outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
       }),
       supply: Fn.nonpayable<[assets: _]>()("supply", {

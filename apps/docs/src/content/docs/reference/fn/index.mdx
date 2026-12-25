@@ -33,10 +33,10 @@ const program = Effect.gen(function* () {
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Fn.view<Names>()(name, definition)`](/reference/fn/view/#view) | function | Defines a function that reads the chain. |
-| [`Fn.pure<Names>()(name, definition)`](/reference/fn/view/#pure) | function | Defines a function that reads nothing. |
-| [`Fn.nonpayable<Names>()(name, definition)`](/reference/fn/view/#nonpayable) | function | Defines a function that writes. |
-| [`Fn.payable<Names>()(name, definition)`](/reference/fn/view/#payable) | function | Defines a function that writes and takes ether: a call of it carries `value`. |
+| [`Fn.view(name, definition?)`](/reference/fn/view/#view) | function | Defines a function that reads the chain. |
+| [`Fn.pure(name, definition?)`](/reference/fn/view/#pure) | function | Defines a function that reads nothing. |
+| [`Fn.nonpayable(name, definition?)`](/reference/fn/view/#nonpayable) | function | Defines a function that writes. |
+| [`Fn.payable(name, definition?)`](/reference/fn/view/#payable) | function | Defines a function that writes and takes ether: a call of it carries `value`. |
 | [`Fn.parse(signature)`](/reference/fn/parse/) | function | A function from its human-readable signature. |
 | [`Fn.rules(fn, rules)`](/reference/fn/rules/) | function | The same function with other rules: its answers kept as they say, in a memory of its own. |
 | [`Fn.optional(fn)`](/reference/fn/optional/) | function | The same function, its answer an `Option`: `None` when the contract reverts with no data or answers no bytes. |
@@ -175,7 +175,8 @@ The definer says what the data of the function is for.
 
 ## Names
 
-A definer takes the names of the inputs as a type argument: a tuple whose labels are the names.
+A definer takes the names of the inputs in a call of its own, before the name of the function: a
+type argument, which is a tuple whose labels are the names.
 The types of that tuple are not read, since `inputs` gives them. `_` is what to write in their
 place.
 
@@ -187,7 +188,7 @@ const transfer = Fn.nonpayable<[to: _, amount: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
 });
 // approve(args_0: Address, args_1: bigint)
-const approve = Fn.nonpayable()("approve", {
+const approve = Fn.nonpayable("approve", {
   inputs: [Abi.address, Abi.uint256],
 });
 ```

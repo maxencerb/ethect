@@ -21,7 +21,7 @@ describe("the hash of a signature", () => {
     const hashed = hashedBy(() => {
       const parsed = Abi.parse(["function mint(uint256 id)", "error Paused()", "event Minted()"]);
       const made = Contract.make({
-        burn: Fn.nonpayable()("burn", { inputs: [Abi.uint256] }),
+        burn: Fn.nonpayable("burn", { inputs: [Abi.uint256] }),
         Burnt: Ev.make("Burnt", { id: Abi.uint256 }),
         Empty: Err.make("Empty", {}),
       });
@@ -33,7 +33,7 @@ describe("the hash of a signature", () => {
   });
 
   it("is taken once for a function and its copies", () => {
-    const burn = Fn.nonpayable()("burn", { inputs: [Abi.uint256] });
+    const burn = Fn.nonpayable("burn", { inputs: [Abi.uint256] });
     const Token = Contract.make({ burn, Empty: Err.make("Empty", {}) });
     const hashed = hashedBy(() => {
       assert.strictEqual(Token.burn.selector, "0x42966c68");

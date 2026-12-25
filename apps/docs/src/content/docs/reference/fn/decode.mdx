@@ -43,8 +43,7 @@ A function defined with `outputs` decodes to an object of them.
 ```ts
 import { Abi, Fn, type Hex } from "@ethect/core";
 
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: {
     reserve0: Abi.uint112,
     reserve1: Abi.uint112,

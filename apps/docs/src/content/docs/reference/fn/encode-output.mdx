@@ -44,8 +44,7 @@ A function defined with `outputs` takes an object of them, as a read of it gives
 ```ts
 import { Abi, Fn } from "@ethect/core";
 
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
 });
 

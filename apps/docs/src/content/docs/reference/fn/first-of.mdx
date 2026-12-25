@@ -19,15 +19,14 @@ Yearn v2 vault. Each wrapper reverts with no data on the other three.
 import { Abi, Fn, type Address } from "@ethect/core";
 
 // ERC-4626
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+const asset = Fn.view("asset", { output: Abi.address });
 // Compound
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
-const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
-  inputs: [],
+const underlying = Fn.view("underlying", { output: Abi.address });
+const UNDERLYING_ASSET_ADDRESS = Fn.view("UNDERLYING_ASSET_ADDRESS", {
   output: Abi.address,
 }); // Aave
 // Yearn v2
-const token = Fn.view()("token", { inputs: [], output: Abi.address });
+const token = Fn.view("token", { output: Abi.address });
 
 export const underlyingOf = Fn.firstOf(
   [asset, underlying, UNDERLYING_ASSET_ADDRESS, token],
@@ -62,8 +61,8 @@ when the first ones usually answer, one request for each function tried.
 ```ts
 import { Abi, Fn } from "@ethect/core";
 
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+const asset = Fn.view("asset", { output: Abi.address });
+const underlying = Fn.view("underlying", { output: Abi.address });
 
 export const underlyingOf = Fn.firstOf([asset, underlying], { ask: "inTurn" });
 ```
@@ -81,8 +80,8 @@ reverted with no data or answered no bytes, as at an address with no code.
 ```ts
 import { Abi, Fn } from "@ethect/core";
 
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+const asset = Fn.view("asset", { output: Abi.address });
+const underlying = Fn.view("underlying", { output: Abi.address });
 
 export const underlyingOrNone = Fn.optional(Fn.firstOf([asset, underlying]));
 ```
@@ -98,7 +97,7 @@ import { BigDecimal, Effect } from "effect";
 import { Abi, Contract, Fn, type Address, type Transport } from "@ethect/core";
 
 const Feed = Contract.make({
-  latestAnswer: Fn.view()("latestAnswer", { inputs: [], output: Abi.int256 }),
+  latestAnswer: Fn.view("latestAnswer", { output: Abi.int256 }),
 });
 
 declare const FEED: Address.Address;
@@ -138,7 +137,7 @@ fails the read at run time.
 ```ts
 import { Abi, Erc20, Fn } from "@ethect/core";
 
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+const asset = Fn.view("asset", { output: Abi.address });
 
 // @ts-expect-error the functions take the same arguments
 Fn.firstOf([asset, Erc20.balanceOf]);

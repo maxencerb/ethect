@@ -92,7 +92,7 @@ reads, use [`Contract.rules`](/reference/contract/rules/#a-function-that-writes-
 ```ts
 import { Fn, Erc20 } from "@ethect/core";
 
-const deposit = Fn.payable()("deposit", { inputs: [] });
+const deposit = Fn.payable("deposit");
 
 // @ts-expect-error a view has nothing to say about side effects
 Fn.rules(Erc20.balanceOf, { sideEffects: false });

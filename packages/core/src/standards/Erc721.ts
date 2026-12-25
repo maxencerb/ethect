@@ -63,14 +63,14 @@ export const supportsInterface = Fn.view<[interfaceId: _]>()("supportsInterface"
 });
 
 // the optional metadata extension
-export const name = Fn.view()("name", { inputs: [], output: string });
+export const name = Fn.view("name", { output: string });
 
-export const symbol = Fn.view()("symbol", { inputs: [], output: string });
+export const symbol = Fn.view("symbol", { output: string });
 
 export const tokenURI = Fn.view<[tokenId: _]>()("tokenURI", { inputs: [uint256], output: string });
 
 // the optional enumeration extension
-export const totalSupply = Fn.view()("totalSupply", { inputs: [], output: uint256 });
+export const totalSupply = Fn.view("totalSupply", { output: uint256 });
 
 export const tokenByIndex = Fn.view<[index: _]>()("tokenByIndex", {
   inputs: [uint256],

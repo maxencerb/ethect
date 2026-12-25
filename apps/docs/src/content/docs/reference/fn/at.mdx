@@ -15,8 +15,7 @@ no contract is read and sent this way.
 ```ts title="definitions.ts"
 import { Abi, Fn, type _ } from "@ethect/core";
 
-export const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+export const getReserves = Fn.view("getReserves", {
   outputs: {
     reserve0: Abi.uint112,
     reserve1: Abi.uint112,

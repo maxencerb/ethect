@@ -59,6 +59,28 @@ describe("a function", () => {
     assert.strictEqual(position.selector, toFunctionSelector(morpho[1]));
   });
 
+  it("is defined with its name alone when it takes and returns nothing", () => {
+    const deposit = Fn.payable("deposit");
+    assert.strictEqual(deposit.signature, "deposit()");
+    assert.strictEqual(deposit.selector, toFunctionSelector("function deposit()"));
+    assert.strictEqual(deposit.mutability, "payable");
+    assert.strictEqual(deposit.length, 0);
+    assert.strictEqual(Fn.payable()("deposit").signature, "deposit()");
+  });
+
+  it.effect("is the same with the names of its inputs and without", () =>
+    Effect.gen(function* () {
+      const named = Fn.view<[owner: _]>()("balanceOf", {
+        inputs: [Abi.address],
+        output: Abi.uint256,
+      });
+      const plain = Fn.view("balanceOf", { inputs: [Abi.address], output: Abi.uint256 });
+      assert.strictEqual(plain.signature, named.signature);
+      assert.strictEqual(yield* Fn.encode(plain(alice)), yield* Fn.encode(named(alice)));
+      assert.strictEqual(yield* Fn.decode(plain, `0x${word(7n)}`), 7n);
+    }),
+  );
+
   it("is a JS function whose own name is its name, and whose length is the number of its inputs", () => {
     assert.strictEqual(typeof Erc20.transfer, "function");
     assert.strictEqual(Erc20.transfer.name, "transfer");
@@ -111,7 +133,7 @@ describe("a function", () => {
     assert.isFalse(Effect.isEffect(data));
     for (const one of [
       Vault.totalAssets(),
-      Fn.pure()("version", { inputs: [] })(),
+      Fn.pure("version")(),
       Vault.deposit(1n, alice),
       Probe.pay(),
     ]) {
@@ -346,7 +368,7 @@ describe("Fn.decodeCall", () => {
 
   it.effect("reads a selector in capitals, and a function that takes nothing", () =>
     Effect.gen(function* () {
-      const sync = Fn.nonpayable()("sync", { inputs: [] });
+      const sync = Fn.nonpayable("sync");
       const data = `0x${sync.selector.slice(2).toUpperCase()}` as Hex.Hex;
       const call = yield* Fn.decodeCall([sync], data);
       assert.strictEqual(call.name, "sync");
@@ -357,7 +379,7 @@ describe("Fn.decodeCall", () => {
   it.effect("two functions of one selector: the first listed is the one called", () =>
     Effect.gen(function* () {
       // both are 0xa9059cbb
-      const other = Fn.nonpayable()("many_msg_babbage", { inputs: [Abi.bytes1] });
+      const other = Fn.nonpayable("many_msg_babbage", { inputs: [Abi.bytes1] });
       assert.strictEqual(other.selector, Erc20.transfer.selector);
       const data = yield* Fn.encode(Erc20.transfer(bob, 5n));
       const first = yield* Fn.decodeCall([Erc20.transfer, other], data);
@@ -402,7 +424,7 @@ describe("a function that is no definition", () => {
 
   it.effect("fails to encode when an input is not a Solidity type", () =>
     Effect.gen(function* () {
-      const broken = Fn.nonpayable()("broken", { inputs: [notAType] });
+      const broken = Fn.nonpayable("broken", { inputs: [notAType] });
       assert.strictEqual(broken.signature, "broken(invalid)");
       assert.deepStrictEqual(broken("text").args, ["text"]);
       const failure = yield* Effect.flip(Fn.encode(broken("text")));
@@ -418,7 +440,7 @@ describe("a function that is no definition", () => {
 
   it.effect("fails to decode when an output is not one", () =>
     Effect.gen(function* () {
-      const broken = Fn.view()("broken", { inputs: [], output: notAType });
+      const broken = Fn.view("broken", { output: notAType });
       const failure = yield* Effect.flip(Fn.decode(broken, `0x${"00".repeat(32)}`));
       assert.strictEqual(
         failure.message,
@@ -430,8 +452,7 @@ describe("a function that is no definition", () => {
   it.effect("fails to decode when a returned value is named by a number", () =>
     Effect.gen(function* () {
       // such a key comes first, whatever the order it is written in: the values would be swapped
-      const broken = Fn.view()("broken", {
-        inputs: [],
+      const broken = Fn.view("broken", {
         outputs: { amount: Abi.uint256, 0: Abi.bool },
       });
       const failure = yield* Effect.flip(Fn.decode(broken, `0x${"00".repeat(64)}`));
@@ -443,7 +464,7 @@ describe("a function that is no definition", () => {
   );
 
   it("keeps the errors it declares, for whoever decodes a revert of it", () => {
-    const deposit = Fn.nonpayable()("deposit", { inputs: [], errors: [ExceededMaxDeposit] });
+    const deposit = Fn.nonpayable("deposit", { errors: [ExceededMaxDeposit] });
     assert.deepStrictEqual(deposit["~@ethect/core/Fn"].errors, [ExceededMaxDeposit]);
   });
 });

@@ -35,7 +35,7 @@ const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   output: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
-const totalAssets = Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 });
+const totalAssets = Fn.view("totalAssets", { output: Abi.uint256 });
 const Small = Contract.make({
   deposit,
   totalAssets,

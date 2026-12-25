@@ -75,7 +75,7 @@ A payable function takes no `{ value }`: the value of a call is not in its calld
 ```ts
 import { Fn } from "@ethect/core";
 
-const deposit = Fn.payable()("deposit", { inputs: [] });
+const deposit = Fn.payable("deposit");
 const data = Fn.encode(deposit()); // "0xd0e30db0": the selector alone
 // @ts-expect-error a value is not an argument: it is the call's
 const wrong = () => Fn.encode(deposit({ value: 1n }));

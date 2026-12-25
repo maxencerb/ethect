@@ -36,10 +36,10 @@ export class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance"
 export class InvalidSpender extends Err.make("ERC20InvalidSpender", { spender: Abi.address }) {}
 
 const erc20 = {
-  name: Fn.view()("name", { inputs: [], output: Abi.string }),
-  symbol: Fn.view()("symbol", { inputs: [], output: Abi.string }),
-  decimals: Fn.view()("decimals", { inputs: [], output: Abi.uint8 }),
-  totalSupply: Fn.view()("totalSupply", { inputs: [], output: Abi.uint256 }),
+  name: Fn.view("name", { output: Abi.string }),
+  symbol: Fn.view("symbol", { output: Abi.string }),
+  decimals: Fn.view("decimals", { output: Abi.uint8 }),
+  totalSupply: Fn.view("totalSupply", { output: Abi.uint256 }),
   balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
   allowance: Fn.view<[owner: _, spender: _]>()("allowance", {
     inputs: [Abi.address, Abi.address],
@@ -103,9 +103,9 @@ export class ExceededMaxWithdraw extends Err.make("ERC4626ExceededMaxWithdraw", 
 /** `Vault.sol`: a small ERC-4626, one share per asset, with a cap. */
 export const Vault = Contract.make({
   ...erc20,
-  asset: Fn.view()("asset", { inputs: [], output: Abi.address }),
-  cap: Fn.view()("cap", { inputs: [], output: Abi.uint256 }),
-  totalAssets: Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 }),
+  asset: Fn.view("asset", { output: Abi.address }),
+  cap: Fn.view("cap", { output: Abi.uint256 }),
+  totalAssets: Fn.view("totalAssets", { output: Abi.uint256 }),
   maxDeposit: Fn.view<[receiver: _]>()("maxDeposit", {
     inputs: [Abi.address],
     output: Abi.uint256,
@@ -172,8 +172,8 @@ export class InsufficientApproval extends Err.make("ERC721InsufficientApproval",
 
 /** `Nft.sol`: an ERC-721 anyone mints. Its two `safeTransferFrom` are left out: one name, one function here. */
 export const Nft = Contract.make({
-  name: Fn.view()("name", { inputs: [], output: Abi.string }),
-  symbol: Fn.view()("symbol", { inputs: [], output: Abi.string }),
+  name: Fn.view("name", { output: Abi.string }),
+  symbol: Fn.view("symbol", { output: Abi.string }),
   balanceOf: Fn.view<[owner: _]>()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
   ownerOf: Fn.view<[tokenId: _]>()("ownerOf", { inputs: [Abi.uint256], output: Abi.address }),
   getApproved: Fn.view<[tokenId: _]>()("getApproved", {
@@ -215,23 +215,21 @@ export class Failed extends Err.make("Failed", { sender: Abi.address, value: Abi
 
 /** `Probe.sol`: who calls, a value the next call sees, a function that always reverts, one that takes ether. */
 export const Probe = Contract.make({
-  value: Fn.view()("value", { inputs: [], output: Abi.uint256 }),
-  who: Fn.view()("who", {
-    inputs: [],
+  value: Fn.view("value", { output: Abi.uint256 }),
+  who: Fn.view("who", {
     outputs: { sender: Abi.address, origin: Abi.address },
   }),
   set: Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256], output: Abi.uint256 }),
-  fail: Fn.view()("fail", { inputs: [] }),
-  pay: Fn.payable()("pay", { inputs: [], output: Abi.uint256 }),
-  hook: Fn.nonpayable()("hook", {
-    inputs: [],
+  fail: Fn.view("fail"),
+  pay: Fn.payable("pay", { output: Abi.uint256 }),
+  hook: Fn.nonpayable("hook", {
     outputs: { erc721: Abi.bool, erc1155: Abi.bool, erc1155Batch: Abi.bool },
   }),
   signed: Fn.view<[hash: _, signature: _]>()("signed", {
     inputs: [Abi.bytes32, Abi.bytes],
     output: Abi.bool,
   }),
-  poke: Fn.nonpayable()("poke", { inputs: [], outputs: { ok: Abi.bool, answer: Abi.bytes } }),
+  poke: Fn.nonpayable("poke", { outputs: { ok: Abi.bool, answer: Abi.bytes } }),
   Set: ProbeSet,
   Failed,
 });
@@ -248,12 +246,12 @@ export class Taken extends Err.make("Taken", {}) {}
 
 /** `Window.sol`: a contract that looks at the block it runs in. */
 export const Window = Contract.make({
-  entered: Fn.view()("entered", { inputs: [], output: Abi.uint256 }),
-  look: Fn.view()("look", { inputs: [], outputs: { number: Abi.uint256, time: Abi.uint256 } }),
+  entered: Fn.view("entered", { output: Abi.uint256 }),
+  look: Fn.view("look", { outputs: { number: Abi.uint256, time: Abi.uint256 } }),
   enter: Fn.nonpayable<[closedAt: _]>()("enter", { inputs: [Abi.uint256] }),
-  enterFirst: Fn.nonpayable()("enterFirst", { inputs: [] }),
-  burn: Fn.pure()("burn", { inputs: [] }),
-  refuse: Fn.pure()("refuse", { inputs: [] }),
+  enterFirst: Fn.nonpayable("enterFirst"),
+  burn: Fn.pure("burn"),
+  refuse: Fn.pure("refuse"),
   Closed,
   Taken,
 });

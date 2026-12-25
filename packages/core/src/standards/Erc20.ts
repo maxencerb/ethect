@@ -35,8 +35,7 @@ const text = oneOf(string, text32);
  * The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string.
  * Asked once per token and chain, then kept for as long as the program runs.
  */
-export const name = Fn.view()("name", {
-  inputs: [],
+export const name = Fn.view("name", {
   output: text,
   cache: { timeToLive: "Infinity" },
 });
@@ -45,8 +44,7 @@ export const name = Fn.view()("name", {
  * The token's symbol: a `string`, or text in 32 bytes as MKR answers (`"MKR"`), read as a string.
  * Asked once per token and chain, then kept for as long as the program runs.
  */
-export const symbol = Fn.view()("symbol", {
-  inputs: [],
+export const symbol = Fn.view("symbol", {
   output: text,
   cache: { timeToLive: "Infinity" },
 });
@@ -55,13 +53,12 @@ export const symbol = Fn.view()("symbol", {
  * How many decimals an amount of the token has: 6 for USDC. Asked once per token and chain, then
  * kept for as long as the program runs.
  */
-export const decimals = Fn.view()("decimals", {
-  inputs: [],
+export const decimals = Fn.view("decimals", {
   output: uint8,
   cache: { timeToLive: "Infinity" },
 });
 
-export const totalSupply = Fn.view()("totalSupply", { inputs: [], output: uint256 });
+export const totalSupply = Fn.view("totalSupply", { output: uint256 });
 
 export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [address],

@@ -48,13 +48,12 @@ export {
  * The token a vault holds. Asked once per vault and chain, then kept for as long as the program
  * runs.
  */
-export const asset = Fn.view()("asset", {
-  inputs: [],
+export const asset = Fn.view("asset", {
   output: address,
   cache: { timeToLive: "Infinity" },
 });
 
-export const totalAssets = Fn.view()("totalAssets", { inputs: [], output: uint256 });
+export const totalAssets = Fn.view("totalAssets", { output: uint256 });
 
 export const convertToShares = Fn.view<[assets: _]>()("convertToShares", {
   inputs: [uint256],

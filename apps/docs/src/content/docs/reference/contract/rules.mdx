@@ -179,8 +179,7 @@ import { Abi, Contract, Fn } from "@ethect/core";
 
 // the trade screen: a price a minute old
 const Feed = Contract.make({
-  latestAnswer: Fn.view()("latestAnswer", {
-    inputs: [],
+  latestAnswer: Fn.view("latestAnswer", {
     output: Abi.int256,
     cache: { timeToLive: "1 minute" },
   }),

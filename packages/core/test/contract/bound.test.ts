@@ -333,7 +333,7 @@ describe("the standards are contracts", () => {
 
 describe("Tx.value", () => {
   const Weth = Contract.make({
-    deposit: Fn.payable()("deposit", { inputs: [] }),
+    deposit: Fn.payable("deposit"),
     withdraw: Fn.nonpayable<[wad: bigint]>()("withdraw", { inputs: [Abi.uint256] }),
   });
 

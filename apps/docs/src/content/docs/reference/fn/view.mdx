@@ -9,6 +9,22 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 ## Usage
 
 ```ts
+import { Abi, Fn } from "@ethect/core";
+
+// function deposit() payable
+const deposit = Fn.payable("deposit");
+
+// function totalSupply() view returns (uint256)
+const totalSupply = Fn.view("totalSupply", { output: Abi.uint256 });
+```
+
+What a function takes and returns is left out when there is none.
+
+### With the names of its inputs
+
+A call of its own names the inputs, for the hover of who calls the function.
+
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
@@ -33,8 +49,8 @@ const balance = await balanceOf(USER)
   );
 ```
 
-A definer is called three times: with the names of the inputs as a type argument, with no
-argument, then with the name and the definition. The examples below leave the transport out.
+Without names, `Fn.view("balanceOf", { … })` takes the same arguments, shown as `args_0`. The
+examples below leave the transport out.
 
 ### Several returned values
 
@@ -46,8 +62,7 @@ import { Abi, Address, Fn } from "@ethect/core";
 
 // function getReserves() view
 //   returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: {
     reserve0: Abi.uint112,
     reserve1: Abi.uint112,
@@ -144,8 +159,7 @@ A function that reads the chain: `view` in Solidity. Its data at an address is a
 import { Abi, Fn } from "@ethect/core";
 
 // function totalAssets() view returns (uint256)
-const totalAssets = Fn.view()("totalAssets", {
-  inputs: [],
+const totalAssets = Fn.view("totalAssets", {
   output: Abi.uint256,
 });
 ```
@@ -193,7 +207,7 @@ an argument: [`Tx.value`](/reference/tx/options/), in wei, piped on the call.
 import { Fn, Tx, type Address } from "@ethect/core";
 
 // function deposit() payable
-const deposit = Fn.payable()("deposit", { inputs: [] });
+const deposit = Fn.payable("deposit");
 
 const wrap = (weth: Address.Address) => [
   deposit()
@@ -241,12 +255,12 @@ The function: called with its arguments, it gives its [data](/reference/fn/#its-
 The name of the function, as the contract has it. The selector is hashed from it and from the
 types of the inputs.
 
-### definition.inputs
+### definition.inputs (optional)
 
 - **Type:** `ReadonlyArray<Abi.Type<any>>`
 
-The [Solidity types](/reference/abi/types/) of the arguments, in order. An empty array for a
-function that takes none.
+The [Solidity types](/reference/abi/types/) of the arguments, in order. Left out, the
+function takes none.
 
 ### definition.output (optional)
 
@@ -283,8 +297,7 @@ import { Exit } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
 // what never changes says so: asked once per token and chain
-const decimals = Fn.view()("decimals", {
-  inputs: [],
+const decimals = Fn.view("decimals", {
   output: Abi.uint8,
   cache: { timeToLive: "Infinity" },
 });
