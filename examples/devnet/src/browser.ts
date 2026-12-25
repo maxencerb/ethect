@@ -48,7 +48,8 @@ const clock = (first: number) => {
 
 /**
  * From now on, time goes this many times faster in the pages of a context, and in those it opens. A
- * page that gives its node ten seconds gives it one: a test does not wait for a wait.
+ * page that asks again every fifteen seconds does so every three, at a speed of 5. It gives up on its
+ * node sooner too: much faster, and a slow machine never answers in time.
  */
 export const faster = async (context: BrowserContext, speed: number): Promise<void> => {
   await context.addInitScript(clock, speed);
@@ -57,13 +58,13 @@ export const faster = async (context: BrowserContext, speed: number): Promise<vo
   );
 };
 
-/** A browser profile of its own, as another device has. Its pages have a minute to open. */
+/** A browser profile of its own, as another device has. A page, and a click, have a minute. */
 export const newContext = async (
   browser: Browser,
   options?: BrowserContextOptions,
 ): Promise<BrowserContext> => {
   const context = await browser.newContext(options);
-  context.setDefaultNavigationTimeout(60_000);
+  context.setDefaultTimeout(60_000);
   return context;
 };
 

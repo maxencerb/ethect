@@ -131,11 +131,13 @@ describe.runIf(process.env["NIGHT"]).concurrent("in a tab, at night", () => {
       }),
     );
     await app.run(Anvil.mine());
-    // The page gives a payment that the node does not know two minutes.
-    await app.faster(60);
+    // The page gives a payment that the node does not know two minutes. They go by at each look.
+    await app.page.clock.install();
     await app.page.goto("/");
+    let now = Date.now();
     await expect(async () => {
       await app.mine();
+      await app.page.clock.setSystemTime((now += 120_000));
       await expect(status(app)).not.toContainText("Waiting", { timeout: 1_000 });
     }).toPass({ timeout: 120_000 });
     await expect(status(app)).toContainText("this page does not know what it did");
@@ -149,7 +151,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("in a tab, at night", () => {
       await connect(app, "Batching Wallet");
       await app.page.getByLabel("Payments, one on each line").fill(LIST);
       await expect(app.page.getByRole("button", { name: /^Pay 3/ })).toBeEnabled();
-      await app.faster(10);
+      await app.faster(5);
       app.node(state);
       await app.page.getByRole("button", { name: /^Pay 3/ }).click();
       await expect(status(app).getByRole("alert")).toHaveText(
