@@ -1,6 +1,5 @@
 // A smart account owned by a key sends, and the gas service pays.
 import { Effect, Layer, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -15,7 +14,6 @@ const Account = SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
     Bundler.layer(service),
   ]),
   Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(URL)))),
-  Layer.provide(FetchHttpClient.layer),
 );
 
 void Tx.send({ to: Address.makeUnsafe(TO), value: 1n })
