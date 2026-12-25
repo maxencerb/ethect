@@ -48,10 +48,13 @@ const addressOf = Effect.map(
 
 | Account | Needs | Given by |
 | --- | --- | --- |
-| `coinbase` | [`Signer.Digests`](/reference/signer/#the-services) | `Signer.privateKey`, `Signer.fromSign` |
+| `coinbase` | [`Signer.Digests`](/reference/signer/#the-services) | `SignOnly.privateKey`, `Signer.privateKey`, `Signer.fromSign` |
 | `coinbasePasskey` | [`Passkey.Passkey`](/reference/erc4337/passkey/#the-service) | `Passkey.browser` |
-| `simple7702`, `eip7702` | `Signer.Signer` and `Signer.Authorizer` | `Signer.privateKey`, `Signer.fromSign` |
+| `simple7702`, `eip7702` | `Signer.Signer` and `Signer.Authorizer` | `SignOnly.privateKey`, `Signer.privateKey`, `Signer.fromSign` |
 | `simple7702Delegated` | `Signer.Signer` | any signer, a wallet too |
+
+An owner signs, and the bundler sends: [`SignOnly.privateKey`](/reference/sign-only/private-key/) is
+enough.
 
 A browser wallet signs messages and typed data, and never a bare hash. It cannot own a
 `coinbase` account: a program that tries does not compile.

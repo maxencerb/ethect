@@ -1486,6 +1486,20 @@ describe("Connection.switchChain", () => {
     }).pipe(app()),
   );
 
+  it.effect("is SignerRejected when Rainbow refuses a chain, with a code of its own", () =>
+    Effect.gen(function* () {
+      const wallet = yield* testWallet({
+        like: TestWallet.profiles.rainbow,
+        approve: user("wallet_addEthereumChain").approve,
+      });
+      yield* Connection.connect(wallet.wallet);
+      const error = yield* Effect.flip(Connection.switchChain(base));
+      assert.strictEqual(error._tag, "SignerRejected");
+      assert.strictEqual(error.message, `The user refused to add chain ${base.id}`);
+      assert.strictEqual(error._tag === "SignerRejected" && error.chainId, base.id);
+    }).pipe(app(), node()),
+  );
+
   it.effect("fails with UnknownChain for a chain the wallet does not know, given as an id", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet();
