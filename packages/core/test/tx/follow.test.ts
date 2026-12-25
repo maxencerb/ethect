@@ -174,9 +174,9 @@ const untilOver = (node: Node, waiting: Fiber.Fiber<unknown, unknown>) =>
   });
 
 /** Lets what is running go as far as it can: nothing more is asked before the clock moves. */
-const settle = Effect.repeat(Effect.yieldNow, { times: 100 });
+const settle = Effect.repeat(Effect.yieldNow, { times: 25 });
 
-describe("Tx.wait: what is asked before any head", () => {
+describe("Tx.wait: what is asked before any head", { concurrent: true }, () => {
   const B = hashOf(0xbb);
   const C = hashOf(0xcc);
   const three = (nonces?: ReadonlyArray<number>): Tx.Transactions => ({
@@ -393,7 +393,7 @@ describe("Tx.wait: what is asked before any head", () => {
   );
 });
 
-describe("Tx.wait: a nonce that is taken, and no receipt", () => {
+describe("Tx.wait: a nonce that is taken, and no receipt", { concurrent: true }, () => {
   it.effect("at one head is a node that has the block before the receipt: it is not dropped", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
@@ -466,7 +466,7 @@ describe("Tx.wait: a nonce that is taken, and no receipt", () => {
 });
 
 // Such a type may hold a list of calls, and count its nonces its own way.
-describe("Tx.wait: a transaction of a type with no name", () => {
+describe("Tx.wait: a transaction of a type with no name", { concurrent: true }, () => {
   const B = hashOf(0xbb);
   const looks = (node: Node) => node.count("eth_getTransactionByHash");
 
@@ -750,7 +750,7 @@ describe("Tx.wait: a transaction of a type with no name", () => {
   );
 });
 
-describe("Tx.wait: a hash the node has never heard of", () => {
+describe("Tx.wait: a hash the node has never heard of", { concurrent: true }, () => {
   /** How many heads the wait looked at: the node is asked for the transaction at each. */
   const looks = (node: Node) => node.count("eth_getTransactionByHash");
 
@@ -943,59 +943,63 @@ describe("Tx.wait: a hash the node has never heard of", () => {
   );
 });
 
-describe("Tx.wait: a reorg that takes a transaction the node then does not have", () => {
-  it.effect.each([
-    ["not deep enough yet", 100],
-    ["deep enough, beside one that is not", 1],
-  ] as const)("%s: it is given two minutes from there, however long the wait was", ([, deep]) =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      const other = hashOf(0xbb);
-      node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
-      node.state.transactions.set(other, transaction(other, 5));
-      const hashes = deep === 1 ? [A, other] : [A];
-      const looks = () =>
-        node.asked.filter((method) => method === "eth_getTransactionByHash").length;
-      yield* Effect.gen(function* () {
-        const waiting = yield* Effect.forkChild(
-          Tx.wait(
-            { _tag: "Transactions", hashes, from: alice, chainId: 1 },
-            { confirmations: deep },
-          ),
-        );
-        yield* until(() => node.count("eth_getBlockByNumber") === 1);
-        yield* TestClock.adjust("3 minutes");
-        yield* nextHead(node, () => node.count("eth_getBlockByNumber") > 100);
-        yield* settle;
-        const before = looks();
-        node.state.receipts.delete(A);
-        node.chain.reorg(2);
-        yield* TestClock.adjust("1 second");
-        yield* until(() => looks() === before + 1);
-        for (const look of [2, 3, 4]) yield* nextHead(node, () => looks() === before + look);
-        yield* settle;
-        assert.isUndefined(waiting.pollUnsafe());
-        yield* TestClock.adjust("2 minutes");
-        // lost, and the wait goes on while the other is on its way
-        yield* nextHead(node, () => looks() > before + 4);
-        yield* settle;
-        assert.strictEqual(waiting.pollUnsafe() === undefined, deep === 1);
-        node.chain.mine();
-        node.state.receipts.set(other, receipt(other, node.chain.wireAt()));
-        yield* TestClock.adjust("1 second");
-        const error = yield* Effect.flip(Fiber.join(waiting));
-        assert.instanceOf(error, Tx.Lost);
-        assert.strictEqual(error.transaction, A);
-        assert.deepStrictEqual(
-          error.receipts.map((one) => one.transactionHash),
-          deep === 1 ? [other] : [],
-        );
-      }).pipe(node.provide);
-    }),
-  );
-});
+describe(
+  "Tx.wait: a reorg that takes a transaction the node then does not have",
+  { concurrent: true },
+  () => {
+    it.effect.each([
+      ["not deep enough yet", 100],
+      ["deep enough, beside one that is not", 1],
+    ] as const)("%s: it is given two minutes from there, however long the wait was", ([, deep]) =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const other = hashOf(0xbb);
+        node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+        node.state.transactions.set(other, transaction(other, 5));
+        const hashes = deep === 1 ? [A, other] : [A];
+        const looks = () =>
+          node.asked.filter((method) => method === "eth_getTransactionByHash").length;
+        yield* Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(
+            Tx.wait(
+              { _tag: "Transactions", hashes, from: alice, chainId: 1 },
+              { confirmations: deep },
+            ),
+          );
+          yield* until(() => node.count("eth_getBlockByNumber") === 1);
+          yield* TestClock.adjust("3 minutes");
+          yield* nextHead(node, () => node.count("eth_getBlockByNumber") > 100);
+          yield* settle;
+          const before = looks();
+          node.state.receipts.delete(A);
+          node.chain.reorg(2);
+          yield* TestClock.adjust("1 second");
+          yield* until(() => looks() === before + 1);
+          for (const look of [2, 3, 4]) yield* nextHead(node, () => looks() === before + look);
+          yield* settle;
+          assert.isUndefined(waiting.pollUnsafe());
+          yield* TestClock.adjust("2 minutes");
+          // lost, and the wait goes on while the other is on its way
+          yield* nextHead(node, () => looks() > before + 4);
+          yield* settle;
+          assert.strictEqual(waiting.pollUnsafe() === undefined, deep === 1);
+          node.chain.mine();
+          node.state.receipts.set(other, receipt(other, node.chain.wireAt()));
+          yield* TestClock.adjust("1 second");
+          const error = yield* Effect.flip(Fiber.join(waiting));
+          assert.instanceOf(error, Tx.Lost);
+          assert.strictEqual(error.transaction, A);
+          assert.deepStrictEqual(
+            error.receipts.map((one) => one.transactionHash),
+            deep === 1 ? [other] : [],
+          );
+        }).pipe(node.provide);
+      }),
+    );
+  },
+);
 
-describe("Tx.wait: when it looks", () => {
+describe("Tx.wait: when it looks", { concurrent: true }, () => {
   it.effect("a wait that is slower than the blocks looks at the latest head only", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
@@ -1148,7 +1152,7 @@ describe("Tx.wait: when it looks", () => {
   );
 });
 
-describe("Tx.wait: the heads stop", () => {
+describe("Tx.wait: the heads stop", { concurrent: true }, () => {
   it.effect("and its nonce is taken: the node is asked all the same, and it is lost", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
@@ -1179,7 +1183,7 @@ describe("Tx.wait: the heads stop", () => {
   );
 });
 
-describe("Tx.wait: the receipts of a block", () => {
+describe("Tx.wait: the receipts of a block", { concurrent: true }, () => {
   /** Nine transactions of alice, at nonces in a row: one more than is asked for by hash. */
   const nine = Array.from({ length: 9 }, (_, index) => hashOf(0x10 + index));
   const pending: Tx.Transactions = {
@@ -1273,7 +1277,7 @@ describe("Tx.wait: the receipts of a block", () => {
   );
 });
 
-describe("Tx.wait: a nonce taken before the wait began", () => {
+describe("Tx.wait: a nonce taken before the wait began", { concurrent: true }, () => {
   const B = hashOf(0xbb);
 
   /** What was kept when it was submitted, read back: the node no longer has the transaction. */
@@ -1583,7 +1587,7 @@ describe("Tx.wait: a nonce taken before the wait began", () => {
   );
 });
 
-describe("Tx.wait: over, when a chain proves it", () => {
+describe("Tx.wait: over, when a chain proves it", { concurrent: true }, () => {
   const B = hashOf(0xbb);
   const C = hashOf(0xcc);
   const said = (hashes: ReadonlyArray<Hash.Hash>, nonces: ReadonlyArray<number>) =>
@@ -1855,100 +1859,106 @@ describe("Tx.wait: over, when a chain proves it", () => {
   );
 });
 
-describe("Tx.wait: the first of two that its signer sent at a nonce is in a block", () => {
-  const B = hashOf(0xbb);
-  /** B went out in the place of A, with more fees. */
-  const sped: Tx.Transactions = {
-    _tag: "Transactions",
-    hashes: [B],
-    others: [[A]],
-    nonces: [5],
-    fields: [{ nonce: 5 }],
-    contents: [contentOf({ to: bob, data: "0x", value: 1n })],
-    from: alice,
-    chainId: 1,
-  };
+describe(
+  "Tx.wait: the first of two that its signer sent at a nonce is in a block",
+  { concurrent: true },
+  () => {
+    const B = hashOf(0xbb);
+    /** B went out in the place of A, with more fees. */
+    const sped: Tx.Transactions = {
+      _tag: "Transactions",
+      hashes: [B],
+      others: [[A]],
+      nonces: [5],
+      fields: [{ nonce: 5 }],
+      contents: [contentOf({ to: bob, data: "0x", value: 1n })],
+      from: alice,
+      chainId: 1,
+    };
 
-  /** One of the two is in the block at the head. */
-  const include = (node: Node, hash: Hash.Hash) => {
-    const block = node.chain.wireAt();
-    node.state.count = 6;
-    node.state.passedAt = Number(block.number);
-    node.state.transactions.set(hash, transaction(hash, 5, block));
-    node.state.receipts.set(hash, receipt(hash, block));
-  };
+    /** One of the two is in the block at the head. */
+    const include = (node: Node, hash: Hash.Hash) => {
+      const block = node.chain.wireAt();
+      node.state.count = 6;
+      node.state.passedAt = Number(block.number);
+      node.state.transactions.set(hash, transaction(hash, 5, block));
+      node.state.receipts.set(hash, receipt(hash, block));
+    };
 
-  /** A wait that has seen the first one in its block, which a reorg then takes back. */
-  const takenBack = (node: Node) =>
-    Effect.gen(function* () {
-      include(node, A);
-      const waiting = yield* Effect.forkChild(Tx.wait(sped, { confirmations: 3 }));
-      yield* until(() => node.count("eth_getTransactionByHash") === 1);
-      yield* settle;
-      node.chain.reorg(1);
-      node.state.count = 5;
-      node.state.receipts.clear();
-      node.state.transactions.clear();
-      return waiting;
-    });
-
-  it.effect("a reorg, and the other one is mined: it is found by its hash", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      yield* Effect.gen(function* () {
-        const waiting = yield* takenBack(node);
-        node.chain.mine();
-        include(node, B);
-        yield* TestClock.adjust("1 second");
+    /** A wait that has seen the first one in its block, which a reorg then takes back. */
+    const takenBack = (node: Node) =>
+      Effect.gen(function* () {
+        include(node, A);
+        const waiting = yield* Effect.forkChild(Tx.wait(sped, { confirmations: 3 }));
+        yield* until(() => node.count("eth_getTransactionByHash") === 1);
         yield* settle;
-        for (const _ of [2, 3]) {
+        node.chain.reorg(1);
+        node.state.count = 5;
+        node.state.receipts.clear();
+        node.state.transactions.clear();
+        return waiting;
+      });
+
+    it.effect("a reorg, and the other one is mined: it is found by its hash", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        yield* Effect.gen(function* () {
+          const waiting = yield* takenBack(node);
           node.chain.mine();
+          include(node, B);
           yield* TestClock.adjust("1 second");
           yield* settle;
-        }
-        const [got] = yield* Fiber.join(waiting);
-        assert.strictEqual(got?.transactionHash, B);
-        // no block was searched for what took the nonce
-        assert.deepStrictEqual(node.countedAt, []);
-      }).pipe(node.provide);
-    }),
-  );
+          for (const _ of [2, 3]) {
+            node.chain.mine();
+            yield* TestClock.adjust("1 second");
+            yield* settle;
+          }
+          const [got] = yield* Fiber.join(waiting);
+          assert.strictEqual(got?.transactionHash, B);
+          // no block was searched for what took the nonce
+          assert.deepStrictEqual(node.countedAt, []);
+        }).pipe(node.provide);
+      }),
+    );
 
-  it.effect("a reorg, and the node has neither: no sign that they are lost", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      yield* Effect.gen(function* () {
-        const waiting = yield* takenBack(node);
-        for (let head = 0; head < 20; head++) {
-          node.chain.mine();
-          yield* TestClock.adjust("10 seconds");
-          yield* settle;
-        }
-        assert.isUndefined(waiting.pollUnsafe());
-        yield* Fiber.interrupt(waiting);
-      }).pipe(node.provide);
-    }),
-  );
+    it.effect("a reorg, and the node has neither: no sign that they are lost", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        yield* Effect.gen(function* () {
+          const waiting = yield* takenBack(node);
+          for (let head = 0; head < 20; head++) {
+            node.chain.mine();
+            yield* TestClock.adjust("10 seconds");
+            yield* settle;
+          }
+          assert.isUndefined(waiting.pollUnsafe());
+          yield* Fiber.interrupt(waiting);
+        }).pipe(node.provide);
+      }),
+    );
 
-  it.effect("and the node has no receipt of it: asked again for a minute, then that failure", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      include(node, A);
-      node.state.receipts.clear();
-      yield* Effect.gen(function* () {
-        const waiting = yield* Effect.forkChild(Tx.wait(sped));
-        yield* until(() => node.count("eth_getTransactionByHash") > 0);
-        yield* untilOver(node, waiting);
-        const error = yield* Effect.flip(Fiber.join(waiting));
-        assert.instanceOf(error, TransportError.TransportError);
-        assert.include(error.message, `${A} is in block`);
-        assert.include(error.message, "has no receipt of it");
-      }).pipe(node.provide);
-    }),
-  );
-});
+    it.effect(
+      "and the node has no receipt of it: asked again for a minute, then that failure",
+      () =>
+        Effect.gen(function* () {
+          const node = scriptedNode();
+          include(node, A);
+          node.state.receipts.clear();
+          yield* Effect.gen(function* () {
+            const waiting = yield* Effect.forkChild(Tx.wait(sped));
+            yield* until(() => node.count("eth_getTransactionByHash") > 0);
+            yield* untilOver(node, waiting);
+            const error = yield* Effect.flip(Fiber.join(waiting));
+            assert.instanceOf(error, TransportError.TransportError);
+            assert.include(error.message, `${A} is in block`);
+            assert.include(error.message, "has no receipt of it");
+          }).pipe(node.provide);
+        }),
+    );
+  },
+);
 
-describe("Tx.wait: what a failure rests on is looked at once more", () => {
+describe("Tx.wait: what a failure rests on is looked at once more", { concurrent: true }, () => {
   const X = hashOf(0xcc);
   const both: Tx.Transactions = {
     _tag: "Transactions",
@@ -2095,719 +2105,748 @@ describe("Tx.wait: what a failure rests on is looked at once more", () => {
   );
 });
 
-describe("Tx.wait: what the signer that sent it from this program is told", () => {
-  const B = hashOf(0xbb);
-  const C = hashOf(0xcc);
-  const said = (hashes: ReadonlyArray<Hash.Hash>, nonces: ReadonlyArray<number>) =>
-    ({
-      _tag: "Transactions",
-      hashes,
-      nonces,
-      contents: hashes.map(() => contentOf({ to: bob, data: "0x", value: 1n })),
-      from: alice,
-      chainId: 1,
-    }) satisfies Tx.Transactions;
+describe(
+  "Tx.wait: what the signer that sent it from this program is told",
+  { concurrent: true },
+  () => {
+    const B = hashOf(0xbb);
+    const C = hashOf(0xcc);
+    const said = (hashes: ReadonlyArray<Hash.Hash>, nonces: ReadonlyArray<number>) =>
+      ({
+        _tag: "Transactions",
+        hashes,
+        nonces,
+        contents: hashes.map(() => contentOf({ to: bob, data: "0x", value: 1n })),
+        from: alice,
+        chainId: 1,
+      }) satisfies Tx.Transactions;
 
-  /** A signer of alice that sent these, and keeps what it hears. */
-  const listening = (chainId = 1, sent = new Map<Hash.Hash, number>()) => {
-    const told: Array<readonly [Hash.Hash, string, number | undefined, by?: Hash.Hash]> = [];
-    const state = {
-      looks: 0,
-      quiet: Effect.void as Effect.Effect<void>,
-      word: undefined as Lookout.Word | undefined,
+    /** A signer of alice that sent these, and keeps what it hears. */
+    const listening = (chainId = 1, sent = new Map<Hash.Hash, number>()) => {
+      const told: Array<readonly [Hash.Hash, string, number | undefined, by?: Hash.Hash]> = [];
+      const state = {
+        looks: 0,
+        quiet: Effect.void as Effect.Effect<void>,
+        word: undefined as Lookout.Word | undefined,
+      };
+      const leave = Lookout.leave({
+        account: alice,
+        chainId,
+        look: Effect.sync(() => void state.looks++),
+        word: () => state.word,
+        at: () => [],
+        quiet: Effect.suspend(() => state.quiet),
+        over: ({ hash, became, nonce, by }) => {
+          told.push(by === undefined ? [hash, became, nonce] : [hash, became, nonce, by]);
+          return sent.get(hash);
+        },
+      });
+      return { told, state, leave };
     };
-    const leave = Lookout.leave({
-      account: alice,
-      chainId,
-      look: Effect.sync(() => void state.looks++),
-      word: () => state.word,
-      at: () => [],
-      quiet: Effect.suspend(() => state.quiet),
-      over: ({ hash, became, nonce, by }) => {
-        told.push(by === undefined ? [hash, became, nonce] : [hash, became, nonce, by]);
-        return sent.get(hash);
-      },
-    });
-    return { told, state, leave };
-  };
 
-  /** What it is told by a wait that is over in the end. */
-  const toldOf = (node: Node, pending: Tx.Transactions | Hash.Hash, signer = listening()) =>
-    Effect.gen(function* () {
-      yield* signer.leave;
-      const waiting = yield* Effect.forkChild(Effect.exit(Tx.wait(pending as Tx.Transactions)));
-      yield* settle;
-      yield* untilOver(node, waiting);
-      return signer.told;
-    }).pipe(node.provide);
-
-  /** What is at nonce 5 in the block at the head, which some node may not show. */
-  const taken = (node: Node, by: object | undefined) => {
-    const block = node.chain.wireAt();
-    node.state.count = 6;
-    node.state.passedAt = Number(block.number);
-    if (by === undefined) return;
-    node.state.blocks.set(node.state.passedAt, [{ ...transaction(B, 5, block), ...by }]);
-    node.state.receipts.set(B, receipt(B, block));
-  };
-
-  it.effect("one is mined and one reverted: the second is over, and may be signed again", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      const block = node.chain.wireAt();
-      node.state.receipts.set(A, receipt(A, block));
-      node.state.receipts.set(C, { ...receipt(C, block), status: "0x0" });
-      assert.deepStrictEqual(yield* toldOf(node, said([A, C], [5, 6])), [
-        [A, "mined", 5],
-        [C, "outrun", 6],
-      ]);
-    }),
-  );
-
-  it.effect("replaced: the one that was waited for is over, not what took its nonce", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      taken(node, { value: "0x2" });
-      assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5, B]]);
-    }),
-  );
-
-  it.effect("sped up: what is mined, by the hash that is", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      taken(node, {});
-      assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[B, "mined", 5]]);
-    }),
-  );
-
-  it.effect("its nonce is taken by what may do the same: it is over, and by which one", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      taken(node, { type: "0x7f" });
-      assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5, B]]);
-    }),
-  );
-
-  it.effect("its nonce is taken by what nobody shows: it is over, and not lost", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      taken(node, undefined);
-      assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5]]);
-    }),
-  );
-
-  it.effect("one is lost and the next waits behind it: both are", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      node.state.transactions.set(C, transaction(C, 6));
-      const { nonces: _, contents: __, ...pending } = said([A, C], []);
-      assert.deepStrictEqual(yield* toldOf(node, pending), [
-        [A, "lost", undefined],
-        [C, "lost", 6],
-      ]);
-    }),
-  );
-
-  it.effect("lost: the failure says the nonce the signer sent it at", () =>
-    Effect.gen(function* () {
-      for (const sent of [new Map([[A, 5]]), new Map<Hash.Hash, number>()]) {
-        const node = scriptedNode();
-        const signer = listening(1, sent);
-        yield* Effect.gen(function* () {
-          yield* signer.leave;
-          const waiting = yield* Effect.forkChild(Tx.wait(A));
-          yield* settle;
-          yield* untilOver(node, waiting);
-          const error = yield* Effect.flip(Fiber.join(waiting));
-          assert.instanceOf(error, Tx.Lost);
-          const nonce = sent.get(A);
-          assert.deepStrictEqual(error.reason, {
-            _tag: "UnknownTransaction",
-            ...(nonce !== undefined && { nonce }),
-          });
-          assert.strictEqual(error.message.includes("fields: { nonce: 5 }"), sent.has(A));
-          assert.strictEqual(error.message.includes("look in the wallet"), !sent.has(A));
-        }).pipe(node.provide);
-      }
-    }),
-  );
-
-  /** B went out in the place of A, and the node refuses B from then on. */
-  const refusedInstead = Effect.gen(function* () {
-    const signer = listening(1, new Map([[B, 5]]));
-    signer.state.word = RpcError.fromWire({ code: -32000, message: "txpool is full" });
-    yield* signer.leave;
-    const waiting = yield* Effect.forkChild(Tx.wait({ ...said([A], [5]), others: [[B]] }));
-    yield* settle;
-    return { signer, waiting };
-  });
-
-  it.effect("lost with what was sent in its place: its signer is told of both", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      yield* Effect.gen(function* () {
-        const { signer, waiting } = yield* refusedInstead;
+    /** What it is told by a wait that is over in the end. */
+    const toldOf = (node: Node, pending: Tx.Transactions | Hash.Hash, signer = listening()) =>
+      Effect.gen(function* () {
+        yield* signer.leave;
+        const waiting = yield* Effect.forkChild(Effect.exit(Tx.wait(pending as Tx.Transactions)));
+        yield* settle;
         yield* untilOver(node, waiting);
-        const error = yield* Effect.flip(Fiber.join(waiting));
-        assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual(error.reason, { _tag: "UnknownTransaction", nonce: 5 });
-        assert.deepStrictEqual(signer.told, [
-          [A, "lost", 5],
-          [B, "lost", 5],
-        ]);
+        return signer.told;
       }).pipe(node.provide);
-    }),
-  );
 
-  for (const [what, hash] of [
-    ["the first", A],
-    ["the one in its place", B],
-  ] as const) {
-    it.effect(`the node has ${what} after all: nothing is lost`, () =>
+    /** What is at nonce 5 in the block at the head, which some node may not show. */
+    const taken = (node: Node, by: object | undefined) => {
+      const block = node.chain.wireAt();
+      node.state.count = 6;
+      node.state.passedAt = Number(block.number);
+      if (by === undefined) return;
+      node.state.blocks.set(node.state.passedAt, [{ ...transaction(B, 5, block), ...by }]);
+      node.state.receipts.set(B, receipt(B, block));
+    };
+
+    it.effect("one is mined and one reverted: the second is over, and may be signed again", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const block = node.chain.wireAt();
+        node.state.receipts.set(A, receipt(A, block));
+        node.state.receipts.set(C, { ...receipt(C, block), status: "0x0" });
+        assert.deepStrictEqual(yield* toldOf(node, said([A, C], [5, 6])), [
+          [A, "mined", 5],
+          [C, "outrun", 6],
+        ]);
+      }),
+    );
+
+    it.effect("replaced: the one that was waited for is over, not what took its nonce", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        taken(node, { value: "0x2" });
+        assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5, B]]);
+      }),
+    );
+
+    it.effect("sped up: what is mined, by the hash that is", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        taken(node, {});
+        assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[B, "mined", 5]]);
+      }),
+    );
+
+    it.effect("its nonce is taken by what may do the same: it is over, and by which one", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        taken(node, { type: "0x7f" });
+        assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5, B]]);
+      }),
+    );
+
+    it.effect("its nonce is taken by what nobody shows: it is over, and not lost", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        taken(node, undefined);
+        assert.deepStrictEqual(yield* toldOf(node, said([A], [5])), [[A, "outrun", 5]]);
+      }),
+    );
+
+    it.effect("one is lost and the next waits behind it: both are", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        node.state.transactions.set(C, transaction(C, 6));
+        const { nonces: _, contents: __, ...pending } = said([A, C], []);
+        assert.deepStrictEqual(yield* toldOf(node, pending), [
+          [A, "lost", undefined],
+          [C, "lost", 6],
+        ]);
+      }),
+    );
+
+    it.effect("lost: the failure says the nonce the signer sent it at", () =>
+      Effect.gen(function* () {
+        for (const sent of [new Map([[A, 5]]), new Map<Hash.Hash, number>()]) {
+          const node = scriptedNode();
+          const signer = listening(1, sent);
+          yield* Effect.gen(function* () {
+            yield* signer.leave;
+            const waiting = yield* Effect.forkChild(Tx.wait(A));
+            yield* settle;
+            yield* untilOver(node, waiting);
+            const error = yield* Effect.flip(Fiber.join(waiting));
+            assert.instanceOf(error, Tx.Lost);
+            const nonce = sent.get(A);
+            assert.deepStrictEqual(error.reason, {
+              _tag: "UnknownTransaction",
+              ...(nonce !== undefined && { nonce }),
+            });
+            assert.strictEqual(error.message.includes("fields: { nonce: 5 }"), sent.has(A));
+            assert.strictEqual(error.message.includes("look in the wallet"), !sent.has(A));
+          }).pipe(node.provide);
+        }
+      }),
+    );
+
+    /** B went out in the place of A, and the node refuses B from then on. */
+    const refusedInstead = Effect.gen(function* () {
+      const signer = listening(1, new Map([[B, 5]]));
+      signer.state.word = RpcError.fromWire({ code: -32000, message: "txpool is full" });
+      yield* signer.leave;
+      const waiting = yield* Effect.forkChild(Tx.wait({ ...said([A], [5]), others: [[B]] }));
+      yield* settle;
+      return { signer, waiting };
+    });
+
+    it.effect("lost with what was sent in its place: its signer is told of both", () =>
       Effect.gen(function* () {
         const node = scriptedNode();
         yield* Effect.gen(function* () {
           const { signer, waiting } = yield* refusedInstead;
-          node.state.transactions.set(hash, transaction(hash, 5));
-          for (let head = 0; head < 20; head++) {
+          yield* untilOver(node, waiting);
+          const error = yield* Effect.flip(Fiber.join(waiting));
+          assert.instanceOf(error, Tx.Lost);
+          assert.deepStrictEqual(error.reason, { _tag: "UnknownTransaction", nonce: 5 });
+          assert.deepStrictEqual(signer.told, [
+            [A, "lost", 5],
+            [B, "lost", 5],
+          ]);
+        }).pipe(node.provide);
+      }),
+    );
+
+    for (const [what, hash] of [
+      ["the first", A],
+      ["the one in its place", B],
+    ] as const) {
+      it.effect(`the node has ${what} after all: nothing is lost`, () =>
+        Effect.gen(function* () {
+          const node = scriptedNode();
+          yield* Effect.gen(function* () {
+            const { signer, waiting } = yield* refusedInstead;
+            node.state.transactions.set(hash, transaction(hash, 5));
+            for (let head = 0; head < 20; head++) {
+              node.chain.mine();
+              yield* TestClock.adjust("10 seconds");
+              yield* settle;
+            }
+            assert.isUndefined(waiting.pollUnsafe());
+            assert.deepStrictEqual(signer.told, []);
+            yield* Fiber.interrupt(waiting);
+          }).pipe(node.provide);
+        }),
+      );
+    }
+
+    it.effect("its nonce is taken: the failure does not say to send it again there", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        taken(node, undefined);
+        const signer = listening(1, new Map([[A, 5]]));
+        yield* Effect.gen(function* () {
+          yield* signer.leave;
+          const waiting = yield* Effect.forkChild(Tx.wait(said([A], [5])));
+          yield* settle;
+          yield* untilOver(node, waiting);
+          const error = yield* Effect.flip(Fiber.join(waiting));
+          assert.instanceOf(error, Tx.Lost);
+          assert.deepStrictEqual(error.reason, { _tag: "NonceTaken" });
+        }).pipe(node.provide);
+      }),
+    );
+
+    it.effect("a signer on another chain is told nothing, and does not look", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        node.state.receipts.set(C, receipt(C, node.chain.wireAt()));
+        const signer = listening(5);
+        assert.deepStrictEqual(yield* toldOf(node, C, signer), []);
+        assert.deepStrictEqual(yield* toldOf(node, said([A], [5]).hashes[0]!, signer), []);
+        assert.strictEqual(signer.state.looks, 0);
+      }),
+    );
+
+    it.effect("it is to look at the second head, and at once when a reorg took it", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const signer = listening();
+        yield* Effect.gen(function* () {
+          yield* signer.leave;
+          yield* Effect.forkChild(Tx.wait(said([A], [5])));
+          yield* until(() => node.count("eth_getTransactionCount") === 1);
+          yield* settle;
+          assert.strictEqual(signer.state.looks, 0);
+          // its nonce is free, and nothing waits at it
+          yield* nextHead(node, () => node.count("eth_getTransactionCount") === 3);
+          yield* settle;
+          assert.strictEqual(signer.state.looks, 1);
+        }).pipe(node.provide);
+
+        const other = scriptedNode();
+        const after = listening();
+        yield* Effect.gen(function* () {
+          yield* after.leave;
+          other.state.receipts.set(A, receipt(A, other.chain.wireAt()));
+          yield* Effect.forkChild(Tx.wait(said([A], [5]), { confirmations: 3 }));
+          yield* until(() => other.count("eth_getBlockByNumber") === 1);
+          yield* settle;
+          other.chain.reorg(1, 2);
+          other.state.receipts.delete(A);
+          yield* TestClock.adjust("1 second");
+          yield* settle;
+          // the first head at which it is in no block
+          assert.strictEqual(other.count("eth_getTransactionCount"), 1);
+          assert.strictEqual(after.state.looks, 1);
+        }).pipe(other.provide);
+      }),
+    );
+
+    it.effect("the same on a node that hides it: its signer has just seen the node take it", () =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        const signer = listening();
+        // the look that ends just before the wait would say that it is lost
+        signer.state.quiet = Effect.sync(() => void (signer.state.word = "here"));
+        yield* Effect.gen(function* () {
+          yield* signer.leave;
+          const waiting = yield* Effect.forkChild(Tx.wait(said([A], [5])));
+          yield* settle;
+          for (let head = 0; head < 30; head++) {
+            yield* TestClock.adjust("9 seconds");
             node.chain.mine();
-            yield* TestClock.adjust("10 seconds");
+            yield* TestClock.adjust("1 second");
             yield* settle;
           }
+          assert.strictEqual(signer.state.word, "here");
           assert.isUndefined(waiting.pollUnsafe());
           assert.deepStrictEqual(signer.told, []);
           yield* Fiber.interrupt(waiting);
         }).pipe(node.provide);
       }),
     );
-  }
 
-  it.effect("its nonce is taken: the failure does not say to send it again there", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      taken(node, undefined);
-      const signer = listening(1, new Map([[A, 5]]));
-      yield* Effect.gen(function* () {
-        yield* signer.leave;
-        const waiting = yield* Effect.forkChild(Tx.wait(said([A], [5])));
-        yield* settle;
-        yield* untilOver(node, waiting);
-        const error = yield* Effect.flip(Fiber.join(waiting));
-        assert.instanceOf(error, Tx.Lost);
-        assert.deepStrictEqual(error.reason, { _tag: "NonceTaken" });
-      }).pipe(node.provide);
-    }),
-  );
-
-  it.effect("a signer on another chain is told nothing, and does not look", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      node.state.receipts.set(C, receipt(C, node.chain.wireAt()));
-      const signer = listening(5);
-      assert.deepStrictEqual(yield* toldOf(node, C, signer), []);
-      assert.deepStrictEqual(yield* toldOf(node, said([A], [5]).hashes[0]!, signer), []);
-      assert.strictEqual(signer.state.looks, 0);
-    }),
-  );
-
-  it.effect("it is to look at the second head, and at once when a reorg took it", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      const signer = listening();
-      yield* Effect.gen(function* () {
-        yield* signer.leave;
-        yield* Effect.forkChild(Tx.wait(said([A], [5])));
-        yield* until(() => node.count("eth_getTransactionCount") === 1);
-        yield* settle;
-        assert.strictEqual(signer.state.looks, 0);
-        // its nonce is free, and nothing waits at it
-        yield* nextHead(node, () => node.count("eth_getTransactionCount") === 3);
-        yield* settle;
-        assert.strictEqual(signer.state.looks, 1);
-      }).pipe(node.provide);
-
-      const other = scriptedNode();
-      const after = listening();
-      yield* Effect.gen(function* () {
-        yield* after.leave;
-        other.state.receipts.set(A, receipt(A, other.chain.wireAt()));
-        yield* Effect.forkChild(Tx.wait(said([A], [5]), { confirmations: 3 }));
-        yield* until(() => other.count("eth_getBlockByNumber") === 1);
-        yield* settle;
-        other.chain.reorg(1, 2);
-        other.state.receipts.delete(A);
-        yield* TestClock.adjust("1 second");
-        yield* settle;
-        // the first head at which it is in no block
-        assert.strictEqual(other.count("eth_getTransactionCount"), 1);
-        assert.strictEqual(after.state.looks, 1);
-      }).pipe(other.provide);
-    }),
-  );
-
-  it.effect("the same on a node that hides it: its signer has just seen the node take it", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      const signer = listening();
-      // the look that ends just before the wait would say that it is lost
-      signer.state.quiet = Effect.sync(() => void (signer.state.word = "here"));
-      yield* Effect.gen(function* () {
-        yield* signer.leave;
-        const waiting = yield* Effect.forkChild(Tx.wait(said([A], [5])));
-        yield* settle;
-        for (let head = 0; head < 30; head++) {
-          yield* TestClock.adjust("9 seconds");
-          node.chain.mine();
-          yield* TestClock.adjust("1 second");
-          yield* settle;
-        }
-        assert.strictEqual(signer.state.word, "here");
-        assert.isUndefined(waiting.pollUnsafe());
-        assert.deepStrictEqual(signer.told, []);
-        yield* Fiber.interrupt(waiting);
-      }).pipe(node.provide);
-    }),
-  );
-
-  it.effect("before it is lost, a look that runs ends: what that one sent again is not lost", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      const signer = listening();
-      const looking = yield* Deferred.make<void>();
-      signer.state.quiet = Deferred.await(looking);
-      yield* Effect.gen(function* () {
-        yield* signer.leave;
-        const waiting = yield* Effect.forkChild(Tx.wait(A));
-        yield* settle;
-        for (let head = 0; head < 20; head++) {
-          yield* TestClock.adjust("9 seconds");
-          node.chain.mine();
-          yield* TestClock.adjust("1 second");
-          yield* settle;
-        }
-        assert.isUndefined(waiting.pollUnsafe());
-        assert.deepStrictEqual(signer.told, []);
-        // the look has just sent it
-        node.state.transactions.set(A, transaction(A, 5));
-        yield* Deferred.succeed(looking, undefined);
-        yield* settle;
-        yield* TestClock.adjust("1 minute");
-        assert.isUndefined(waiting.pollUnsafe());
-        node.chain.mine();
-        node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
-        yield* TestClock.adjust("1 second");
-        assert.strictEqual((yield* Fiber.join(waiting)).transactionHash, A);
-        assert.deepStrictEqual(signer.told, [[A, "mined", 5]]);
-      }).pipe(node.provide);
-    }),
-  );
-});
-
-describe("Tx.wait: a signer that names several transactions, and one is gone", () => {
-  const [B, X] = [hashOf(0xbb), hashOf(0xcc)];
-  const batch: Tx.Handle = { _tag: "Handle", kind: "eip5792", id: "0x1", from: alice, chainId: 1 };
-  const included: Tx.Handle.Status = { _tag: "included", hashes: [A, X] };
-  type Said = Effect.Effect<Tx.Handle.Status, Signer.Error>;
-
-  /** B and X are mined, and nobody has A: how the wait ends, the signer saying `then` once it is lost. */
-  const ending = (then: (times: number) => Said) =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      for (const hash of [B, X]) node.state.receipts.set(hash, receipt(hash, node.chain.wireAt()));
-      let asked = 0;
-      const signer = scripted({
-        status: () =>
-          Effect.suspend(() => (++asked === 1 ? Effect.succeed(included) : then(asked))),
-      });
-      return yield* Effect.gen(function* () {
-        const waiting = yield* Effect.forkChild(Tx.wait(batch).pipe(signer.provide));
-        yield* settle;
-        yield* untilOver(node, waiting);
-        const ended = yield* Effect.result(Fiber.join(waiting));
-        const receipts = (all: ReadonlyArray<{ readonly transactionHash: Hash.Hash }>) =>
-          all.map((one) => one.transactionHash);
-        if (ended._tag === "Success") return { asked, paid: receipts(ended.success) };
-        const error = ended.failure;
-        assert(error._tag === "TxLost" || error._tag === "TxDropped");
-        return { asked, failed: [error._tag, error.reason._tag, receipts(error.receipts)] };
-      }).pipe(node.provide);
-    });
-
-  it.effect("it names another one in its place: the receipts of the two", () =>
-    Effect.gen(function* () {
-      const again = { _tag: "included", hashes: [B, X] } as const;
-      const { paid } = yield* ending(() => Effect.succeed(again));
-      assert.deepStrictEqual(paid, [B, X]);
-    }),
-  );
-
-  it.effect("it goes on naming the same ones: lost, with the receipt of the other", () =>
-    Effect.gen(function* () {
-      const { asked, failed } = yield* ending(() => Effect.succeed(included));
-      assert.deepStrictEqual(failed, ["TxLost", "UnknownTransaction", [X]]);
-      assert.isAtLeast(asked, 4);
-    }),
-  );
-
-  it.effect("it has proved that the calls will not be made: the receipt that was read stays", () =>
-    Effect.gen(function* () {
-      const { failed } = yield* ending(() => Effect.succeed({ _tag: "dropped" }));
-      assert.deepStrictEqual(failed, ["TxDropped", "Replaced", [X]]);
-    }),
-  );
-
-  it.effect("it forgot the batch: lost, with the receipt that was read", () =>
-    Effect.gen(function* () {
-      const forgot = new Signer.Error({
-        reason: { _tag: "UnknownBatch" },
-        message: "No such batch",
-      });
-      const { failed } = yield* ending(() => Effect.fail(forgot));
-      assert.deepStrictEqual(failed, ["TxLost", "UnknownBatch", [X]]);
-    }),
-  );
-});
-
-describe("Tx.wait: a signer that says that something took the place of its calls", () => {
-  const [B, C] = [hashOf(0xbb), hashOf(0xcc)];
-  const given: Tx.Handle = { _tag: "Handle", kind: "erc4337", id: "0x1", from: alice, chainId: 1 };
-  const by = (replacedBy: Hash.Hash): Tx.Handle.Status => ({ _tag: "dropped", replacedBy });
-  const ours: Tx.Handle.Status = { _tag: "included", hashes: [A] };
-
-  const away = new Signer.Error({ reason: { _tag: "Unknown" }, message: "Try again later" });
-
-  const inTheLastBlock = () => {
-    const node = scriptedNode();
-    node.state.receipts.set(B, receipt(B, node.chain.wireAt()));
-    return node;
-  };
-
-  /**
-   * A wait whose signer says what `says` holds at each look, or that it cannot when that is
-   * nothing, on a node where B is in a block.
-   */
-  const waitingFor = (options?: Tx.WaitOptions, on: () => Node = inTheLastBlock) =>
-    Effect.gen(function* () {
-      const node = on();
-      const says: { status: Tx.Handle.Status | undefined } = { status: by(B) };
-      let looks = 0;
-      const signer = scripted({
-        status: () =>
-          Effect.suspend(() => {
-            looks += 1;
-            return Effect.fromNullishOr(says.status);
-          }).pipe(Effect.mapError(() => away)),
-      });
-      const waiting = yield* Tx.wait(given, options).pipe(
-        Effect.result,
-        signer.provide,
-        node.provide,
-        Effect.forkChild({ startImmediately: true }),
-      );
-      yield* settle;
-      const after = (seconds: number) =>
+    it.effect(
+      "before it is lost, a look that runs ends: what that one sent again is not lost",
+      () =>
         Effect.gen(function* () {
-          for (let second = 0; second < seconds; second++) {
-            yield* TestClock.adjust("1 second");
+          const node = scriptedNode();
+          const signer = listening();
+          const looking = yield* Deferred.make<void>();
+          signer.state.quiet = Deferred.await(looking);
+          yield* Effect.gen(function* () {
+            yield* signer.leave;
+            const waiting = yield* Effect.forkChild(Tx.wait(A));
             yield* settle;
-          }
+            for (let head = 0; head < 20; head++) {
+              yield* TestClock.adjust("9 seconds");
+              node.chain.mine();
+              yield* TestClock.adjust("1 second");
+              yield* settle;
+            }
+            assert.isUndefined(waiting.pollUnsafe());
+            assert.deepStrictEqual(signer.told, []);
+            // the look has just sent it
+            node.state.transactions.set(A, transaction(A, 5));
+            yield* Deferred.succeed(looking, undefined);
+            yield* settle;
+            yield* TestClock.adjust("1 minute");
+            assert.isUndefined(waiting.pollUnsafe());
+            node.chain.mine();
+            node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+            yield* TestClock.adjust("1 second");
+            assert.strictEqual((yield* Fiber.join(waiting)).transactionHash, A);
+            assert.deepStrictEqual(signer.told, [[A, "mined", 5]]);
+          }).pipe(node.provide);
+        }),
+    );
+  },
+);
+
+describe(
+  "Tx.wait: a signer that names several transactions, and one is gone",
+  { concurrent: true },
+  () => {
+    const [B, X] = [hashOf(0xbb), hashOf(0xcc)];
+    const batch: Tx.Handle = {
+      _tag: "Handle",
+      kind: "eip5792",
+      id: "0x1",
+      from: alice,
+      chainId: 1,
+    };
+    const included: Tx.Handle.Status = { _tag: "included", hashes: [A, X] };
+    type Said = Effect.Effect<Tx.Handle.Status, Signer.Error>;
+
+    /** B and X are mined, and nobody has A: how the wait ends, the signer saying `then` once it is lost. */
+    const ending = (then: (times: number) => Said) =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        for (const hash of [B, X])
+          node.state.receipts.set(hash, receipt(hash, node.chain.wireAt()));
+        let asked = 0;
+        const signer = scripted({
+          status: () =>
+            Effect.suspend(() => (++asked === 1 ? Effect.succeed(included) : then(asked))),
         });
-      const mine = Effect.andThen(
-        Effect.sync(() => node.chain.mine()),
-        after(1),
-      );
-      const isOver = () => waiting.pollUnsafe() !== undefined;
-      /** What the wait gave by now: the receipts, or the failure and what it names. */
-      const ended = Effect.gen(function* () {
-        assert.isTrue(isOver(), "the wait goes on");
-        const result = yield* Fiber.join(waiting);
-        if (result._tag === "Success") return result.success.map((one) => one.transactionHash);
-        const error = result.failure;
-        return error._tag === "TxDropped"
-          ? [error._tag, error.reason._tag, error.replacedBy, error.handle, error.receipts]
-          : [error._tag, error.message];
-      }).pipe(Effect.map((all): ReadonlyArray<unknown> => all));
-      return { node, says, after, mine, isOver, ended, looks: () => looks };
-    });
-  const dropped = (replacedBy: Hash.Hash | undefined) => [
-    "TxDropped",
-    "Replaced",
-    replacedBy,
-    { kind: "erc4337", id: "0x1" },
-    [],
-  ];
-
-  it.effect("it says so for 15 seconds: dropped, with the transaction that it names", () =>
-    Effect.gen(function* () {
-      const { node, mine, after, isOver, ended } = yield* waitingFor();
-      yield* mine;
-      yield* after(13);
-      assert.isFalse(isOver());
-      // is it there for long already? asked once
-      assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
-      yield* after(3);
-      assert.deepStrictEqual(yield* ended, dropped(B));
-      // once more, and the block it is in: a node may be behind the one that gave the receipt
-      assert.strictEqual(node.count("eth_getTransactionReceipt"), 2);
-    }),
-  );
-
-  it.effect("it was there long before the wait: dropped, and the signer is asked once", () =>
-    Effect.gen(function* () {
-      const long = scriptedNode();
-      const mined = long.chain.wireAt();
-      const { node, isOver, ended, looks } = yield* waitingFor({ confirmations: 3 }, () => {
-        long.state.receipts.set(B, receipt(B, mined));
-        long.chain.mine(10);
-        return long;
+        return yield* Effect.gen(function* () {
+          const waiting = yield* Effect.forkChild(Tx.wait(batch).pipe(signer.provide));
+          yield* settle;
+          yield* untilOver(node, waiting);
+          const ended = yield* Effect.result(Fiber.join(waiting));
+          const receipts = (all: ReadonlyArray<{ readonly transactionHash: Hash.Hash }>) =>
+            all.map((one) => one.transactionHash);
+          if (ended._tag === "Success") return { asked, paid: receipts(ended.success) };
+          const error = ended.failure;
+          assert(error._tag === "TxLost" || error._tag === "TxDropped");
+          return { asked, failed: [error._tag, error.reason._tag, receipts(error.receipts)] };
+        }).pipe(node.provide);
       });
-      assert.isTrue(isOver());
-      assert.deepStrictEqual(yield* ended, dropped(B));
-      assert.strictEqual(looks(), 1);
-      assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
-    }),
-  );
 
-  it.effect.each([
-    ["nine blocks deep", { on: 9 }],
-    ["ten blocks deep, in less than 15 seconds", { on: 10, blockTime: 1 }],
-    ["not as deep as asked", { on: 10, confirmations: 12 }],
-    ["in a block that a reorg took", { on: 10, reorged: true }],
-  ] as const)("it was there before, %s: the signer is asked again", ([, given]) =>
-    Effect.gen(function* () {
-      const long = scriptedNode("blockTime" in given ? given.blockTime : undefined);
-      const mined = long.chain.wireAt();
-      const depth = "confirmations" in given ? { confirmations: given.confirmations } : {};
-      const { isOver, after } = yield* waitingFor(depth, () => {
-        long.state.receipts.set(B, receipt(B, mined));
-        if ("reorged" in given) long.chain.reorg(1);
-        long.chain.mine(given.on);
-        return long;
-      });
-      yield* after(14);
-      assert.isFalse(isOver());
-    }),
-  );
-
-  it.effect("in the last block: not before it has another one on top", () =>
-    Effect.gen(function* () {
-      const { mine, after, isOver, ended } = yield* waitingFor();
-      yield* after(55);
-      assert.isFalse(isOver());
-      yield* mine;
-      assert.deepStrictEqual(yield* ended, dropped(B));
-    }),
-  );
-
-  it.effect("or that one was the last for a minute, on a chain that makes no other", () =>
-    Effect.gen(function* () {
-      const { after, isOver, ended } = yield* waitingFor();
-      // the 15 seconds, then the minute
-      yield* after(74);
-      assert.isFalse(isOver());
-      yield* after(5);
-      assert.deepStrictEqual(yield* ended, dropped(B));
-    }),
-  );
-
-  it.effect("a reorg puts it in another last block: the minute starts over", () =>
-    Effect.gen(function* () {
-      const { node, after, isOver, ended } = yield* waitingFor();
-      yield* after(70);
-      node.chain.reorg(1);
-      node.state.receipts.set(B, receipt(B, node.chain.wireAt()));
-      yield* after(59);
-      assert.isFalse(isOver());
-      yield* after(6);
-      assert.deepStrictEqual(yield* ended, dropped(B));
-    }),
-  );
-
-  it.effect("a reorg takes its block away, and gives it back: the minute starts over", () =>
-    Effect.gen(function* () {
-      const { node, after, isOver, ended } = yield* waitingFor();
-      yield* after(60);
-      const inTheChain = receipt(B, node.chain.wireAt());
-      // the node has it in a block that the chain does not have, for one look
-      node.state.receipts.set(B, receipt(B, { ...node.chain.wireAt(), hash: hashOf(0xee) }));
-      yield* after(5);
-      node.state.receipts.set(B, inTheChain);
-      yield* after(59);
-      assert.isFalse(isOver());
-      yield* after(6);
-      assert.deepStrictEqual(yield* ended, dropped(B));
-    }),
-  );
-
-  it.effect("the same when it names none: the node is asked nothing", () =>
-    Effect.gen(function* () {
-      const { node, says, after, isOver, ended } = yield* waitingFor();
-      says.status = { _tag: "dropped" };
-      // what it said before was of another one: the 15 seconds are of this answer
-      yield* after(17);
-      assert.isFalse(isOver());
-      yield* after(4);
-      assert.deepStrictEqual(yield* ended, dropped(undefined));
-      // the one it named at first
-      assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
-    }),
-  );
-
-  it.effect("confirmations: 3: not before what it names is that deep", () =>
-    Effect.gen(function* () {
-      const { mine, after, isOver, ended } = yield* waitingFor({ confirmations: 3 });
-      yield* after(60);
-      assert.isFalse(isOver());
-      yield* mine;
-      assert.isFalse(isOver());
-      yield* mine;
-      assert.deepStrictEqual(yield* ended, dropped(B));
-    }),
-  );
-
-  it.effect('"finalized": not before its block is', () =>
-    Effect.gen(function* () {
-      const { node, mine, isOver, ended } = yield* waitingFor({ confirmations: "finalized" });
-      node.state.tags.set("finalized", node.chain.wireAt(0));
-      for (let block = 0; block < 30; block++) yield* mine;
-      assert.isFalse(isOver());
-      node.state.tags.set("finalized", node.chain.wireAt());
-      yield* mine;
-      assert.deepStrictEqual(yield* ended, dropped(B));
-    }),
-  );
-
-  for (const [when, options, seconds] of [
-    ["before the 15 seconds are over", {}, 10],
-    ["before it is as deep as asked", { confirmations: 3 }, 60],
-  ] as const) {
-    it.effect(`a reorg gives the calls back, ${when}: their receipt`, () =>
+    it.effect("it names another one in its place: the receipts of the two", () =>
       Effect.gen(function* () {
-        const { node, says, after, mine, isOver, ended } = yield* waitingFor(options);
-        yield* after(seconds);
-        node.chain.reorg(1);
-        node.state.receipts.delete(B);
-        says.status = { _tag: "pending" };
-        for (let block = 0; block < 5; block++) yield* mine;
-        assert.isFalse(isOver());
-        node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
-        says.status = ours;
-        for (let block = 0; block < 3; block++) yield* mine;
-        assert.deepStrictEqual(yield* ended, [A]);
+        const again = { _tag: "included", hashes: [B, X] } as const;
+        const { paid } = yield* ending(() => Effect.succeed(again));
+        assert.deepStrictEqual(paid, [B, X]);
       }),
     );
-  }
 
-  for (const [what, status, goOn] of [
-    ["it cannot say", undefined, true],
-    ["it says that they are on their way", { _tag: "pending" }, false],
-  ] as const) {
-    it.effect(`${what}, in between: the 15 seconds ${goOn ? "go on" : "start over"}`, () =>
+    it.effect("it goes on naming the same ones: lost, with the receipt of the other", () =>
       Effect.gen(function* () {
-        const { says, mine, after, isOver, ended } = yield* waitingFor();
-        yield* mine;
-        yield* after(4);
-        says.status = status;
-        yield* after(5);
-        says.status = by(B);
-        yield* after(4);
-        assert.isFalse(isOver());
-        yield* after(3);
-        assert.strictEqual(isOver(), goOn);
-        yield* after(20);
-        assert.deepStrictEqual(yield* ended, dropped(B));
+        const { asked, failed } = yield* ending(() => Effect.succeed(included));
+        assert.deepStrictEqual(failed, ["TxLost", "UnknownTransaction", [X]]);
+        assert.isAtLeast(asked, 4);
       }),
     );
-  }
 
-  it.effect("it says so in between: the minute that it could not say starts over", () =>
-    Effect.gen(function* () {
-      const { says, mine, after, isOver, ended } = yield* waitingFor({ confirmations: 3 });
-      says.status = undefined;
-      yield* after(50);
-      says.status = by(B);
-      yield* after(20);
-      says.status = undefined;
-      yield* after(50);
-      assert.isFalse(isOver());
-      says.status = by(B);
-      yield* after(20);
-      yield* mine;
-      yield* mine;
-      assert.deepStrictEqual(yield* ended, dropped(B));
-    }),
-  );
+    it.effect(
+      "it has proved that the calls will not be made: the receipt that was read stays",
+      () =>
+        Effect.gen(function* () {
+          const { failed } = yield* ending(() => Effect.succeed({ _tag: "dropped" }));
+          assert.deepStrictEqual(failed, ["TxDropped", "Replaced", [X]]);
+        }),
+    );
 
-  it.effect("a reorg puts it in another transaction: the 15 seconds start over", () =>
-    Effect.gen(function* () {
-      const { node, says, mine, after, isOver, ended } = yield* waitingFor();
-      yield* after(12);
-      node.state.receipts.delete(B);
-      node.state.receipts.set(C, receipt(C, node.chain.wireAt()));
-      says.status = by(C);
-      yield* mine;
-      yield* after(12);
-      assert.isFalse(isOver());
-      yield* after(8);
-      assert.deepStrictEqual(yield* ended, dropped(C));
-    }),
-  );
+    it.effect("it forgot the batch: lost, with the receipt that was read", () =>
+      Effect.gen(function* () {
+        const forgot = new Signer.Error({
+          reason: { _tag: "UnknownBatch" },
+          message: "No such batch",
+        });
+        const { failed } = yield* ending(() => Effect.fail(forgot));
+        assert.deepStrictEqual(failed, ["TxLost", "UnknownBatch", [X]]);
+      }),
+    );
+  },
+);
 
-  it.effect("the chain does not have the block of its receipt: the wait goes on", () =>
-    Effect.gen(function* () {
-      const { node, mine, after, isOver, ended } = yield* waitingFor();
-      // one machine of the node is on the block that a reorg took away
-      node.chain.reorg(1);
-      yield* mine;
-      yield* after(40);
-      assert.isFalse(isOver());
+describe(
+  "Tx.wait: a signer that says that something took the place of its calls",
+  { concurrent: true },
+  () => {
+    const [B, C] = [hashOf(0xbb), hashOf(0xcc)];
+    const given: Tx.Handle = {
+      _tag: "Handle",
+      kind: "erc4337",
+      id: "0x1",
+      from: alice,
+      chainId: 1,
+    };
+    const by = (replacedBy: Hash.Hash): Tx.Handle.Status => ({ _tag: "dropped", replacedBy });
+    const ours: Tx.Handle.Status = { _tag: "included", hashes: [A] };
+
+    const away = new Signer.Error({ reason: { _tag: "Unknown" }, message: "Try again later" });
+
+    const inTheLastBlock = () => {
+      const node = scriptedNode();
       node.state.receipts.set(B, receipt(B, node.chain.wireAt()));
-      yield* mine;
-      assert.deepStrictEqual(yield* ended, dropped(B));
-    }),
-  );
+      return node;
+    };
 
-  for (const [seconds, answers] of [
-    [20, true],
-    [85, false],
-  ] as const) {
-    it.effect(`the node refuses its receipt for ${seconds} seconds: it is asked again`, () =>
+    /**
+     * A wait whose signer says what `says` holds at each look, or that it cannot when that is
+     * nothing, on a node where B is in a block.
+     */
+    const waitingFor = (options?: Tx.WaitOptions, on: () => Node = inTheLastBlock) =>
+      Effect.gen(function* () {
+        const node = on();
+        const says: { status: Tx.Handle.Status | undefined } = { status: by(B) };
+        let looks = 0;
+        const signer = scripted({
+          status: () =>
+            Effect.suspend(() => {
+              looks += 1;
+              return Effect.fromNullishOr(says.status);
+            }).pipe(Effect.mapError(() => away)),
+        });
+        const waiting = yield* Tx.wait(given, options).pipe(
+          Effect.result,
+          signer.provide,
+          node.provide,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* settle;
+        const after = (seconds: number) =>
+          Effect.gen(function* () {
+            for (let second = 0; second < seconds; second++) {
+              yield* TestClock.adjust("1 second");
+              yield* settle;
+            }
+          });
+        const mine = Effect.andThen(
+          Effect.sync(() => node.chain.mine()),
+          after(1),
+        );
+        const isOver = () => waiting.pollUnsafe() !== undefined;
+        /** What the wait gave by now: the receipts, or the failure and what it names. */
+        const ended = Effect.gen(function* () {
+          assert.isTrue(isOver(), "the wait goes on");
+          const result = yield* Fiber.join(waiting);
+          if (result._tag === "Success") return result.success.map((one) => one.transactionHash);
+          const error = result.failure;
+          return error._tag === "TxDropped"
+            ? [error._tag, error.reason._tag, error.replacedBy, error.handle, error.receipts]
+            : [error._tag, error.message];
+        }).pipe(Effect.map((all): ReadonlyArray<unknown> => all));
+        return { node, says, after, mine, isOver, ended, looks: () => looks };
+      });
+    const dropped = (replacedBy: Hash.Hash | undefined) => [
+      "TxDropped",
+      "Replaced",
+      replacedBy,
+      { kind: "erc4337", id: "0x1" },
+      [],
+    ];
+
+    it.effect("it says so for 15 seconds: dropped, with the transaction that it names", () =>
       Effect.gen(function* () {
         const { node, mine, after, isOver, ended } = yield* waitingFor();
         yield* mine;
-        node.state.gate = Effect.fail(
-          RpcError.fromWire({ code: -32005, message: "Too many requests" }),
-        );
-        yield* after(Math.min(seconds, 70));
+        yield* after(13);
         assert.isFalse(isOver());
-        yield* after(seconds - Math.min(seconds, 70));
-        node.state.gate = Effect.void;
-        if (answers) yield* after(5);
-        // a minute, as for a signer that cannot say
-        assert.deepStrictEqual(
-          yield* ended,
-          answers ? dropped(B) : ["RpcError", "Too many requests"],
-        );
+        // is it there for long already? asked once
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
+        yield* after(3);
+        assert.deepStrictEqual(yield* ended, dropped(B));
+        // once more, and the block it is in: a node may be behind the one that gave the receipt
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 2);
       }),
     );
-  }
 
-  it.effect("it names one that is in no block: after a minute, that is the failure", () =>
-    Effect.gen(function* () {
-      const { node, after, isOver, ended } = yield* waitingFor();
-      node.state.receipts.delete(B);
-      yield* after(70);
-      assert.isFalse(isOver());
-      yield* after(15);
-      assert.deepStrictEqual(yield* ended, [
-        "SignerError",
-        `The signer says that the transaction ${B} took the place of the calls of 0x1, and the node has no receipt of it`,
-      ]);
-    }),
-  );
-});
+    it.effect("it was there long before the wait: dropped, and the signer is asked once", () =>
+      Effect.gen(function* () {
+        const long = scriptedNode();
+        const mined = long.chain.wireAt();
+        const { node, isOver, ended, looks } = yield* waitingFor({ confirmations: 3 }, () => {
+          long.state.receipts.set(B, receipt(B, mined));
+          long.chain.mine(10);
+          return long;
+        });
+        assert.isTrue(isOver());
+        assert.deepStrictEqual(yield* ended, dropped(B));
+        assert.strictEqual(looks(), 1);
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
+      }),
+    );
 
-describe("Tx.send: one signature after the other", () => {
+    it.effect.each([
+      ["nine blocks deep", { on: 9 }],
+      ["ten blocks deep, in less than 15 seconds", { on: 10, blockTime: 1 }],
+      ["not as deep as asked", { on: 10, confirmations: 12 }],
+      ["in a block that a reorg took", { on: 10, reorged: true }],
+    ] as const)("it was there before, %s: the signer is asked again", ([, given]) =>
+      Effect.gen(function* () {
+        const long = scriptedNode("blockTime" in given ? given.blockTime : undefined);
+        const mined = long.chain.wireAt();
+        const depth = "confirmations" in given ? { confirmations: given.confirmations } : {};
+        const { isOver, after } = yield* waitingFor(depth, () => {
+          long.state.receipts.set(B, receipt(B, mined));
+          if ("reorged" in given) long.chain.reorg(1);
+          long.chain.mine(given.on);
+          return long;
+        });
+        yield* after(14);
+        assert.isFalse(isOver());
+      }),
+    );
+
+    it.effect("in the last block: not before it has another one on top", () =>
+      Effect.gen(function* () {
+        const { mine, after, isOver, ended } = yield* waitingFor();
+        yield* after(55);
+        assert.isFalse(isOver());
+        yield* mine;
+        assert.deepStrictEqual(yield* ended, dropped(B));
+      }),
+    );
+
+    it.effect("or that one was the last for a minute, on a chain that makes no other", () =>
+      Effect.gen(function* () {
+        const { after, isOver, ended } = yield* waitingFor();
+        // the 15 seconds, then the minute
+        yield* after(74);
+        assert.isFalse(isOver());
+        yield* after(5);
+        assert.deepStrictEqual(yield* ended, dropped(B));
+      }),
+    );
+
+    it.effect("a reorg puts it in another last block: the minute starts over", () =>
+      Effect.gen(function* () {
+        const { node, after, isOver, ended } = yield* waitingFor();
+        yield* after(70);
+        node.chain.reorg(1);
+        node.state.receipts.set(B, receipt(B, node.chain.wireAt()));
+        yield* after(59);
+        assert.isFalse(isOver());
+        yield* after(6);
+        assert.deepStrictEqual(yield* ended, dropped(B));
+      }),
+    );
+
+    it.effect("a reorg takes its block away, and gives it back: the minute starts over", () =>
+      Effect.gen(function* () {
+        const { node, after, isOver, ended } = yield* waitingFor();
+        yield* after(60);
+        const inTheChain = receipt(B, node.chain.wireAt());
+        // the node has it in a block that the chain does not have, for one look
+        node.state.receipts.set(B, receipt(B, { ...node.chain.wireAt(), hash: hashOf(0xee) }));
+        yield* after(5);
+        node.state.receipts.set(B, inTheChain);
+        yield* after(59);
+        assert.isFalse(isOver());
+        yield* after(6);
+        assert.deepStrictEqual(yield* ended, dropped(B));
+      }),
+    );
+
+    it.effect("the same when it names none: the node is asked nothing", () =>
+      Effect.gen(function* () {
+        const { node, says, after, isOver, ended } = yield* waitingFor();
+        says.status = { _tag: "dropped" };
+        // what it said before was of another one: the 15 seconds are of this answer
+        yield* after(17);
+        assert.isFalse(isOver());
+        yield* after(4);
+        assert.deepStrictEqual(yield* ended, dropped(undefined));
+        // the one it named at first
+        assert.strictEqual(node.count("eth_getTransactionReceipt"), 1);
+      }),
+    );
+
+    it.effect("confirmations: 3: not before what it names is that deep", () =>
+      Effect.gen(function* () {
+        const { mine, after, isOver, ended } = yield* waitingFor({ confirmations: 3 });
+        yield* after(60);
+        assert.isFalse(isOver());
+        yield* mine;
+        assert.isFalse(isOver());
+        yield* mine;
+        assert.deepStrictEqual(yield* ended, dropped(B));
+      }),
+    );
+
+    it.effect('"finalized": not before its block is', () =>
+      Effect.gen(function* () {
+        const { node, mine, isOver, ended } = yield* waitingFor({ confirmations: "finalized" });
+        node.state.tags.set("finalized", node.chain.wireAt(0));
+        for (let block = 0; block < 30; block++) yield* mine;
+        assert.isFalse(isOver());
+        node.state.tags.set("finalized", node.chain.wireAt());
+        yield* mine;
+        assert.deepStrictEqual(yield* ended, dropped(B));
+      }),
+    );
+
+    for (const [when, options, seconds] of [
+      ["before the 15 seconds are over", {}, 10],
+      ["before it is as deep as asked", { confirmations: 3 }, 60],
+    ] as const) {
+      it.effect(`a reorg gives the calls back, ${when}: their receipt`, () =>
+        Effect.gen(function* () {
+          const { node, says, after, mine, isOver, ended } = yield* waitingFor(options);
+          yield* after(seconds);
+          node.chain.reorg(1);
+          node.state.receipts.delete(B);
+          says.status = { _tag: "pending" };
+          for (let block = 0; block < 5; block++) yield* mine;
+          assert.isFalse(isOver());
+          node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+          says.status = ours;
+          for (let block = 0; block < 3; block++) yield* mine;
+          assert.deepStrictEqual(yield* ended, [A]);
+        }),
+      );
+    }
+
+    for (const [what, status, goOn] of [
+      ["it cannot say", undefined, true],
+      ["it says that they are on their way", { _tag: "pending" }, false],
+    ] as const) {
+      it.effect(`${what}, in between: the 15 seconds ${goOn ? "go on" : "start over"}`, () =>
+        Effect.gen(function* () {
+          const { says, mine, after, isOver, ended } = yield* waitingFor();
+          yield* mine;
+          yield* after(4);
+          says.status = status;
+          yield* after(5);
+          says.status = by(B);
+          yield* after(4);
+          assert.isFalse(isOver());
+          yield* after(3);
+          assert.strictEqual(isOver(), goOn);
+          yield* after(20);
+          assert.deepStrictEqual(yield* ended, dropped(B));
+        }),
+      );
+    }
+
+    it.effect("it says so in between: the minute that it could not say starts over", () =>
+      Effect.gen(function* () {
+        const { says, mine, after, isOver, ended } = yield* waitingFor({ confirmations: 3 });
+        says.status = undefined;
+        yield* after(50);
+        says.status = by(B);
+        yield* after(20);
+        says.status = undefined;
+        yield* after(50);
+        assert.isFalse(isOver());
+        says.status = by(B);
+        yield* after(20);
+        yield* mine;
+        yield* mine;
+        assert.deepStrictEqual(yield* ended, dropped(B));
+      }),
+    );
+
+    it.effect("a reorg puts it in another transaction: the 15 seconds start over", () =>
+      Effect.gen(function* () {
+        const { node, says, mine, after, isOver, ended } = yield* waitingFor();
+        yield* after(12);
+        node.state.receipts.delete(B);
+        node.state.receipts.set(C, receipt(C, node.chain.wireAt()));
+        says.status = by(C);
+        yield* mine;
+        yield* after(12);
+        assert.isFalse(isOver());
+        yield* after(8);
+        assert.deepStrictEqual(yield* ended, dropped(C));
+      }),
+    );
+
+    it.effect("the chain does not have the block of its receipt: the wait goes on", () =>
+      Effect.gen(function* () {
+        const { node, mine, after, isOver, ended } = yield* waitingFor();
+        // one machine of the node is on the block that a reorg took away
+        node.chain.reorg(1);
+        yield* mine;
+        yield* after(40);
+        assert.isFalse(isOver());
+        node.state.receipts.set(B, receipt(B, node.chain.wireAt()));
+        yield* mine;
+        assert.deepStrictEqual(yield* ended, dropped(B));
+      }),
+    );
+
+    for (const [seconds, answers] of [
+      [20, true],
+      [85, false],
+    ] as const) {
+      it.effect(`the node refuses its receipt for ${seconds} seconds: it is asked again`, () =>
+        Effect.gen(function* () {
+          const { node, mine, after, isOver, ended } = yield* waitingFor();
+          yield* mine;
+          node.state.gate = Effect.fail(
+            RpcError.fromWire({ code: -32005, message: "Too many requests" }),
+          );
+          yield* after(Math.min(seconds, 70));
+          assert.isFalse(isOver());
+          yield* after(seconds - Math.min(seconds, 70));
+          node.state.gate = Effect.void;
+          if (answers) yield* after(5);
+          // a minute, as for a signer that cannot say
+          assert.deepStrictEqual(
+            yield* ended,
+            answers ? dropped(B) : ["RpcError", "Too many requests"],
+          );
+        }),
+      );
+    }
+
+    it.effect("it names one that is in no block: after a minute, that is the failure", () =>
+      Effect.gen(function* () {
+        const { node, after, isOver, ended } = yield* waitingFor();
+        node.state.receipts.delete(B);
+        yield* after(70);
+        assert.isFalse(isOver());
+        yield* after(15);
+        assert.deepStrictEqual(yield* ended, [
+          "SignerError",
+          `The signer says that the transaction ${B} took the place of the calls of 0x1, and the node has no receipt of it`,
+        ]);
+      }),
+    );
+  },
+);
+
+describe("Tx.send: one signature after the other", { concurrent: true }, () => {
   it.effect("the second one is lost: the receipt of the first is in the failure", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
@@ -2845,7 +2884,7 @@ describe("Tx.send: one signature after the other", () => {
   );
 });
 
-describe("Tx.wait: what the waits of a transport ask once", () => {
+describe("Tx.wait: what the waits of a transport ask once", { concurrent: true }, () => {
   it.effect("a failure is no answer: whoever asks next sends the request again", () =>
     Effect.gen(function* () {
       const node = scriptedNode();
