@@ -195,7 +195,8 @@ now, it is what the node suggests. A node takes a replacement only for enough mo
 - **A payment under a key keeps its last digits.** They [say which payment it is](/reference/tx/send-once/#two-payments-alike),
   and add 0.017 gwei at the most to the cap.
 - **The gas limit and the `value` stay as they were.** Only the price of gas changes. A cancellation
-  has the same gas limit and uses a small part of it: what is not used is not paid.
+  has the same gas limit and uses a small part of it: what is not used is not paid. A limit measured
+  before the Glamsterdam fork may be too low after it: cancel, and send the call again.
 
 ## Tx.speedUp
 

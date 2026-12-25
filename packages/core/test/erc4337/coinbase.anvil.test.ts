@@ -20,6 +20,7 @@ import { AnvilNode, TestBundler, TestPasskey } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
+import { glamsterdam } from "../harness/glamsterdam.ts";
 import { programs } from "../harness/page.ts";
 import { eventually } from "../tx/kit.ts";
 import {
@@ -333,35 +334,46 @@ anvil("An operation sent by hand, as the page of its steps says", (it) => {
 
 // A chain that has no precompile for the curve: the check of a signature costs the most there.
 const PRAGUE = { args: ["--hardfork", "prague"] };
+// The entry point is published there, which takes more than a block of anvil has.
+const ROOMY = { args: [...glamsterdam.args!, "--gas-limit", "200000000"] };
 
-anvil(
-  "Coinbase Smart Wallet, owned by a passkey",
-  (it) => {
-    it.effect("is deployed, sends and signs", () =>
-      Effect.gen(function* () {
-        const { token } = yield* setup;
-        yield* Effect.gen(function* () {
-          const credential = yield* Passkey.create({ name: "Vault" });
-          const Mine = SmartAccount.signer(SmartAccount.coinbasePasskey(credential)).pipe(
-            Layer.provide(TestBundler.layer()),
-          );
+for (const [when, options] of [
+  ["", PRAGUE],
+  [", since Glamsterdam", ROOMY],
+] as const) {
+  anvil(
+    `Coinbase Smart Wallet, owned by a passkey${when}`,
+    (it) => {
+      it.effect("is deployed, sends and signs", () =>
+        Effect.gen(function* () {
+          const { token } = yield* setup;
           yield* Effect.gen(function* () {
-            const me = yield* funded;
-            const before = yield* Signer.signMessage("hello");
-            assert.isTrue(
-              yield* Signature.verifyMessage({ address: me, message: "hello", signature: before }),
+            const credential = yield* Passkey.create({ name: "Vault" });
+            const Mine = SmartAccount.signer(SmartAccount.coinbasePasskey(credential)).pipe(
+              Layer.provide(TestBundler.layer()),
             );
-            yield* Tx.send(giving(token, me));
-            yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
-            const after = yield* Signer.signMessage("hello");
-            assert.isTrue(
-              yield* Signature.verifyMessage({ address: me, message: "hello", signature: after }),
-            );
-          }).pipe(Effect.provide(Mine));
-          assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
-        }).pipe(Effect.provide(TestPasskey.layer()));
-      }),
-    );
-  },
-  PRAGUE,
-);
+            yield* Effect.gen(function* () {
+              const me = yield* funded;
+              const before = yield* Signer.signMessage("hello");
+              assert.isTrue(
+                yield* Signature.verifyMessage({
+                  address: me,
+                  message: "hello",
+                  signature: before,
+                }),
+              );
+              yield* Tx.send(giving(token, me));
+              yield* Tx.send({ to: token, data: Token.transfer(bob, 1n) });
+              const after = yield* Signer.signMessage("hello");
+              assert.isTrue(
+                yield* Signature.verifyMessage({ address: me, message: "hello", signature: after }),
+              );
+            }).pipe(Effect.provide(Mine));
+            assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+          }).pipe(Effect.provide(TestPasskey.layer()));
+        }),
+      );
+    },
+    options,
+  );
+}

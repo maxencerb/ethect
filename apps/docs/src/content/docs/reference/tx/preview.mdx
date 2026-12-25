@@ -307,7 +307,7 @@ contract from the first call on. There is no `method`: `eth_simulateV1` is the o
   burns its gas stops at a million: that token is in `unread`.
 - **All reads share the gas the node gives one request.** Tokens that burn a million each may take
   it all, and the preview then fails: it never takes a read that had no gas for an answer.
-- **Two `eth_simulateV1` at most**, and `eth_getCode` for a token that returned nothing. What a contract names only the second time is in `unread`. More are made only to find [a call that takes all the gas](/reference/tx/simulate/#behavior).
+- **Two `eth_simulateV1` at most**, and `eth_getCode` for a token that returned nothing. What a contract names only the second time is in `unread`. More are made to find [a call that takes all the gas](/reference/tx/simulate/#behavior), and for the gas limits on a chain that runs the Glamsterdam fork: one for most calls, and [more](/reference/tx/simulate/#under-the-hood) for one that needs far more gas than it uses. The preview fails when the node refuses one of them: its `gas` may not be enough.
 - **A fee is in no balance.** Some nodes, such as those of Mantle and Katana, give back in a simulation
   fees that they never took. The calls are then asked a second time, and ether is told from its
   transfers.
@@ -319,6 +319,8 @@ contract from the first call on. There is no `method`: `eth_simulateV1` is the o
 - **An approval of an NFT is told from that of its owner before.** The one a seller gave is no right
   over what the account has: the same approval given again by the account is in the list.
 - **An NFT made and destroyed by the calls is in no list.** The account has none before and after.
+- **Ether is read, also where it leaves logs.** Those of [`Ev.ether`](/reference/ev/ether/) are not
+  taken for a token.
 - **A call that reverts fails the preview**, as it does [a simulation](/reference/tx/simulate/#a-call-that-reverts).
   What the calls before it moved is not given.
 - **A contract the calls create can be read.** It held nothing before.
@@ -356,6 +358,9 @@ sender is given.
   </Phase>
   <Phase when="whoever calls `READ` has ether that nobody sent: the node gives back fees">
     <Request to="node" method="eth_simulateV1({ …, traceTransfers: true }, block)">the same request as above, once for both. Ether is told from its transfers</Request>
+  </Phase>
+  <Phase when="the chain runs the Glamsterdam fork">
+    <Request to="node" method="eth_simulateV1">the calls alone, with their gas limits, until each has room: [why](/reference/tx/simulate/#under-the-hood)</Request>
   </Phase>
   <Phase when="`transfer`, `approve` or `transferFrom` of `Erc20` returned no data">
     <Request to="node" method="eth_getCode(token, block)">as for [`Tx.simulate`](/reference/tx/simulate/#under-the-hood), once per address</Request>

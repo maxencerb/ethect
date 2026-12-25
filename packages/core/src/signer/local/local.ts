@@ -62,7 +62,8 @@ import {
  * - `nonce`: an authorization of the account itself is good at one nonce only, and transactions
  *   of the account may still be on their way.
  * - `code`: what the account will run, for an authorization that is not signed yet. The node
- *   counts one nobody signed as any other, and applies none of it.
+ *   counts one nobody signed as any other, and applies none of it. It applies one that is signed,
+ *   and counts the code when the account has none: a revoke may be on its way.
  */
 interface Standing {
   readonly nonce: number;
@@ -361,9 +362,13 @@ export const sender = (
         // with an authorization of the account, the nonce of the first transaction is known
         const signs = own.findIndex((own) => own.length > 0);
         const at = fields[signs]?.nonce;
+        // the calls before it run the code the account has now
         let prepared: ReadonlyArray<Prepared> =
           delegate === undefined
-            ? yield* ready(at === undefined ? at : { nonce: at - signs }, looking)
+            ? yield* ready(
+                at === undefined ? at : { nonce: at - signs, ...(signs === 0 && { code: "0x" }) },
+                looking,
+              )
             : yield* Effect.as(looking, []);
 
         /**
@@ -477,7 +482,7 @@ export const sender = (
       yield* possible(chainId, [call], [fields], limit, Encode.encode);
       const under =
         own.length > 0 && fields.nonce !== undefined
-          ? { [address]: { nonce: fields.nonce } }
+          ? { [address]: { nonce: fields.nonce, code: "0x" } as const }
           : undefined;
       const [transaction] = yield* prepare(chainId, [call], [fields], limit, (blockGas) =>
         Effect.map(Gas.alone(address, call, fields, blockGas, under), ({ limit }) => [limit]),

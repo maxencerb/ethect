@@ -132,7 +132,7 @@ const fast = (
   tip: bigint,
 ) =>
   Tx.submit(Erc20(usdc).transfer(to, 1_000_000n), {
-    fields: { gas: 80_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
+    fields: { gas: 200_000n, maxFeePerGas: fee, maxPriorityFeePerGas: tip },
   });
 ```
 

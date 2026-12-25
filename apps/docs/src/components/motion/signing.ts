@@ -1389,10 +1389,10 @@ export const signing = {
         label: "Fields set",
         summary: "Keep the supplied fields and sign without submitting.",
         demo: {
-          api: "Signer.signTransaction → gas: 80_000n",
+          api: "Signer.signTransaction → gas: 200_000n",
           moves: [
             ["store", "mainnet", "Chain", "1"],
-            ["pack", ["gas 80000", "nonce 7", "fees"], "Nonce", "7"],
+            ["pack", ["gas 200000", "nonce 7", "fees"], "Nonce", "7"],
             ["sign", "nonce 7", "Raw", "0x02…cd"],
             ["store", "0x02…cd", "Raw", "0x02…cd"],
           ],
@@ -1402,8 +1402,8 @@ export const signing = {
           ["Transport", "Supply the chain ID for the encoded call.", "Transport.chainId"],
           [
             "Signer",
-            "Use the supplied nonce, `80_000n` gas and both fee fields as given.",
-            "Gas: 80_000n",
+            "Use the supplied nonce, `200_000n` gas and both fee fields as given.",
+            "Gas: 200_000n",
           ],
           [
             "Signer",
@@ -1661,7 +1661,7 @@ export const signing = {
           api: "Signer.wallet → Tx.send",
           moves: [
             ["Wallet", "eth_chainId", "Chain", "1"],
-            ["pack", ["Bob", "gas 21000"], "Gas", "21000n"],
+            ["pack", ["Bob", "gas 210000"], "Gas", "210000n"],
             ["Wallet", "send 1 wei", "Tx", "0x9f…1a"],
             ["Node", "0x9f…1a", "Tx", "Mined #105"],
           ],
@@ -1671,7 +1671,7 @@ export const signing = {
           ["Wallet", "Confirm the payment’s chain through `eth_chainId`.", "eth_chainId"],
           [
             "Signer",
-            "Send one `eth_sendTransaction` request with the given `21_000n` gas.",
+            "Send one `eth_sendTransaction` request with the given `210_000n` gas.",
             "eth_sendTransaction",
           ],
           ["Wallet", "Choose fees, sign and send on approval, then return a hash.", "Payment hash"],

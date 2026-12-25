@@ -360,7 +360,7 @@ const asAnAccount = (
 
 | The method | `"override"` | `"simulateV1"` |
 | --- | --- | --- |
-| Request | one `eth_call` | one `eth_simulateV1` |
+| Request | one `eth_call` | one `eth_simulateV1`. On a chain that runs the Glamsterdam fork, [two for most calls, and 13 at most](#under-the-hood) |
 | How | the code of an executor is placed on the sender for the call. It runs the calls | each call is a transaction of a block the node makes up |
 | Picked | for a sender without code | for a sender with code, when the node refuses the override, or when a call creates a contract |
 | The sender, during the calls | has code, 386 bytes | is the account it is |
@@ -506,6 +506,7 @@ a simulation is never batched with reads.
     <Case when='3. `"simulateV1"`: the sender has code, or the node refused the override or ignored it'>
       <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ stateOverrides: stateOverride, blockOverrides: blockOverride, calls }] }, block)" />
       <Request to="node" method="the same, with fewer calls">only to find a call that took all the gas</Request>
+      <Request to="node" method="eth_simulateV1">again with the gas found, on the same block, on a chain that runs the Glamsterdam fork: see below</Request>
     </Case>
     <Case when="4. not served" fails="`Tx.Unsupported`" />
   </Phase>
@@ -544,3 +545,23 @@ fourth, since a refund lowers what is used below what had to be there, then the 
 not what had to be there: for one call, [`Tx.estimate`](/reference/tx/estimate/) asks the node for
 that, and its limit is lower. On Monad, `gas` is no measure: its nodes give the limit of a block as
 what each call used.
+
+On a chain that runs the Glamsterdam fork, the calls are simulated again with these limits, on the
+same block. A call that fills a slot and empties it gets that gas back, so it needs far more than it
+uses. Each limit that falls short is doubled and tried again, until every call does what it did at
+first.
+
+A call whose limit no longer fits in the block is tried with all the gas that is left there. If it
+fails with that, the simulation fails. If it goes through and does another thing than at first, no
+limit is known to be enough, and it gets that of a whole block.
+
+| `eth_simulateV1` on that chain | Requests |
+| --- | --- |
+| most calls: the first limits are enough | 2 |
+| a call that needs 1,000,000 gas and uses 90,000 | 6 |
+| the most for one call, where a block has 200,000,000 gas | 13 |
+| the most for each call after it | 2 more |
+
+A node that refuses one of them ends the simulation with what it says: no limit is known to be enough
+then. One that does not have the block yet is asked again for 1.5 seconds. Several servers may be
+behind one address.

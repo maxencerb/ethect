@@ -8,6 +8,7 @@ import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { anvil, everyPushTransport } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
+import { glamsterdam } from "../harness/glamsterdam.ts";
 import { programs } from "../harness/page.ts";
 import { Alice, alice } from "../signer/local/kit.ts";
 import { eventually, quickly, setup } from "../tx/kit.ts";
@@ -58,8 +59,9 @@ const ORACLE = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
 const ORACLE_CODE =
   "0x6080604052348015600e575f5ffd5b5060043610603a575f3560e01c80633fa4f24514603e57806360fe47b11460575780637519ab5014606c575b5f5ffd5b60455f5481565b60405190815260200160405180910390f35b606a60623660046074565b5f5542600155565b005b604560015481565b5f602082840312156083575f5ffd5b503591905056";
 
-/** Writes four words nobody wrote before: 110,000 gas, more than the page gives. */
-const COSTLY = `0x${[1, 2, 3, 4].map((word) => `600143600${word}60c81b0155`).join("")}` as const;
+/** Writes sixteen words nobody wrote before: 350,000 gas, more than the page gives. */
+const COSTLY =
+  `0x${Array.from({ length: 16 }, (_, word) => `600143600${word.toString(16)}60c81b0155`).join("")}` as const;
 
 class Set extends Ev.make("Set", { sender: Abi.indexed(Abi.address), value: Abi.uint256 }) {}
 
@@ -340,3 +342,22 @@ anvil("guides/fast-sending", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 });
+
+anvil(
+  "guides/fast-sending, since Glamsterdam",
+  (it) => {
+    it.effect("the gas of oracle.ts is enough for the first write, and for the next one", () =>
+      Effect.gen(function* () {
+        const { fields } = yield* guide;
+        yield* Anvil.setCode(ORACLE, ORACLE_CODE);
+        const oracle = Abi.parse(["function set(uint256 next)"])(ORACLE);
+        const first = yield* Tx.send(oracle.set(24_000_000n), { fields });
+        const next = yield* Tx.send(oracle.set(24_000_001n), { fields });
+        // two new slots, and what the comment of the page says
+        assert.isBelow(Math.abs(Number(first.gasUsed) - 236_000), 1_000);
+        assert.isBelow(Math.abs(Number(next.gasUsed) - 40_000), 1_000);
+      }).pipe(Effect.provide(Alice), quickly),
+    );
+  },
+  glamsterdam,
+);

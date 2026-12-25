@@ -11,6 +11,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
+import { glamsterdam } from "../harness/glamsterdam.ts";
 import { Alice, alice } from "../signer/local/kit.ts";
 import { fees, quickly } from "../tx/kit.ts";
 import { Basic, Batching, deployed } from "./kit.ts";
@@ -62,31 +63,42 @@ const looksAt = ({ requests }: ReturnType<typeof Counting.make>) =>
     .map(({ method }) => method)
     .sort();
 
-anvil("a batch of an account that lost its code", (it) => {
-  it.effect.each([
-    ["simple7702", Delegation.simple7702],
-    ["ERC-7821", Basic],
-  ] as const)("fails, and paid nobody: it can be sent again (%s)", ([, delegate]) =>
-    Effect.gen(function* () {
-      yield* deployed;
-      yield* Delegation.set(delegate.address);
-      const failed = yield* Effect.flip(
-        Tx.send(calls, { batch: "atomic" }).pipe(revokedMeanwhile()),
+for (const [when, options] of [
+  ["", {}],
+  [", since Glamsterdam", glamsterdam],
+] as const) {
+  anvil(
+    `a batch of an account that lost its code${when}`,
+    (it) => {
+      it.effect.each([
+        ["simple7702", Delegation.simple7702],
+        ["ERC-7821", Basic],
+      ] as const)("fails, and paid nobody: it can be sent again (%s)", ([, delegate]) =>
+        Effect.gen(function* () {
+          yield* deployed;
+          yield* Delegation.set(delegate.address);
+          const failed = yield* Effect.flip(
+            Tx.send(calls, { batch: "atomic" }).pipe(revokedMeanwhile()),
+          );
+          assert(failed._tag === "TxReverted");
+          assert.include(failed.message, `None of the calls ran: ${alice.address} had no code`);
+          assert.strictEqual(failed.message, failed.undone);
+          assert.strictEqual(failed.call, undefined);
+          assert.deepStrictEqual(
+            failed.receipts.map(({ status }) => status),
+            ["success"],
+          );
+          assert.deepStrictEqual(yield* held, [0n, 0n]);
+          yield* Tx.send(calls, { batch: "atomic" });
+          assert.deepStrictEqual(yield* held, [1n, 1n]);
+        }).pipe(Effect.provide(Alice.pipe(Delegation.batching(delegate))), quickly),
       );
-      assert(failed._tag === "TxReverted");
-      assert.include(failed.message, `None of the calls ran: ${alice.address} had no code`);
-      assert.strictEqual(failed.message, failed.undone);
-      assert.strictEqual(failed.call, undefined);
-      assert.deepStrictEqual(
-        failed.receipts.map(({ status }) => status),
-        ["success"],
-      );
-      assert.deepStrictEqual(yield* held, [0n, 0n]);
-      yield* Tx.send(calls, { batch: "atomic" });
-      assert.deepStrictEqual(yield* held, [1n, 1n]);
-    }).pipe(Effect.provide(Alice.pipe(Delegation.batching(delegate))), quickly),
+    },
+    options,
   );
+}
 
+anvil("what follows from a batch that ran nothing", (it) => {
   it.effect("frees the key it was sent under: the next Tx.sendOnce pays", () =>
     Effect.gen(function* () {
       yield* deployed;

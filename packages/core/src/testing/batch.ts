@@ -28,7 +28,7 @@ import { getTransactionByHash, getTransactionReceipt } from "../rpc/namespaces/e
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
-import { added } from "../signer/local/gasMargin.ts";
+import { added, type BlockGas } from "../signer/local/gasMargin.ts";
 import { isUnknownMethod, notSent } from "../signer/refusals.ts";
 import { type Error, Transport } from "../transport/service.ts";
 import { pack, type Packed } from "../tx/simulate/pack.ts";
@@ -85,10 +85,10 @@ export const standing = (
     return (yield* ask(getTransactionByHash(hash))) === null ? "dropped" : "pending";
   });
 
-/** The gas limit of the latest block. */
-export const blockGas: Effect.Effect<bigint | undefined, Error, Transport> = Effect.map(
+/** The latest block, which bounds the gas of a transaction. */
+export const blockGas: Effect.Effect<BlockGas | undefined, Error, Transport> = Effect.map(
   ask(getBlockByNumber("latest", false)),
-  (block) => block?.gasLimit,
+  (block) => block ?? undefined,
 );
 
 /**

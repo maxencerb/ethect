@@ -7,6 +7,7 @@ import { Safe } from "../../src/safe.ts";
 import { deployments, multiSendCallOnly } from "../../src/safe/deployments.ts";
 import { AnvilNode, TestSigner } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
+import { glamsterdam } from "../harness/glamsterdam.ts";
 
 const require = createRequire(import.meta.url);
 const packages = {
@@ -66,3 +67,34 @@ anvil("AnvilNode.placeSafe", (it) => {
     }),
   );
 });
+
+const roomy = { args: [...glamsterdam.args!, "--gas-limit", "200000000"] };
+
+anvil(
+  "AnvilNode.placeSafe, since Glamsterdam",
+  (it) => {
+    it.effect("fails when a contract takes more gas than a block of the node has", () =>
+      Effect.gen(function* () {
+        const failed = yield* Effect.flip(AnvilNode.placeSafe(from("1.4.1")));
+        assert.strictEqual(failed._tag, "AnvilError");
+        assert.match(failed.message, /^Safe\.sol\/Safe could not be published.*--gas-limit/);
+      }),
+    );
+  },
+  glamsterdam,
+);
+
+anvil(
+  "AnvilNode.placeSafe, since Glamsterdam, with blocks as large as those of Ethereum",
+  (it) => {
+    it.effect("has the contracts, and a Safe is made", () =>
+      Effect.gen(function* () {
+        yield* AnvilNode.placeSafe(from("1.4.1"));
+        const setup = { owners: [alice, bob], threshold: 2 };
+        yield* Tx.send([yield* Safe.deploy(setup)]).pipe(Effect.provide(TestSigner.layer()));
+        assert.strictEqual((yield* Safe.info(yield* Safe.predict(setup))).threshold, 2);
+      }),
+    );
+  },
+  roomy,
+);

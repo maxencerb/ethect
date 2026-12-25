@@ -124,7 +124,8 @@ first time costs more. From a Safe:
 | ether, to accounts that exist | 1,578 |
 | ether, to new accounts | 460 |
 
-Measured on anvil 1.9.0 with a Safe 1.4.1 of one owner. Each further owner takes a little more.
+Measured on anvil 1.9.0 with a Safe 1.4.1 of one owner. Each further owner takes a little more. Since the Glamsterdam
+fork, a payment to somebody new costs more, and what it adds to the state may go above that bound.
 
 So cut a longer list. 80 payments fit in every case above, and leave each 200,000 gas: room for a token that does more
 than USDC.
@@ -553,6 +554,7 @@ Several calls:
 <Requests>
   <Phase when="a local key">
     <Request to="node" method="eth_simulateV1">in place of `eth_estimateGas`</Request>
+    <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork. Once for most calls, and [more](/reference/tx/simulate/#under-the-hood) for one that needs far more than it uses</Request>
     <Request to="node" method="eth_sendRawTransaction" repeat="one per call">then</Request>
     <Request to="node" method="eth_getTransactionReceipt" repeat="one per call" />
   </Phase>

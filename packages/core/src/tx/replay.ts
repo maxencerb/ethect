@@ -22,6 +22,7 @@ import { ask } from "../internal/ask.ts";
 import { halts } from "../internal/halts.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
+import { TRANSACTION } from "../signer/local/gasMargin.ts";
 import type { Error, Transport } from "../transport/service.ts";
 import type { Known } from "./declared.ts";
 
@@ -72,14 +73,22 @@ export interface Gas {
 }
 
 /**
+ * Whether a transaction used all it could: its limit, or since Glamsterdam 2^24 of a higher one. The
+ * rest is for the state it adds, and comes back when it halts (EIP-8037).
+ */
+export const usedAll = ({ gas, gasUsed }: Pick<Gas, "gas" | "gasUsed">): boolean =>
+  gas != null && (gasUsed >= gas || gasUsed === TRANSACTION);
+
+/**
  * Whether a run can be what its receipt says. What halts uses all its gas, what reverts leaves
  * some.
  */
 export const fits =
-  ({ gas, gasUsed, chargesLimit, authorizes }: Gas) =>
+  (spent: Gas) =>
   ({ data, halted }: Ran): boolean => {
+    const { gas, gasUsed, chargesLimit, authorizes } = spent;
     if (data === undefined || gas == null || chargesLimit) return true;
-    return halted ? authorizes || gasUsed >= gas : gasUsed < gas;
+    return halted ? authorizes || usedAll(spent) : gasUsed < gas;
   };
 
 /** What is known when the node could not run it both times: `ran` is the one time it did. */

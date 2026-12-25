@@ -99,7 +99,7 @@ The type `SmartAccount.SmartAccount`. What each member is, and when it is used:
 | `deployment` (optional) | `{ factory, factoryData }`. Left out, the account exists | the first operation, and messages signed before it |
 | `delegation` (optional) | `{ address, authorize }`: the contract an account of a key runs (EIP-7702) | an account that has no code |
 | `nonceKey(lane)` (optional) | the nonce key of the operations that run side by side, counted from `0n` | an account that reads something in the key |
-| `minimumGas` (optional) | gas an estimate misses | after each estimate |
+| `minimumGas`, `missedGas` (optional) | what an estimate misses: the least of each limit, and what is added before that | after each estimate |
 | `revert(data)` (optional) | which call reverted and with what, when the account wraps it | a call that reverts |
 
 **The stub has to fail in the right way.** The account must read it to its end and answer that

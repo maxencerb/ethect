@@ -188,6 +188,7 @@ WebSocket.
 | `parseEventLogs` | [`Ev.decode(events, logs)`](/reference/ev/decode/)<br />One event, an array, or a record that sorts them |
 | `decodeEventLog` | `Ev.decode(event, [log])`<br />A log that does not match is left out, and nothing throws |
 | `getLogs`, `getContractEvents` | [`Ev.logs`](/reference/ev/logs/)<br />A range the node refuses is read in pieces. `maxRange` says how wide |
+| a `Transfer` from `0xffff…fffe`, with no name in viem | [`Ev.ether`](/reference/ev/ether/)<br />The address the logs of ether come from, since the Glamsterdam fork |
 | `watchContractEvent`, `watchEvent` | [`Ev.watch`](/reference/ev/watch/)<br />A `Stream`. `fromBlock` gives the past first, `confirmations` waits for depth |
 | `watchBlocks`, `watchBlockNumber` | [`Block.watch`](/reference/block/)<br />One per transport, shared by everyone who watches |
 | a read in `onBlock`, wagmi's `useBlockNumber({ watch: true })` with a `refetch` | [`Block.refresh`](/reference/block/#refresh)<br />One run at a time, at the newest block. A failure is a value, and the next block runs again |
