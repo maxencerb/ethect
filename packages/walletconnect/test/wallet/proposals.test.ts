@@ -3,6 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Queue, Result, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
+import type { Chain } from "@ethect/core";
+import { optimism } from "@ethect/core/chains";
 import * as Channel from "../../src/protocol/channel.ts";
 import * as Messages from "../../src/protocol/messages.ts";
 import { RelayError } from "../../src/relay/errors.ts";
@@ -338,6 +340,27 @@ describe("a yes", () => {
       assert.strictEqual(published.at(-1)!.tag, 1121);
       yield* proposal.over;
       assert.deepStrictEqual(yield* wallet.sessions, []);
+    }),
+  );
+
+  it.effect("rejected after a preview that failed tells the app what the preview said", () =>
+    Effect.gen(function* () {
+      const { relay, wallet } = yield* setUp;
+      const refusal = (offers: ReadonlyArray<ReadonlyArray<Chain.Any>>) =>
+        Effect.gen(function* () {
+          const { answer, uri } = yield* Dapp.show(relay, Dapp.wishing([10]));
+          yield* wallet.pair(uri);
+          const { preview, reject } = yield* Phone.next(wallet.proposals);
+          for (const chains of offers) yield* Effect.exit(preview({ chains, accounts: [alice] }));
+          yield* reject;
+          return yield* Effect.flip(answer);
+        });
+      const shares = yield* refusal([App.chains]);
+      assert.strictEqual(shares.code, 5100);
+      assert.include(shares.message, "it asked for 10, and the wallet has 1, 8453");
+      // the last one is what the person was shown
+      assert.strictEqual((yield* refusal([App.chains, [optimism]])).code, 5000);
+      assert.strictEqual((yield* refusal([])).code, 5000);
     }),
   );
 

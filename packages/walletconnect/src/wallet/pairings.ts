@@ -348,6 +348,8 @@ export const make = ({
       }
       const app = Read.metadata(Read.fields(proposer)["metadata"]);
       const { chains, methods, required } = asked.success;
+      /** Why the last offer that was looked at makes no session. */
+      let unfit: Namespaces.Problem | undefined;
       /** Whether an answer is on its way: one that could not be sent leaves the proposal open. */
       let taken = false;
       const once = <A, E>(
@@ -378,6 +380,7 @@ export const make = ({
           const now = yield* seconds;
           if (Deferred.isDoneUnsafe(code.over) || kept.expiry <= now) return yield* ended;
           const grant = agreed(asked.success, offer);
+          unfit = Option.getOrUndefined(Result.getFailure(grant));
           if (Result.isFailure(grant)) return yield* unsupported(grant.failure.message);
           const expiresAt = DateTime.makeUnsafe((now + Messages.SESSION_TTL) * 1000);
           const { accounts, events, methods } = grant.success;
@@ -386,7 +389,10 @@ export const make = ({
         approve: (offer) =>
           once(approving(code, kept, request, app, asked.success, offer), Effect.fail(ended)),
         reject: once(
-          Effect.andThen(answer(code.room, request, Result.fail(Messages.rejected)), close(code)),
+          Effect.suspend(() => {
+            const no = unfit === undefined ? Messages.rejected : new Messages.Refusal(unfit);
+            return Effect.andThen(answer(code.room, request, Result.fail(no)), close(code));
+          }),
           Effect.void,
         ),
         over: Deferred.await(code.over),

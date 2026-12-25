@@ -53,8 +53,8 @@ const onProposal = Effect.fnUntraced(function* (proposal: Wallet.Proposal) {
 What the session would have if you approved with this offer now: `{ accounts, methods, events, expiresAt }`. Show it
 before the user says yes. Nothing is sent.
 
-It fails as [`approve`](#approve) would, with `Unsupported` or `Ended`. The app is not told, so refuse it, or offer
-something else.
+It fails as [`approve`](#approve) would, with `Unsupported` or `Ended`. The app is not told yet: offer something else,
+or [`reject`](#reject), which tells it why.
 
 ## approve
 
@@ -86,6 +86,9 @@ told, the next start tells it: the user is not asked again.
 
 The user said no. The app is told so, and an app on ethect gets `SignerRejected`. It never fails, and does
 nothing the second time.
+
+After a `preview` that failed, no user was asked. The app is told what the preview said, and an app on ethect gets a
+`WalletConnectError` with `Unsupported`.
 
 ## Under the hood
 
