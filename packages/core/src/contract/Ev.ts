@@ -104,7 +104,7 @@ export interface Filter<E extends Events> {
   readonly maxRange?: number;
 }
 
-/** Where a page ends: what a program saves to go on from there. A page is one. */
+/** Where a page ends: its last block, on one chain. */
 export interface Cursor {
   readonly toBlock: bigint;
   /** The hash of `toBlock`. */
@@ -125,6 +125,12 @@ export interface Page<E extends Events> extends Cursor {
    * such `confirmations`.
    */
   readonly head: bigint;
+  /**
+   * What to save to go on from here, as it is: `after` takes it back. The first block that was
+   * read, then where the last pages end, this one last. A reorg takes out those it replaced. It is
+   * whole each time: save it in the place of the one before.
+   */
+  readonly ends: ReadonlyArray<Cursor>;
   readonly events: ReadonlyArray<Of<E>>;
 }
 
@@ -150,9 +156,9 @@ export interface PagesOptions<E extends Events> extends WatchOptions<E> {
   /** The last block: the stream ends with its page. Default: it goes on with the chain. */
   readonly toBlock?: bigint;
   /**
-   * Pages of an earlier run, in any order: the 64 highest are looked at. It goes on after the
-   * last one that is still on the chain. With none, it starts at `fromBlock`. It is read once: a
-   * stream that is started again from a store is made again, with `Stream.unwrap`.
+   * The `ends` of the last page that was saved. It goes on after the last one that is still on the
+   * chain. With none, it starts at `fromBlock`. It is read once: a stream that is started again
+   * from a store is made again, with `Stream.unwrap`.
    */
   readonly after?: ReadonlyArray<Cursor>;
 }
