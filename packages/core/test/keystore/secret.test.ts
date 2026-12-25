@@ -1,9 +1,11 @@
+import { pbkdf2Sync, scryptSync } from "node:crypto";
 import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Redacted } from "effect";
 import * as WebCrypto from "effect/crypto/WebCrypto";
 import { Keystore } from "../../src/index.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
+import { residue } from "../harness/residue.ts";
 import { KEY, opened, PASSWORD, refused, watched, written } from "./kit.ts";
 
 /** A file that opens with the password, with the marker in one of its fields. */
@@ -94,20 +96,71 @@ describe("a keystore stays secret", () => {
     }),
   );
 
-  it.effect(
-    "so are those of a key that is encrypted",
-    () =>
-      Effect.gen(function* () {
+  it.effect("no copy of the password, of what it gives or of the key is left in memory", () =>
+    Effect.gen(function* () {
+      const password = Buffer.from(PASSWORD);
+      const key = Buffer.from(KEY.slice(2), "hex");
+      const address = "70997970c51812dc3a010c7d01b50e0d17dc79c8";
+      for (const kdf of ["scrypt", "pbkdf2"] as const) {
+        const file = written({ kdf });
+        const salt = Buffer.from(file.crypto.kdfparams.salt, "hex");
+        const derived =
+          kdf === "scrypt"
+            ? scryptSync(PASSWORD, salt, 32, { N: 2, r: 8, p: 1 })
+            : pbkdf2Sync(PASSWORD, salt, 2, 32, "sha256");
+        // the half that decrypts, and the one that checks the password
+        const secrets = [password, key, derived.subarray(0, 16), derived.subarray(16)];
+        for (const text of [JSON.stringify(file), JSON.stringify({ ...file, address })]) {
+          const { looked, left } = yield* residue(Effect.exit(opened(text)));
+          assert.isAbove(looked, 5);
+          assert.deepStrictEqual(secrets.map(left), [0, 0, 0, 0], kdf);
+        }
+      }
+    }),
+  );
+
+  it.live("nor of one that is interrupted, before, while or after a step gives its bytes", () =>
+    Effect.gen(function* () {
+      const file = JSON.stringify(written({ kdf: "pbkdf2" }));
+      // how many turns of the microtask queue there are between the answer and the interrupt
+      const moments = Array.from({ length: 12 }, (_, turns) => turns - 1);
+      for (const [step, turns] of moments.flatMap((turns) => [
+        ["deriveBits", turns] as const,
+        ["encrypt", turns] as const,
+      ])) {
         const { seen, crypto } = watched();
-        yield* Keystore.encrypt(Redacted.make(KEY), Redacted.make(PASSWORD)).pipe(
+        const asked = yield* Deferred.make<void>();
+        let answer = () => {};
+        // the answer comes when nobody waits for it any more
+        const real = crypto.subtle[step] as (...args: ReadonlyArray<unknown>) => Promise<unknown>;
+        const late = async (...args: ReadonlyArray<unknown>) => {
+          const bytes = await real(...args);
+          const waited = new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          Deferred.doneUnsafe(asked, Effect.void);
+          await waited;
+          return bytes;
+        };
+        Object.assign(crypto.subtle, { [step]: late });
+        const fiber = yield* opened(file).pipe(
           Effect.provideService(WebCrypto.WebCrypto, crypto),
+          Effect.forkChild,
         );
-        const [derived, key, encrypted] = seen;
-        assert.strictEqual(key?.was, KEY.slice(2));
-        for (const now of [key?.now, derived?.now]) assert.deepStrictEqual(now, new Uint8Array(32));
-        // what is written in the file is no secret
-        assert.notDeepEqual(encrypted?.now, new Uint8Array(32));
-      }),
-    60_000,
+        yield* Deferred.await(asked);
+        yield* Effect.promise(async () => {
+          if (turns >= 0) answer();
+          for (let turn = 0; turn < turns; turn++) await Promise.resolve();
+          fiber.interruptUnsafe();
+          answer();
+          await new Promise((next) => setImmediate(next));
+        });
+        yield* Fiber.await(fiber);
+        const secret = seen.filter(({ by }) => by !== "given to AES");
+        assert.isAbove(secret.length, 1);
+        for (const { by, now } of secret)
+          assert.deepStrictEqual(now, new Uint8Array(now.length), `${step}, ${turns}: ${by}`);
+      }
+    }),
   );
 });

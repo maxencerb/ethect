@@ -11,7 +11,7 @@ a message or typed data, [`verifyMessage`](/reference/signature/verify-message/)
 
 ## Usage
 
-```ts {9-13}
+```ts
 import { Effect } from "effect";
 import { Address, Signature, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -41,7 +41,7 @@ It needs the transport alone: [`Transport.bare`](/reference/transport/layer/) is
 A contract account can change who signs for it. Ask what it said at a block with
 [`Call.block`](/reference/call/options/#block).
 
-```ts {15}
+```ts
 import {
   Call,
   Signature,
@@ -65,7 +65,7 @@ const signedThen = (
 A smart wallet signs before its contract exists. Its signature then says how to deploy it
 (ERC-6492), and nothing changes in the call: pass it as it is.
 
-```ts {4}
+```ts
 import { Signature, type Address, type Hash, type Hex } from "@ethect/core";
 
 const signed = (wallet: Address.Address, digest: Hash.Hash, wrapped: Hex.Hex) =>

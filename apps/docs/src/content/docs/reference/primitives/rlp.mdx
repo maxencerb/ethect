@@ -1,0 +1,97 @@
+---
+title: Rlp
+description: Writes bytes and lists of bytes as RLP, the encoding of block headers, transactions and state proofs, and reads them back as hex.
+---
+
+Writes bytes and lists of bytes as RLP, and reads them back. A block header, a transaction and a
+node of a state proof are each a list written so.
+
+```ts
+import { Effect } from "effect";
+import { Rlp } from "@ethect/core";
+import { Debug } from "@ethect/core/rpc";
+
+/** The root of the state after a block: the fourth field of its header. */
+const stateRoot = (block: bigint) =>
+  Effect.gen(function* () {
+    const fields = yield* Rlp.decode(yield* Debug.getRawHeader(block));
+    return fields[3];
+  });
+```
+
+For a transaction, use [`Transaction`](/reference/transaction/): it knows the fields and their
+names.
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`Rlp.encode(item)`](#encode) | function | The bytes of an item, as an `Effect`. |
+| [`Rlp.encodeResult(item)`](#encoderesult) | function | The same, as a `Result`. |
+| [`Rlp.decode(rlp)`](#decode) | function | The item that bytes hold, as an `Effect`. |
+| [`Rlp.decodeResult(rlp)`](#decoderesult) | function | The same, as a `Result`. |
+| [`Rlp.Item`](#item) | type | Bytes as hex, or a list of items. |
+| [`Rlp.Error`](#errors) | error | What all of them fail with. Its `_tag` is `"RlpError"`. |
+
+## Item
+
+`Hex.Hex | ReadonlyArray<Rlp.Item>`: bytes as hex, or a list of what is an item too.
+
+RLP has no numbers. Ethereum writes one as its bytes with no zero in front, and zero as no byte:
+
+```ts
+import { Hex } from "@ethect/core";
+
+const integer = (value: bigint) => Hex.trimStart(`0x${value.toString(16)}`);
+// 5000n is "0x1388", and 0n is "0x"
+```
+
+## encode
+
+Writes an item, such as the header of a block for a contract that checks it.
+
+```ts
+import { Effect } from "effect";
+import { Hash, Rlp } from "@ethect/core";
+
+/** The hash of a block, from the fields of its header in their order. */
+const blockHash = (fields: ReadonlyArray<Rlp.Item>) =>
+  Rlp.encode(fields).pipe(Effect.flatMap(Hash.keccak256Hex));
+```
+
+- **Parameters:** `item` ([`Rlp.Item`](#item)).
+- **Returns:** `Effect<Hex.Hex, Rlp.Error>`.
+
+## encodeResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `item`, as above.
+- **Returns:** `Result<Hex.Hex, Rlp.Error>`.
+
+## decode
+
+Reads the one item that is written. It does not know what the bytes mean: a number, an address and
+a text are each hex.
+
+- **Parameters:** `rlp` (`Hex.Hex`).
+- **Returns:** `Effect<Rlp.Item, Rlp.Error>`.
+
+An item has one writing, and any other is refused, as a node refuses it.
+
+## decodeResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `rlp`, as above.
+- **Returns:** `Result<Rlp.Item, Rlp.Error>`.
+
+## Errors
+
+`Rlp.Error` has a `message`, which says which item, or at which byte.
+
+| From | When |
+| --- | --- |
+| `encode` | an item is no hex, has half a byte, or is no list |
+| `decode` | the bytes are no hex, are cut, are followed by others, or are written another way than `encode` writes them |
+| both | more than 64 lists are inside of each other |
+
+No request is made.

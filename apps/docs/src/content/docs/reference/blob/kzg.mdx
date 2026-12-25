@@ -11,7 +11,7 @@ setup take from 800 kB to several megabytes.
 ## Usage
 
 <Files>
-```ts title="c-kzg.ts" {5,7-12}
+```ts title="c-kzg.ts"
 import cKzg from "c-kzg";
 import { Effect } from "effect";
 import { Blob } from "@ethect/core";
@@ -25,7 +25,7 @@ export const Kzg = Blob.kzg(
   }),
 );
 ```
-```ts title="micro-eth-signer.ts" {9-20}
+```ts title="micro-eth-signer.ts"
 import { trustedSetup } from "@paulmillr/trusted-setups/fast-peerdas.js";
 import { Effect, Result } from "effect";
 import { KZG } from "micro-eth-signer/kzg.js";
@@ -61,7 +61,7 @@ Both are under the MIT licence. **Bun and pnpm do not build `c-kzg` until you al
 
 ### Provide it
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Blob } from "@ethect/core";
 import { Kzg } from "./c-kzg";
@@ -110,7 +110,7 @@ The service, with the same two functions as effects. [`Blob.sidecar`](/reference
 uses it. Provide it yourself when the library answers with a promise, or runs elsewhere, such as in
 a worker or on another machine.
 
-```ts {19-22}
+```ts
 import { Effect, Layer } from "effect";
 import { Blob } from "@ethect/core";
 

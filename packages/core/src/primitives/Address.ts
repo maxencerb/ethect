@@ -253,6 +253,46 @@ export const fromCreate = ({
         ),
   );
 
+/** The prime of the field secp256k1 is on: `y² = x³ + 7`, modulo it. */
+const FIELD = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+
+/** Whether the two coordinates, 32 bytes each, are a point of secp256k1. */
+const isOnCurve = (coordinates: Uint8Array): boolean => {
+  const x = Bytes.toUint(coordinates.subarray(0, 32));
+  const y = Bytes.toUint(coordinates.subarray(32));
+  return x < FIELD && y < FIELD && (y * y - x * x * x - 7n) % FIELD === 0n;
+};
+
+/**
+ * The address of a public key: the one a KMS or an HSM gives for the key it holds, so that
+ * nobody copies an address by hand. It is taken uncompressed: 65 bytes, `04`, then its two
+ * coordinates.
+ *
+ * A key of another curve, such as P-256, has no address: it fails, and nothing is sent where
+ * nobody can sign.
+ */
+export const fromPublicKey = (publicKey: Hex.Hex): Effect.Effect<Address, Hex.Error> => {
+  const refused = (_tag: "Length" | "OutOfRange", message: string) =>
+    Effect.fail(new Hex.Error({ reason: { _tag }, value: publicKey, message }));
+  const bytes = Bytes.sized(publicKey, 65);
+  if (bytes === undefined || bytes[0] !== 4) {
+    const compressed = Bytes.sized(publicKey, 33) !== undefined;
+    return refused(
+      "Length",
+      `Expected an uncompressed public key: 65 bytes of 0x-prefixed hex that start with 04, got ${
+        compressed ? "33 bytes, a compressed one" : typed(publicKey)
+      }`,
+    );
+  }
+  const coordinates = bytes.subarray(1);
+  return isOnCurve(coordinates)
+    ? Effect.succeed(addressOf(coordinates))
+    : refused(
+        "OutOfRange",
+        "The public key is no point of secp256k1: it is of another curve, or it was changed",
+      );
+};
+
 const CREATE2 = Uint8Array.of(0xff);
 
 /**

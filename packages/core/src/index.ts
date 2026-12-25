@@ -13,6 +13,7 @@ export * as Address from "./primitives/Address.ts";
 export * as Hash from "./primitives/Hash.ts";
 export * as Hex from "./primitives/Hex.ts";
 export * as Quantity from "./primitives/Quantity.ts";
+export * as Rlp from "./primitives/Rlp.ts";
 export * as Abi from "./abi/Abi.ts";
 export * as Fn from "./contract/Fn.ts";
 export * as Err from "./contract/Err.ts";

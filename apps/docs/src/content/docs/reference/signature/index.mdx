@@ -5,7 +5,7 @@ description: Checks a signature. Signature.recover gives the address whose key s
 
 Checks a signature: who signed a message, typed data or a digest, and whether an account did.
 
-```ts {20-23}
+```ts
 import { Effect } from "effect";
 import { Address, Hex, Signature, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -114,7 +114,7 @@ no failure. Read a compact signature with
 `recover*`, `hash*`, `fromHex` and `fromCompact` fail with `Signature.Error`. It has a
 `message`, which says what was wrong: the bytes are no signature, no key gave them, or what was signed cannot be hashed.
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Signature, type Hex } from "@ethect/core";
 

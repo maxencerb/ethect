@@ -641,6 +641,7 @@ export const parts = [
               { label: "Hex", slug: "reference/primitives/hex" },
               { label: "Hash", slug: "reference/primitives/hash" },
               { label: "Quantity", slug: "reference/primitives/quantity" },
+              { label: "Rlp", slug: "reference/primitives/rlp" },
             ],
           },
           {

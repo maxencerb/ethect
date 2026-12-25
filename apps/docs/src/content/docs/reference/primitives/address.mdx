@@ -32,6 +32,7 @@ build it with [`makeUnsafe`](#makeunsafe).
 | [`isAddress`](#isaddress) | function | Whether a value is a valid address string. |
 | [`checksum`](#checksum) | function | The EIP-55 form of an address, for display. |
 | [`equals`](#equals) | function | Whether two addresses are the same account. |
+| [`fromPublicKey`](#frompublickey) | function | The address of a public key, such as the one a KMS gives. |
 | [`fromCreate`](#fromcreate) | function | The address of the contract an account creates, from its nonce. |
 | [`fromCreate2`](#fromcreate2) | function | The address of a contract created with `CREATE2`, from its salt and its code. |
 | [`zero`](#zero) | constant | The zero address. |
@@ -244,6 +245,35 @@ const same = Address.equals(A, B); // true
 
 - **Parameters:** `self` (`Address.Address`), then `that` (`Address.Address`).
 - **Returns:** `boolean`. It is `self === that`, as a function.
+
+## fromPublicKey
+
+The address of a public key. A KMS or an HSM keeps the private key and gives the public one: read
+the address from it, and nobody has to copy one.
+
+```ts
+import { Effect } from "effect";
+import { Address, Hex } from "@ethect/core";
+
+declare const kms: {
+  getPublicKey(keyId: string): Promise<{ readonly PublicKey: Uint8Array }>;
+};
+
+const addressOf = (keyId: string) =>
+  Effect.gen(function* () {
+    const { PublicKey } = yield* Effect.tryPromise(() =>
+      kms.getPublicKey(keyId),
+    );
+    // AWS and Google answer in DER, which ends with the 65 bytes of the key
+    return yield* Address.fromPublicKey(
+      Hex.slice(Hex.fromBytes(PublicKey), -65),
+    );
+  });
+```
+
+- **Parameters:** `publicKey` (`Hex.Hex`), uncompressed: 65 bytes, `04` and the two coordinates.
+- **Returns:** `Effect<Address.Address, Hex.Error>`. A compressed key, of 33 bytes, fails.
+- **A key of another curve fails.** Nobody could sign for the address of a P-256 key.
 
 ## fromCreate
 

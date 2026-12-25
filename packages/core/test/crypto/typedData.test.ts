@@ -6,7 +6,7 @@ import * as Signature from "../../src/crypto/Signature.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import { encodeType } from "../../src/crypto/typedData/types.ts";
 import { Hex, type Signer } from "../../src/index.ts";
-import { Account, accounts, ok } from "./keys.ts";
+import { Account, accounts, ok, Whole } from "./keys.ts";
 import * as Fixtures from "./typedData.fixtures.ts";
 
 const { mail, permit, permit2Batch } = Fixtures;
@@ -51,7 +51,7 @@ const Order = Schema.Struct({
   open: Schema.Boolean,
   selector: Hex.sized(4),
   root: Hex.sized(32),
-  payload: Hex.schema,
+  payload: Whole,
   note: Schema.String,
   path: Schema.Array(Hex.sized(20)),
   fills: Schema.Array(Schema.Struct({ taker: Hex.sized(20), filled: Uint(128) })),
@@ -368,6 +368,7 @@ describe("TypedData", () => {
       ],
       ["fixed bytes that are not hex", one("bytes2", "0xzzzz"), "Box.value is not of type bytes2"],
       ["bytes that are not hex", one("bytes", "hello"), "Box.value is not of type bytes"],
+      ["bytes that end with half of one", one("bytes", "0x123"), "Box.value is not of type bytes"],
       ["bytes that are a number", one("bytes", 5), "Box.value is not of type bytes"],
       [
         "an array that is not one",
@@ -443,6 +444,26 @@ describe("TypedData", () => {
       };
       assert.include(refusal(loop), "Everything.chain.next[0].next[0]");
       assert.include(refusal(loop), "is nested too deep");
+    });
+
+    it("a value that contains itself twice, without following each of the 2^64 ways", () => {
+      let reads = 0;
+      const link = {
+        get next() {
+          if (++reads > 1000) throw new Error("It is followed again and again");
+          return [link, link];
+        },
+      };
+      const types = { Link: [{ name: "next", type: "Link[]" }] };
+      const loop = { domain: {}, types, primaryType: "Link", message: link };
+      assert.match(refusal(loop), /^Link(\.next\[0\]){32} is nested too deep$/);
+    });
+
+    it("the first of the values that are wrong", () => {
+      assert.strictEqual(
+        refusal(one("uint8[]", [1, 256, 257])),
+        "Box.value[1] is not of type uint8",
+      );
     });
 
     it("a type of 300,000 characters, in no time", () => {

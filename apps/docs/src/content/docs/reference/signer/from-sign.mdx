@@ -13,15 +13,16 @@ program.
 A KMS holds the key and signs 32 bytes with it. That is all the signer needs: it builds the
 transaction, the message or the typed data, hashes it, and asks for one signature.
 
-```ts title="treasury.ts" {22-39}
+```ts title="treasury.ts"
 import { Config, Effect, Layer } from "effect";
 import { Address, Hex, Signer } from "@ethect/core";
 
 /**
- * Your KMS client: it signs a digest with
- * the key it holds, and gives `r` and `s`.
+ * Your KMS client: it gives the public key,
+ * and signs a digest with the key it holds.
  */
 declare const kms: {
+  publicKey(keyId: string): Promise<Uint8Array>;
   sign(request: {
     readonly keyId: string;
     readonly digest: Uint8Array;
@@ -31,10 +32,9 @@ declare const kms: {
 export const Treasury = Layer.unwrap(
   Effect.gen(function* () {
     const keyId = yield* Config.String("KMS_KEY_ID");
-    // The address of the key: a KMS gives the public key it is derived from.
-    const address = yield* Address.make(
-      yield* Config.String("TREASURY_ADDRESS"),
-    );
+    // 65 bytes: 04, then the two coordinates of the key
+    const publicKey = yield* Effect.tryPromise(() => kms.publicKey(keyId));
+    const address = yield* Address.fromPublicKey(Hex.fromBytes(publicKey));
     const sign = (digest: Hex.Hex) =>
       Effect.gen(function* () {
         const bytes = yield* Hex.toBytes(digest);
@@ -58,6 +58,10 @@ export const Treasury = Layer.unwrap(
 
 const signature = Signer.signMessage("hello").pipe(Effect.provide(Treasury));
 ```
+
+AWS and Google answer in DER. The public key is the last 65 bytes of what they give
+([`Address.fromPublicKey`](/reference/primitives/address/#frompublickey) shows it), and `r` and `s`
+are two integers to read out of the signature, each made 32 bytes long.
 
 It sends as [`Signer.privateKey`](/reference/signer/private-key/#under-the-hood) does: the
 fees, the gas and the nonce are asked of the `Transport` of whoever calls it.
