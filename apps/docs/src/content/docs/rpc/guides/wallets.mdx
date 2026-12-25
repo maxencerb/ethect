@@ -138,7 +138,7 @@ const logged = allowed.pipe(
 | --- | --- | --- |
 | `UserRejectedRequest` | the visitor said no | let them click again |
 | `Unauthorized` | the page is not connected, or asks about another account | [connect](/guides/wallet-selection/) first |
-| `UnsupportedMethod`, `MethodNotFound` | this wallet does not have the method | do without it. [What wallets do](/guides/what-wallets-do/) says who has what |
+| `UnsupportedMethod`, `MethodNotFound` | this wallet does not have the method | do without it. [Wallet quirks](/guides/what-wallets-do/) says who has what |
 | `UnrecognizedChain` | the wallet does not know the chain | [`Connection.switchChain`](/reference/connection/switch-chain/) adds it |
 | `CodecError` | the wallet answered in a form of its own | its `value` is that answer |
 

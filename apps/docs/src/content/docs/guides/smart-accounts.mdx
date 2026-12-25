@@ -36,8 +36,12 @@ export const usdc = Erc20(USDC);
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
-import { Bundler, Passkey } from "@ethect/core/erc4337";
-import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
+import {
+  Bundler,
+  Passkey,
+  Paymaster,
+  SmartAccount,
+} from "@ethect/core/erc4337";
 
 export const accountOf = (passkey: Passkey.Credential) => {
   // your own server, which adds the key of the service: see `gas.ts`
@@ -245,7 +249,7 @@ export const POST = async (request: Request) => {
   const params = allowed(account, method, body.params);
   if (!params) return refuse(403);
 
-  const answer = await fetch(process.env["SERVICE_URL"]!, {
+  const answer = await fetch(process.env.SERVICE_URL!, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),

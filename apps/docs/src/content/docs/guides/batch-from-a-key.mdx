@@ -148,7 +148,7 @@ Try it on a copy of Ethereum, by `anvil` of [Foundry](https://getfoundry.sh). `f
 
 <Files>
 ```sh title="Terminal"
-anvil --fork-url https://ethereum-rpc.publicnode.com # in another terminal
+anvil --fork-url https://ethereum.reth.rs/rpc # in another terminal
 
 # in a new folder, with the .ts files of this page
 npm init -y && npm pkg set type=module
@@ -202,7 +202,7 @@ import { USDC, vault } from "./contracts.ts";
 import { deposit } from "./deposit.ts";
 
 const Node = AnvilNode.layer({
-  args: ["--fork-url", "https://ethereum-rpc.publicnode.com"],
+  args: ["--fork-url", "https://ethereum.reth.rs/rpc"],
 }).pipe(Layer.provide(NodeServices.layer));
 const Ethereum = AnvilNode.http(mainnet).pipe(Layer.provideMerge(Node));
 

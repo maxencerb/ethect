@@ -147,7 +147,7 @@ const app = Effect.fnUntraced(function* (account: Address.Address) {
   const { origin, asked, routes } = yield* served;
   vi.stubEnv("SERVICE_URL", `${origin}/service`);
   vi.stubGlobal("newTicket", async (whose: Address.Address) => `of-${whose}`);
-  vi.stubGlobal("accountOf", async (ticket: string | null) =>
+  vi.stubGlobal("accountOfTicket", async (ticket: string | null) =>
     ticket === `of-${account}` ? account : undefined,
   );
   yield* cleared;

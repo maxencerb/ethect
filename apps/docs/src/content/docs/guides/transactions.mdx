@@ -73,7 +73,7 @@ console.log(await program.pipe(Effect.provide(Script), Effect.runPromise));
 ```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import type { Address } from "@ethect/core";
 import { run } from "./ethect"; // from "Connect a wallet"
-import { pay } from "./pay.ts";
+import { pay } from "./pay";
 
 export const PayButton = ({ to }: { to: Address.Address }) => (
   <button onClick={() => void run(pay(to, "1.5"))}>Send 1.5 USDC</button>

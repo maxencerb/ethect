@@ -16,7 +16,7 @@ The address of your site, and the chain your server reads:
 import { mainnet } from "@ethect/core/chains";
 
 // From your settings, never from a request.
-export const site = new URL(process.env["SITE_URL"] ?? "http://localhost:3000");
+export const site = new URL(process.env.SITE_URL ?? "http://localhost:3000");
 
 // Where an account that is a contract is asked whether it signed.
 export const chain = mainnet;

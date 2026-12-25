@@ -86,7 +86,7 @@ const Local = Layer.merge(
 console.log(await open(1_000n).pipe(Effect.provide(Local), Effect.runPromise));
 ```
 
-For another chain, put it in the place of `anvil`: [Send transactions](/guides/transactions/) has the layer.
+For another chain, put it in the place of `anvil`: [Send a transaction](/guides/transactions/) has the layer.
 
 ## Run it
 
@@ -187,6 +187,6 @@ A deployment is a transaction with no `to`. [`Deploy`](/reference/deploy/#reques
 
 ## Next
 
-- [Send transactions](/guides/transactions/): call what you deployed
+- [Send a transaction](/guides/transactions/): call what you deployed
 - [Test your app](/guides/testing/): deploy in a test, on a chain of its own
 - [Handle errors](/guides/errors/): the errors of a contract, by name

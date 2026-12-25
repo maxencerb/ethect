@@ -89,8 +89,8 @@ export const starts = [
   },
   {
     title: "Send a transaction",
-    detail: "Write the button: it signs, sends, waits, and says what went wrong.",
-    href: "/guides/transaction-button/",
+    detail: "Send a token from a script or from a button, and know when it has arrived.",
+    href: "/guides/transactions/",
   },
   {
     title: "Send from a Safe",

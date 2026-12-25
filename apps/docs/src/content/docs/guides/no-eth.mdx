@@ -162,7 +162,7 @@ import type { Address } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 // Yours: the account of a ticket. Nothing when it is unknown or too old.
-declare const accountOf: (
+declare const accountOfTicket: (
   ticket: string | null,
 ) => Promise<Address.Address | undefined>;
 
@@ -180,12 +180,13 @@ export const POST = async (request: Request) => {
 
   const [operation, entryPoint] = Array.isArray(params) ? params : [];
   const ticket = new URL(request.url).searchParams.get("ticket");
-  if (String(operation?.sender).toLowerCase() !== (await accountOf(ticket)))
+  const account = await accountOfTicket(ticket);
+  if (String(operation?.sender).toLowerCase() !== account)
     return refuse(-32501, "The network fee of this is not on us");
 
   // your chain and your policy, whatever the wallet says
   const paid = [operation, entryPoint, chain, policy];
-  const answer = await fetch(process.env["SERVICE_URL"]!, {
+  const answer = await fetch(process.env.SERVICE_URL!, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id, method, params: paid }),

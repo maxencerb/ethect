@@ -213,7 +213,7 @@ console.log(await deploy.pipe(Effect.provide([Key, Node]), Effect.runPromise));
 Try it on a copy of Ethereum first:
 
 ```sh
-anvil --fork-url https://ethereum-rpc.publicnode.com # in another terminal
+anvil --fork-url https://ethereum.reth.rs/rpc # in another terminal
 
 forge build
 export RPC_URL=http://127.0.0.1:8545 PRIVATE_KEY=0x$(openssl rand -hex 32)
