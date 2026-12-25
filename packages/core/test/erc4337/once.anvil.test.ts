@@ -929,11 +929,12 @@ anvil("A payment is made once", (it) => {
   it.effect("and when the second of two gives no answer, a look fails with why", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      const busy = answered(-32005, "Too many requests");
+      // one that nobody asks again after: each pause would be a real one
+      const broken = answered(-32603, "Internal error");
       const silent = between((request) => (method, params) => {
         const isAsked = method === "eth_getUserOperationByHash";
         return isAsked || method === "pimlico_getUserOperationStatus"
-          ? busy
+          ? broken
           : request(method, params);
       });
       yield* Effect.gen(function* () {
