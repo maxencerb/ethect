@@ -41,7 +41,9 @@ local(
   "ether and a call: each is a withdrawal of the receipt that started it",
   Effect.gen(function* () {
     const sent = yield* Tx.send(Withdrawal.ether({ to: TO, value: 5n })).pipe(Transport.on(base));
-    const [ether, ...more] = yield* Withdrawal.of(base, sent).pipe(Transport.on(base));
+    // its receipt twice, as a wallet can give it for a batch, is one withdrawal
+    const twice = { logs: [...sent.logs, ...sent.logs] };
+    const [ether, ...more] = yield* Withdrawal.of(base, twice).pipe(Transport.on(base));
     assert.deepStrictEqual(more, []);
     assert.include(ether, {
       chainId: 8453,

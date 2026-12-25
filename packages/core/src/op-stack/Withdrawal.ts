@@ -39,6 +39,7 @@ import {
   finalizeWithdrawalTransactionExternalProof,
   type ProveError,
 } from "./OptimismPortal.ts";
+import { logsOf } from "./logs.ts";
 import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
@@ -304,10 +305,7 @@ export const of: (
   Transport.Transport
 > = Effect.fnUntraced(function* (chain, { logs }) {
   yield* onChain(chain.id, "The withdrawal", "read it");
-  const started = Ev.decode(
-    MessagePassed,
-    logs.filter(({ address }) => address === MESSAGE_PASSER),
-  );
+  const started = Ev.decode(MessagePassed, logsOf(logs, MESSAGE_PASSER));
   return yield* Effect.forEach(started, ({ log, withdrawalHash, ...message }) =>
     Effect.map(
       log.blockTimestamp === undefined

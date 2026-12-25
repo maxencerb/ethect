@@ -10,6 +10,7 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
+import { logsOf } from "../logs.ts";
 import { TransactionDeposited } from "../OptimismPortal.ts";
 
 /** The transaction of the L2 a deposit becomes, with the names its node gives the fields. */
@@ -101,9 +102,6 @@ export const transactions = (
   chain: Chain.OpStack,
   { logs }: { readonly logs: Receipt.Receipt["logs"] },
 ): ReadonlyArray<Transaction> =>
-  Ev.decode(
-    TransactionDeposited,
-    logs.filter(({ address }) => address === chain.opStack.portal),
-  )
+  Ev.decode(TransactionDeposited, logsOf(logs, chain.opStack.portal))
     .filter(isKnown)
     .map(transactionOf);
