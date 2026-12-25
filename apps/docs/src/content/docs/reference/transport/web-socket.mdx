@@ -219,8 +219,6 @@ It is read, and a variable that is missing or wrong is named, as with
 - **The log says that the node is away**, once for each outage, and when it is back. A subscription
   waits and fails with nothing, so this line is where a wrong URL shows: see
   [In the log](/reference/transport/reconnecting/#in-the-log).
-- **A URL the socket cannot use fails calls too.** Every call over
-  `Transport.webSocket("not a url")` fails with `Unreachable`.
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
   one whose `eth_subscribe` was still unanswered included. What the node emitted in between
   is not replayed: [`opened`](/reference/transport/#opened) says when to read it.
