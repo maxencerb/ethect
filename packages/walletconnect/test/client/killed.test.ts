@@ -3,15 +3,27 @@
  * page over the same store, which runs the program of the guide as it is written there.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Scope,
+  Stream,
+} from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import * as Connection from "@ethect/core/Connection";
 import * as Wallets from "@ethect/core/Wallets";
 import { WalletConnect } from "../../src/index.ts";
 import { Relay } from "../../src/relay.ts";
-import { chains, metadata, start, store } from "../harness/app.ts";
-import { memory, until } from "../harness/ask.ts";
+import { base, chains, metadata, optimism, start, store } from "../harness/app.ts";
+import { memory, requested, until } from "../harness/ask.ts";
 import { settled } from "../harness/clock.ts";
 import * as Phone from "../harness/phone.ts";
 import { tap } from "../harness/tap.ts";
@@ -131,6 +143,38 @@ describe("a page killed with its code on screen", () => {
     }),
   );
 
+  it.effect("goes on with the older code when it is approved after the new one is shown", () =>
+    Effect.gen(function* () {
+      const { close, kept, near, proposal, relay } = yield* killed();
+      yield* close;
+      const { published, relay: tapped } = tap(relay);
+      const service = yield* start(tapped, kept);
+      const codes: Array<string> = [];
+      const running = yield* Effect.forkChild(timed(login(service, codes)), {
+        startImmediately: true,
+      });
+      while (codes.length === 0) yield* settled;
+      const unused = yield* Effect.forkChild(scan(near, codes[0]!), { startImmediately: true });
+      const wallet = yield* proposal.approve(yes);
+      const session = given((yield* Fiber.join(running)).exit);
+      assert.strictEqual(session.topic, wallet.topic);
+      assert.deepStrictEqual(yield* service.sessions, [session]);
+      // the new code is given up: it is hidden, and a wallet that approves it has no session
+      const shown = yield* Stream.runHead(service.code);
+      assert.isTrue(Option.isNone(Option.getOrThrow(shown)));
+      assert.include(
+        published.map(({ tag }) => tag),
+        1000,
+      );
+      const late = yield* (yield* Fiber.join(unused)).approve(yes);
+      yield* timed(Effect.sleep("1 second"));
+      assert.deepStrictEqual(yield* service.sessions, [session]);
+      assert.notStrictEqual(late.topic, session.topic);
+      const names = (yield* Effect.orDie(kept.keys)).filter((name) => name.includes("/session/"));
+      assert.lengthOf(names, 1);
+    }),
+  );
+
   it.effect("shows a code when the wallet refused", () =>
     Effect.gen(function* () {
       const { close, open, proposal } = yield* killed();
@@ -193,6 +237,53 @@ describe("a page killed with its code on screen", () => {
       const wallet = yield* proposal.approve(yes);
       assert.strictEqual(given(yield* Fiber.join(waiting)).topic, wallet.topic);
       assert.strictEqual((yield* service.sessions)[0]?.topic, wallet.topic);
+    }),
+  );
+
+  it.effect(
+    "keeps its own code when the older one is approved on a chain it does not ask for",
+    () =>
+      Effect.gen(function* () {
+        const { close, open, proposal } = yield* killed();
+        yield* close;
+        const service = yield* open;
+        yield* timed(service.sessions);
+        const connecting = yield* timed(service.connect({ chains: [optimism] }));
+        const { approval } = given(connecting.exit);
+        const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+        const wallet = yield* proposal.approve(yes);
+        yield* timed(Effect.sleep("1 second"));
+        assert.isUndefined(waiting.pollUnsafe());
+        assert.strictEqual((yield* service.sessions)[0]?.topic, wallet.topic);
+      }),
+  );
+
+  it.effect("asks for another wallet when that session was there before", () =>
+    Effect.gen(function* () {
+      const { close, open, proposal } = yield* killed();
+      yield* close;
+      const wallet = yield* proposal.approve(yes);
+      const service = yield* open;
+      const { exit } = yield* timed(service.sessions);
+      assert.strictEqual(given(exit)[0]?.topic, wallet.topic);
+      const { approval } = given((yield* timed(service.connect())).exit);
+      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+      yield* timed(Effect.sleep("1 second"));
+      assert.isUndefined(waiting.pollUnsafe());
+    }),
+  );
+
+  it.effect("starts it on the chain the new page asks for, when it was approved there", () =>
+    Effect.gen(function* () {
+      const { close, open, proposal } = yield* killed();
+      yield* close;
+      const service = yield* open;
+      yield* timed(service.sessions);
+      const { approval } = given((yield* timed(service.connect({ chains: [base] }))).exit);
+      yield* proposal.approve(yes);
+      const session = given((yield* timed(approval)).exit);
+      const chain = yield* Effect.orDie(requested(session, { method: "eth_chainId" }));
+      assert.strictEqual(chain, "0x2105");
     }),
   );
 
@@ -280,11 +371,49 @@ describe("a page load with no code of an earlier page", () => {
   );
 });
 
+describe("an approval that nobody waits for any more", () => {
+  it.effect("leaves the session alone when the list has it already", () =>
+    Effect.gen(function* () {
+      const { relay } = yield* far;
+      const service = yield* start(relay, yield* store);
+      const connecting = yield* timed(service.connect());
+      const { approval, uri } = given(connecting.exit);
+      // what a person who had to guess writes: whichever comes first
+      const listed = service.changes.pipe(
+        Stream.filter((sessions) => sessions.length > 0),
+        Stream.runHead,
+        Effect.flatMap(Effect.fromOption),
+        Effect.map(([session]) => session!),
+      );
+      const racing = yield* Effect.forkChild(
+        timed(Effect.raceFirst(Effect.orDie(approval), Effect.orDie(listed))),
+        { startImmediately: true },
+      );
+      const scanning = yield* Effect.forkChild(
+        Effect.flatMap(scan(relay, uri), (proposal) => proposal.approve(yes)),
+        { startImmediately: true },
+      );
+      const session = given((yield* Fiber.join(racing)).exit);
+      const wallet = yield* Fiber.join(scanning);
+      yield* timed(Effect.sleep("1 second"));
+      assert.strictEqual(session.topic, wallet.topic);
+      assert.deepStrictEqual(yield* service.sessions, [session]);
+      assert.lengthOf((yield* session.get).accounts, 2);
+      // whoever waits for it later has it too
+      assert.strictEqual(yield* approval, session);
+    }),
+  );
+});
+
 describe("through `Connection`", () => {
   /** The wallets of a page, and its connection: what a button does. */
-  const page = (relay: Relay.Relay["Service"], kept: KeyValueStore.KeyValueStore) =>
+  const page = (
+    relay: Relay.Relay["Service"],
+    kept: KeyValueStore.KeyValueStore,
+    initial: Connection.State = { _tag: "Disconnected" },
+  ) =>
     Layer.build(
-      Connection.layer({ initial: { _tag: "Disconnected" } }).pipe(
+      Connection.layer({ initial }).pipe(
         Layer.provideMerge(WalletConnect.wallets),
         Layer.provideMerge(WalletConnect.onRelay({ metadata, chains })),
         Layer.provide(Layer.succeed(Relay.Relay)(relay)),
@@ -309,6 +438,36 @@ describe("through `Connection`", () => {
       const { exit } = yield* timed(Effect.provideContext(connect, context));
       assert.deepInclude(given(exit), { _tag: "Connected", accounts: [Phone.alice] });
       assert.deepStrictEqual(codes, []);
+    }),
+  );
+
+  it.effect("is connected without a click, when the cookie says that it was connecting", () =>
+    Effect.gen(function* () {
+      const { close, kept, proposal, relay } = yield* killed();
+      yield* close;
+      yield* proposal.approve(yes);
+      const context = yield* page(relay, kept, { _tag: "Disconnected", asked: WalletConnect.id });
+      const { exit, took } = yield* timed(Effect.provideContext(Connection.reconnect, context));
+      assert.deepInclude(given(exit), { _tag: "Connected", accounts: [Phone.alice] });
+      assert.isAtMost(took, 1000);
+    }),
+  );
+
+  it.effect("goes on with the older code when it is approved after the new one is shown", () =>
+    Effect.gen(function* () {
+      const { close, kept, proposal, relay } = yield* killed();
+      yield* close;
+      const context = yield* page(relay, kept);
+      const connecting = yield* Effect.forkChild(timed(Effect.provideContext(connect, context)), {
+        startImmediately: true,
+      });
+      yield* Context.get(context, WalletConnect.WalletConnect).code.pipe(
+        Stream.filter(({ _tag }) => _tag === "Some"),
+        Stream.runHead,
+      );
+      yield* proposal.approve(yes);
+      const { exit } = yield* Fiber.join(connecting);
+      assert.deepInclude(given(exit), { _tag: "Connected", accounts: [Phone.alice] });
     }),
   );
 });

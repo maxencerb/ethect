@@ -72,8 +72,12 @@ export interface Pairing {
    */
   readonly uri: string;
   /**
-   * Waits until the person approves in the wallet, and gives the session. Interrupted, the code is
-   * given up: a wallet that shows it is told so. Of several who wait, the last one gives it up.
+   * Waits until the person approves in the wallet, and gives the session. When they approve the code
+   * of an earlier page meanwhile, one the browser closed, it gives that session, and this code is
+   * given up.
+   *
+   * Interrupted, the code is given up: a wallet that shows it is told so. Of several who wait, the
+   * last one gives it up. A session that is one of `sessions` by then stays.
    */
   readonly approval: Effect.Effect<Session, Signer.Rejected | WalletConnectError | RelayError>;
 }
