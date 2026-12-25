@@ -13,7 +13,7 @@ const AT = "0x00000000000000000000000000000000000000a1" as Address.Address;
 const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
   Fn.view<[value: bigint]>()("echo", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     ...(cache !== undefined && { cache }),
   });
 
@@ -42,8 +42,7 @@ const recording = () => {
 describe("Call.dehydrate leaves out", () => {
   it.effect("a kept revert, of a function with no outputs, whose answer of none would encode", () =>
     Effect.gen(function* () {
-      const fn = Fn.view()("ping", {
-        inputs: [],
+      const fn = Fn.view("ping", {
         // a function rule that keeps a revert too
         cache: { timeToLive: () => "1 hour" },
       });
@@ -128,8 +127,8 @@ describe("Call.dehydrate leaves out", () => {
 
   it.effect("Fn.firstOf, kept for good", () =>
     Effect.gen(function* () {
-      const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-      const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+      const asset = Fn.view("asset", { outputs: Abi.address });
+      const underlying = Fn.view("underlying", { outputs: Abi.address });
       const assetOf = Fn.firstOf([asset, underlying], { cache: forever });
       const server = machine({ contract: () => FakeNode.word(0xa1) });
       const [kept, sent] = yield* server.run(
@@ -200,7 +199,7 @@ describe("a value that does not come back the same", () => {
       },
     }),
   );
-  const wrapped = Fn.view()("wrapped", { inputs: [], output: oneWay, cache: forever });
+  const wrapped = Fn.view("wrapped", { outputs: oneWay, cache: forever });
   const plain = echo(forever);
 
   it.effect("is left out: Call.dehydrate gives the other entries, and does not die", () =>
@@ -236,7 +235,7 @@ describe("a value that does not come back the same", () => {
       encode: (value: bigint) => value + 100n,
     }),
   );
-  const shifted = Fn.view()("shifted", { inputs: [], output: throwsBack, cache: forever });
+  const shifted = Fn.view("shifted", { outputs: throwsBack, cache: forever });
 
   it.effect(
     "whose bytes throw when decoded back is left out: Call.dehydrate gives the other entries, and does not die",
@@ -441,8 +440,8 @@ describe("Call.recorded", () => {
     "an unshared memory and Fn.firstOf are left out; a read with no rule at latest too",
     () =>
       Effect.gen(function* () {
-        const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-        const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+        const asset = Fn.view("asset", { outputs: Abi.address });
+        const underlying = Fn.view("underlying", { outputs: Abi.address });
         const assetOf = Fn.firstOf([asset, underlying], { cache: forever });
         const server = machine({
           contract: () => FakeNode.word(0xa1),

@@ -917,7 +917,7 @@ describe("the tiers, remembered", () => {
 
 /** A getter of Multicall3 as any contract function: what it says in a call of its own. */
 const seenByMulticall3 = (getter: string) =>
-  Fn.view()(getter, { inputs: [], output: Abi.uint256 })().at(MULTICALL3);
+  Fn.view(getter, { outputs: Abi.uint256 })().at(MULTICALL3);
 
 /** The methods a node was asked, from the `from`-th request on. */
 const methodsOf = (node: ReturnType<typeof FakeNode.make>, from = 0) =>

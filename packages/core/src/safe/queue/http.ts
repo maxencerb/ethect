@@ -33,7 +33,6 @@ import {
   DateTime,
   Duration,
   Effect,
-  flow,
   Layer,
   Option,
   Predicate,
@@ -41,16 +40,15 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { CodecError } from "../../errors/CodecError.ts";
 import { type Codec, decodeResult } from "../../internal/codec.ts";
+import { type Ask, askingInSpan } from "../../internal/fetch.ts";
 import { SafeQueueError } from "../../internal/safeError.ts";
 import { nullish } from "../../internal/schema.ts";
 import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
-import { reveal, throughout, withoutUrl } from "../../transport/url.ts";
+import { attributesOf, reveal, throughout, withoutUrl } from "../../transport/url.ts";
 import { bytesOf, operationOf } from "../hash.ts";
 import type * as Safe from "../Safe.ts";
 import type { Entry, Options } from "../SafeQueue.ts";
@@ -231,18 +229,29 @@ const isSafes = (url: string): boolean => {
   }
 };
 
+/** A request to the service: a post when it has a body. */
+interface Requested {
+  readonly at: string;
+  readonly body?: unknown;
+}
+
 /** What asks the service, whichever it is. */
-const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Options) => {
+const asking = (
+  spanned: (attributes: Record<string, string | number>) => Ask,
+  { apiKey, url = DEFAULT }: Options,
+) => {
   const base = absolute(reveal(url))?.replace(/\/+$/, "") ?? "";
   const key = apiKey !== undefined && isSafes(base) ? apiKey : undefined;
-  // The client names a span by the URL it asks: for a secret one it records none.
-  const execute = flow(
-    client.execute,
-    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-    Redacted.isRedacted(url)
-      ? Effect.provideService(HttpClient.TracerDisabledWhen, () => true)
-      : (request) => request,
-  );
+  const ask = spanned(attributesOf(Redacted.isRedacted(url) ? url : base));
+  /** What every request is made of: a post has a body, and nothing else has. */
+  const requested = ({ body }: Requested): RequestInit => ({
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      ...(body !== undefined && { "content-type": "application/json" }),
+      ...(key !== undefined && { authorization: `Bearer ${Redacted.value(key)}` }),
+    },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
   const secrets: ReadonlyArray<(text: string) => string> = [
     ...(apiKey === undefined
       ? []
@@ -250,6 +259,8 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     ...(Redacted.isRedacted(url) ? [withoutUrl(url)] : []),
   ];
   const hidden = (text: string) => secrets.reduce((said, hide) => hide(said), text);
+
+  const path = `${base}/api/v1/multisig-transactions`;
 
   const failed = (
     reason: SafeQueueError["reason"],
@@ -260,18 +271,18 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
   /**
    * One request. `onLost` is told that no answer came, or one that says nothing of what was done.
    */
-  const once = (request: HttpClientRequest.HttpClientRequest, onLost: () => void) =>
-    execute(key === undefined ? request : HttpClientRequest.bearerToken(request, key)).pipe(
-      Effect.flatMap((response) =>
-        Effect.map(response.text, (text): Answer => {
-          const reset = Number(response.headers["x-ratelimit-reset"] ?? Number.NaN);
-          return {
-            status: response.status,
-            body: Option.getOrElse(parsed(text), () => text),
-            reset: Number.isFinite(reset) && reset >= 0 ? reset : undefined,
-          };
-        }),
-      ),
+  const once = (request: Requested, onLost: () => void) =>
+    Effect.suspend(() =>
+      ask(`${path}${request.at}`, requested(request), async (response): Promise<Answer> => {
+        const text = await response.text();
+        const reset = Number(response.headers.get("x-ratelimit-reset") ?? Number.NaN);
+        return {
+          status: response.status,
+          body: Option.getOrElse(parsed(text), () => text),
+          reset: Number.isFinite(reset) && reset >= 0 ? reset : undefined,
+        };
+      }),
+    ).pipe(
       Effect.timeout(TIMEOUT),
       Effect.mapError(() =>
         failed(
@@ -295,7 +306,7 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
 
   /** An answer, once the service takes requests: it is waited for when it says in how long. */
   const patiently = (
-    request: HttpClientRequest.HttpClientRequest,
+    request: Requested,
     onLost: () => void,
     waits = 3,
   ): Effect.Effect<Answer, SafeQueueError> =>
@@ -353,8 +364,7 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     );
   };
 
-  const path = `${base}/api/v1/multisig-transactions`;
-  const asked = (request: HttpClientRequest.HttpClientRequest, onLost: () => void) =>
+  const asked = (request: Requested, onLost: () => void) =>
     base === ""
       ? Effect.fail(
           failed(
@@ -367,12 +377,9 @@ const asking = (client: HttpClient.HttpClient, { apiKey, url = DEFAULT }: Option
     failed,
     /** What the service answered, without what is secret in any text of it. */
     clean: throughout(hidden),
-    get: (at: string) => asked(HttpClientRequest.get(`${path}${at}`), () => undefined),
+    get: (at: string) => asked({ at }, () => undefined),
     post: (at: string, body: unknown, onLost: () => void = () => undefined) =>
-      asked(
-        HttpClientRequest.post(`${path}${at}`).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
-        onLost,
-      ),
+      asked({ at, body }, onLost),
   };
 };
 
@@ -407,12 +414,10 @@ const parsed = Option.liftThrowable((text: string) => JSON.parse(text) as unknow
 // --- the queue ------------------------------------------------------------------------
 
 /** The queue of a service. Nothing is asked while it is built. */
-export const layer = (
-  options: Options = {},
-): Layer.Layer<SafeQueue, never, HttpClient.HttpClient> =>
+export const layer = (options: Options = {}): Layer.Layer<SafeQueue> =>
   Layer.effect(SafeQueue)(
-    Effect.map(HttpClient.HttpClient, (client) => {
-      const { clean, failed, get, post } = asking(client, options);
+    Effect.map(askingInSpan, (spanned) => {
+      const { clean, failed, get, post } = asking(spanned, options);
       const reading = <S extends Codec>(what: string, schema: S) => {
         const decode = decodeResult(what, schema);
         return ({ body }: Answer): Effect.Effect<S["Type"], SafeQueueError> =>

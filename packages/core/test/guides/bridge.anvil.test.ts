@@ -60,8 +60,8 @@ const waitOf = (withdrawal: Withdrawal.Withdrawal) =>
 
 /** What settles a dispute game. */
 const Game = Contract.make({
-  resolveClaim: Fn.nonpayable()("resolveClaim", { inputs: [Abi.uint256, Abi.uint256] }),
-  resolve: Fn.nonpayable()("resolve", { inputs: [] }),
+  resolveClaim: Fn.nonpayable("resolveClaim", { inputs: [Abi.uint256, Abi.uint256] }),
+  resolve: Fn.nonpayable("resolve"),
 });
 
 local(

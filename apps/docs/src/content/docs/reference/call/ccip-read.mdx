@@ -13,7 +13,6 @@ read does not change. This is CCIP read ([EIP-3668](https://eips.ethereum.org/EI
 
 ```ts
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Abi, type Address, Call, type Hex, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -24,7 +23,6 @@ const Prices = Abi.parse([
 // The one server that may be asked.
 const Offchain = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
   Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
 );
 
 const price = (prices: Address.Address, id: Hex.Hex) =>
@@ -49,14 +47,11 @@ function with a [rule](/reference/call/caching/), provide it to the whole progra
 one memory, those with the layer and those without.
 
 ```ts
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect } from "effect";
 import { Abi, type Address, Call, Erc20, type Hex } from "@ethect/core";
 
 const Prices = Abi.parse(["function priceOf(bytes32) view returns (uint256)"]);
-const Offchain = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Offchain = Call.ccipRead({ hosts: ["prices.example.com"] });
 
 const worth = (gold: Address.Address, prices: Address.Address, id: Hex.Hex) =>
   Effect.gen(function* () {
@@ -78,13 +73,11 @@ Contracts you do not know name servers you do not know.
 
 ```ts
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const Offchain = Call.ccipRead().pipe(
   Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -107,10 +100,10 @@ export const Local = Call.ccipRead({ hosts: ["localhost:8787"] });
 
 ## Returns
 
-`Layer<Call.Reader, never, Call.Reader | HttpClient>`
+`Layer<Call.Reader, never, Call.Reader>`
 
-A reader that follows the lookups of the [`Call.Reader`](/reference/call/reader/) it is given.
-`HttpClient` is Effect's, and asks the servers.
+A reader that follows the lookups of the [`Call.Reader`](/reference/call/reader/) it is given. The
+servers are asked with the `fetch` of the platform.
 
 ## Parameters
 
@@ -136,8 +129,8 @@ What a server is sent:
 | does not | `POST` of `{ "data", "sender" }`, as JSON |
 
 `sender` is the contract, and `data` the bytes it asks with. Nothing else is added: no cookie, and
-no trace header. What your `HttpClient` adds to every request, it adds here: do not give it the
-one that carries a key.
+no trace header. What a [`fetch` you give](/reference/transport/http/#a-fetch-of-your-own) adds to
+every request, it adds here: do not give it one that carries a key.
 
 | Bound | Value |
 | --- | --- |
@@ -214,7 +207,7 @@ has no `cause`: leave it out.
 
 <Trace />
 
-The reader below is asked first. The `HttpClient` is asked only when a contract says so.
+The reader below is asked first. A server is asked only when a contract says so.
 
 <Requests>
   <Phase when="a read">
@@ -223,7 +216,7 @@ The reader below is asked first. The `HttpClient` is asked only when a contract 
   </Phase>
   <Phase when="it reverts with `OffchainLookup(sender, urls, callData, callbackFunction, extraData)`">
     <Request to="program">`sender` has to be the contract that was called</Request>
-    <Request to="other" label="HttpClient" method="GET or POST">to each of `urls` in order, until one answers</Request>
+    <Request to="other" label="fetch" method="GET or POST">to each of `urls` in order, until one answers</Request>
     <Request to="node" label="Call.Reader" method="eth_call({ to: contract, data }, block)">`callbackFunction(response, extraData)`</Request>
     <Case when="it reverts with `OffchainLookup` again">the same, four lookups in all</Case>
   </Phase>

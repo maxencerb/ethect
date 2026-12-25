@@ -83,6 +83,7 @@ failure<Signer.Error>(
     UnknownChain: bare,
     Disconnected: bare,
     InvalidKey: bare,
+    MissingKey: [[{ variable: "PRIVATE_KEY" }]],
     UnknownBatch: bare,
     Unknown: bare,
     MissingNonce: [[{ nonce: 0 }], [{ nonce: 7 }]],

@@ -1,7 +1,5 @@
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Logger, Option, Semaphore, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Address, Call, RpcError, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -96,9 +94,7 @@ anvil("guides/custom-transports", (it) => {
     Effect.gen(function* () {
       const node = yield* AnvilNode.AnvilNode;
       const { lines, provide } = logs();
-      const LoggedHttp = Transport.layer(local.pipe(Transport.http(node.httpUrl), logged)).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      );
+      const LoggedHttp = Transport.layer(local.pipe(Transport.http(node.httpUrl), logged));
       const read = yield* Effect.all([Transport.chainId, Eth.blockNumber(), Call.chainId]).pipe(
         Effect.provide(LoggedHttp),
         provide,
@@ -113,9 +109,7 @@ anvil("guides/custom-transports", (it) => {
   it.effect("a wrap logs the failure of the node it is around", () =>
     Effect.gen(function* () {
       const { lines, provide } = logs();
-      const Away = Transport.layer(local.pipe(Transport.http(NOWHERE), logged)).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      );
+      const Away = Transport.layer(local.pipe(Transport.http(NOWHERE), logged));
       const error = yield* Eth.blockNumber().pipe(
         askedOnce,
         Effect.provide(Away),
@@ -135,9 +129,7 @@ anvil("guides/custom-transports", (it) => {
     Effect.gen(function* () {
       const node = yield* AnvilNode.AnvilNode;
       const { lines, provide } = logs();
-      const Both = Transport.layer(
-        local.pipe(Transport.webSocket(node.wsUrl), limited, watched),
-      ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+      const Both = Transport.layer(local.pipe(Transport.webSocket(node.wsUrl), limited, watched));
       const [height, taken] = yield* Effect.gen(function* () {
         const { opened } = yield* Transport.Subscriptions;
         return [
@@ -158,9 +150,7 @@ anvil("guides/custom-transports", (it) => {
     Effect.gen(function* () {
       const node = yield* AnvilNode.AnvilNode;
       const [from] = yield* Eth.accounts();
-      const Routed = Transport.layer(local.pipe(routed(NOWHERE, node.httpUrl))).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      );
+      const Routed = Transport.layer(local.pipe(routed(NOWHERE, node.httpUrl)));
       yield* Effect.gen(function* () {
         // a read: the first node is away, and the second one answers
         yield* Anvil.mine(1);

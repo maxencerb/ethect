@@ -11,7 +11,6 @@
  * and check each signature. The functions of `Safe` are what a program calls.
  */
 import type { DateTime, Layer, Redacted } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Http from "./queue/http.ts";
@@ -56,10 +55,9 @@ export interface Options {
 
 /**
  * Safe's own service: what is proposed here is what the owners see in Safe{Wallet}. It is asked
- * nothing until a transaction is proposed or looked for.
+ * nothing until a transaction is proposed or looked for, and then with the `fetch` of the platform.
  */
-export const layer: (options?: Options) => Layer.Layer<SafeQueue, never, HttpClient.HttpClient> =
-  Http.layer;
+export const layer: (options?: Options) => Layer.Layer<SafeQueue> = Http.layer;
 
 /** Kept by this program, and gone with it. */
 export const memory: Layer.Layer<SafeQueue> = Memory.memory;

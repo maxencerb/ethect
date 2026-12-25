@@ -9,19 +9,15 @@ ENS through its Universal Resolver, on the chain of the transport it is given.
 
 ## Usage
 
-```ts {9-12}
+```ts {8}
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 // ENS lives on mainnet, whatever chain the
 // app reads: it takes its own transport.
-const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
-);
+const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
 
 const address = await Ens.address("vitalik.eth").pipe(
   Effect.provide(Names),
@@ -34,9 +30,8 @@ const address = await Ens.address("vitalik.eth").pipe(
 The names keep their own transport. The reads of your app go to its chain, and the lookups to
 mainnet, in one program.
 
-```ts {9-10,12,16-17}
+```ts {8-9,11,15-16}
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { type Address, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -46,7 +41,7 @@ import { Eth } from "@ethect/core/rpc";
 const Base = Transport.layer(base);
 const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
 
-const App = Layer.merge(Base, Names).pipe(Layer.provide(FetchHttpClient.layer));
+const App = Layer.merge(Base, Names);
 
 const profile = (user: Address.Address) =>
   Effect.gen(function* () {
@@ -63,9 +58,8 @@ gives it to the names: one node, one URL, and a lookup leaves with the reads of 
 same time. Building it asks no node. It fails with `TransportUnknownChain` when mainnet is not in the
 list.
 
-```ts {8}
+```ts {7}
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -78,7 +72,6 @@ const App = Ens.layer().pipe(
       base,
     ]),
   ),
-  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -86,20 +79,17 @@ const App = Ens.layer().pipe(
 
 Read the URL as a secret. It is then in no failure, log or span, and no gateway is told it.
 
-```ts {8-11}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {6-9}
+import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-const Names = Layer.unwrap(
-  Effect.map(Config.Redacted("MAINNET_RPC_URL"), (url) =>
-    Ens.layer().pipe(
-      Layer.provide(Transport.layer(mainnet.pipe(Transport.http(url)))),
-    ),
+const Names = Ens.layer().pipe(
+  Layer.provide(
+    Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL"))),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 ### Only the servers you name
@@ -108,19 +98,15 @@ An [offchain name](/reference/ens/#offchain-names) is read from a server the own
 chose. `hosts` names the only ones to ask. Name them on a server that resolves what someone else
 typed: see [only some gateways](/reference/ens/#only-some-gateways).
 
-```ts {8}
+```ts {7}
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Names = Ens.layer({
   hosts: ["api.coinbase.com", "ipfs.io"], // *.base.eth, and avatars on IPFS
-}).pipe(
-  Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
-);
+}).pipe(Layer.provide(Transport.layer(mainnet)));
 ```
 
 ### Another resolver
@@ -128,9 +114,8 @@ const Names = Ens.layer({
 `resolver` replaces the Universal Resolver: for a chain that has one of its own, or for a test
 that deploys one.
 
-```ts {8}
+```ts {7}
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { type Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -138,7 +123,6 @@ import { Ens } from "@ethect/core/ens";
 const namesOn = (url: string, resolver: Address.Address) =>
   Ens.layer({ resolver }).pipe(
     Layer.provide(Transport.layer(mainnet.pipe(Transport.http(url)))),
-    Layer.provide(FetchHttpClient.layer),
   );
 ```
 
@@ -146,9 +130,8 @@ const namesOn = (url: string, resolver: Address.Address) =>
 
 An avatar on IPFS or Arweave is given as the URL of a gateway. Name yours.
 
-```ts {8-11}
+```ts {7-9}
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -158,21 +141,17 @@ const Names = Ens.layer({
     ipfs: "https://ipfs.example",
     arweave: "https://arweave.example",
   },
-}).pipe(
-  Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
-);
+}).pipe(Layer.provide(Transport.layer(mainnet)));
 ```
 
 ## Returns
 
-`Layer<Ens.Ens, never, Transport.Transport | Call.Reader | HttpClient>`
+`Layer<Ens.Ens, never, Transport.Transport | Call.Reader>`
 
 A layer that provides [the service](/reference/ens/#the-service). It needs a
-[`Transport`](/reference/transport/), which becomes the transport of the names, a
-[`Call.Reader`](/reference/call/reader/), which reads them, and Effect's `HttpClient`, which
-the gateways of offchain names and the metadata of NFT avatars are asked with.
-[`Transport.layer`](/reference/transport/layer/) gives the first two, and so does
+[`Transport`](/reference/transport/), which becomes the transport of the names, and a
+[`Call.Reader`](/reference/call/reader/), which reads them.
+[`Transport.layer`](/reference/transport/layer/) gives the two, and so does
 [`Transport.fromChains`](/reference/transport/chains/#fromchains) beside `Transport.chains`. `Ens.layer`
 itself cannot fail to be built.
 
@@ -235,8 +214,9 @@ metadata is followed only without `hosts`: Arweave's gateway answers with one.
 
 <Trace />
 
-Two services are asked: the [`Transport`](/reference/transport/) the layer was given, through
-[`Call.Reader`](/reference/call/reader/), and the `HttpClient`.
+The [`Transport`](/reference/transport/) the layer was given is asked, through
+[`Call.Reader`](/reference/call/reader/). The gateways of offchain names and the metadata of NFT
+avatars are asked with the `fetch` of the platform.
 
 <Requests>
   <Phase when="`Ens.layer(options)`">
@@ -246,13 +226,13 @@ Two services are asked: the [`Transport`](/reference/transport/) the layer was g
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>through the `Transport`</Request>
   </Phase>
   <Phase when="an offchain name">
-    <Request to="other" label="HttpClient" method="GET or POST">to the gateway the name's resolver names</Request>
+    <Request to="other" label="fetch" method="GET or POST">to the gateway the name's resolver names</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data: the call back }, "latest")'>through the `Transport`</Request>
   </Phase>
   <Phase when="an avatar that is an NFT">
     <Request to="node" label="Transport" method="eth_chainId">once if the transport has no known chain</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: the contract of the token, data }, "latest")'>through the `Transport`</Request>
-    <Request to="other" label="HttpClient" method="GET">of the token's metadata</Request>
+    <Request to="other" label="fetch" method="GET">of the token's metadata</Request>
   </Phase>
 </Requests>
 

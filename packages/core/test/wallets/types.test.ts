@@ -1,6 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Duration, Effect, Layer, type Scope, type Stream } from "effect";
-import type { HttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
   type Address,
@@ -253,9 +252,7 @@ describe("types of Signer.connected", () => {
         | Connection.Connection
         | Wallets.Wallets
         | Transport.Chains
-        | Call.Reader,
-        never,
-        HttpClient.HttpClient
+        | Call.Reader
       >
     >();
     // without the connection it follows, it is not built

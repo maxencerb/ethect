@@ -1,6 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect } from "effect";
 import { createPublicClient, http } from "viem";
 import { type Address, Call, type Hex, type TransportError } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
@@ -15,8 +14,7 @@ import { get, GOLD, honest, json, prices, serve, signed, SILVER } from "./gatewa
 // neither is in `ccipRead.test.ts`.
 
 /** `Call.ccipRead` over the reader in context, for the hosts named, with the client `fetch` is. */
-const reads = (hosts: ReadonlyArray<string>) =>
-  Call.ccipRead({ hosts }).pipe(Layer.provide(FetchHttpClient.layer));
+const reads = (hosts: ReadonlyArray<string>) => Call.ccipRead({ hosts });
 
 const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.map(Effect.flip(effect), (error) => error as TransportError.TransportError);

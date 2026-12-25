@@ -32,10 +32,10 @@ const errorsOf = (fn: Fn.Any) => fn["~@ethect/core/Fn"].errors;
 
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
-const totalAssets = Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 });
+const totalAssets = Fn.view("totalAssets", { outputs: Abi.uint256 });
 const Small = Contract.make({
   deposit,
   totalAssets,
@@ -150,7 +150,7 @@ describe("Contract.make", () => {
 
   describe("a definition given under then", () => {
     // Under `then`, a definition would make the record thenable: `await` would call it.
-    const then = Fn.view<[amount: _]>()("then", { inputs: [Abi.uint256], output: Abi.uint256 });
+    const then = Fn.view<[amount: _]>()("then", { inputs: [Abi.uint256], outputs: Abi.uint256 });
 
     it("is under its kind and its signature, and nothing is under then", () => {
       // oxlint-disable-next-line unicorn/no-thenable

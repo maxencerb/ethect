@@ -9,9 +9,8 @@ ethect is built on [Effect](https://effect.website). You need five ideas from it
 a counterpart in the `async` code you already write. The example reads a balance, sends a
 transfer and handles one failure: the five are numbered in it.
 
-```ts title="pay.ts" {9-10,12-14,17-20,23-24,35-39}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts title="pay.ts" {8-9,11-13,16-18,22-23,28-31}
+import { Effect, Layer } from "effect";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -33,16 +32,10 @@ const pay = (amount: bigint) =>
   );
 
 // 4. What the program needs: a node, and someone who signs.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
 
 // 5. It runs here, once, and gives a `Promise`.
 const message = await pay(1_000_000n).pipe(
@@ -131,9 +124,8 @@ The third type parameter is what a program needs: a `Transport` and the `Call.Re
 runs reads over it to read, and the `Sender` of a signer as well to send. Neither is an argument. `Effect.provide` gives them once, where the
 program runs.
 
-```ts {9-12,17-19,21,24}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {8-11,16,18,21}
+import { Effect } from "effect";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -146,11 +138,9 @@ const read = Erc20(USDC).balanceOf(TO);
 const send = Erc20(USDC).transfer(TO, 1_000_000n).pipe(Tx.send);
 // Effect<Receipt, …, Sender | Transport>
 
-// A layer builds services. This one builds the
-// `Transport` and its reader, given `fetch`.
-const Node = Transport.layer(mainnet).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+// A layer builds services. This one builds
+// the `Transport` and its reader.
+const Node = Transport.layer(mainnet);
 
 const balance = await read.pipe(Effect.provide(Node), Effect.runPromise);
 // @ts-expect-error a send needs a Signer too:
@@ -160,8 +150,8 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
 
 - **The program names no URL and no key.** The same program runs over HTTP, a WebSocket or a
   wallet: see [Choose a transport](/guides/transports/).
-- **`Layer.unwrap`**, in `pay.ts`, is a layer built by an effect. There the effect reads two
-  secrets from the environment with `Config.Redacted`, so neither is ever a plain string.
+- **`privateKeyFromEnv` and `httpFromEnv`**, in `pay.ts`, read a key and a URL from the environment
+  when the layer is built. Both are secrets: neither is ever a plain string.
 - **`Layer.merge(a, b)`** is both layers, and `Layer.provide` gives a layer what it needs.
 
 ### The compiler names what is missing
@@ -170,18 +160,17 @@ A program that lacks something does not compile where it runs, at `Effect.runPro
 line of the error names a service:
 
 ```txt wrap
-Type 'HttpClient' is not assignable to type 'never'
+Type 'Transport' is not assignable to type 'never'
 ```
 
-Run without a type check, the program stops with `Service not found: effect/HttpClient`. On a
+Run without a type check, the program stops with `Service not found: @ethect/core/Transport`. On a
 `ManagedRuntime`, the line ends with what the runtime holds in place of `never`.
 
 | The error says | You provide |
 | --- | --- |
-| `HttpClient` | `FetchHttpClient.layer`, after the transport |
 | `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node. In a program that holds several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
 | `Subscriptions` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain: a transport that can push |
-| `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
+| `HttpClient` | `FetchHttpClient.layer`, after a [`Transport.httpClient`](/reference/transport/http/#httpclient) |
 | `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
 | `Sender`, `Signer` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
 | `Connection` | [`Connection.remembered()`](/reference/connection/remembered/), or [`Connection.layer()`](/reference/connection/layer/) in a test |
@@ -193,8 +182,8 @@ Run without a type check, the program stops with `Service not found: effect/Http
 - **A write without `Tx.send`** is a call that is not sent. Under `yield*` it has an error of its own:
   `Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator`.
 - **Order matters.** A layer gets what it needs from the layers provided after it:
-  `program.pipe(Effect.provide(Transport.layer(chain)), Effect.provide(FetchHttpClient.layer))`. In
-  the other order, the transport still lacks its `HttpClient`.
+  `program.pipe(Effect.provide(Ens.layer()), Effect.provide(Transport.layer(chain)))`. In the other
+  order, the names still lack their `Transport`.
 - **One at a time.** That line names one service of several, and the line above it lists them:
   `Type 'Sender | Transport'`. Add a layer, and read the next one.
 

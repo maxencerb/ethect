@@ -2,7 +2,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Blob, type Hash, type Hex } from "../../src/index.ts";
 import { blobOf, first, library, Recorded, second, sidecarOf } from "../fixtures/blobs.ts";
 
@@ -26,9 +25,7 @@ const serving = (blobs: Readonly<Record<string, Hex.Hex>>) =>
     (server) => Effect.sync(() => server.close()),
   ).pipe(
     Effect.map((server) =>
-      Blob.beacon(`http://127.0.0.1:${(server.address() as AddressInfo).port}`).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      ),
+      Blob.beacon(`http://127.0.0.1:${(server.address() as AddressInfo).port}`),
     ),
   );
 

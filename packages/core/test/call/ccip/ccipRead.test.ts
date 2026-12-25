@@ -242,7 +242,7 @@ describe("a server with no answer, in a read by Call.ccipRead", () => {
 describe("a function with a rule, read by Call.ccipRead", () => {
   const priceOf = Fn.view<[id: bigint]>()("priceOf", {
     inputs: [Abi.uint256],
-    output: Abi.bytes32,
+    outputs: Abi.bytes32,
     cache: { timeToLive: () => "1 minute" },
   });
   const twice = (http: FakeHttp.FakeHttp) => {

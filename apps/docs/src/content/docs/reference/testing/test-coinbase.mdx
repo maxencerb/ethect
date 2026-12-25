@@ -23,11 +23,10 @@ import { TestCoinbase } from "@ethect/core/testing";
 
 A payment the user approves, then one whose popup the browser blocks.
 
-```ts title="coinbase.test.ts" {27-40,48}
+```ts title="coinbase.test.ts" {26-39,47}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { Connection, Signer, Transport, Tx, Wallets } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -41,7 +40,7 @@ const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 
 layer(Layer.provideMerge(Http, Node), {
   buildPerTest: true,
@@ -151,7 +150,7 @@ const approvesAndLeaves = (
 
 | Member | Type | Does |
 | --- | --- | --- |
-| `layer` | `Layer<Popup \| HttpClient>` | The popup, and the nodes the wallet names. For [`CoinbaseWallet.onPopup`](/reference/coinbase/#onpopup). |
+| `layer` | `Layer<Popup>` | The popup, and the nodes the wallet names. For [`CoinbaseWallet.onPopup`](/reference/coinbase/#onpopup). |
 | `wallet` | [`TestWallet`](/reference/testing/test-wallet/#returns) | The wallet behind the popup: its `requests`, its accounts, its chain. |
 | `opened` | `Effect<number>` | How many popups were opened. |
 | `block(blocked)` | `Effect<void>` | With `true`, the browser blocks every popup from now on. With `false`, it lets them open again. |
@@ -236,6 +235,6 @@ Methods that wait for an answer until `coinbase.wallet.unlock`, or until the pop
     <Request to="program" method='"PopupUnload"'>the popup is closed</Request>
   </Phase>
   <Phase when="`wallet_getCallsStatus`, or a read through the provider">
-    <Request to="node" label="Transport">asked through the `HttpClient` of `coinbase.layer`: no network</Request>
+    <Request to="node" label="Transport">asked through the `fetch` of `coinbase.layer`: no network</Request>
   </Phase>
 </Requests>

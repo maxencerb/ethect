@@ -114,7 +114,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // Not a standard: WETH takes ether with `deposit()`.
 const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
 });
 
 const balance: Call.Read<bigint> = Erc20(USDC).balanceOf(USER);
@@ -258,7 +258,7 @@ const failure = Schema.decodeUnknownSync(Call.Error)({
 // "Panic 0x11: an arithmetic operation overflowed or underflowed"
 ```
 
-A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 reverted without data`,
+A revert says which read it was in its message, `symbol() at 0xa0b8…eb48 reverted without data: …`,
 and on the first line of its stack. [Find the read that failed](/guides/errors/#find-the-read-that-failed)
 shows how to get the line of your program under it.
 

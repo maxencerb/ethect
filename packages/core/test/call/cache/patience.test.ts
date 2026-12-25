@@ -12,7 +12,7 @@ import { TOKEN } from "../reads.ts";
 /** A function that returns its argument, kept for a minute. */
 const echo = Fn.view<[value: bigint]>()("echo", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   cache: { timeToLive: "1 minute" },
 });
 

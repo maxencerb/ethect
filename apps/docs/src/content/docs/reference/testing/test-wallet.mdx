@@ -36,11 +36,10 @@ import { TestWallet } from "@ethect/core/testing";
 
 A transfer, sent when the user approves and not sent when they refuse.
 
-```ts title="transfer.test.ts" {25,27,41-45}
+```ts title="transfer.test.ts" {24,26,40-43}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Eip1193, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth, Wallet } from "@ethect/core/rpc";
@@ -52,7 +51,7 @@ const Http = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, (node) =>
     Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 const Chain = Layer.provideMerge(Http, Node);
 
 layer(Chain, { buildPerTest: true, excludeTestServices: true })(

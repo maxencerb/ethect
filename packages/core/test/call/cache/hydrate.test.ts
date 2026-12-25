@@ -22,7 +22,7 @@ const AT = "0x00000000000000000000000000000000000000a1" as Address.Address;
 const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
   Fn.view<[value: bigint]>()("echo", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     ...(cache !== undefined && { cache }),
   });
 
@@ -111,8 +111,8 @@ describe("a read takes what was hydrated", () => {
   it.effect("Fn.firstOf never looks, with an entry under the key of its first function", () =>
     Effect.gen(function* () {
       const forever = { timeToLive: "Infinity" } as const;
-      const asset = Fn.view()("asset", { inputs: [], output: Abi.address, cache: forever });
-      const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+      const asset = Fn.view("asset", { outputs: Abi.address, cache: forever });
+      const underlying = Fn.view("underlying", { outputs: Abi.address });
       const assetOf = Fn.firstOf([asset, underlying], { cache: forever });
       const server = machine({ contract: () => FakeNode.word(0xa1) });
       const sent = wire(yield* server.run(Effect.andThen(asset().at(AT), Call.dehydrate)));

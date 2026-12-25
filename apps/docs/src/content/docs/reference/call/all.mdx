@@ -16,7 +16,6 @@ What is kept is taken from memory. The other calls leave with the reads run besi
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -27,11 +26,7 @@ const token = await Call.all({
   symbol: Erc20(USDC).symbol(),
   decimals: Erc20(USDC).decimals(),
   balance: Erc20(USDC).balanceOf(USER),
-}).pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
+}).pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
 ```
 
 `token.symbol` is `"USDC"`, `token.decimals` is `6`, and `token.balance` is a `bigint` in

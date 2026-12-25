@@ -30,9 +30,12 @@ const safeTransferFromWithData = Fn.payable<[from: _, to: _, tokenId: _, data: _
   { inputs: [address, address, uint256, bytes] },
 );
 
-export const balanceOf = Fn.view<[owner: _]>()("balanceOf", { inputs: [address], output: uint256 });
+export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
+  inputs: [address],
+  outputs: uint256,
+});
 
-export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", { inputs: [uint256], output: address });
+export const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", { inputs: [uint256], outputs: address });
 
 export const transferFrom = Fn.payable<[from: _, to: _, tokenId: _]>()("transferFrom", {
   inputs: [address, address, uint256],
@@ -48,38 +51,38 @@ export const setApprovalForAll = Fn.nonpayable<[operator: _, approved: _]>()("se
 
 export const getApproved = Fn.view<[tokenId: _]>()("getApproved", {
   inputs: [uint256],
-  output: address,
+  outputs: address,
 });
 
 export const isApprovedForAll = Fn.view<[owner: _, operator: _]>()("isApprovedForAll", {
   inputs: [address, address],
-  output: bool,
+  outputs: bool,
 });
 
 // ERC-165, which the standard requires
 export const supportsInterface = Fn.view<[interfaceId: _]>()("supportsInterface", {
   inputs: [bytes4],
-  output: bool,
+  outputs: bool,
 });
 
 // the optional metadata extension
-export const name = Fn.view()("name", { inputs: [], output: string });
+export const name = Fn.view("name", { outputs: string });
 
-export const symbol = Fn.view()("symbol", { inputs: [], output: string });
+export const symbol = Fn.view("symbol", { outputs: string });
 
-export const tokenURI = Fn.view<[tokenId: _]>()("tokenURI", { inputs: [uint256], output: string });
+export const tokenURI = Fn.view<[tokenId: _]>()("tokenURI", { inputs: [uint256], outputs: string });
 
 // the optional enumeration extension
-export const totalSupply = Fn.view()("totalSupply", { inputs: [], output: uint256 });
+export const totalSupply = Fn.view("totalSupply", { outputs: uint256 });
 
 export const tokenByIndex = Fn.view<[index: _]>()("tokenByIndex", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const tokenOfOwnerByIndex = Fn.view<[owner: _, index: _]>()("tokenOfOwnerByIndex", {
   inputs: [address, uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const Transfer = Ev.make("Transfer", {

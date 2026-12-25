@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { getContractAddress } from "viem";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../../src/crypto/Signature.ts";
@@ -128,13 +128,11 @@ anvil("Tx.simulate", (it) => {
       const probe = yield* deploy(CompiledProbe);
       const { httpUrl } = yield* AnvilNode.AnvilNode;
       const batches: Array<ReadonlyArray<string>> = [];
-      const decoder = new TextDecoder();
-      const recorded = HttpClient.tapRequest((request) =>
-        Effect.sync(() => {
-          const body = JSON.parse(decoder.decode((request.body as { body: Uint8Array }).body));
-          batches.push(body.map(({ method }: { method: string }) => method));
-        }),
-      );
+      const recorded: typeof fetch = (input, init) => {
+        const body = JSON.parse(init?.body as string) as ReadonlyArray<{ readonly method: string }>;
+        batches.push(body.map(({ method }) => method));
+        return fetch(input, init);
+      };
       const { results } = yield* Tx.simulate(
         [
           { to: probe, data: Probe.set(7n) },
@@ -143,8 +141,7 @@ anvil("Tx.simulate", (it) => {
         { from: bob },
       ).pipe(
         Effect.provide(alone(Transport.http(httpUrl, { batch: {} }))),
-        Effect.updateService(HttpClient.HttpClient, recorded),
-        Effect.provide(FetchHttpClient.layer),
+        Effect.provideService(FetchHttpClient.Fetch, recorded),
       );
       // the executor's answer, for an account: it waited for no request more
       assert.deepStrictEqual(results, [0n, 7n]);

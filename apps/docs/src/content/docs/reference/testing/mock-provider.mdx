@@ -210,7 +210,7 @@ import { Err } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
-class Paused extends Err.make("EnforcedPause", {}) {}
+class Paused extends Err.make("EnforcedPause") {}
 
 const reverting = MockProvider.handler(Eth.call, () =>
   Effect.gen(function* () {
