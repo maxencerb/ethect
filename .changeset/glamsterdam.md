@@ -4,7 +4,7 @@
 
 pr: #126
 
-**Ready for the Glamsterdam fork, on mainnet from 26 January 2027: a program that works before it works after it.**
+**Ready for the Glamsterdam fork, on mainnet from 26 January 2027: the gas that a signer with a key measures covers the new prices.**
 
 Ether that moves leaves a log from then on: an ERC-20 `Transfer`, from one address.
 
