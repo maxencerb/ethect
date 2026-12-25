@@ -13,8 +13,8 @@ const DEV = import.meta.env.DEV;
 
 // `vp dev` runs on a local chain, a build on mainnet. VITE_RPC_URL is your own node.
 const url = import.meta.env["VITE_RPC_URL"] as string | undefined;
-const on = DEV ? anvil : mainnet;
-export const chain = url ? on.pipe(Transport.http(url)) : on;
+const network = DEV ? anvil : mainnet;
+export const chain = network.pipe(url ? Transport.http(url) : Transport.publicNode);
 
 /** Reads from the node of the chain. */
 const Network = Transport.layer(chain);

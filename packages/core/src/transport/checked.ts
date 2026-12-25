@@ -56,7 +56,7 @@ type Said = Result.Result<number, Error>;
  * `here`. All of them share the one answer. The question ends with the scope.
  */
 export const checked = Effect.fnUntraced(function* (
-  chain: Chain.Any,
+  chain: Chain.Chain,
   node: Node,
   request: Transport["Service"]["request"],
 ): Effect.fn.Return<{ readonly through: Through; readonly here: Here }, never, Scope.Scope> {

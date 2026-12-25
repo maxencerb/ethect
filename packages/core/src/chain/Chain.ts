@@ -73,25 +73,11 @@ export interface Fields {
 }
 
 /**
- * A chain, alone or with a transport: what reads a chain whichever way it is reached is given
- * one. A connector is, and puts its transport in place of any the chain had.
+ * A chain. It has no node: it is piped into a transport to say how it is reached,
+ * `base.pipe(Transport.http(url))`, and that is the same chain with its node, a
+ * `Transport.Connected`. `Transport.layer` and `Transport.chains` take no other.
  */
-export interface Any extends Fields, Pipeable.Pipeable {
-  /** How the chain is reached, once a connector said it: see `Transport.Connected`. */
-  readonly transport?: unknown;
-}
-
-/**
- * A chain alone. It is piped into a transport to say how it is reached:
- * `base.pipe(Transport.http(url))`, which is a `Transport.Connected` and no longer a `Chain`.
- */
-export interface Chain extends Any {
-  /**
-   * A chain alone has no transport: `Transport.layer` and `Transport.chains` do not take one,
-   * and the chain a connector gives is a `Transport.Connected`.
-   */
-  readonly transport?: never;
-}
+export interface Chain extends Fields, Pipeable.Pipeable {}
 
 /**
  * A chain of the OP Stack: it says which chain it settles on, and where its contracts are there.

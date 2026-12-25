@@ -39,7 +39,7 @@ interface Files {
 export const terminal = Effect.fnUntraced(function* (
   page: string,
   names: ReadonlyArray<string>,
-  chains?: { readonly mainnet: Chain.Any; readonly base: Chain.Any },
+  chains?: { readonly mainnet: Chain.Chain; readonly base: Chain.Chain },
   edit: (code: string) => string = (code) => code,
 ) {
   const folder = yield* Effect.acquireRelease(

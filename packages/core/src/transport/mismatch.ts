@@ -11,7 +11,7 @@ import type { Error } from "./service.ts";
 export const isMismatch = (error: Error): boolean => error.reason._tag === "WrongChain";
 
 /** The failure of a request over the transport `name`, given for `chain` and on another one. */
-export const mismatch = (chain: Chain.Any, name: string, actual: number): TransportError =>
+export const mismatch = (chain: Chain.Chain, name: string, actual: number): TransportError =>
   new TransportError({
     reason: { _tag: "WrongChain", expected: chain.id, actual },
     message: `The transport ${name} given for ${called(chain)} is on chain ${actual}`,
@@ -20,7 +20,7 @@ export const mismatch = (chain: Chain.Any, name: string, actual: number): Transp
 const moved = new WeakSet<Error>();
 
 /** The same failure, of a wallet, which its user moved to another chain. */
-export const away = (chain: Chain.Any, name: string, actual: number): TransportError => {
+export const away = (chain: Chain.Chain, name: string, actual: number): TransportError => {
   const error = mismatch(chain, name, actual);
   moved.add(error);
   return error;

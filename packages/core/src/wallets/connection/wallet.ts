@@ -114,7 +114,7 @@ export const answer = (
  * A chain as a wallet is offered it (EIP-3085): its public URLs, and never the transport the
  * program reaches it with, whose URL may hold a key.
  */
-const offered = (chain: Chain.Any) => ({
+const offered = (chain: Chain.Chain) => ({
   chainId: chain.id,
   chainName: chain.name,
   nativeCurrency: chain.nativeCurrency,
@@ -125,7 +125,7 @@ const offered = (chain: Chain.Any) => ({
 });
 
 /** Offers a chain to the wallet. Rainbow says -32003 when the user refuses it, and not 4001. */
-const add = (chain: Chain.Any) =>
+const add = (chain: Chain.Chain) =>
   Effect.catchReason(
     Wallet.addEthereumChain(offered(chain)),
     "RpcError",
@@ -142,7 +142,7 @@ const add = (chain: Chain.Any) =>
  * `Chain` says what it is. Each of the three requests goes through `prompting`.
  */
 export const switchTo = (
-  chain: number | Chain.Any,
+  chain: number | Chain.Chain,
   prompting: Prompting,
 ): Effect.Effect<void, SignerRejected | SignerError, Transport> => {
   const id = typeof chain === "number" ? chain : chain.id;

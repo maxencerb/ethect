@@ -9,13 +9,13 @@ import { Pay } from "./Pay.ts";
 // nothing for ten seconds, it does not answer.
 const url = import.meta.env["VITE_RPC_URL"];
 const network = import.meta.env.DEV ? anvil : mainnet;
-const chain = url ? network.pipe(Transport.http(url, { timeout: "10 seconds" })) : network;
+const node = url ? Transport.http(url, { timeout: "10 seconds" }) : Transport.publicNode;
 
 // The page is a layer too. What it needs of a wallet and of a chain are the layers below it.
 BrowserHost.mount(Pay, {}, document.getElementById("app")!).pipe(
   // The wallets that are installed, and the one that is connected, also at the next visit.
   Layer.provide(Connection.page({ wallets: Wallets.browser })),
-  Layer.provide(Transport.layer(chain)),
+  Layer.provide(Transport.layer(network.pipe(node))),
   Layer.provide(FetchHttpClient.layer),
   Layer.launch,
   Effect.runFork,

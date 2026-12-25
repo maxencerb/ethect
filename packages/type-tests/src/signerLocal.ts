@@ -25,7 +25,7 @@ expectType<Same<TypedData.TypedData, Signer.TypedData>>();
 
 // --- a key from the environment --------------------------------------------------------------
 // a key is read as a secret and given as it is: the layer fails on a value that is no key
-const Script = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const Script = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 expectType<Same<Layer.Error<typeof Script>, Signer.Error>>();
 // it signs messages, it sends, it signs authorizations, and any 32 bytes
 type Local = Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests;
@@ -127,7 +127,7 @@ const login = Signer.signMessage("Sign in").pipe(Effect.provide(SignOnly.private
 expectType<Same<typeof login, Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, never>>>();
 type Alone = Signer.Signer | Signer.Authorizer | Signer.Digests;
 expectType<Same<ReturnType<typeof SignOnly.privateKey>, Layer.Layer<Alone, Signer.Error>>>();
-expectType<Same<ReturnType<typeof SignOnly.privateKeyFromEnv>, Layer.Layer<Alone, Signer.Error>>>();
+expectType<Same<ReturnType<typeof SignOnly.privateKeyConfig>, Layer.Layer<Alone, Signer.Error>>>();
 const signsAlone: SignOnly.Account = {
   address: treasury,
   signMessage: kmsSign,

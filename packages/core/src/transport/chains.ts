@@ -164,7 +164,7 @@ export const bareChains = <const Entries extends ReadonlyArray<Connected<any, an
       let released = false;
       yield* Effect.addFinalizer(() => Effect.sync(() => void (released = true)));
       /** The transport of a chain that is used after the layer was released: it says so. */
-      const over = (chain: Chain.Any) =>
+      const over = (chain: Chain.Chain) =>
         Context.make(Transport, { request: () => Effect.fail(closedOf(chain)) });
       const known = byId.size === 0 ? "no chain" : [...byId.values()].map(called).join(", ");
       return Chains.of({
@@ -194,7 +194,7 @@ export const bareChains = <const Entries extends ReadonlyArray<Connected<any, an
  * `TransportUnknownChain`.
  */
 export const fromChains = (
-  chain: Chain.Any | number,
+  chain: Chain.Chain | number,
 ): Layer.Layer<Transport, TransportUnknownChain, Chains> =>
   Layer.effectContext(
     Chains.use((chains) => chains.get(typeof chain === "number" ? chain : chain.id)),
@@ -214,7 +214,7 @@ type InsideEffect = Effect.Effect<unknown, unknown, Transport>;
  * was given.
  */
 export const on =
-  (chain: Chain.Any | number) =>
+  (chain: Chain.Chain | number) =>
   <Self extends Effect.Effect<any, any, any> | Stream.Stream<any, any, any>>(
     self: Self,
   ): On<Self> => {

@@ -173,7 +173,7 @@ describe("Transport.wrapSubscriptions", () => {
       const open = chain(1, { rpc: { http: ["https://public.example"] } });
       for (const wrapped of [
         chain(1).pipe(Transport.http("https://a.example"), watched),
-        open.pipe(watched),
+        open.pipe(Transport.publicNode, watched),
       ]) {
         yield* Effect.gen(function* () {
           assert.isFalse(yield* canPush);

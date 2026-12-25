@@ -47,7 +47,7 @@ export const wrapSubscriptions =
   <Model = undefined, R = never, RInit = never>(wrapping: {
     readonly init?: (where: {
       /** The chain the transport is for. */
-      readonly chain: Chain.Any;
+      readonly chain: Chain.Chain;
       /** Where the transport goes, and never its URL: see `Transport.Self`. */
       readonly transport: string;
     }) => Effect.Effect<Model, never, RInit | Scope.Scope>;

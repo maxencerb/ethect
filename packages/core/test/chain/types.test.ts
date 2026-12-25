@@ -134,13 +134,10 @@ describe("types of blocks and chains", () => {
     expectTypeOf(base).toEqualTypeOf<Chain.OpStack>();
     expectTypeOf<Chain.OpStack>().toExtend<Chain.Chain>();
     expectTypeOf<Chain.Chain>().not.toExtend<Chain.OpStack>();
-    // a chain alone says that it has no transport, and one with a transport is no chain alone
-    expectTypeOf<Chain.Chain["transport"]>().toEqualTypeOf<undefined>();
-    expectTypeOf<Chain.Any["transport"]>().toEqualTypeOf<unknown>();
-    expectTypeOf<Chain.Chain>().toExtend<Chain.Any>();
+    // a chain with its transport is that chain still, and one alone has none
     const connected = base.pipe(Transport.http("https://base.example"));
-    expectTypeOf(connected).toExtend<Chain.Any>();
-    expectTypeOf(connected).not.toExtend<Chain.Chain>();
+    expectTypeOf(connected).toExtend<Chain.Chain>();
+    expectTypeOf<Chain.Chain>().not.toExtend<Transport.Connected<any, any>>();
     // a connector takes either, and puts its transport in place of any the chain had
     expectTypeOf(connected.pipe(Transport.webSocket("wss://base.example"))).toEqualTypeOf<
       ReturnType<ReturnType<typeof Transport.webSocket>>

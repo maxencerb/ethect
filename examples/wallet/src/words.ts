@@ -16,7 +16,7 @@ export interface Words {
   readonly yes?: string;
 }
 
-export const chainOf = (chainId: number): Chain.Any | undefined =>
+export const chainOf = (chainId: number): Chain.Chain | undefined =>
   chains.find(({ id }) => id === chainId);
 
 /** `0x7099…79C8`. Two addresses can look the same this way: the whole one is always beside it. */

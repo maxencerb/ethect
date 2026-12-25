@@ -346,7 +346,7 @@ describe("a yes", () => {
   it.effect("rejected after a preview that failed tells the app what the preview said", () =>
     Effect.gen(function* () {
       const { relay, wallet } = yield* setUp;
-      const refusal = (offers: ReadonlyArray<ReadonlyArray<Chain.Any>>) =>
+      const refusal = (offers: ReadonlyArray<ReadonlyArray<Chain.Chain>>) =>
         Effect.gen(function* () {
           const { answer, uri } = yield* Dapp.show(relay, Dapp.wishing([10]));
           yield* wallet.pair(uri);

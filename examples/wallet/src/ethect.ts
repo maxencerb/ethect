@@ -10,7 +10,8 @@ import { Wallet } from "@ethect/walletconnect/wallet";
 const { DEV, VITE_RPC_URL, VITE_BASE_RPC_URL, VITE_RELAY_URL, VITE_REOWN_PROJECT_ID } = import.meta
   .env as { readonly DEV: boolean } & Record<string, string | undefined>;
 
-const on = (chain: Chain.Chain, url?: string) => (url ? chain.pipe(Transport.http(url)) : chain);
+const on = (chain: Chain.Chain, url?: string) =>
+  chain.pipe(url ? Transport.http(url) : Transport.publicNode);
 
 /** The chains of the wallet. `vp dev` has a local one. */
 export const chains = DEV

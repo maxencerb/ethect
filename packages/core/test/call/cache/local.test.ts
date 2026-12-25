@@ -16,7 +16,7 @@ const decimals = Fn.view("decimals", {
 const read = decimals().at(AT);
 
 /** A fresh node given for `chain`, whose contracts answer `value`: a node a test starts. */
-const started = (chain: Chain.Any, value: number) => {
+const started = (chain: Chain.Chain, value: number) => {
   const node = FakeNode.make({ chainId: chain.id, contract: () => FakeNode.word(value) });
   register(node.transport, chain);
   return node;

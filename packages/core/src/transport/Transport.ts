@@ -192,7 +192,7 @@ export interface PushConnection {
  * transport needs, such as the `HttpClient` of `Transport.http`, and `Provided` what it
  * gives: `Transport`, and `Subscriptions` too when it can push.
  */
-export interface Connected<R = never, Provided = Transport> extends Chain.Any {
+export interface Connected<R = never, Provided = Transport> extends Chain.Chain {
   readonly transport: Layer.Layer<Provided, never, R>;
 }
 
@@ -203,7 +203,7 @@ export interface Connected<R = never, Provided = Transport> extends Chain.Any {
  * compile where a layer is wanted.
  */
 export type Connector<R = never, Provided = Transport> = (
-  chain: Chain.Any,
+  chain: Chain.Chain,
 ) => Connected<R, Provided>;
 
 /** What the transport of a chain needs: an `HttpClient` for one over HTTP. */
@@ -263,7 +263,7 @@ export interface Retrying {
  */
 export interface Self<Model> {
   /** The chain the transport is for. */
-  readonly chain: Chain.Any;
+  readonly chain: Chain.Chain;
   /**
    * Where the transport goes, and never its URL: the host of the URL, `<redacted>` for a
    * secret one, `ipc`, `eip1193`, `custom` for a layer of your own, and

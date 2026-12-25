@@ -312,7 +312,7 @@ describe("the chains of @ethect/core/chains", () => {
     (name) => {
       const source = readFileSync(new URL(`../src/chains/${name}.ts`, import.meta.url), "utf8");
       const { host } = new URL(chains[name].rpc.http[0]!);
-      assert.include(source, `Given no transport, it is read at a public node: \`${host}\`.\n */`);
+      assert.include(source, `Its \`Transport.publicNode\` is \`${host}\`.\n */`);
     },
   );
 

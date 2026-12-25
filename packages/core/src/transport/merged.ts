@@ -46,7 +46,7 @@ export interface Assembled {
  * What it needs is needed by the transport, and what it opens is closed with it.
  */
 export const assembled = <R>(
-  chain: Chain.Any,
+  chain: Chain.Chain,
   members: ReadonlyArray<Connected<any, any>>,
   node: Node,
   assemble: (

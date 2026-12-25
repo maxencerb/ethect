@@ -45,7 +45,12 @@ const node = Layer.effect(Anvil)(
 
 /** The node, as the only chain of the app and of the wallet. */
 const chains = Layer.unwrap(
-  Anvil.useSync((anvil) => Layer.merge(Transport.layer(anvil), Transport.chains([anvil]))),
+  Anvil.useSync((anvil) =>
+    Layer.merge(
+      Transport.layer(anvil.pipe(Transport.publicNode)),
+      Transport.chains([anvil.pipe(Transport.publicNode)]),
+    ),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(node));
 
 const sides = Layer.unwrap(
@@ -180,7 +185,7 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
         const pay = Tx.submit({ to: carol, value: 5n });
         const inOtherTab = pay.pipe(
           Effect.provide(Signer.privateKey(KEY)),
-          Effect.provide(Layer.fresh(Transport.layer(anvil))),
+          Effect.provide(Layer.fresh(Transport.layer(anvil.pipe(Transport.publicNode)))),
           Effect.provide(FetchHttpClient.layer),
         );
         yield* Effect.acquireRelease(AnvilRpc.setAutomine(false), () =>
