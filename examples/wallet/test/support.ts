@@ -4,7 +4,7 @@ import { Effect, Layer, ManagedRuntime, Scope } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Socket } from "effect/socket";
 import type { BrowserContext, Page } from "playwright";
-import { type Chain, Transport } from "@ethect/core";
+import type { Chain } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { AnvilNode } from "@ethect/core/testing";
 import { WalletConnect } from "@ethect/walletconnect";

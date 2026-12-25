@@ -214,6 +214,7 @@ export const signOut = (request: Request): Response => {
 ```
 ```ts title="server.ts"
 import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
@@ -225,7 +226,9 @@ export const site = new URL(process.env["SITE_URL"] ?? "http://localhost:3000");
 export const chain = mainnet;
 
 // For ONE server process. For two, or serverless, see "Several servers".
-const Server = Layer.merge(Siwe.Nonces.memory(), Transport.layer(chain));
+const Server = Layer.merge(Siwe.Nonces.memory(), Transport.layer(chain)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 export const runtime = ManagedRuntime.make(Server);
 
 // The sessions, in memory too. Each lasts a day.

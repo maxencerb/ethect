@@ -44,6 +44,7 @@ You need four things:
 ```ts title="wallet.ts"
 import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
@@ -93,8 +94,10 @@ const App = Layer.effectDiscard(
   ),
   Layer.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
   Layer.provide(Wallets.storage), // where sessions are kept
-  Layer.provide(FetchHttpClient.layer),
-  // how a socket is opened
+  Layer.provide([
+    FetchHttpClient.layer, // the nodes are asked over HTTP
+    Socket.layerWebSocketConstructorGlobal, // the relay, over a socket
+  ]),
 );
 
 export const runtime = ManagedRuntime.make(App);
