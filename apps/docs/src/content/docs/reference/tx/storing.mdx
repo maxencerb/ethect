@@ -29,7 +29,7 @@ const resume = Effect.gen(function* () {
 Remove it when the wait says it is over: it gives the receipts, or
 [`Tx.isOutcome`](/reference/tx/failures/#txisoutcome) is `true` for its failure. Keep it
 otherwise, to ask again. [A button with steps](/guides/transaction-button/#a-reload) does both.
-[`Tx.sendOnce`](/reference/tx/send-once/) does all of it, in a `KeyValueStore`.
+[`Tx.sendOnce`](/reference/tx/send-once/) does all of it, under a key.
 
 | Where it is kept | Use |
 | --- | --- |

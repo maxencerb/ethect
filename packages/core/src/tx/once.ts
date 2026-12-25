@@ -1,32 +1,37 @@
 /**
- * A send that is made once, whatever happens to the program: `submit`, `toJson`, `fromJson` and
- * `wait` around a key of a store.
+ * A send that is made once, whatever happens to the program: `submit` and `wait` around a key of a
+ * `Tx.Once`.
  *
  * ```text
- * the store has, under the key        then
- *   nothing                           "asked" is written, then the signer is asked. What it gives is
- *                                     written in its place, before the wait
- *     several calls as one            the handle is written before the wallet is asked: its id is
- *                                     chosen here, and the wallet can be asked about it later
- *     refused: nothing was sent       the key is removed
- *     the signer did not say          what is written stays
- *   a pending                         nothing is signed: it is waited for
- *   "asked", or what is no pending    → TxLost Unanswered. Somebody looks, and removes the key
+ * there is, under the key         then
+ *   nothing                       it is claimed, then the signer is asked: once/kept.ts
+ *     a wallet                    "Asked" is there until it answers, and what it gives is written in
+ *                                 its place, before the wait
+ *     a key of the program        "Unsigned" is there until it signs. What it signed is written in its
+ *                                 place, and leaves only then
+ *     refused: nothing was sent   what is there is removed
+ *     the signer did not say      what is there stays
+ *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
+ *                                 the node has them not, are sent again
+ *   "Unsigned"                    nothing was sent, and whoever wrote it may still be about to. Each
+ *                                 signs, and one of them finds it there: the others take what that one sent
+ *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With a batch
+ *   these                         in it, the wallet is asked what became of that
  *
- * the wait gives the receipts         the pending stays: asked again, the same receipts
- *   nothing of it was made            → TxReverted, TxDropped. The key is removed
- *   anything else                     what is written stays
+ * the wait gives the receipts     what is there stays: asked again, the same receipts
+ *   nothing of it was made        → TxReverted, TxDropped. It is removed
+ *   anything else                 it stays
  *
- * with a `timeout`                    one limit for the plan, the signer and the wait together. It cuts
- *                                     nothing that is being written, so the store knows what the
- *                                     failure says
+ * with a `timeout`                one limit for the plan, the signer and the wait together
  * ```
  *
- * A key is asked for by one fiber at a time, and those that come meanwhile get its answer. A store
- * cannot do that between two processes: the second one finds "asked".
+ * What is under a key is only replaced, or removed, as this run wrote it or read it there: another
+ * one may have paid again since. Until the signer has answered, the scope of the claim is open, and
+ * others who claim the key wait where the layer can make them.
+ *
+ * The fibers of one program that ask for a key together share one answer, a refusal too.
  */
-import { Cause, Deferred, Duration, Effect, Exit, Option } from "effect";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { Cause, Data, Deferred, Duration, Effect, Exit, Option, type Scope } from "effect";
 import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { lone } from "../internal/beside.ts";
@@ -35,29 +40,45 @@ import { leaves } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
+import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import { SignerError } from "../signer/errors.ts";
-import type { Sender } from "../signer/service.ts";
+import { Broadcast } from "../signer/local/broadcast.ts";
+import { sender } from "../signer/local/sender.ts";
+import { Sender, type Signed } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
-import { isOutcome, TxLost, TxReverted } from "./errors.ts";
-import { fromJson, toJson } from "./json.ts";
+import { isOutcome, TxLost, TxOnceError, TxReverted } from "./errors.ts";
 import { limited, timedOut } from "./limited.ts";
+import * as Kept from "./once/kept.ts";
+import { Once } from "./once/service.ts";
 import { Options } from "./options.ts";
 import { isCalls } from "./plan.ts";
 import type { send } from "./send.ts";
+import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
 import type { Failure, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
+import { knownOf } from "./wait/known.ts";
 
-type Store = KeyValueStore.KeyValueStore;
+type Service = Once["Service"];
 type Needs = Sender | Transport.Transport;
-type Refusal = Failure<unknown> | KeyValueStore.KeyValueStoreError;
+type Refusal = Failure<unknown> | TxOnceError;
 
 /** The options, with what is left of the time limit in the place of the limit. */
 interface Asked extends Omit<SendOnceOptions, "timeout"> {
   readonly left: Effect.Effect<Duration.Duration | undefined>;
+  /** What the calls do. */
+  readonly contents: Hash.Hash;
+}
+
+/** What was sent under a key, and the text that says it there. */
+interface Sent {
+  readonly text: string;
+  readonly pending: Pending;
+  /** Its bytes, when they may not have left. */
+  readonly raw?: Hex.Hex | undefined;
 }
 
 /** What is left of a time limit that begins here, each time it is asked. */
@@ -67,16 +88,37 @@ const leftOf = Effect.fnUntraced(function* (timeout: Duration.Input | undefined)
   return Effect.map(Now.now, (now) => Duration.millis(Math.max(0, end - now)));
 });
 
-/** What is under a key from before the signer is asked, until it says what it sent. */
-const ASKED = "asked";
+/** How long a store has for one write, once the signer was asked: the receipt waits for it. */
+const PATIENCE = "10 seconds";
+
+/** A write that nobody can give up, for as long as a store may take. */
+const patiently = <A>(write: Effect.Effect<A, TxOnceError>): Effect.Effect<A, TxOnceError> =>
+  Effect.timeoutOrElse(write, {
+    duration: PATIENCE,
+    orElse: () =>
+      Effect.fail(
+        new TxOnceError({
+          message: "What was sent under the key was not written in ten seconds",
+          cause: undefined,
+        }),
+      ),
+  });
 
 /** What a store refuses once the signer was asked is logged: what it holds is safe as it is. */
-const later = (key: string, write: Effect.Effect<void, KeyValueStore.KeyValueStoreError>) =>
-  Effect.catch(write, () =>
-    Effect.logWarning(
-      `The store refused what became of "${key}": Tx.sendOnce signs nothing under that key until it is removed`,
-    ),
-  );
+const later = (key: string, write: Effect.Effect<boolean, TxOnceError>): Effect.Effect<void> =>
+  Effect.matchEffect(patiently(write), {
+    onSuccess: (done) =>
+      done
+        ? Effect.void
+        : Effect.logWarning(
+            `Something else is under "${key}" since: what became of this payment is not written there`,
+          ),
+    onFailure: (error) =>
+      Effect.logWarning(
+        `The store refused what became of "${key}": Tx.sendOnce may sign nothing under that key until Tx.forget frees it`,
+        error,
+      ),
+  });
 
 /** Somebody has to look: nothing says whether the signer sent it. */
 const unsure = (key: string) =>
@@ -85,70 +127,145 @@ const unsure = (key: string) =>
     receipts: [],
     cause: new SignerError({
       reason: { _tag: "Unknown" },
-      message: `The signer was asked for "${key}" already, and what it answered was not kept: the program stopped before, or it is being asked now. Once somebody looked and it was not sent, remove that key from the store to send again`,
+      message: `The wallet was asked for "${key}" already, and what it answered was not kept: the program stopped before, or it is being asked now. Once somebody looked and it was not sent, Tx.forget frees that key`,
     }),
   });
 
-/** Asks the signer once, and writes what it gives before anybody waits for it. */
-const asking = (
-  store: Store,
-  { key, left, ...options }: Asked,
+/** Somebody else signed under the key first. What was signed here did not leave. */
+class Overtaken extends Data.TaggedError("Overtaken")<{}> {}
+
+/** What was under a key, of these calls. `undefined`: nothing was sent, and they may be signed. */
+const read = ({ key }: Asked, text: string): Effect.Effect<Sent | undefined, TxLost> => {
+  const kept = Option.getOrUndefined(Kept.fromJson(text));
+  if (kept?._tag === "Unsigned") return Effect.undefined;
+  if (kept?.sent === undefined) return Effect.fail(unsure(key));
+  return Effect.succeed({
+    text,
+    pending: kept.sent,
+    raw: kept._tag === "Sent" ? kept.raw : undefined,
+  });
+};
+
+/** Claims the key and asks the signer, or gives what was sent under it. */
+const asking = Effect.fnUntraced(function* (
+  once: Service,
+  asked: Asked,
   input: Input,
-): Effect.Effect<Pending, Refusal, Needs> =>
-  Effect.uninterruptibleMask((restore) =>
+  signsHere: boolean,
+  restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
+): Effect.fn.Return<Sent, Refusal | Overtaken, Needs | Scope.Scope> {
+  const { key, left, contents: calls, ...options } = asked;
+  const id = Hex.fromBytes(yield* randomBytes(32)) as Hash.Hash;
+  const mark = Kept.toJson({ _tag: signsHere ? "Unsigned" : "Asked", id, calls });
+  /** What may be under the key of what was written or read here: a write that failed may be there. */
+  let there: ReadonlyArray<string> = [mark];
+  /** Puts a text in the place of what is there. */
+  const put = (text: string | undefined) =>
     Effect.gen(function* () {
-      const forget = later(key, store.remove(key));
-      yield* store.set(key, ASKED);
-      const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = together(
-        input,
-        options,
-      );
-      // nobody was asked for a signature yet
-      const planning = limited(planned, yield* left, (reached) => Effect.fail(timedOut(reached)));
-      const step = yield* Effect.onError(restore(planning), () => forget);
-      const id = Hex.fromBytes(yield* randomBytes(32));
-      if (step.atomic && step.calls.length > 1) {
-        const { from, chainId } = step;
-        const handle: Pending = { _tag: "Handle", kind: "eip5792", id, from, chainId };
-        yield* later(key, store.set(key, toJson(handle)));
+      const before = there;
+      if (text !== undefined) there = [...before, text];
+      for (const was of before) {
+        if (yield* once.swap(key, was, text)) {
+          if (text !== undefined) there = [text];
+          return true;
+        }
       }
-      const timeout = yield* left;
-      const submitted = submit(step, {
-        ...options,
-        id,
-        ...(timeout && { timeout }),
-      }) as Effect.Effect<Pending, Failure<unknown>, Needs>;
-      return yield* restore(submitted).pipe(
-        Effect.tap((pending) => later(key, store.set(key, toJson(pending)))),
-        Effect.tapError((error) => {
-          if (error._tag === "TxPartial") return Effect.void;
-          if (error._tag !== "TxLost") return forget;
-          const { pending } = error;
-          return pending === undefined ? Effect.void : later(key, store.set(key, toJson(pending)));
-        }),
-      );
+      return false;
+    });
+  // what was not written, or was freed by another one, is free
+  const free = Effect.ignore(patiently(put(undefined)));
+
+  // whoever has the key may have it sent after this one gave up
+  const claiming = Effect.andThen(leaves("unnamed"), once.claim(key, mark));
+  const found = yield* limited(claiming, yield* left, (reached) =>
+    Effect.fail(timedOut(reached)),
+  ).pipe(
+    restore,
+    Effect.onError(() => free),
+  );
+  // a store that writes twice what it did not hear of finds its own
+  if (found !== undefined && found !== mark) {
+    const sent = yield* read(asked, found);
+    if (sent !== undefined) return sent;
+    there = [found];
+  }
+
+  // nobody was asked for a signature yet
+  const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = together(
+    input,
+    options,
+  );
+  const step = yield* limited(planned, yield* left, (reached) =>
+    Effect.fail(timedOut(reached)),
+  ).pipe(
+    restore,
+    Effect.onError(() => free),
+  );
+  if (!signsHere && step.atomic && step.calls.length > 1) {
+    const { from, chainId } = step;
+    const sent: Pending = { _tag: "Handle", kind: "eip5792", id, from, chainId };
+    yield* later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
+  }
+
+  /** The last transaction that was signed, and is there with its bytes. */
+  let signed: Hash.Hash | undefined;
+  /** What was signed is there before it leaves. Something else is: it does not leave. */
+  const onSigned = (now: Signed) => {
+    const text = Kept.toJson({ _tag: "Sent", calls, sent: fromSigned(now), raw: now.raw });
+    return Effect.flatMap(patiently(put(text)), (done) => {
+      signed = now.hash;
+      return done ? Effect.void : Effect.fail(new Overtaken());
+    });
+  };
+  const write = (sent: Pending) =>
+    sent._tag === "Transactions" && sent.hashes.some((hash) => hash === signed)
+      ? Effect.void
+      : later(key, put(Kept.toJson({ _tag: "Sent", calls, sent })));
+  const timeout = yield* left;
+  const submitted = submit(step, {
+    ...options,
+    id,
+    ...(signsHere && { onSigned }),
+    ...(timeout && { timeout }),
+  }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
+  const pending = yield* restore(submitted).pipe(
+    Effect.tap(write),
+    Effect.tapError((error) => {
+      if (error._tag === "TxPartial" || error._tag === "Overtaken") return Effect.void;
+      if (error._tag !== "TxLost") return later(key, Effect.as(put(undefined), true));
+      return error.pending === undefined ? Effect.void : write(error.pending);
     }),
   );
+  return { text: there.at(-1)!, pending };
+});
 
-/** What is under the key, or what the signer gives when there is nothing. */
-const kept = Effect.fnUntraced(function* (
-  store: Store,
+/** What was sent under the key, or is now. */
+const under = Effect.fnUntraced(function* (
+  once: Service,
   options: Asked,
   input: Input,
-): Effect.fn.Return<Pending, Refusal, Needs> {
-  const text = yield* store.get(options.key);
-  if (text === undefined) return yield* asking(store, options, input);
-  return yield* Option.match(fromJson(text), {
-    onNone: () => Effect.fail(unsure(options.key)),
-    onSome: Effect.succeed,
-  });
+): Effect.fn.Return<Sent, Refusal, Needs> {
+  const signer = yield* Sender;
+  // a signer that cannot say it says why once it is asked to sign
+  const signsHere =
+    signer.signsHere !== undefined &&
+    (yield* Effect.flatMap(sender(signer, options.from), signer.signsHere).pipe(
+      Effect.orElseSucceed(() => false),
+    ));
+  return yield* Effect.uninterruptibleMask((restore) =>
+    Effect.scoped(asking(once, options, input, signsHere, restore)),
+  ).pipe(Effect.retry({ while: (error) => error._tag === "Overtaken" })) as Effect.Effect<
+    Sent,
+    Refusal,
+    Needs
+  >;
 });
 
 /** How the one that asks for a key ended. Nothing when it gave up: whoever waits looks itself. */
-type Answer = Deferred.Deferred<Exit.Exit<Pending, Refusal> | undefined>;
+type Answer = Deferred.Deferred<Exit.Exit<Sent, Refusal> | undefined>;
 
 /** Whether it was cut, or its time was over: that is about itself, and not about the key. */
-const gaveUp = (exit: Exit.Exit<Pending, Refusal>): boolean =>
+const gaveUp = (exit: Exit.Exit<Sent, Refusal>): boolean =>
   Exit.hasInterrupts(exit) ||
   (Exit.isFailure(exit) &&
     exit.cause.reasons.some(
@@ -158,58 +275,77 @@ const gaveUp = (exit: Exit.Exit<Pending, Refusal>): boolean =>
         reason.error.reason._tag === "TimedOut",
     ));
 
-/** The answers that are on their way, by store and key. */
-const going = new WeakMap<Store, Map<string, Answer>>();
+/** The answers that are on their way, by service, and by the calls and their key. */
+const going = new WeakMap<Service, Map<string, Answer>>();
 
 /** The same for whoever asks for a key while another fiber does: one of them looks and signs. */
-const alone = (
-  store: Store,
-  options: Asked,
-  input: Input,
-): Effect.Effect<Pending, Refusal, Needs> =>
+const alone = (once: Service, options: Asked, input: Input): Effect.Effect<Sent, Refusal, Needs> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.suspend(() => {
-      const all = going.get(store) ?? new Map<string, Answer>();
-      going.set(store, all);
-      const { key, left } = options;
+      const all = going.get(once) ?? new Map<string, Answer>();
+      going.set(once, all);
+      const { contents, left } = options;
+      const key = `${contents} ${options.key}`;
       const there = all.get(key);
       if (there !== undefined) {
         // the other one may have it signed after this one gave up
         const heard = Effect.andThen(leaves("unnamed"), Deferred.await(there));
         return Effect.flatMap(left, (left) =>
           restore(limited(heard, left, (reached) => Effect.fail(timedOut(reached)))),
-        ).pipe(Effect.flatMap((exit) => exit ?? restore(alone(store, options, input))));
+        ).pipe(Effect.flatMap((exit) => exit ?? restore(alone(once, options, input))));
       }
       const answer: Answer = Deferred.makeUnsafe();
       all.set(key, answer);
-      return Effect.onExit(restore(kept(store, options, input)), (exit) => {
+      return Effect.onExit(restore(under(once, options, input)), (exit) => {
         all.delete(key);
         return Deferred.succeed(answer, gaveUp(exit) ? undefined : exit);
       });
     }),
   );
 
+/**
+ * Sends the bytes that were kept, when the node has no such transaction: the program may have stopped
+ * before they left. They can be mined once. What refuses them says less than the wait that follows.
+ */
+const again = ({ pending, raw }: Sent): Effect.Effect<void, never, Transport.Transport> => {
+  if (raw === undefined || pending._tag !== "Transactions") return Effect.void;
+  const [hash] = pending.hashes;
+  return Effect.ignore(
+    Effect.flatMap(knownOf(hash!), (known) =>
+      known === undefined
+        ? Broadcast.use(({ send }): Effect.Effect<unknown, unknown, Transport.Transport> =>
+            send(raw),
+          )
+        : Effect.void,
+    ),
+  );
+};
+
 /** Whether a failure of a wait leaves nothing that was made: the calls may be signed again. */
 const isUndone = (error: Failure<unknown> | TransportUnknownChain): boolean =>
   isOutcome(error) && error.receipts.every(({ status }) => status === "reverted");
 
 /**
- * Sends calls once under a key, through a double click, a reload or a crash. What is under the key
- * in the `KeyValueStore` was sent already: it is waited for, and nothing is signed. The key names the
- * payment, an invoice for one, and not the click: under a key, other calls are not sent.
+ * Sends calls once under a key, through a double click, a reload or a crash. What was sent under the
+ * key already is waited for, and nothing is signed. The key names the payment, an invoice for one,
+ * and not the click.
  *
  * The receipts are given as `Tx.send` gives them, each time. A key is free again when nothing was
- * sent, or when all of it reverted or was dropped. After a {@link TxLost}, somebody looks in the
- * wallet, then removes the key from the store to send again.
+ * sent, or when all of it reverted or was dropped. After a {@link TxLost} with a wallet, somebody
+ * looks in it, then {@link forget} frees the key.
+ *
+ * With a key of the program, what is signed is kept before it leaves: a program that stopped, wherever
+ * it did, finds its payment, and sends the same bytes again when the node has them not.
  *
  * The calls take one signature. Several that the signer does not take as one are
  * `Tx.Unsupported` `Atomic`. A `timeout` is one limit for all of it, and a second call under the key
  * waits for what the first one sent.
  *
  * ```text
- * service   KeyValueStore, Sender (a signer), Transport
- * store     get(key). Nothing there: set(key) before the signer is asked, and again with its answer
- * RPC       what Tx.submit asks, when nothing is under the key. Then what Tx.wait asks
+ * service   Tx.Once, Sender (a signer), Transport
+ * Tx.Once   claim(key). Nothing there: swap with what the signer gave, before the wait
+ * RPC       what Tx.submit asks, when nothing is under the key. When its bytes are,
+ *           eth_getTransactionByHash. Then what Tx.wait asks
  * ```
  */
 export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
@@ -217,23 +353,24 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
   options: SendOnceOptions,
 ) => Effect.Effect<
   Effect.Success<ReturnType<typeof send<I>>>,
-  | Effect.Error<ReturnType<typeof send<I>>>
-  | TransportUnknownChain
-  | KeyValueStore.KeyValueStoreError,
-  KeyValueStore.KeyValueStore | Sender | Transport.Transport
+  Effect.Error<ReturnType<typeof send<I>>> | TransportUnknownChain | TxOnceError,
+  Once | Sender | Transport.Transport
 > = Effect.fnUntraced(function* (
   input: Input,
   given: SendOnceOptions,
-): Effect.fn.Return<any, Refusal | TransportUnknownChain, KeyValueStore.KeyValueStore | Needs> {
+): Effect.fn.Return<any, Refusal | TransportUnknownChain, Once | Needs> {
   const calls = isCalls(input) ? input : [input];
   if (calls.length === 0) return [];
-  const store = yield* KeyValueStore.KeyValueStore;
+  const once = yield* Once;
   const { timeout, ...options } = merge<SendOnceOptions>(yield* Options, given);
+  const { key } = options;
   const left = yield* leftOf(timeout);
-  const pending = yield* alone(store, { ...options, left }, input);
-  const waiting = Effect.andThen(
-    onChain(pending.chainId, `What was sent for "${options.key}"`, "wait for it"),
-    settled(pending, { calls }, options),
+  const contents = yield* Kept.contentsOf(calls);
+  const sent = yield* alone(once, { ...options, left, contents }, input);
+  const { pending, text } = sent;
+  const waiting = onChain(pending.chainId, `What was sent for "${key}"`, "wait for it").pipe(
+    Effect.andThen(again(sent)),
+    Effect.andThen(settled(pending, { calls }, options)),
   );
   const receipts: ReadonlyArray<Receipt.Receipt> = yield* limited(
     waiting,
@@ -258,9 +395,38 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
         ? about(lone(error, calls.length === 1), calls[error.call ?? -1])
         : error;
     }),
+    // another one may have freed it, and paid again: that is not touched
     Effect.tapError((error) =>
-      isUndone(error) ? later(options.key, store.remove(options.key)) : Effect.void,
+      isUndone(error) ? later(key, Effect.as(once.swap(key, text, undefined), true)) : Effect.void,
     ),
   );
   return isCalls(input) ? receipts : receipts[0];
 }) as never;
+
+/**
+ * Frees a key of {@link sendOnce} under which nobody knows whether anything was sent: a wallet was
+ * asked, and its answer was not kept. It is for a person who looked in their wallet and did not find the
+ * payment. The next `Tx.sendOnce` then signs.
+ *
+ * It waits for a wallet that is being asked now, in this tab or another one, and leaves what that one
+ * sends: `Tx.Once.page` and `Tx.Once.stored` can. Over `Tx.Once.make` nobody waits. What was sent is not
+ * forgotten: it may still be mined, and `Tx.cancel` takes its place.
+ *
+ * ```text
+ * service   Tx.Once
+ * ```
+ */
+export const forget: (key: string) => Effect.Effect<void, TxOnceError, Once> = Effect.fnUntraced(
+  function* (key) {
+    const once = yield* Once;
+    const id = Hex.fromBytes(yield* randomBytes(32)) as Hash.Hash;
+    // nothing leaves under it: whoever finds it may sign
+    const mark = Kept.toJson({ _tag: "Unsigned", id, calls: id });
+    const there = yield* once.claim(key, mark);
+    const kept = there === undefined ? undefined : Option.getOrUndefined(Kept.fromJson(there));
+    if (there === undefined || (kept !== undefined && kept._tag !== "Sent")) {
+      yield* once.swap(key, there ?? mark, undefined);
+    }
+  },
+  Effect.scoped,
+);

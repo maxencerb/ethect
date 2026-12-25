@@ -363,6 +363,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
 | `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, or a path or a seed gives no key. `reason` says why |
 | `KeystoreError` | [`Keystore.decrypt`, `Keystore.encrypt`](/reference/keystore/#errors) | The password is wrong, the file is no keystore, or it holds no key. `reason` says which |
+| `TxOnceError` | [`Tx.sendOnce`, `Tx.forget`](/reference/tx/send-once/#txonceerror) | A key could not be read or written. Nothing was sent |
 | `SiweMalformed` | [`Siwe.make`](/reference/siwe/make/#malformed), and what reads a sign-in | The text is no sign-in message, or a field cannot be in one. `field` says which |
 | `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
 | `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |

@@ -1,5 +1,5 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { type Address, type Call, type Hash, Signer, type Transport, Tx } from "../../src/index.ts";
@@ -20,13 +20,29 @@ const pending: Tx.Pending = { _tag: "Transactions", hashes: [hash], from: alice,
 
 type Submit = Signer.Sender["Service"]["submit"];
 
+/** What a text under a key says: what was sent, or its tag, or the text itself when it is none. */
+const said = (text: string | undefined): unknown => {
+  if (text === undefined || !text.startsWith('{"_tag"')) return text;
+  const { _tag, sent } = JSON.parse(text);
+  if (sent === undefined) return _tag;
+  return sent;
+};
+const isAsked = (text: string | undefined) => said(text) === "Asked";
+
+/** The service of a layer, built once: what a page or a process has. */
+const built = (layer: Layer.Layer<Tx.Once>) => Effect.runSync(Effect.scoped(Layer.build(layer)));
+
 /** A store in memory that says what was written, in order, and refuses the writes a test names. */
-const storing = (refuses: (value: string | undefined) => boolean = () => false) => {
+const storing = (
+  refuses: (text: string | undefined) => boolean = () => false,
+  hangs: (text: string | undefined) => boolean = () => false,
+) => {
   const held = new Map<string, string>();
-  const wrote: Array<string | undefined> = [];
+  const wrote: Array<unknown> = [];
   const write = (key: string, value: string | undefined) =>
     Effect.suspend(() => {
-      wrote.push(value);
+      wrote.push(said(value));
+      if (hangs(value)) return Effect.never;
       if (refuses(value)) {
         return Effect.fail(
           new KeyValueStore.KeyValueStoreError({ method: "set", key, message: "It is full" }),
@@ -44,15 +60,12 @@ const storing = (refuses: (value: string | undefined) => boolean = () => false) 
     size: Effect.sync(() => held.size),
     keys: Effect.sync(() => [...held.keys()]),
   });
+  const Once = Layer.provide(Tx.Once.stored, Layer.succeed(KeyValueStore.KeyValueStore)(store));
   return {
     held,
     wrote,
-    /** The pending under the key, or its text when it is none. */
-    kept: () => {
-      const text = held.get(key);
-      return text === undefined ? undefined : Option.getOrElse(Tx.fromJson(text), () => text);
-    },
-    provide: Effect.provideService(KeyValueStore.KeyValueStore, store),
+    kept: () => said(held.get(key)),
+    provide: Effect.provide(built(Once)),
   };
 };
 
@@ -105,6 +118,10 @@ const mined =
       return pending;
     });
 
+/** What was sent is under the key, to be waited for. */
+const isKept = (store: ReturnType<typeof storing>, sent: Tx.Pending) =>
+  assert.deepStrictEqual(store.kept(), JSON.parse(Tx.toJson(sent)));
+
 const lost = (cause: Signer.Error) =>
   new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [], cause });
 const unknown = new Signer.Error({ reason: { _tag: "Unknown" }, message: "Nobody knows" });
@@ -124,8 +141,8 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
       );
       const receipt = (yield* send()) as Receipt.Receipt;
       assert.strictEqual(receipt.transactionHash, hash);
-      assert.deepStrictEqual(seen, ["asked"]);
-      assert.deepStrictEqual(store.wrote, ["asked", Tx.toJson(pending)]);
+      assert.deepStrictEqual(seen, ["Asked"]);
+      assert.deepStrictEqual(store.wrote, ["Asked", JSON.parse(Tx.toJson(pending))]);
     }),
   );
 
@@ -153,7 +170,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
     }),
   );
 
-  it.effect("the page is closed while the wallet asks: lost, until somebody removes the key", () =>
+  it.effect("the page is closed while the wallet asks: lost, until somebody frees the key", () =>
     Effect.gen(function* () {
       const first = page(() => Effect.never);
       const { store, node } = first;
@@ -168,13 +185,13 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         assert.include(String((error.cause as Error).message), key);
       }
       assert.strictEqual(next.asked(), 0);
-      yield* store.provide(KeyValueStore.KeyValueStore.use((store) => store.remove(key)));
+      yield* store.provide(Tx.forget(key));
       yield* next.send();
       assert.strictEqual(next.asked(), 1);
     }),
   );
 
-  it.effect("what is no pending under the key is as good as asked", () =>
+  it.effect("what is no text of ours under the key is as good as asked", () =>
     Effect.gen(function* () {
       const { send, asked, store } = page(() => Effect.die("It signs"));
       store.held.set(key, "{}");
@@ -202,7 +219,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
           from: alice,
           chainId: 31337,
         } as const;
-        assert.deepStrictEqual(store.kept(), handle);
+        isKept(store, handle);
 
         const about: Array<Tx.Handle> = [];
         const next = page(() => Effect.die("It signs again"), {
@@ -217,7 +234,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         assert(error._tag === "TxLost");
         assert.deepStrictEqual(error.pending, handle);
         assert.deepStrictEqual(about[0], handle);
-        assert.deepStrictEqual(store.kept(), handle);
+        isKept(store, handle);
       }),
   );
 
@@ -257,7 +274,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
       Effect.gen(function* () {
         const { send, asked, store } = page(() => Effect.fail(lost(unknown)));
         yield* Effect.flip(send());
-        assert.strictEqual(store.kept(), "asked");
+        assert.strictEqual(store.kept(), "Asked");
         yield* Effect.flip(send());
         assert.strictEqual(asked(), 1);
       }),
@@ -270,7 +287,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
           Effect.fail(new Tx.Lost({ reason, receipts, cause: cause!, pending })),
         );
         yield* Effect.flip(send());
-        assert.deepStrictEqual(store.kept(), pending);
+        isKept(store, pending);
         node.include(hash);
         yield* send();
         assert.strictEqual(asked(), 1);
@@ -290,7 +307,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
           ),
         );
         assert.strictEqual((yield* Effect.flip(send()))._tag, "TxPartial");
-        assert.strictEqual(store.kept(), "asked");
+        assert.strictEqual(store.kept(), "Asked");
       }),
     );
 
@@ -298,7 +315,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
       Effect.gen(function* () {
         const { send, store } = page(() => Effect.die("A bug"));
         assert.isTrue(Exit.isFailure(yield* Effect.exit(send())));
-        assert.strictEqual(store.kept(), "asked");
+        assert.strictEqual(store.kept(), "Asked");
       }),
     );
 
@@ -311,7 +328,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         const error = yield* Effect.flip(send());
         assert(error._tag === "TxLost");
         assert.deepStrictEqual(error.pending, pending);
-        assert.deepStrictEqual(store.kept(), pending);
+        isKept(store, pending);
       }),
     );
   });
@@ -432,7 +449,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         const { store, provide } = planless();
         const send = provide(Tx.sendOnce(two, { key, timeout }));
         isUnsent(yield* after(yield* Effect.forkChild(send)));
-        assert.deepStrictEqual(store.wrote, ["asked", undefined]);
+        assert.deepStrictEqual(store.wrote, ["Asked", undefined]);
       }),
     );
 
@@ -441,7 +458,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         const { store, provide, asked } = page(() => Effect.never);
         const send = provide(Tx.sendOnce(pay, { key, timeout }));
         assert.isUndefined(isLost(yield* after(yield* Effect.forkChild(send))).pending);
-        assert.strictEqual(store.kept(), "asked");
+        assert.strictEqual(store.kept(), "Asked");
         const next = yield* Effect.flip(send);
         assert(next._tag === "TxLost");
         assert.deepStrictEqual(next.reason, { _tag: "Unanswered" });
@@ -455,7 +472,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         const limited = provide(Tx.sendOnce(pay, { key, timeout }));
         const error = isLost(yield* after(yield* Effect.forkChild(limited)));
         assert.deepStrictEqual(error.pending, pending);
-        assert.deepStrictEqual(store.kept(), pending);
+        isKept(store, pending);
         node.include(hash);
         assert.strictEqual(((yield* send()) as Receipt.Receipt).transactionHash, hash);
         assert.strictEqual(asked(), 1);
@@ -501,7 +518,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         yield* TestClock.adjust("1 second");
         assert.isUndefined(second.pollUnsafe(), "it fails with the limit of the first");
         assert.lengthOf(asked, 2);
-        assert.deepStrictEqual(store.wrote, ["asked", undefined, "asked"]);
+        assert.deepStrictEqual(store.wrote, ["Asked", undefined, "Asked"]);
         yield* Fiber.interrupt(second);
       }),
     );
@@ -531,7 +548,55 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
         const two: Tx.Pending = { ...pending, hashes: [hash, other] } as never;
         const { send, store } = page(() => Effect.sync(() => (include(), two)), { node });
         assert.strictEqual((yield* Effect.flip(send([pay, pay])))._tag, "TxReverted");
-        assert.deepStrictEqual(store.kept(), two);
+        isKept(store, two);
+      }),
+    );
+  });
+
+  describe("the store hangs", () => {
+    it.effect("on the first write: it can be given up, and the wallet is not asked", () =>
+      Effect.gen(function* () {
+        const { provide, asked } = page(() => Effect.die("It signs"), {
+          store: storing(undefined, isAsked),
+        });
+        const send = yield* Effect.forkChild(provide(Tx.sendOnce(pay, { key })));
+        yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+        const cut = yield* Effect.forkChild(Fiber.interrupt(send));
+        yield* TestClock.adjust("10 seconds");
+        yield* Fiber.join(cut);
+        assert.strictEqual(asked(), 0);
+      }),
+    );
+
+    it.effect("after the wallet answered: the receipt is given ten seconds later", () =>
+      Effect.gen(function* () {
+        const node = MockPool.make();
+        const { provide, store, send, asked } = page(mined(node), {
+          node,
+          store: storing(undefined, (text) => text !== undefined && !isAsked(text)),
+        });
+        const sending = yield* Effect.forkChild(provide(Tx.sendOnce(pay, { key })));
+        yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+        yield* TestClock.adjust("9 seconds");
+        assert.isUndefined(sending.pollUnsafe());
+        yield* TestClock.adjust("1 second");
+        const receipt = (yield* Fiber.join(sending)) as Receipt.Receipt;
+        assert.strictEqual(receipt.transactionHash, hash);
+        assert.strictEqual(store.kept(), "Asked");
+        assert.strictEqual((yield* Effect.flip(send()))._tag, "TxLost");
+        assert.strictEqual(asked(), 1);
+      }),
+    );
+
+    it.effect("after the wallet refused: the refusal is given ten seconds later", () =>
+      Effect.gen(function* () {
+        const { provide } = page(() => Effect.fail(new Signer.Rejected({ message: "No" })), {
+          store: storing(undefined, (text) => text === undefined),
+        });
+        const sending = yield* Effect.forkChild(Effect.flip(provide(Tx.sendOnce(pay, { key }))));
+        yield* Effect.repeat(Effect.yieldNow, { times: 100 });
+        yield* TestClock.adjust("10 seconds");
+        assert.strictEqual((yield* Fiber.join(sending))._tag, "SignerRejected");
       }),
     );
   });
@@ -540,7 +605,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
     it.effect("before the signer is asked: nothing is sent", () =>
       Effect.gen(function* () {
         const { send, asked } = page(() => Effect.die("It signs"), { store: storing(() => true) });
-        assert.strictEqual((yield* Effect.flip(send()))._tag, "KeyValueStoreError");
+        assert.strictEqual((yield* Effect.flip(send()))._tag, "TxOnceError");
         assert.strictEqual(asked(), 0);
       }),
     );
@@ -548,7 +613,7 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
     it.effect("after it: the receipt is given, and the next call signs nothing", () =>
       Effect.gen(function* () {
         const node = MockPool.make();
-        const store = storing((value) => value !== "asked");
+        const store = storing((text) => !isAsked(text));
         const { send, asked } = page(mined(node), { node, store });
         assert.strictEqual(((yield* send()) as Receipt.Receipt).transactionHash, hash);
         assert.strictEqual((yield* Effect.flip(send()))._tag, "TxLost");
@@ -559,9 +624,11 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
 
   it.effect("sent on another chain: it says so, and signs nothing", () =>
     Effect.gen(function* () {
-      const { send, asked, store } = page(() => Effect.die("It signs"));
-      const elsewhere = Tx.toJson({ ...pending, chainId: 10 });
-      store.held.set(key, elsewhere);
+      const first = page(() => Effect.succeed({ ...pending, chainId: 10 }));
+      const { store } = first;
+      assert.strictEqual((yield* Effect.flip(first.send()))._tag, "TransportUnknownChain");
+      const elsewhere = store.held.get(key);
+      const { send, asked } = page(() => Effect.die("It signs"), { store });
       assert.strictEqual((yield* Effect.flip(send()))._tag, "TransportUnknownChain");
       assert.strictEqual(asked(), 0);
       assert.strictEqual(store.held.get(key), elsewhere);
@@ -576,15 +643,15 @@ describe("Tx.sendOnce", { concurrent: true }, () => {
     }),
   );
 
-  it("its types: those of Tx.send, a store and what a store fails with", () => {
+  it("its types: those of Tx.send, a Tx.Once and what that fails with", () => {
     const one = Tx.sendOnce(pay, { key });
     expectTypeOf<Effect.Success<typeof one>>().toEqualTypeOf<Receipt.Receipt>();
     expectTypeOf<Effect.Services<typeof one>>().toEqualTypeOf<
-      KeyValueStore.KeyValueStore | Signer.Sender | Transport.Transport
+      Tx.Once | Signer.Sender | Transport.Transport
     >();
     const sent = Tx.send(pay);
     expectTypeOf<Effect.Error<typeof sent>>().toExtend<Effect.Error<typeof one>>();
-    expectTypeOf<KeyValueStore.KeyValueStoreError>().toExtend<Effect.Error<typeof one>>();
+    expectTypeOf<Tx.OnceError>().toExtend<Effect.Error<typeof one>>();
     // @ts-expect-error a payment has a name
     void (() => Tx.sendOnce(pay, {}));
     // @ts-expect-error what was sent is written before it is waited for

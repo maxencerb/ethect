@@ -505,6 +505,18 @@ export class TxPartial extends Data.TaggedError("TxPartial")<{
 }
 
 /**
+ * Error: a `Tx.Once` could not keep what `Tx.sendOnce` sends, or say what it kept. Nothing was sent:
+ * once something may have been, what the store refuses is logged, and is no failure.
+ *
+ * `new` checks nothing, and never throws.
+ */
+export class TxOnceError extends Data.TaggedError("TxOnceError")<{
+  readonly message: string;
+  /** What the store failed with. */
+  readonly cause: unknown;
+}> {}
+
+/**
  * The same failure, with other fields. Its cause is read by name: an `Error` keeps it out of the
  * keys it lists.
  */
