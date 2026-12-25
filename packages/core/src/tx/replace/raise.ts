@@ -99,7 +99,7 @@ export const raise: (
   }
   const own = fees?.maxFeePerGas ?? fees?.gasPrice ?? fees?.maxPriorityFeePerGas;
   if (limit !== undefined && own !== undefined && own > limit) {
-    return yield* Market.tooHigh(own, limit, true);
+    return yield* Market.tooHigh(own, limit, "own");
   }
   if (limit !== undefined && next.cap > limit) {
     if (limit < lowest(old.cap)) {

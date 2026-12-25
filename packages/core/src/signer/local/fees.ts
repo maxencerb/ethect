@@ -88,14 +88,30 @@ export const of: (fields: Tx.Fields, market: Market) => Asked<Fees> = Effect.fnU
   },
 );
 
-const gwei = (wei: bigint) => `${Number(wei) / 1e9} gwei`;
+/** In gwei, and in wei below a thousandth of one: `1e-9 gwei` tells nobody anything. */
+const gwei = (wei: bigint) => (wei < 1_000_000n ? `${wei} wei` : `${Number(wei) / 1e9} gwei`);
 
-/** Refuses a `fee` above the `limit`. `set`: the program gave it, and can give a lower one. */
-export const tooHigh = (fee: bigint, limit: bigint, set: boolean): SignerError =>
-  new SignerError({
+/** What to do about a fee above the limit, by what is in the way. */
+const advice = {
+  /** The base fee, which falls again. */
+  market: "Send it later, or raise the limit",
+  /** What the program gave. */
+  own: "Lower the fee, or raise the limit",
+  /** The digits of a key: they take the same room at any time. */
+  key: "Raise the limit",
+};
+
+/** Refuses a `fee` above the `limit`, with what to do about what is in the way. */
+export const tooHigh = (fee: bigint, limit: bigint, by: keyof typeof advice): SignerError => {
+  const takes =
+    by === "key"
+      ? `A payment under a key takes a limit of ${gwei(fee)} or more now, and it is ${gwei(limit)}`
+      : `A unit of gas takes ${gwei(fee)}, and the limit is ${gwei(limit)}`;
+  return new SignerError({
     reason: { _tag: "FeeTooHigh", fee, limit },
-    message: `A unit of gas takes ${gwei(fee)}, and the limit is ${gwei(limit)}: nothing was signed. ${set ? "Lower the fee" : "Send it later"}, or raise the limit`,
+    message: `${takes}: nothing was signed. ${advice[by]}`,
   });
+};
 
 /**
  * The fees that were picked, with the mark of a key, and under the `limit` of a send.
@@ -124,9 +140,16 @@ export const within = Effect.fnUntraced(function* <A extends Fees, E, R>(
   if (limit !== undefined) {
     const now = (yield* base) ?? 0n;
     const pays = own ?? picked.gasPrice ?? 0n;
-    let fee = pays > now ? pays : now;
-    if (marks) fee = marks({ maxFeePerGas: fee || 1n, maxPriorityFeePerGas: 0n }).maxFeePerGas;
-    if (fee > limit) return yield* tooHigh(fee, limit, fee === own);
+    const paid = pays > now ? pays : now;
+    /** The least cap over a fee, with the mark in it. */
+    const least = (fee: bigint) =>
+      marks?.({ maxFeePerGas: fee || 1n, maxPriorityFeePerGas: 0n }).maxFeePerGas ?? fee;
+    const fee = least(paid);
+    if (fee > limit) {
+      // a limit with no room for the mark over nothing never has it, whatever the base fee is
+      const isMark = marks !== undefined && (paid <= limit || least(0n) > limit);
+      return yield* tooHigh(fee, limit, isMark ? "key" : fee === own ? "own" : "market");
+    }
     if (cap !== undefined && set.maxFeePerGas === undefined) {
       picked = {
         ...picked,

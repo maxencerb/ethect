@@ -309,6 +309,73 @@ describe("Tx.sendOnce with a limit on the fee", { concurrent: true }, () => {
   });
 });
 
+describe("what `FeeTooHigh` says", { concurrent: true }, () => {
+  const said = (base: bigint, limit: bigint, options: Partial<Tx.SendOnceOptions>) => {
+    const node = market(0n);
+    node.state.base = base;
+    const { Table } = table();
+    const { key, ...rest } = options;
+    const sending =
+      key === undefined ? Tx.send(payment, rest) : Tx.sendOnce(payment, { ...rest, key });
+    return sending.pipe(
+      Tx.limit(limit),
+      Effect.flip,
+      Effect.map(({ message }) => message),
+      Effect.provide([Alice, Table]),
+      node.provide,
+    );
+  };
+  // its digits are 0.010425256 gwei: no limit below that ever has room for them
+  const key = "invoice-7";
+
+  it.effect.each([
+    [
+      "the base fee is above the limit: later may do",
+      10n * gwei,
+      5n * gwei,
+      {},
+      "A unit of gas takes 10 gwei, and the limit is 5 gwei: nothing was signed. Send it later, or raise the limit",
+    ],
+    [
+      "the program gave the fee",
+      gwei,
+      5n * gwei,
+      { fields: { maxFeePerGas: 6n * gwei } },
+      "A unit of gas takes 6 gwei, and the limit is 5 gwei: nothing was signed. Lower the fee, or raise the limit",
+    ],
+    [
+      "the digits of the key have no room, and later is no help",
+      gwei / 1_000n,
+      gwei / 100n,
+      { key },
+      "A payment under a key takes a limit of 0.010425256 gwei or more now, and it is 0.01 gwei: nothing was signed. Raise the limit",
+    ],
+    [
+      "nor is it with a base fee above a limit that never has that room",
+      gwei / 50n,
+      gwei / 100n,
+      { key },
+      "A payment under a key takes a limit of 0.027202472 gwei or more now, and it is 0.01 gwei: nothing was signed. Raise the limit",
+    ],
+    [
+      "a payment under a key, and the base fee alone is in the way",
+      10n * gwei,
+      5n * gwei,
+      { key },
+      "A unit of gas takes 10.009645992 gwei, and the limit is 5 gwei: nothing was signed. Send it later, or raise the limit",
+    ],
+    [
+      "tiny amounts are in wei",
+      999_999n,
+      7n,
+      {},
+      "A unit of gas takes 999999 wei, and the limit is 7 wei: nothing was signed. Send it later, or raise the limit",
+    ],
+  ] as const)("%s", ([, base, limit, options, message]) =>
+    Effect.map(said(base, limit, options), (text) => assert.strictEqual(text, message)),
+  );
+});
+
 /** Bytes that were signed are those that leave: a limit changes nothing else of a send. */
 it.effect("a limit that is not reached changes no byte of what is sent", () =>
   Effect.gen(function* () {
