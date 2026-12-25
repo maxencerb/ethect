@@ -4,7 +4,7 @@
  *
  * ```text
  * the key         <block>:<to>:<data>, and :<from> with a sender; no block for "Infinity"
- * a wallet        given for no chain: no rule, its reads on their way shared
+ * a wallet        given for no chain: read past it, unless at a block hash
  * a local chain   anvil: a memory per transport, as under shared: false
  * the lookup      the store, when the rule can keep and the read is not fresh, then the node
  * what is kept    the answer decoded; a revert as the node gave it, which each reader decodes
@@ -182,8 +182,8 @@ const make = (
   // about the store alone. `kept`: how the function keeps its answers, as `Fn.optional` keeps
   // no `None` by a duration
   const { store, kept } = fn[TypeId].rules;
-  // a wallet given for no chain keeps nothing by a rule: its next answer can be of another
-  // chain, at the same key
+  // a wallet given for no chain keeps nothing by a rule, `Cache.set` by a program neither: its
+  // next answer can be of another chain, at the same key
   const said = wallet ? undefined : rule.timeToLive;
   const blockless = isForever(said);
   const timeToLive = kept?.(said) ?? said;

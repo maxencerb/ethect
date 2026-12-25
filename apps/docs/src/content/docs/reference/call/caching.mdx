@@ -119,8 +119,9 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
   and so does one given for a [local chain](/reference/chain/#a-local-chain), as `anvil`: every
   anvil is chain 31337, and starts again from nothing.
 - **A wallet given for no chain keeps no answer by a rule.** Through `Eip1193.layer(provider)`
-  or `Eip1193.bare(provider)`, a read on its way is still shared, and an answer at a block hash
-  still kept: its user can move the wallet to another chain. Give it its chain to keep: see
+  or `Eip1193.bare(provider)`, no read waits for the same read on its way either: its user can
+  move the wallet to another chain. An answer at a block hash is still kept. Give it its chain to
+  keep: see
   [What a wallet keeps](/reference/eip1193/#what-it-keeps).
 - **`Call.caching` makes its memory when it is called.** A layer kept in a constant is one memory
   however often it is provided. A layer made inside a function is a new memory at each call.

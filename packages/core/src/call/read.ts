@@ -11,6 +11,7 @@ import type * as Revert from "../contract/Revert.ts";
 import { asked, functionOf, TypeId } from "../contract/internal/function.ts";
 import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
+import { moving } from "../internal/chain.ts";
 import { merge } from "../internal/merge.ts";
 import { Caching, type Configuration, type Note } from "./cache/configuration.ts";
 import {
@@ -202,8 +203,8 @@ export const aroundOf = (fiber: Fiber.Fiber<unknown, unknown>): Around => ({
  * ```text
  * past the cache   raw bytes, a read of the state, `cache: false`, `gas`, an override, a
  *                  function the program keeps nothing for (`Call.caching(false)`,
- *                  `Call.rule(fn, false)`), and a function with no rule, unless at a
- *                  block hash
+ *                  `Call.rule(fn, false)`), and unless at a block hash, a function with no
+ *                  rule, or a wallet given for no chain
  * the memory       Cache.get, or Cache.refresh when fresh, on the memory of the function
  * ```
  */
@@ -218,13 +219,16 @@ export const plan = (
   const request = requestFrom(call, options);
   if (Result.isFailure(request)) return fromCall(Result.fail(request.failure), call);
   const data = call.data;
+  const settled = isSettled(options.block);
   if (
     typeof data !== "object" ||
     isOfState(call) ||
     options.cache === false ||
     changed(options) ||
     // the one condition: off, or no rule and not at a block hash
-    !cached(around.caching, data.fn, isSettled(options.block))
+    !cached(around.caching, data.fn, settled) ||
+    // a wallet given for no chain: the same read on its way can be of the chain it was on before
+    (!settled && moving(around.transport))
   )
     return past(call, request.success, sink);
   const memory = memoryOf(around.caching, around.transport, data.fn);
