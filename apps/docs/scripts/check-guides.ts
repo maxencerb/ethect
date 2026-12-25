@@ -58,8 +58,6 @@ const LOOKUP = new Set([
 
 /** Pages older than these rules. */
 const NOT_YET = new Set([
-  "concepts/how-it-works",
-  "getting-started/bundle-size",
   "guides/amounts",
   "guides/batch-from-a-key",
   "guides/blobs",
@@ -90,12 +88,6 @@ const NOT_YET = new Set([
   "guides/wallet-selection",
   "guides/what-wallets-do",
   "guides/your-own-account",
-  "rpc/guides/batching",
-  "rpc/guides/calling-methods",
-  "rpc/guides/custom-methods",
-  "rpc/guides/subscriptions",
-  "rpc/guides/values",
-  "rpc/guides/wallets",
   "walletconnect/guides/picker",
   "walletconnect/guides/relay",
   "walletconnect/guides/sessions",
