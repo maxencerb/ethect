@@ -53,6 +53,8 @@ describe("the code", () => {
     assert.include(refused(`wc:${topic}@2?relay-protocol=irn`), "has no key");
     assert.include(refused(`wc:${"00".repeat(32)}@2?symKey=${secret}`), "it was changed");
     assert.include(refused(written.replace("irn", "waku")), '"waku"');
-    assert.include(refused(written.replace(String(now + 300), String(now))), "too old");
+    const old = refused(written.replace(String(now + 300), String(now)));
+    assert.include(old, "too old");
+    assert.include(old, "clock of this device");
   });
 });

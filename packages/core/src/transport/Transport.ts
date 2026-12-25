@@ -248,6 +248,8 @@ export interface Retrying {
    * moves on too.
    */
   readonly while?: (error: Error) => boolean;
+  /** @deprecated It is `while`, as `Transport.Retries` has it. */
+  readonly when?: "It is `while`, as `Transport.Retries` has it";
   /**
    * How long a member that failed is asked after the others. 30 seconds by default, and `0`
    * for never.

@@ -110,6 +110,86 @@ describe("the headers of a request", () => {
   );
 });
 
+/** What a call fails with, everywhere it is written, when the node refuses it with `said`. */
+const refusedWith = (
+  url: Transport.Url,
+  said: string,
+  headers?: Transport.HttpOptions["headers"],
+) =>
+  observed(Eth.chainId()).pipe(
+    Effect.provide(
+      over(
+        url,
+        MockHttp.make(() => Effect.succeed(new Response(said, { status: 401 }))).layer,
+        headers && { headers },
+      ),
+    ),
+    Effect.map((seen) => ({
+      message: seen.error.message,
+      all: seen.written + seen.logs + seen.spans,
+    })),
+  );
+
+describe("a secret that is short", () => {
+  it.effect("is in no failure as a Redacted header, with its scheme and without it", () =>
+    Effect.gen(function* () {
+      const headers = { "x-api-key": Redacted.make("k3y"), "x-token": Redacted.make("Token t0k") };
+      const said = "bad k3y, bad Token t0k, bad t0k: a Token is needed, k3yed";
+      const { all, message } = yield* refusedWith("https://node.test", said, headers);
+      assert.include(
+        message,
+        "bad <redacted:x-api-key>, bad <redacted:x-token>, bad <redacted:x-token>: a Token is needed, k3yed",
+      );
+      assert.notMatch(all, /\b(?:k3y|t0k)\b/);
+    }),
+  );
+
+  it.effect("is left as a plain header: a shorter word than eight is one of any text", () =>
+    Effect.gen(function* () {
+      const headers = { "x-app": "wallet", "x-key": "8letters" };
+      const { message } = yield* refusedWith(
+        "https://node.test",
+        "no wallet for 8letters",
+        headers,
+      );
+      assert.include(message, "no wallet for <redacted:x-key>");
+    }),
+  );
+
+  it.effect.each([
+    ["the key as the user", "k3yk3yk3y", "https://k3yk3yk3y@node.test"],
+    ["the same, with no password", "k3yk3yk3y", "https://k3yk3yk3y:@node.test"],
+    ["a user and a password", "h2", "https://k3yk3y:h2@node.test"],
+    [
+      "a password with percent signs, repeated without them",
+      "h/nt 2",
+      "https://me:h%2Fnt%202@node.test",
+    ],
+    ["the same, repeated as it is in the URL", "h%2Fnt%202", "https://me:h%2Fnt%202@node.test"],
+  ] as const)("is in no failure from the URL: %s", ([, secret, url]) =>
+    Effect.gen(function* () {
+      const { username } = new URL(url);
+      const said = `${secret} is refused, ${username}:${secret}, "${username}"`;
+      for (const given of [url, Redacted.make(url)]) {
+        const { all } = yield* refusedWith(given, said);
+        assert.notInclude(all, secret);
+        assert.notInclude(all, `"${username}"`);
+        assert.include(all, "is refused");
+      }
+    }),
+  );
+
+  it.effect("does not take the message apart", () =>
+    Effect.gen(function* () {
+      const { message } = yield* refusedWith("https://me:a@node.test", "a method for me");
+      assert.strictEqual(
+        message,
+        "node.test answered with HTTP status 401: <redacted:authorization> method for <redacted:authorization>",
+      );
+    }),
+  );
+});
+
 describe("a user and a password in the URL", () => {
   it.effect("are an Authorization header, and are not in the URL that is asked", () =>
     Effect.gen(function* () {

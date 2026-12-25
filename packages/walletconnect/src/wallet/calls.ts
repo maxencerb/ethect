@@ -34,6 +34,7 @@ import * as Namespaces from "../protocol/namespaces.ts";
 import { codes, internal, refusal } from "./codes.ts";
 import { refusing } from "./refusals.ts";
 import { type Ask, type Batch, type Request, Wallet } from "./service.ts";
+import { inTurn } from "./turns.ts";
 
 type Calls = Extract<Ask, { readonly _tag: "Calls" }>;
 
@@ -97,13 +98,17 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
     }),
   );
   // Once they are out, what is out is kept, whoever stops waiting for it.
-  return yield* Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      yield* batches.set(session, { id, chainId, atomic, whole: true });
-      const batch = yield* restore(sending);
-      yield* batches.set(session, batch);
-      return toldOf(batch);
-    }),
+  return yield* inTurn(
+    request,
+    from,
+    Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        yield* batches.set(session, { id, chainId, atomic, whole: true });
+        const batch = yield* restore(sending);
+        yield* batches.set(session, batch);
+        return toldOf(batch);
+      }),
+    ),
   );
 });
 

@@ -265,13 +265,14 @@ export const onRelay = (options: {
 
 /**
  * A wallet on Reown's relay, the one apps are on. Its project id is made on
- * https://dashboard.reown.com.
+ * https://dashboard.reown.com. It gives that relay too, so that a page can say with `Relay.state` that
+ * the network is away.
  */
 export const layer = (options: {
   readonly projectId: string;
   readonly metadata: Metadata;
-}): Layer.Layer<Wallet, never, KeyValueStore> =>
-  Layer.provide(
+}): Layer.Layer<Wallet | Relay, never, KeyValueStore> =>
+  Layer.provideMerge(
     onRelay(options),
     Relays.acrossTabs(reown({ ...options, keptAs: "walletconnect/wallet/relay" })),
   );

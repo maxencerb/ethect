@@ -5,6 +5,7 @@ import { Blob, type Hash, type Hex } from "../../src/index.ts";
 import { type Asked, json, make } from "../ens/fakeHttp.ts";
 import { blobOf, first, second, sidecarOf } from "../fixtures/blobs.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 
 const GENESIS = 1_606_824_023;
 /** The slot of the block below, 12 seconds each. */
@@ -192,6 +193,34 @@ describe("Blob.beacon", () => {
           }).pipe(over(beacon));
         }
       }),
+  );
+
+  it.effect("does not follow a node that redirects, and says where to", () =>
+    Effect.gen(function* () {
+      const { one } = yield* named;
+      const location = `https://eu.beacon.example/eth/v1/beacon/genesis?key=${marker}`;
+      // `fetch` goes to the other node by itself, unless it is told not to
+      const layer = MockFetch.make(({ init }) =>
+        Effect.succeed(
+          init.redirect === "manual"
+            ? new Response(null, { status: 307, headers: { location } })
+            : json(genesis),
+        ),
+      );
+      const secret = Redacted.make(`https://beacon.example/${marker}`);
+      for (const [url, where] of [
+        ["https://beacon.example", " to eu.beacon.example"],
+        [secret, ""],
+      ] as const) {
+        const error = yield* Effect.flip(read([one]).pipe(over({ requests: [], layer }, url)));
+        assert.deepStrictEqual(error.reason, { _tag: "Unreachable" });
+        assert.include(
+          error.message,
+          `redirects${where}, and is not followed: give the URL it leads to`,
+        );
+        assert.notInclude(error.message, marker);
+      }
+    }),
   );
 
   it.effect("and never says its URL, when that is a secret", () =>

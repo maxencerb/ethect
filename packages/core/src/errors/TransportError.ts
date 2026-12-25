@@ -12,7 +12,7 @@ import { Data, type Duration } from "effect";
  *   the answer: the node may have read the request. `unsent` is there when it certainly did not: a
  *   socket knows that it has no connection.
  * - `HttpStatus`: the server answered with a non-2xx status. `retryAfter` is how long it asks to
- *   wait, when it says so.
+ *   wait, when it says so. A redirect is one: it has no `body`, and `status` is 0 in a page.
  * - `ConnectionLost`: the socket closed while the call was in flight.
  * - `Timeout`: the node did not answer in its time. It may still run the request.
  * - `WrongChain`: the node is on chain `actual`, and the transport was given for `expected`. No

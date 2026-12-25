@@ -26,6 +26,8 @@ export interface Retries {
    * reached, or its server is in trouble. Only what reads is ever sent again.
    */
   readonly while?: (error: Error) => boolean;
+  /** @deprecated It is `while`, as `Effect.retry` has it. */
+  readonly when?: "It is `while`, as `Effect.retry` has it";
   /**
    * The pauses, and how many. It is given the failure. By default 3 pauses: 250 ms, 500 ms
    * and 1 s, each up to a fifth shorter or longer.

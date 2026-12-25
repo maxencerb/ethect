@@ -23,6 +23,8 @@ export interface MockSocket {
   readonly pushText: (text: string) => void;
   /** Closes the connection, as a node going away does. */
   readonly drop: (why?: Socket.SocketError) => void;
+  /** Ends the connection with a defect, as a socket with a bug does. */
+  readonly breaks: (defect: unknown) => void;
   /** Whether new connections are accepted; a refused one fails to open. */
   reachable: boolean;
   /** Whether connections are closed as soon as they open, as for a bad API key. */
@@ -41,6 +43,13 @@ export const make = (respond: (message: any, node: MockSocket) => unknown = () =
   let incoming: Queue.Queue<Frame, Socket.SocketError> | undefined;
   let connections = 0;
 
+  const end = (why: Cause.Cause<Socket.SocketError>) => {
+    if (incoming === undefined) return;
+    Queue.failCauseUnsafe(incoming, why);
+    incoming = undefined;
+    connected.closeUnsafe();
+  };
+
   const node: MockSocket = {
     sent,
     reachable: true,
@@ -51,12 +60,8 @@ export const make = (respond: (message: any, node: MockSocket) => unknown = () =
       if (incoming !== undefined) Queue.offerUnsafe(incoming, text);
     },
     push: (message) => node.pushText(`${JSON.stringify(message)}\n`),
-    drop: (why = closed) => {
-      if (incoming === undefined) return;
-      Queue.failCauseUnsafe(incoming, Cause.fail(why));
-      incoming = undefined;
-      connected.closeUnsafe();
-    },
+    drop: (why = closed) => end(Cause.fail(why)),
+    breaks: (defect) => end(Cause.die(defect)),
     layer: Layer.succeed(Socket.Socket)(
       Socket.make({
         reader: Effect.gen(function* () {

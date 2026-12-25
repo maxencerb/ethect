@@ -29,6 +29,7 @@ type Failure = WalletConnectError | RelayError;
 const codeOf = ({ reason }: Failure): number => {
   switch (reason._tag) {
     case "TooLong":
+    case "InvalidOption":
       return codes.invalidParams;
     case "NoAnswer":
     case "Unsupported":

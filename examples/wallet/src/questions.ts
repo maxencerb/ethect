@@ -51,7 +51,7 @@ const onProposal = (proposal: Wallet.Proposal) =>
     const yes = yield* confirm({ app, words: connecting(proposal, session) });
     if (!yes) {
       yield* proposal.reject;
-      return yield* say("You refused, and the app knows it");
+      return yield* say("You refused");
     }
     yield* proposal.approve(offer);
     yield* say(`Connected to ${who(app).name}`);
@@ -93,12 +93,12 @@ const onRequest = (asked: Wallet.Request) =>
     yield* say("");
     if (!(yield* confirm({ app, words, request }))) {
       yield* request.reject;
-      return yield* say("You refused, and the app knows it");
+      return yield* say("You refused");
     }
     yield* say("Signing…");
     const isAnswered = yield* request.answerWith(
       recorded(request, words.title).pipe(
-        Effect.tap(() => say("Done, and the app knows it")),
+        Effect.tap(() => say("Done")),
         Effect.tapError(({ message }) => say(message)),
       ),
     );

@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { leadsTo } from "../internal/fetch.ts";
 import { type Connector, located } from "./connector.ts";
 import { over, type Post, type Posting, publicInstead, schemes } from "./http.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
@@ -19,9 +20,15 @@ const posting: Effect.Effect<Post, never, HttpClient.HttpClient> = Effect.map(
     send: (url, posting) =>
       client.execute(requestOf(url, posting)).pipe(
         Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-        Effect.flatMap(({ headers, status, text }) =>
-          Effect.map(text, (text) => ({ status, retryAfter: headers["retry-after"], text })),
-        ),
+        Effect.flatMap(({ headers, status, text }) => {
+          const elsewhere = leadsTo(status, headers["location"], url);
+          return Effect.map(text, (text) => ({
+            status,
+            retryAfter: headers["retry-after"],
+            elsewhere,
+            text: elsewhere === undefined ? text : "",
+          }));
+        }),
       ),
     isUntraced: (fiber, url) =>
       fiber.getRef(HttpClient.TracerDisabledWhen)(requestOf(url, { body: "", headers: {} })),

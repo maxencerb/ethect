@@ -1,5 +1,5 @@
 import { assert, layer } from "@effect/vitest";
-import { Context, Deferred, Effect, Fiber, Layer } from "effect";
+import { Context, Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { base, mainnet, optimism } from "../../src/chains.ts";
 import {
   type Address,
@@ -109,7 +109,11 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
         yield* Deferred.await(asked);
         yield* Wallet.switchEthereumChain({ chainId: 8453 }).pipe(through(wallet));
         yield* Deferred.succeed(answer, true);
-        yield* Fiber.join(paying);
+        const sent = yield* Fiber.join(paying);
+        // the wallet has its hash before the node has its block
+        if (Exit.isSuccess(sent)) {
+          yield* Chain.mined(sent.value).pipe(Transport.on(gets[0] > 0n ? mainnet : base));
+        }
         const after = yield* received(bob);
         const got = after.map((balance, chain) => balance - before[chain]!);
         assert.deepStrictEqual(got, gets, like._tag);

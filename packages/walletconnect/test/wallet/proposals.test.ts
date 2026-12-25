@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 import * as Channel from "../../src/protocol/channel.ts";
 import * as Messages from "../../src/protocol/messages.ts";
 import { RelayError } from "../../src/relay/errors.ts";
+import type { Relay } from "../../src/relay/service.ts";
 import * as App from "../harness/app.ts";
 import { memory } from "../harness/ask.ts";
 import { drowsy, settled } from "../harness/clock.ts";
@@ -495,9 +496,11 @@ describe("a yes", () => {
         const { published, relay, wallet } = yield* setUp;
         const { uri } = yield* Dapp.show(relay);
         yield* wallet.pair(uri);
-        const { approve, over } = yield* Phone.next(wallet.proposals);
+        const { approve, over, preview } = yield* Phone.next(wallet.proposals);
         const before = published.length;
         sleep(6 * 60 * 1000);
+        const shown = yield* Effect.flip(preview({ chains: App.chains, accounts: [alice] }));
+        assert.strictEqual(shown.reason._tag, "Ended");
         const error = yield* Effect.flip(approve({ chains: App.chains, accounts: [alice] }));
         assert.strictEqual(error.reason._tag, "Ended");
         yield* over;
@@ -559,43 +562,86 @@ describe("a no", () => {
   );
 });
 
+/** The keys of a store that have a part in their name. */
+const keysOf = (store: KeyValueStore.KeyValueStore, part: string) =>
+  Effect.map(store.keys, (keys) => keys.filter((key) => key.includes(part)));
+
+/** What the wallet approves with, in these tests. */
+const properties = { atomic: "supported" };
+
+/**
+ * A wallet whose process ends in the middle of a yes: before a message of this tag goes out, or
+ * before the store has the record of this folder. `left` is what it leaves in its store.
+ */
+const cutOff = (at: { readonly tag: number } | { readonly folder: string }) =>
+  Effect.gen(function* () {
+    const relay = yield* memory;
+    const store = yield* App.store;
+    const phone = yield* Scope.make();
+    const reached = yield* Deferred.make<void>();
+    const gone = yield* Deferred.make<void>();
+    const stop = Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(gone));
+    const broken = new KeyValueStore.KeyValueStoreError({ method: "set", message: "gone" });
+    const wallet = yield* Scope.provide(
+      Phone.open(
+        {
+          ...relay,
+          publish: (message) =>
+            "tag" in at && message.tag === at.tag
+              ? Effect.andThen(stop, Effect.never)
+              : relay.publish(message),
+        },
+        {
+          ...store,
+          set: (name, text) =>
+            "folder" in at && name.includes(at.folder)
+              ? Effect.andThen(stop, Effect.fail(broken))
+              : store.set(name, text),
+        },
+      ),
+      phone,
+    );
+    const { settle, uri } = yield* Dapp.show(relay);
+    yield* wallet.pair(uri);
+    const settling = yield* Effect.forkChild(settle());
+    const { approve } = yield* Phone.next(wallet.proposals);
+    yield* Effect.forkScoped(
+      Effect.exit(
+        approve({ chains: App.chains, accounts: [alice], sessionProperties: properties }),
+      ),
+    );
+    yield* Deferred.await(reached);
+    const left = yield* copyOf(store);
+    yield* Deferred.succeed(gone, undefined);
+    yield* Scope.close(phone, Exit.void);
+    return { left, relay, settling };
+  });
+
+/** A relay that is away until a test says otherwise. */
+const offline = (relay: Relay["Service"]) => {
+  const line = {
+    away: true,
+    /** How often something was to be sent meanwhile. */
+    tried: 0,
+    relay: {
+      ...relay,
+      publish: (message: Parameters<typeof relay.publish>[0]) =>
+        Effect.suspend(() => {
+          if (!line.away) return relay.publish(message);
+          line.tried++;
+          return Effect.fail(new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }));
+        }),
+    },
+  };
+  return line;
+};
+
 describe("the next start", () => {
   it.effect("finishes a yes that was cut off, and does not ask for it again", () =>
     Effect.gen(function* () {
       // closed before the app has what was approved, and before it has the key to read it with
       for (const tag of [1102, 1101]) {
-        const relay = yield* memory;
-        const store = yield* App.store;
-        const phone = yield* Scope.make();
-        const reached = yield* Deferred.make<void>();
-        const wallet = yield* Scope.provide(
-          Phone.open(
-            {
-              ...relay,
-              publish: (message) =>
-                message.tag === tag
-                  ? Effect.andThen(Deferred.succeed(reached, undefined), Effect.never)
-                  : relay.publish(message),
-            },
-            store,
-          ),
-          phone,
-        );
-        const { settle, uri } = yield* Dapp.show(relay);
-        yield* wallet.pair(uri);
-        const settling = yield* Effect.forkChild(settle());
-        const { approve } = yield* Phone.next(wallet.proposals);
-        const properties = { atomic: "supported" };
-        yield* Effect.forkScoped(
-          Effect.exit(
-            approve({ chains: App.chains, accounts: [alice], sessionProperties: properties }),
-          ),
-        );
-        yield* Deferred.await(reached);
-        // what a process that is gone leaves in its store
-        const left = yield* copyOf(store);
-        yield* Scope.close(phone, Exit.void);
-
+        const { left, relay, settling } = yield* cutOff({ tag });
         const again = yield* Phone.open(relay, left);
         const { params, room } = yield* Fiber.join(settling);
         assert.deepStrictEqual(params["sessionProperties"], properties);
@@ -611,6 +657,65 @@ describe("the next start", () => {
           (yield* left.keys).filter((key) => key.includes("/code/")),
           [],
         );
+      }
+    }),
+  );
+
+  it.effect("asks again when no session was made of a yes, and lists one session then", () =>
+    Effect.gen(function* () {
+      const { left, relay, settling } = yield* cutOff({ folder: "/session/" });
+      // killed one step later it leaves the session too, and never a session with no yes
+      const [name = ""] = yield* keysOf(left, "/code/");
+      assert.property(JSON.parse((yield* left.get(name))!), "yes");
+      const again = yield* Phone.open(relay, left);
+      const { approve } = yield* Phone.next(again.proposals);
+      yield* approve({ chains: App.chains, accounts: [bob] });
+      const { room } = yield* Fiber.join(settling);
+      assert.deepStrictEqual(
+        (yield* again.sessions).map(({ topic }) => topic),
+        [room.topic],
+      );
+    }),
+  );
+
+  it.effect("with no network finishes a yes once there is one", () =>
+    Effect.gen(function* () {
+      const { left, relay, settling } = yield* cutOff({ tag: 1102 });
+      const line = offline(relay);
+      const again = yield* Phone.open(line.relay, left);
+      yield* settled;
+      yield* TestClock.adjust("20 seconds");
+      assert.isUndefined(settling.pollUnsafe());
+      line.away = false;
+      yield* TestClock.adjust("1 minute");
+      const { room } = yield* Fiber.join(settling);
+      assert.deepStrictEqual(
+        (yield* again.sessions).map(({ topic }) => topic),
+        [room.topic],
+      );
+    }),
+  );
+
+  it.effect("ends the session of a yes whose code ran out before its app had it", () =>
+    Effect.gen(function* () {
+      for (const isOpen of [true, false]) {
+        const { left, relay } = yield* cutOff({ tag: 1102 });
+        const line = offline(relay);
+        if (!isOpen) yield* TestClock.adjust("5 minutes");
+        const again = yield* Phone.open(line.relay, left);
+        yield* settled;
+        // away for as long as the code was good
+        if (isOpen) yield* TestClock.adjust("5 minutes");
+        yield* settled;
+        assert.deepStrictEqual(yield* again.sessions, []);
+        assert.deepStrictEqual(yield* keysOf(left, "/code/"), []);
+        assert.deepStrictEqual(yield* keysOf(left, "/session/"), []);
+        // an app that has it all the same is told, and nobody tries the yes again
+        assert.lengthOf(yield* keysOf(left, "/leaving/"), 1);
+        yield* TestClock.adjust("10 seconds");
+        const { tried } = line;
+        yield* TestClock.adjust("10 minutes");
+        assert.strictEqual(line.tried, tried);
       }
     }),
   );
