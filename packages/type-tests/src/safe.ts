@@ -53,6 +53,8 @@ export const progress = SafeApp.changes(pending, { interval: "10 seconds" }).pip
         return `${status.confirmedBy.length} of ${status.required} owners signed`;
       case "Confirmed":
         return "ready to execute";
+      case "NonceUsed":
+        return "over, and not known yet how";
       case "Executed":
       case "Failed":
         return status.hash;

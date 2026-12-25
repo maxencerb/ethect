@@ -8,7 +8,8 @@
  *   past it: eth_getLogs         ExecutionSuccess and ExecutionFailure of the Safe, from the block
  *                                it was made at
  *     one has its hash             executed, or failed
- *     none has                     replaced, once it is proven. Open until then: asked again later
+ *     none has                     replaced, once it is proven. Until then its nonce is used, and
+ *                                  nothing more is said: asked again later
  *
  * the proof                    the Safe had the nonce n at the block b when the transaction was made.
  *                              Each execution takes one nonce and leaves one log, so the logs after b
@@ -53,6 +54,11 @@ export type Outcome =
   | {
       readonly _tag: "Open";
       /**
+       * The Safe has used its nonce, and the logs do not say with what: it was executed, or another
+       * was. It is not certain yet, and nobody has to sign it any more.
+       */
+      readonly isUsed?: true;
+      /**
        * What was sent at once, and came to nothing. Someone can still execute it with its
        * signature.
        */
@@ -66,6 +72,7 @@ export type Outcome =
 type Asked = Effect.Effect<Outcome, SafeError | Transport.Error, Reads>;
 
 const open: Outcome = { _tag: "Open" };
+const used: Outcome = { _tag: "Open", isUsed: true };
 
 /**
  * How many blocks before the one a Safe was read at its executions are looked for: a reorg may put
@@ -120,8 +127,19 @@ const inLogs: (of: Sent) => Asked = Effect.fnUntraced(function* ({
     taker !== undefined &&
     now.block - taker.block >= SETTLED
     ? { _tag: "Replaced", by: taker.outcome.hash }
-    : open;
+    : used;
 });
+
+/**
+ * What the logs say of a transaction that was sent, and whose sending the node does not know. It is
+ * never said to be replaced. When sending it was the approval, it may still run at a later nonce:
+ * the one it was made for says nothing then.
+ */
+const unseen = (of: Sent): Asked =>
+  Effect.map(inLogs(of), (found) => {
+    if (found._tag !== "Replaced" && found._tag !== "Open") return found;
+    return of.signedBy !== undefined && (found._tag === "Replaced" || found.isUsed) ? used : open;
+  });
 
 /**
  * What became of a transaction executed at once, when what was sent came to nothing: `sent`, unless
@@ -132,7 +150,7 @@ const undone = (of: Sent, sent: Outcome): Asked =>
     if (found._tag === "Executed" || found._tag === "Failed") return found;
     if (of.signedBy === undefined) return sent;
     return found._tag === "Open" && (sent._tag === "Failed" || sent._tag === "Reverted")
-      ? { _tag: "Open", sent }
+      ? { ...found, sent }
       : found;
   });
 
@@ -144,10 +162,7 @@ const undone = (of: Sent, sent: Outcome): Asked =>
  */
 const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(function* (of, hash) {
   const receipt = yield* ask(getTransactionReceipt(hash));
-  if (receipt === null) {
-    const found = yield* inLogs(of);
-    return found._tag === "Replaced" ? open : found;
-  }
+  if (receipt === null) return yield* unseen(of);
   if (receipt.status === "reverted") return yield* undone(of, { _tag: "Reverted", hash });
   const own = executions(of.safe, receipt.logs);
   const found = own.find((execution) => execution.of === of.safeTxHash);
@@ -161,7 +176,7 @@ export const outcome = (of: Sent): Asked => {
   if (execution._tag === "Transactions") return inReceipt(of, execution.hashes[0]!);
   return Option.match(read(execution), {
     // a sender of its own kind: the node knows nothing of its handle, and the logs what it did
-    onNone: () => Effect.map(inLogs(of), (found) => (found._tag === "Replaced" ? open : found)),
+    onNone: () => unseen(of),
     // a Safe that owns this one: what became of the transaction it executes this one with
     onSome: (owner) =>
       Effect.flatMap(outcome(owner), (found) => {

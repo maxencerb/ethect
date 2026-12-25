@@ -106,6 +106,7 @@ A [`Safe.Progress`](#safeprogress) with a `_tag`. The last three states are for 
 | --- | --- |
 | `"Confirming"` | owners still have to sign: `required - confirmedBy.length` of them |
 | `"Confirmed"` | enough have signed. Someone has to execute it, once those before it are |
+| `"NonceUsed"` | the Safe has used its nonce, and the node does not say yet with what: this one, or another. Nobody has to sign or execute it. One of the next three follows |
 | `"Executed"` | its calls ran. `hash` is the transaction that ran them |
 | `"Failed"` | it was executed, and its calls reverted. Nothing of them is kept, and it will not run again. `hash` is the transaction |
 | `"Replaced"` | the owners executed another transaction with its nonce. This one never will be |

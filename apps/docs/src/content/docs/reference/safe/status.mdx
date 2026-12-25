@@ -10,7 +10,7 @@ executed it, whoever sent it. [`Safe.changes`](#changes) follows it.
 
 ## Usage
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import type { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -30,8 +30,8 @@ const missing = (pending: Tx.Pending) =>
 
 `Effect<Safe.Status | Safe.Missing, Safe.Error | SafeQueue.Error | Transport.UnknownChain | Transport.Error, SafeQueue | Call.Reader | Transport>`
 
-A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Executed`, `Failed` or
-`Replaced`. Or [`Safe.Missing`](#safemissing).
+A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `NonceUsed`,
+`Executed`, `Failed` or `Replaced`. Or [`Safe.Missing`](#safemissing).
 
 ### Safe.Missing
 
@@ -42,7 +42,7 @@ and the `_tag` `"Missing"`.
 **Propose the same transaction again.** With the same calls and the same nonce it has the same hash, so
 it runs once, whether the first one arrived or not.
 
-```ts {10,12}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -78,7 +78,7 @@ transaction itself. For what was submitted in a page opened in Safe\{Wallet}, as
 The status now, then each time it changes. The stream ends with the last state: `Executed`,
 `Failed` or `Replaced`. It goes on after `Missing`.
 
-```ts {6}
+```ts
 import { Effect, Stream } from "effect";
 import type { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -108,7 +108,10 @@ count while it is `Confirming`.
   hash on chain counts too.
 - **`Replaced` is proven.** A program sends again when it reads it. The Safe leaves one log per nonce it
   uses, and they are counted since the transaction was made: none is missing, and the one that took this
-  nonce is 10 blocks deep, so that no reorg undoes it. With a node whose logs are late, nothing is said.
+  nonce is 10 blocks deep, so that no reorg undoes it.
+- **`NonceUsed` comes first.** [`Safe.waiting`](/reference/safe/waiting/) leaves a transaction out once the
+  Safe has used its nonce, and from then on its status is `NonceUsed`. Do not send again on it: it may be
+  this one that ran, with a node whose logs are late.
 - **An execution that reverts leaves it `Confirmed`** when the owners signed it: it can be tried again.
   One your program sent at once is `Failed`. See [what you can do then](/reference/safe/#safestatus).
 - **`changes` goes on through an outage.** When the queue or the node does not answer, it asks less and

@@ -94,6 +94,12 @@ export type Status =
   | (Progress & { readonly _tag: "Confirming" })
   /** Signed by enough owners. Someone has to execute it, once those before it are. */
   | (Progress & { readonly _tag: "Confirmed" })
+  /**
+   * The Safe has used its nonce, and the node does not say yet with what: it was executed, or
+   * another was in its place. Nobody has to sign or execute it. One of the next three follows, ten
+   * blocks later at most when the logs of the node are complete.
+   */
+  | (Progress & { readonly _tag: "NonceUsed" })
   /** Executed, in the transaction `hash`. */
   | (Progress & { readonly _tag: "Executed"; readonly hash: Hash.Hash })
   /**

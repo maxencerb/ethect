@@ -437,16 +437,18 @@ anvil("A Safe, one step at a time", (it) => {
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ version, owners: ABC });
       const prepared = yield* Safe.sign(yield* Safe.prepare(safe, [{ to: nobody, value: 1n }]));
+      yield* Safe.propose(prepared);
       const rejection = yield* Safe.rejection(prepared);
       expect(rejection.fields).toMatchObject({ to: safe, value: 0n, data: "0x", nonce: 0 });
       expect(rejection.confirmations).toEqual([]);
       yield* Tx.wait(yield* Safe.execute(yield* Safe.sign(rejection)));
       expect(yield* Safe.status(rejection)).toMatchObject({ _tag: "Executed" });
-      // the logs of the last blocks may be those of a node behind: it is said ten blocks later
-      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Confirmed" });
+      // nobody is asked to sign or execute it, and it is said to be dead ten blocks later
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "NonceUsed" });
+      expect(yield* Safe.waiting(safe)).toEqual([]);
       // a Safe that was not there ten blocks ago too
       yield* Anvil.mine(5);
-      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Confirmed" });
+      expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "NonceUsed" });
       yield* Anvil.mine(5);
       expect(yield* Safe.status(prepared)).toMatchObject({ _tag: "Replaced" });
       expect(yield* Eth.getBalance(nobody, "latest")).toBe(0n);
