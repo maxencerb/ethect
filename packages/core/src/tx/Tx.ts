@@ -312,8 +312,9 @@ export interface Handle {
   readonly chainId: number;
   /**
    * What was signed, as text that its signer reads: with it, the very same thing is sent again, and
-   * runs once. A smart account writes its operation there, for `UserOperation.send`. It is no
-   * secret: who has it can send it, and nothing else.
+   * runs once. A smart account writes its operation there, for `UserOperation.send`. Keep
+   * it as you keep a signed cheque: who has it can send it. They cannot change it. The first one of
+   * a key that is upgraded (EIP-7702) also holds the authorization, which can be used alone.
    */
   readonly signed?: string;
 }

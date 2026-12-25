@@ -1,6 +1,6 @@
 /**
- * What a signer answered, as JSON data, and as text: for local storage, a cookie, a row of a
- * database, or a field of data a framework keeps.
+ * What a signer answered, as JSON data, and as text: for local storage, a row of a database, a
+ * field of data a framework keeps, or a cookie when it is short.
  *
  * ```text
  * {"_tag":"Transactions","hashes":["0x…"],"nonces":[7],"fields":[{"nonce":7,"gas":"0x5208",
