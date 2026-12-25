@@ -55,21 +55,33 @@ const body = {
   withdrawals: nullish(Schema.Array(Withdrawal.schema)),
 };
 
-/** A block with the hashes of its transactions. */
-export const schema = Schema.Struct({
+const fields = {
   ...header,
   ...body,
   transactions: Schema.Array(Hash.schema),
-});
-export interface Block extends Schema.Schema.Type<typeof schema> {}
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: Block;
+}
 
-/** A block with its transactions in full. */
-export const fullSchema = Schema.Struct({
+/** A block with the hashes of its transactions. */
+export const schema: schema = Schema.Struct(fields);
+export interface Block extends Schema.Struct.Type<typeof fields> {}
+
+const fullFields = {
   ...header,
   ...body,
   transactions: Schema.Array(Transaction.schema),
-});
-export interface Full extends Schema.Schema.Type<typeof fullSchema> {}
+};
+/** The type of {@link fullSchema}, under a name: what is built on it stays short. */
+export interface fullSchema extends Schema.Struct<typeof fullFields> {
+  readonly Type: Full;
+}
+
+/** A block with its transactions in full. */
+export const fullSchema: fullSchema = Schema.Struct(fullFields);
+export interface Full extends Schema.Struct.Type<typeof fullFields> {}
 
 /** A block with its transactions either way, for a caller who learns which as the program runs. */
 export const anySchema = Schema.Union([schema, fullSchema]);

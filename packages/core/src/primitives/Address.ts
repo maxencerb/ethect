@@ -291,7 +291,9 @@ const hasAddressShape = (value: string): boolean =>
 export interface wireSchema extends Schema.decodeTo<
   Schema.brand<Schema.refine<Hex.Hex, Schema.String>, "Address">,
   Schema.String
-> {}
+> {
+  readonly Type: Address;
+}
 
 /**
  * An address on the wire, to and from a node or a wallet. Every request and

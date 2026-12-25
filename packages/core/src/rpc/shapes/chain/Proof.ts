@@ -13,19 +13,21 @@ export { verify } from "./proof/verify.ts";
 // A node writes `null` for a proof it has none of, as for a slot of an account with no storage.
 const Nodes = emptyIfAbsent(Hex.schema);
 
-/** The proof of one storage slot. */
-export const storageSchema = Schema.Struct({
+const storageFields = {
   key: Hex.schema,
   value: Quantity.schema,
   proof: Nodes,
-});
-export type Storage = typeof storageSchema.Type;
+};
+/** The type of {@link storageSchema}, under a name: what is built on it stays short. */
+export interface storageSchema extends Schema.Struct<typeof storageFields> {
+  readonly Type: Storage;
+}
 
-/**
- * The proof of an account, with one storage proof per requested slot. Scroll
- * has no `codeHash`: it names the two hashes of its own.
- */
-export const schema = Schema.Struct({
+/** The proof of one storage slot. */
+export const storageSchema: storageSchema = Schema.Struct(storageFields);
+export interface Storage extends Schema.Struct.Type<typeof storageFields> {}
+
+const fields = {
   address: Address.wireSchema,
   balance: Quantity.schema,
   nonce: Quantity.numberSchema,
@@ -33,5 +35,15 @@ export const schema = Schema.Struct({
   storageHash: Hash.schema,
   accountProof: Nodes,
   storageProof: Schema.Array(storageSchema),
-});
-export type Proof = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: Proof;
+}
+
+/**
+ * The proof of an account, with one storage proof per requested slot. Scroll
+ * has no `codeHash`: it names the two hashes of its own.
+ */
+export const schema: schema = Schema.Struct(fields);
+export interface Proof extends Schema.Struct.Type<typeof fields> {}

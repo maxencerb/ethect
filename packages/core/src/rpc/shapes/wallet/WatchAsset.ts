@@ -6,13 +6,7 @@ import { optional } from "../../../internal/schema.ts";
 // The EIP wants the address checksummed on the wire.
 const Checksummed = Schema.flip(Address.checksumSchema).pipe(Schema.decodeTo(Address.wireSchema));
 
-/**
- * The token to watch. `type` is the standard it implements (`ERC20`, `ERC721`,
- * `ERC1155`, …), which decides the options a wallet reads beyond `address`:
- * `symbol`, `decimals` and `image` for a fungible token, `tokenId` for an NFT.
- * `chainId` defaults to the wallet's current chain.
- */
-export const schema = Schema.Struct({
+const fields = {
   type: Schema.String,
   options: Schema.Struct({
     address: Checksummed,
@@ -23,5 +17,17 @@ export const schema = Schema.Struct({
     image: optional(Schema.String),
     tokenId: optional(Schema.String),
   }),
-});
-export type WatchAsset = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: WatchAsset;
+}
+
+/**
+ * The token to watch. `type` is the standard it implements (`ERC20`, `ERC721`,
+ * `ERC1155`, …), which decides the options a wallet reads beyond `address`:
+ * `symbol`, `decimals` and `image` for a fungible token, `tokenId` for an NFT.
+ * `chainId` defaults to the wallet's current chain.
+ */
+export const schema: schema = Schema.Struct(fields);
+export interface WatchAsset extends Schema.Struct.Type<typeof fields> {}
