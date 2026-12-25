@@ -35,7 +35,7 @@ import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Clock, Deferred, Duration, Effect, Exit, Latch, Queue, Result, type Scope } from "effect";
 import { WebSocketConstructor } from "@ethect/core/Transport";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
-import * as Socket from "effect/socket/Socket";
+import type { WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf } from "./address.ts";
@@ -43,6 +43,7 @@ import { BATCH, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
+import * as Platform from "./platform.ts";
 import type { Options } from "./Relay.ts";
 import type { Incoming, Relay } from "./service.ts";
 import { reading } from "./reading.ts";
@@ -122,7 +123,7 @@ export const make = (
     let closed = false;
     let link: Link | undefined;
     /** The socket of the platform, the last one that was made. */
-    let platform: Socket.WebSocketLike | undefined;
+    let platform: WebSocketLike | undefined;
     /** The one that was opened last, once it is lost too. */
     let latest: Link | undefined;
     const hasServed = () => latest?.served === true;
@@ -394,17 +395,8 @@ export const make = (
           }),
     });
 
-    const ending = ({ reason }: Socket.SocketError): Ending => {
-      if (reason._tag !== "SocketCloseError") {
-        const timeout = reason._tag === "SocketOpenError" && reason.kind === "Timeout";
-        return {
-          error: unreachable(timeout ? "the socket did not open in time" : "the socket failed"),
-        };
-      }
-      return reason.code === UNWANTED
-        ? unwanted(reason.closeReason ?? "")
-        : { error: unreachable(`the socket closed with code ${reason.code}`) };
-    };
+    const ending = ({ code, reason = "", why }: Platform.End): Ending =>
+      code === UNWANTED ? unwanted(reason) : { error: unreachable(why) };
 
     /** Whether this program was away: what it does every 5 seconds is late. */
     const wasAway = (now: number) => looked !== undefined && now - looked > 2 * TICK;
@@ -440,19 +432,15 @@ export const make = (
      */
     const connection = Effect.gen(function* () {
       const url = yield* Effect.mapError(dial, (error): Ending => ({ error }));
-      const socket = yield* Socket.makeWebSocket(url).pipe(
-        Effect.provideService(
-          Socket.WebSocketConstructor,
-          (...at) => (platform = makeSocket(...at)),
-        ),
+      const socket = yield* Effect.mapError(
+        Platform.open(() => (platform = makeSocket(url))),
+        ending,
       );
-      const writer = yield* socket.writer;
-      const reader = yield* Effect.mapError(socket.reader, ending);
       let heard = yield* Clock.currentTimeMillis;
       const open: Link = {
         scope: yield* Effect.scope,
         // one that fails is of a socket that is closing: what was written goes on the next
-        write: (text) => Effect.ignore(writer.write(text)),
+        write: socket.write,
         served: false,
       };
       yield* Effect.logDebug(`Connected to the relay ${name}`);
@@ -473,13 +461,10 @@ export const make = (
 
       const read = Effect.gen(function* () {
         while (true) {
-          const frames = yield* Effect.mapError(reader.pull, ending);
+          const frames = yield* Effect.mapError(socket.pull, ending);
           heard = yield* Clock.currentTimeMillis;
           for (const frame of frames) {
-            yield* dispatch(
-              open,
-              typeof frame === "string" ? frame : new TextDecoder().decode(frame),
-            );
+            yield* dispatch(open, frame);
           }
         }
       });
@@ -491,13 +476,7 @@ export const make = (
         } while (!idle.isOpen());
       });
       yield* Effect.raceAllFirst([read, alive(open, () => heard), left]);
-    }).pipe(
-      Effect.scoped,
-      // The constructor of a socket throws on a URL it cannot use.
-      Effect.catchDefect(() =>
-        Effect.fail<Ending>({ error: unreachable("no socket can be opened at this URL") }),
-      ),
-    );
+    }).pipe(Effect.scoped);
 
     /**
      * The relay does not want this client, and whoever waits is told: waiting is of no use. A call

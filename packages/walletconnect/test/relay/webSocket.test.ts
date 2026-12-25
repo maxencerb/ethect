@@ -362,6 +362,21 @@ describe("a socket that is lost", () => {
     }),
   );
 
+  it.effect("that neither opens nor fails is given up after ten seconds", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.hanging = true;
+      const publishing = yield* Effect.forkChild((yield* client(live)).publish(message("one")));
+      yield* until(() => live.dialed.length === 1);
+      live.hanging = false;
+      yield* TestClock.adjust("9 seconds");
+      assert.strictEqual(live.dialed.length, 1);
+      yield* TestClock.adjust("1 second");
+      yield* until(() => live.dialed.length === 2);
+      yield* Fiber.join(publishing);
+    }),
+  );
+
   it.effect("and says nothing is found by a question it does not answer", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

@@ -64,6 +64,7 @@ class FakeSocket {
     const token = Result.getOrElse(Base64Url.decodeString(claims), () => "{}");
     this.client = Read.text(Read.fields(Read.json(token))["iss"]);
     queueMicrotask(() => {
+      if (relay.hanging) return;
       const unreachable = relay.unreachable || relay.away.has(this.client);
       if (this.readyState !== 0 || unreachable) {
         if (unreachable) this.shut(1006, "");
@@ -124,6 +125,8 @@ export class LiveRelay {
   refusal: string | undefined;
   /** No socket opens. */
   unreachable = false;
+  /** A socket neither opens nor fails, as on a network that drops what goes out. */
+  hanging = false;
   /** The sockets stay open, and nothing comes out of them. */
   silent = false;
   /** The methods it does as it is asked, and says nothing of. */
