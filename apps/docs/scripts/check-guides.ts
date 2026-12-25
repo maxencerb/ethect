@@ -62,7 +62,6 @@ const NOT_YET = new Set([
   "getting-started/bundle-size",
   "getting-started/coming-from-viem",
   "getting-started/installation",
-  "getting-started/quick-start",
   "getting-started/why-ethect",
   "guides/amounts",
   "guides/batch-from-a-key",
