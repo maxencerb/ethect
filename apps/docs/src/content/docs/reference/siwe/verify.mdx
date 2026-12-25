@@ -113,15 +113,15 @@ The text and its signature, as the browser sent them.
 
 ### Expected
 
-`Siwe.Expected` is what your server expects. `domain` is required. A rule that is left out is
-not checked. A rule that is there and holds `undefined` refuses every message, so an account
+`Siwe.Expected` is what your server expects. `domain` is required, and the scheme is
+`https` unless you say another. Any other rule that is left out is not checked. A rule that is there and holds `undefined` refuses every message, so an account
 missing from a session never means "any account".
 
 | Field | Type | The message has to be |
 | --- | --- | --- |
 | `domain` | `string` | for this host, with its port when it has one |
 | `uri` | `string`, optional | for this URI |
-| `scheme` | `string`, optional | for this scheme. A message without one is for `https` |
+| `scheme` | `string`, optional | for this scheme. Default: `https`, which a message without one is for |
 | `address` | [`Address`](/reference/primitives/address/), optional | of this account |
 | `chainId` | `number`, optional | for this chain |
 | `statement` | `string`, optional | with this statement, the whole of it |

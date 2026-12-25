@@ -4,7 +4,7 @@
  * ```text
  * the text             parses                                    or SiweMalformed
  * the signature        is bytes, and not too many                or SiweMalformed
- * domain, scheme, uri  are the expected ones                     Domain, Scheme, Uri
+ * domain, scheme, uri  are the expected ones, `https` by default Domain, Scheme, Uri
  * address, chain id    are the expected ones                     Address, Chain
  * statement            is the expected one                       Statement
  * the times            the Clock is between them                 NotYetValid, Expired
@@ -50,8 +50,9 @@ const mismatch = (message: SignInMessage, expected: Expected): SiweRefused | und
     ["Statement", "statement", message.statement],
   ] as const;
   for (const [tag, field, signed] of rules) {
-    if (field !== "domain" && !(field in expected)) continue;
-    const wanted = expected[field];
+    const isLeftOut = field !== "domain" && !(field in expected);
+    if (isLeftOut && field !== "scheme") continue;
+    const wanted = isLeftOut ? "https" : expected[field];
     // A setting that is missing, or a session that is over: a rule never turns itself off.
     if (wanted === undefined) {
       return refuse(
