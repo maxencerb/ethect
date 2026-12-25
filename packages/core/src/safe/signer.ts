@@ -30,6 +30,7 @@ import { required } from "../internal/capability.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
 import { ask } from "../internal/ask.ts";
 import { setIn } from "../internal/fields.ts";
+import { leaves, relaying } from "../internal/limit.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -195,6 +196,7 @@ const build = Effect.fnUntraced(function* (
     signedBy?: Address.Address,
   ) =>
     sending.pipe(
+      relaying((left) => handleOf(transaction, left === "unnamed" ? undefined : left, signedBy)),
       Effect.map((execution) => handleOf(transaction, execution, signedBy)),
       Effect.mapError((error) =>
         error instanceof TxLost
@@ -244,7 +246,10 @@ const build = Effect.fnUntraced(function* (
           : error,
     );
     if (sender === undefined || now.threshold > 1 || nonce !== now.nonce) {
-      const { handle, isSure } = yield* leave(yield* signedAs(signer, transaction, now, owner));
+      const signed = yield* signedAs(signer, transaction, now, owner);
+      // the queue may have it before it answers
+      yield* leaves(handleOf(signed));
+      const { handle, isSure } = yield* leave(signed);
       if (isSure) yield* sureOf(handle.id);
       return handle;
     }
@@ -271,7 +276,7 @@ const build = Effect.fnUntraced(function* (
     of: Sent,
   ): Effect.fn.Return<Tx.Handle.Status, SignerError | Transport.Error, Transport.Transport> {
     const { execution, safeTxHash } = of;
-    const pending = { _tag: "pending" } as const;
+    const pending = { _tag: "Pending" } as const;
     if (execution === undefined) {
       const isThere = queue.get({ ...of }).pipe(
         Effect.as(true),
@@ -288,7 +293,7 @@ const build = Effect.fnUntraced(function* (
       if (sender === undefined) return pending;
       const told = yield* sender.status(execution);
       // who was to send it did something else: the signature that is in it can still be used
-      return told._tag === "dropped" && of.signedBy !== undefined
+      return told._tag === "Dropped" && of.signedBy !== undefined
         ? yield* new SignerError({
             reason: { _tag: "UnknownBatch" },
             message: `What was to execute ${safeTxHash} was dropped. Its owner signed it: submit the same calls with Tx.fields({ nonce: ${of.nonce} }), and only one of the two can run`,
@@ -322,15 +327,15 @@ const build = Effect.fnUntraced(function* (
     asked.delete(handle.id);
     switch (ended._tag) {
       case "Executed":
-        return { _tag: "included", hashes: [ended.hash] };
+        return { _tag: "Included", hashes: [ended.hash] };
       case "Replaced":
-        return { _tag: "dropped", replacedBy: ended.by };
+        return { _tag: "Dropped", replacedBy: ended.by };
       case "Reverted":
-        return { _tag: "reverted", hashes: [ended.hash] };
+        return { _tag: "Reverted", hashes: [ended.hash] };
       case "Failed":
         // its transaction is a success, which says nothing of the calls: this does. The Safe does
         // not say what they reverted with
-        return { _tag: "reverted", hashes: [ended.hash], data: "0x" };
+        return { _tag: "Reverted", hashes: [ended.hash], data: "0x" };
     }
   });
 
@@ -386,6 +391,8 @@ const build = Effect.fnUntraced(function* (
       submit: (request) =>
         submit(request).pipe(
           Semaphore.withPermit(turn),
+          // also while it waits for its turn
+          (submitting) => Effect.andThen(leaves("nothing"), submitting),
           Effect.catchTag("AbiError", ({ message }) =>
             Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message })),
           ),

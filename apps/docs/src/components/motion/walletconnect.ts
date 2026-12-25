@@ -22,7 +22,7 @@ const refused: Path = {
 };
 
 export const walletconnect = {
-  "guides/walletconnect": {
+  "walletconnect/guides/connect": {
     question: "How does a scanned code become a signer?",
     paths: [
       {
@@ -76,7 +76,7 @@ export const walletconnect = {
       refused,
     ],
   },
-  "guides/walletconnect-wallet": {
+  "walletconnect/guides/wallet": {
     question: "What does your wallet do between a scan and a hash?",
     paths: [
       {

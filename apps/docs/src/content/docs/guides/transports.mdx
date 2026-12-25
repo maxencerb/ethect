@@ -10,7 +10,7 @@ said for a chain, and a program does not change when you swap one for another. T
 reads a contract over HTTP.
 
 <Files>
-```ts title="supply.ts" {6}
+```ts title="supply.ts"
 import { Address, Erc20 } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -143,14 +143,14 @@ const total = await supply.pipe(Effect.provide(WebSocket), Effect.runPromise);
 ```
 
 One connection serves every call and every subscription. It reconnects when it drops: see
-[Connection lifecycle](/concepts/connection-lifecycle/).
+[Connection lifecycle](/reference/transport/reconnecting/).
 
 It opens the global `WebSocket` of browsers, Node 22 and later, Bun and Deno.
 [`Transport.webSocket`](/reference/transport/web-socket/) lists the options.
 
 ### IPC
 
-```ts {7-9}
+```ts
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { Transport } from "@ethect/core";
@@ -169,7 +169,7 @@ The socket comes from the platform package, here `@effect/platform-node`. See
 
 ### A wallet
 
-```ts {9,12}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { supply } from "./supply";
@@ -189,7 +189,7 @@ the layer of the wallet as it is. The provider is the connection. To read one ch
 pipe the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193/).
 
 [Let the user pick a wallet](/guides/wallet-selection/) is how an app connects and signs.
-[Talk to a wallet directly](/guides/wallets/) is the low-level way, over this transport.
+[Talk to a wallet directly](/rpc/guides/wallets/) is the low-level way, over this transport.
 
 ## Several nodes for a chain
 
@@ -243,7 +243,7 @@ where you name them, with `Transport.http(url, { timeout: "10 seconds" })`.
 
 One call may have settings of its own, and `Effect.timeout` is a limit on the whole of it.
 
-```ts {9-10}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Transport } from "@ethect/core";
 
@@ -352,17 +352,17 @@ for subscriptions.
 
 `Transport.measured` is a [`Transport.wrap`](/reference/transport/wrap/), which is how a log, a
 limit on the requests under way or a cache is put around a transport: see
-[Custom transports](/guides/custom-transports/#wrap-a-transport).
+[`Transport.wrap`](/reference/transport/wrap/).
 
 ## Next steps
 
-- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/) show how to use the transport.
+- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/transactions/) show how to use the transport.
 - [The JSON-RPC layer](/rpc/): one request at a time, starting with
   [Calling methods](/rpc/guides/calling-methods/).
 - [Batching](/rpc/guides/batching/): several calls in one HTTP request.
-- [Connection lifecycle](/concepts/connection-lifecycle/): what a socket transport does when
+- [Connection lifecycle](/reference/transport/reconnecting/): what a socket transport does when
   the connection drops.
 - [Several chains](/guides/multi-chain/): one node per chain, and each part of the program on
   its chain.
-- [Custom transports](/guides/custom-transports/): a logger, a rule of your own for where a
+- [`Transport.wrap`](/reference/transport/wrap/): a logger, a rule of your own for where a
   request goes, or a transport written from scratch.

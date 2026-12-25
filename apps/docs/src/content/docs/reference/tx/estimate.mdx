@@ -1,16 +1,16 @@
 ---
 title: Tx.estimate
-description: What calls cost to send, before you send them. Nothing is sent, no signer is needed, and it works even when the account cannot pay.
+description: What calls cost to send, before you send them. Nothing is sent, and it works even when the account cannot pay.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-What calls cost to send, before you send them. Nothing is sent, no signer is needed, and it
-works even when the account cannot pay.
+What calls cost to send, before you send them. Nothing is sent, and it works even when the
+account cannot pay.
 
 ## Usage
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -33,8 +33,9 @@ const label = await program.pipe(
 );
 ```
 
-Give `from`: what a call costs depends on who sends it. The examples below leave the transport
-out.
+What a call costs depends on who sends it: `from`, or the account of the
+[signer](/reference/signer/) when it is not given. With `from`, no signer is needed. The examples
+below leave the transport out.
 
 :::caution[It does not price a smart account]
 The number is that of a transaction signed by a key. The operation of a
@@ -57,7 +58,7 @@ The number is that of a transaction signed by a key. The operation of a
 Each call is measured after the ones before it: a deposit sees the approval it needs. The cost
 is for all of them, each as its own transaction.
 
-```ts {9-12}
+```ts
 import { type Address, Erc20, Erc4626, Tx } from "@ethect/core";
 
 const cost = (
@@ -77,7 +78,7 @@ const cost = (
 `fields` holds the gas limits and the fee caps `maxFee` is counted with. Given to the send, they
 make `maxFee` the most a signer with a key pays on Ethereum.
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer, Tx } from "@ethect/core";
 
@@ -98,7 +99,7 @@ account has.
 One call has one set of fields, and its `gas` is always there. For a call that something else
 sends:
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -120,7 +121,7 @@ const gasFor = Effect.fnUntraced(function* (
 its price is another one. Price the one call it makes: the account calls itself, with the calls in
 the data.
 
-```ts {9-14}
+```ts
 import { Effect } from "effect";
 import { type Address, Call, Delegation, Tx } from "@ethect/core";
 
@@ -148,7 +149,7 @@ delegates.
 Give the [sidecar](/reference/blob/sidecar/) in `fields`, as a send takes it. `fee` and `maxFee` hold
 the gas of the blobs beside the gas of the call.
 
-```ts {7}
+```ts
 import { type Address, type Blob, Tx } from "@ethect/core";
 
 const priceOfPost = (
@@ -193,6 +194,7 @@ pays anything as a state override. The override lives for that one request.
 ## Returns
 
 `Effect<Tx.Cost, Tx.Reverted<E> | Tx.Unsupported | Signer.Error | AbiError | Transport.Error, Transport>`
+with `{ from }`. Without it, the `Signer.Sender` is needed too.
 
 A `Tx.Cost`, in wei:
 
@@ -211,17 +213,18 @@ there. A function that takes the cost of any calls writes `Tx.Cost`.
 
 ### calls
 
-- **Type:** `Call.Call<A, E>`, or an array of them
+- **Type:** [`Tx.Sendable`](/reference/tx/send/#txsendable) `| ReadonlyArray<Tx.Sendable>`
 
-One [call](/reference/call/) or several, as [`Tx.send`](/reference/tx/send/) takes them.
+One [call](/reference/call/) or several, as [`Tx.send`](/reference/tx/send/) takes them. The call of
+a function that only reads does not compile.
 
 ### options.from (optional)
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 - **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
-  the zero address
+  the first account of the signer, as for [`Tx.send`](/reference/tx/send/)
 
-The sender of every call.
+The sender of every call. With this key, the program needs no signer.
 
 ### options.fields (optional)
 
@@ -257,6 +260,7 @@ counted with that limit, and one that is too low is found in its block.
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Creation` | a deployment that carries authorizations or blobs, those of `Tx.delegate` included |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Gas` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock. And on Monad, whose answer measures nothing |
 | [`Signer.Error`](/reference/signer/#failures) | `InsufficientFunds` | the account cannot pay, on a node that takes no override |
+| [`Signer.Error`](/reference/signer/#failures) | `Unauthorized`, `Disconnected` | no `from`, and the signer gives no account |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused for another reason, or did not answer |
 
@@ -265,6 +269,9 @@ counted with that limit, and one that is too low is found in its block.
 <Trace />
 
 <Requests>
+  <Phase when="no sender is given">
+    <Request to="signer" method="accounts">the first one sends</Request>
+  </Phase>
   <Phase when="the gas">
     <Case when="one call">
       <Request to="node" method="eth_estimateGas" />

@@ -39,7 +39,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.get`](/reference/connection/state/#get) | effect | The state now. |
 | [`Connection.changes`](/reference/connection/state/#changes) | stream | The state now, and again each time the user changes account, chain or wallet. |
 | [`Connection.connect(wallet)`](/reference/connection/connect/) | function | Asks the wallet for its accounts. The user sees a prompt. |
-| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/guides/inside-a-wallet/), which may prompt, or else the remembered one, which does not. |
+| [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/reference/wallets/#the-wallet-a-page-runs-in), which may prompt, or else the remembered one, which does not. |
 | [`Connection.cancel`](/reference/connection/connect/#cancel) | effect | Gives up the wallet that is being asked. The state is the one before. |
 | [`Connection.disconnect`](/reference/connection/connect/#disconnect) | effect | Ends the connection. |
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |

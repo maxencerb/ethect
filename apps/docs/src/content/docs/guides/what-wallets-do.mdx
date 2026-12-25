@@ -20,7 +20,7 @@ the differences for you. Here are the ones your user sees, and what your app doe
 Rabby signs calls one by one. The others run an approval and a deposit as one, on the chains where
 they can. [`Tx.plan`](/reference/tx/plan/) asks the wallet, and gives one step per signature:
 
-```ts title="deposit.ts" {7,9-10}
+```ts title="deposit.ts"
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -47,7 +47,7 @@ reverts, and gives no proof of it: the wait ends with [`TxLost`](/reference/tx/f
 
 Simulate first: the reason is there before the wallet opens.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 
@@ -171,7 +171,7 @@ The same in all of them:
 ## Codes
 
 `Connection`, `Signer` and `Tx` read these for you. You need them when your program
-[talks to a wallet directly](/guides/wallets/).
+[talks to a wallet directly](/rpc/guides/wallets/).
 
 | The wallet is asked for | MetaMask | Rabby Wallet | Rainbow | Ambire |
 | --- | --- | --- | --- | --- |

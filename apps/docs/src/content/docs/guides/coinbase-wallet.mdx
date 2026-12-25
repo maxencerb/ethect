@@ -10,7 +10,7 @@ installs nothing: a click opens a popup, and they approve there with a passkey, 
 fingerprint. Your app holds no key. Add it to the wallets of your app:
 
 <Files>
-```ts title="wallets.ts" {8-9,12,15-18}
+```ts title="wallets.ts"
 import { Layer } from "effect";
 import { Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -96,7 +96,7 @@ as for any wallet.
 | --- | --- |
 | the passkey wallet, in a popup | `CoinbaseWallet.wallets`: this page |
 | the browser extension | `Wallets.browser`, as any extension |
-| the phone app, once Base App, with your page open in its browser | `Wallets.browser`: see [Inside a wallet's browser](/guides/inside-a-wallet/) |
+| the phone app, once Base App, with your page open in its browser | `Wallets.browser`: see [the wallet a page runs in](/reference/wallets/#the-wallet-a-page-runs-in) |
 
 You may know the first one by another name. The documentation of
 [Smart Wallet and of the Base Account SDK](https://docs.base.org/sdks/migrated-products) is now that
@@ -171,7 +171,7 @@ A popup closed on a connection or a signature is a no: `SignerRejected`. A payme
 user may have approved it just before, and nothing tells the page. Your program gets
 [`TxLost`](/reference/tx/failures/#txlost): show no "Try again" until the user has looked.
 
-```tsx title="PayButton.tsx" {23-30,37-40}
+```tsx title="PayButton.tsx"
 import { useState } from "react";
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
@@ -234,7 +234,7 @@ yours, or another name.
 The account is a smart contract. It takes several calls as one, and a
 [paymaster](https://eips.ethereum.org/EIPS/eip-7677), a service you choose, can pay their gas.
 
-```ts {9}
+```ts
 import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
@@ -248,7 +248,7 @@ const pay = (shop: Address.Address, amount: bigint, paymaster: string) =>
 ```
 
 The wallet can also say which app sent the calls:
-[Say which app sent it](/guides/transactions/#say-which-app-sent-it).
+[`Call.suffix`](/reference/call/suffix/#for-all-an-app-sends).
 
 ## Check a signature
 

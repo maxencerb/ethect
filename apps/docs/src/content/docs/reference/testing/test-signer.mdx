@@ -100,9 +100,9 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 | `status` | When |
 | --- | --- |
-| `pending` | the node holds the transaction |
-| `included` | it is mined, and did not revert |
-| `reverted` | it is mined, and a call reverted: nothing of the batch is kept |
+| `Pending` | the node holds the transaction |
+| `Included` | it is mined, and did not revert |
+| `Reverted` | it is mined, and a call reverted: nothing of the batch is kept |
 
 When the node no longer knows the transaction, `status` fails with `SignerError` `UnknownBatch`,
 and the wait with [`TxLost`](/reference/tx/failures/#txlost).

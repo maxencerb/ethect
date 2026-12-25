@@ -63,7 +63,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
   });
 
   return async (options: Options = {}): Promise<Opened> => {
-    const { speed = 10, owners = 3, service, silentFor = 0, ...rest } = options;
+    const { speed = 5, owners = 3, service, silentFor = 0, ...rest } = options;
     const url = new URL("/", app.page.url()).href;
     const { people, safe, local, node } = await app.run(
       Effect.gen(function* () {

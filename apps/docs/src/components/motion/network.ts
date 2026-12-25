@@ -329,6 +329,47 @@ export const network = {
       },
     ],
   },
+  "reference/ens/can-write": {
+    question: "How is an account known to be allowed to change a name?",
+    paths: [
+      {
+        label: "Its own name",
+        summary: "Run the change as the account, and keep nothing of it.",
+        demo: {
+          api: 'Ens.canWrite("alice.eth", ALICE)',
+          moves: [
+            ["Mainnet", "alice.eth", "Takes", "node"],
+            ["pack", ["alice.eth", "from ALICE"], "Call", "multicall"],
+            ["Mainnet", "multicall", "Can write", "true"],
+          ],
+        },
+        names: ["Find", "Call", "Try"],
+        steps: [
+          ["Node", "Find the resolver of `alice.eth`, and how it takes a record.", "Ens.resolver"],
+          ["Program", "Make the calls that write an address and a text record.", "Ens.records"],
+          ["Node", "Run them from the account with `eth_call`. No revert: `true`.", "true"],
+        ],
+      },
+      {
+        label: "Another's name",
+        summary: "Read the refusal of the resolver as an answer.",
+        demo: {
+          api: 'Ens.canWrite("alice.eth", BOB)',
+          moves: [
+            ["Mainnet", "alice.eth", "Takes", "node"],
+            ["pack", ["alice.eth", "from BOB"], "Call", "multicall"],
+            ["Mainnet", "multicall", "Can write", "false", true],
+          ],
+        },
+        names: ["Find", "Call", "Try"],
+        steps: [
+          ["Node", "Find the resolver of `alice.eth`, and how it takes a record.", "Ens.resolver"],
+          ["Program", "Make the same calls. Nothing is sent.", "Ens.records"],
+          ["Node", "Run them from the other account. The resolver reverts: `false`.", "false"],
+        ],
+      },
+    ],
+  },
   "reference/ens/layer": {
     question: "Where does an ENS lookup go when the app reads another chain?",
     paths: [
@@ -392,6 +433,65 @@ export const network = {
             "Decode the resolver’s result, not the gateway response, as the record.",
             "Decode record",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/ens/lookup": {
+    question: "How does one field take a name or an address?",
+    paths: [
+      {
+        label: "A name",
+        summary: "Find the address of the name that was typed.",
+        demo: {
+          api: 'Ens.lookup("Vitalik.eth")',
+          moves: [
+            ["decode", "Vitalik.eth", "Name", "vitalik.eth"],
+            ["Mainnet", "vitalik.eth", "Address", "0xd8da…6045"],
+            ["store", "0xd8da…6045", "Result", "Account"],
+          ],
+        },
+        names: ["Read", "Ask", "Account"],
+        steps: [
+          ["Program", "Read the text as a name, and normalise it.", "vitalik.eth"],
+          ["Node", "Ask the Universal Resolver for its address.", "0xd8da…6045"],
+          ["Program", "Give the address and the name that was typed.", "Ens.Account"],
+        ],
+      },
+      {
+        label: "An address",
+        summary: "Find the primary name of the address that was typed.",
+        demo: {
+          api: 'Ens.lookup("0xd8da…6045")',
+          moves: [
+            ["decode", "0xd8da…6045", "Address", "Valid"],
+            ["Mainnet", "reverse 0xd8da…6045", "Name", "vitalik.eth"],
+            ["store", "vitalik.eth", "Result", "Account"],
+          ],
+        },
+        names: ["Read", "Ask", "Account"],
+        steps: [
+          ["Program", "Read the text as an address, and check its checksum.", "0xd8da…6045"],
+          ["Node", "Ask for its primary name, checked to point back.", "vitalik.eth"],
+          ["Program", "Give the address, with its name when it has one.", "Ens.Account"],
+        ],
+      },
+      {
+        label: "A mistyped address",
+        summary: "Refuse an address that misses a character, before any request.",
+        demo: {
+          api: "Ens.lookup → EnsError",
+          moves: [
+            ["decode", "0xd8da…604", "Text", "39 digits"],
+            ["test", ["39 digits", "40 digits"], "Check", "Too short", true],
+            ["store", "Too short", "Error", "InvalidName", true],
+          ],
+        },
+        names: ["Read", "Check", "Reject"],
+        steps: [
+          ["Program", "Read a text that starts as an address does.", "0xd8da…604"],
+          ["Program", "Count its digits: one is missing.", "Too short"],
+          ["Program", "Fail with a message for the person. Nothing is sent.", "InvalidName"],
         ],
       },
     ],

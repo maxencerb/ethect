@@ -8,10 +8,22 @@ const METHODS = ["set", "subarray", "fill"] as const;
  * array that is made with `new Uint8Array`, written with `set`, cut with `subarray` or wiped is
  * looked at, whoever made it, and so is what a `TextEncoder` gives: a copy that is left behind is
  * found without knowing where.
+ *
+ * What was asked of WebCrypto still answers after an interrupt, and its bytes are in use until
+ * then. Two seconds are left for the `secrets` to go: a machine that is busy takes some of it.
  */
-export const residue = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+export const residue = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  secrets: ReadonlyArray<Uint8Array> = [],
+) =>
   Effect.gen(function* () {
     const seen = new Set<ArrayBufferLike>();
+    const left = (secret: Uint8Array) =>
+      [...seen].filter((buffer) => Buffer.from(buffer as ArrayBuffer).includes(secret)).length;
+    const gone = Effect.gen(function* () {
+      for (let tries = 0; tries < 400 && secrets.some((secret) => left(secret) > 0); tries++)
+        yield* Effect.sleep(5);
+    });
     const see = <T extends Uint8Array>(array: T): T => {
       if (array.byteLength < 2 ** 16) seen.add(array.buffer);
       return array;
@@ -43,11 +55,9 @@ export const residue = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     });
     const value = yield* Effect.acquireUseRelease(
       start,
-      () => effect,
+      () => Effect.tap(effect, gone),
       () => stop,
     );
-    const left = (secret: Uint8Array) =>
-      [...seen].filter((buffer) => Buffer.from(buffer as ArrayBuffer).includes(secret)).length;
     return { value, looked: seen.size, left };
   });
 
@@ -79,9 +89,10 @@ export const residueOfInterrupts = <A, E, R>(
           Effect.provideService(Scheduler.Scheduler, interrupting),
           Effect.forkChild,
           Effect.flatMap(Fiber.await),
-          // what was asked of WebCrypto still answers, and nobody waits for it
+          // a key that WebCrypto gives is there only once it answers
           Effect.tap(Effect.sleep(5)),
         ),
+        secrets,
       );
       if (secrets.some((secret) => left(secret) > 0)) leaking.push(step);
       if (steps < step) {

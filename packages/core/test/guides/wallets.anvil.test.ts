@@ -8,7 +8,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { asked, eventually, reasonOf, user } from "./ethect.ts";
 
-// The guide `guides/wallets`, run as the page has it. Only the provider differs: here it is the
+// The guide `rpc/guides/wallets`, run as the page has it. Only the provider differs: here it is the
 // one of a `TestWallet` over the anvil of the harness, in place of `window.ethereum`.
 
 const ANVIL = 31337;

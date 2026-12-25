@@ -1,11 +1,8 @@
 /*! Ported from @adraffy/ens-normalize, MIT License, Copyright (c) 2021 Andrew Raffensperger: the notice is in normalize.ts. */
 /**
- * Reads a table of `data.ts`: base64, then an arithmetic decoder, then lists
- * written as small numbers. A port of `src/decoder.js` of the reference
- * implementation of ENSIP-15, which stores its tables this way.
+ * Reads a table of `data.ts`: lists written as small numbers. A port of `src/decoder.js` of the
+ * reference implementation of ENSIP-15, but for how a number is written.
  */
-import { Result } from "effect";
-import * as Base64 from "effect/encoding/Base64";
 
 /** A code point and the code points that stand for it. */
 export type Mapping = readonly [codePoint: number, replacement: Array<number>];
@@ -13,98 +10,20 @@ export type Mapping = readonly [codePoint: number, replacement: Array<number>];
 /** Gives the next number of a table. */
 export type Next = () => number;
 
-const BITS = 31;
-const FULL = 2 ** BITS;
-const HALF = FULL >>> 1;
-const QUARTER = HALF >> 1;
-const MASK = FULL - 1;
-
 /**
- * The numbers an arithmetic coder compressed. The bytes are: how many symbols
- * there are and how often each comes, a payload, then the coded bits. A small
- * number is a symbol of its own. A large one is one of the last three symbols,
- * and its one, two or three bytes are in the payload.
+ * Reads a table of `data.ts`, number by number: five bits in each character, the largest digit
+ * first. The last digit of a number is one of the 32 characters from `]`, those before it of the
+ * 32 from `#`.
  */
-const decompressed = (bytes: Uint8Array): Array<number> => {
-  let position = 0;
-  const u16 = () => (bytes[position++]! << 8) | bytes[position++]!;
-
-  // how often each symbol comes, summed. The first is the end mark: once.
-  const symbolCount = u16();
-  let total = 1;
-  const sums = [0, 1];
-  for (let i = 1; i < symbolCount; i++) sums.push((total += u16()));
-
-  const payloadLength = u16();
-  let payload = position;
-  position += payloadLength;
-
-  let width = 0;
-  let buffer = 0;
-  // past the end of the bytes, the bits are zeros
-  const bit = () => {
-    if (width === 0) {
-      buffer = (buffer << 8) | (bytes[position++] ?? 0);
-      width = 8;
-    }
-    return (buffer >> --width) & 1;
-  };
-
-  let register = 0;
-  for (let i = 0; i < BITS; i++) register = (register << 1) | bit();
-
-  const symbols: Array<number> = [];
-  let low = 0;
-  let range = FULL;
-  for (;;) {
-    const value = Math.floor(((register - low + 1) * total - 1) / range);
-    let start = 0;
-    let end = symbolCount;
-    while (end - start > 1) {
-      const middle = (start + end) >>> 1;
-      if (value < sums[middle]!) end = middle;
-      else start = middle;
-    }
-    if (start === 0) break;
-    symbols.push(start);
-    let a = low + Math.floor((range * sums[start]!) / total);
-    let b = low + Math.floor((range * sums[start + 1]!) / total) - 1;
-    while (((a ^ b) & HALF) === 0) {
-      register = ((register << 1) & MASK) | bit();
-      a = (a << 1) & MASK;
-      b = ((b << 1) & MASK) | 1;
-    }
-    while (a & ~b & QUARTER) {
-      register = (register & HALF) | ((register << 1) & (MASK >>> 1)) | bit();
-      a = (a << 1) ^ HALF;
-      b = ((b ^ HALF) << 1) | HALF | 1;
-    }
-    low = a;
-    range = 1 + b - a;
-  }
-
-  const offset = symbolCount - 4;
-  const byte = () => bytes[payload++]!;
-  return symbols.map((symbol) => {
-    switch (symbol - offset) {
-      case 3:
-        return offset + 0x10100 + ((byte() << 16) | (byte() << 8) | byte());
-      case 2:
-        return offset + 0x100 + ((byte() << 8) | byte());
-      case 1:
-        return offset + byte();
-      default:
-        return symbol - 1;
-    }
-  });
-};
-
-/** Reads a table of `data.ts`, number by number. */
 export const reader = (table: string): Next => {
-  const bytes = Result.getOrElse(Base64.decodeLenient(table), () => new Uint8Array());
-  const numbers = decompressed(bytes);
   let position = 0;
-  return () => numbers[position++]!;
+  return () => {
+    for (let value = 0; ;) {
+      const code = table.charCodeAt(position++);
+      if (code >= 93) return value * 32 + code - 93;
+      value = value * 32 + code - 35;
+    }
+  };
 };
 
 /** 0, 1, 2, 3… as 0, -1, 1, -2… */

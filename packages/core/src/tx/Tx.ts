@@ -51,7 +51,7 @@ export {
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { estimate } from "./estimate.ts";
-export { fromJson, toJson } from "./json.ts";
+export { fromJson, id, toJson } from "./json.ts";
 export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
 export {
   batch,
@@ -61,6 +61,7 @@ export {
   fields,
   from,
   sync,
+  timeout,
   value,
 } from "./options.ts";
 export { plan } from "./plan.ts";
@@ -122,10 +123,15 @@ export interface Fields {
     | undefined;
 }
 
-/** Who the cost is for, and what is already decided of the transactions. */
-export interface EstimateOptions {
-  /** The sender of every call. Default the one of `Tx.from`, else the zero address. */
-  readonly from?: Address.Address;
+/**
+ * Who the cost is for, and what is already decided of the transactions. `From` says whether the
+ * sender is given: the signer is asked for it otherwise.
+ */
+export interface EstimateOptions<
+  From extends Address.Address | undefined = Address.Address | undefined,
+> {
+  /** The sender of every call. Default the one of `Tx.from`, else the first account of the signer. */
+  readonly from?: From;
   /** Fields for every transaction, or one set per call. What is set is kept as it is. */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
@@ -197,6 +203,11 @@ export interface SubmitOptions {
    * A list of another length than the calls is a {@link Unsupported} `Signing`.
    */
   readonly fields?: Fields | ReadonlyArray<Fields>;
+  /**
+   * How long it may take, a wallet's prompt included. No limit by default. Giving up takes nothing
+   * back: the failure says what may have left. See {@link timeout}.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /**
@@ -210,6 +221,11 @@ export interface WaitOptions<Errors extends Constructors = readonly []> {
   readonly confirmations?: number | "safe" | "finalized";
   /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
   readonly errors?: Errors;
+  /**
+   * How long to wait. No limit by default. Then it fails with a {@link Lost} `TimedOut`, whose
+   * `pending` can be waited for again.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /** What {@link speedUp} and {@link cancel} pay. */
@@ -246,6 +262,36 @@ export interface SendOnceOptions extends Omit<SendOptions, "sync"> {
 }
 
 /**
+ * A call that can be sent: a write, a deployment, raw bytes, or ether alone. A call that only reads
+ * is an effect, and no effect is one of these.
+ */
+export type Sendable = (
+  | Call.Call<any, any, any>
+  // named beside the calls: one whose mutability is a type parameter is a call to send too
+  | Call.Write<any, any, any, any>
+  | Call.Creation<any, any, any>
+) & {
+  readonly [Effect.TypeId]?: "This call only reads: run it with yield*, or give it to Tx.simulate";
+};
+
+/** A call that can be simulated: one that can be sent, or one that only reads. */
+export type Simulatable = Sendable | Call.Call<any, any, any>;
+
+/** The errors that calls declare, and revert with: those of one call, or of each in a list. */
+export type Reverts<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) extends infer U
+  ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+    ? E
+    : never
+  : never;
+
+/** What the types of your own in calls fail with (`Abi.mapOrFail`): none for those of `Abi`. */
+export type Fails<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) extends infer U
+  ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+    ? F
+    : never
+  : never;
+
+/**
  * One thing to sign, as `plan` decided it. An open union: other kinds of step can join it.
  * `E` is the errors its calls declare, `F` what a type of your own in them fails with
  * (`Abi.mapOrFail`).
@@ -267,7 +313,7 @@ export declare namespace Step {
  * What a signer answered. Plain data: it can be stored, and waited for later.
  * {@link toJson} writes it as text and {@link fromJson} reads it back,
  * {@link fromSigned} makes one of a transaction that was signed and not sent, and
- * {@link pendingSchema} is its schema, for a field of data of one's own.
+ * `Tx.Pending` is its schema too, for a field of data of one's own.
  */
 export type Pending = Transactions | Handle;
 
@@ -356,7 +402,7 @@ export declare namespace Handle {
    * in a sentence with no period, as when the paymaster of a smart account could not take its due.
    * `data` is then what that reverted with, and `call` is not read.
    *
-   * `"dropped"` says that the calls will never be made, and that the signer proved it on the
+   * `"Dropped"` says that the calls will never be made, and that the signer proved it on the
    * chain: something else took the nonce of a user operation, or of a Safe transaction, or deployed
    * the account that the operation was to deploy. A signer that only gave up on them fails with
    * `SignerError` `UnknownBatch`: they may still be mined.
@@ -372,26 +418,26 @@ export declare namespace Handle {
    * receipt with those alone.
    */
   type Status =
-    | { readonly _tag: "pending" }
+    | { readonly _tag: "Pending" }
     | {
-        readonly _tag: "included";
+        readonly _tag: "Included";
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly logs?: { readonly from: number; readonly to: number };
       }
     | {
-        readonly _tag: "reverted";
+        readonly _tag: "Reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
         readonly call?: number;
         readonly data?: Hex.Hex;
         readonly undone?: string;
         readonly logs?: { readonly from: number; readonly to: number };
       }
-    | { readonly _tag: "dropped"; readonly replacedBy?: Hash.Hash };
+    | { readonly _tag: "Dropped"; readonly replacedBy?: Hash.Hash };
 }
 
-/** The type of {@link pendingSchema}, under a name: the types built on it stay short. */
-export interface pendingSchema extends Schema.Codec<Pending, pendingSchema.Encoded> {}
-export declare namespace pendingSchema {
+export declare namespace Pending {
+  /** The type of the schema, under a name: the types built on it stay short. */
+  interface Codec extends Schema.Codec<Pending, Encoded> {}
   /**
    * A {@link Pending} as JSON data: each `bigint` a hex quantity, each address in its
    * EIP-55 form, each count a number. A key set to `undefined` is read as absent.
@@ -454,7 +500,7 @@ export declare namespace pendingSchema {
 /**
  * Schema: reads and writes a {@link Pending}: it decodes JSON data to a pending and encodes one to
  * the data {@link toJson} writes as text. For a pending in data a framework keeps, such as the
- * arguments of a command or a message: `Schema.Struct({ pending: Tx.pendingSchema })`.
+ * arguments of a command or a message: `Schema.Struct({ pending: Tx.Pending })`.
  *
  * - **Encoding** writes each `bigint` as a hex quantity, each address in its EIP-55 form, and the
  *   nonces and the chain id as numbers. A key set to `undefined` is left out.
@@ -462,7 +508,7 @@ export declare namespace pendingSchema {
  *   `JSON.stringify` wrote of a pending before one held its fees. A key it does not know is
  *   left out.
  */
-export const pendingSchema: pendingSchema = pending;
+export const Pending: Pending.Codec = pending;
 
 /**
  * The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or
@@ -537,14 +583,19 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
  */
 export const GasMargin: Context.Reference<number> = gasMargin;
 
-/** How calls are simulated. */
-export interface SimulateOptions {
+/**
+ * How calls are simulated. `From` says whether the sender is given: the signer is asked for it
+ * otherwise. `Method` says whether the node measures the gas.
+ */
+export interface SimulateOptions<
+  From extends Address.Address | undefined = Address.Address | undefined,
+  Method extends "override" | "simulateV1" | undefined = "override" | "simulateV1" | undefined,
+> {
   /**
-   * The sender of every call: give it. Without one, here or in a `Tx.from` around the program, it
-   * is the zero address. That one holds tokens sent there to burn them: a transfer of WETH it
-   * could pay gives `true`, and reverts for your user.
+   * The sender of every call. Default the one of `Tx.from`, else the first account of the signer,
+   * as for `Tx.send`. With it here, no signer is needed.
    */
-  readonly from?: Address.Address;
+  readonly from?: From;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
   /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
@@ -563,17 +614,14 @@ export interface SimulateOptions {
    * Default: `"override"` for a sender without code, `"simulateV1"` for a sender with code or
    * a node that refuses the override, and a plain `eth_call` for one call.
    */
-  readonly method?: "override" | "simulateV1";
+  readonly method?: Method;
 }
 
 /**
  * What simulated calls did. `Unmeasured` is what `gas` is when the node measured nothing:
  * `never` where `"simulateV1"` is named, since every call is then measured.
  */
-export interface Simulation<
-  C extends ReadonlyArray<Call.Call<any, any, any>>,
-  Unmeasured = undefined,
-> {
+export interface Simulation<C extends ReadonlyArray<unknown>, Unmeasured = undefined> {
   /** What each call returned, typed by its function. Raw bytes give the bytes returned. */
   readonly results: {
     readonly [I in keyof C]: C[I] extends { readonly data: Fn.Data<infer A, any, any, any> }
@@ -585,10 +633,10 @@ export interface Simulation<
 }
 
 /** How calls are previewed. */
-export interface PreviewOptions<Metadata extends boolean = boolean> extends Omit<
-  SimulateOptions,
-  "method"
-> {
+export interface PreviewOptions<
+  Metadata extends boolean = boolean,
+  From extends Address.Address | undefined = Address.Address | undefined,
+> extends Omit<SimulateOptions<From>, "method"> {
   /** Whose balances and approvals are read. Default: the sender. */
   readonly account?: Address.Address;
   /**
@@ -701,7 +749,7 @@ export interface Unread {
 
 /** What previewed calls did: what each returned, its gas, and what they changed for an account. */
 export interface Preview<
-  C extends ReadonlyArray<Call.Call<any, any, any>>,
+  C extends ReadonlyArray<unknown>,
   Metadata extends boolean = false,
 > extends Simulation<C, never> {
   /** What the account holds more or less of: ether first. What did not change is not in it. */

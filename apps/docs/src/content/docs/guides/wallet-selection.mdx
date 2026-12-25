@@ -126,12 +126,12 @@ that nothing asks for until the app connects to that wallet.
   later is added when it does. A component that mounts late gets the whole list.
 - **Listing asks the wallets nothing.** No request, no prompt, no permission.
 - **In a wallet's own browser there is nothing to pick.**
-  [It is connected](/guides/inside-a-wallet/) when the page opens.
+  [It is connected](/reference/wallets/#the-wallet-a-page-runs-in) when the page opens.
   The same goes for [an app opened in Safe\{Wallet}](/guides/inside-a-safe/).
 - **A user may have no wallet installed.** [Coinbase's passkey wallet](/guides/coinbase-wallet/)
   needs none: it opens in a popup. List it after the installed ones.
 - **Wallets on a phone can be in the list too.**
-  [WalletConnect](/guides/walletconnect/#in-a-wallet-picker) adds one entry. See
+  [WalletConnect](/walletconnect/guides/picker/) adds one entry. See
   [Every kind of wallet in one list](#every-kind-of-wallet-in-one-list).
 
 ## Connecting
@@ -225,7 +225,7 @@ const App = Signer.connected().pipe(
 **Another account** is picked in the wallet, and your page follows. Say so beside the address.
 MetaMask can also open its list of accounts from your page:
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Connection, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -416,7 +416,7 @@ It runs with no account anywhere: a phone, a popup and a Safe that approve by th
 A price or a balance changes with the blocks. `useStream` shows it, with
 [`Block.refresh`](/reference/block/#refresh):
 
-```tsx title="SharePrice.tsx" {9-11,14,17-19}
+```tsx title="SharePrice.tsx"
 import { BigDecimal, Option, Result, Stream } from "effect";
 import { Address, Block, Erc4626 } from "@ethect/core";
 import { useStream } from "./ethect";
