@@ -10,8 +10,8 @@ import { universal } from "../ens/names.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import * as Visitors from "./visitors.ts";
 
-// `server.ts` of the guide `guides/ssr`, with nodes and gateways that do not answer. Under the
-// clock of the test: how long a visitor waits is counted, and not waited for.
+// The server of `visitors.ts`, with nodes and gateways that do not answer. Under the clock of the
+// test: how long a visitor waits is counted, and not waited for.
 
 /** Where the names of `mainnet` are asked. */
 const RESOLVER = "0xeeeeeeee14d718c2b47d9923deab1335e144eeee" as Address.Address;
@@ -55,7 +55,7 @@ const world = (options: { readonly gateways?: number; readonly silent?: boolean 
   return { http, asked };
 };
 
-/** The server of the guide, on the clock of the test. */
+/** The server, on the clock of the test. */
 const server = (http: FakeHttp.FakeHttp) =>
   Effect.flatMap(Clock.Clock, (clock) =>
     Visitors.server(urls, Layer.merge(http.layer, Layer.succeed(Clock.Clock)(clock))),
@@ -83,7 +83,7 @@ const timed = Effect.fnUntraced(function* <A>(promise: () => Promise<A>) {
   return assert.fail("no page after a minute");
 });
 
-describe("guide: render on the server, when something does not answer", () => {
+describe("a server of two chains and a name, when something does not answer", () => {
   it.effect("a name whose owner chose gateways that never answer costs one second", () =>
     Effect.gen(function* () {
       for (const gateways of [1, 6, 60]) {
