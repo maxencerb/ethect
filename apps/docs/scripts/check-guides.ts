@@ -14,7 +14,8 @@
  *
  * On every page of the site, a program that can run on a real chain pays nobody whose key is public,
  * as those of anvil's accounts are: whoever copies it with money would lose it. It leaves the
- * address to its reader, `Address.makeUnsafe("0x…")`, and says whose it is.
+ * address to its reader, `Address.makeUnsafe("0x…")`, and says whose it is. So do the READMEs of the
+ * repository and of its packages.
  *
  * A page a reader looks things up in ({@link LOOKUP}) may be longer, and may have more tables. Its
  * paragraphs and its code have the same budgets as the others.
@@ -72,6 +73,7 @@ const NOT_YET = new Set([
 ]);
 
 const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const args = process.argv.slice(2);
 const filters = args.filter((arg) => !arg.startsWith("--"));
 
@@ -256,7 +258,7 @@ const SENDS =
   /\bTx\.(send|sendOnce|submit|sync)\b|\b(sendTransaction|walletSendTransaction|sendCalls|signTransaction|writeContract)\(|\bDeposit\./;
 
 /** The programs of a page that pay an account whose key is public. A guide has files: any may. */
-function givenAway(slug: string, source: string): string[] {
+function givenAway(slug: string, source: string, file = `${slug}.mdx`): string[] {
   const found: string[] = [];
   for (const { 1: code, index } of source.matchAll(/^```tsx?.*\n([\s\S]*?)^```$/gm)) {
     const paid = PUBLIC.exec(code!)?.[0];
@@ -264,7 +266,7 @@ function givenAway(slug: string, source: string): string[] {
     if (!isGuide(slug) && !SENDS.test(code!)) continue;
     const line = source.slice(0, index).split("\n").length;
     found.push(
-      `${slug}.mdx:${line}  pays ${paid}, whose key is public. Write Address.makeUnsafe("0x…"), and whose it is`,
+      `${file}:${line}  pays ${paid}, whose key is public. Write Address.makeUnsafe("0x…"), and whose it is`,
     );
   }
   return found;
@@ -360,6 +362,9 @@ if (filters.length === 0) {
 for (const [slug, source] of pages)
   if (filters.length === 0 || filters.some((filter) => slug.includes(filter)))
     problems.push(...givenAway(slug, source));
+if (filters.length === 0)
+  for (const readme of ["README.md", "packages/core/README.md", "packages/walletconnect/README.md"])
+    problems.push(...givenAway(readme, await readFile(join(repoRoot, readme), "utf8"), readme));
 for (const [slug, source] of guides) {
   const found = [...broken(slug, source), ...twinsOf(slug, source)];
   if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);
