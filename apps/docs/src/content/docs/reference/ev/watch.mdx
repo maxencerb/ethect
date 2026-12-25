@@ -7,9 +7,12 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Events as they happen, as a stream. With a block to start from, the past ones first.
 
+A transport that can push has the node send each log. Otherwise a filter is installed on the node and
+asked at each new block. A node with no filters is asked for the logs of each block.
+
 ## Usage
 
-```ts {12-16}
+```ts
 import { Effect, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
@@ -35,16 +38,15 @@ await program.pipe(
 );
 ```
 
-The line is the same over HTTP, a WebSocket, IPC or a wallet: events are pushed where the
-transport can push, and asked for otherwise. See [`Ev.Source`](/reference/ev/source/). The
-examples below leave the transport out.
+The line is the same over HTTP, a WebSocket, IPC or a wallet. [`Ev.Source`](/reference/ev/source/)
+forces one way or another. The examples below leave the transport out.
 
 ### The past first
 
 With `fromBlock`, the events since that block come first, then the stream goes on with what
 happens. No event comes twice.
 
-```ts {7-11}
+```ts {10}
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
 const { Deposit } = Erc4626;
@@ -91,7 +93,7 @@ const final = (vault: Address.Address) =>
 Without `confirmations`, an event is given at once, and the chain may still replace its block.
 The event then comes again, with `log.removed` set.
 
-```ts {9-14}
+```ts {12}
 import { Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
@@ -127,7 +129,7 @@ const always = (vault: Address.Address) =>
 
 Give an array. `_tag` tells the events apart.
 
-```ts {8-13}
+```ts {10}
 import { Effect, Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
@@ -219,43 +221,36 @@ reads `Block.Retry` itself, or ends.
 
 ## Behavior
 
-- **Without `fromBlock`, it starts with the next block.** The events of the latest block
-  already happened: they are not given.
-- **With `fromBlock`, the past comes first**, read as [`Ev.pages`](/reference/ev/pages/) reads
-  it: in ranges the node accepts, then the last 16 blocks by their hash. What was mined while the
-  past was read comes next, and no event is given twice.
-- **A node that is behind is waited for.** Behind one URL there are often several nodes, a block
-  or two apart. A block that the one asked does not have yet is asked for again, for 60 seconds,
-  and is not taken for one that a reorg replaced.
+- **Without `fromBlock`, it starts with the next block.** The events of the latest block already
+  happened: they are not given.
+- **With `fromBlock`, the past is read as [`Ev.pages`](/reference/ev/pages/) reads it**: in ranges
+  the node accepts, then the last 16 blocks by their hash.
+- **With `confirmations`, it is [`Ev.pages`](/reference/ev/pages/), one event after the other.** A
+  reorg deeper than them gives the events of the new blocks, and takes none back: use the pages when
+  that can happen, or `"finalized"`. With `Infinity`, no event ever comes.
+- **A list of no value matches nothing.** `args: { to: [] }` gives a stream that never gives an
+  event, and the node is not asked.
+
+### After a gap
+
+- **A new connection reads what was missed**, from the last block that is still on the chain. An
+  event that a reorg replaced meanwhile comes again with `log.removed`, then the events of the new
+  blocks.
+- **A chain that is replaced from its first block is given again.** A node of development that
+  started again, for example: each event comes back with `log.removed`, then the new ones come.
+
+### Several nodes behind one URL
+
+- **A node that is behind is waited for.** A block that it does not have yet is asked for again, for
+  60 seconds, and is not taken for one that a reorg replaced.
 - **That holds for 16 blocks: how many a node is behind, plus how deep a reorg goes.** They are
   three minutes on Ethereum, and 3.2 seconds with blocks of 0.2 seconds. Past that, events can be
   missed with no error: use `confirmations` behind a gateway whose nodes are further apart.
-- **Without `confirmations`, an event is given at once.** A reorg that replaces its block gives
-  it again with `log.removed`, then the events of the new blocks. Behind several nodes, one that
-  is late to the reorg can show the chain of before for a moment: an event then goes and comes
-  back, and a running total stays right.
-- **With `confirmations`, it is [`Ev.pages`](/reference/ev/pages/), one event after the
-  other.** A reorg shallower than the confirmations changes nothing. A deeper one gives the
-  events of the new blocks, and takes none back: use the pages when that can happen, or
-  `"finalized"`. With `Infinity`, no event ever comes.
-- **How events arrive is picked from the transport**: pushed, collected by a filter of the
-  node, or read block by block. [`Ev.Source`](/reference/ev/source/) says which, and how to
-  force one.
-- **No event waits for the next one.** Over a transport that pushes, the past is read once
-  the node has the subscription: an event of that instant is read or pushed, and given at
-  once.
-- **A chain that is replaced from its first block is given again.** A node of development that
-  started again, for example: each event comes back with `log.removed`, then the new ones come.
-- **An event lost while there was no connection is taken back.** On a new connection the
-  reading goes on from the last block that is still on the chain: an event that a reorg replaced
-  meanwhile comes again with `log.removed`, then the events of the new blocks.
+- **An event can go and come back.** A node that is late to a reorg shows the chain of before for a
+  moment. A running total stays right.
 - **An event can come 32 blocks late, after a connection.** The node that pushes may have had a
-  block that the one that was read did not: neither tells of it. So the blocks around that
-  head are read once more when every node has them.
-- **A list of no value matches nothing.** `args: { to: [] }` gives a stream that never gives an
-  event, and the node is not asked.
-- **A value its field does not take fails the stream** with an `AbiError`, before anything is
-  sent.
+  block that the one that was read did not: neither tells of it. So the blocks around that head are
+  read once more when every node has them.
 
 ## Errors
 
@@ -269,8 +264,7 @@ reads `Block.Retry` itself, or ends.
 | [`Ev.Replaced`](/reference/ev/pages/#replaced) | the chain is another one, or a reorg went further back than the 256 blocks whose events are remembered. The events given before may be wrong: forget them, and start again |
 | `TransportError` | `confirmations` is `"safe"` or `"finalized"`, and the node gives no such block |
 
-A socket transport that is reconnecting does not fail a stream of pushed events: the stream
-waits, then reads what it missed.
+A socket that is reconnecting does not fail the stream: it waits, then reads what it missed.
 
 ## Under the hood
 

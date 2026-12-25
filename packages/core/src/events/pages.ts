@@ -13,7 +13,12 @@ const names = {
   all: "None of the pages saved is on this chain any more: it is another chain, or a reorg deeper than the pages follow. What was saved before them may be wrong too: start again from an empty store",
 };
 
-/** The events of each range that is read, past then live. An empty range is still a page. */
+/**
+ * The events of each range that is read, past then live. An empty range is still a page.
+ *
+ * The past is one `eth_getLogs` for each range the node accepts, then each new block is one more, when
+ * `Block.watch` shows it. A failure ends the stream, unless `retry` says to go on.
+ */
 export const pages: <const E extends Ev.Events>(
   events: E,
   options?: Ev.PagesOptions<E>,

@@ -5,12 +5,12 @@ description: Past events, over a range of blocks, in one array. A range the node
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Past events, over a range of blocks, in one array. A range the node refuses is read in pieces
-it accepts.
+Past events, over a range of blocks, in one array. It is one `eth_getLogs` when the node reads the
+range. A range the node refuses is read in pieces it accepts, one request each.
 
 ## Usage
 
-```ts {12-16}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
@@ -49,7 +49,7 @@ it comes from. The examples below leave the transport out.
 `args` takes the fields the event declares `indexed`, and no other: a node can only be asked
 to match what is in a topic. Give one value, or several as alternatives.
 
-```ts {7-11,21}
+```ts {9,21}
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
@@ -93,7 +93,7 @@ const large = Ev.logs(Transfer, {
 Give an array. The logs of all of them are asked for in one request, and come in the order of
 the chain. `_tag` tells them apart.
 
-```ts {6-9}
+```ts {8}
 import { Effect } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
@@ -116,7 +116,7 @@ const activity = (token: Address.Address) =>
 Most nodes refuse a range that is too wide. You write the range you want, and it is read in
 pieces.
 
-```ts {7-11}
+```ts {9-10}
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
@@ -206,28 +206,16 @@ A node that reads fewer still says so, and is asked for fewer.
 
 ## Behavior
 
-- **One request when the node reads the range.** The range is asked for at once, as you wrote
-  it, tags included. With `maxRange`, it is one request per piece.
 - **A range the node refuses is halved**, and asked for again, down to one block. One block
-  that fails is the failure of the whole.
-- **After a refusal, the pieces grow with care.** The first width the node reads is a
-  threshold. Each piece after it is an eighth wider than the one before, until the node
-  refuses again. A node that does not say its limit is then refused about once in seven
-  requests, and not once in two.
-- **A block that holds too many logs narrows what is next to it.** A node that limits the
-  number of logs it gives refuses the blocks that hold many. The pieces are narrow there, and
-  grow back after them.
-- **A node that says its limit is asked for that many.** Geth, reth, Erigon and Besu say how
-  many blocks they read at once when they refuse a range, and so do Nitro and some gateways.
-  The pieces are that wide from then on, and no wider: such a node refuses one request. The
-  limit is forgotten after 100 pieces, since another node may answer by then: one request in a
-  hundred may be refused again.
-- **In the order of the chain.** The pieces are read one after the other.
+  that fails is the failure of the whole. The pieces are read one after the other.
+- **After a refusal, each piece is an eighth wider than the one before**, until the node refuses
+  again. A node that does not say its limit refuses about one request in seven.
+- **A node that says its limit is asked for that many**, so it refuses one request. The limit is
+  forgotten after 100 pieces, since another node may answer by then.
 - **A list of no value matches nothing, and the node is not asked.** `args: { to: [] }` gives
   no event, and so does `address: []`. A node reads an empty list as "any".
 - **A value its field does not take fails before anything is sent**, with an `AbiError`: an
   address that is no address, a number for a `bytes32`.
-- **A block named by its hash is read for its number.** The range is then asked for by number.
 - **Only logs that are in a block.** A log of a pending transaction is left out.
 
 ## Errors

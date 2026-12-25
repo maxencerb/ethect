@@ -10,7 +10,13 @@ import { pages } from "./pages.ts";
 import * as Range from "./range.ts";
 import { Source } from "./Source.ts";
 
-/** Events as they happen. With `fromBlock`, the past ones first. */
+/**
+ * Events as they happen. With `fromBlock`, the past ones first.
+ *
+ * A transport that can push has the node send each log. Otherwise a filter is installed on the node
+ * and asked at each new block, and a node with no filters is asked for the logs of each block.
+ * `Ev.Source` forces one of them. A failure ends the stream, unless `retry` says to go on.
+ */
 export const watch: <const E extends Ev.Events>(
   events: E,
   options?: Ev.WatchOptions<E>,
