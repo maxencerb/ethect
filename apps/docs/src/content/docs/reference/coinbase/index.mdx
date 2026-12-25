@@ -285,9 +285,10 @@ named with their nodes, and what the wallet can do.
   </Phase>
   <Phase when="a request the user decides">
     <Case when="the page, or `url`, is not on https" fails="`-32603`">nothing opens</Case>
-    <Request to="program" method="window.open">420 by 700, before anything is waited for. A popup that still asks something is used again</Request>
-    <Case when="a popup that has answered is still open">
-      <Request to="program" method="window.open">another one: the wallet closes the first itself, a moment later. With no click the browser refuses, and the first is used if it is still there after a second</Request>
+    <Request to="program" method="window.open">420 by 700, before anything is waited for</Request>
+    <Case when="a popup is open, and still asks something or answered less than 150 ms ago">it is used again: connecting and paying take one click</Case>
+    <Case when="it answered earlier">
+      <Request to="program" method="window.open">another one: the wallet closes the first itself, 200 ms after its answer. With no click the browser refuses, and the first is used if it is still there after a second</Request>
     </Case>
     <Request to="wallet" label="popup" method='"PopupLoaded"'>waited for `loadTimeout`</Request>
     <Request to="program">answers with the name and the icon of the app, its address without its query, its chains</Request>

@@ -10,10 +10,11 @@
  *                                                            the page shows once a wallet is asked
  *   asked for again while it opens                           the same window, once it is there
  *   given up while it opens                                  closed as soon as it is there
- *   it has answered all it was asked                         the wallet closes it itself, a moment later:
- *                                                            another one opens. The browser refuses, with
- *                                                            no click: it is used again if it is still
- *                                                            there after a second
+ *   it has answered all it was asked                         the wallet keeps it 200 ms for another
+ *                                                            request, then closes it. It is used again
+ *                                                            for 150 ms. Later, another one opens. The
+ *                                                            browser refuses, with no click: it is used
+ *                                                            again if it is still there after a second
  * PopupLoaded        the page says who it is, and the requests go out
  * PopupUnload, or the window is gone                         what waits is refused: 4001. A payment
  *                                                            that was posted may be sent: -32603
@@ -48,6 +49,12 @@ const LOOK = "500 millis";
 /** How long a request waits for somebody to show the button that opens the popup. */
 const LISTENER = "1 second";
 
+/**
+ * How long a window that has answered is asked again, in ms. The wallet keeps it for 200: the rest
+ * is the way there.
+ */
+const HEARS = 150;
+
 /** How long a window that has answered may take to close itself. */
 const LEAVING = "1 second";
 
@@ -77,8 +84,10 @@ interface Opened extends Conversation {
   readonly over: Effect.Effect<void>;
   /** How many requests are in it. */
   users: number;
-  /** Whether it has answered them all: it may close itself at any moment. */
-  leaving: boolean;
+  /** When it last answered. With nothing left to answer, it closes itself soon after. */
+  answered: number;
+  /** Whether it is there for the next request, however long after: it is new, or did not close. */
+  stays: boolean;
 }
 
 /** A request the browser refused a window to, until somebody clicks. */
@@ -256,7 +265,8 @@ export const make = Effect.fnUntraced(function* (options: {
       end,
       over: Effect.ignore(Deferred.await(over)),
       users: 0,
-      leaving: false,
+      answered: 0,
+      stays: true,
       ask: (sender, content, pays = false) => {
         let posted = false;
         const ended = Effect.mapError(Deferred.await(over), (failure) => {
@@ -271,7 +281,9 @@ export const make = Effect.fnUntraced(function* (options: {
           const request = Protocol.request(id, sender, content, yield* Clock.currentTimeMillis);
           posted = true;
           yield* page.post(request);
-          return yield* Deferred.await(answer);
+          const said = yield* Deferred.await(answer);
+          opened.answered = yield* Clock.currentTimeMillis;
+          return said;
         });
         return Effect.raceFirst(ended, answered);
       },
@@ -381,15 +393,21 @@ export const make = Effect.fnUntraced(function* (options: {
   const leave = (window: Opened) =>
     Effect.andThen(
       Effect.timeoutOption(window.over, LEAVING),
-      Effect.sync(() => void (window.leaving = false)),
+      Effect.sync(() => void (window.stays = true)),
     );
+
+  /** Whether a window still hears what it is asked now. */
+  const hears = ({ answered, stays, users }: Opened) =>
+    users > 0 || stays
+      ? Effect.succeed(true)
+      : Effect.map(Clock.currentTimeMillis, (now) => now - answered < HEARS);
 
   /** The window of the wallet: the one that is there, or a new one. */
   const open: (method: string) => Effect.Effect<Opened, Failure> = Effect.fnUntraced(
     function* (method): Effect.fn.Return<Opened, Failure> {
       const there = current;
       if (there !== undefined && (yield* there.page.closed)) yield* there.end(closed);
-      else if (there !== undefined && !there.leaving) {
+      else if (there !== undefined && (yield* hears(there))) {
         return yield* Effect.as(there.page.focus, there);
       }
       return yield* Effect.catch(attempt, (failure) => {
@@ -405,12 +423,11 @@ export const make = Effect.fnUntraced(function* (options: {
     use: (method, ask) =>
       Effect.flatMap(open(method), (window) => {
         window.users++;
+        window.stays = false;
         return ask(window).pipe(
           Effect.onExit((exit) => {
             const left = --window.users;
-            if (left > 0) return Effect.void;
-            window.leaving = true;
-            if (Exit.isSuccess(exit)) return Effect.void;
+            if (left > 0 || Exit.isSuccess(exit)) return Effect.void;
             const error = failureOf(exit.cause, "The page failed while the wallet was asked");
             return error instanceof Refused ? Effect.void : window.end(error);
           }),

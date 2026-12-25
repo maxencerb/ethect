@@ -19,58 +19,103 @@ const yes = ({ action }: Heard): Said => {
   return { result: { value: SIGNATURE } };
 };
 
-describe("CoinbaseWallet: a window that goes once it has answered", () => {
-  it.live("the next request, in a click, has a window of its own", () =>
+/** The page waits for a click: what it shows for it. */
+const button = (app: Pick<CoinbaseWallet.CoinbaseWallet["Service"], "blocked">) =>
+  app.blocked.pipe(Stream.filter(Option.isSome), Stream.runHead, Effect.map(Option.getOrThrow));
+
+describe("CoinbaseWallet: a second request for one click", { concurrent: true }, () => {
+  type Asked = readonly [method: string, params?: unknown];
+  const connect: Asked = ["eth_requestAccounts"];
+  const sign: Asked = ["personal_sign", HELLO];
+  const pay: Asked = ["eth_sendTransaction", PAYMENT];
+  const both: ReadonlyArray<readonly [string, Asked, Asked]> = [
+    ["connect, then sign", connect, sign],
+    ["connect, then pay", connect, pay],
+    ["approve, then deposit", pay, pay],
+  ];
+  for (const [what, first, second] of both) {
+    it.effect(`${what}: one window`, () =>
+      Effect.gen(function* () {
+        const wallet = yield* scripted({ answer: yes });
+        const app = yield* wallet.page();
+        if (first !== connect) {
+          yield* app.ask(...connect);
+          yield* TestClock.adjust("200 millis");
+        }
+        const { length } = wallet.windows;
+        yield* app.ask(...first);
+        wallet.browser.blocks = true; // the first window used the click up
+        yield* app.ask(...second);
+        assert.strictEqual(wallet.windows.length, length + 1);
+      }),
+    );
+  }
+
+  it.effect("two payments at once: one window", () =>
     Effect.gen(function* () {
-      const wallet = yield* scripted({
-        answer: yes,
-        after: (window) => void setTimeout(window.leave, 30),
-      });
+      const wallet = yield* scripted({ answer: yes });
       const app = yield* wallet.page();
-      yield* app.ask("eth_requestAccounts");
-      assert.strictEqual(yield* app.ask("personal_sign", HELLO), SIGNATURE);
-      assert.strictEqual(yield* app.ask("eth_sendTransaction", PAYMENT), HASH);
-      assert.strictEqual(wallet.windows.length, 3);
+      yield* app.ask(...connect);
+      yield* TestClock.adjust("200 millis");
+      const paying = yield* Effect.forkChild(app.ask(...pay), { startImmediately: true });
+      wallet.browser.blocks = true;
+      assert.strictEqual(yield* app.ask(...pay), HASH);
+      assert.strictEqual(yield* Fiber.join(paying), HASH);
+      assert.strictEqual(wallet.windows.length, 2);
+    }),
+  );
+
+  for (const [gap, windows] of [
+    [0, 1],
+    [100, 1],
+    [140, 1],
+    [170, 2],
+    [210, 2],
+    [400, 2],
+  ] as const) {
+    it.effect(`${gap} ms after the answer: ${windows === 1 ? "the same window" : "a click"}`, () =>
+      Effect.gen(function* () {
+        const wallet = yield* scripted({ answer: yes });
+        const app = yield* wallet.page();
+        yield* app.ask(...connect);
+        yield* TestClock.adjust(gap);
+        wallet.browser.blocks = true;
+        const shown = yield* Effect.forkChild(button(app), { startImmediately: true });
+        const paying = yield* Effect.forkChild(app.ask(...pay), { startImmediately: true });
+        if (windows === 2) {
+          yield* TestClock.adjust("50 millis");
+          const { value } = yield* Fiber.join(shown);
+          // connecting is all it was asked
+          assert.strictEqual(wallet.heard.length, 1);
+          wallet.browser.blocks = false;
+          yield* value.open;
+        }
+        assert.strictEqual(yield* Fiber.join(paying), HASH);
+        assert.strictEqual(wallet.windows.length, windows);
+      }),
+    );
+  }
+
+  it.effect("in a click, past that time: a window of its own", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      yield* app.ask(...connect);
+      yield* TestClock.adjust("170 millis");
+      assert.strictEqual(yield* app.ask(...pay), HASH);
+      assert.strictEqual(wallet.windows.length, 2);
       assert.isTrue(wallet.windows[0]!.closed);
     }),
   );
 
-  it.live("with no click, a payment is not given to it: it waits for one", () =>
+  it.effect("a window that stays open is used again, after a second", () =>
     Effect.gen(function* () {
-      const wallet = yield* scripted({
-        answer: yes,
-        after: (window) => void setTimeout(window.leave, 30),
-      });
+      const wallet = yield* scripted({ answer: yes, stays: "1 hour" });
       const app = yield* wallet.page();
-      yield* app.ask("eth_requestAccounts");
+      yield* app.ask(...connect);
+      yield* TestClock.adjust("170 millis");
       wallet.browser.blocks = true;
-      const shown = yield* Effect.forkChild(
-        app.blocked.pipe(
-          Stream.filter(Option.isSome),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow),
-        ),
-      );
-      const paying = yield* Effect.forkChild(app.ask("eth_sendTransaction", PAYMENT));
-      const waiting = yield* Fiber.join(shown);
-      // connecting is all it was asked
-      assert.strictEqual(wallet.heard.length, 1);
-      wallet.browser.blocks = false;
-      yield* waiting.value.open;
-      assert.strictEqual(yield* Fiber.join(paying), HASH);
-      assert.strictEqual(wallet.heard.length, 2);
-    }),
-  );
-
-  it.effect("with no click, one that stays is used again, after a second", () =>
-    Effect.gen(function* () {
-      const wallet = yield* scripted({ answer: yes });
-      const app = yield* wallet.page();
-      yield* app.ask("eth_requestAccounts");
-      wallet.browser.blocks = true;
-      const signing = yield* Effect.forkChild(app.ask("personal_sign", HELLO), {
-        startImmediately: true,
-      });
+      const signing = yield* Effect.forkChild(app.ask(...sign), { startImmediately: true });
       yield* TestClock.adjust("999 millis");
       assert.strictEqual(wallet.heard.length, 1);
       yield* TestClock.adjust("1 millis");
@@ -83,10 +128,8 @@ describe("CoinbaseWallet: a window that goes once it has answered", () => {
     Effect.gen(function* () {
       const wallet = yield* scripted({ answer: yes, after: (window) => window.leave() });
       const app = yield* wallet.page();
-      yield* app.ask("eth_requestAccounts");
-      for (let times = 0; times < 20; times++) {
-        assert.strictEqual(yield* app.ask("eth_sendTransaction", PAYMENT), HASH);
-      }
+      yield* app.ask(...connect);
+      for (let times = 0; times < 20; times++) assert.strictEqual(yield* app.ask(...pay), HASH);
     }),
   );
 });
@@ -163,6 +206,7 @@ describe("CoinbaseWallet: a payment the wallet was not asked for", () => {
         const scope = yield* Scope.make();
         const app = yield* Scope.provide(wallet.page(), scope);
         yield* app.ask("eth_requestAccounts");
+        yield* until(() => wallet.windows[0]!.closed);
         // a window that is open, and still loads
         wallet.browser.loads = reached;
         const paying = yield* Effect.forkChild(

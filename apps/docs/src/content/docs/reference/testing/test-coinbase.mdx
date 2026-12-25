@@ -70,6 +70,7 @@ layer(Layer.provideMerge(Http, Node), {
         const receipt = yield* Tx.send({ to: bob!, value: 1n });
         assert.strictEqual(receipt.from, alice);
 
+        yield* coinbase.close; // or 200 ms later, by itself
         yield* coinbase.block(true);
         const error = yield* Effect.flip(Tx.send({ to: bob!, value: 1n }));
         assert.include(error.message, "blocked the popup");
@@ -210,7 +211,10 @@ Methods that wait for an answer until `coinbase.wallet.unlock`, or until the pop
 
 - **What it signs and sends is real.** It happens on the node, as with
   [`TestWallet`](/reference/testing/test-wallet/).
-- **Its popup closes once the user has answered.** The real one does a moment later.
+- **Its popup closes 200 ms after an answer**, unless it is asked something else in that time: that is
+  how Coinbase documents the real one. So a request right after another one is in the same popup, and
+  `block(true)` does not stop it. Run `coinbase.close` first to have a new popup.
+- **The 200 ms are those of the program.** Under `TestClock`, adjust the clock to have it close.
 - **It takes several calls as one**, on every chain it was given.
 - **It connects and signs in with one prompt**, as [`Siwe.connect`](/reference/siwe/connect/) asks. The
   message is asked as `personal_sign`, in the same popup. A no to it refuses the connection too.
@@ -232,7 +236,7 @@ Methods that wait for an answer until `coinbase.wallet.unlock`, or until the pop
     <Request to="wallet" label="popup" method='"PopupLoaded"'>then the name of the app and its request, as in a browser</Request>
     <Case when="`approve` gives `false`" fails="`4001`">nothing reaches the node</Case>
     <Request to="node" label="Transport">what signs or sends, as `TestWallet` does</Request>
-    <Request to="program" method='"PopupUnload"'>the popup is closed</Request>
+    <Request to="program" method='"PopupUnload"'>the popup closes, 200 ms later</Request>
   </Phase>
   <Phase when="`wallet_getCallsStatus`, or a read through the provider">
     <Request to="node" label="Transport">asked through the `fetch` of `coinbase.layer`: no network</Request>
