@@ -2,7 +2,7 @@
  * One read: a call encoded, asked of a reader, and its answer decoded. The same for every
  * reader: `Call.batching`, `Call.direct` and `Call.reader` are given it (`complete.ts`).
  */
-import { Cache, Context, Effect, Equal, type Fiber, Predicate, Result } from "effect";
+import { Cache, Context, Effect, type Fiber, Predicate, Result } from "effect";
 import { type Failed, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { about, read as revertOf } from "../contract/internal/error.ts";
@@ -26,6 +26,7 @@ import {
   type Sink,
   under,
 } from "./cache/memory.ts";
+import { alike } from "./patience.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
@@ -246,7 +247,7 @@ export const plan = (
 
 /** Whether two reads ask the same node, and wait for it alike. */
 const sameAsker = (one: Asker | undefined, other: Asker): boolean =>
-  one?.transport === other.transport && Equal.equals(one.patience, other.patience);
+  one?.transport === other.transport && alike(one.patience, other.patience);
 
 /**
  * The read of a key in its memory: kept, on its way, or looked up; asked again when fresh. A
