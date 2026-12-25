@@ -80,7 +80,6 @@ const NOT_YET = new Set([
   "guides/transaction-button",
   "guides/what-wallets-do",
   "guides/your-own-account",
-  "walletconnect/guides/picker",
   "walletconnect/guides/relay",
   "walletconnect/guides/sessions",
   "walletconnect/guides/show-a-request",
