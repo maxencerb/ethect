@@ -41,7 +41,7 @@ import { Effect } from "effect";
 import { type Address, Amount, Tx } from "@ethect/core";
 import { deposit } from "./deposit.ts";
 
-/** The shares a deposit would give: "86.94". */
+/** The shares a deposit would give: "86.77". */
 export const quote = (amount: bigint, me: Address.Address) =>
   Effect.gen(function* () {
     const { results } = yield* Tx.simulate(deposit(amount, me), { from: me });
