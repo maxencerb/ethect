@@ -73,8 +73,11 @@ again. Its own clocks start over:
 
 | The clock | Begun again |
 | --- | --- |
-| 10 seconds before it looks for what took a nonce, 15 before it believes that a batch was dropped | not needed when the chain shows that it is over for long: 10 blocks, and as many seconds. The first look says it |
+| 10 seconds before it looks for what took a nonce, 15 before it believes that a batch was dropped | not needed when it is over for long: 10 blocks, and two minutes. The first look says it |
 | 2 minutes before `TxLost`, for a transaction nobody has | starts over: no block proves that a transaction is gone |
+
+So a loop of short waits ends about two minutes after the nonce was taken. The last block of the node
+has to be less than a minute old on the clock of your machine: one that stopped proves nothing.
 
 A loop of waits shorter than two minutes never says `TxLost`. Give each one more than that, or
 [ask where it stands](/reference/tx/receipt/) in between.
@@ -494,7 +497,7 @@ For transaction hashes, only the `Transport` is asked.
         <Request to="node" method="eth_getTransactionByHash(other)">one per hash: the one that is in a block took it. Nothing else is searched</Request>
       </Case>
       <Case when="past its nonce at the first head">
-        <Request to="node" method="eth_getBlockByNumber(block)">10 blocks back, or 100 when ten take less than 10 s</Request>
+        <Request to="node" method="eth_getBlockByNumber(block)">10 blocks back, or as many as two minutes have. Only when the latest block is less than a minute old</Request>
         <Request to="node" method="eth_getTransactionCount(sender, block)">past its nonce there too: what took it is looked for at once</Request>
       </Case>
       <Case when="past its nonce at two heads in a row, and for 10 s">
@@ -559,7 +562,7 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
       <Request to="signer" method="status(handle)" repeat="at each head, the first one too, or after 4 s without one">as above</Request>
       <Case when="Pending">the wait goes on</Case>
       <Case when="dropped, the first time it names what took their place" fails="`TxDropped`">
-        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then its block and the latest one, `eth_getBlockByNumber`: 10 blocks deep, 15 s old, and as deep as asked. If not, the signer is asked again</Request>
+        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then its block and the latest one, `eth_getBlockByNumber`: 10 blocks and two minutes before a latest block of this minute, and as deep as asked. If not, the signer is asked again</Request>
       </Case>
       <Case when="dropped, two times in a row, and for 15 s" fails="`TxDropped`">
         <Request to="node" method="eth_getTransactionReceipt(replacedBy)">when the signer names what took their place. No receipt, or the node refuses: as when it could not say</Request>
