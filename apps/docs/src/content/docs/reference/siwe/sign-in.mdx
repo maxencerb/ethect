@@ -36,13 +36,11 @@ signs messages too.
 A key signs in without a prompt. [`SignOnly`](/reference/sign-only/) is enough: nothing is sent.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { SignOnly } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
-const Key = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), SignOnly.privateKey),
-);
+const Key = SignOnly.privateKeyFromEnv("PRIVATE_KEY");
 
 const signIn = (nonce: string) =>
   Siwe.signIn({

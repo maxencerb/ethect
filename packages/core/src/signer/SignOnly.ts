@@ -18,7 +18,7 @@ import type { SignerError, SignerRejected } from "./errors.ts";
 import { authorizations, authorizes, messages } from "./local/account.ts";
 import { signing as ofDigests } from "./local/digests.ts";
 import { signatures as ofSign } from "./local/fromSign.ts";
-import { signatures as ofKey } from "./local/privateKey.ts";
+import { signatures as ofKey, signaturesFromEnv } from "./local/privateKey.ts";
 import * as Local from "./local/signs.ts";
 import { type Authorizer, type Digests, Signer } from "./service.ts";
 import type { AuthorizingAccount, DigestAccount, TypedData } from "./Signer.ts";
@@ -42,6 +42,18 @@ export interface Account {
 export const privateKey = (
   key: Redacted.Redacted<string>,
 ): Layer.Layer<Signer | Authorizer | Digests, SignerError> => ofDigests(ofKey(key));
+
+/**
+ * Layer: {@link privateKey}, with the key in a variable of the environment:
+ * `SignOnly.privateKeyFromEnv("PRIVATE_KEY")`.
+ *
+ * The variable is read as `Signer.privateKeyFromEnv` reads it. One that is not set fails the layer
+ * with `SignerError` `MissingKey`, and one that holds no key with `InvalidKey`. Both name the
+ * variable, and never what is in it.
+ */
+export const privateKeyFromEnv = (
+  name: string,
+): Layer.Layer<Signer | Authorizer | Digests, SignerError> => ofDigests(signaturesFromEnv(name));
 
 /**
  * Anything that signs a digest, a KMS or an HSM, as a signer that sends nothing. Every

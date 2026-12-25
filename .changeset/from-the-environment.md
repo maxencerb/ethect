@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-**`Signer.privateKeyFromEnv`, `Transport.httpFromEnv` and `Transport.webSocketFromEnv` read a key and a URL from the environment**, through Effect's `Config`.
+**`Signer.privateKeyFromEnv`, `Transport.httpFromEnv` and `Transport.webSocketFromEnv` read a key and a URL from the environment**, through Effect's `Config`. So does `SignOnly.privateKeyFromEnv`, for a key that signs and sends nothing.
 
 ```ts
 // before

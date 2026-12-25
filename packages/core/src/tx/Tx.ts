@@ -189,7 +189,18 @@ export interface PlanOptions {
  * {@link Unsupported}, reason `Signing`, before anything is asked.
  */
 export interface OnSigned<E = never, R = never> {
-  readonly onSigned?: (signed: Signed) => Effect.Effect<unknown, E, R>;
+  readonly onSigned?: (
+    signed: Signed,
+    of: {
+      /** The place of its call in the list that was given: of the first one, for a batch. */
+      readonly call: number;
+      /**
+       * `raise` makes the same call as what waits at that nonce, for more. `cancel` makes none: what
+       * {@link cancel} sends, and a {@link speedUp} after it.
+       */
+      readonly kind: "send" | "raise" | "cancel";
+    },
+  ) => Effect.Effect<unknown, E, R>;
 }
 
 /** What a step is submitted with. */

@@ -144,8 +144,9 @@ The layer of the chain [asks a read again](/reference/transport/retries/).
 :::caution[Not in the fetch, nor on an HTTP client]
 Do not retry in a `fetch`, nor with `HttpClient.retryTransient`. It multiplies the tries of the layer, and it repeats
 `eth_sendRawTransaction`: the first answer to a payment is lost, the second says "nonce too low", and
-nothing tells the signer that the first one was its own. A key may then pay twice. The signer sends
-the same bytes again by itself.
+nothing says that the first one was taken. A key then has to
+[look for it in a block](/reference/signer/nonces/#nonce-too-low). The signer sends the same bytes
+again by itself.
 :::
 
 A browser may send a request again by itself, when the connection closes before the answer. An

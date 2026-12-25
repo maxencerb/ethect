@@ -20,6 +20,7 @@ import { SignOnly } from "@ethect/core";
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`SignOnly.privateKey(key)`](/reference/sign-only/private-key/) | layer | A local key. Always a `Redacted`: a plain string does not compile. |
+| [`SignOnly.privateKeyFromEnv(name)`](/reference/sign-only/private-key/#privatekeyfromenv) | layer | The same, with the key in a variable of the environment. |
 | [`SignOnly.fromSign(signer)`](/reference/sign-only/from-sign/) | layer | Anything that signs a digest: a KMS, an HSM. |
 | [`SignOnly.make(account)`](/reference/sign-only/make/) | layer | An account that signs messages and typed data itself. |
 | [`SignOnly.wallet(provider, options?)`](/reference/sign-only/wallet/) | layer | An EIP-1193 wallet. |
@@ -50,12 +51,10 @@ What sends needs [`Signer.Sender`](/reference/signer/#the-services), which no la
 `SignOnly` provides. The program says so in its type: nothing fails at run time for it.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { type Address, SignOnly, Tx } from "@ethect/core";
 
-const Key = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), SignOnly.privateKey),
-);
+const Key = SignOnly.privateKeyFromEnv("PRIVATE_KEY");
 
 const pay = (to: Address.Address) =>
   Tx.send({ to, value: 1n }).pipe(Effect.provide(Key));

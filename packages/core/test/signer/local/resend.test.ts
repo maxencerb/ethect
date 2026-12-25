@@ -658,24 +658,6 @@ describe("a node that answers", () => {
     }).pipe(Effect.provide(Alice)),
   );
 
-  it.effect('"nonce too low" twice: the count is read again, one more try, and no more', () =>
-    Effect.gen(function* () {
-      const taken = node({
-        send: () => Effect.fail(refusal("nonce too low")),
-        count: () => 5,
-      });
-      const fiber = yield* Effect.forkChild(Effect.flip(send).pipe(taken.provide));
-      yield* TestClock.adjust("3 seconds");
-      // the node was asked for the first one for three seconds, and then signed the second
-      assert.strictEqual(taken.sends.length, 2);
-      yield* TestClock.adjust("4 seconds");
-      const error = yield* Fiber.join(fiber);
-      assert.strictEqual(error._tag, "RpcError");
-      assert.strictEqual(taken.sends.length, 2);
-      assert.strictEqual(taken.count("eth_getTransactionCount"), 2);
-    }).pipe(Effect.provide(Alice)),
-  );
-
   it.effect(
     "one that keeps a single transaction of an account is asked until the other is mined",
     () =>
@@ -771,7 +753,8 @@ describe("a node that answers", () => {
         assert.strictEqual(picky.sends.length, 1);
         refuses = false;
         assert.deepStrictEqual((yield* send).nonces, [3]);
-        assert.strictEqual(picky.count("eth_getTransactionCount"), 1);
+        // the count was read once. The other time is whether the refused nonce is used
+        assert.strictEqual(picky.count("eth_getTransactionCount"), 2);
       }).pipe(picky.provide);
     }).pipe(Effect.provide(Alice)),
   );

@@ -126,6 +126,7 @@ const login = Signer.signMessage("Sign in").pipe(Effect.provide(SignOnly.private
 expectType<Same<typeof login, Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, never>>>();
 type Alone = Signer.Signer | Signer.Authorizer | Signer.Digests;
 expectType<Same<ReturnType<typeof SignOnly.privateKey>, Layer.Layer<Alone, Signer.Error>>>();
+expectType<Same<ReturnType<typeof SignOnly.privateKeyFromEnv>, Layer.Layer<Alone, Signer.Error>>>();
 const signsAlone: SignOnly.Account = {
   address: treasury,
   signMessage: kmsSign,
