@@ -263,7 +263,7 @@ describe("a read run as an effect: what it gives", () => {
           `${which}: Panic 0x12: a division or a modulo by zero`,
         ],
         ["0xdeadbeef", "RevertUnknown", `${which} with data no declared error matches: 0xdeadbeef`],
-        ["0x", "RevertUnknown", `${which} without data`],
+        ["0x", "RevertUnknown", `${which} without data: there may be no such function there`],
       ] as const;
       for (const [reverted, tag, text] of cases) {
         const reader = FakeReader.make(() => revert(reverted));
