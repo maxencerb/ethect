@@ -445,6 +445,26 @@ describe("TypedData", () => {
       assert.include(refusal(loop), "is nested too deep");
     });
 
+    it("a value that contains itself twice, without following each of the 2^64 ways", () => {
+      let reads = 0;
+      const link = {
+        get next() {
+          if (++reads > 1000) throw new Error("It is followed again and again");
+          return [link, link];
+        },
+      };
+      const types = { Link: [{ name: "next", type: "Link[]" }] };
+      const loop = { domain: {}, types, primaryType: "Link", message: link };
+      assert.match(refusal(loop), /^Link(\.next\[0\]){32} is nested too deep$/);
+    });
+
+    it("the first of the values that are wrong", () => {
+      assert.strictEqual(
+        refusal(one("uint8[]", [1, 256, 257])),
+        "Box.value[1] is not of type uint8",
+      );
+    });
+
     it("a type of 300,000 characters, in no time", () => {
       // Typed data comes from an app: a type that is slow to read would freeze the wallet. It takes a
       // few milliseconds, and minutes when each character is read again for each one before it.

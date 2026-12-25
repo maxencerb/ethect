@@ -51,29 +51,45 @@ export const isElementary = (type: string): boolean =>
   size(type) !== undefined;
 
 /**
- * The word of a value of an elementary type: the value itself when it fits in
- * one, the hash of its bytes for `bytes` and `string`. `undefined` when the
- * value is not one of that type.
+ * What gives the word of a value of an elementary type: the value itself when it fits in one, the
+ * hash of its bytes for `bytes` and `string`. It gives `undefined` for a value that is not one of
+ * that type. The type is read once, for all its values.
  */
-export const encode = (type: string, value: unknown): Word | undefined => {
-  if (type === "address") return Address.isAddress(value) ? word(BigInt(value)) : undefined;
-  if (type === "bool") return Predicate.isBoolean(value) ? word(value ? 1n : 0n) : undefined;
-  if (type === "string") {
-    return Predicate.isString(value) ? Hash.keccak256Utf8(value).slice(2) : undefined;
-  }
-  if (type === "bytes") {
-    const bytes = Hex.isHex(value) ? Result.getOrUndefined(Hex.toBytesResult(value)) : undefined;
-    return bytes === undefined ? undefined : Hash.keccak256(bytes).slice(2);
+export const encoderOf = (type: string): ((value: unknown) => Word | undefined) => {
+  switch (type) {
+    case "address":
+      return (value) =>
+        // the digits of an address are those of its word
+        Address.isAddress(value) ? value.slice(2).toLowerCase().padStart(64, "0") : undefined;
+    case "bool":
+      return (value) => (Predicate.isBoolean(value) ? word(value ? 1n : 0n) : undefined);
+    case "string":
+      return (value) =>
+        Predicate.isString(value) ? Hash.keccak256Utf8(value).slice(2) : undefined;
+    case "bytes":
+      return (value) => {
+        const bytes = Hex.isHex(value) ? Hex.toBytesResult(value) : undefined;
+        return bytes === undefined || Result.isFailure(bytes)
+          ? undefined
+          : Hash.keccak256(bytes.success).slice(2);
+      };
   }
   const fixed = size(type);
   if (fixed !== undefined) {
     // fixed bytes are at the start of their word
-    return Hex.isHex(value) && value.length === 2 + fixed * 2
-      ? value.slice(2).toLowerCase().padEnd(64, "0")
-      : undefined;
+    return (value) =>
+      Hex.isHex(value) && value.length === 2 + fixed * 2
+        ? value.slice(2).toLowerCase().padEnd(64, "0")
+        : undefined;
   }
   const bounds = range(type);
-  const integer = toBigInt(value);
-  if (bounds === undefined || integer === undefined) return undefined;
-  return integer >= bounds[0] && integer <= bounds[1] ? word(integer) : undefined;
+  return (value) => {
+    const integer = toBigInt(value);
+    return bounds !== undefined &&
+      integer !== undefined &&
+      integer >= bounds[0] &&
+      integer <= bounds[1]
+      ? word(integer)
+      : undefined;
+  };
 };
