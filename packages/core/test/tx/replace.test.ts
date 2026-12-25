@@ -6,6 +6,7 @@ import { type Hex, Signer, Transport, Tx } from "../../src/index.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
+import { isNight } from "../harness/night.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import type { Market } from "../../src/signer/local/fees.ts";
 import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
@@ -632,10 +633,12 @@ describe("a wait that does not know of a raise", { concurrent: true }, () => {
   );
 
   it.effect("pressed again around the time the first is lost, and refused: paid once", () =>
-    // The wait ends after 145 seconds, or two minutes after a press that the node heard of. These
-    // are the seconds on both sides of each change from one to the other, and of the end.
+    // The wait ends after 145 seconds, or two minutes after a press that the node heard of. By day,
+    // the seconds on both sides of each change from one to the other, and of the end.
     Effect.forEach(
-      [120, 121, 122, 130, 131, 133, 134, 142, 143, 144, 145, 146, 147, 160],
+      isNight
+        ? Array.from({ length: 60 }, (_, index) => 120 + index)
+        : [120, 121, 122, 130, 131, 133, 134, 142, 143, 144, 145, 146, 147, 160],
       (press) =>
         onLedger((node) =>
           Effect.gen(function* () {
