@@ -116,6 +116,28 @@ describe("the chain of a transport, asked with its first request", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("the node is asked again when the one who asked was cut, and never hears it", () =>
+    Effect.gen(function* () {
+      // a server that runs each request apart, as Workers do, stops what a request asked with it
+      let isCut = true;
+      const a = node(Effect.suspend(() => (isCut ? Effect.never : Effect.succeed("0x1"))));
+      yield* Effect.gen(function* () {
+        yield* Effect.forkChild(send, { startImmediately: true });
+        yield* until(() => a.asked.length === 1);
+        isCut = false;
+        yield* TestClock.adjust("4 seconds");
+        const early = yield* Effect.forkChild(Effect.exit(send), { startImmediately: true });
+        yield* TestClock.adjust("1 second");
+        assert.deepStrictEqual(a.asked, ["eth_chainId"]);
+        assert.isUndefined(early.pollUnsafe());
+        assert.strictEqual(yield* send, "0x7");
+        assert.deepStrictEqual(a.asked, ["eth_chainId", "eth_chainId", "eth_sendRawTransaction"]);
+        yield* send;
+        assert.lengthOf(a.asked, 4);
+      }).pipe(over(a.connector));
+    }),
+  );
+
   it.effect("a read leaves with the question, and its answer waits for the one of it", () =>
     Effect.gen(function* () {
       const said = yield* Deferred.make<string>();

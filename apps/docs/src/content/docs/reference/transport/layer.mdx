@@ -214,6 +214,10 @@ time, as the [diagram](#under-the-hood) shows.
   `Transport.bare` ships none of it: a program that reads no contract is smaller on it.
 - **Built where it is provided.** As every layer: provide it once, around the whole program.
   See [Transports](/guides/transports/#provide-it-once).
+- **On Cloudflare Workers, provide it in each request.** A Worker that is done with a request stops
+  what the request had asked, and a socket opened in one is of no use to another. When a runtime is
+  kept for all of them, a request that is cut leaves its question about the chain without an answer:
+  the requests of the next five seconds wait for it until their time is over, and later ones ask again.
 
 ## Errors
 
