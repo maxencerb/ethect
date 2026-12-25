@@ -34,7 +34,7 @@ for `simple7702`. [`supportedEntryPoints`](#ask) tells you.
 ## layer
 
 `Bundler.layer(chain, options?)` gives a `Layer<Bundler, Transport.UnknownChain, R>`. `R` is
-what the connector needs: an `HttpClient` for `Transport.http`.
+what the connector needs: nothing for `Transport.http`.
 
 - **chain**: a chain with a [connector](/reference/transport/). Retries, headers and
   [`fallback`](/reference/transport/fallback/) over two services work as for a node.

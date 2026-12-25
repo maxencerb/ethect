@@ -9,10 +9,10 @@ import {
   type TransportError,
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Context, Effect, type Layer, type Scope, Semaphore, Stream } from "effect";
+import { Context, Effect, Layer, type Scope, Semaphore, Stream } from "effect";
 import { flow } from "effect/Function";
 import type { HttpClient } from "effect/http";
-import type { Socket } from "effect/socket";
+import { Socket } from "effect/socket";
 import { expectType, type Same } from "./assert.js";
 
 type Pushing = Transport.Transport | Transport.Subscriptions;
@@ -21,13 +21,23 @@ const http = Transport.http("http://localhost:8545");
 const batched = Transport.http("http://localhost:8545", { batch: { maxSize: 10 } });
 const webSocket = Transport.webSocket("ws://localhost:8545");
 const ipc = Transport.ipc();
+const client = Transport.httpClient("http://localhost:8545", { batch: {} });
+const httpFromEnv = Transport.httpFromEnv("RPC_URL", { headers: { "x-api-key": "key" } });
+const webSocketFromEnv = Transport.webSocketFromEnv("RPC_URL");
 declare const provider: Eip1193.Provider;
 const wallet = Transport.eip1193(provider);
 
 // each is the way to reach a node, for the chain it is piped into
-expectType<Same<typeof http, Transport.Connector<HttpClient.HttpClient>>>();
+expectType<Same<typeof http, Transport.Connector>>();
 expectType<Same<typeof batched, typeof http>>();
-expectType<Same<typeof webSocket, Transport.Connector<Socket.WebSocketConstructor, Pushing>>>();
+expectType<Same<typeof webSocket, Transport.Connector<never, Pushing>>>();
+// Effect's client is asked for by the one that uses it, and by no other
+expectType<Same<typeof client, Transport.Connector<HttpClient.HttpClient>>>();
+expectType<Same<typeof httpFromEnv, typeof http>>();
+expectType<Same<typeof webSocketFromEnv, typeof webSocket>>();
+// the reference has the type of Effect's service, which it takes
+const constructor = Layer.effect(Transport.WebSocketConstructor)(Socket.WebSocketConstructor);
+expectType<Same<typeof constructor, Layer.Layer<never, never, Socket.WebSocketConstructor>>>();
 expectType<Same<typeof ipc, Transport.Connector<Socket.Socket, Pushing>>>();
 expectType<Same<typeof wallet, Transport.Connector<never, Pushing>>>();
 // a wallet is on the chain its user chose: its provider alone is a layer, with the reader, or
@@ -68,15 +78,13 @@ const over = {
   ipc: Transport.layer(mainnet.pipe(ipc)),
   wallet: Transport.layer(mainnet.pipe(wallet)),
 };
-expectType<Same<typeof over.http, Of<Transport.Transport, HttpClient.HttpClient>>>();
-expectType<Same<typeof over.webSocket, Of<Pushing, Socket.WebSocketConstructor>>>();
+expectType<Same<typeof over.http, Of<Transport.Transport, never>>>();
+expectType<Same<typeof over.webSocket, Of<Pushing, never>>>();
 expectType<Same<typeof over.ipc, Of<Pushing, Socket.Socket>>>();
 expectType<Same<typeof over.wallet, Of<Pushing>>>();
 // what it can do alone, without the reader
 const bare = Transport.bare(mainnet.pipe(webSocket));
-expectType<
-  Same<typeof bare, Layer.Layer<Pushing, Transport.UnknownChain, Socket.WebSocketConstructor>>
->();
+expectType<Same<typeof bare, Layer.Layer<Pushing, Transport.UnknownChain>>>();
 
 // a transport of your own, for a chain
 declare const mine: Layer.Layer<Transport.Transport, never, "Mine">;
@@ -92,12 +100,7 @@ Transport.fromLayer(failing);
 // --- several transports as one ----------------------------------------------------------------
 // what the members need is needed, and it pushes when one of them does
 const either = Transport.fallback([http, webSocket]);
-expectType<
-  Same<
-    typeof either,
-    Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor, Pushing>
-  >
->();
+expectType<Same<typeof either, Transport.Connector<never, Pushing>>>();
 const calls = Transport.fallback([http, batched], { cooldown: "10 seconds" });
 expectType<Same<typeof calls, typeof http>>();
 Transport.fallback([http, own], { when: (error) => error._tag === "TransportError" });
@@ -112,7 +115,7 @@ const shared = Transport.weighted([
   [http, 3],
   [own, 1],
 ]);
-expectType<Same<typeof shared, Transport.Connector<HttpClient.HttpClient | "Mine">>>();
+expectType<Same<typeof shared, Transport.Connector<"Mine">>>();
 // @ts-expect-error each member comes with its weight
 Transport.weighted([http, own]);
 
@@ -125,12 +128,7 @@ const routed = Transport.custom([http, webSocket, wallet], (request, members) =>
   const [node, live] = members;
   return request.method === "eth_getLogs" ? node.request(request) : live.request(request);
 });
-expectType<
-  Same<
-    typeof routed,
-    Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor, Pushing>
-  >
->();
+expectType<Same<typeof routed, Transport.Connector<never, Pushing>>>();
 expectType<
   Same<
     Transport.Member["request"],
@@ -139,17 +137,9 @@ expectType<
 >();
 // one in another, and all of it for a chain
 const nested = Transport.fallback([shared, routed]);
+expectType<Same<typeof nested, Transport.Connector<"Mine", Pushing>>>();
 expectType<
-  Same<
-    typeof nested,
-    Transport.Connector<HttpClient.HttpClient | "Mine" | Socket.WebSocketConstructor, Pushing>
-  >
->();
-expectType<
-  Same<
-    ReturnType<typeof Transport.layer<ReturnType<typeof nested>>>,
-    Of<Pushing, HttpClient.HttpClient | "Mine" | Socket.WebSocketConstructor>
-  >
+  Same<ReturnType<typeof Transport.layer<ReturnType<typeof nested>>>, Of<Pushing, "Mine">>
 >();
 expectType<
   Same<ReturnType<typeof Transport.subscriptionsOver>, Transport.Subscriptions["Service"]>
@@ -253,36 +243,14 @@ const around = {
   // over the chains of a program, each is wrapped where it is written
   chains: Transport.chains([mainnet.pipe(logged), mainnet.pipe(webSocket, audited)]),
 };
+expectType<Same<typeof around.http, Of<Transport.Transport, Audit | Budget>>>();
+expectType<Same<typeof around.webSocket, Of<Pushing, Audit>>>();
+expectType<Same<typeof around.never, Of<Transport.Transport, Audit>>>();
+expectType<Same<typeof around.public, Of<Transport.Transport, never>>>();
+expectType<Same<typeof around.both, Of<Pushing, Audit | Budget>>>();
+expectType<Same<typeof around.member, Transport.Connector<Audit | Budget, Pushing>>>();
 expectType<
-  Same<typeof around.http, Of<Transport.Transport, HttpClient.HttpClient | Audit | Budget>>
->();
-expectType<Same<typeof around.webSocket, Of<Pushing, Socket.WebSocketConstructor | Audit>>>();
-expectType<Same<typeof around.never, Of<Transport.Transport, HttpClient.HttpClient | Audit>>>();
-expectType<Same<typeof around.public, Of<Transport.Transport, HttpClient.HttpClient>>>();
-expectType<
-  Same<
-    typeof around.both,
-    Of<Pushing, HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget>
-  >
->();
-expectType<
-  Same<
-    typeof around.member,
-    Transport.Connector<
-      Socket.WebSocketConstructor | Audit | Budget | HttpClient.HttpClient,
-      Pushing
-    >
-  >
->();
-expectType<
-  Same<
-    typeof around.chains,
-    Layer.Layer<
-      Transport.Chains | Call.Reader,
-      never,
-      HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget
-    >
-  >
+  Same<typeof around.chains, Layer.Layer<Transport.Chains | Call.Reader, never, Audit | Budget>>
 >();
 Transport.wrap({
   // @ts-expect-error a wrap answers, or fails as a node fails
@@ -312,7 +280,7 @@ Transport.weighted([
 expectType<
   Same<
     ReturnType<typeof Transport.fallback<[typeof http, ReturnType<typeof member>]>>,
-    Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor | Audit, Pushing>
+    Transport.Connector<Audit, Pushing>
   >
 >();
 

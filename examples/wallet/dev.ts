@@ -22,11 +22,11 @@ export const relay = (options: RelayServer.Options = {}, port = 0) =>
   });
 
 /** The app, on a port of its own: to a browser it is another site, with a storage of its own. */
-export const shop: InlineConfig = {
+export const shop = {
   root: fileURLToPath(new URL("shop", import.meta.url)),
   cacheDir: fileURLToPath(new URL("node_modules/.vite-shop", import.meta.url)),
   configFile: false,
-};
+} satisfies InlineConfig;
 
 /** `vp dev` with all the wallet needs: a chain, the relay, and an app to connect. */
 export const stage = (): Plugin => {

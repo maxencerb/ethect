@@ -5,8 +5,7 @@
  * effects", in a program that emits its declarations.
  */
 import { type Address, Call, Erc20, type Transport, Tx } from "@ethect/core";
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect } from "effect";
 import { expectType, type Same } from "../assert.js";
 import { App, Lean } from "./layers.js";
 
@@ -27,11 +26,11 @@ expectType<Same<Effect.Services<typeof Call.blockNumber>, Transport.Transport | 
 // @ts-expect-error Call.Reader is missing: Transport.bare gives no reader
 export const onBare: Effect.Effect<bigint, unknown> = read.pipe(Effect.provide(Lean));
 // The line above lacks the HTTP client too. Given it, the reader alone is missing:
-const served = Lean.pipe(Layer.provide(FetchHttpClient.layer));
+const served = Lean;
 // @ts-expect-error Call.Reader is missing: Transport.bare gives no reader, even with its client
 export const onServed: Effect.Effect<bigint, unknown> = read.pipe(Effect.provide(served));
 // and the same read on Transport.layer, which gives the reader, needs nothing more.
-const app = App.pipe(Layer.provide(FetchHttpClient.layer));
+const app = App;
 export const onApp: Effect.Effect<bigint, unknown> = read.pipe(Effect.provide(app));
 
 // @ts-expect-error a write is no effect: it is sent with Tx.send

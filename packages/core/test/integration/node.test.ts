@@ -1,6 +1,5 @@
 import { afterAll, assert, describe, layer } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
-import { Socket } from "effect/socket";
 import { type Address, type RpcError, Transport } from "../../src/index.ts";
 import { Eth, Method, Proof, type Transaction } from "../../src/rpc.ts";
 import {
@@ -315,21 +314,21 @@ describe.skipIf(httpUrl === undefined)("a real node", () => {
 });
 
 describe.skipIf(httpUrl === undefined || wsUrl === undefined)("a real node", () => {
-  layer(
-    alone(Transport.webSocket(wsUrl ?? "")).pipe(
-      Layer.provide(Socket.layerWebSocketConstructorGlobal),
-    ),
-    { excludeTestServices: true },
-  )("over WebSocket", (it) => {
-    it.effect("pushes the header of the next block, and answers calls on the same connection", () =>
-      Effect.gen(function* () {
-        report.calls.push("eth_subscribe", "eth_chainId", "eth_unsubscribe");
-        const [head] = yield* Eth.subscribe.newHeads().pipe(Stream.take(1), Stream.runCollect);
-        assert.match(head!.hash!, /^0x[0-9a-f]{64}$/);
-        assert.isAbove(yield* Eth.chainId(), 0);
-      }),
-    );
-  });
+  layer(alone(Transport.webSocket(wsUrl ?? "")), { excludeTestServices: true })(
+    "over WebSocket",
+    (it) => {
+      it.effect(
+        "pushes the header of the next block, and answers calls on the same connection",
+        () =>
+          Effect.gen(function* () {
+            report.calls.push("eth_subscribe", "eth_chainId", "eth_unsubscribe");
+            const [head] = yield* Eth.subscribe.newHeads().pipe(Stream.take(1), Stream.runCollect);
+            assert.match(head!.hash!, /^0x[0-9a-f]{64}$/);
+            assert.isAbove(yield* Eth.chainId(), 0);
+          }),
+      );
+    },
+  );
 });
 
 /** The first block of each fork, and a field its header gained there. */

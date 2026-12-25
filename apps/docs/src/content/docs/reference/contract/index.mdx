@@ -25,21 +25,21 @@ export class Deposit extends Ev.make("Deposit", {
 }) {}
 
 export const Vault = Contract.make({
-  totalAssets: Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 }),
+  totalAssets: Fn.view("totalAssets", { outputs: Abi.uint256 }),
   maxDeposit: Fn.view<[receiver: _]>()("maxDeposit", {
     inputs: [Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
     inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   Deposit, // an event
   ExceededMaxDeposit, // an error
 });
 ```
 
-```ts {11,13-16,18}
+```ts
 import { Effect } from "effect";
 import { Call, Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
@@ -91,7 +91,7 @@ A contract called with an address gives its functions bound there: `Contract.Bou
 called, gives its call at that address. A function that only reads gives a read, an effect. Any
 other gives a write, sent with [`Tx`](/reference/tx/). Events and errors stay on the contract.
 
-```ts {6,8,10,12}
+```ts
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
@@ -123,7 +123,7 @@ as it is. A function keeps the arguments its definition declares, so `Effect.for
 functions share is not trimmed: it picks a function by what it is given, so it gets the index
 too. Hand it over with an arrow.
 
-```ts {8-9,12-14}
+```ts
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
@@ -213,7 +213,7 @@ the name the contract gives them.
 An error given to a contract is a failure of every function reached through it, beside the
 errors each function declares itself.
 
-```ts {8-10,12-13}
+```ts
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
 import { Vault } from "./vault";
@@ -255,7 +255,7 @@ an ABI follow the names the ABI gives.
 The name is a `Contract.Overloaded`: one function that takes the arguments of each, and picks
 the one called by them. Each function is also under its signature.
 
-```ts {7-8,10-15}
+```ts
 import { Address, Erc721 } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
@@ -284,7 +284,7 @@ Solidity refuses a function, an event and an error of one name in one contract. 
 can still hold them: an event a library emits, an error it reverts with, or two ABIs merged by
 hand. Such a name belongs to none of them. Each is under its kind and its signature.
 
-```ts {9,11,13}
+```ts
 import { Abi } from "@ethect/core";
 
 const Merged = Abi.parse([
@@ -311,12 +311,12 @@ signature instead, `function then(uint256)`. So does a definition you give `Cont
 under the key `then`, whatever its name: `{ then: Erc20.transfer }` puts it under
 `function transfer(address,uint256)`.
 
-```ts {7,9,11}
+```ts
 import { Abi, Contract, Fn, type _ } from "@ethect/core";
 
 const then = Fn.view<[id: _]>()("then", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 const Odd = Contract.make({ then });
 
@@ -336,7 +336,7 @@ it holds may be `undefined`. A contract read from an ABI knows the signature, an
 one contract. What `more` declares under a name takes the place of what `base` had under it.
 Either may be a standard.
 
-```ts {3-9}
+```ts
 import { Abi, Contract, Erc20 } from "@ethect/core";
 
 const Token = Contract.extend(
@@ -398,7 +398,7 @@ address, and nothing else. A call is read or sent on the node the program is giv
 - **Nothing says that this chain is the one of the contract.** A program that must be on one
   chain checks it first, and fails with an error of its own:
 
-```ts {11-16,21}
+```ts
 import { Data, Effect } from "effect";
 import { Address, Call } from "@ethect/core";
 import { Vault } from "./vault";

@@ -1,6 +1,5 @@
 import { assert, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { base, mainnet, optimism } from "../../src/chains.ts";
 import {
   type Address,
@@ -35,7 +34,7 @@ const Chains = Layer.unwrap(
       base.pipe(Transport.http(nodes.base.httpUrl)),
     ]),
   ),
-).pipe(Layer.provide(Layer.effect(Urls, Urls.make)), Layer.provide(FetchHttpClient.layer));
+).pipe(Layer.provide(Layer.effect(Urls, Urls.make)));
 
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! })).pipe(
   Transport.on(mainnet),

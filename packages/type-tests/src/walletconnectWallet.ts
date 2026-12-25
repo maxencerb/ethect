@@ -8,7 +8,6 @@ import * as Entry from "@ethect/walletconnect/wallet";
 import * as Alone from "@ethect/walletconnect/wallet/Wallet";
 import { Context, type DateTime, Effect, Layer, type Redacted, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
-import type { WebSocketConstructor } from "effect/socket/Socket";
 import { expectType, type Same } from "./assert.js";
 
 expectType<Same<keyof typeof Entry, "Wallet">>();
@@ -24,9 +23,7 @@ const metadata: Wallet.Metadata = {
 // --- the layers ----------------------------------------------------------------
 
 export const Live = Wallet.layer({ projectId: "abc", metadata });
-expectType<
-  Same<typeof Live, Layer.Layer<Wallet.Wallet, never, KeyValueStore | WebSocketConstructor>>
->();
+expectType<Same<typeof Live, Layer.Layer<Wallet.Wallet, never, KeyValueStore>>>();
 // @ts-expect-error an app shows who answers: a wallet has to say it
 Wallet.layer({ projectId: "abc" });
 

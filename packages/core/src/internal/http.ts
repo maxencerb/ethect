@@ -3,10 +3,9 @@
  * names, or where an NFT keeps its metadata. It is bounded, and it carries
  * nothing but what is asked.
  */
-import { Clock, Deferred, Effect, Ref, Result, Semaphore, Stream } from "effect";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { Clock, Deferred, Effect, Ref, Result, Semaphore } from "effect";
+import { attributesOf } from "../transport/url.ts";
+import { type Ask, askingInSpan } from "./fetch.ts";
 
 /** How long a server has to answer, its body included, in seconds. */
 const TIMEOUT = 10;
@@ -31,14 +30,16 @@ const UNREACHED = "it cannot be reached, or it answered with a redirect";
 /** What a lookup may still ask of servers. */
 interface Budget {
   readonly requests: Ref.Ref<number>;
-  readonly bytes: Ref.Ref<number>;
+  /** How many bytes it may still read. */
+  readonly bytes: { left: number };
   /** When its time is over, in milliseconds: set as its first request leaves. */
   readonly end: Deferred.Deferred<number>;
 }
 
 /** What the lookups of a layer ask servers with. */
 export interface Servers {
-  readonly client: HttpClient.HttpClient;
+  /** Asks a server, in a span that says what is given of it. */
+  readonly ask: (attributes: Record<string, string | number>) => Ask;
   /** A request holds a place while it is on its way. */
   readonly places: Semaphore.Semaphore;
   /** The only hosts asked, when the program names some. */
@@ -51,33 +52,63 @@ export interface Http extends Servers {
 }
 
 /** The servers of a layer: any, or the `hosts` named. */
-export const servers = (
-  client: HttpClient.HttpClient,
-  hosts: ReadonlyArray<string> | undefined,
-): Effect.Effect<Servers> =>
-  Effect.map(Semaphore.make(MAX_AT_ONCE), (places) => ({ client, hosts, places }));
+export const servers = (hosts: ReadonlyArray<string> | undefined): Effect.Effect<Servers> =>
+  Effect.zipWith(Semaphore.make(MAX_AT_ONCE), askingInSpan, (places, ask) => ({
+    ask,
+    hosts,
+    places,
+  }));
 
 /** The servers of a layer, with the whole budget of one lookup. */
 export const within = (servers: Servers): Effect.Effect<Http> =>
   Effect.map(
-    Effect.all({
-      requests: Ref.make(MAX_REQUESTS),
-      bytes: Ref.make(MAX_BYTES),
-      end: Deferred.make<number>(),
+    Effect.all({ requests: Ref.make(MAX_REQUESTS), end: Deferred.make<number>() }),
+    ({ end, requests }) => ({
+      ...servers,
+      budget: { requests, end, bytes: { left: MAX_BYTES } },
     }),
-    (budget) => ({ ...servers, budget }),
   );
 
-/** Takes `amount` from what is left, or fails with `reason` when there is not that much. */
-const spend = (
-  left: Ref.Ref<number>,
-  amount: number,
-  reason: string,
-): Effect.Effect<void, string> =>
+/** Takes one of the requests that are left, or fails when there is none. */
+const spend = (left: Ref.Ref<number>): Effect.Effect<void, string> =>
   Effect.flatMap(
-    Ref.modify(left, (now) => [now >= amount, now - amount]),
-    (enough) => (enough ? Effect.void : Effect.fail(reason)),
+    Ref.modify(left, (now) => [now >= 1, now - 1]),
+    (enough) =>
+      enough ? Effect.void : Effect.fail(`the lookup has made its ${MAX_REQUESTS} requests`),
   );
+
+/**
+ * A body as text, for as long as the lookup may read: what is over is not waited for, and closes
+ * the connection. What it fails with is the reason.
+ */
+const textOf = async (
+  { body }: Response,
+  bytes: Budget["bytes"],
+  signal: AbortSignal,
+): Promise<Result.Result<string, string>> => {
+  if (body === null) return Result.succeed("");
+  const reader = body.getReader();
+  const stop = () => void reader.cancel().catch(() => undefined);
+  signal.addEventListener("abort", stop, { once: true });
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return Result.succeed(text + decoder.decode());
+      bytes.left -= value.length;
+      if (bytes.left < 0) {
+        stop();
+        return Result.fail("the lookup has read its 10 MiB of answers");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    return Result.fail("its answer cannot be read");
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+};
 
 /** Starts the time of a lookup, unless it has started, and gives the milliseconds it has left. */
 const started = ({ end }: Budget): Effect.Effect<number> =>
@@ -133,27 +164,32 @@ const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
 };
 
 /** The request itself, and its answer read to the end. */
-const exchange = Effect.fnUntraced(function* (
-  { client, budget }: Http,
+const exchange = (
+  { ask, budget }: Http,
   url: string,
   body: unknown,
-): Effect.fn.Return<Answer, string> {
-  const request =
-    body === undefined
-      ? HttpClientRequest.get(url)
-      : HttpClientRequest.bodyJsonUnsafe(HttpClientRequest.post(url), body);
-  const response = yield* Effect.mapError(client.execute(request), () => UNREACHED);
-  const text = yield* response.stream.pipe(
-    Stream.mapError(() => "its answer cannot be read"),
-    Stream.tap((chunk) =>
-      spend(budget.bytes, chunk.length, "the lookup has read its 10 MiB of answers"),
-    ),
-    Stream.decodeText(),
-    Stream.mkString,
+  redirect: "error" | "follow",
+): Effect.Effect<Answer, string> =>
+  ask(attributesOf(url))(
+    url,
+    {
+      credentials: "omit",
+      redirect,
+      ...(body !== undefined && {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    },
+    async (response, signal) =>
+      Result.map(await textOf(response, budget.bytes, signal), (body): Answer => {
+        const type = response.headers.get("content-type") ?? "";
+        return { status: response.status, json: type.startsWith("application/json"), body };
+      }),
+  ).pipe(
+    Effect.mapError(() => UNREACHED),
+    Effect.flatMap(Effect.fromResult),
   );
-  const type = response.headers["content-type"] ?? "";
-  return { status: response.status, json: type.startsWith("application/json"), body: text };
-});
 
 /**
  * One request: a GET, or a POST of `body` as JSON. It fails with the reason,
@@ -165,9 +201,8 @@ const exchange = Effect.fnUntraced(function* (
  * starts when its first request leaves, not while that one waits: a lookup is
  * not late for those before it. From then on, waiting is of its time.
  *
- * Nothing is added to the request. The trace headers that Effect's client
- * writes by default are turned off: they would tell the server about the
- * program, and a browser would refuse the request over them. No cookie goes
+ * Nothing is added to the request. A trace header would tell the server about
+ * the program, and a browser would refuse the request over it. No cookie goes
  * with it: a contract could name the origin of the page. A redirect is a
  * failure, since it leads to a host that was not checked, unless `redirect`
  * says to follow it.
@@ -180,14 +215,12 @@ export const send: (
   const { body, redirect = "error" } = options ?? {};
   const reason = refused(url, http.hosts);
   if (reason !== undefined) return yield* Effect.fail(reason);
-  yield* spend(http.budget.requests, 1, `the lookup has made its ${MAX_REQUESTS} requests`);
-  const asked = exchange(http, url, body).pipe(
+  yield* spend(http.budget.requests);
+  const asked = exchange(http, url, body, redirect).pipe(
     Effect.timeoutOrElse({
       duration: TIMEOUT * 1_000,
       orElse: () => Effect.fail(`it did not answer within ${TIMEOUT} seconds`),
     }),
-    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-    Effect.provideService(FetchHttpClient.RequestInit, { credentials: "omit", redirect }),
   );
   const placed = http.places.withPermit(
     Effect.flatMap(started(http.budget), (left) => (left > 0 ? asked : Effect.fail(OVER))),

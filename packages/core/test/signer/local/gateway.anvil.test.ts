@@ -1,10 +1,10 @@
 import { assert } from "@effect/vitest";
 import { Duration, Effect, Layer } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
 import { anvil as local } from "../../../src/chains.ts";
 import { Transport, Tx } from "../../../src/index.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { anvil } from "../../harness/anvil.ts";
+import * as MockFetch from "../../harness/mockFetch.ts";
 import { lies } from "../lies.ts";
 import { Alice, alice, bob, mined, pay } from "./kit.ts";
 
@@ -30,34 +30,26 @@ const error = (status: number, code: number, message: string): Answer => ({
 const servers = (
   url: string,
   hosts: Readonly<Record<string, { readonly behind: boolean; readonly answers: Array<Answer> }>>,
-) => {
-  const decoder = new TextDecoder();
-  return Layer.succeed(HttpClient.HttpClient)(
-    HttpClient.make((request) =>
-      Effect.promise(async () => {
-        const text = decoder.decode((request.body as { body: Uint8Array }).body);
-        const { method, id } = JSON.parse(text);
-        const { answers, behind } = hosts[new URL(request.url).host]!;
-        const answer = method === "eth_sendRawTransaction" ? answers.shift() : undefined;
-        const passed =
-          answer === undefined || behind
-            ? await (
-                await fetch(url, {
-                  method: "POST",
-                  body: text,
-                  headers: { "content-type": "application/json" },
-                })
-              ).text()
-            : "";
-        const { status, body } = answer ?? { status: 200, body: passed };
-        return HttpClientResponse.fromWeb(
-          request,
-          new Response(body.replace('"id":1', `"id":${id}`), { status }),
-        );
-      }),
-    ),
+) =>
+  MockFetch.make((request) =>
+    Effect.promise(async () => {
+      const { method, id } = JSON.parse(request.body);
+      const { answers, behind } = hosts[new URL(request.url).host]!;
+      const answer = method === "eth_sendRawTransaction" ? answers.shift() : undefined;
+      const passed =
+        answer === undefined || behind
+          ? await (
+              await fetch(url, {
+                method: "POST",
+                body: request.body,
+                headers: { "content-type": "application/json" },
+              })
+            ).text()
+          : "";
+      if (answer === undefined) return new Response(passed);
+      return new Response(answer.body.replace('"id":1', `"id":${id}`), { status: answer.status });
+    }),
   );
-};
 
 const said = ({ code, message }: { readonly code: number; readonly message: string }) =>
   error(200, code, message);
@@ -68,7 +60,7 @@ const unknown = Array.from({ length: 5 }, () => error(200, -32000, "a sentence n
 const send = Tx.send(pay(bob.address, 7n));
 
 type Through = readonly [
-  connector: Transport.Connector<HttpClient.HttpClient, any>,
+  connector: Transport.Connector<never, any>,
   hosts: Parameters<typeof servers>[1],
 ];
 
