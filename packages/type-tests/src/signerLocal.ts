@@ -79,9 +79,13 @@ expectType<Same<typeof batched, Layer.Layer<Local>>>();
 Signer.make(device).pipe(Delegation.batching(Delegation.simple7702));
 
 // --- nonces -----------------------------------------------------------------------------------
-const Fast = Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16 }) });
+const Fast = Signer.privateKey(key, {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 expectType<Same<typeof Fast, Layer.Layer<Local, Signer.Error>>>();
 Signer.Nonces.pipelined({ inFlight: 16, gap: "leave" });
+// @ts-expect-error to fill a hole is paid for: it is said, or left out by saying so
+Signer.Nonces.pipelined({ inFlight: 16 });
 // @ts-expect-error a hole is filled or left
 Signer.Nonces.pipelined({ inFlight: 16, gap: "retry" });
 

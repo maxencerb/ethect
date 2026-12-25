@@ -523,7 +523,9 @@ export const bot = Effect.gen(function* () {
 export const viaRelay = bot.pipe(Effect.provideService(Tx.Broadcast, { send: relay }));
 
 // Throughput: up to sixteen transactions of an account on their way at once.
-export const Fast = Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16 }) });
+export const Fast = Signer.privateKey(key, {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 
 // Every new block: pushed over a WebSocket, polled over HTTP. A bot's trigger, a UI's refresh.
 export const perBlock = Block.watch.pipe(

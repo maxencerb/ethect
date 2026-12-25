@@ -85,6 +85,7 @@ wallet and a smart account give neither.
 | | `signTypedData(account, data)` | Signs typed data. |
 | `Signer.Sender` | `accounts` | The accounts it sends from. |
 | | `capabilities(account, chainId)` | What it can do for an account on a chain. |
+| | `signsHere(account)`, optional | Whether what it signs for an account is given to [`onSigned`](/reference/tx/submit/#optionsonsigned-optional) before it leaves. Left out: it is not, and a send that asks for it fails. |
 | | `submit(request)` | Signs the calls as one and hands them to the network. Gives a `Tx.Pending`. When a call would revert, fails with `Signer.Estimate.Reverted({ call, data })`: `call` is its index from `0`, left out when it is not known. |
 | | `status(handle)` | Where a `Tx.Handle` it gave stands: a [`Tx.Handle.Status`](#where-a-handle-stands), with hashes and no receipts. Of a revert, it may say which call it was and what it reverted with. |
 | | `replace(request)` | Sends another transaction [in the place of one that waits](#replace-a-transaction), or says that it cannot. |
@@ -162,6 +163,7 @@ const owner = Signer.address.pipe(Effect.provide(Smart));
 | `atomic: true` | the calls have to be one transaction | fails with `Atomic` |
 | `delegate` | the program says [`Tx.delegate`](/reference/tx/options/#delegate). It has the `address`, and `authorize(nonce)`, which signs for the nonce given | fails with `Signing` |
 | `fields.authorizationList` | the program gives signed authorizations | fails with `Signing` |
+| `onSigned(signed)` | the program saves what is signed, and your sender has `signsHere`. Run it before the bytes leave: when it fails, send nothing, and fail with what it gave | leaves `signsHere` out: it is never asked |
 | `fields.sidecar` | the program gives [blobs](/reference/blob/sidecar/#sidecar). It has the names to sign and the bytes to send | fails with `Signing` |
 
 ### Where a handle stands
@@ -243,6 +245,7 @@ One that decides them sends it:
 | `from`, `chainId` | the account, and the chain |
 | `fields` | the `nonce` to send it at, the `gas`, the fees, and the authorizations of the call, if it has some |
 | `replaces` | what may wait at that nonce, each as in the [`contents`](/reference/tx/wait/#txtransactions) of a pending. With something else there, send nothing |
+| `onSigned` | as for `submit` |
 
 It gives the hash of what it sent, or `undefined` when it sent nothing, because the nonce is used.
 Fail with `Signer.Error` `ReplacementUnderpriced` when the node asks for more: without `fees`, you

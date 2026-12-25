@@ -336,7 +336,7 @@ describe("a nonce has one send at a time", () => {
     on((node) =>
       Effect.gen(function* () {
         const pipelined = Signer.privateKey(keyOf(alice), {
-          nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+          nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
         });
         node.state.price = "0x1";
         node.state.answersIn = 100;
@@ -366,7 +366,7 @@ describe("a nonce has one send at a time", () => {
     on((node) =>
       Effect.gen(function* () {
         const pipelined = Signer.privateKey(keyOf(alice), {
-          nonces: Signer.Nonces.pipelined({ inFlight: 2 }),
+          nonces: Signer.Nonces.pipelined({ inFlight: 2, gap: "fill" }),
         });
         node.state.price = "0x1";
         node.state.gas = "no number";
@@ -487,6 +487,42 @@ describe("a wait that does not know of a raise", () => {
           assert.deepStrictEqual(paid(node), [7n]);
         }),
       ),
+  );
+
+  it.effect.each([
+    ["Tx.speedUp", Tx.speedUp],
+    ["Tx.cancel", Tx.cancel],
+  ] as const)("a crash in %s: what `onSigned` saved finds what was mined", ([name, press]) =>
+    onLedger((node) =>
+      Effect.gen(function* () {
+        const saved: Array<Signer.Signed> = [];
+        const onSigned = (signed: Signer.Signed) => Effect.sync(() => void saved.push(signed));
+        const first = yield* send(set, 7n);
+        node.state.answersIn = 3000;
+        const pressing = yield* Effect.forkChild(press(first, { onSigned }));
+        yield* pass(node, 1);
+        yield* Fiber.interrupt(pressing);
+        node.state.answersIn = 0;
+        assert.lengthOf(saved, 1);
+        const last = Tx.fromSigned(saved[0]!);
+        assert.strictEqual(node.at(0)?.hash, last.hashes[0]);
+        // the program starts again, and has the two that it stored
+        const waits = [first, last].map((stored) =>
+          Effect.forkChild(Effect.exit(elsewhere(Tx.wait(stored)))),
+        );
+        const [ofFirst, ofLast] = yield* Effect.all(waits);
+        node.mine();
+        yield* pass(node, 60, 12);
+        const found = yield* Fiber.join(ofLast!);
+        assert.strictEqual(
+          Exit.isSuccess(found) && found.value[0]?.transactionHash,
+          last.hashes[0],
+        );
+        // the wait on the payment never heard of the other one, and says what became of it
+        assert.strictEqual(Exit.isSuccess(yield* Fiber.join(ofFirst!)), name === "Tx.speedUp");
+        assert.deepStrictEqual(paid(node), [name === "Tx.speedUp" ? 7n : 0n]);
+      }),
+    ),
   );
 
   it.effect("a cancellation from elsewhere waits: the payment is lost only when it is over", () =>
@@ -712,7 +748,7 @@ describe("a wait that does not know of a raise", () => {
 describe("a raise that is refused after a reload", () => {
   it.effect.each([
     ["serial", Signer.Nonces.serial],
-    ["pipelined", Signer.Nonces.pipelined({ inFlight: 4 })],
+    ["pipelined", Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" })],
   ] as const)("%s, beside a send: the payment keeps its nonce", ([, nonces]) =>
     on((node) =>
       Effect.gen(function* () {

@@ -18,6 +18,7 @@ import * as Chain from "../../harness/chain.ts";
 import { chain } from "../../harness/chains.ts";
 import * as Counting from "../../harness/counting.ts";
 import * as Leased from "../../harness/leased.ts";
+import { hurry } from "./hurry.ts";
 import {
   Alice,
   alice,
@@ -112,7 +113,7 @@ anvil("the nonces of a local signer", (it) => {
       // the account's count was read at first, and again after the refusal
       assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
       assert.strictEqual(yield* mined(alice.address), 3);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("a broadcast that fails twice, then works: the same bytes, one transaction", () =>
@@ -130,7 +131,7 @@ anvil("the nonces of a local signer", (it) => {
       assert.deepStrictEqual(pending.nonces, [0]);
       yield* receipts(pending);
       assert.strictEqual(yield* mined(alice.address), 1);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("an answer that is lost: the node has it already, pending or mined", () =>
@@ -174,7 +175,7 @@ anvil("the nonces of a local signer", (it) => {
       // the count, once beside the fees of each
       assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
       assert.strictEqual(yield* mined(alice.address), 2);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("a fee bump with mining paused: the same nonce, more fees, the second is mined", () =>
@@ -362,7 +363,7 @@ anvil("one key on several chains", (it) => {
 
 anvil("pipelined nonces", (it) => {
   const Fast = Signer.privateKey(keyOf(alice), {
-    nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+    nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
   });
 
   /**
@@ -433,7 +434,7 @@ anvil("pipelined nonces", (it) => {
   );
 
   /** Twenty sends that all take their nonce at once, the one at 10 refused: nothing comes to take it. */
-  const withHole = (gap: "fill" | "leave" | undefined) =>
+  const withHole = (gap: "fill" | "leave") =>
     Effect.gen(function* () {
       const logs: Array<string> = [];
       const { broadcast } = refusingOnce(10, 19);
@@ -445,7 +446,7 @@ anvil("pipelined nonces", (it) => {
         Effect.provideService(Tx.Broadcast, broadcast),
         Effect.provide(
           Signer.privateKey(keyOf(alice), {
-            nonces: Signer.Nonces.pipelined({ inFlight: 20, ...(gap ? { gap } : {}) }),
+            nonces: Signer.Nonces.pipelined({ inFlight: 20, gap }),
           }),
         ),
         Effect.provide(
@@ -457,19 +458,21 @@ anvil("pipelined nonces", (it) => {
       return logs;
     });
 
-  it.effect("a hole nothing came to take is filled with an empty transaction, by default", () =>
-    Effect.gen(function* () {
-      const logs = yield* withHole(undefined);
-      yield* Effect.repeat(mined(alice.address), { until: (count) => count === 20 });
-      const block = yield* Eth.getBlockByNumber("latest", true);
-      const filler = block!.transactions.find((transaction) => transaction.nonce === 10);
-      assert.strictEqual(filler?.to, alice.address);
-      assert.strictEqual(filler?.value, 0n);
-      assert.strictEqual(filler?.input, "0x");
-      assert.strictEqual(logs.length, 1);
-      assert.include(logs[0], "level=WARN");
-      assert.include(logs[0], `The nonce 10 of ${alice.address} on chain ${ANVIL}`);
-    }),
+  it.effect(
+    'a hole nothing came to take is filled with an empty transaction, with gap: "fill"',
+    () =>
+      Effect.gen(function* () {
+        const logs = yield* withHole("fill");
+        yield* Effect.repeat(mined(alice.address), { until: (count) => count === 20 });
+        const block = yield* Eth.getBlockByNumber("latest", true);
+        const filler = block!.transactions.find((transaction) => transaction.nonce === 10);
+        assert.strictEqual(filler?.to, alice.address);
+        assert.strictEqual(filler?.value, 0n);
+        assert.strictEqual(filler?.input, "0x");
+        assert.strictEqual(logs.length, 1);
+        assert.include(logs[0], "level=WARN");
+        assert.include(logs[0], `The nonce 10 of ${alice.address} on chain ${ANVIL}`);
+      }),
   );
 
   it.effect('and left as it is with gap: "leave"', () =>

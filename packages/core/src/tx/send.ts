@@ -26,7 +26,8 @@ import { about } from "../contract/internal/error.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import type { Sender } from "../signer/service.ts";
+import { sender } from "../signer/local/sender.ts";
+import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { looked } from "./contract.ts";
 import { changed, TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
@@ -35,10 +36,14 @@ import { merge } from "../internal/merge.ts";
 import { Synced } from "../internal/synced.ts";
 import { Delegating, Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
-import { submit } from "./submit.ts";
+import { checked, raised } from "./onSigned.ts";
+import { submitting } from "./submit.ts";
 import { heldFor } from "./sync.ts";
-import type { Failure, Fields, Pending, SendOptions, Step } from "./Tx.ts";
+import type { Failure, Fields, OnSigned, Pending, SendOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
+
+/** The options of a send, whatever its `onSigned` fails with and needs. */
+type Asked = SendOptions & OnSigned<unknown, any>;
 
 /** What sending needs: a signer that sends, a node to follow what was sent. */
 type Needs = Sender | Transport.Transport;
@@ -106,12 +111,12 @@ const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions
 
 /** One signature, and its receipts. */
 const sign = Effect.fnUntraced(function* (
-  { confirmations, fields: set, ...options }: SendOptions,
+  { confirmations, fields: set, ...options }: Asked,
   step: Step<unknown, unknown>,
   first: number,
 ): Effect.fn.Return<ReadonlyArray<Receipt.Receipt>, Failure<unknown>, Needs> {
   const fields = fieldsOf(set, first, step);
-  const submitted = submit(step, { ...options, ...(fields && { fields }) }) as Effect.Effect<
+  const submitted = submitting(step, { ...options, ...(fields && { fields }) }) as Effect.Effect<
     Pending,
     Failure<unknown>,
     Needs
@@ -150,7 +155,9 @@ const oneByOne = (step: Step<unknown, unknown>): ReadonlyArray<Step<unknown, unk
 };
 
 /** Each step in turn: one is signed once the one before it is in a block. */
-const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
+const run = Effect.fnUntraced(function* (options: Asked, input: Input) {
+  const signer = yield* Sender;
+  yield* checked(signer, options.onSigned, sender(signer, options.from));
   const of = isCalls(input) ? input.length : 1;
   const miscounts = miscounted(options.fields, of);
   if (miscounts !== undefined) return yield* miscounts;
@@ -195,7 +202,8 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
  * `Erc20(USDC).transfer(to, amount)`, sent with `.pipe(Tx.send)`, a list of them, raw bytes, or
  * ether alone, `{ to, value }`. `value` goes only with a payable function (`Tx.value`), raw bytes
  * or no data. Its options are its second argument, or piped after it: `Tx.confirmations`,
- * `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`, `Tx.sync`. The argument wins.
+ * `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`, `Tx.sync`. The argument wins. `onSigned`
+ * has each signed transaction before it leaves, to save it: it is an argument alone.
  *
  * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:
  * `InsufficientFunds`, `FeeTooLow`, `RequestPending`, … It is never the `RpcError` reason of
@@ -220,30 +228,34 @@ export const send: <
     | ReadonlyArray<
         Call.Call<any, any, any> | Call.Write<any, any, any, any> | Call.Creation<any, any, any>
       >,
+  // what `onSigned` fails with, and what it needs
+  Unsaved = never,
+  Requires = never,
 >(
   calls: I,
-  options?: SendOptions,
+  options?: SendOptions & OnSigned<Unsaved, Requires>,
 ) => Effect.Effect<
   I extends ReadonlyArray<unknown> ? ReadonlyArray<Receipt.Receipt> : Receipt.Receipt,
-  Failure<
-    (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-        ? E
+  | Failure<
+      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+          ? E
+          : never
+        : never,
+      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
+        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+          ? F
+          : never
         : never
-      : never,
-    (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never
-  >,
-  Sender | Transport.Transport
+    >
+  | Unsaved,
+  Sender | Transport.Transport | Requires
 > = Effect.fnUntraced(function* (
   input: Input,
-  given?: SendOptions,
+  given?: Asked,
 ): Effect.fn.Return<any, unknown, Needs> {
-  const options = merge(yield* Options, given);
-  const receipts = yield* run(options, input);
+  const options: Asked = merge(yield* Options, given);
+  const receipts = yield* raised(run(options, input));
   return isCalls(input) ? receipts : receipts[0];
   // what it gives and fails with is said by the signature
 }) as never;

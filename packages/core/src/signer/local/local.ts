@@ -15,7 +15,7 @@
  *         → the transaction signed → sent
  * ```
  */
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
@@ -23,6 +23,7 @@ import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf, empty } from "../../internal/content.ts";
 import { ofEach, set } from "../../internal/fields.ts";
 import * as Lookout from "../../internal/lookout.ts";
+import * as Now from "../../internal/now.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
@@ -73,6 +74,9 @@ type Place<N extends undefined> = <A extends Counter.Sent, E, R>(
   sending: Counter.Sending<A, E, R>,
   count: number,
 ) => Effect.Effect<A | N, E, R>;
+
+/** What a program does with a signed transaction before it leaves. */
+type OnSigned = Parameters<Sender["Service"]["submit"]>[0]["onSigned"];
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
@@ -156,10 +160,10 @@ export const sender = (
   /**
    * Signs a transaction at a nonce and hands it to the network. It is kept, to be sent again if
    * the node forgets it, or never got it: beside a later send, or by a wait on this transport. It
-   * takes `count` nonces.
+   * takes `count` nonces. The program has it in `onSigned` first: until that ends well, nothing left.
    */
   const sendAs =
-    <N extends undefined>(place: Place<N>) =>
+    <N extends undefined>(place: Place<N>, onSigned?: OnSigned) =>
     (transaction: Prepared, count = 1) =>
       Effect.fnUntraced(function* (nonce: number) {
         const counter = yield* Counter.of(address, transaction.chainId);
@@ -186,9 +190,13 @@ export const sender = (
           nonce,
           Effect.fnUntraced(function* (leaves) {
             const { hash: signed, raw } = yield* sign({ ...transaction, nonce });
+            if (onSigned !== undefined) {
+              const { chainId } = transaction;
+              yield* onSigned({ raw, hash: signed, nonce, from: address, chainId });
+            }
             leaves(kept(signed, raw, false, 0));
             const { hash, doubt } = yield* deliver({ hash: signed, raw });
-            const now = yield* Clock.currentTimeMillis;
+            const now = yield* Now.now;
             return { ...kept(hash, raw, doubt === undefined, now), hash, content, doubt };
           }),
           count,
@@ -198,8 +206,6 @@ export const sender = (
         if (doubt !== undefined) Counter.doubt(counter);
         return { hash, nonce, content, doubt };
       });
-  const send = sendAs<never>(Counter.at);
-
   /**
    * An empty transaction of the account to itself: what takes a nonce nothing else will. Its gas is
    * measured. It is not 21,000 on every chain: Arbitrum adds the price of the bytes on Ethereum.
@@ -234,9 +240,11 @@ export const sender = (
   return {
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
+    signsHere: (asked) => Effect.as(held(asked), true),
     submit: Effect.fnUntraced(function* (request) {
       const { calls, atomic, from, chainId, capabilities: asked, delegate: wanted } = request;
       const { fields: given } = request;
+      const send = sendAs<never>(Counter.at, request.onSigned);
       yield* held(from);
       if (atomic && calls.length > 1) {
         return yield* new TxUnsupported({
@@ -385,13 +393,15 @@ export const sender = (
       }
       return sent();
     }),
-    replace: Effect.fnUntraced(function* ({ call, from, chainId, fields, replaces }) {
+    replace: Effect.fnUntraced(function* ({ call, from, chainId, fields, replaces, onSigned }) {
       yield* held(from);
       yield* onChain(chainId);
       const set = yield* sendable(fields, { fields });
       const own = yield* Effect.fromResult(ownOf(address, chainId, set));
-      const instead = sendAs<undefined>((counter, nonce, sending, count) =>
-        Counter.instead(counter, nonce, replaces, sending, count),
+      const instead = sendAs<undefined>(
+        (counter, nonce, sending, count) =>
+          Counter.instead(counter, nonce, replaces, sending, count),
+        onSigned,
       );
       const { nonce, gas } = fields;
       return yield* instead(

@@ -73,6 +73,8 @@ const joined = (built: ReadonlyArray<Both>): Both => {
       accounts: senders.accounts,
       capabilities: (account, chainId) =>
         senders.ask(account, (sender) => sender.capabilities(account, chainId)),
+      signsHere: (account) =>
+        senders.ask(account, (sender) => sender.signsHere?.(account) ?? Effect.succeed(false)),
       submit: (request) => senders.ask(request.from, (sender) => sender.submit(request)),
       replace: (request) => senders.ask(request.from, (sender) => sender.replace(request)),
       status: (handle) => senders.ask(handle.from, (sender) => sender.status(handle)),

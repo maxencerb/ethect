@@ -14,7 +14,7 @@ An account is an address and three functions. Each is given what a person would 
 device, and gives a signature. The signer does the rest: fees, gas, nonces, the bytes that go
 out.
 
-```ts title="device.ts" {22-30,32}
+```ts title="device.ts"
 import { Effect } from "effect";
 import { type Address, type Hex, Signer } from "@ethect/core";
 
@@ -128,7 +128,7 @@ call, then its fields.
 | `maxFeePerBlobGas` | `bigint \| undefined` | set with them |
 | `type` | `string \| undefined` | set when the caller named it |
 
-```ts {5-16}
+```ts
 import { Effect } from "effect";
 import type { Signer } from "@ethect/core";
 

@@ -173,16 +173,20 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
 };
 
 export const Nonces: {
-  /** One transaction of an account at a time. The default. */
+  /**
+   * One transaction of an account is sent at a time, also with `concurrency: 20`: the next one waits
+   * until the node took the one before it. The default.
+   */
   readonly serial: Nonces;
   /**
-   * Up to `inFlight` at a time. A refused one leaves a hole, which the next send takes first.
-   * `gap` says what to do with a hole nothing came to take: `"fill"` (the default) sends an
-   * empty transaction to self at that nonce, `"leave"` does nothing.
+   * Up to `inFlight` at a time. A refused one leaves a hole, which the next send takes first, and
+   * nothing above it is mined until then. `gap` says what to do when no send is left to take it:
+   * `"fill"` pays the gas of an empty transaction of the account to itself, `"leave"` sends nothing,
+   * and what is above waits until you send at that nonce.
    */
   readonly pipelined: (options: {
     readonly inFlight: number;
-    readonly gap?: "fill" | "leave";
+    readonly gap: "fill" | "leave";
   }) => Nonces;
   /**
    * Forgets all that was sent for an account on the chain of the transport in context: the next
@@ -202,8 +206,7 @@ export const Nonces: {
   // One at a time, a nonce given back is the next one taken. No hole is left behind, but by a send
   // that delegates: it needs two in a row.
   serial: strategy(1, "leave"),
-  pipelined: ({ inFlight, gap = "fill" }) =>
-    strategy(inFlight >= 1 ? Math.floor(inFlight) : 1, gap),
+  pipelined: ({ inFlight, gap }) => strategy(inFlight >= 1 ? Math.floor(inFlight) : 1, gap),
   reset: (account) =>
     Effect.flatMap(transportChainId, (chainId) =>
       Effect.map(Counter.of(account, chainId), Counter.reset),

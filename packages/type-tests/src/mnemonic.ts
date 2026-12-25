@@ -16,7 +16,7 @@ const Accounts = Layer.unwrap(
     return Mnemonic.signer(phrase, {
       paths: [Mnemonic.path(0), Mnemonic.path(1), "m/44'/60'/1'/0/0"],
       passphrase,
-      nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+      nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
     });
   }),
 );

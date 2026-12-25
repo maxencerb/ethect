@@ -127,20 +127,21 @@ With the default, a transaction leaves when the one before it was accepted.
 import { Signer } from "@ethect/core";
 
 const Bot = Signer.privateKeyFromEnv("PRIVATE_KEY", {
-  nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
 });
 ```
 
 The lock now covers only taking the number. Sixteen transactions are signed and sent
 together, and the program above does not change.
 
-| Transactions | `Signer.Nonces.serial`, the default | `Signer.Nonces.pipelined({ inFlight })` |
+| Transactions | `Signer.Nonces.serial`, the default | `Signer.Nonces.pipelined({ inFlight, gap })` |
 | --- | --- | --- |
 | On their way to the node at once | one | up to `inFlight` |
 | A refused transaction | leaves nothing behind | leaves a hole: the transactions above it wait |
-| The hole | cannot happen | is taken by the next send. With no send left, an empty transaction to yourself fills it |
+| The hole | cannot happen | is taken by the next send. With no send left, `gap` says what to do |
 
-Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` turns it off.
+`gap: "fill"` sends an empty transaction to yourself there. It costs the gas of a transfer, and logs a
+warning. With `gap: "leave"` the later ones wait until you send again.
 
 ## An account that delegates
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Option } from "effect";
+import { Clock, Effect, Fiber, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { RpcError, Signer, Tx } from "../../../src/index.ts";
@@ -79,7 +79,9 @@ const pays = (value: bigint, fields: Tx.Fields = open) =>
 const timesSent = (node: Node, value: bigint) =>
   node.sends.filter((raw) => valueOf(raw) === value).length;
 
-const Fast = Signer.privateKey(keyOf(alice), { nonces: Signer.Nonces.pipelined({ inFlight: 4 }) });
+const Fast = Signer.privateKey(keyOf(alice), {
+  nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
+});
 
 /** The ways a send is cut: while its answer is held, and in its round trip. */
 const ways = [
@@ -797,4 +799,43 @@ describe("what does not wait for its block", () => {
       assert.isUndefined(yield* handed(hash));
     }).pipe(Effect.provideService(Synced, { receipts }));
   });
+});
+
+describe("the clock of the machine is set back an hour, once a send was cut", () => {
+  /** Runs a test with a clock that goes back when it says so. The time that goes by stays right. */
+  const earlier = <A, E, R>(test: (setBack: () => void) => Effect.Effect<A, E, R>) =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust("2 hours");
+      const clock = yield* Clock.Clock;
+      let skew = 0;
+      const date = () => clock.currentTimeMillisUnsafe() + skew;
+      const wall: Clock.Clock = Object.create(clock, {
+        currentTimeMillisUnsafe: { value: date },
+        currentTimeMillis: { value: Effect.sync(date) },
+      });
+      const setBack = () => {
+        skew = -3_600_000;
+      };
+      return yield* Effect.provideService(test(setBack), Clock.Clock, wall);
+    });
+
+  it.effect(
+    "the next payment leaves after three seconds, and what the node forgets goes again",
+    () => {
+      const node = showing(true);
+      return earlier((setBack) =>
+        Effect.gen(function* () {
+          yield* cut(node, send(set, 1n), true);
+          setBack();
+          assert.strictEqual(
+            yield* Effect.map(go(send(set, 2n), 4), ({ nonces }) => nonces?.[0]),
+            0,
+          );
+          yield* node.forget(0);
+          assert.strictEqual(yield* pays(3n), 1);
+          assert.deepStrictEqual(node.paid(), [2n, 3n]);
+        }),
+      ).pipe(node.provide, Effect.provide(Alice));
+    },
+  );
 });

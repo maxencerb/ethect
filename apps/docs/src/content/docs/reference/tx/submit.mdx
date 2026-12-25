@@ -252,8 +252,28 @@ Without `optional`, a signer that lacks the capability fails with `TxUnsupported
 Fields for every transaction of the step, or a list with one set per call. A list of another
 length fails with `Signing`.
 
+### options.onSigned (optional)
+
+- **Type:** `(signed: Signer.Signed) => Effect<unknown, E, R>`
+
+Has each transaction once it is signed, and before its bytes leave: [save it there](/reference/tx/storing/#before-it-leaves),
+and a crash cannot hide a payment. What it fails with, the submit fails with, and that transaction is
+not sent. Its nonce is free again.
+
+- **Of several transactions, it runs before each one.** When it fails after the first, the submit fails
+  with `Tx.Partial`: `sent` holds what went out.
+- **It takes a signer with a key.** A wallet, a Safe and a smart account send by themselves: `Tx.Unsupported`
+  `Signing`, and nothing is asked.
+- **It has the payments, and nothing else.** The empty transaction that
+  [fills a missing nonce](/reference/signer/nonces/#a-missing-nonce) is not given to it.
+
 `from`, `id`, `capabilities` and `fields` are `Tx.SubmitOptions`, for a step. `Tx.SubmitCallsOptions`
 has `batch` too, for calls.
+
+### Tx.OnSigned
+
+The key `onSigned`, as a type: `{ readonly onSigned?: (signed: Signer.Signed) => Effect<unknown, E, R> }`.
+`E` is what it fails with, and `R` what it needs. The verb that takes it then has both.
 
 ### Tx.Fields
 
@@ -416,7 +436,7 @@ A failure says that nothing was sent, but for two: `Tx.Partial` and `Tx.Lost`.
 | `Tx.Unsupported` | `UpgradeRejected` | the user declined the upgrade a batch needs |
 | `Tx.Unsupported` | `Capability` | the signer lacks a capability that is not `optional` |
 | `Tx.Unsupported` | `Gas` | a local key with no gas set: several calls on a node without `eth_simulateV1`, or on Monad, or [authorizations](#authorizations) the node ignored |
-| `Tx.Unsupported` | `Signing` | a transaction type the signer cannot sign, an authorization the chain would pass over, or `fields` on a smart account |
+| `Tx.Unsupported` | `Signing` | a transaction type the signer cannot sign, an authorization the chain would pass over, `fields` on a smart account, or `onSigned` with a signer that sends by itself |
 | `Tx.Unsupported` | `Creation` | a deployment in a wallet's batch, among calls that take several signatures, with a capability, or with authorizations |
 | [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call, or the account calls a function of itself and runs none. Nothing was sent |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert: found while estimating, nothing was sent |
@@ -464,7 +484,7 @@ The `Signer` is asked. What it sends is its own: see
     </Case>
     <Case when="a local key" gives="one hash per call">
       <Request to="node">the fees and the gas that are not set, and whether [an earlier nonce is missing](/reference/signer/nonces/#what-the-node-forgets)</Request>
-      <Request to="program">then for each call: a nonce, a signature</Request>
+      <Request to="program">then for each call: a nonce, a signature, and `onSigned`</Request>
       <Request to="node" method="eth_sendRawTransaction" />
     </Case>
   </Phase>

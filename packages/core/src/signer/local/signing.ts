@@ -2,20 +2,25 @@ import { Effect, Result } from "effect";
 import * as Call from "../../call/Call.ts";
 import * as Bytes from "../../crypto/bytes.ts";
 import { toCode } from "../../delegation/code.ts";
+import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
+import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as chainOfTransport } from "../../internal/chainId.ts";
 import { miscounted, uncreatable } from "../../internal/fields.ts";
+import { unmeasured } from "../../internal/halts.ts";
 import { merge } from "../../internal/merge.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
 import type * as Transport from "../../transport/service.ts";
-import { TxUnsupported } from "../../tx/errors.ts";
+import { deployed } from "../../tx/contract.ts";
+import { type TxNoContract, type TxReverted, TxUnsupported } from "../../tx/errors.ts";
 import { Delegating, Options } from "../../tx/options.ts";
 import type * as Tx from "../../tx/Tx.ts";
+import { measured } from "../../tx/why.ts";
 import { type SignerRejected, SignerError } from "../errors.ts";
 import { Authorizer, Sender, type Signed, Signer, type TypedData } from "../service.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
@@ -107,7 +112,12 @@ const delegating = Effect.fnUntraced(function* (
 });
 
 /**
- * Signs a call as a transaction, and sends nothing. Most browser wallets cannot.
+ * Signs a call as a transaction, and sends nothing. It takes no nonce: two in a row carry the same
+ * one, and only one of them can be mined. Give the second one `fields: { nonce: first.nonce + 1 }`.
+ * Most browser wallets cannot sign without sending.
+ *
+ * It looks before it signs, as a send does: with no contract where the call goes it fails with
+ * `Tx.NoContract`, and with `Tx.Reverted` for a call that would revert, unless `gas` is set.
  *
  * What is piped around it holds, and its argument wins: `Tx.from`, `Tx.fields`, where a list has
  * one set, and `Tx.delegate`. A capability asked with `Tx.capabilities` is refused, unless
@@ -115,17 +125,30 @@ const delegating = Effect.fnUntraced(function* (
  *
  * ```text
  * service   Sender, and Authorizer with `Tx.delegate` around it
- * RPC       what a send asks before it signs: the fees, the gas and the nonce, unless they are set
+ * RPC       what a send asks before it signs: the fees, the gas and the nonce, unless they are set.
+ *           eth_getCode where the call goes, the first time: not for ether alone, nor raw bytes
  * ```
  */
-export const signTransaction: (
-  call: Call.Call<any, any>,
+export const signTransaction: <const C extends Call.Call<any, any, any>>(
+  call: C,
   options?: { readonly from?: Address.Address; readonly fields?: Tx.Fields },
 ) => Effect.Effect<
   Signed,
-  SignerRejected | TxUnsupported | AbiError | SignerError | Transport.Error,
+  | SignerRejected
+  | TxUnsupported
+  | TxNoContract
+  // the errors the call declares
+  | TxReverted<C extends { readonly data: Fn.Data<any, infer E, any, any> } ? E : never>
+  // what a type of your own in the call fails with
+  | (C extends { readonly data: Fn.Data<any, any, any, infer F> } ? F : never)
+  | AbiError
+  | SignerError
+  | Transport.Error,
   Sender | Transport.Transport
-> = Effect.fnUntraced(function* (call, given) {
+> = Effect.fnUntraced(function* (
+  call: Call.Call<any, any, any>,
+  given?: { readonly from?: Address.Address; readonly fields?: Tx.Fields },
+) {
   const options: Tx.SendOptions = merge(yield* Options, given);
   const lacking = required(options.capabilities);
   if (lacking !== undefined) {
@@ -136,18 +159,28 @@ export const signTransaction: (
   }
   const signer = yield* Sender;
   const from = yield* sender(signer, options.from);
-  const encoded = yield* Call.encode(call);
   const { fields: set } = options;
   const refused = miscounted(set, 1);
   if (refused !== undefined) return yield* refused;
   const fields = (Array.isArray(set) ? set[0] : set) ?? {};
+  const calls = [call];
+  yield* deployed({ calls, from, chainId: yield* chainOfTransport }, fields);
+  const encoded = yield* Call.encode(call);
   const to = yield* Delegating;
-  return yield* signer.signTransaction(
-    from,
-    encoded,
-    to === undefined ? fields : yield* delegating(from, encoded, fields, to),
+  const signing = Effect.flatMap(
+    to === undefined ? Effect.succeed(fields) : delegating(from, encoded, fields, to),
+    (fields) => signer.signTransaction(from, encoded, fields),
   );
-});
+  // the gas is measured before anything is signed: the node says there that the call reverts
+  return yield* Effect.catchTag(signing, "RpcError", (error) => {
+    const failure = unmeasured(error);
+    const reverts: Effect.Effect<never, RpcError | TxReverted<unknown>, Transport.Transport> =
+      failure === undefined
+        ? Effect.fail(error)
+        : measured({ call: 0, ...failure }, calls, [encoded], from);
+    return reverts;
+  });
+}) as never;
 
 /**
  * Signs that an account runs the code of `delegate` as its own (EIP-7702), for a transaction

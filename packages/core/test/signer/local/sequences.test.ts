@@ -855,7 +855,7 @@ const run = Effect.fnUntraced(function* (
 });
 
 const { serial, pipelined } = Signer.Nonces;
-const four = pipelined({ inFlight: 4 });
+const four = pipelined({ inFlight: 4, gap: "fill" });
 /** A signer that has four on their way at once. */
 const Fast = Signer.privateKey(keyOf(alice), { nonces: four });
 
