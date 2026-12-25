@@ -105,7 +105,7 @@ such as a [smart account](/reference/erc4337/smart-account/).
 **A wallet does not give it.** It shows its user what they sign, and a bare hash says nothing. A
 program that needs `Signer.Digests` does not compile with a wallet.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { type Hash, Signer } from "@ethect/core";
 
@@ -135,7 +135,7 @@ The hash of a transaction is 32 bytes too. Whoever chooses the digest chooses wh
 The two `accounts` are the same for every constructor here. A signer of your own may give
 different ones: an owner who signs messages, and a smart account that sends.
 
-```ts {8-11,14}
+```ts
 import { Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -221,7 +221,7 @@ end, `to` left out of them. The receipt then holds these logs alone.
 that does not decide its nonces cannot do it: sent at another nonce, the call would be made twice. It
 says so, and where its user can do it.
 
-```ts {5-11}
+```ts
 import { Effect } from "effect";
 import { type Signer, Tx } from "@ethect/core";
 

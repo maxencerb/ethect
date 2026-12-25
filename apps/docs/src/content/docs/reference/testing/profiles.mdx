@@ -10,7 +10,7 @@ given one of these profiles answers as that wallet does, read in its source.
 
 ## Usage
 
-```ts {8-11,13-16}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { TestWallet } from "@ethect/core/testing";
@@ -127,6 +127,7 @@ delegation, and has EIP-5792 behind a remote flag.
 | `wallet_sendCalls`, when the user refuses the upgrade | `4001`, and not `5750`. |
 | `wallet_getPermissions`, `wallet_requestPermissions` | `-32004`. |
 | `wallet_revokePermissions` | Takes the accounts back, then answers the error `-32603` "next". |
+| `eth_sendTransaction`, and the chain changes before its user answers | It is sent on the chain the wallet is on then. |
 | a second request to connect, while the window of the first is open | It waits. Once the first is answered, its user is asked again, even after a yes. |
 
 Read in [`handleProviderRequest.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/handleProviderRequest.ts#L612-L637) and

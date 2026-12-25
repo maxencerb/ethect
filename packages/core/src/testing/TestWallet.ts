@@ -352,21 +352,26 @@ const over = (nodes: Nodes, options: Options): Effect.Effect<TestWallet, never, 
     /** What the user answers in one window of the wallet, unless it is taken away before. */
     const prompt = (request: Request) =>
       Effect.suspend(() => {
-        const answer = approve(request);
-        return typeof answer === "boolean" ? Effect.succeed(answer) : answer;
-      }).pipe(
-        Effect.catchCause((cause) =>
-          // Interrupted by itself: a window that is closed with no answer, which is a no.
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.succeed(false)
-            : refusal(
-                -32603,
-                `\`approve\` of the test wallet failed: ${String(Cause.squash(cause))}`,
-              ),
-        ),
-        Effect.raceFirst(Effect.suspend(() => Deferred.await(prompts))),
-        Effect.tap(() => (connected ? Effect.void : Effect.fail(disconnected))),
-      );
+        const taken = prompts;
+        return Effect.suspend(() => {
+          const answer = approve(request);
+          return typeof answer === "boolean" ? Effect.succeed(answer) : answer;
+        }).pipe(
+          Effect.catchCause((cause) =>
+            // Interrupted by itself: a window that is closed with no answer, which is a no.
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.succeed(false)
+              : refusal(
+                  -32603,
+                  `\`approve\` of the test wallet failed: ${String(Cause.squash(cause))}`,
+                ),
+          ),
+          Effect.raceFirst(Deferred.await(taken)),
+          // Answered in the turn it was taken away in: it was taken away.
+          Effect.tap(() => (Deferred.isDoneUnsafe(taken) ? Deferred.await(taken) : Effect.void)),
+          Effect.tap(() => (connected ? Effect.void : Effect.fail(disconnected))),
+        );
+      });
 
     /**
      * Answers a method. `respond` gets the method's arguments decoded, after

@@ -100,7 +100,8 @@ layer(Chains, { timeout: "30 seconds", excludeTestServices: true })("TestWallet.
               : true,
         });
         const before = yield* received(bob);
-        const paying = yield* Wallet.sendTransaction({ to: bob, value: 1n, chainId: 1 }).pipe(
+        const payment = { from: alice, to: bob, value: 1n, chainId: 1 };
+        const paying = yield* Wallet.sendTransaction(payment).pipe(
           through(wallet),
           Effect.exit,
           Effect.forkChild,
