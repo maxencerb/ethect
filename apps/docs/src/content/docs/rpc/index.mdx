@@ -101,7 +101,7 @@ const chainId = await Eth.chainId().pipe(
 
 ## Clients it has been run against
 
-The package's tests run the definitions against anvil 1.9. A second, opt-in suite reads from a
+The package's tests run the definitions against anvil 1.11. A second, opt-in suite reads from a
 real node: the `eth_` read methods (blocks, transactions, receipts, state, logs, fees, a call,
 a simulation) and a `newHeads` subscription. It makes a few dozen calls, sends nothing, and
 fails when an answer does not decode.
@@ -124,6 +124,11 @@ fails when an answer does not decode.
 What those nodes send differently is in the types: a `null` blob base fee on Arbitrum, a proof
 without `codeHash` on Scroll, forks that start at a block on Polygon. Each type page says so
 where it applies.
+
+In December 2026 the public nodes of about 80 chains were read once with the same definitions:
+blocks, receipts, logs, fees, and traces where the node gives them. One known gap is left. zkSync
+Era and Abstract trace a block without the `txHash` of each trace, and
+`Debug.traceBlockByNumber` fails there.
 
 - **Not run: Besu.** No public endpoint was found for it.
 - **Not run: a real wallet.** The [`Wallet`](/rpc/wallet/) methods are checked against their
