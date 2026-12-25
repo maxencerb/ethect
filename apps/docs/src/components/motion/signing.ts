@@ -2094,18 +2094,24 @@ export const signing = {
           api: "Signature.verify → ERC-6492",
           moves: [
             ["pack", ["factory", "calldata", "signature"], "Wrapper", "ERC-6492"],
+            ["Node", "eth_getCode", "Wallet", "No code"],
             ["Node", "validator", "Wallet", "Simulated"],
             ["execute", "factory call", "Wallet", "Trial only"],
             ["execute", "ERC-1271", "Wallet", "0x1626ba7e"],
             ["decode", "0x01", "Verified", "true"],
           ],
         },
-        names: ["Wrapper", "Unwrap", "Simulate", "Verify", "Result"],
+        names: ["Wrapper", "Look", "Unwrap", "Simulate", "Verify", "Result"],
         steps: [
           [
             "Program",
-            "Pass the unmatched ERC-6492 signature intact to the validator.",
+            "Read at the end of the signature that it says how to deploy its account.",
             "ERC-6492 wrapper",
+          ],
+          [
+            "Node",
+            "Find no code at the address. A deployed account would be asked as it is.",
+            "eth_getCode",
           ],
           [
             "Node",

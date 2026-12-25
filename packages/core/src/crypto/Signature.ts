@@ -209,6 +209,9 @@ const signedBy = (
  * - The signature recovers to the address: `true`, and no request.
  * - Otherwise one `eth_call` with no `to`, which runs the validator of
  *   ERC-6492 on the account, the digest and the signature.
+ * - A signature that says how to deploy its account (ERC-6492) holds a call its
+ *   sender chose. It is made only when there is no code at the address: a
+ *   deployed account is asked as it is, with the signature alone.
  * - A signature of less than 32 bytes is asked of the account itself. An empty
  *   one is what a Safe has for a message its owners signed on chain.
  *
@@ -222,8 +225,9 @@ const signedBy = (
  * ```text
  * service   Transport
  * RPC       none when the signature recovers to the address, else one eth_call
- *           with no `to` (to the account for less than 32 bytes), at the block
- *           piped with Call.block or "latest"
+ *           with no `to`, at the block piped with Call.block or "latest". It is to
+ *           the account for less than 32 bytes. When the signature says how to deploy
+ *           the account, eth_getCode comes first, and the call is to an account that is there
  * ```
  */
 export const verify = (claim: {
@@ -235,8 +239,8 @@ export const verify = (claim: {
 
 /**
  * Whether an account signed a message, as `Signer.signMessage` signs it. As
- * {@link verify}, it needs the transport alone and asks the node itself (one
- * `eth_call`, no reader), at the block piped with `Call.block`.
+ * {@link verify}, it needs the transport alone and asks the node itself, with
+ * no reader, at the block piped with `Call.block`.
  */
 export const verifyMessage = (claim: {
   readonly address: Address.Address;
@@ -247,8 +251,8 @@ export const verifyMessage = (claim: {
 
 /**
  * Whether an account signed typed data, as `Signer.signTypedData` signs it. As
- * {@link verify}, it needs the transport alone and asks the node itself (one
- * `eth_call`, no reader), at the block piped with `Call.block`.
+ * {@link verify}, it needs the transport alone and asks the node itself, with
+ * no reader, at the block piped with `Call.block`.
  */
 export const verifyTypedData = (claim: {
   readonly address: Address.Address;
