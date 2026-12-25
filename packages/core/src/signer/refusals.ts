@@ -361,9 +361,14 @@ const TOO_LONG = /\btime-? ?out too long\b/i;
  */
 export const isUnnamed = (error: RpcError): boolean => !reverted(error) && says(error, refusing);
 
-/** Whether a node says that it takes no authorization: its chain does not have EIP-7702. */
+/**
+ * Whether a node says that it takes no authorization: its chain does not have EIP-7702. The words
+ * of a revert are those of a contract, and say nothing of the chain.
+ */
 export const isWithoutDelegation = (error: { readonly _tag: string }): boolean =>
-  Predicate.isTagged(error, "RpcError") && says(error as RpcError, undelegating);
+  Predicate.isTagged(error, "RpcError") &&
+  !reverted(error as RpcError) &&
+  says(error as RpcError, undelegating);
 
 /** The codes a bundler refuses an operation with (ERC-7769), the revert of its calls included. */
 const isOfBundler = (code: number): boolean =>

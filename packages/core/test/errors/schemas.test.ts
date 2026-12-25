@@ -132,6 +132,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     { _tag: "DelegationSkipped", reason: { _tag: "Signature" }, message: "Nobody signed it" },
   ],
   [
+    Delegation.Skipped,
+    new Delegation.Skipped({ reason: { _tag: "Delegate" }, message: "For another contract" }),
+    { _tag: "DelegationSkipped", reason: { _tag: "Delegate" }, message: "For another contract" },
+  ],
+  [
     Tx.Dropped,
     new Tx.Dropped({
       reason: { _tag: "Replaced" },
