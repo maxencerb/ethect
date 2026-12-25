@@ -14,7 +14,7 @@ import { getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
-import { carrying, unsigned } from "../signer/local/authorizations.ts";
+import { carrying } from "../signer/local/authorizations.ts";
 import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { TxUnsupported } from "../tx/errors.ts";
@@ -69,6 +69,7 @@ const RISE = 2n;
 const SIGNATURE = {
   r: "0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
   s: "0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+  yParity: 0,
 } as const;
 
 const sum = (parts: ReadonlyArray<bigint>): bigint =>
@@ -129,7 +130,12 @@ export const estimate: <
     const sent =
       delegate === undefined || index > 0
         ? fields
-        : carrying(fields, { ...unsigned(delegate, chain), ...SIGNATURE });
+        : carrying(fields, {
+            ...SIGNATURE,
+            chainId: BigInt(chain),
+            address: delegate,
+            nonce: BigInt((fields.nonce ?? first) + 1),
+          });
     return Effect.mapError(
       Transaction.serialize({ ...call, nonce: first + index, ...sent, chainId: chain }),
       ({ message }) => new TxUnsupported({ reason: { _tag: "Signing" }, message }),

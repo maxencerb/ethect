@@ -7,6 +7,7 @@
  *                    when it fails, uses more than with no limit, or says less in its logs: twice as
  *                    much, and again, up to what the block has left for it
  *   no answer        the failure of the node: no limit is known to be enough
+ *   all have room    their limits, and the code that the account takes in the first one: `codeGas`
  * ```
  *
  * Since Glamsterdam (EIP-8037) a filled slot costs about 98,000 gas, and gives them all back when
@@ -22,6 +23,7 @@ import { larger, smaller } from "../../internal/bigint.ts";
 import type { Asked, Made } from "../../internal/oneBlock.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
+import { codeGas } from "../../signer/local/authorizations.ts";
 import { GasMargin, ofUsed, raised } from "../../signer/local/gasMargin.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 
@@ -31,6 +33,8 @@ const RAISED = 200_000n;
 /** What each call did, and the limit it goes out with. */
 export interface Room {
   readonly calls: ReadonlyArray<Simulate.Call>;
+  /** The gas each used, with that of the code the sender takes in the transaction. */
+  readonly used: ReadonlyArray<bigint>;
   readonly limits: ReadonlyArray<bigint>;
 }
 
@@ -73,6 +77,7 @@ export const room: (asked: Asked, answered: Made) => Effect.Effect<Room, Error, 
     const margin = yield* GasMargin;
     const first: Room = {
       calls,
+      used: calls.map(({ gasUsed }) => gasUsed),
       limits: calls.map((call) => ofUsed(call, margin, answered)),
     };
     // the field a block has since Glamsterdam. And a call that failed with no limit is over
@@ -113,11 +118,19 @@ export const room: (asked: Asked, answered: Made) => Effect.Effect<Room, Error, 
       });
       if (short.every((is, index) => !is || limits[index] === most[index])) {
         if (tried.some(({ status }) => status === "failure")) return { ...first, calls: tried };
+        const code = yield* Effect.forEach(requests, ({ from, authorizationList }) =>
+          from == null
+            ? Effect.succeed(0n)
+            : Effect.retry(codeGas(from, authorizationList, answered.on), untilThere),
+        );
         return {
           calls,
-          limits: limits.map((limit, index) =>
-            limit === start[index] ? first.limits[index]! : raised(limit, margin, answered),
-          ),
+          used: first.used.map((used, index) => used + code[index]!),
+          limits: limits.map((limit, index) => {
+            const found =
+              limit === start[index] ? first.limits[index]! : raised(limit, margin, answered);
+            return smaller(found + raised(code[index]!, margin, answered), gasLimit);
+          }),
         };
       }
       limits = limits.map((limit, index) =>

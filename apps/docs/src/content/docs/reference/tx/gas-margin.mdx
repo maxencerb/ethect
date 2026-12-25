@@ -70,6 +70,7 @@ const pay = (usdc: Address.Address, to: Address.Address) =>
 | several calls on a chain that runs the Glamsterdam fork, when one needs more than that | the limit it passes with when simulated again, and the margin: [why](/reference/tx/simulate/#under-the-hood) |
 | the limit would be above 16,777,216 (2^24), or above the limit of the block | that bound. On a chain that runs the Glamsterdam fork, the limit of the block alone |
 | the gas measured is above 2^24 already | the margin, up to the limit of the block alone |
+| the account takes the code of a contract, on a chain that runs the Glamsterdam fork | 35,190 are added to the gas measured, unless it has code already. Then the margin |
 | `gas` is set | that `gas` |
 
 2^24 is the most gas a transaction may have on Ethereum
@@ -134,7 +135,7 @@ number or `NaN` adds nothing.
   </Phase>
   <Phase when="several calls">
     <Request to="node" method="eth_simulateV1">what each call used, and the limit of the block</Request>
-    <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork</Request>
+    <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork. Once for most calls, and [12 times at most](/reference/tx/simulate/#under-the-hood)</Request>
     <Case when="on Monad" fails='`Tx.Unsupported` `Gas`'>nothing is asked. `Tx.send` goes on one by one</Case>
   </Phase>
 </Requests>

@@ -325,7 +325,8 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
     <Request to="node" method='eth_getCode(account, "latest")'>what the account runs</Request>
     <Case when="the delegate">a transaction to itself, with every request a [local signer](/reference/signer/private-key/#under-the-hood) makes</Case>
     <Case when="nothing">
-      <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it. The account is given the code it is about to have</Request>
+      <Request to="node" method="eth_estimateGas">twice: with an authorization nobody signed, and without it. The account is given the code it is about to have. Twice more, with no data, when the data alone sets the price</Request>
+      <Request to="node" method='eth_getCode(account, "latest")'>only on a chain that runs the Glamsterdam fork: an account with no code pays 35,190 for the one it takes</Request>
       <Request to="program">the authorization is signed for the nonce after the transaction's</Request>
       <Request to="node" method="eth_sendRawTransaction(raw)">the batch, of type `eip7702`</Request>
     </Case>

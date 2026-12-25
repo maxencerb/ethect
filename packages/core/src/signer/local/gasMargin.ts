@@ -38,7 +38,7 @@ export const TRANSACTION = 2n ** 24n;
 
 /** What bounds the gas of a transaction in a block. Only one since Glamsterdam has the hash. */
 export type BlockGas = Pick<Block.Header, "gasLimit"> &
-  Partial<Pick<Block.Header, "blockAccessListHash">>;
+  Partial<Pick<Block.Header, "blockAccessListHash" | "number">>;
 
 /** A margin is counted in parts of ten thousand. */
 const WHOLE = 10_000n;

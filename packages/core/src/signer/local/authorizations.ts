@@ -15,10 +15,14 @@
  *
  * The nonce of another account is not checked: only the chain knows it. `Delegation.check` asks.
  */
-import { Result } from "effect";
+import { Effect, Result } from "effect";
 import * as Signed from "../../crypto/authorization.ts";
-import type * as Address from "../../primitives/Address.ts";
+import { ask } from "../../internal/ask.ts";
+import { type Address, zero } from "../../primitives/Address.ts";
+import { getCode } from "../../rpc/namespaces/eth/state.ts";
+import type * as BlockId from "../../rpc/shapes/BlockId.ts";
 import type * as Authorization from "../../rpc/shapes/chain/Authorization.ts";
+import type { Error, Transport } from "../../transport/service.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import type * as Tx from "../../tx/Tx.ts";
 
@@ -40,7 +44,7 @@ const refused = (index: number, why: string) =>
  * that go out before it in the same send, and gains those of this one.
  */
 export const ownOf = (
-  account: Address.Address,
+  account: Address,
   chainId: number,
   { authorizationList = [], nonce }: Tx.Fields,
   seen: Set<string> = new Set(),
@@ -90,18 +94,46 @@ export const ownOf = (
   return Result.succeed(own);
 };
 
-/** An authorization no one signed yet: with it, what else a transaction holds is checked first. */
-export const unsigned = (
-  address: Address.Address,
-  chainId: number,
-): Authorization.Authorization => ({
+/** The signature of {@link unsigned}. */
+const NOBODY = { yParity: 0, r: "0x1", s: "0x1" } as const;
+
+/**
+ * An authorization no one signed yet: with it, the rest of a transaction is checked and its gas is
+ * measured first. A chain passes over one at that nonce before it reads an account (EIP-7702), so
+ * it costs the same whatever anybody did. A node charges it for being there, and not for the code
+ * that the signed one gives: that is {@link codeGas}.
+ */
+export const unsigned = (address: Address, chainId: number): Authorization.Authorization => ({
   chainId: BigInt(chainId),
   address,
-  nonce: 0n,
-  yParity: 0,
-  r: "0x1",
-  s: "0x1",
+  nonce: LAST,
+  ...NOBODY,
 });
+
+/** Whether it is the one of {@link unsigned}. */
+export const isUnsigned = ({ nonce, r, s }: Authorization.Authorization): boolean =>
+  nonce === LAST && r === NOBODY.r && s === NOBODY.s;
+
+/** What the code of an account that delegates costs since Glamsterdam: 23 bytes, at 1,530 each. */
+const CODE = 35_190n;
+
+/**
+ * The gas that `from` pays beside what was measured with {@link unsigned}, on a chain that runs
+ * Glamsterdam (EIP-8037). Nothing when it delegates already, nor for the zero address, which takes
+ * the code away.
+ *
+ * ```text
+ * RPC  eth_getCode(from, block), when the list has one that is not signed
+ * ```
+ */
+export const codeGas = (
+  from: Address,
+  list: Authorization.List = [],
+  block: BlockId.BlockId = "latest",
+): Effect.Effect<bigint, Error, Transport> =>
+  list.some((one) => isUnsigned(one) && one.address !== zero)
+    ? Effect.map(ask(getCode(from, block)), (code) => (code === "0x" ? CODE : 0n))
+    : Effect.succeed(0n);
 
 /** The fields with one more authorization, read after those they have. */
 export const carrying = (
