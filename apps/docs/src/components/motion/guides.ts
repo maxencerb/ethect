@@ -712,19 +712,19 @@ export const guides = {
         label: "Two balances",
         summary: "Read the same account on Ethereum and Base in parallel.",
         demo: {
-          api: "Effect.all → balanceOf(me) × 2",
+          api: "Effect.all → balance × 2",
           moves: [
             ["pack", ["USDC · ETH", "USDC · Base"], "USDC", "2 reads"],
             ["both", "balanceOf + chainId", "Replies", "3 · 7"],
             ["test", ["1", "8453"], "Chain IDs", "Right"],
-            ["pack", ["3 USDC", "7 USDC"], "USDC", "[3, 7]"],
+            ["pack", ["ethereum: 3", "base: 7"], "USDC", "{ 3, 7 }"],
           ],
         },
         names: ["Group", "Read", "Chains", "Return"],
         steps: [
           [
             "Program",
-            "Run both `balanceOf(me)` reads together, one per USDC address.",
+            "Run both `balanceOf(owner)` reads together, one per USDC address.",
             "Two balanceOf reads",
           ],
           [
@@ -739,8 +739,8 @@ export const guides = {
           ],
           [
             "Program",
-            "`Effect.all` returns `[held, heldOnBase]` in input order.",
-            "[held, heldOnBase]",
+            "`Effect.all` gives both under the names it was given.",
+            "{ ethereum, base }",
           ],
         ],
       },
@@ -750,10 +750,10 @@ export const guides = {
         demo: {
           api: "Transport.on(base) → Tx.send",
           moves: [
-            ["store", "1000000n", "Target", "Base"],
+            ["store", "1500000n", "Target", "Base"],
             ["Wallet", "switch 1→8453", "Wallet", "Base"],
             ["Wallet", "eth_chainId", "Wallet", "8453"],
-            ["Wallet", "send 1 USDC", "Payment", "0x9f…1a"],
+            ["Wallet", "send 1.5 USDC", "Payment", "0x9f…1a"],
             ["Base", "0x9f…1a", "Payment", "Mined"],
           ],
         },
@@ -761,7 +761,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "`Transport.on(base)` targets the transfer of `1_000_000n` units.",
+            "`Transport.on(base)` targets the transfer of 1.5 USDC, `1_500_000n` units.",
             "Transport.on(base)",
           ],
           [

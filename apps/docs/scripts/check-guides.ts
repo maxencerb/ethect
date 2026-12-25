@@ -79,7 +79,6 @@ const NOT_YET = new Set([
   "guides/indexer",
   "guides/inside-a-safe",
   "guides/keys",
-  "guides/multi-chain",
   "guides/no-eth",
   "guides/nonces",
   "guides/send-errors",
