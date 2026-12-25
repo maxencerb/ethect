@@ -29,7 +29,14 @@ import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
 import { looked } from "./contract.ts";
-import { changed, TxDropped, TxLost, TxPartial, TxReverted, TxUnsupported } from "./errors.ts";
+import {
+  changed,
+  type TxDropped,
+  TxLost,
+  TxPartial,
+  type TxReverted,
+  type TxUnsupported,
+} from "./errors.ts";
 import { lone } from "../internal/beside.ts";
 import { isOurs, leaves } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
@@ -87,19 +94,20 @@ const placed =
     before: ReadonlyArray<Receipt.Receipt>,
   ) =>
   (error: Failure<unknown>): Failure<unknown> => {
-    if (error instanceof TxReverted || error instanceof TxDropped || error instanceof TxLost) {
-      const call = error instanceof TxReverted ? error.call : undefined;
+    // by their tags: a signer of a second copy of this package has classes of its own
+    if (error._tag === "TxReverted" || error._tag === "TxDropped" || error._tag === "TxLost") {
+      const call = error._tag === "TxReverted" ? error.call : undefined;
       const failure = changed<TxReverted | TxDropped | TxLost>(error, {
         receipts: [...before, ...error.receipts],
         ...(call !== undefined && { call: first + call }),
       });
-      return failure instanceof TxReverted
+      return failure._tag === "TxReverted"
         ? about(lone(failure, of === 1), calls[call ?? -1])
         : failure;
     }
     if (first === 0) return error;
     // a signer that sends several in a row may have stopped among them
-    const [own, cause] = error instanceof TxPartial ? [error, error.cause] : [undefined, error];
+    const [own, cause] = error._tag === "TxPartial" ? [error, error.cause] : [undefined, error];
     const hashes = before.map(({ transactionHash }) => transactionHash);
     return new TxPartial({
       sent: {
@@ -198,14 +206,15 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
     const splits = (options.batch ?? "auto") === "auto" && step.calls.length > 1;
     const signed = yield* sign(options, step, first).pipe(
       Effect.catchIf(
-        (error) => splits && error instanceof TxUnsupported && APART.has(error.reason._tag),
+        (error) => splits && error._tag === "TxUnsupported" && APART.has(error.reason._tag),
         (error) => Effect.succeed(error as TxUnsupported),
       ),
       Effect.mapError(placed(step, { first, of }, receipts)),
     );
     // Of what is signed next, nothing left yet. One of a program may have sent what it refuses.
-    if (!(signed instanceof TxUnsupported) || isOurs(signer)) yield* leaves("nothing");
-    if (signed instanceof TxUnsupported) {
+    const refused = "_tag" in signed;
+    if (!refused || isOurs(signer)) yield* leaves("nothing");
+    if (refused) {
       yield* Effect.logDebug(
         `${step.calls.length} calls go one by one, and not as one: ${signed.message}`,
       );
