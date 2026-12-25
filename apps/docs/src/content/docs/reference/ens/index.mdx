@@ -128,12 +128,12 @@ A lookup gives an `Option`. `EnsError` is for what went wrong, never for what is
 | the name has no resolver, or its resolver has no such record | `Option.none` |
 | the record is empty, or the zero address | `Option.none` |
 | the resolver of the name reverts | `Option.none` |
-| a gateway of an offchain name refuses the lookup, with a 4xx | `Option.none` |
+| a gateway of an offchain name refuses the lookup, with a 4xx other than 429 | `Option.none` |
 | the primary name of an address does not point back to it | `Option.none` |
 | the name does not normalise, or looks like an address or a private key | `EnsError`, `InvalidName` |
 | the address of a name such as `0xd8da…6045.eth`, which leads elsewhere | `EnsError`, `InvalidName` |
 | the chain asked for is no chain id | `EnsError`, `Resolver` |
-| a gateway of an offchain name does not answer | `EnsError`, `Gateway` |
+| no gateway of an offchain name answers, or the last one says 429 or 5xx | `EnsError`, `Gateway` |
 | the Universal Resolver reverts, or an answer does not decode | `EnsError`, `Resolver` |
 | the node does not answer | [`TransportError`](/reference/errors/transport-error/) or [`RpcError`](/reference/errors/rpc-error/) |
 
@@ -219,12 +219,12 @@ And it is bounded:
 - **The Universal Resolver batches the lookups of the resolvers it asks.** The batch is not sent
   to a batch gateway: each query is asked of its own gateway from your program, as viem does.
   No server in between sees them all.
-- **The gateways are asked in the order the contract gave them.** A 5xx, an answer that is not
-  hex, a timeout or an answer too large goes on to the next. A 4xx stops there: the gateway
+- **The gateways are asked in the order the contract gave them.** A 5xx, a 429, an answer that is
+  not hex, a timeout or an answer too large goes on to the next. Any other 4xx stops there: the gateway
   refused.
 - **A refusal is an answer.** The Universal Resolver is told, and says the name has no record:
-  the lookup gives none. A gateway that did not answer at all fails the lookup, with which
-  gateway and why.
+  the lookup gives none. A gateway that did not answer, or that is asked too often (429), says nothing
+  of the name: the lookup fails, with which gateway and why.
 - **The client you give is the one the gateways are asked with.** Give the names a plain one: a
   client that adds a key to every request for your node's sake would add it for the gateways.
 

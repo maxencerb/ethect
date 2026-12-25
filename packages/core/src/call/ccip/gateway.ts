@@ -40,10 +40,14 @@ export const broken = (message: string, body: Hex.Hex): Unanswered => ({
 /**
  * Whether a gateway refused the request (a 4xx), as opposed to failing to
  * answer it. EIP-3668 tells the two apart: after a refusal no other gateway
- * is asked.
+ * is asked. A 429 is none, though the EIP has it with the others: "too many requests" says
+ * nothing of what was asked, and a name would be told to have no address.
  */
 export const isRefusal = ({ reason }: Unanswered): boolean =>
-  reason._tag === "HttpStatus" && reason.status >= 400 && reason.status < 500;
+  reason._tag === "HttpStatus" &&
+  reason.status >= 400 &&
+  reason.status < 500 &&
+  reason.status !== 429;
 
 /** The longest text of a contract or of a gateway that a message repeats. */
 const MAX_TEXT = 200;
@@ -107,7 +111,7 @@ const askOne = Effect.fnUntraced(function* (
 
 /**
  * Asks the gateways of a query, in the order the contract gave them. A 4xx
- * answer stops there. A 5xx, an answer that is not hex, a timeout or an answer
+ * answer stops there. A 429, a 5xx, an answer that is not hex, a timeout or an answer
  * too large goes on to the next.
  */
 export const ask: (http: Http, query: Query) => Effect.Effect<Hex.Hex, Unanswered> =
