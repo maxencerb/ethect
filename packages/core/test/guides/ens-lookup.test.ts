@@ -80,7 +80,7 @@ describe("guides/ens-lookup", () => {
       ).pipe(Effect.provide(silent.layer));
       assert.deepStrictEqual(
         failures.map((failure) => failure._tag),
-        ["EnsError", "InvalidAddressError"],
+        ["EnsError", "AddressError"],
       );
     }),
   );
