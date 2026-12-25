@@ -33,6 +33,15 @@ const recorded = (name: string): World =>
 
 const word = (hex: string) => `0x${hex.slice(2).padStart(64, "0")}`;
 
+const WORLDS = { ethereum: recorded("ethereum"), l2: recorded("base-contracts") };
+
+/**
+ * When both chains start: at the later of the two recordings, and never today. The page counts the
+ * time of a withdrawal from the pace of the last claims, and a claim made today beside recorded
+ * ones would make that pace slower each day.
+ */
+const START = Math.max(WORLDS.ethereum.timestamp, WORLDS.l2.timestamp);
+
 /** An anvil that starts at the block of a world, with its accounts. Gives its URL. */
 const start = (chainId: number, world: World, ...more: ReadonlyArray<string>) =>
   Effect.gen(function* () {
@@ -40,7 +49,7 @@ const start = (chainId: number, world: World, ...more: ReadonlyArray<string>) =>
       args: [
         `--chain-id=${chainId}`,
         `--number=${world.number}`,
-        `--timestamp=${Math.max(world.timestamp, Math.floor(Date.now() / 1000))}`,
+        `--timestamp=${START}`,
         "--auto-impersonate", // the guardian of the bridge and its messenger have no key here
         ...more,
       ],
@@ -74,8 +83,8 @@ const start = (chainId: number, world: World, ...more: ReadonlyArray<string>) =>
 /** The two chains, until the scope closes. They know nothing of each other: see `rollup.ts`. */
 export const startChains = Effect.all(
   {
-    ethereum: start(ethereum.id, recorded("ethereum")),
-    l2: start(l2.id, recorded("base-contracts"), "--network", "optimism"),
+    ethereum: start(ethereum.id, WORLDS.ethereum),
+    l2: start(l2.id, WORLDS.l2, "--network", "optimism"),
   },
   { concurrency: "unbounded" },
 ).pipe(Effect.provide(NodeServices.layer));
