@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, type Scope } from "effect";
+import { Data, Deferred, Effect, Fiber, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Call, type Hash, Signer, Transport, Tx } from "../../src/index.ts";
@@ -297,6 +297,97 @@ const walleted = <A, E>(
   });
 
 const call: Call.Call<never, never> = { to: bob.address, value: 1n };
+
+class Full extends Data.TaggedError("Full")<{}> {}
+
+describe("Tx.timeout, with onSigned", () => {
+  /** What was signed, saved as a test says. */
+  const saving = (save: (nth: number) => Effect.Effect<unknown, Full> = () => Effect.void) => {
+    const saved: Array<Signer.Signed> = [];
+    const onSigned = (signed: Signer.Signed) =>
+      Effect.suspend(() => {
+        saved.push(signed);
+        return save(saved.length);
+      });
+    return { saved, onSigned };
+  };
+  type Verb = (
+    onSigned: ReturnType<typeof saving>["onSigned"],
+  ) => Effect.Effect<unknown, unknown, Signer.Sender | Transport.Transport>;
+  const verbs: Readonly<Record<string, Verb>> = {
+    "Tx.send": (onSigned) => Tx.send(pay(bob.address), { fields, timeout, onSigned }),
+    "Tx.submit": (onSigned) => Tx.submit(pay(bob.address), { fields, timeout, onSigned }),
+  };
+
+  for (const [name, verb] of Object.entries(verbs)) {
+    it.effect(`${name}: over while it saves: nothing was sent, and the nonce is free`, () =>
+      keyed((node) =>
+        Effect.gen(function* () {
+          const { saved, onSigned } = saving(() => Effect.never);
+          unsent(yield* after(verb(onSigned)));
+          assert.lengthOf(saved, 1);
+          assert.deepStrictEqual(node.sends, []);
+          const next = (yield* Tx.submit(pay(bob.address), { fields })) as Tx.Transactions;
+          assert.deepStrictEqual(next.nonces, [0]);
+        }),
+      ),
+    );
+
+    it.effect(`${name}: what it saves cannot be cut: the bytes do not leave after the limit`, () =>
+      keyed((node) =>
+        Effect.gen(function* () {
+          const { onSigned } = saving(() => Effect.uninterruptible(Effect.sleep("2 minutes")));
+          const sending = yield* Effect.forkChild(Effect.flip(verb(onSigned)));
+          yield* TestClock.adjust("1 second");
+          yield* TestClock.adjust("2 minutes");
+          unsent(yield* Fiber.join(sending));
+          assert.deepStrictEqual(node.sends, []);
+          const next = (yield* Tx.submit(pay(bob.address), { fields })) as Tx.Transactions;
+          assert.deepStrictEqual(next.nonces, [0]);
+          assert.lengthOf(node.sends, 1);
+        }),
+      ),
+    );
+
+    it.effect(`${name}: over once it left: the pending is the one that was saved`, () =>
+      keyed((node, silent) =>
+        Effect.gen(function* () {
+          silent.add(SEND);
+          const { saved, onSigned } = saving();
+          const { pending } = lostOf(yield* after(verb(onSigned)));
+          assert.deepStrictEqual(node.sends, [saved[0]!.raw]);
+          const { hashes, nonces } = Tx.fromSigned(saved[0]!);
+          assert(pending?._tag === "Transactions");
+          assert.deepStrictEqual([pending.hashes, pending.nonces], [hashes, nonces]);
+        }),
+      ),
+    );
+
+    it.effect(`${name}: what cannot be saved fails with its own failure`, () =>
+      keyed((node) =>
+        Effect.gen(function* () {
+          const { onSigned } = saving(() => Effect.fail(new Full()));
+          assert.instanceOf(yield* Effect.flip(verb(onSigned)), Full);
+          assert.deepStrictEqual(node.sends, []);
+        }),
+      ),
+    );
+  }
+
+  it.effect("over while it saves the second of a list: the first is out, and is said", () =>
+    keyed((node) =>
+      Effect.gen(function* () {
+        const { saved, onSigned } = saving((nth) => (nth === 1 ? Effect.void : Effect.never));
+        const calls = [pay(bob.address, 1n), pay(bob.address, 2n)];
+        const error = yield* after(Tx.submit(calls, { fields, timeout, onSigned }));
+        assert.instanceOf(error, Tx.Partial);
+        assert.deepStrictEqual([error.sent.hashes, error.failedAt], [[saved[0]!.hash], 1]);
+        unsent(error.cause);
+        assert.deepStrictEqual(node.sends, [saved[0]!.raw]);
+      }),
+    ),
+  );
+});
 
 describe("Tx.timeout, with a wallet", () => {
   it.effect("its prompt is open: it may be approved later, and the next one is not stuck", () =>
