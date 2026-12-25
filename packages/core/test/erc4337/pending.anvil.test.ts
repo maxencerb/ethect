@@ -124,6 +124,29 @@ anvil("An operation that was stored", (it) => {
     );
   }
 
+  it.effect(
+    "is not said to be replaced by the signer of another account, whose nonce is used",
+    () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const pending = yield* Effect.gen(function* () {
+          const me = yield* funded;
+          yield* Tx.send(giving(token, me, 0n)).pipe(Effect.provide(Owned()));
+          return yield* Tx.submit(giving(token, me));
+        }).pipe(Effect.provide(Mine()));
+        yield* Effect.gen(function* () {
+          const me = yield* funded;
+          for (const amount of [0n, 1n]) {
+            yield* Tx.send(giving(token, me, amount)).pipe(Effect.provide(Owned(1)));
+          }
+          assert.strictEqual((yield* lookAt(reloaded(pending)))._tag, "pending");
+        }).pipe(Effect.provide(Mine(1)));
+        yield* bundled;
+        yield* Effect.provide(Tx.wait(reloaded(pending)), Mine());
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+      }).pipe(Effect.provide(Manual)),
+  );
+
   it.effect("is not sent when the text is not that of its hash, or of its chain", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
