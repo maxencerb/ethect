@@ -347,9 +347,16 @@ export const layer = (
           }),
         );
 
-      /** Waits for an attempt, which is given up with whoever waits. */
-      const joined = <A, E>(attempt: Fiber.Fiber<A, E>) =>
-        Effect.onInterrupt(Fiber.join(attempt), () => Fiber.interrupt(attempt));
+      /**
+       * Starts an attempt and waits for it. It is given up with whoever waits, from the moment it
+       * starts: between the two, nobody would be left to give it up.
+       */
+      const joined = <A, E, E2, R>(start: Effect.Effect<Fiber.Fiber<A, E>, E2, R>) =>
+        Effect.uninterruptibleMask((restore) =>
+          Effect.flatMap(start, (attempt) =>
+            Effect.onInterrupt(restore(Fiber.join(attempt)), () => Fiber.interrupt(attempt)),
+          ),
+        );
 
       /**
        * Asks a wallet for its accounts, and connects it when it is still the one being asked. The
@@ -456,7 +463,7 @@ export const layer = (
               ),
             ),
           ),
-          Effect.flatMap(joined),
+          joined,
         );
 
       const prompt = <A, E, R>(wallet: Listed, asks: Effect.Effect<A, E, R>) =>
@@ -467,7 +474,7 @@ export const layer = (
             return Effect.interrupt;
           }
           const attempt = Effect.onInterrupt(asks, () => cancel(wallet));
-          return Effect.flatMap(attempting(wallet, attempt), joined);
+          return joined(attempting(wallet, attempt));
         });
 
       /** Gives up whatever a wallet is being asked. */

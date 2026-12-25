@@ -388,15 +388,19 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     }
     // It is no caller's own: one who gives up takes it from nobody who waits for it. It starts
     // before the page goes on, which finds the state it leads to.
-    return Effect.flatMap(
-      Effect.forkIn(clicked ? afterClick : reconnection(settled), scope, {
-        startImmediately: true,
-      }),
-      (fiber) => {
-        running = fiber;
-        fiber.addObserver(() => (running = undefined));
-        return Fiber.join(fiber);
-      },
+    // It is known from the moment it starts: one who gives up between the two would leave it
+    // unknown, and the next caller would start another.
+    return Effect.uninterruptibleMask((restore) =>
+      Effect.flatMap(
+        Effect.forkIn(clicked ? afterClick : reconnection(settled), scope, {
+          startImmediately: true,
+        }),
+        (fiber) => {
+          running = fiber;
+          fiber.addObserver(() => (running = undefined));
+          return restore(Fiber.join(fiber));
+        },
+      ),
     );
   });
 

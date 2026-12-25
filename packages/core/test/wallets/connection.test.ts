@@ -1,5 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Layer, Logger, References, Result, Scope } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Logger,
+  References,
+  Result,
+  Scheduler,
+  Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import {
   type Address,
@@ -251,6 +262,23 @@ describe("Connection.connect", () => {
       assert.deepStrictEqual(yield* Connection.get, before);
       assert.deepStrictEqual(yield* listening(wallet), [1, 1, 1]);
     }).pipe(app(), node()),
+  );
+
+  // Effect gives another fiber a turn after 2,048 steps of one: that is where it is given up.
+  it.effect("asks the wallet no more, at whichever step whoever asked gives up", () =>
+    Effect.gen(function* () {
+      const pause = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+      for (let steps = 1; steps <= 60; steps++) {
+        const connecting = yield* Effect.forkChild(
+          Effect.provideService(Connection.connect(silent()), Scheduler.MaxOpsBeforeYield, steps),
+          { startImmediately: true },
+        );
+        yield* Fiber.interrupt(connecting);
+        yield* pause;
+        const state = yield* Connection.get;
+        assert.deepStrictEqual(state, disconnected, `given up with turns of ${steps} steps`);
+      }
+    }).pipe(app()),
   );
 
   it.effect("stops listening to the wallet before when another one is connected", () =>
@@ -949,6 +977,27 @@ describe("Connection.reconnect", () => {
         assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice]));
       }).pipe(app({ initial: stored }, source.layer));
     }).pipe(node()),
+  );
+
+  it.effect("is still one, at whichever step whoever asked first gives up", () =>
+    Effect.gen(function* () {
+      const pause = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+      for (let steps = 1; steps <= 30; steps++) {
+        const provider = scripted({ eth_accounts: () => Effect.never });
+        yield* Effect.gen(function* () {
+          const first = yield* Effect.forkChild(
+            Effect.provideService(Connection.reconnect, Scheduler.MaxOpsBeforeYield, steps),
+            { startImmediately: true },
+          );
+          yield* Fiber.interrupt(first);
+          const second = yield* Effect.forkChild(Connection.reconnect);
+          // each turn of a reconnection that goes on from the first one is as short as its own
+          yield* Effect.repeat(pause, { times: 200 });
+          assert.deepStrictEqual(asked(provider), ["eth_accounts"], `with turns of ${steps} steps`);
+          yield* Fiber.interrupt(second);
+        }).pipe(app({ initial: stored }, Wallets.of([listed("test.wallet", provider)])));
+      }
+    }),
   );
 
   it.effect("leaves a wallet the user connected meanwhile", () =>
