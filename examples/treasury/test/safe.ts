@@ -33,8 +33,6 @@ type Options = Omit<SafeWallet.Options, "app" | "owners"> & {
   readonly owners?: number;
   /** How long Safe{Wallet} takes to answer the app at all, in milliseconds. */
   readonly silentFor?: number;
-  /** How many times faster time goes in the page: Safe's service is asked every 15 seconds. */
-  readonly speed?: number;
   /** What Safe's service answers in the place of its queue. */
   readonly service?: () => { readonly status: number; readonly body?: string } | undefined;
 };
@@ -63,7 +61,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
   });
 
   return async (options: Options = {}): Promise<Opened> => {
-    const { speed = 10, owners = 3, service, silentFor = 0, ...rest } = options;
+    const { owners = 3, service, silentFor = 0, ...rest } = options;
     const url = new URL("/", app.page.url()).href;
     const { people, safe, local, node } = await app.run(
       Effect.gen(function* () {
@@ -81,7 +79,7 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
       const context = page.context();
       // Chromium asks its user before a public site shows a page of their own machine.
       await context.grantPermissions(["local-network-access"]);
-      await faster(context, speed);
+      await faster(context, 5); // Safe's service is asked every 15 seconds
       let speaksAt: number | undefined;
       await context.route(`${SAFE}/**`, async (route) => {
         if (route.request().url().endsWith("/ask")) {
