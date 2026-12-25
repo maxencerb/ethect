@@ -156,8 +156,19 @@ There are two places to say it:
 | a [transport of your own](/reference/transport/from-layer/) | none: it answers in its own time |
 | a subscription | is for the answer to `eth_subscribe`. What is pushed after it may be hours away |
 
-It is for one request to one node. Tries and nodes add up: for a limit on the whole, use
-`Effect.timeout`.
+### The longest one request can last
+
+A time limit is for one request to one node. Tries and nodes add up:
+
+| With the defaults | A read | What sends |
+| --- | --- | --- |
+| a node that refuses the connection | 2 seconds: 4 tries, and the pauses between them | at once |
+| a node that is silent | 30 seconds: it is not asked again | 30 seconds, and 30 more when it is the first request, which waits for the chain |
+| two silent nodes in a `fallback` | 60 seconds | the same for each |
+| a server in trouble that takes its 30 seconds to say so, each time, and asks to wait 10 | 2 minutes 30 seconds | 30 seconds |
+
+For a limit on the whole of a read, use `Effect.timeout`. For a send, use the `timeout` of
+[`Tx.send`](/reference/tx/send/), which knows whether something was sent.
 
 ## Behavior
 

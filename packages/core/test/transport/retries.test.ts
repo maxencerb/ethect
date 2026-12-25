@@ -153,6 +153,28 @@ describe("Transport.Retries, and a server that says how long to wait", () => {
     }),
   );
 
+  it.effect("the longest a read lasts is 4 answers just in time, and 3 waits of 10 seconds", () =>
+    Effect.gen(function* () {
+      const seconds = (program: Effect.Effect<unknown, unknown, Transport.Transport>) => {
+        const server = MockHttp.make((body) =>
+          body.method === "eth_chainId"
+            ? Effect.succeed(MockHttp.json(MockHttp.result(body, "0x1")))
+            : Effect.succeed(
+                new Response("busy", { status: 503, headers: { "retry-after": "10" } }),
+              ).pipe(Effect.delay("29 seconds")),
+        );
+        const on = Transport.http("https://node.test");
+        return run(Effect.flip(program).pipe(Effect.andThen(Clock.currentTimeMillis)), (chain) => {
+          const { transport, ...given } = on(chain);
+          return { ...given, transport: Layer.provide(transport, server.layer) } as ReturnType<
+            typeof on
+          >;
+        }).pipe(Effect.map(Result.map((ended) => ended / 1_000)));
+      };
+      assert.deepStrictEqual(yield* seconds(Eth.blockNumber()), Result.succeed(4 * 29 + 3 * 10));
+    }),
+  );
+
   it.effect("a pause that is longer already is kept", () =>
     Effect.gen(function* () {
       const a = node(() => Effect.fail(busy(Duration.millis(10))));
