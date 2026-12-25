@@ -1,13 +1,13 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { NodeServices } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
 import { Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { HttpClient } from "effect/http";
 import { Address, Call, Connection, Signer, Wallets } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
-import { AnvilNode, TestSigner, TestWallet } from "../../src/testing.ts";
+import { TestSigner, TestWallet } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Leased from "../harness/leased.ts";
 import { announcing } from "../wallets/app.ts";
 import { asked, type Ethect, ethect, eventually, last, reasonOf } from "./ethect.ts";
 import { Client, server } from "./visitors.ts";
@@ -392,7 +392,7 @@ anvil("guide: render on the server", (it) => {
     Effect.gen(function* () {
       const [alice, bob] = TestSigner.accounts;
       const [one, two] = yield* Effect.all(
-        ["1", "8453"].map((id) => AnvilNode.make({ args: ["--chain-id", id] })),
+        ["1", "8453"].map((id) => Leased.make({ args: ["--chain-id", id] })),
         { concurrency: "unbounded" },
       );
       const urls = { mainnet: one!.httpUrl, base: two!.httpUrl };
@@ -458,6 +458,6 @@ anvil("guide: render on the server", (it) => {
         { ...shownTo(alice), onBase: undefined },
       );
       assert.strictEqual(followed, 0);
-    }).pipe(Effect.provide(NodeServices.layer)),
+    }),
   );
 });
