@@ -317,10 +317,13 @@ await writeFile(
         lib: ["es2023", "dom"],
         module: "esnext",
         moduleResolution: "bundler",
+        // `node main.ts` finds `./pay.ts`, and not `./pay`: a page that runs on Node writes the first.
+        allowImportingTsExtensions: true,
         // The JSX of a tsx fence, typed by `@types/react`: `react/jsx-runtime` is resolved from
         // this app like any other import.
         jsx: "react-jsx",
-        types: [],
+        // `process.argv` and `node:fs/promises`, for a program of a page that runs on Node.
+        types: ["node"],
       },
       include: ["**/*.ts", "**/*.tsx"],
     },
