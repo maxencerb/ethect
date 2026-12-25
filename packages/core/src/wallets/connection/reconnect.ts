@@ -31,7 +31,8 @@
  *                            accounts → connected. None, a failure, or too late → disconnected
  *                          too late, or not there yet: it is waited for, and the page is told nothing of
  *                          it. Once it gives an account without a prompt → connected, unless the user
- *                          connected or disconnected a wallet, or another one is connected or asked
+ *                          connected or disconnected a wallet, or another one is connected or asked. Nor
+ *                          when storage names it no longer: its user left it in another tab
  *
  * neither                  disconnected
  *
@@ -89,6 +90,8 @@ interface Connection {
     /** The state it is asked over, in place of `from`. */
     over?: { readonly from: Reconnecting; readonly settled: Disconnected },
   ) => Effect.Effect<Fiber.Fiber<Connected, E>>;
+  /** Whether storage still names this wallet as the connected one. */
+  readonly names: (wallet: string) => boolean;
 }
 
 /**
@@ -145,7 +148,7 @@ const missed = (host: Listed, error: Failure) =>
     : Effect.logWarning(`${host.name}, the wallet around the page, did not connect: ${why(error)}`);
 
 export const make = Effect.fnUntraced(function* (connection: Connection) {
-  const { wallets, kept, scope, patience, open, ask } = connection;
+  const { wallets, kept, scope, patience, open, ask, names } = connection;
   const now = Effect.sync(() => SubscriptionRef.getUnsafe(kept));
   /** The user connected or disconnected a wallet: this page takes no host by itself any more. */
   let acted = false;
@@ -353,9 +356,14 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
               Effect.flatMap((given) =>
                 given.connected === undefined
                   ? Effect.succeed(false)
-                  : open(wallet, given, (now) =>
-                      now.settled === from && now.asking === undefined && !acted ? now : undefined,
-                    ),
+                  : open(wallet, given, (now) => {
+                      const taken =
+                        now.settled === from &&
+                        now.asking === undefined &&
+                        !acted &&
+                        names(wallet.id);
+                      return taken ? now : undefined;
+                    }),
               ),
               Effect.scoped,
               Effect.orElseSucceed(() => false),
@@ -470,6 +478,12 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     /** The user connects or disconnects a wallet: no host is taken by itself from now on. */
     stop: Effect.sync(() => {
       acted = true;
+    }),
+    /** A page that opens: what its user did before was in another life of it. One that runs ends. */
+    restart: Effect.gen(function* () {
+      acted = false;
+      if (running !== undefined) yield* Fiber.await(running);
+      yield* Effect.forkIn(run, scope);
     }),
     /** The user did since the page opened: a wallet that is asked is one they picked. */
     stopped: () => acted,

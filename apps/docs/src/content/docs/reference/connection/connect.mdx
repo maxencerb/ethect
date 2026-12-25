@@ -192,7 +192,9 @@ for now: a wallet that loads an SDK does it at this point.
   to answer. `reconnect` has ended by then, as `Disconnected`, and the state stays so until the host
   answers. If the remembered wallet was connected meanwhile, it stays connected.
 - **So is a remembered wallet that is late**, as an extension that starts slowly in a browser that was
-  just opened. It is asked without a prompt, once.
+  just opened. It is asked without a prompt, once. With
+  [`Connection.remembered`](/reference/connection/remembered/), one that its user left in another tab
+  meanwhile is not connected.
 - **A host that does not connect is in the log**: one warning, with why. A user who refuses is no
   warning.
 - **Once the user has connected or disconnected a wallet, no host is connected by itself**, in this

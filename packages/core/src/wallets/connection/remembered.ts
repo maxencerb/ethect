@@ -22,7 +22,9 @@
  *
  * Several tabs have one cookie. A tab writes what its user does, and what its wallet says while the
  * cookie still names the wallets this tab left there. Otherwise another tab changed it since, and
- * it stays.
+ * it stays. The cookie is read again before a wallet that answers late is connected, and when a
+ * browser brings back a page that it kept aside (`pageshow`, `persisted`): changed since, the page
+ * starts again from it.
  *
  * In a frame, a cookie that is not there once it was written is written again with `partitioned`,
  * and so is each one after it. The site around is another one: Safe{Wallet}, for an app it opens.
@@ -32,7 +34,7 @@ import type { CookieOptions, State } from "../Connection.ts";
 import type { Wallets } from "../service.ts";
 import { fromCookie, toCookie, valueOf } from "./cookie.ts";
 import { toJson } from "./json.ts";
-import { layer } from "./layer.ts";
+import { layer, sharing } from "./layer.ts";
 import { Connection } from "./service.ts";
 import { type Disconnected, disconnected, type Reconnecting } from "./state.ts";
 
@@ -137,7 +139,7 @@ export const remembered = (
     }
     /** The wallets in the cookie, once this tab has written it. */
     let mine = named(held());
-    const toWrite = writing(initial);
+    let toWrite = writing(initial);
 
     const has = (cookie: string) => Option.exists(value(), (text) => cookie.includes(`=${text};`));
     const framed = typeof window !== "undefined" && window.parent !== window;
@@ -173,5 +175,22 @@ export const remembered = (
         Effect.forkScoped(reconnect, { startImmediately: true }),
       ),
     );
-    return Layer.provideMerge(Layer.effectDiscard(kept), layer({ ...options, initial }));
+    const back =
+      typeof window === "undefined"
+        ? Stream.empty
+        : Stream.fromEventListener<PageTransitionEvent>(window, "pageshow").pipe(
+            Stream.filter(({ persisted }) => persisted && named(held()) !== mine),
+            Stream.map(() => {
+              const now = held();
+              mine = named(now);
+              toWrite = writing(now);
+              return now;
+            }),
+          );
+    const names = (wallet: string) => {
+      const now = held();
+      return now._tag === "Reconnecting" && now.wallet === wallet;
+    };
+    const connection = sharing({ ...options, initial }, { names, changed: back });
+    return Layer.provideMerge(Layer.effectDiscard(kept), connection);
   });

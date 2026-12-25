@@ -72,8 +72,11 @@ runtime.runFork(persist);
 runtime.runFork(Connection.reconnect);
 ```
 
-Written this way, a wallet that does not answer at one visit is forgotten: what is stored is then
-`Disconnected`. `Connection.remembered` keeps it.
+`Connection.remembered` does two things more:
+
+- **It keeps a wallet that does not answer at one visit.** Here, what is stored is then `Disconnected`.
+- **It looks at what other tabs stored.** Here, a wallet that answers late is connected, though its user
+  left it in another tab.
 
 ## What the cookie has
 
@@ -131,7 +134,10 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
   there. It connects all the same.
 - **Two tabs share one cookie.** A tab writes what its user does there. What its wallet says is written
   as long as the cookie names that wallet: a wallet that goes away in one tab does not take away the
-  wallet picked in another.
+  wallet picked in another. A wallet that answers late is connected only if the cookie still names it.
+- **"Back" shows the connection of today.** A browser may bring a page back as it was left. If another
+  page changed the cookie since, the page starts again from it: disconnected, or with the wallet that
+  was picked there.
 - **The cookie proves nothing.** Anyone can write one. To know who the user is,
   [have them sign](/reference/signer/sign-message/), and check the signature on your server.
 
@@ -147,5 +153,9 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
   <Phase when="each change of the state">
     <Request to="program">writes the cookie, if it changes. No request</Request>
     <Case when="another tab wrote another wallet there, and the user did nothing in this one">the cookie stays</Case>
+  </Phase>
+  <Phase when="the browser brings the page back, and the cookie names another wallet, or none">
+    <Request to="program">the listeners are removed, and the state is read from the cookie</Request>
+    <Request to="wallet">then what `Connection.reconnect` asks, once</Request>
   </Phase>
 </Requests>

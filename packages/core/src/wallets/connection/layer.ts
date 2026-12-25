@@ -32,6 +32,9 @@
  *
  * reconnect               see `reconnect.ts`
  *
+ * another page            the wallet is let go, and ends nothing. As a page that opens, `reconnect` included
+ * changed what is stored
+ *
  * disconnect              the wallet is let go, state → disconnected, `left`
  *                         the own `disconnect` and `forget` of the connected wallet, of the one
  *                         that was being asked, and of those that were remembered, one that did
@@ -83,18 +86,33 @@ import {
 // `chainChanged` carries what the request of the chain answers.
 const chainOf = Schema.decodeUnknownOption(Wallet.chainId.result);
 
+interface Options {
+  readonly initial?: State;
+  /**
+   * How long `reconnect` waits for a wallet to show up, then for its answer. Default 2 seconds.
+   */
+  readonly reconnectTimeout?: Duration.Input;
+}
+
+/** A storage that other pages write as well. */
+export interface Storage {
+  /** Whether it still names this wallet as the connected one. */
+  readonly names: (wallet: string) => boolean;
+  /** What another page left there, each time this one is to start again from it. */
+  readonly changed: Stream.Stream<Disconnected | Reconnecting>;
+}
+
 /**
  * Layer: the connection of an app. `initial` is what storage held: a cookie on a server, the same
  * cookie on the client.
  */
-export const layer = (
-  options: {
-    readonly initial?: State;
-    /**
-     * How long `reconnect` waits for a wallet to show up, then for its answer. Default 2 seconds.
-     */
-    readonly reconnectTimeout?: Duration.Input;
-  } = {},
+export const layer = (options: Options = {}): Layer.Layer<Connection, never, Wallets> =>
+  sharing(options);
+
+/** The connection of an app, over a storage it shares with other pages. */
+export const sharing = (
+  options: Options,
+  storage: Storage = { names: () => true, changed: Stream.empty },
 ): Layer.Layer<Connection, never, Wallets> =>
   Layer.effect(Connection)(
     Effect.gen(function* () {
@@ -423,6 +441,7 @@ export const layer = (
         patience: options.reconnectTimeout ?? "2 seconds",
         open,
         ask,
+        names: storage.names,
       });
 
       /**
@@ -505,6 +524,17 @@ export const layer = (
           yield* restore(Fiber.awaitAll(running));
         }),
       );
+
+      /** Starts again from what another page stored, as a page that opens. */
+      const restart = Effect.fnUntraced(function* (from: Disconnected | Reconnecting) {
+        const { session } = yield* SubscriptionRef.getAndSet(kept, { settled: from });
+        yield* FiberHandle.clear(attempts);
+        if (session !== undefined) yield* Scope.close(session.scope, Exit.void);
+        yield* reconnection.restart;
+      }, Effect.uninterruptible);
+      yield* Effect.forkScoped(Stream.runForEach(storage.changed, restart), {
+        startImmediately: true,
+      });
 
       /** The wallet to sign with: the connected one, once a reconnection that runs has ended. */
       const current: Effect.Effect<Open, SignerError> = Effect.suspend(() => {

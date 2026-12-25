@@ -788,3 +788,141 @@ describe("Connection.remembered, in two tabs", () => {
     }),
   );
 });
+
+describe("Connection.remembered: what another page did meanwhile", () => {
+  /** A page with a window of its own: `show` brings it back as a browser does with "Back". */
+  const open = (...wallets: ReadonlyArray<Wallets.Wallet>) =>
+    Effect.gen(function* () {
+      const window = new EventTarget();
+      Object.assign(globalThis, { window: Object.assign(window, { parent: window }) });
+      const services = yield* Layer.build(
+        Connection.remembered().pipe(Layer.provideMerge(Wallets.of(wallets))),
+      );
+      Reflect.deleteProperty(globalThis, "window");
+      const run = <A, E>(effect: Effect.Effect<A, E, Connection.Connection>) =>
+        Effect.tap(Effect.provide(effect, services), turn);
+      return {
+        run,
+        state: run(Connection.get),
+        show: (persisted: boolean) =>
+          Effect.andThen(
+            Effect.sync(() =>
+              window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted })),
+            ),
+            turn,
+          ),
+      };
+    });
+  const jar = Effect.gen(function* () {
+    const { document } = browser({ connection: cookieOf(connected) });
+    yield* page(document);
+    return () => Connection.fromCookie(document.cookie);
+  });
+  const left = { _tag: "Disconnected", left: "one" } as const;
+
+  /** A page that waits for a wallet which answers once it is woken. */
+  const waiting = Effect.gen(function* () {
+    const next = yield* jar;
+    const awake = yield* Deferred.make<void>();
+    const slow = scripted({
+      eth_accounts: () => Effect.as(Deferred.await(awake), [wire.alice]),
+      eth_chainId: gives("0x1"),
+    });
+    const first = yield* open(listed("one", slow));
+    yield* TestClock.adjust("4 seconds");
+    assert.deepStrictEqual(yield* first.state, { _tag: "Disconnected" });
+    return { first, next, wake: Effect.andThen(Deferred.succeed(awake, undefined), turn) };
+  });
+
+  it.effect("a wallet that answers late is left, once its user left it in another tab", () =>
+    Effect.gen(function* () {
+      const { first, next, wake } = yield* waiting;
+      const second = yield* open(listed("one", willing()));
+      yield* second.run(until("Connected"));
+      yield* second.run(Connection.disconnect);
+      yield* wake;
+      assert.deepStrictEqual(yield* first.state, { _tag: "Disconnected" });
+      assert.deepStrictEqual(next(), left);
+    }),
+  );
+
+  it.effect("it is left too for the one they picked there, and connected for the same one", () =>
+    Effect.gen(function* () {
+      for (const [wallet, tag] of [
+        ["two", "Disconnected"],
+        ["one", "Connected"],
+      ] as const) {
+        yield* Effect.gen(function* () {
+          const { first, next, wake } = yield* waiting;
+          const picked = listed(wallet, willing());
+          const second = yield* open(picked);
+          yield* second.run(Connection.connect(picked));
+          yield* wake;
+          assert.strictEqual((yield* first.state)._tag, tag);
+          assert.deepInclude(next(), { wallet });
+        }).pipe(Effect.scoped);
+      }
+    }),
+  );
+
+  it.effect("a page that comes back is disconnected, once its user left the wallet elsewhere", () =>
+    Effect.gen(function* () {
+      const next = yield* jar;
+      const ended: Array<string> = [];
+      const provider = willing();
+      const first = yield* open({
+        ...listed("one", provider),
+        disconnect: Effect.sync(() => void ended.push("one")),
+      });
+      yield* first.run(until("Connected"));
+      const second = yield* open(listed("one", willing()));
+      yield* second.run(until("Connected"));
+      yield* second.run(Connection.disconnect);
+      yield* first.show(true);
+      assert.deepStrictEqual(yield* first.state, left);
+      const unsigned = yield* first.run(Effect.flip(Connection.session));
+      assert.strictEqual(unsigned.reason._tag, "Disconnected");
+      assert.deepStrictEqual(next(), left);
+      // The other page had the wallet end what it kept open.
+      assert.deepStrictEqual(ended, []);
+      provider.emit("chainChanged", "0xa");
+      yield* turn;
+      assert.deepStrictEqual(yield* first.state, left);
+      assert.deepStrictEqual(asked(provider), ["eth_accounts", "eth_chainId"]);
+    }),
+  );
+
+  it.effect("or has the wallet they picked there, without a prompt", () =>
+    Effect.gen(function* () {
+      const next = yield* jar;
+      const again = willing([wire.bob]);
+      const first = yield* open(listed("one", willing()), listed("two", again));
+      yield* first.run(until("Connected"));
+      yield* first.run(Connection.connect(listed("one", willing())));
+      const two = listed("two", willing([wire.bob]));
+      const second = yield* open(two);
+      yield* second.run(Connection.connect(two));
+      yield* first.show(true);
+      assert.deepInclude(yield* first.state, { _tag: "Connected", wallet: "two", accounts: [bob] });
+      assert.deepStrictEqual(asked(again), ["eth_accounts", "eth_chainId"]);
+      assert.deepInclude(next(), { wallet: "two" });
+      // It goes on as any other page: what its user does is written.
+      yield* first.run(Connection.disconnect);
+      assert.deepStrictEqual(next(), { _tag: "Disconnected", left: "two" });
+    }),
+  );
+
+  it.effect("a page that comes back to the same wallet asks it nothing", () =>
+    Effect.gen(function* () {
+      yield* jar;
+      const provider = willing();
+      const first = yield* open(listed("one", provider));
+      yield* first.run(until("Connected"));
+      yield* first.show(true);
+      // One that is shown for the first time has just read its cookie.
+      yield* first.show(false);
+      assert.deepStrictEqual(yield* first.state, connected);
+      assert.deepStrictEqual(asked(provider), ["eth_accounts", "eth_chainId"]);
+    }),
+  );
+});
