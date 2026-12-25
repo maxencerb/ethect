@@ -39,6 +39,12 @@ export const unopened = (message: string): Failure => unsent(internal(message));
  */
 export class Refused extends Data.TaggedError("Refused")<{ readonly failure: Failure }> {}
 
+/**
+ * The window closed itself before this was posted in it, as it does once it has answered. Nobody
+ * said no: it is asked in another one.
+ */
+export class Left extends Data.TaggedError("Left") {}
+
 /** An error of the wallet, as it sent it. One without a code or a message gets them. */
 export const sent = (error: unknown): Failure =>
   isWire(error) ? error : internal("The wallet answered with an error that cannot be read");

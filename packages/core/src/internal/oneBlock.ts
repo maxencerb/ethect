@@ -24,9 +24,10 @@ import { ask } from "./ask.ts";
 import { isOutOfGas } from "./halts.ts";
 
 /** The calls of a block, and what is pretended of it. */
-export type Asked = Omit<Simulate.Payload["blockStateCalls"][number], "calls"> & {
-  readonly calls: ReadonlyArray<TransactionRequest.TransactionRequest>;
-};
+export type Asked = Omit<Simulate.Payload["blockStateCalls"][number], "calls"> &
+  Pick<Simulate.Payload, "traceTransfers"> & {
+    readonly calls: ReadonlyArray<TransactionRequest.TransactionRequest>;
+  };
 
 /**
  * The most gas that one transaction can have on Ethereum (EIP-7825). Where a chain allows more, a
@@ -50,14 +51,25 @@ const isWithoutGas = (error: Error): boolean =>
   error._tag === "RpcError" &&
   (error.reason._tag === "IntrinsicGasTooLow" || error.reason._tag === "BlockGasLimitExceeded");
 
-/** The block that the calls make: an outcome for each, or up to the first one that failed. */
+/**
+ * The block that the calls make: an outcome for each, or up to the first one that failed. The block
+ * before it is always named: some nodes refuse a request that leaves it out.
+ */
 export const run = (
-  { calls, ...pretended }: Asked,
-  block?: BlockId.BlockId,
+  { calls, traceTransfers, ...pretended }: Asked,
+  block: BlockId.BlockId = "latest",
 ): Effect.Effect<Simulate.Simulate[number] | undefined, Error, Transport> => {
   const first = (count: number) =>
     Effect.map(
-      ask(simulateV1({ blockStateCalls: [{ ...pretended, calls: calls.slice(0, count) }] }, block)),
+      ask(
+        simulateV1(
+          {
+            blockStateCalls: [{ ...pretended, calls: calls.slice(0, count) }],
+            ...(traceTransfers && { traceTransfers }),
+          },
+          block,
+        ),
+      ),
       // the last: a node fills the blocks up to a `number` that is pretended with empty ones
       (blocks) => blocks.at(-1),
     );

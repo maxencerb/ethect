@@ -21,9 +21,11 @@ if (httpUrl !== undefined) afterAll(() => console.log(summary()));
 const sender = "0x5a17e23ab9c4d7f18e06b3c2a9d4f5e6071829ab" as Address.Address;
 const probe = "0x9c0be5a7d1f24e63b8a05d7c21e4f6a3b9d80c17" as Address.Address;
 const coin = "0x3b7d15f0c92ae684d1f7e05ab86c42d9e13f7a06" as Address.Address;
+/** What the sender has: on Monad, less than 10 MON may be left to it only by one call of a block. */
+const eth = 100n * 10n ** 18n;
 const stateOverride = {
   [probe]: { code: CompiledProbe.runtime },
-  [sender]: { balance: 10n ** 18n },
+  [sender]: { balance: eth },
 };
 
 /** Six calls, each seeing the ones before it: the last asks the sender the questions of a token. */
@@ -198,7 +200,6 @@ describe.skipIf(httpUrl === undefined)("Tx.simulate on a real node", () => {
           ),
         );
         if (previewed === undefined) return;
-        const eth = 10n ** 18n;
         assert.deepStrictEqual(previewed.changes, [
           { _tag: "Ether", before: eth, after: eth - 30n, diff: -30n },
           {

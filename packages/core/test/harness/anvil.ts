@@ -32,12 +32,15 @@ export const anvil = (
   options?: AnvilNode.Options,
 ) => suites(name, { http: Transports.all.http }, suite, options);
 
-/** {@link anvil}, on the clock of `hurry.ts`: for tests that wait for a next look or a next block. */
+/**
+ * {@link anvil}, on the clock of `hurry.ts`: for tests that wait for a next look or a next block.
+ * `longest` is the longest pause that is made short, in ms: less than a time limit the tests are on.
+ */
 export const hurriedAnvil = (
   name: string,
   suite: Suite<Transport.Transport | Call.Reader>,
-  options?: AnvilNode.Options,
-) => suites(name, { http: Layer.merge(Transports.all.http, hurried) }, suite, options);
+  { longest, ...options }: AnvilNode.Options & { readonly longest?: number } = {},
+) => suites(name, { http: Layer.merge(Transports.all.http, hurried(longest)) }, suite, options);
 
 /**
  * Runs a suite against one anvil for all its tests, over HTTP: for tests that change nothing on

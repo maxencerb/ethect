@@ -12,7 +12,7 @@ import { chargesLimit } from "../../internal/chargesLimit.ts";
 import { set } from "../../internal/fields.ts";
 import { failureOf, unmeasured } from "../../internal/halts.ts";
 import * as OneBlock from "../../internal/oneBlock.ts";
-import { unserved } from "../../internal/unserved.ts";
+import { refused, unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { estimateGas } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
@@ -52,11 +52,17 @@ const unapplied = () =>
       "The node gives the same gas with the authorizations of the transaction and without them: it left them out. Set the gas, or use another node",
   });
 
+/**
+ * Geth's words for an account whose code starts as that of one that delegates, on a chain that does
+ * not know what it is, such as Avalanche: it is run, and its first byte is no opcode.
+ */
+const RUN_AS_CODE = /\bopcode 0xef not defined\b/i;
+
 /** What a node that takes no authorization says, or any other failure as it is. */
 const untaken = <E extends { readonly _tag: string; readonly message: string }>(
   error: E,
 ): E | TxUnsupported =>
-  isWithoutDelegation(error)
+  isWithoutDelegation(error) || RUN_AS_CODE.test(error.message)
     ? new TxUnsupported({
         reason: { _tag: "Gas" },
         message: `The node takes no transaction with an authorization: no account delegates on this chain (EIP-7702), or not yet. It says: ${error.message}`,
@@ -93,6 +99,19 @@ const authorized = <A, E extends { readonly _tag: string; readonly message: stri
 };
 
 /**
+ * What a node says that takes no state to pretend with a call to measure, as Scroll's does. The call
+ * is not measured without it: an account that delegates in the transaction has its code from there
+ * alone, since nothing is signed yet.
+ */
+const unpretended = <E extends Error>(error: E): E | TxUnsupported =>
+  refused(error)
+    ? new TxUnsupported({
+        reason: { _tag: "Gas" },
+        message: `The node measures no gas on a state that is pretended, such as that of an account that takes code in the same transaction. Set the gas, or use another node. It says: ${error.message}`,
+      })
+    : error;
+
+/**
  * The gas of one call: the limit its fields set, or `eth_estimateGas`, with no
  * margin. A call that would revert fails with what the node answered. It is measured on the state
  * `under` changes, such as that of an account that delegates in the transaction.
@@ -108,7 +127,9 @@ export const single = (
     : authorized(
         [request(from, call, fields)],
         ([asked]) =>
-          ask(under === undefined ? estimateGas(asked!) : estimateGas(asked!, "latest", under)),
+          under === undefined
+            ? ask(estimateGas(asked!))
+            : Effect.mapError(ask(estimateGas(asked!, "latest", under)), unpretended),
         (gas) => gas,
       );
 

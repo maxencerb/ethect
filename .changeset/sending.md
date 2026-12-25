@@ -52,6 +52,8 @@ A `switch` over every case has more of them:
 
 **Repaired**
 
+- Several calls from a private key failed on the public nodes of Sepolia and World Chain: one wants the block of `eth_simulateV1` named, and the other says in words of its own that it does not serve it.
+- `Tx.preview` said that an account gained ether on Mantle and Katana, whose nodes give back fees that they never took. On Sepolia and Hoodi, which log ether since their last fork, it listed ether as a token that could not be read.
 - A payment from a key could be made twice in Chromium, which repeats a request by itself. It signs again only when a block holds another transaction at that nonce.
 - A clock set ahead during a wait ended it with `Tx.Lost` after a few seconds, and a payment signed again could be paid twice. Clock changes no longer matter.
 - For a list sent with a signer from a second copy of the package, a wallet that did not answer was read as "not sent". It is `Tx.Lost`.
