@@ -14,6 +14,10 @@
  * pushes               Transport.measuredSubscriptions
  * ```
  *
+ * What opens the connection is given to that layer: an `HttpClient` for HTTP, such as
+ * `FetchHttpClient.layer`, and a `Socket.WebSocketConstructor` for a WebSocket, such as
+ * `Socket.layerWebSocketConstructorGlobal`.
+ *
  * A transport of your own is a layer providing the same: `Transport` is one
  * function, and {@link subscriptionsOver} makes `Subscriptions` from a way to
  * send calls and the items pushed.
@@ -29,6 +33,7 @@ import {
   type Scope,
   type Stream,
 } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import { rpcError, transportError } from "../errors/schemas.ts";
@@ -52,7 +57,6 @@ export { httpFromEnv, webSocketFromEnv } from "./env.ts";
 export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
 export { http } from "./http.ts";
-export { httpClient } from "./httpClient.ts";
 export { ipc } from "./ipc.ts";
 export { measured } from "./measured.ts";
 export { measuredSubscriptions } from "./measuredSubscriptions.ts";
@@ -65,7 +69,6 @@ export { make as subscriptionsOver } from "./subscriptions.ts";
 export { Timeout } from "./timeout.ts";
 export { routed } from "./routed.ts";
 export { webSocket } from "./webSocket.ts";
-export { WebSocketConstructor } from "./webSocketConstructor.ts";
 export { weighted } from "./weighted.ts";
 export { wrap } from "./wrap.ts";
 export { wrapSubscriptions } from "./wrapSubscriptions.ts";
@@ -186,7 +189,7 @@ export interface PushConnection {
 
 /**
  * A chain with how it is reached: what a connector makes of a chain. `R` is what its
- * transport needs, such as the `HttpClient` of `Transport.httpClient`, and `Provided` what it
+ * transport needs, such as the `HttpClient` of `Transport.http`, and `Provided` what it
  * gives: `Transport`, and `Subscriptions` too when it can push.
  */
 export interface Connected<R = never, Provided = Transport> extends Chain.Any {
@@ -205,9 +208,9 @@ export type Connector<R = never, Provided = Transport> = (
 
 /**
  * What the transport of a chain needs. A chain that was given none is reached over HTTP, at
- * its public URL: it needs nothing.
+ * its public URL: it needs an `HttpClient`.
  */
-export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : never;
+export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : HttpClient.HttpClient;
 
 /**
  * What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. Of a

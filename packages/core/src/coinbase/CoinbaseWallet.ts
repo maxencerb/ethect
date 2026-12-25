@@ -8,10 +8,11 @@
  * ```text
  * connecting, signing, sending   the popup: a request sealed with keys of this page and of the wallet
  * the account, its chain         the page, from the store: a reload opens nothing
- * reads, the status of a batch   the node the wallet named for the chain
+ * reads, the status of a batch   the node the wallet named for the chain, with the `HttpClient`
  * ```
  */
 import { Context, type Duration, Effect, Layer, type Option, Stream } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "../chain/Chain.ts";
 import { inApp } from "../internal/coinbaseApp.ts";
@@ -92,7 +93,7 @@ export class CoinbaseWallet extends Context.Service<
  */
 export const onPopup = (
   options: Options,
-): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore> =>
+): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore | HttpClient.HttpClient> =>
   Layer.effect(CoinbaseWallet)(
     Effect.gen(function* () {
       const { chains, loadTimeout = "30 seconds", metadata } = options;
@@ -127,7 +128,9 @@ export const onPopup = (
  * Over a popup of this browser. Nothing opens until a request needs the person: then
  * `window.open` comes first, so that a request made in a click is let through.
  */
-export const layer = (options: Options): Layer.Layer<CoinbaseWallet, never, KeyValueStore> =>
+export const layer = (
+  options: Options,
+): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient.HttpClient> =>
   Layer.provide(onPopup(options), Popup.browser);
 
 /**

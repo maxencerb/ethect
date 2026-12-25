@@ -13,7 +13,8 @@
  * may hold a key, and is for the node that was named.
  */
 import { Duration, Effect, Exit, Layer, Redacted, Schema } from "effect";
-import { askingInSpan, leadsTo, notFollowed } from "../internal/fetch.ts";
+import type * as HttpClient from "effect/http/HttpClient";
+import { askingInSpan, neverElsewhere, notFollowed, requestOf } from "../internal/client.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { asked, attributesOf, named } from "../transport/url.ts";
@@ -39,13 +40,13 @@ const at = (url: Transport.Url, path: string, query: Readonly<Record<string, str
   const to = new URL(node);
   to.pathname = `${to.pathname.replace(/\/+$/, "")}/eth/v1/${path}`;
   for (const [name, value] of Object.entries(query)) to.searchParams.set(name, value);
-  return { to, headers: authorization === undefined ? {} : { authorization } };
+  return requestOf(to.href, authorization === undefined ? {} : { authorization });
 };
 
-export const beacon = (url: Transport.Url): Layer.Layer<Source> =>
+export const beacon = (url: Transport.Url): Layer.Layer<Source, never, HttpClient.HttpClient> =>
   Layer.effect(Source)(
     Effect.gen(function* () {
-      const ask = (yield* askingInSpan)(attributesOf(url));
+      const ask = (yield* askingInSpan(neverElsewhere))(attributesOf(url));
       const unreachable = (why: string) =>
         new BlobError({
           reason: { _tag: "Unreachable" },
@@ -58,17 +59,12 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source> =>
           schema: Schema.Decoder<A>,
           query: Readonly<Record<string, string>> = {},
         ) {
-          const { to, headers } = yield* Effect.try({
+          const request = yield* Effect.try({
             try: () => at(url, path, query),
             catch: () => unreachable("has no URL that can be asked"),
           });
-          const { status, elsewhere, body } = yield* Effect.mapError(
-            ask(to, { headers, redirect: "manual" }, async (response) => ({
-              status: response.status,
-              elsewhere: leadsTo(response.status, response.headers.get("location"), to),
-              body: await response.text(),
-            })),
-            () => unreachable("did not answer"),
+          const { status, elsewhere, text } = yield* Effect.mapError(ask(request), () =>
+            unreachable("did not answer"),
           );
           if (elsewhere !== undefined) {
             return yield* unreachable(notFollowed(elsewhere, Redacted.isRedacted(url)));
@@ -83,7 +79,7 @@ export const beacon = (url: Transport.Url): Layer.Layer<Source> =>
             });
           }
           return yield* Effect.mapError(
-            Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body),
+            Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(text),
             () => unreachable(`gave no answer to ${path} that can be read`),
           );
         },

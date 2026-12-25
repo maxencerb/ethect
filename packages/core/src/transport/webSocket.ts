@@ -7,7 +7,6 @@ import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
 import { asked, named, reveal, sealing, type Url } from "./url.ts";
-import { platform, WebSocketConstructor } from "./webSocketConstructor.ts";
 
 /**
  * The same transport, whose failures do not hold its URL: those of a call and
@@ -54,39 +53,40 @@ const sealed =
 type Construct = Socket.WebSocketConstructor["Service"];
 
 /**
- * A constructor that sends the user and the password of a URL, `wss://user:password@host`. The one of
- * Node leaves them out with no word. It takes headers in the place of the protocols, as those of Bun
- * and Deno do, and they are the `Authorization` header there. A browser throws on headers: it is
- * given the URL as it is. So is the constructor of a program.
+ * A constructor that sends the user and the password of a URL, `wss://user:password@host`. A
+ * `WebSocket` may leave them out with no word, as the one of Node does. They are the `Authorization`
+ * header, where the constructor takes headers in the place of the protocols. One that throws on
+ * them, as in a browser, is given the URL alone. They are in the URL either way, for a constructor
+ * that reads them there.
  */
 const authorized =
   (construct: Construct): Construct =>
   (at, protocols) => {
-    const { authorization, url } = asked(at);
-    if (authorization === undefined || construct !== platform) return construct(at, protocols);
+    const { authorization } = asked(at);
+    if (authorization === undefined) return construct(at, protocols);
     try {
-      return new globalThis.WebSocket(url, { headers: { authorization } } as unknown as string);
+      return construct(at, { headers: { authorization } });
     } catch {
       return construct(at, protocols);
     }
   };
 
-/** Gives the constructor of the reference to what asks Effect's service for one. */
-const constructing = <A, E, R>(
-  sockets: Layer.Layer<A, E, R>,
-): Layer.Layer<A, E, Exclude<R, Socket.WebSocketConstructor>> =>
+/** The sockets of a layer, made with the constructor of the program: see `authorized`. */
+const constructing = <A, E>(
+  sockets: Layer.Layer<A, E, Socket.WebSocketConstructor>,
+): Layer.Layer<A, E, Socket.WebSocketConstructor> =>
   // made at each call: a layer kept in a constant is built once for a whole program, with the
   // constructor of the first part of it that asks
   Layer.provide(
     sockets,
-    Layer.effect(Socket.WebSocketConstructor)(Effect.map(WebSocketConstructor, authorized)),
+    Layer.effect(Socket.WebSocketConstructor)(Effect.map(Socket.WebSocketConstructor, authorized)),
   );
 
 /** The layer of the WebSocket transport: the node at `url`, whatever its chain. */
 export const layer = (
   url: Url | URL,
   options?: SocketTransport.Options,
-): Layer.Layer<Transport | Subscriptions> =>
+): Layer.Layer<Transport | Subscriptions, never, Socket.WebSocketConstructor> =>
   SocketTransport.layer(
     Framing.messages,
     named(url),
@@ -111,10 +111,12 @@ const connector = located({
 /**
  * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain
  * it is piped into: `base.pipe(Transport.webSocket(url))`. It sends a keep-alive call every 30
- * seconds unless told otherwise. It needs nothing else.
+ * seconds unless told otherwise.
  *
- * The connection is a `WebSocket` of the platform, which browsers, Node 22, Bun and Deno have. The
- * reference `Transport.WebSocketConstructor`, given to the layer, makes another in its place.
+ * It opens with the `WebSocketConstructor` in context: `Socket.layerWebSocketConstructorGlobal`
+ * where there is a global `WebSocket`, as in browsers, Node 22, Bun and Deno, or the one of your
+ * platform, such as `NodeSocket.layerWebSocketConstructor`. Of the two on Node, only that one sends
+ * the user and the password of a URL, `wss://user:password@host`.
  *
  * A failure names a `url` by its host. One given as a `Redacted` is a secret: no failure
  * holds it, host included.
@@ -122,5 +124,5 @@ const connector = located({
 export const webSocket = (
   url: Url | URL,
   options?: SocketTransport.Options,
-): Connector<never, Transport | Subscriptions> =>
+): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
   connector(url, layer(url, options), options?.timeout);

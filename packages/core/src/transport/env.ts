@@ -1,9 +1,11 @@
 import { Effect, Layer, Redacted } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as Socket from "effect/socket/Socket";
 import type * as Chain from "../chain/Chain.ts";
 import { variable } from "../internal/variable.ts";
 import { called, type Connector, connect, named, nowhereFor } from "./connector.ts";
 import { batched } from "./batched.ts";
-import { fetching, over, schemes as httpSchemes } from "./http.ts";
+import { over, schemes as httpSchemes } from "./http.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 import type { HttpOptions, SocketOptions } from "./Transport.ts";
 import type { TransportUnknownChain } from "./unknownChain.ts";
@@ -16,7 +18,7 @@ const message = (verb: string, name: string, chain: Chain.Any, wrong: string) =>
 
 /** The connector of a URL that is read from the environment when the layer is built. */
 const fromEnv =
-  <Provided>(
+  <Provided, R>(
     name: string,
     {
       schemes,
@@ -28,10 +30,10 @@ const fromEnv =
       /** How its URLs start, in words, and as a value is checked. In a page, a path is a URL. */
       readonly schemes: string;
       readonly starts: RegExp;
-      readonly transport: (url: Url) => Layer.Layer<Provided>;
+      readonly transport: (url: Url) => Layer.Layer<Provided, never, R>;
     },
     timeout: HttpOptions["timeout"],
-  ): Connector<never, Provided> =>
+  ): Connector<R, Provided> =>
   (chain) => {
     const failed = (wrong: string): Effect.Effect<never, TransportUnknownChain> =>
       Effect.fail(nowhereFor(chain, message(verb, name, chain, wrong)));
@@ -49,7 +51,7 @@ const fromEnv =
     // its failure is in the type of a layer made of a chain, and of no transport
     return connect(
       chain,
-      named(read as Layer.Layer<Provided>, { name: `<redacted:${name}>`, timeout }),
+      named(read as Layer.Layer<Provided, never, R>, { name: `<redacted:${name}>`, timeout }),
     );
   };
 
@@ -62,14 +64,17 @@ const fromEnv =
  * holds no URL, is `TransportUnknownChain`, which names the variable: `Transport.layer` fails with
  * it as it is built, and `Transport.chains` where the chain is first used.
  */
-export const httpFromEnv = (name: string, options: HttpOptions = {}): Connector =>
-  fromEnv<Transport>(
+export const httpFromEnv = (
+  name: string,
+  options: HttpOptions = {},
+): Connector<HttpClient.HttpClient> =>
+  fromEnv<Transport, HttpClient.HttpClient>(
     name,
     {
       verb: "Transport.httpFromEnv",
       schemes: httpSchemes,
       starts: /^(?:https?:\/)?\//i,
-      transport: (url) => over(url, options, fetching, batched),
+      transport: (url) => over(url, options, batched),
     },
     options.timeout,
   );
@@ -82,8 +87,8 @@ export const httpFromEnv = (name: string, options: HttpOptions = {}): Connector 
 export const webSocketFromEnv = (
   name: string,
   options?: SocketOptions,
-): Connector<never, Transport | Subscriptions> =>
-  fromEnv<Transport | Subscriptions>(
+): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
+  fromEnv<Transport | Subscriptions, Socket.WebSocketConstructor>(
     name,
     {
       verb: "Transport.webSocketFromEnv",

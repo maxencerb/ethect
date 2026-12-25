@@ -1,5 +1,5 @@
 /**
- * The WebSocket of the platform, as two effects. Effect's own `Socket` is not used here: it brings
+ * A WebSocket, as two effects. Effect's own `Socket` is not used here: it brings
  * the schemas of its errors, and 3 kB of an app that has a use for none of them.
  */
 import { Cause, Deferred, Effect, Exit, Queue, type Scope } from "effect";

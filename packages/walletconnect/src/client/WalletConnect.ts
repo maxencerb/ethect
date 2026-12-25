@@ -4,6 +4,7 @@
  */
 import { type DateTime, type Duration, type Effect, Layer, type Option, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
+import type { WebSocketConstructor } from "effect/socket/Socket";
 import type * as Chain from "@ethect/core/Chain";
 import type * as Eip1193 from "@ethect/core/Eip1193";
 import type * as Signer from "@ethect/core/Signer";
@@ -154,5 +155,5 @@ export const onRelay = (
  */
 export const layer = (
   options: Options & { readonly projectId: string },
-): Layer.Layer<WalletConnect | Relay, never, KeyValueStore> =>
+): Layer.Layer<WalletConnect | Relay, never, KeyValueStore | WebSocketConstructor> =>
   Layer.provideMerge(onRelay(options), Relays.acrossTabs(Relays.reown(options)));

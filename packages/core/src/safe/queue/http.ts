@@ -42,9 +42,10 @@ import {
   Schedule,
   Schema,
 } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import type { CodecError } from "../../errors/CodecError.ts";
 import { type Codec, decodeResult } from "../../internal/codec.ts";
-import { type Ask, askingInSpan, leadsTo } from "../../internal/fetch.ts";
+import { type Ask, askingInSpan, neverElsewhere, requestOf } from "../../internal/client.ts";
 import { SafeQueueError } from "../../internal/safeError.ts";
 import { nullish } from "../../internal/schema.ts";
 import * as Address from "../../primitives/Address.ts";
@@ -183,7 +184,7 @@ const bodyOf = (
 interface Answer {
   readonly status: number;
   readonly body: unknown;
-  /** Where it leads, when it redirects: see `leadsTo`. */
+  /** Where it leads, when it redirects, and empty when nobody says where. */
   readonly elsewhere: string | undefined;
   /** In how many seconds it takes more requests, when it says so. */
   readonly reset: number | undefined;
@@ -250,16 +251,15 @@ const asking = (
   const key = hosted?.apiKey;
   const ask = spanned(attributesOf(Redacted.isRedacted(url) ? url : base));
   /** What every request is made of: a post has a body, and nothing else has. */
-  const requested = ({ body }: Requested): RequestInit => ({
-    method: body === undefined ? "GET" : "POST",
-    redirect: "manual",
-    headers: {
-      ...(body !== undefined && { "content-type": "application/json" }),
-      ...(key !== undefined && { authorization: `Bearer ${Redacted.value(key)}` }),
-      ...Record.mapEntries(headers ?? {}, (value, name) => [name.toLowerCase(), reveal(value)]),
-    },
-    ...(body !== undefined && { body: JSON.stringify(body) }),
-  });
+  const requested = ({ at, body }: Requested) =>
+    requestOf(
+      `${path}${at}`,
+      {
+        ...(key !== undefined && { authorization: `Bearer ${Redacted.value(key)}` }),
+        ...Record.mapEntries(headers ?? {}, (value, name) => [name.toLowerCase(), reveal(value)]),
+      },
+      body === undefined ? undefined : JSON.stringify(body),
+    );
   const secrets: ReadonlyArray<(text: string) => string> = [
     ...(key === undefined
       ? []
@@ -282,17 +282,12 @@ const asking = (
    */
   const once = (request: Requested, onLost: () => void) =>
     Effect.suspend(() =>
-      ask(`${path}${request.at}`, requested(request), async (response): Promise<Answer> => {
-        const text = await response.text();
-        const reset = Number(response.headers.get("x-ratelimit-reset") ?? Number.NaN);
+      Effect.map(ask(requested(request)), ({ elsewhere, headers, status, text }): Answer => {
+        const reset = Number(headers["x-ratelimit-reset"] ?? Number.NaN);
         return {
-          status: response.status,
+          status,
           body: Option.getOrElse(parsed(text), () => text),
-          elsewhere: leadsTo(
-            response.status,
-            response.headers.get("location"),
-            `${path}${request.at}`,
-          ),
+          elsewhere,
           reset: Number.isFinite(reset) && reset >= 0 ? reset : undefined,
         };
       }),
@@ -430,9 +425,9 @@ const parsed = Option.liftThrowable((text: string) => JSON.parse(text) as unknow
 // --- the queue ------------------------------------------------------------------------
 
 /** The queue of a service. Nothing is asked while it is built. */
-const layer = (options: Service): Layer.Layer<SafeQueue> =>
+const layer = (options: Service): Layer.Layer<SafeQueue, never, HttpClient.HttpClient> =>
   Layer.effect(SafeQueue)(
-    Effect.map(askingInSpan, (spanned) => {
+    Effect.map(askingInSpan(neverElsewhere), (spanned) => {
       const { clean, failed, get, post } = asking(spanned, options);
       const reading = <S extends Codec>(what: string, schema: S) => {
         const decode = decodeResult(what, schema);
@@ -564,11 +559,14 @@ const layer = (options: Service): Layer.Layer<SafeQueue> =>
   );
 
 /** The service of Safe{Wallet}. */
-export const hosted = ({ apiKey, ...options }: HostedOptions = {}): Layer.Layer<SafeQueue> =>
-  layer({ ...options, url: HOSTED, hosted: { apiKey } });
+export const hosted = ({ apiKey, ...options }: HostedOptions = {}): Layer.Layer<
+  SafeQueue,
+  never,
+  HttpClient.HttpClient
+> => layer({ ...options, url: HOSTED, hosted: { apiKey } });
 
 /** A service of your own. */
 export const at = (
   url: string | Redacted.Redacted<string>,
   options: AtOptions = {},
-): Layer.Layer<SafeQueue> => layer({ ...options, url });
+): Layer.Layer<SafeQueue, never, HttpClient.HttpClient> => layer({ ...options, url });
