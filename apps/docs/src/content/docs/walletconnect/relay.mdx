@@ -10,8 +10,9 @@ and cannot read them. Each conversation has its own mailbox on the relay, called
 service, so an app runs on Reown's relay, on yours, or on one in memory. It is imported from
 `@ethect/walletconnect/relay`.
 
-```ts {14-16,21}
+```ts
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -26,7 +27,7 @@ const metadata = {
 // A relay of your own, in place of the one of `WalletConnect.layer`.
 const MyRelay = Relay.webSocket("wss://relay.example.com", {
   requestTimeout: "10 seconds",
-});
+}).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const WalletConnectLive = WalletConnect.onRelay({
   metadata,
@@ -50,14 +51,14 @@ const WalletConnectLive = WalletConnect.onRelay({
 
 ## reown
 
-- **Type:** `(options: { projectId: string }) => Layer<Relay, never, KeyValueStore>`
+- **Type:** `(options: { projectId: string }) => Layer<Relay, never, KeyValueStore | WebSocketConstructor>`
 
 `wss://relay.walletconnect.org`, with the id of your project. `WalletConnect.layer` is already on it:
 name it only to change what is around it.
 
 ## webSocket
 
-- **Type:** `(url: string | URL | Redacted<string>, options?: Relay.Options) => Layer<Relay, never, KeyValueStore>`
+- **Type:** `(url: string | URL | Redacted<string>, options?: Relay.Options) => Layer<Relay, never, KeyValueStore | WebSocketConstructor>`
 
 `url` is the address of the relay, as `wss://relay.example.com`. Give a `Redacted` when it holds a
 secret: then no failure shows it.
@@ -122,7 +123,8 @@ Where the connection stands now, and then each time it changes. What is sent whi
 that calls it done is wrong: say that it goes out later.
 
 ```ts
-import { DateTime, Effect, Stream } from "effect";
+import { DateTime, Effect, Layer, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -147,7 +149,7 @@ const AppLive = WalletConnect.layer({
     icons: [],
   },
   chains: [mainnet],
-});
+}).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 ```
 
 `WalletConnect.layer` and `Wallet.layer` give the relay they connect through. With `onRelay`, give the relay to

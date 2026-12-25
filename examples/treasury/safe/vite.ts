@@ -1,12 +1,14 @@
 import type { AddressInfo } from "node:net";
-import { Effect, ManagedRuntime, Scope } from "effect";
+import { Effect, Layer, ManagedRuntime, Scope } from "effect";
+import { FetchHttpClient } from "effect/http";
 import type { Plugin } from "vite";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { people } from "../contracts/deploy.ts";
 import * as SafeWallet from "./SafeWallet.ts";
 
-const layerOf = (url: string) => Transport.layer(anvil.pipe(Transport.http(url)));
+const layerOf = (url: string) =>
+  Transport.layer(anvil.pipe(Transport.http(url))).pipe(Layer.provide(FetchHttpClient.layer));
 
 /**
  * `vp dev` with two Safes on the chain of `devnet()`, which goes before it: one of three owners, two

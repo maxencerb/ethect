@@ -8,7 +8,7 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 A relay that you run yourself, for tests and for an app and a wallet that are both yours. It carries their messages with
 no Reown account, no project id and no network. What waits is in the memory of one process, and a restart forgets it.
 
-```ts title="relay.ts" {8}
+```ts title="relay.ts"
 import { createServer } from "node:http";
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { Layer } from "effect";
@@ -73,7 +73,7 @@ messages of that client. So is a token whose time is over.
 
 That says nothing of who the client is: anybody can make a key. `allow` is asked for each connection:
 
-```ts {9-10}
+```ts
 import { Effect } from "effect";
 import { RelayServer } from "@ethect/walletconnect/server";
 
@@ -96,7 +96,7 @@ const Server = RelayServer.layer({
 The request is in the context of `allow`, with its headers and `remoteAddress`. This relay takes thirty connections a
 minute from one address:
 
-```ts {12-15}
+```ts
 import { Effect, Layer, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { RateLimiter } from "effect/persistence";
@@ -177,7 +177,7 @@ Only Node says what waits in a socket. On another platform, the last three do no
 4. **Hide the token in your traces.** It is in the address, as `auth`, and Effect does not know that name.
 5. **Say how long a stop may take.** Effect waits 20 seconds for the clients that do not close their side.
 
-```ts title="relay.ts" {8,14-15,19-21}
+```ts title="relay.ts"
 import { createServer } from "node:http";
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { Effect, Layer } from "effect";

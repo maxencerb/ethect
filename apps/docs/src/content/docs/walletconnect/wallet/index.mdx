@@ -70,7 +70,7 @@ const wallet = Wallet.run({ onProposal, onRequest });
 
 ## layer
 
-- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet | Relay, never, KeyValueStore>`
+- **Type:** `(options: { projectId: string; metadata: Wallet.Metadata }) => Layer<Wallet | Relay, never, KeyValueStore | WebSocketConstructor>`
 
 | Option | Type | Description |
 | --- | --- | --- |

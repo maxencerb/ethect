@@ -7,7 +7,7 @@ A call that got no JSON-RPC answer: the node was not reached, said nothing in ti
 chain, or answered something else. It is also what a server of an offchain
 lookup that gives no answer is, with [`Call.ccipRead`](/reference/call/ccip-read/#errors).
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -42,7 +42,7 @@ const head = Eth.blockNumber().pipe(
 | `Closed` | | The layer the transport comes from was released. | the layer of a chain, WebSocket, IPC |
 | `Unserializable` | | The request cannot be written as JSON, so nothing was sent. | HTTP, WebSocket, IPC |
 
-```ts {6-12}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -107,8 +107,8 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
   the socket cannot use fails the same way. See
   [Connection lifecycle](/reference/transport/reconnecting/).
 - **Why a WebSocket did not open is hidden by most platforms**, browsers and the `WebSocket` of
-  Node included, and the message says that. With a constructor that tells the HTTP status, given in
-  [`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor), the
+  Node included, and the message says that. With a constructor that tells the HTTP status, such as
+  [the one of the `ws` package](/reference/transport/web-socket/#on-node-with-the-ws-package), the
   message has it.
 - **One bad message fails one call.** Over a socket or in an HTTP batch, an answer that is
   JSON but not JSON-RPC is a `MalformedResponse` for the call it names only.
@@ -119,7 +119,7 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
 
 A program that wants to say it, and not only fail, catches the reason.
 
-```ts {8-12}
+```ts
 import { Console, Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -141,7 +141,7 @@ The layer of a chain asks a read again after `Unreachable`, `ConnectionLost`, an
 and 5xx: see [`Transport.Retries`](/reference/transport/retries/). For anything
 beyond that, retry on the reasons that are safe for the call at hand.
 
-```ts {6-11}
+```ts
 import { Effect, Schedule } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

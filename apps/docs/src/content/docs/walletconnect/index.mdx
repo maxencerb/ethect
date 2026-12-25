@@ -13,8 +13,9 @@ The layer keeps the sessions and their keys in your store, and finds them again 
 a socket to Reown's relay only when there is a session or a code to listen to. The tabs of a browser
 share one.
 
-```ts {11,13,16-25}
+```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
+import { Socket } from "effect/socket";
 import { Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -38,7 +39,10 @@ const WalletConnectLive = WalletConnect.layer({
     icons: [],
   },
   chains: [mainnet, base],
-}).pipe(Layer.provide(Wallets.storage));
+}).pipe(
+  Layer.provide(Wallets.storage),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 
 // Built once, and open for the life of the page: a session works for as long.
 const runtime = ManagedRuntime.make(WalletConnectLive);
@@ -71,7 +75,7 @@ const session = await runtime.runPromise(connect);
 
 WalletConnect on Reown's relay. Existing wallets are all on that one.
 
-- **Type:** `Layer<WalletConnect | Relay, never, KeyValueStore>`
+- **Type:** `Layer<WalletConnect | Relay, never, KeyValueStore | WebSocketConstructor>`
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -83,17 +87,15 @@ WalletConnect on Reown's relay. Existing wallets are all on that one.
 | `sessionProperties` | `Record<string, string>`, optional | | [Extra facts](/walletconnect/connect/#tell-the-wallet-more), told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
 
-It needs one service:
+It needs two services:
 
 | Service | In a browser | On Node |
 | --- | --- | --- |
 | `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | [`KeyValueStore.layerFileSystem(directory)`](#on-node) |
+| `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal` | the same |
 
 It gives its relay beside `WalletConnect`. Your page can then say that the network is away with
 [`Relay.changes`](/walletconnect/relay/#changes), and has nothing more to wire.
-
-The socket is the `WebSocket` of the platform, or what
-[`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor) opens.
 
 ### On Node
 
@@ -103,10 +105,11 @@ The sessions go to a directory. It needs the file system of the platform, from `
 npm install @effect/platform-node
 ```
 
-```ts {7-10}
+```ts
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -125,7 +128,10 @@ const WalletConnectLive = WalletConnect.layer({
     icons: [],
   },
   chains: [mainnet],
-}).pipe(Layer.provide(Sessions));
+}).pipe(
+  Layer.provide(Sessions),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 ```
 
 Whoever reads that directory can use the sessions: keep it out of your repository.
@@ -150,8 +156,9 @@ The same on another relay: the [`Relay`](/walletconnect/relay/) in context. Both
 
 It takes the options of [`layer`](#layer), and no `projectId`.
 
-```ts {13-14}
+```ts
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -165,6 +172,7 @@ const metadata = {
 
 const App = WalletConnect.onRelay({ metadata, chains: [mainnet] }).pipe(
   Layer.provide(Relay.acrossTabs(Relay.webSocket("wss://relay.example.com"))),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 ```
 
@@ -213,7 +221,7 @@ What goes wrong between your app and the relay is a
 reason of WalletConnect or of the relay out of it: `NoAnswer`, `Unreachable`, `ProjectId`. It
 gives none for a failure of the wallet itself, or of another wallet.
 
-```ts {7-10}
+```ts
 import { Effect, Option } from "effect";
 import { Signer } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";

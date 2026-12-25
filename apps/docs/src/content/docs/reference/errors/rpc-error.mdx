@@ -6,7 +6,7 @@ description: The error a node or wallet answers a call with. It keeps the JSON-R
 The error a node or wallet answers a call with. It keeps the JSON-RPC `code`, `message` and
 `data`, and classifies them into a `reason`.
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -32,7 +32,7 @@ const sent = Eth.sendTransaction({ to: TO, value: 1n }).pipe(
 | `reason` | `RpcError.Reason` | the classification of the three above |
 | `http` | `RpcError.Http` (optional) | only with an HTTP error status: the `status`, and `retryAfter`, the wait the server asks for |
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -136,7 +136,7 @@ for [`Eth.simulateV1`](/rpc/eth/simulate-v1/). The EIP-7966 ones are answered by
 
 Several reasons are caught at once:
 
-```ts {6-9}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -153,7 +153,7 @@ const head = Eth.blockNumber().pipe(
 `BaseFeeTooLow` and `IntrinsicGasTooLow` come from `eth_simulateV1` and from requests you make
 yourself. A send never fails with them.
 
-```ts {8-10,15-17}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -214,7 +214,7 @@ reads all of these as `ExecutionReverted`:
 found as `data` itself, with or without the `Reverted ` prefix, or one level down as
 `data.data`.
 
-```ts {8-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

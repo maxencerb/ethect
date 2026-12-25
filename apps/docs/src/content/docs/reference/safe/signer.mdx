@@ -13,6 +13,7 @@ A Safe as the signer of a program. `Signer.address` is the Safe, and
 
 ```ts
 import { Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, Signer, Tx } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
@@ -23,6 +24,7 @@ const treasury = (safe: Address.Address, owner: Redacted.Redacted<string>) =>
     Layer.provide(Signer.privateKey(owner)),
     // where the transaction waits for the others
     Layer.provideMerge(SafeQueue.hosted()),
+    Layer.provide(FetchHttpClient.layer),
   );
 
 declare const usdc: Address.Address;
@@ -141,11 +143,15 @@ ethect does not support this yet.
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, type Signer } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
 const proposes = (safe: Address.Address, kms: Layer.Layer<Signer.Signer>) =>
-  Safe.proposer(safe).pipe(Layer.provide([kms, SafeQueue.hosted()]));
+  Safe.proposer(safe).pipe(
+    Layer.provide([kms, SafeQueue.hosted()]),
+    Layer.provide(FetchHttpClient.layer),
+  );
 ```
 
 ## submitted

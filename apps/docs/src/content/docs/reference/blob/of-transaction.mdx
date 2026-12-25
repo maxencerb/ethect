@@ -11,6 +11,7 @@ Reads the blobs of a mined transaction back, in their order, from a beacon node 
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Blob, type Hash } from "@ethect/core";
 
 const read = (hash: Hash.Hash) =>
@@ -20,7 +21,10 @@ const read = (hash: Hash.Hash) =>
   });
 
 const program = (hash: Hash.Hash) =>
-  read(hash).pipe(Effect.provide(Blob.beacon("https://beacon.example")));
+  read(hash).pipe(
+    Effect.provide(Blob.beacon("https://beacon.example")),
+    Effect.provide(FetchHttpClient.layer),
+  );
 ```
 
 It asks two places: your node for the transaction, and a [`Blob.Source`](#source) for the blobs. An
@@ -33,12 +37,14 @@ name on chain, and fails with `InvalidBlob` when it is another blob.
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Blob } from "@ethect/core";
 
 declare const Kzg: Layer.Layer<Blob.Kzg>;
 
 const Beacon = Blob.checked(Blob.beacon("https://beacon.example")).pipe(
   Layer.provide(Kzg),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -89,6 +95,7 @@ The hash of a transaction in a block.
 
 ```ts
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Blob } from "@ethect/core";
 
 // a provider puts its key in the URL: read it as a secret
@@ -97,11 +104,11 @@ const Beacon = Layer.unwrap(
     const url = yield* Config.Redacted("BEACON_URL");
     return Blob.beacon(url);
   }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 - **Parameters:** `url`, a `string | Redacted<string>`. Given as a `Redacted`, no failure holds it.
-- **Returns:** `Layer.Layer<Blob.Source>`.
+- **Returns:** `Layer.Layer<Blob.Source, never, HttpClient>`.
 
 **Most beacon nodes keep a part of each blob**, since the Fusaka upgrade in December 2025. They
 answer that they do not have it. Ask your provider for a node that serves whole blobs.

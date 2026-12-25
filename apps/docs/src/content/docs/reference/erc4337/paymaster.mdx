@@ -10,6 +10,7 @@ that has one to pay for your users ([ERC-7677](https://eips.ethereum.org/EIPS/ei
 
 ```ts
 import { Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -21,6 +22,7 @@ const sponsoredBy = (url: Redacted.Redacted<string>) =>
         context: { policyId: "example" },
       }),
     ),
+    Layer.provide(FetchHttpClient.layer),
   );
 ```
 
@@ -103,6 +105,7 @@ capability: it offers to pay. Ask the service it names, with the context it give
 
 ```ts title="app-pays.ts"
 import { Layer, type Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -115,6 +118,7 @@ type PaymasterService = {
 const paidBy = ({ url, context = {} }: PaymasterService) =>
   SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
     Layer.provide(Paymaster.layer(base.pipe(Transport.http(url)), { context })),
+    Layer.provide(FetchHttpClient.layer),
   );
 ```
 

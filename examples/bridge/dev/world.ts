@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, Transport, Tx } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
@@ -20,7 +21,7 @@ const Nodes = Layer.unwrap(
       l2.pipe(Transport.http(urls.l2)),
     ]),
   ),
-).pipe(Layer.provideMerge(Layer.effect(Urls, startChains)));
+).pipe(Layer.provideMerge(Layer.effect(Urls, startChains)), Layer.provide(FetchHttpClient.layer));
 
 /** Puts the tokens of the page at their addresses, and gives some to each account. */
 const deal = (accounts: ReadonlyArray<Address.Address>) =>

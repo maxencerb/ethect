@@ -97,7 +97,7 @@ Each has `readAt`, the time of the block of Ethereum it was read in.
 `readAt` and `until` are on the clock of Ethereum. How long is left is the time between the two. The
 clock of the device can be wrong, and the one of a local chain can be days away:
 
-```ts {6-7}
+```ts
 import { DateTime, Duration } from "effect";
 import type { Withdrawal } from "@ethect/core/op-stack";
 

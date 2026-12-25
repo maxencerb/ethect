@@ -15,6 +15,7 @@ A content hash, or an address on another chain, is written
 
 ```ts
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -23,7 +24,10 @@ import { Ens } from "@ethect/core/ens";
 const App = Layer.merge(
   Ens.layer(),
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
-).pipe(Layer.provideMerge(Transport.layer(mainnet)));
+).pipe(
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const receipt = await Effect.gen(function* () {
   // Nothing is sent by this: a call is data.

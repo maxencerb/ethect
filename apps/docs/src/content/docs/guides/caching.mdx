@@ -25,7 +25,7 @@ export const page = (token: Account, feed: Account, me: Account) =>
     Feed(feed).latestAnswer(), // kept a minute
   ]);
 ```
-```ts title="contracts.ts" {7}
+```ts title="contracts.ts"
 import { Abi, Contract, Fn } from "@ethect/core";
 
 // A Chainlink price feed. A price a minute old is fine for this page.
@@ -36,8 +36,9 @@ export const Feed = Contract.make({
   }),
 });
 ```
-```ts title="main.ts" {13,15-16,19}
-import { ManagedRuntime } from "effect";
+```ts title="main.ts"
+import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { page } from "./page";
@@ -48,7 +49,9 @@ const USDC_USD = Address.makeUnsafe(
 );
 const ME = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
-const runtime = ManagedRuntime.make(Transport.layer(mainnet));
+const runtime = ManagedRuntime.make(
+  Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer)),
+);
 const show = () => runtime.runPromise(page(USDC, USDC_USD, ME));
 
 await show(); // the four, in one request, and eth_chainId beside it, once
@@ -116,8 +119,9 @@ export const totalSupply = Fn.rules(Erc20.totalSupply, {
   cache: { timeToLive: "10 seconds" },
 });
 ```
-```ts title="app.ts" {9-10}
+```ts title="app.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -128,7 +132,7 @@ export const App = Layer.mergeAll(
   Call.caching({
     functions: [Call.rule(Erc20.balanceOf, { timeToLive: "12 seconds" })],
   }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 </Files>
 

@@ -16,6 +16,7 @@ latest block every half block time, and at least every 4 seconds.
 
 ```ts
 import { Effect, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -43,7 +44,11 @@ const program = Effect.gen(function* () {
   );
 });
 
-await program.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
+await program.pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
 ```
 
 The past comes in ranges as wide as the node accepts. Once the stream has caught up with the
@@ -160,7 +165,7 @@ With `confirmations` larger than any reorg of the chain, a page never starts ear
 you saved is ever replaced. It is the simple way to index, at the price of being that many
 blocks behind.
 
-```ts {6}
+```ts
 import { Erc20, Ev, type Address } from "@ethect/core";
 
 const { Transfer } = Erc20;
@@ -177,7 +182,7 @@ number to pick. It costs one request more for each new block.
 With `toBlock`, the stream ends with the page of that block. Before the chain is there, it
 waits for it.
 
-```ts {10}
+```ts
 import { Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 

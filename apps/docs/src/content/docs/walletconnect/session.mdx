@@ -10,7 +10,7 @@ browser wallet, and `signer` makes it sign for every function of ethect.
 
 ## Usage
 
-```ts {13-15}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import type { WalletConnect } from "@ethect/walletconnect";
@@ -104,7 +104,7 @@ Any other error of the wallet is given as it is. In the last two rows,
 Set [`Eip1193.Deadline`](/reference/eip1193/#deadline) to the time your program gives up. It travels with
 the request, and the wallet drops a request whose time is over.
 
-```ts {8,9}
+```ts
 import { Clock, Effect } from "effect";
 import { Eip1193, Signer } from "@ethect/core";
 import type { WalletConnect } from "@ethect/walletconnect";
@@ -128,7 +128,7 @@ A phone that is off, or has its wallet closed, says nothing: a session with it l
 it answers. Show "Open your wallet" while a request waits, and beside it a button to use another
 phone. The button ends the sessions, then shows a new code:
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -149,7 +149,7 @@ The sessions there are, the latest first. The store is read each time, so those 
 in it, and those another tab made since. The wallets are asked nothing. A session is the same object
 each time.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 

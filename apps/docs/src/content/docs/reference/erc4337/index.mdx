@@ -11,6 +11,7 @@ import { OperationPath } from '~/components/docs';
 
 ```ts title="treasury.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { SignOnly, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -24,6 +25,7 @@ export const Treasury = SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
     Bundler.layer(service), // who sends
   ]),
   Layer.provideMerge(Transport.layer(base)),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

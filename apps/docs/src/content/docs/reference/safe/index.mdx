@@ -8,6 +8,7 @@ enough of them have signed it, two of three for example.
 
 ```ts
 import { Effect, Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, Signer, Tx } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
@@ -22,7 +23,9 @@ const pay = (
 
 // The signer of one owner, and where the others find what it signed.
 const owner = (key: Redacted.Redacted<string>) =>
-  Layer.merge(Signer.privateKey(key), SafeQueue.hosted());
+  Layer.merge(Signer.privateKey(key), SafeQueue.hosted()).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  );
 ```
 
 The import is `@ethect/core/safe`, an entry point of its own. It holds three modules:

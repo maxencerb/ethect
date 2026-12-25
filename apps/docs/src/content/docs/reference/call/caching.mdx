@@ -16,6 +16,7 @@ definition or from `Call.rule`, always asks the node.
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -29,7 +30,7 @@ export const App = Layer.mergeAll(
       Call.rule(Erc20.allowance, { timeToLive: "30 seconds" }),
     ],
   }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 - **Service:** gives how reads keep their answers. With a store, needs what the store needs
@@ -55,6 +56,7 @@ on the reader that batches, on [`Call.direct`](/reference/call/reader/#direct), 
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -62,18 +64,22 @@ export const Direct = Layer.mergeAll(
   Transport.bare(mainnet),
   Call.direct,
   Call.caching({ capacity: 200 }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ### Turned off
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // off: every read asks the node
-export const Tests = Layer.merge(Transport.layer(mainnet), Call.caching(false));
+export const Tests = Layer.merge(
+  Transport.layer(mainnet),
+  Call.caching(false),
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 `Call.caching(false)` is off: every read goes past the cache, as
@@ -149,6 +155,7 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -160,7 +167,7 @@ const Fork = Call.caching({ shared: false });
 export const Node = Layer.merge(
   Transport.layer(mainnet.pipe(Transport.http("http://127.0.0.1:8545"))),
   Fork,
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ## At a block hash

@@ -1,5 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Block, type Chain, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -16,7 +17,10 @@ const forkBlock = (url: string) =>
   Effect.gen(function* () {
     block ??= yield* Eth.blockNumber();
     return block;
-  }).pipe(Effect.provide(Transport.bare(mainnet.pipe(Transport.http(url)))));
+  }).pipe(
+    Effect.provide(Transport.bare(mainnet.pipe(Transport.http(url)))),
+    Effect.provide(FetchHttpClient.layer),
+  );
 
 /** Starts an anvil with the id of a chain, empty or a fork of mainnet, until the scope closes. */
 export const start = (chain: Chain.Any, fork?: string) =>
@@ -52,4 +56,5 @@ export const chains = (chains: ReadonlyArray<Chain.Chain>, { fork }: Options = {
     Layer.unwrap,
     Layer.provideMerge(besides),
     Layer.provide(platform),
+    Layer.provide(FetchHttpClient.layer),
   );

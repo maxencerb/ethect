@@ -15,8 +15,9 @@ The requests of a transport are measured by
 
 ## Usage
 
-```ts {6-8}
-import { Effect, Stream } from "effect";
+```ts
+import { Effect, Layer, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Block, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -25,7 +26,7 @@ const Base = Transport.layer(
     Transport.webSocket("wss://base.example"),
     Transport.measuredSubscriptions,
   ),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const heads = await Block.watch.pipe(
   Stream.take(3),
@@ -55,7 +56,7 @@ Both have the same attributes:
 The two wraps go together, in either order: one measures the requests, `eth_subscribe` among
 them, and the other what follows.
 
-```ts {8-9}
+```ts
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -73,7 +74,7 @@ const Base = base.pipe(
 [`Transport.metrics`](#metrics) holds the two counters as values. One series is one set of
 attributes:
 
-```ts {7-13}
+```ts
 import { Effect, Metric } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -98,7 +99,7 @@ Around one member of a [merged transport](/reference/transport/fallback/) it cou
 node pushes, under the name of the node. Around the merged transport it counts what the
 program is pushed, under the name of the whole.
 
-```ts {11,19}
+```ts
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";

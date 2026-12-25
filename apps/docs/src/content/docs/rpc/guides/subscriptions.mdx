@@ -7,14 +7,15 @@ A subscription is a `Stream` of what the node pushes: new block headers, logs, p
 transactions. It needs a transport that can push, and it unsubscribes when the stream ends.
 
 ```ts
-import { Effect, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const WebSocket = Transport.layer(
   anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 // Log the number of each new block, forever.
 const watch = Eth.subscribe
@@ -54,12 +55,13 @@ A subscription requires `Subscriptions`, which WebSocket, IPC and EIP-1193 provi
 not, so a program that subscribes over HTTP alone does not compile.
 
 ```ts
-import { Effect, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.layer(anvil);
+const Http = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Effect<…, …, Subscriptions>: HTTP provided `Transport`, not `Subscriptions`
 const head = Eth.subscribe

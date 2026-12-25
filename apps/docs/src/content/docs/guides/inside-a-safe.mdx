@@ -15,8 +15,9 @@ This follows the source of Safe\{Wallet}, and Safe's own SDK is run against
 you ship it.
 :::
 
-```ts {9-12}
+```ts
 import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp, SafeQueue } from "@ethect/core/safe";
@@ -29,6 +30,7 @@ const App = Signer.connected().pipe(
   // what its owners were asked for
   Layer.provideMerge(SafeQueue.hosted()),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const runtime = ManagedRuntime.make(App);
@@ -191,9 +193,10 @@ const sentence = (status: Safe.Status | Safe.Missing): string => {
   }
 };
 ```
-```tsx title="ethect.tsx" {5,10-12,44}
+```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp, SafeQueue } from "@ethect/core/safe";
@@ -205,6 +208,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(SafeQueue.hosted()),
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 export type Services = Layer.Success<typeof App>;
 

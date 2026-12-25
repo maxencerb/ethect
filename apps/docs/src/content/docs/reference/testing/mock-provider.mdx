@@ -10,7 +10,7 @@ wallet or node double for tests. Pass it to
 It runs no contract. A read gives what the test says, and a transaction does what the test says: use
 [`AnvilNode`](/reference/testing/anvil-node/) to test a contract.
 
-```ts {6-11}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -47,7 +47,7 @@ const sent = Eth.sendTransaction({ to: Address.zero, value: 1n }).pipe(
 Makes a provider that answers each call with the first handler for its method that accepts
 the call's params.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Eth, Net } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
@@ -69,7 +69,7 @@ const provider = MockProvider.make([
 Answers one method. `respond` receives the call's arguments decoded and returns the result,
 both typed by the method's schemas.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
@@ -93,7 +93,7 @@ A method made with [`Method.overload`](/rpc/method/overload/), such as
 `Eth.getBlockByNumber`, is mocked like any other. One handler answers every variant:
 `respond` gets the arguments of the variant called and returns that variant's result.
 
-```ts {22-25} collapse={6-19}
+```ts collapse={6-19}
 import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { type Block, Eth } from "@ethect/core/rpc";
@@ -130,7 +130,7 @@ const provider = MockProvider.make([
 
 To answer the variants differently, give each one a handler of its own.
 
-```ts {5,8-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
@@ -153,7 +153,7 @@ const provider = MockProvider.make([
 Fail with the error object a wallet or node would answer with: `MockProvider.Failure`, a
 `code`, a `message` and an optional `data`.
 
-```ts {8-13}
+```ts
 import { Effect } from "effect";
 import { Err } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -179,7 +179,7 @@ with it. [`Err.encode`](/reference/err/encode/) writes the data of any error, a
 A `Handler` is a plain object, so a method without a definition, or an answer you want to
 control on the wire, needs no helper.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -336,7 +336,7 @@ a test needs to drive and inspect it.
 | `emit` | `(event: string, payload: unknown) => void` | emits an event to its listeners |
 | `listenerCount` | `(event: string) => number` | how many listeners an event has |
 
-```ts {11-12,15}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -362,7 +362,7 @@ const test = Effect.gen(function* () {
 `emit` drives the event streams of [`Eip1193`](/reference/eip1193/), and subscription items
 through the `message` event.
 
-```ts {7-10}
+```ts
 import { Eip1193 } from "@ethect/core";
 import { MockProvider } from "@ethect/core/testing";
 

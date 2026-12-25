@@ -1,4 +1,6 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
@@ -57,6 +59,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Every),
   Layer.provideMerge(Remote),
   Layer.provideMerge(Network),
+  Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
 );
 export type Services = Layer.Success<typeof App>;
 

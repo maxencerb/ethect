@@ -21,13 +21,14 @@ One in a layer beside this one is not found again at the next visit.
 
 ```ts
 import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const App = Layer.merge(
   Connection.page({ wallets: Wallets.browser }),
   Transport.layer(mainnet),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Built once, for the life of the page.
 const runtime = ManagedRuntime.make(App);

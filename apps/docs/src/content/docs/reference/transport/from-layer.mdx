@@ -11,7 +11,7 @@ reach a node, for a chain to come.
 
 ## Usage
 
-```ts {23}
+```ts
 import { Effect, Layer } from "effect";
 import { Call, RpcError, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -52,8 +52,9 @@ A transport that adds something to another one is a
 [`Transport.wrap`](/reference/transport/wrap/). It is given each request of the transport it
 is around, and sends it on.
 
-```ts {6-8,12}
-import { Effect } from "effect";
+```ts
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -65,7 +66,7 @@ const logged = Transport.wrap({
 
 const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), logged),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 A wrap pipes after any transport, a layer of your own included:
@@ -77,7 +78,7 @@ A wrap pipes after any transport, a layer of your own included:
 A layer that provides [`Subscriptions`](/reference/transport/#subscriptions) too gives a
 transport that pushes.
 
-```ts {9-10}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -95,7 +96,7 @@ const Base = Transport.layer(base.pipe(Transport.fromLayer(Tunnel)));
 
 A layer of your own is a member like any other.
 
-```ts {7-9}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -125,7 +126,7 @@ layer of the chain needs.
 The layer. It cannot fail to be built: one that can does not compile. Say first what happens
 when it fails, with `Layer.orDie` or `Layer.catch`.
 
-```ts {9,11}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 

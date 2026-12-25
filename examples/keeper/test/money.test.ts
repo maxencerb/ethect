@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { assert, describe, layer } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Amount, type Hex, Transport, TransportError } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -65,7 +66,7 @@ const recorded = Effect.fnUntraced(function* (losesAnswers = false) {
         },
       }),
     ),
-  );
+  ).pipe(Layer.provide(FetchHttpClient.layer));
   return { raws, network };
 });
 

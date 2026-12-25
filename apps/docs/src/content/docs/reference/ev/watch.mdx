@@ -14,6 +14,7 @@ asked at each new block. A node with no filters is asked for the logs of each bl
 
 ```ts
 import { Effect, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -30,7 +31,11 @@ const program = Effect.gen(function* () {
   );
 });
 
-await program.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
+await program.pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
 ```
 
 The line is the same over HTTP, a WebSocket, IPC or a wallet. [`Ev.Source`](/reference/ev/source/)
@@ -41,7 +46,7 @@ forces one way or another. The examples below leave the transport out.
 With `fromBlock`, the events since that block come first, then the stream goes on with what
 happens. No event comes twice.
 
-```ts {10}
+```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
 const { Deposit } = Erc4626;
@@ -60,7 +65,7 @@ const deposits = (vault: Address.Address, user: Address.Address) =>
 With `confirmations`, an event is given once that many blocks follow its own. A reorg
 shallower than that is never seen.
 
-```ts {7}
+```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
 const { Deposit } = Erc4626;
@@ -74,7 +79,7 @@ Give `"finalized"` instead of a number, and an event comes once the node says it
 final: the chain never takes it back. `"safe"` comes sooner, and is replaced only when the chain
 has a serious problem.
 
-```ts {6}
+```ts
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
 const { Deposit } = Erc4626;
@@ -88,7 +93,7 @@ const final = (vault: Address.Address) =>
 Without `confirmations`, an event is given at once, and the chain may still replace its block.
 The event then comes again, with `log.removed` set.
 
-```ts {12}
+```ts
 import { Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
 
@@ -124,7 +129,7 @@ const always = (vault: Address.Address) =>
 
 Give an array. `_tag` tells the events apart.
 
-```ts {10}
+```ts
 import { Effect, Stream } from "effect";
 import { Erc4626, Ev, type Address } from "@ethect/core";
 

@@ -21,8 +21,9 @@ metrics.
 
 ## Usage
 
-```ts {7-13,19}
-import { Effect } from "effect";
+```ts
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -41,7 +42,7 @@ const logged = Transport.wrap({
 
 const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), logged),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const block = await Eth.blockNumber().pipe(
   Effect.provide(Base),
@@ -55,7 +56,7 @@ A wrap pipes after a transport. The program does not change: it reads a `Transpo
 
 ### Where a wrap goes
 
-```ts {11,14,17-20,23-26,29}
+```ts
 import { flow } from "effect/Function";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -94,9 +95,10 @@ or [`Transport.chains`](/reference/transport/chains/).
 
 `init` gives an effect. What the effect makes is the `model` that `request` is given.
 
-```ts {7-11,16-17}
-import { Semaphore } from "effect";
+```ts
+import { Layer, Semaphore } from "effect";
 import { flow } from "effect/Function";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -114,7 +116,7 @@ const Mainnet = Transport.layer(
       flow(Transport.http("https://b.example"), limited),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 The model is made once for each transport the wrap is around, and never shared: here each
@@ -132,7 +134,7 @@ node has 8 permits of its own.
 `init` is told which transport it is for, as `{ chain, transport }`. It runs in the scope of
 the layer: what it forks is interrupted, and what it opens is closed, when the layer is.
 
-```ts {6-19}
+```ts
 import { Effect, Ref } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -167,7 +169,7 @@ The model is typed by what `init` gives, however the effect is written:
 
 `request` answers by itself when it does not call `next`.
 
-```ts {6-16}
+```ts
 import { Effect, Ref } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -194,7 +196,7 @@ it after. See [what a transport has to do](/reference/transport/from-layer/#tran
 
 `next` takes the request to send: the one it was given, or another.
 
-```ts {5-12}
+```ts
 import { Transport } from "@ethect/core";
 
 /** Transactions go to the private pool of the node. */
@@ -217,7 +219,7 @@ a wrap has one transport under it.
 A wrap is around the requests a subscription makes, on the transports of the library:
 `eth_subscribe` when the node is asked to take it, and `eth_unsubscribe` when its stream ends.
 
-```ts {5-12}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -241,8 +243,9 @@ to know each time a node takes it, use
 
 What `init` and `request` need is needed by the layer of the chain.
 
-```ts {11-16,18-21}
+```ts
 import { Context, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -262,10 +265,10 @@ const audited = Transport.wrap({
 const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), audited),
 );
-// Layer<Transport, Transport.UnknownChain, Audit>
+// Layer<Transport, Transport.UnknownChain, HttpClient | Audit>
 
 declare const AuditLive: Layer.Layer<Audit>;
-const Provided = Base.pipe(Layer.provide(AuditLive));
+const Provided = Base.pipe(Layer.provide([AuditLive, FetchHttpClient.layer]));
 ```
 
 The service is taken when the layer is built. Whoever sends a request does not provide it.
@@ -274,7 +277,10 @@ The service is taken when the layer is built. Whoever sends a request does not p
 
 A wrap is a function of a chain: `map` puts it around every chain of a list.
 
-```ts {6-7,9}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
@@ -283,7 +289,12 @@ declare const logged: Transport.Wrap;
 // a chain alone, and a chain with its transport
 const chains = [mainnet, base.pipe(Transport.webSocket("wss://base.example"))];
 
-const Chains = Transport.chains(chains.map(logged));
+const Chains = Transport.chains(chains.map(logged)).pipe(
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
+);
 // Layer<Transport.Chains>
 ```
 

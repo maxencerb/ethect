@@ -10,13 +10,18 @@ the node does not know it.
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const receipt = await Eth.getTransactionReceipt(
   "0xa23b52004fe574000765fbe20a311b2785a318c9dbe6b0bf6a4c1f8936f57ff3",
-).pipe(Effect.provide(Transport.layer(anvil)), Effect.runPromise);
+).pipe(
+  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
 // receipt?.status: "success"
 // receipt?.gasUsed: 21000n
 // receipt?.blockNumber: 1n

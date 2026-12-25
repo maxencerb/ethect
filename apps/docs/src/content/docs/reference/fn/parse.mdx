@@ -9,6 +9,7 @@ Builds one function from its human-readable signature.
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Fn, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -22,7 +23,11 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 // balanceOf(args_0: Address): one `eth_call`
 const balance = await balanceOf(USER)
   .at(USDC)
-  .pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
+  .pipe(
+    Effect.provide(Transport.layer(mainnet)),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.runPromise,
+  );
 ```
 
 Arguments are positional and have no names: `balanceOf(args_0: Address)`. For named

@@ -27,9 +27,10 @@ const post = (data: Uint8Array) =>
 const data = new TextEncoder().encode("The transactions of the last hour");
 const hash = await post(data).pipe(Effect.provide(Script), Effect.runPromise);
 ```
-```ts title="script.ts" {7-11,17}
+```ts title="script.ts"
 import cKzg from "c-kzg";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Blob, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -47,7 +48,7 @@ export const Script = Layer.mergeAll(
   Kzg,
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 </Files>
 
@@ -66,6 +67,7 @@ the data.
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Blob, type Hash } from "@ethect/core";
 
 const read = (hash: Hash.Hash) =>
@@ -75,7 +77,10 @@ const read = (hash: Hash.Hash) =>
   });
 
 const program = (hash: Hash.Hash) =>
-  read(hash).pipe(Effect.provide(Blob.beacon("https://beacon.example")));
+  read(hash).pipe(
+    Effect.provide(Blob.beacon("https://beacon.example")),
+    Effect.provide(FetchHttpClient.layer),
+  );
 ```
 
 **Store the data yourself if you need it for longer than 18 days.** Since the Fusaka upgrade, most

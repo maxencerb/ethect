@@ -77,8 +77,9 @@ export const Mine = Delegation.erc7821(
   Address.makeUnsafe("0xb5Ad7B96A42bF7EA91880D2E98631fC361B90fB5"),
 );
 ```
-```ts title="script.ts" {8}
+```ts title="script.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Mine } from "./my-account";
@@ -87,7 +88,7 @@ import { Mine } from "./my-account";
 export const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(Delegation.batching(Mine)),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 ```ts title="deploy.ts"
 import { Effect } from "effect";
@@ -535,7 +536,7 @@ Three things to know before the contract holds money: a stranger gets nothing, t
 the next day it is full again. On a node of your machine, with the contract really deployed:
 
 <Files>
-```ts title="account.test.ts" collapse={1-15} {37,53-56,83-86,88-89}
+```ts title="account.test.ts" collapse={1-15}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";

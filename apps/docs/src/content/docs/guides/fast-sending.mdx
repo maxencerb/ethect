@@ -8,8 +8,9 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
-```ts title="bot.ts" {29-32,35-51}
+```ts title="bot.ts"
 import { Effect, Layer, Result, Stream } from "effect";
+import { Socket } from "effect/socket";
 import {
   Abi,
   Address,
@@ -33,7 +34,7 @@ const ORACLE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 const Bot = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 // Every field set: nothing is estimated.
 // After the first send, nothing is asked.
@@ -188,15 +189,16 @@ On Optimism, Base and similar rollups, a fee for writing to Ethereum comes on to
 A local signer hands its signed bytes to `Tx.Broadcast`. By default that is
 `eth_sendRawTransaction` on your node. Replace it to send through a private relay.
 
-```ts title="relay.ts" {14-17}
+```ts title="relay.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Hex, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Relay = Transport.layer(
   mainnet.pipe(Transport.http("https://relay.example")),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 /**
  * Signed bytes go to the relay, which is built once.

@@ -41,8 +41,10 @@ You need four things:
   </TabItem>
 </Tabs>
 
-```ts title="wallet.ts" {18-20,30,36,61-62}
+```ts title="wallet.ts"
 import { Effect, Layer, ManagedRuntime, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Signer, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Wallet } from "@ethect/walletconnect/wallet";
@@ -92,7 +94,10 @@ const App = Layer.effectDiscard(
   ),
   Layer.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
   Layer.provide(Wallets.storage), // where sessions are kept
-  // how a socket is opened
+  Layer.provide([
+    FetchHttpClient.layer, // the nodes are asked over HTTP
+    Socket.layerWebSocketConstructorGlobal, // the relay, over a socket
+  ]),
 );
 
 export const runtime = ManagedRuntime.make(App);
@@ -255,7 +260,7 @@ Name it in the offer, next to those of [`Wallet.methods`](/walletconnect/wallet/
 [`request.answerWith`](/walletconnect/wallet/request/#answerwith), which gives your work the same
 guarantees.
 
-```ts {8,17-19}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -285,7 +290,7 @@ Both sides run in one program over [`Relay.memory`](/walletconnect/relay/#memory
 [`Wallet.unattended`](/walletconnect/wallet/#unattended) says yes to everything, which also gives an app a
 wallet for its tests.
 
-```ts {16-19,22}
+```ts
 import { Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Signer } from "@ethect/core";

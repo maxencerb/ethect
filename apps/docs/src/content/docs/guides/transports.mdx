@@ -18,15 +18,16 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 /** A read of a contract. It names no node: it runs over any transport. */
 export const supply = Erc20(USDC).totalSupply();
 ```
-```ts title="main.ts" {6-8,10}
-import { Effect } from "effect";
+```ts title="main.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { supply } from "./supply";
 
 const Http = Transport.layer(
   mainnet.pipe(Transport.http("https://ethereum-rpc.publicnode.com")),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const total = await supply.pipe(Effect.provide(Http), Effect.runPromise);
 ```
@@ -57,11 +58,15 @@ Three things make the layer of `main.ts`.
 
 A chain alone is asked over HTTP, at its public URL.
 
-```ts {4}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Public = Transport.layer(mainnet);
+const Public = Transport.layer(mainnet).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 A public URL is rate limited. It is for trying something: an application gives its own.
@@ -71,7 +76,9 @@ A public URL is rate limited. It is for trying something: an application gives i
 A page often has a URL in production and none on a new machine. When the URL is absent, leave
 the transport out: the chain is then read at its public URL.
 
-```ts {8}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -81,7 +88,7 @@ declare const url: string | undefined;
 
 const chain = url ? mainnet.pipe(Transport.http(url)) : mainnet;
 
-const Node = Transport.layer(chain);
+const Node = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 By default, Vite types its variables as `any`, so the code compiles without the condition. An
@@ -92,13 +99,15 @@ allows it.
 On a server or in a script, [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) reads
 the variable itself. The URL is a secret, so no failure or log shows it.
 
-```ts {5}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Node = Transport.layer(
   mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 A variable that is not set fails the layer with `TransportUnknownChain`, which names it.
@@ -119,9 +128,9 @@ Start with HTTP. Move to a socket when you need events pushed, or a
 
 ### HTTP
 
-`main.ts` above. The transport POSTs each call with the `fetch` of the platform.
+`main.ts` above. The transport POSTs each call with the `HttpClient` you provide.
 [Headers](/reference/transport/http/#headers-and-authentication),
-[batching](/rpc/guides/batching/) and [another HTTP client](/reference/transport/http/#httpclient)
+[batching](/rpc/guides/batching/) and [another HTTP client](/reference/transport/http/#another-client)
 are on the [`Transport.http`](/reference/transport/http/) page.
 
 The same line works in a page. Public nodes accept requests from any site. Your own Geth node
@@ -129,15 +138,16 @@ needs `--http.corsdomain`, and `--ws.origins` for a WebSocket.
 
 ### WebSocket
 
-```ts {6-8}
-import { Effect } from "effect";
+```ts
+import { Effect, Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { supply } from "./supply";
 
 const WebSocket = Transport.layer(
   mainnet.pipe(Transport.webSocket("wss://ethereum-rpc.publicnode.com")),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const total = await supply.pipe(Effect.provide(WebSocket), Effect.runPromise);
 ```
@@ -196,7 +206,9 @@ pipe the chain into [`Transport.eip1193(provider)`](/reference/transport/eip1193
 [`Transport.fallback`](/reference/transport/fallback/) makes one transport of several. A chain
 is piped into it as into any other.
 
-```ts {4-8}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -207,7 +219,7 @@ const Mainnet = Transport.layer(
       Transport.http("https://ethereum-rpc.publicnode.com"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 - **The first node is asked.** When it fails as a node fails (it is not reached, it answers
@@ -268,13 +280,16 @@ runs is decided at the edge: the four examples above run the same value.
 The type of a program says what it needs. A read needs a `Transport`. A program that
 subscribes needs `Subscriptions` as well, and providing HTTP alone to it is a compile error.
 
-```ts {9-10}
-import { Effect, Stream } from "effect";
+```ts
+import { Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Http = Transport.layer(mainnet);
+const Http = Transport.layer(mainnet).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 const heads = Stream.runDrain(Eth.subscribe.newHeads());
 
 // @ts-expect-error HTTP cannot push: the program still needs Subscriptions
@@ -286,15 +301,16 @@ Effect.runPromise(heads.pipe(Effect.provide(Http)));
 A layer is built where it is provided. Two runs that each provide the transport build two
 transports: two WebSocket connections, or two HTTP batchers that cannot share a batch.
 
-```ts {10-11}
-import { ManagedRuntime } from "effect";
+```ts
+import { Layer, ManagedRuntime } from "effect";
+import { Socket } from "effect/socket";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { supply } from "./supply";
 
 const WebSocket = Transport.layer(
   mainnet.pipe(Transport.webSocket("wss://ethereum-rpc.publicnode.com")),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 // One runtime, one connection, for as long as the app lives.
 const runtime = ManagedRuntime.make(WebSocket);
@@ -318,13 +334,15 @@ No transport records anything by itself. [`Transport.measured`](/reference/trans
 is piped after the one to measure: each request is then a span named `transport` and its
 method, counted and timed, with how it ended, its chain and the name of its transport.
 
-```ts {5}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Mainnet = Transport.layer(
   mainnet.pipe(Transport.http("https://rpc.example.com"), Transport.measured),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 | Wrap | Records | For each |
@@ -334,7 +352,9 @@ const Mainnet = Transport.layer(
 
 The second is for a transport that pushes, and goes with the first:
 
-```ts {7-8}
+```ts
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -344,7 +364,7 @@ const Mainnet = Transport.layer(
     Transport.measured,
     Transport.measuredSubscriptions,
   ),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 ```
 
 Each is asked for on its own, so a program over HTTP that measures its requests ships no code

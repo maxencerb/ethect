@@ -10,6 +10,7 @@ want: it starts again where it stopped.
 
 ```ts title="indexer.ts"
 import { Effect, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc4626, Ev, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -45,7 +46,11 @@ const indexer = Ev.pages(Deposit, {
   confirmations: 64,
 }).pipe(Stream.runForEach((page) => Effect.sync(() => store.save(page))));
 
-await indexer.pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
+await indexer.pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
 ```
 
 - **`Ev.pages`** is a stream: many values over time, where an `Effect` is one. It does not end
@@ -96,7 +101,7 @@ A read that fails is [asked again](/guides/transports/#when-a-node-fails) for ab
 seconds. A node that is away for longer ends the stream with a `TransportError`. To go on by
 itself, the indexer says when to ask again:
 
-```ts title="patient.ts" {11}
+```ts title="patient.ts"
 import { Effect, Schedule, Stream } from "effect";
 import { type Address, Ev } from "@ethect/core";
 import { Deposit, store } from "./indexer";

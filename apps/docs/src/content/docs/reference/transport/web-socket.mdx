@@ -8,15 +8,16 @@ when the connection drops and keeps an idle connection alive.
 
 ## Usage
 
-```ts {6-8}
-import { Effect, Stream } from "effect";
+```ts
+import { Effect, Layer, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const WebSocket = Transport.layer(
   anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const program = Effect.gen(function* () {
   const chainId = yield* Eth.chainId();
@@ -32,29 +33,23 @@ const result = await program.pipe(Effect.provide(WebSocket), Effect.runPromise);
 [chain](/reference/chain/) is piped into it, and
 [`Transport.layer`](/reference/transport/layer/) gives the layer of that chain.
 
-It opens the global `WebSocket`, which browsers, Node 22 and later, Bun and Deno have. The call and
-the subscription travel on the same connection.
+`Socket.layerWebSocketConstructorGlobal` uses the global `WebSocket`, which browsers, Node 22
+and later, Bun and Deno have. The call and the subscription travel on the same connection.
 
 ### On Node, with the `ws` package
 
 `@effect/platform-node` has a constructor backed by the `ws` package, for a runtime without
-the global or when you need what `ws` adds. Give it to
-[`Transport.WebSocketConstructor`](#websocketconstructor).
+the global or when you need what `ws` adds.
 
-```ts {8,12}
+```ts
 import { NodeWS } from "@effect/platform-node";
 import { Layer } from "effect";
-import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
-const Ws = Layer.effect(Transport.WebSocketConstructor)(
-  Socket.WebSocketConstructor,
-).pipe(Layer.provide(NodeWS.layerWebSocketConstructor));
-
 const WebSocket = Transport.layer(
   anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
-).pipe(Layer.provide(Ws));
+).pipe(Layer.provide(NodeWS.layerWebSocketConstructor));
 ```
 
 ### Give up instead of reconnecting forever
@@ -62,8 +57,9 @@ const WebSocket = Transport.layer(
 By default the transport tries to reconnect forever. Pass a schedule that ends to make calls
 and subscriptions fail once it is spent.
 
-```ts {6-8}
-import { Schedule } from "effect";
+```ts
+import { Layer, Schedule } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -72,7 +68,9 @@ const node = Transport.webSocket("ws://127.0.0.1:8545", {
   reconnect: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(5)]),
 });
 
-const WebSocket = Transport.layer(anvil.pipe(node));
+const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 ```
 
 A subscription that must not miss an item needs this: see
@@ -80,12 +78,13 @@ A subscription that must not miss an item needs this: see
 
 ## Returns
 
-`Transport.Connector<never, Transport | Subscriptions>`
+`Transport.Connector<WebSocketConstructor, Transport | Subscriptions>`
 
 A function from a chain to that chain with its transport:
 `chain.pipe(Transport.webSocket(url))`. The transport provides
 [`Transport`](/reference/transport/#transport) and
-[`Subscriptions`](/reference/transport/#subscriptions), and needs nothing.
+[`Subscriptions`](/reference/transport/#subscriptions), and needs a `WebSocketConstructor`:
+what opens a socket.
 
 It is no layer by itself. [`Transport.layer`](/reference/transport/layer/) and
 [`Transport.chains`](/reference/transport/chains/) take the chain it gives, and it is a
@@ -101,13 +100,15 @@ holds the subscriptions.
 The WebSocket endpoint, `ws://` or `wss://`: a `string`, a `URL`, or a
 `Redacted<string>` for a URL that is a secret.
 
-```ts {5}
+```ts
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const WebSocket = Transport.layer(
   mainnet.pipe(Transport.webSocket("wss://rpc.example.com/ws")),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 ```
 
 A `Redacted` URL, such as one with an API key in it, is a secret: it is unwrapped only where
@@ -144,8 +145,9 @@ public WebSocket URL to fall back to: give one, or use
 | `keepAlive` | a `Duration` input, or `false` | `"30 seconds"` | How often `net_version` is called to keep the connection open. `false` turns it off. |
 | `timeout` | a `Duration` input | `"30 seconds"` | How long the node has to answer one request. `"Infinity"` is no limit. The wait for a connection counts. |
 
-```ts {6-7}
-import { Schedule } from "effect";
+```ts
+import { Layer, Schedule } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -154,47 +156,30 @@ const node = Transport.webSocket("ws://127.0.0.1:8545", {
   keepAlive: "10 seconds",
 });
 
-const WebSocket = Transport.layer(anvil.pipe(node));
+const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 ```
 
 ## webSocketFromEnv
 
-`(name: string, options?: Transport.SocketOptions) => Transport.Connector<never, Transport | Subscriptions>`
+`(name: string, options?: Transport.SocketOptions) => Transport.Connector<WebSocketConstructor, Transport | Subscriptions>`
 
 `Transport.webSocket` to the URL in a variable of the environment.
 
-```ts {5}
+```ts
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const WebSocket = Transport.layer(
   mainnet.pipe(Transport.webSocketFromEnv("RPC_WS_URL")),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 ```
 
 The variable is read, and one that is missing or wrong is named, as with
 [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv).
-
-## WebSocketConstructor
-
-`Context.Reference<(url: string, options?) => WebSocket>`
-
-What opens a socket: `new WebSocket(url)` of the platform by default. Give another one to the
-layer to use the `ws` package, or the fake of a test. The layers of
-[`@ethect/walletconnect`](/walletconnect/) open theirs with it too.
-
-```ts {4-7}
-import { Layer } from "effect";
-import { Transport } from "@ethect/core";
-
-const Logged = Layer.succeed(Transport.WebSocketConstructor)((url) => {
-  console.log("a socket is opened");
-  return new WebSocket(url);
-});
-```
-
-Effect has a service of the same name, `Socket.WebSocketConstructor`. ethect does not ask for it:
-[the example above](#on-node-with-the-ws-package) gives it here.
 
 ## Behavior
 

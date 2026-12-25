@@ -9,11 +9,15 @@ A bundler is a server that takes the operations of smart accounts and puts them 
 give one as you give a node, with its own URL.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler } from "@ethect/core/erc4337";
 
-const App = Bundler.layer(base.pipe(Transport.httpFromEnv("BUNDLER_URL")));
+const App = Bundler.layer(base.pipe(Transport.httpFromEnv("BUNDLER_URL"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 Take a bundler that serves your chain and the entry point of your account: 0.6 for Coinbase, 0.8
@@ -31,7 +35,7 @@ for `simple7702`. [`supportedEntryPoints`](#ask) tells you.
 ## layer
 
 `Bundler.layer(chain, options?)` gives a `Layer<Bundler, Transport.UnknownChain, R>`. `R` is
-what the connector needs: nothing for `Transport.http`.
+what the connector needs: an `HttpClient` for `Transport.http`.
 
 - **chain**: a chain with a [connector](/reference/transport/). Retries, headers and
   [`fallback`](/reference/transport/fallback/) over two services work as for a node.
@@ -66,7 +70,8 @@ Name one to save the first questions, or write your own `Bundler.Fees`: an effec
 `maxFeePerGas` and `maxPriorityFeePerGas`.
 
 ```ts
-import { Effect, type Redacted } from "effect";
+import { Effect, Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler } from "@ethect/core/erc4337";
@@ -81,7 +86,7 @@ const generous = (url: Redacted.Redacted<string>) =>
         maxFeePerGas: fees.maxFeePerGas + more,
       };
     }),
-  });
+  }).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 For one operation, give the fees to the send:
