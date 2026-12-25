@@ -138,17 +138,14 @@ const fields = (value: unknown, key: string): Readonly<Record<string, unknown>> 
  * read is left out, one chain at a time. The answer may be the hash of a payment, and stands.
  */
 export const told = (data: unknown) => {
-  const chains = fields(data, "chains");
   const capabilities = fields(data, "capabilities");
   return {
-    ...(chains && {
-      chains: Object.entries(chains).flatMap(([key, url]) => {
-        const id = Number(key);
-        return Number.isSafeInteger(id) && Predicate.isString(url)
-          ? // the URL may hold a key of the wallet's own
-            [{ id, url: Redacted.make(url) }]
-          : [];
-      }),
+    chains: Object.entries(fields(data, "chains") ?? {}).flatMap(([key, url]) => {
+      const id = Number(key);
+      return Number.isSafeInteger(id) && Predicate.isString(url)
+        ? // the URL may hold a key of the wallet's own
+          [{ id, url: Redacted.make(url) }]
+        : [];
     }),
     ...(capabilities && { capabilities }),
   };

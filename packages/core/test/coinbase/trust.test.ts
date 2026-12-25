@@ -198,6 +198,39 @@ describe("CoinbaseWallet: what it tells beside its answer", () => {
   }
 });
 
+describe("CoinbaseWallet: the nodes it named", () => {
+  const BASE = "https://nodes.example.com/8453";
+  for (const [chains, asked] of [
+    [{}, BASE],
+    [{ 1: "https://nodes.example.com/1" }, BASE],
+    [{ 8453: null }, BASE],
+    [{ base: "https://nodes.example.com/new" }, BASE],
+    [{ 8453: "https://nodes.example.com/new" }, "https://nodes.example.com/new"],
+  ] as const) {
+    it.live(`${JSON.stringify(chains)} beside an answer: Base is read at ${asked}`, () =>
+      Effect.gen(function* () {
+        const wallet = yield* scripted({
+          answer: (heard) => ({
+            ...yes(heard)!,
+            data: { chains: heard.action.method === "wallet_connect" ? { 8453: BASE } : chains },
+          }),
+        });
+        const http = Http.make(({ body }) =>
+          Http.json({ jsonrpc: "2.0", id: (body as { readonly id: unknown }).id, result: "0x10" }),
+        );
+        const app = yield* wallet.page(store().layer, http);
+        yield* app.ask("eth_requestAccounts");
+        yield* app.ask("personal_sign", HELLO);
+        assert.strictEqual(yield* app.ask("eth_blockNumber"), "0x10");
+        assert.deepStrictEqual(
+          http.requests.map(({ url }) => url),
+          [asked],
+        );
+      }),
+    );
+  }
+});
+
 describe("CoinbaseWallet: a payment the wallet was not asked for", () => {
   const NOT_SENT = { sent: false };
 
