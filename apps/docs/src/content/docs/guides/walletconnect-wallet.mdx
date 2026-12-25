@@ -308,43 +308,22 @@ Permit2.
 
 ### The most it can cost
 
-The fee of a transaction is found when it is sent, which is too late to show it. Find it before the question
-instead, and set it in `ask.fields`:
+The fee of a transaction is found when it is sent, which is too late to show it.
+[`Wallet.estimate`](/walletconnect/wallet/request/#estimate) finds it before the question, and sets it in the request:
 
-```ts {15-17,19,21-24}
+```ts
 import { Effect } from "effect";
-import { Transport } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
 import { Wallet } from "@ethect/walletconnect/wallet";
 import { title } from "./title";
 
 declare const confirm: (text: string) => Effect.Effect<boolean>;
 
-const priced = (request: Wallet.Request) =>
-  Effect.gen(function* () {
-    const { ask } = request;
-    if (ask._tag !== "Transaction" || !ask.sends) return request;
-    const { call, fields, from } = ask;
-    // The app may have set `gas`, to any number.
-    const gas =
-      fields.gas ??
-      (yield* Eth.estimateGas({ ...call, from, to: call.to ?? null }));
-    // Twice the price of now: it still holds if the price goes up meanwhile.
-    const maxFeePerGas = 2n * (yield* Eth.gasPrice());
-    // Your signer uses what is set here, and finds the rest.
-    return {
-      ...request,
-      ask: { ...ask, fields: { ...fields, gas, maxFeePerGas } },
-    };
-  }).pipe(
-    Transport.on(request.chainId),
-    Effect.timeout("5 seconds"),
-    Effect.orElseSucceed(() => request),
-    // `title` says that the fee is not known
-  );
-
 export const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
-  const request = yield* priced(asked);
+  const { request } = yield* Wallet.estimate(asked).pipe(
+    Effect.timeout("5 seconds"),
+    // `title` says that the fee is not known
+    Effect.orElseSucceed(() => ({ request: asked })),
+  );
   const yes = yield* confirm(yield* title(request));
   yield* yes === true ? Wallet.answer(request) : request.reject;
 });

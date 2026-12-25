@@ -59,17 +59,15 @@ const onProposal = (proposal: Wallet.Proposal) =>
 
 /** What a request asks, in words. The request that comes with them is the one to sign. */
 const read = Effect.fnUntraced(function* (request: Wallet.Request) {
-  const { ask, chainId, session } = request;
+  const { ask, session } = request;
   switch (ask._tag) {
     case "Message":
       return { request, words: message(ask, session.app) };
     case "TypedData":
       return { request, words: typedData(ask.data) };
     case "Transaction":
-    case "Calls": {
-      const read = yield* calls(ask, chainId);
-      return { request: { ...request, ask: read.ask }, words: read.words };
-    }
+    case "Calls":
+      return yield* calls(request, ask);
     default: {
       const warnings = [`It asks for ${Wallet.visible(request.method)}`];
       return { request, words: { title: "This wallet cannot do this", warnings, facts: [] } };

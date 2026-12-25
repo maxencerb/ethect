@@ -22,6 +22,7 @@ export const requests = Wallet.requests;
 export const asks = Stream.map(Wallet.requests, ({ ask }) => ask);
 export const messages = Stream.map(asks, (ask) => (ask._tag === "Message" ? ask : undefined));
 export const answer = Wallet.answer;
+export const costs = Stream.mapEffect(Wallet.requests, Wallet.estimate);
 export const handled = Stream.mapEffect(Wallet.requests, Wallet.handle);
 export const answerWith = <R>(
   request: Wallet.Request,

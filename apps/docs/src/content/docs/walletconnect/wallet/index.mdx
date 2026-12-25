@@ -51,6 +51,7 @@ const wallet = Wallet.run({ onProposal, onRequest });
 | [`Wallet.requests`](#requests) | stream | What apps ask, until it is answered. |
 | [`Wallet.Request`](/walletconnect/wallet/request/) | type | One of them: `ask`, `answerWith`, `reject`. |
 | [`Wallet.Ask`](/walletconnect/wallet/request/#ask) | type | What it asks, read: a message, typed data, a transaction, calls. |
+| [`Wallet.estimate(request)`](/walletconnect/wallet/request/#estimate) | function | What it costs, before the user says yes. |
 | [`Wallet.answer(request)`](/walletconnect/wallet/request/#answer) | function | Does what is asked, once, and tells the app. |
 | [`Wallet.handle(request)`](/walletconnect/wallet/request/#handle) | function | Does what is asked, and tells nobody. |
 | [`Wallet.visible(text)`](#visible) | function | A text with nothing hidden in it. |

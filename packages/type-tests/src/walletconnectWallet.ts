@@ -1,5 +1,13 @@
 /** A wallet on WalletConnect as an application writes it: its layers, a proposal, a request. */
-import { type Address, type Call, type Hex, Signer, Transport, type Tx } from "@ethect/core";
+import {
+  type AbiError,
+  type Address,
+  type Call,
+  type Hex,
+  Signer,
+  Transport,
+  type Tx,
+} from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -94,6 +102,23 @@ expectType<
   Same<
     ReturnType<typeof handled>,
     Effect.Effect<object | string | number | boolean | null, Wallet.Refusal, Needs>
+  >
+>();
+
+export const cost = (request: Wallet.Request) => Wallet.estimate(request);
+expectType<
+  Same<
+    ReturnType<typeof cost>,
+    Effect.Effect<
+      { readonly fee: bigint; readonly maxFee: bigint; readonly request: Wallet.Request },
+      | Tx.Reverted<never>
+      | Tx.Unsupported
+      | Signer.Error
+      | AbiError.AbiError
+      | Transport.Error
+      | Transport.UnknownChain,
+      Transport.Chains
+    >
   >
 >();
 

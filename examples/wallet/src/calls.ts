@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import { Address, Amount, Call, type Chain, Transport, Tx } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-import type { Wallet } from "@ethect/walletconnect/wallet";
+import { Wallet } from "@ethect/walletconnect/wallet";
 import { amountOf, isKnown, isUnlimited, nameOf } from "./tokens.ts";
 import { chainOf, short, type Words } from "./words.ts";
 
@@ -80,23 +79,13 @@ const effects = (
   return { facts, parts, isWhole: unread.length === 0 };
 };
 
-/** The most a transaction can cost beside what it sends, set in it: the signer goes no higher. */
-const priced = Effect.fnUntraced(function* (ask: Asked, limits: ReadonlyArray<bigint>) {
-  const price = 2n * (yield* Eth.gasPrice()); // it still holds if the price goes up meanwhile
-  if (ask._tag === "Calls") return { ask, fee: price * limits.reduce((sum, gas) => sum + gas, 0n) };
-  const gas = ask.fields.gas ?? limits[0]!; // an app may set any number: the fee shown says it
-  return {
-    ask: { ...ask, fields: { ...ask.fields, gas, maxFeePerGas: price } },
-    fee: price * gas,
-  };
-});
-
 /**
- * One call or several, run on the node of the chain without sending them. Gives the words, and the ask
- * with its fee, which is the one to sign.
+ * One call or several, run on the node of the chain without sending them. Gives the words, and the
+ * request with its fee, which is the one to sign.
  */
-export const calls = (ask: Asked, chainId: number) =>
+export const calls = (request: Wallet.Request, ask: Asked) =>
   Effect.gen(function* () {
+    const { chainId } = request;
     const list = ask._tag === "Calls" ? ask.calls : [ask.call];
     const chain = chainOf(chainId)!; // a session has no other
     const coin = chain.nativeCurrency.symbol;
@@ -116,13 +105,13 @@ export const calls = (ask: Asked, chainId: number) =>
     const held = yield* Call.balance(ask.from).pipe(Effect.timeout("5 seconds"), Effect.option);
     if (held._tag === "Some" && held.value < spent) {
       const missing = `It takes ${Amount.format(spent, 18)} ${coin}, and you hold ${Amount.format(held.value, 18)}`;
-      return { ask, words: { title: "You cannot pay this", warnings: [missing], facts: targets } };
+      const words = { title: "You cannot pay this", warnings: [missing], facts: targets };
+      return { request, words };
     }
 
     const run = yield* Effect.result(
-      Effect.gen(function* () {
-        const preview = yield* Tx.preview(list, { from: ask.from, metadata: true });
-        return { preview, ...(yield* priced(ask, preview.gas)) };
+      Effect.all([Tx.preview(list, { from: ask.from, metadata: true }), Wallet.estimate(request)], {
+        concurrency: "unbounded",
       }).pipe(Effect.timeout("10 seconds")),
     );
     if (run._tag === "Failure") {
@@ -144,12 +133,12 @@ export const calls = (ask: Asked, chainId: number) =>
         ...quote,
         yes: "Send anyway",
       };
-      return { ask, words };
+      return { request, words };
     }
 
-    const { ask: asked, fee, preview } = run.success;
+    const [preview, cost] = run.success;
     const { facts, isWhole, parts } = effects(list, preview, coin);
-    const isShort = held._tag === "Some" && held.value < spent + fee;
+    const isShort = held._tag === "Some" && held.value < spent + cost.maxFee;
     const warnings = [
       ...(isWhole
         ? []
@@ -169,12 +158,12 @@ export const calls = (ask: Asked, chainId: number) =>
             ? "Run a contract that moves nothing we can see"
             : "Nobody can say what this does",
       warnings,
-      facts: [...targets, ...facts, feeOf(fee, ask._tag === "Calls", chain)],
+      facts: [...targets, ...facts, feeOf(cost.maxFee, ask._tag === "Calls", chain)],
       ...quote,
       yes: isWhole ? "Send" : "Send anyway",
     };
-    return { ask: asked, words };
-  }).pipe(Transport.on(chainId));
+    return { request: cost.request, words };
+  }).pipe(Transport.on(request.chainId));
 
 /** The fee, rounded up. That of several calls is set by the signer, later: it cannot be promised. */
 const feeOf = (wei: bigint, isGuess: boolean, chain: Chain.Any) => {

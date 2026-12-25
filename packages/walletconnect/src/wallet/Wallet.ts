@@ -28,6 +28,7 @@ export { WalletConnectError as Error } from "../protocol/errors.ts";
 export { Refusal } from "../protocol/messages.ts";
 export type { Metadata } from "../protocol/metadata.ts";
 export { visible } from "../protocol/visible.ts";
+export { estimate } from "./estimate.ts";
 export { answer, handle } from "./handle.ts";
 export { methods } from "./methods.ts";
 export { run } from "./run.ts";
