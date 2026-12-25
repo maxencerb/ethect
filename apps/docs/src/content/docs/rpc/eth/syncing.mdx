@@ -77,6 +77,7 @@ None.
 - **`false` on a development node.** anvil has nothing to sync and answers `false`.
 - **Three fields are kept.** A node that reports more than the three block numbers still
   decodes. The extra fields are not in the result.
+- **At least one of them is there.** An answer that names no block fails with a `CodecError`.
 - **To be told when it changes**, use
   [`Eth.subscribe.syncing`](/rpc/eth/subscribe/syncing/) instead of asking again.
 

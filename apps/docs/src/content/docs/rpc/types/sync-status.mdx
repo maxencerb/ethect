@@ -46,13 +46,15 @@ const left = ({ currentBlock, highestBlock }: SyncStatus.Progress) =>
 | Field | Type | Notes |
 | --- | --- | --- |
 | `startingBlock` | `bigint` (optional) | the block the sync started from. Erigon 2 leaves it out. |
-| `currentBlock` | `bigint` (optional) | the block the node has reached. Arbitrum counts messages and gives none of the three. |
+| `currentBlock` | `bigint` (optional) | the block the node has reached. The only one Arbitrum gives, as `blockNum`. |
 | `highestBlock` | `bigint` (optional) | the block the node is syncing towards. A Cosmos chain does not know it. |
 
 ## Behavior
 
 - **`false`, never `true`.** A node in sync answers `false`. A node that is syncing answers the
   progress object, not `true`: compare with `=== false` to narrow the type.
+- **At least one block.** An object with none of the three is refused with a `CodecError`: it
+  does not say how far the node is. `{ syncing: false }` is read as `false`.
 - **Other fields are dropped.** A node that reports more than these three still decodes. The
   extra fields are not in the result.
 - **Numbers.** The three fields are block numbers, so they are `bigint`. See
