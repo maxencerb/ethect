@@ -3,7 +3,7 @@
 "@ethect/walletconnect": minor
 ---
 
-**Nothing else asks for an `HttpClient` or a `WebSocketConstructor`.** `Ens.layer`, `Call.ccipRead`, `SafeQueue.layer`, `Blob.beacon`, `CoinbaseWallet.layer`, `TestCoinbase`, `WalletConnect.layer`, `Wallet.layer` and `Relay.webSocket` use the `fetch` and the `WebSocket` of the platform.
+**Nothing else asks for an `HttpClient` or a `WebSocketConstructor`.** `Ens.layer`, `Call.ccipRead`, `SafeQueue.hosted`, `Blob.beacon`, `CoinbaseWallet.layer`, `TestCoinbase`, `WalletConnect.layer`, `Wallet.layer` and `Relay.webSocket` use the `fetch` and the `WebSocket` of the platform.
 
 ```ts
 // before
@@ -22,4 +22,4 @@ const Live = WalletConnect.layer(options).pipe(Layer.provide(Wallets.storage));
 What breaks:
 
 - **A client or a constructor given to these layers is not asked any more.** Give a `fetch` in `FetchHttpClient.Fetch`, and a constructor in `Transport.WebSocketConstructor`.
-- A header for a queue of Safe goes in such a `fetch`, given to `SafeQueue.layer` alone.
+- A header for a queue service of your own is an option: `SafeQueue.at(url, { headers })`.

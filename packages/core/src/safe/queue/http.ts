@@ -24,8 +24,8 @@
  *
  * A post that is asked again may have arrived the first time: the service then says that it has it,
  * and that is what was asked. Once one answer was lost, whatever comes after it, a failure says
- * that the service may have the transaction (`mayHaveIt`). The API key goes to Safe's own hosts,
- * over https, and nowhere else. It is in no failure, and neither is a secret URL. No trace header
+ * that the service may have the transaction (`mayHaveIt`). The API key goes to the service of
+ * Safe{Wallet} alone. It is in no failure, and neither is a header or a secret URL. No trace header
  * is added: it would tell the service about the program, and a browser refuses a request that has
  * one.
  */
@@ -36,6 +36,7 @@ import {
   Layer,
   Option,
   Predicate,
+  Record,
   Redacted,
   Schedule,
   Schema,
@@ -48,18 +49,22 @@ import { nullish } from "../../internal/schema.ts";
 import * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
-import { attributesOf, reveal, throughout, withoutUrl } from "../../transport/url.ts";
+import {
+  attributesOf,
+  reveal,
+  throughout,
+  withoutCarried,
+  withoutUrl,
+} from "../../transport/url.ts";
 import { bytesOf, operationOf } from "../hash.ts";
 import type * as Safe from "../Safe.ts";
-import type { Entry, Options } from "../SafeQueue.ts";
+import type { AtOptions, Entry, HostedOptions, Origin, Queued } from "../SafeQueue.ts";
 import { byKey, pack, read as readSignature } from "../signatures.ts";
 import { ofEntry } from "../transaction.ts";
 import { SafeQueue } from "./service.ts";
 
-const DEFAULT = "https://api.safe.global/queue";
-
-/** The hosts of Safe that take its API keys. */
-const HOSTS = ["api.safe.global", "api.5afe.dev"];
+/** The service of Safe{Wallet}: the one place its API key goes to. */
+const HOSTED = "https://api.safe.global/queue";
 
 /** How long one request has, its body included. */
 const TIMEOUT = "15 seconds";
@@ -147,7 +152,7 @@ const signatureOf = (confirmation: Safe.Confirmation) =>
 const bodyOf = (
   { chainId, fields, note, origin: own, safe }: Entry,
   signatures: ReadonlyArray<Hex.Hex>,
-  app: Options["origin"],
+  app: Origin | undefined,
 ) => {
   const origin = own ?? app;
   return {
@@ -220,28 +225,26 @@ const absolute = (url: string): string | undefined => {
   }
 };
 
-const isSafes = (url: string): boolean => {
-  try {
-    const { hostname, protocol } = new URL(url);
-    return protocol === "https:" && HOSTS.includes(hostname);
-  } catch {
-    return false;
-  }
-};
-
 /** A request to the service: a post when it has a body. */
 interface Requested {
   readonly at: string;
   readonly body?: unknown;
 }
 
+/** A service: where it is, what each request has, and the app that asks. */
+interface Service extends AtOptions {
+  readonly url: string | Redacted.Redacted<string>;
+  /** Set for the service of Safe{Wallet} alone. */
+  readonly hosted?: { readonly apiKey: Redacted.Redacted<string> | undefined };
+}
+
 /** What asks the service, whichever it is. */
 const asking = (
   spanned: (attributes: Record<string, string | number>) => Ask,
-  { apiKey, url = DEFAULT }: Options,
+  { headers, hosted, url }: Service,
 ) => {
   const base = absolute(reveal(url))?.replace(/\/+$/, "") ?? "";
-  const key = apiKey !== undefined && isSafes(base) ? apiKey : undefined;
+  const key = hosted?.apiKey;
   const ask = spanned(attributesOf(Redacted.isRedacted(url) ? url : base));
   /** What every request is made of: a post has a body, and nothing else has. */
   const requested = ({ body }: Requested): RequestInit => ({
@@ -249,13 +252,15 @@ const asking = (
     headers: {
       ...(body !== undefined && { "content-type": "application/json" }),
       ...(key !== undefined && { authorization: `Bearer ${Redacted.value(key)}` }),
+      ...Record.mapEntries(headers ?? {}, (value, name) => [name.toLowerCase(), reveal(value)]),
     },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
   const secrets: ReadonlyArray<(text: string) => string> = [
-    ...(apiKey === undefined
+    ...(key === undefined
       ? []
-      : [(text: string) => text.replaceAll(Redacted.value(apiKey) || "\0", "<redacted>")]),
+      : [(text: string) => text.replaceAll(Redacted.value(key) || "\0", "<redacted>")]),
+    withoutCarried(base, headers),
     ...(Redacted.isRedacted(url) ? [withoutUrl(url)] : []),
   ];
   const hidden = (text: string) => secrets.reduce((said, hide) => hide(said), text);
@@ -329,7 +334,7 @@ const asking = (
               _tag: "RateLimited",
               ...(reset !== undefined && { retryAt: DateTime.add(now, { seconds: reset }) }),
             },
-            `The queue service of the Safe had too many requests${why}${apiKey === undefined ? ". With an API key, the limits are higher" : ""}`,
+            `The queue service of the Safe had too many requests${why}${hosted !== undefined && key === undefined ? ". With an API key, the limits are higher" : ""}`,
           ),
         ),
       );
@@ -350,9 +355,11 @@ const asking = (
       return Effect.fail(
         failed(
           { _tag: "Unauthorized" },
-          key === undefined
-            ? `The queue service of the Safe wants an API key: ${said}`
-            : `The queue service of the Safe refuses this API key: ${said}`,
+          hosted === undefined
+            ? `The queue service of the Safe answered with HTTP status ${answer.status}, which asks for a header it was not given, or refuses the one it was: ${said}`
+            : key === undefined
+              ? `The queue service of the Safe wants an API key: ${said}`
+              : `The queue service of the Safe refuses this API key: ${said}`,
         ),
       );
     }
@@ -414,7 +421,7 @@ const parsed = Option.liftThrowable((text: string) => JSON.parse(text) as unknow
 // --- the queue ------------------------------------------------------------------------
 
 /** The queue of a service. Nothing is asked while it is built. */
-export const layer = (options: Options = {}): Layer.Layer<SafeQueue> =>
+const layer = (options: Service): Layer.Layer<SafeQueue> =>
   Layer.effect(SafeQueue)(
     Effect.map(askingInSpan, (spanned) => {
       const { clean, failed, get, post } = asking(spanned, options);
@@ -473,17 +480,20 @@ export const layer = (options: Options = {}): Layer.Layer<SafeQueue> =>
         );
       });
 
-      const complete = Effect.fnUntraced(function* (entry: Entry) {
+      /** Adds the signatures it does not have to a transaction it has. */
+      const complete = Effect.fnUntraced(function* (
+        entry: Entry,
+      ): Effect.fn.Return<Queued, SafeQueueError> {
         for (let round = 0; round < ROUNDS; round++) {
           const more = yield* lacking(entry);
-          if (more.length === 0) return;
+          if (more.length === 0) return round === 0 ? "Unchanged" : "Signed";
           const answer = yield* post(`/${entry.safeTxHash}/signatures`, {
             signatures: yield* Effect.forEach(more, signatureOf),
           });
-          if (answer.status !== 409 && keepsAll(answer, more)) return;
+          if (answer.status !== 409 && keepsAll(answer, more)) return "Signed";
         }
         const left = yield* lacking(entry);
-        if (left.length === 0) return;
+        if (left.length === 0) return "Signed";
         return yield* failed(
           { _tag: "Refused" },
           `The queue service of the Safe does not keep the signature of ${left.map(({ owner }) => owner).join(", ")}`,
@@ -500,7 +510,10 @@ export const layer = (options: Options = {}): Layer.Layer<SafeQueue> =>
               isLost = true;
             });
             // it has this transaction already, or answered as no queue does
-            if (answer.status === 409 || !keeps(answer, entry.safeTxHash)) yield* complete(entry);
+            const isNew = answer.status !== 409 && keeps(answer, entry.safeTxHash);
+            const queued = isNew ? "Added" : yield* complete(entry);
+            // the post whose answer was lost may be the one that added it
+            return isLost && !isNew ? "Unknown" : queued;
           }).pipe(
             Effect.mapError((error) =>
               isLost ? new SafeQueueError({ ...plainOf(error), mayHaveIt: true }) : error,
@@ -540,3 +553,13 @@ export const layer = (options: Options = {}): Layer.Layer<SafeQueue> =>
       };
     }),
   );
+
+/** The service of Safe{Wallet}. */
+export const hosted = ({ apiKey, ...options }: HostedOptions = {}): Layer.Layer<SafeQueue> =>
+  layer({ ...options, url: HOSTED, hosted: { apiKey } });
+
+/** A service of your own. */
+export const at = (
+  url: string | Redacted.Redacted<string>,
+  options: AtOptions = {},
+): Layer.Layer<SafeQueue> => layer({ ...options, url });

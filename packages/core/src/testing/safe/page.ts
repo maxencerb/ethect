@@ -381,6 +381,8 @@ export const open = Effect.fnUntraced(function* (options: Options = {}) {
   const statuses = {
     Confirming: "AWAITING_CONFIRMATIONS",
     Confirmed: "AWAITING_EXECUTION",
+    // Safe's service calls it so until it has seen the execution
+    NonceUsed: "AWAITING_EXECUTION",
     Executed: "SUCCESS",
     Failed: "FAILED",
     Replaced: "CANCELLED",

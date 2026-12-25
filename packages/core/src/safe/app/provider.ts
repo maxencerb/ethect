@@ -265,6 +265,7 @@ export const make: (
     const statusCodes = {
       Confirming: 100,
       Confirmed: 100,
+      NonceUsed: 100,
       Executed: 200,
       Failed: 500,
       Replaced: 400,

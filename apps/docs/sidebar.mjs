@@ -442,6 +442,7 @@ export const parts = [
               { label: "Safe.signer, proposer", slug: "reference/safe/signer" },
               { label: "Safe.prepare, nextNonce", slug: "reference/safe/prepare" },
               { label: "Safe.waiting, describe", slug: "reference/safe/waiting" },
+              { label: "Safe.get", slug: "reference/safe/get" },
               { label: "Safe.sign", slug: "reference/safe/sign" },
               { label: "Safe.propose", slug: "reference/safe/propose" },
               { label: "Safe.execute", slug: "reference/safe/execute" },
