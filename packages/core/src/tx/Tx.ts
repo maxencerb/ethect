@@ -327,8 +327,14 @@ export declare namespace Handle {
    * `data` is then what that reverted with, and `call` is not read.
    *
    * `"dropped"` says that the calls will never be made, and that the signer proved it on the
-   * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
-   * that only gave up on them fails with `SignerError` `UnknownBatch`: they may still be mined.
+   * chain: something else took the nonce of a user operation, or of a Safe transaction, or deployed
+   * the account that the operation was to deploy. A signer that only gave up on them fails with
+   * `SignerError` `UnknownBatch`: they may still be mined.
+   *
+   * `replacedBy` is the transaction that took their place. A reorg can undo it, so `Tx.wait` asks
+   * the signer again for 15 seconds, and until that transaction is as deep as `confirmations`, with
+   * a block on top of its own. A signer that names none, since its proof is no transaction, answers
+   * for the depth itself.
    *
    * `logs` says which logs of its transaction are of these calls, for a signer whose calls share
    * a transaction with those of others, as in the bundle of a smart account: from the index
@@ -350,7 +356,7 @@ export declare namespace Handle {
         readonly undone?: string;
         readonly logs?: { readonly from: number; readonly to: number };
       }
-    | { readonly _tag: "dropped" };
+    | { readonly _tag: "dropped"; readonly replacedBy?: Hash.Hash };
 }
 
 /** The type of {@link pendingSchema}, under a name: the types built on it stay short. */

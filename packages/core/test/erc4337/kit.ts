@@ -3,7 +3,7 @@ import { Clock, Duration, Effect, Layer, Redacted, Schedule } from "effect";
 import { Bundler, SmartAccount } from "../../src/erc4337.ts";
 import { type Address, Signer, Transport, TransportError, type Tx } from "../../src/index.ts";
 import { chainOf, register } from "../../src/internal/chain.ts";
-import { Anvil } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
 import { Token } from "../contract/definitions.ts";
@@ -51,6 +51,14 @@ export const Mine = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
 /** The same, with a bundler that sends each operation at once. */
 export const Owned = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
   Mine(index, options).pipe(Layer.provide(TestBundler.layer()));
+
+/** Deploys the Coinbase account of a key with no operation: anybody can call its factory. */
+export const deployed = (index = 0) =>
+  Effect.gen(function* () {
+    const { deployment } = yield* SmartAccount.coinbase();
+    const { factory, factoryData } = deployment!;
+    yield* Eth.sendTransactionSync({ from: bob, to: factory, data: factoryData });
+  }).pipe(Effect.provide(Signer.privateKey(key(index))));
 
 type Request = Transport.Transport["Service"]["request"];
 

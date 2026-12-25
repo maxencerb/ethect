@@ -14,9 +14,11 @@
  * The batch is written down before it goes to the signer. One that may be out and that nobody can
  * follow is not sent again under its id, and its app hears that this is so.
  *
- * wallet_getCallsStatus   100   a transaction is not in a block yet
+ * wallet_getCallsStatus   100   a transaction is not in a block yet, or what took its place is in
+ *                               one that a reorg may undo
  *                         200   all of it succeeded
- *                         400   the signer gave up on them
+ *                         400   something else took its place, 10 blocks deep. A transaction that
+ *                               the signer names is 15 seconds old too
  *                         500   all of it failed
  *                         600   some of it succeeded
  * ```
@@ -105,6 +107,26 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
   );
 });
 
+/**
+ * How deep what took the place of calls is before their app hears so, and for how many seconds: a
+ * chain may have five blocks a second. The app then asks for them again, and a reorg that undoes
+ * the other one would have both of them run.
+ */
+const SETTLED = { blocks: 10n, seconds: 15n };
+
+/** Whether the transaction that took the place of calls is there to stay. */
+const isSettled = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactionHash"]) {
+  const [head, receipt] = yield* Effect.all(
+    [Eth.getBlockByNumber("latest", false), Eth.getTransactionReceipt(hash)],
+    { concurrency: "unbounded" },
+  );
+  if (!head?.number || receipt === null) return false;
+  if (head.number - receipt.blockNumber < SETTLED.blocks) return false;
+  const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
+  // the receipt may be of a block that a reorg took away
+  return block?.hash === receipt.blockHash && head.timestamp - block.timestamp >= SETTLED.seconds;
+});
+
 /** Where calls that are out stand, as the node has them. */
 const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolean) {
   const of = (hashes: Tx.Transactions["hashes"]) =>
@@ -128,8 +150,11 @@ const standing = Effect.fnUntraced(function* (pending: Tx.Pending, whole: boolea
     }
     case "reverted":
       return { ...(yield* of(now.hashes)), status: 500 };
-    case "dropped":
-      return { status: 400, receipts: [] };
+    case "dropped": {
+      const { replacedBy } = now;
+      const isOver = replacedBy === undefined || (yield* isSettled(replacedBy));
+      return { status: isOver ? 400 : 100, receipts: [] };
+    }
     default:
       return { status: 100, receipts: [] };
   }

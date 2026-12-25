@@ -324,7 +324,7 @@ const build = Effect.fnUntraced(function* (
       case "Executed":
         return { _tag: "included", hashes: [ended.hash] };
       case "Replaced":
-        return { _tag: "dropped" };
+        return { _tag: "dropped", replacedBy: ended.by };
       case "Reverted":
         return { _tag: "reverted", hashes: [ended.hash] };
       case "Failed":

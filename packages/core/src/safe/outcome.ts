@@ -40,6 +40,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Log from "../rpc/shapes/chain/Log.ts";
 import type * as Transport from "../transport/service.ts";
+import { SETTLED } from "../tx/wait/signs.ts";
 import { nonceAt, type Reads } from "./account.ts";
 import { Contract } from "./contract.ts";
 import { read, type Sent } from "./handle.ts";
@@ -59,14 +60,12 @@ export type Outcome =
     }
   | { readonly _tag: "Executed"; readonly hash: Hash.Hash }
   | Undone
-  | { readonly _tag: "Replaced" };
+  /** `by`: the transaction that executed another one at its nonce. */
+  | { readonly _tag: "Replaced"; readonly by: Hash.Hash };
 
 type Asked = Effect.Effect<Outcome, SafeError | Transport.Error, Reads>;
 
 const open: Outcome = { _tag: "Open" };
-
-/** How deep an execution is before what it replaced is given up: a reorg may undo it. */
-const SETTLED = 10n;
 
 /**
  * How many blocks before the one a Safe was read at its executions are looked for: a reorg may put
@@ -120,7 +119,7 @@ const inLogs: (of: Sent) => Asked = Effect.fnUntraced(function* ({
   return counted.length === now.nonce - since.nonce &&
     taker !== undefined &&
     now.block - taker.block >= SETTLED
-    ? { _tag: "Replaced" }
+    ? { _tag: "Replaced", by: taker.outcome.hash }
     : open;
 });
 

@@ -18,7 +18,11 @@
  *     none did          read that on the chain
  *     one is gone       asked again: what took it may have sent it in another transaction. The same
  *                       ones at 3 heads in a row, and for 10 seconds → TxLost
- *   dropped             → TxDropped: a signer says so when it proved it on the chain
+ *   dropped             asked again. The same 2 times in a row, and for 15 seconds → TxDropped,
+ *                       once the transaction that took their place is as deep as asked, when the
+ *                       signer names it. In the last block, not before there is another one, or
+ *                       for a minute there is none. A reorg can undo that one: the signer then
+ *                       says something else. The node has no receipt of it: as when it cannot say
  * a handle with hashes  the node and the signer side by side, until one knows how it ended   ofNamed
  *
  * nothing is on its way any more, and every receipt is as deep as asked
@@ -48,8 +52,9 @@ import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
+import { placeOf } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
-import { isSure, seen, type Sign, UNNAMED, UNSAID } from "./wait/signs.ts";
+import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
 
 type Options = WaitOptions<Constructors>;
@@ -128,12 +133,28 @@ const goneOf = (hashes: ReadonlyArray<Hash.Hash>, { lost, dropped }: Ended): Gon
 const isGone = (hashes: ReadonlyArray<Hash.Hash>, gone: Gone | undefined): boolean =>
   gone !== undefined && hashes.every((hash) => gone.hashes.includes(hash));
 
+/** What a signer is asked about, and how deep a transaction must be. */
+interface Asked {
+  readonly handle: Handle;
+  readonly confirmations: Options["confirmations"];
+}
+
+/** Something took the place of the calls, as a signer says it. */
+interface Replaced {
+  /** The transaction that did, when it names one. */
+  readonly by: Hash.Hash | undefined;
+  readonly sign: Sign;
+  /** The last block of the chain, when that one is in it. */
+  readonly last?: { readonly block: Hash.Hash; readonly sign: Sign };
+}
+
 /** What a signer said in the answers before, when that was nothing to act on. */
 interface Heard {
-  /** It could not say. */
+  /** It could not say, or the node could not of the transaction it names. */
   readonly unsaid?: Sign | undefined;
   /** In a block, and it names no transaction, or those that are gone. */
   readonly unnamed?: Sign | undefined;
+  readonly replaced?: Replaced | undefined;
 }
 
 const notNamed = ({ id }: Handle) =>
@@ -142,29 +163,63 @@ const notNamed = ({ id }: Handle) =>
     message: `The signer says the calls of ${id} are in a block, and names no transaction: there is no receipt to read`,
   });
 
+const notThere = ({ id }: Handle, by: Hash.Hash) =>
+  new SignerError({
+    reason: { _tag: "Unknown" },
+    message: `The signer says that the transaction ${by} took the place of the calls of ${id}, and the node has no receipt of it`,
+  });
+
 /**
  * One answer of a signer, and the status a wait acts on when it is one. A wallet may list the
  * receipts of a batch a moment after it says the batch is in: it is asked again. So it is when it
- * cannot say, until that lasts.
+ * cannot say, until that lasts, and when it says that something took the place of the calls, until
+ * no reorg is likely to undo that.
  */
 const heard = Effect.fnUntraced(function* (
-  handle: Handle,
+  { handle, confirmations }: Asked,
   gone: Gone | undefined,
-  { unsaid, unnamed }: Heard,
+  before: Heard,
   answer: Answer,
-): Effect.fn.Return<readonly [Heard, ReadonlyArray<Settled>], SignerError | TxLost> {
+): Effect.fn.Return<
+  readonly [Heard, ReadonlyArray<Settled>],
+  SignerError | TxLost | Transport.Error,
+  Transport.Transport
+> {
   const now = yield* Clock.currentTimeMillis;
-  if (Result.isFailure(answer)) {
-    const sign = seen(unsaid, now);
-    return isSure(sign, now, UNSAID) ? yield* answer.failure : [{ unsaid: sign, unnamed }, []];
-  }
+  const notSaid = (why: SignerError | Transport.Error) => {
+    const unsaid = seen(before.unsaid, now);
+    return isSure(unsaid, now, UNSAID)
+      ? Effect.fail(why)
+      : Effect.succeed([{ ...before, unsaid }, []] as const);
+  };
+  if (Result.isFailure(answer)) return yield* notSaid(answer.failure);
   const status = answer.success;
   if (status._tag === "pending") return [{}, []];
-  if (status._tag === "dropped" || !(status.hashes.length === 0 || isGone(status.hashes, gone))) {
-    return [{}, [status]];
+  if (status._tag === "dropped") {
+    const { replacedBy: by } = status;
+    const said = before.replaced?.by === by ? before.replaced : undefined;
+    const replaced: Replaced = { by, sign: seen(said?.sign, now) };
+    if (!isSure(replaced.sign, now, REPLACED)) return [{ replaced }, []];
+    if (by === undefined) return [{}, [status]];
+    const found = yield* Effect.result(placeOf(by, confirmations));
+    if (Result.isFailure(found)) return yield* notSaid(found.failure);
+    const place = found.success;
+    if (place === undefined) return yield* notSaid(notThere(handle, by));
+    if (place._tag === "shallow") return [{ replaced }, []];
+    if (place._tag === "settled") return [{}, [status]];
+    const { block } = place;
+    // a reorg may have put it in another block since the look before
+    const last = {
+      block,
+      sign: seen(said?.last?.block === block ? said.last.sign : undefined, now),
+    };
+    return isSure(last.sign, now, TOPMOST)
+      ? [{}, [status]]
+      : [{ replaced: { ...replaced, last } }, []];
   }
-  const sign = seen(unnamed, now);
-  if (!isSure(sign, now, UNNAMED)) return [{ unnamed: sign }, []];
+  if (!(status.hashes.length === 0 || isGone(status.hashes, gone))) return [{}, [status]];
+  const unnamed = seen(before.unnamed, now);
+  if (!isSure(unnamed, now, UNNAMED)) return [{ unnamed }, []];
   return yield* gone?.lost ?? notNamed(handle);
 });
 
@@ -179,6 +234,7 @@ const bySigner = Effect.fnUntraced(function* (
   onNamed: (hashes: ReadonlyArray<Hash.Hash>) => Effect.Effect<void> = () => Effect.void,
 ) {
   const signer = yield* Sender;
+  const asked: Asked = { handle, confirmations };
   // What the signer says, or why it could not. A wallet that does not know the batch never
   // will: that one fails the wait at once.
   const ask = (
@@ -203,14 +259,14 @@ const bySigner = Effect.fnUntraced(function* (
         Stream.mapEffect(() => ask(gone?.lost.receipts ?? [])),
         Stream.mapAccumEffect(
           () => before,
-          (said, answer) => heard(handle, gone, said, answer),
+          (said, answer) => heard(asked, gone, said, answer),
         ),
         firstOf,
       ),
     );
   // Asked first, once: a batch that is settled needs no head to be known.
   const [before, [first]] = yield* Effect.flatMap(ask([]), (answer) =>
-    heard(handle, undefined, {}, answer),
+    heard(asked, undefined, {}, answer),
   );
   let status = first ?? (yield* atHeads(before));
   let mined: ReadonlyArray<Receipt.Receipt> = [];
@@ -227,8 +283,10 @@ const bySigner = Effect.fnUntraced(function* (
     status = yield* atHeads({}, gone);
   }
   const { kind, id } = handle;
+  const { replacedBy } = status;
   return yield* new TxDropped({
     reason: { _tag: "Replaced" },
+    ...(replacedBy !== undefined && { replacedBy }),
     handle: { kind, id },
     receipts: mined,
   });

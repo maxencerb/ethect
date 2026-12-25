@@ -9,7 +9,12 @@
  *   the bundler has no receipt, does not answer, or names a transaction that has nothing of it,
  *   and this program sent the operation:
  * node      operation/fate.ts                       its nonce is used by it: as above
- *                                                   by another one, or it can never run → dropped
+ *                                                   by another one, or that one deployed the
+ *                                                   account                             → dropped,
+ *                                                   and which transaction has that one
+ *                                                   the account is there without it, 10 blocks
+ *                                                   deep                                → dropped
+ *                                                   and less than that                  → pending
  *                                                   nobody says                         → below
  *                                                   (the next look starts where this one ended)
  * bundler   eth_getUserOperationByHash(hash)        it has it, or does not say          → pending
@@ -38,10 +43,10 @@ import { ask, type Bundler } from "../bundler/service.ts";
 import { fateOf } from "../operation/fate.ts";
 import { type Outcome, outcomeOf } from "../operation/logs.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
+import type { First } from "./first.ts";
 import type { Lanes } from "./lanes.ts";
 
 const pending: Tx.Handle.Status = { _tag: "pending" };
-const dropped: Tx.Handle.Status = { _tag: "dropped" };
 
 /**
  * What undid the calls of an operation, when that may be its paymaster: it takes its due after
@@ -83,6 +88,12 @@ const settled = (
   return { _tag: "reverted", hashes, logs, data, ...opened };
 };
 
+/** Where an operation stands, and the block that used its nonce. */
+interface Found {
+  readonly status: Tx.Handle.Status;
+  readonly usedAt?: bigint | undefined;
+}
+
 /**
  * What the operation did in a transaction. `undefined` when it is not in it, or it is in no block.
  */
@@ -93,7 +104,12 @@ const inside = Effect.fnUntraced(function* (
 ) {
   const receipt = yield* answered(getTransactionReceipt(transaction));
   const outcome = receipt && outcomeOf(receipt.logs, account.entryPoint.address, hash);
-  return outcome ? settled(account, transaction, outcome) : undefined;
+  if (!outcome) return undefined;
+  const found: Found = {
+    status: settled(account, transaction, outcome),
+    usedAt: receipt.blockNumber,
+  };
+  return found;
 });
 
 /**
@@ -117,31 +133,50 @@ const isForgotten = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unkno
 /** The operations the bundler did not know at the last look, and since when. */
 export type Unknown = Map<Hash.Hash, Sign>;
 
+/** What a signer keeps of its operations: each look at one of them is told to it. */
+export interface Kept extends Pick<First<unknown, unknown>, "over"> {
+  readonly lanes: Lanes;
+  readonly unknown: Unknown;
+}
+
 export const statusOf: (
   account: SmartAccount,
-  lanes: Lanes,
-  unknown: Unknown,
+  kept: Kept,
   hash: Hash.Hash,
 ) => Effect.Effect<Tx.Handle.Status, AbiError | SignerError | Error, Bundler | Transport> =
-  Effect.fnUntraced(function* (account, lanes, unknown, hash) {
+  Effect.fnUntraced(function* (account, { lanes, over, unknown }, hash) {
     const { address: sender, entryPoint } = account;
     const said = yield* Effect.result(ask(answered(getUserOperationReceipt(hash))));
     const named = Result.isSuccess(said) ? said.success?.receipt.transactionHash : undefined;
     const flight = lanes.flight(hash);
-    let status = named && (yield* inside(account, named, hash));
-    let spent = true;
-    if (status === undefined && flight !== undefined) {
+    let found = named && (yield* inside(account, named, hash));
+    if (found === undefined && flight !== undefined) {
       const fate = yield* fateOf({ entryPoint, sender, hash, ...flight });
-      if (fate._tag === "ran") status = yield* inside(account, fate.transaction, hash);
-      if (fate._tag === "over") {
-        status = dropped;
-        spent = fate.spent;
+      switch (fate._tag) {
+        case "ran":
+          found = yield* inside(account, fate.transaction, hash);
+          break;
+        case "over": {
+          const { by, usedAt } = fate;
+          found = {
+            status: { _tag: "dropped", ...(by !== undefined && { replacedBy: by }) },
+            usedAt,
+          };
+          break;
+        }
+        case "barred":
+          // the chain says why it does not run: a bundler that has forgotten it says no more
+          found = { status: pending };
+          break;
+        case "open":
+          if (fate.seen !== undefined) flight.since = fate.seen;
       }
-      if (fate._tag === "open" && fate.seen !== undefined) flight.since = fate.seen;
     }
-    if (status !== undefined) {
+    if (found !== undefined) {
+      const { status, usedAt } = found;
       unknown.delete(hash);
-      lanes.settled(hash, spent);
+      if (status._tag !== "pending") lanes.settled(hash, usedAt);
+      over(hash, status._tag === "included" || status._tag === "reverted");
       return status;
     }
     // the node has nothing of it yet: what the bundler could not say may be the reason

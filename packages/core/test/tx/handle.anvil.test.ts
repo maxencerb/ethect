@@ -29,6 +29,7 @@ import {
   eventually,
   fees,
   more,
+  onceReplaced,
   quickly,
   scripted,
   setup,
@@ -248,7 +249,7 @@ anvil("Tx.wait: what a signer says of a handle", (it) => {
   it.effect("dropped: what a signer proved on the chain, and what can be signed again", () =>
     Effect.gen(function* () {
       const signer = scripted({ status: () => Effect.succeed({ _tag: "dropped" }) });
-      const error = yield* Tx.wait(handle).pipe(Effect.flip, signer.provide);
+      const error = yield* onceReplaced(Effect.flip(Tx.wait(handle))).pipe(signer.provide);
       assert.instanceOf(error, Tx.Dropped);
       assert.isTrue(Tx.isOutcome(error));
       assert.deepStrictEqual(

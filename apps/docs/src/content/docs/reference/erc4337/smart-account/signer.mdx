@@ -98,12 +98,17 @@ sent by both can be the same operation, which runs once.
 - **One send is one operation**, whatever the number of calls: all of them, or none.
   [`Tx.plan`](/reference/tx/plan/) gives one step.
 - **The first operation goes alone.** It deploys the account, and only one can. The sends beside it
-  wait until it is in a block, before anybody is asked to sign them. After two minutes they are
-  refused, as [`Deployment`](/reference/erc4337/user-operation/refused/#reasons): nothing of them
-  was sent. When the bundler does not answer, the first one can take two minutes to be handed over.
-  Those behind it then wait up to four.
+  wait until it is in a block, or the account is there without it, before anybody is asked to sign
+  them. After two minutes they are refused, as
+  [`Deployment`](/reference/erc4337/user-operation/refused/#reasons): nothing of them was sent. When
+  the bundler does not answer, the first one can take two minutes to be handed over. Those behind it
+  then wait up to four.
 - **Then sends run side by side.** A smart account has many series of nonces. Each operation takes
-  a free one, so a slow operation does not hold the next.
+  a free one, so a slow operation does not hold the next. Nor does one that a reorg took out of its
+  block, and that nobody may send again: the next send takes another series. An operation that was
+  already on its way behind it, in the same series, cannot run without it: its wait goes on for as
+  long as the bundler has it. The same can happen to one you send right after the reorg, while the
+  chain is shorter than it was.
 - **It gives a [`Tx.Handle`](/reference/tx/wait/#txhandle)** of kind `"erc4337"`: its `id` is the
   hash of the operation. The hash of the transaction is known once a bundler has sent it.
 - **The receipts hold your logs only.** A bundle has the operations of several accounts in one
@@ -111,11 +116,13 @@ sent by both can be the same operation, which runs once.
 - **In doubt, nothing is signed again.** When the bundler does not answer in 30 seconds, the same
   signed operation is given to it again, for two minutes in all. If nobody can say in the end
   whether it has the operation, `submit` gives the handle, with a warning in the log. The wait then
-  says what became of it.
+  says what became of it. So it is when the operation is refused after an answer that was lost,
+  even if another program used the nonce meanwhile: a reorg can undo that one, and this one then
+  runs.
 - **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing.
-- **It signs again once, on a proof.** When the chain shows that another program used the nonce,
-  or created the account first, the operation is prepared and signed again. With a passkey, a
-  second dialog opens.
+- **It signs again once, on a proof.** When the bundler never had the operation, and the chain shows
+  that another program used the nonce, or created the account first, it is prepared and signed
+  again. With a passkey, a second dialog opens.
 - **A signature works before the account exists.** `Signer.signMessage` then says how to deploy
   the account ([ERC-6492](https://eips.ethereum.org/EIPS/eip-6492)), and
   [`Signature.verifyMessage`](/reference/signature/verify-message/) reads it.
@@ -123,7 +130,11 @@ sent by both can be the same operation, which runs once.
   operation, `gas` is the limit of its calls. Any other is refused. Give a list of them, one for
   each call, and `Tx.send` sends one operation per call.
 - **An operation is `dropped` on a proof**: the chain shows that another one used its nonce, or
-  deployed its account, so it can never run.
+  deployed its account, so it can never run. `TxDropped` has the transaction of the other one in
+  `replacedBy`, and comes once that is as deep as `confirmations`, with a block on top of its own. An
+  account that somebody deployed with no operation has none to name, and a node that refuses its logs
+  does not say it: `TxDropped` then comes once the account has been there for 10 blocks, whatever
+  `confirmations` is.
 - **One that the bundler lost ends the wait with [`TxLost`](/reference/tx/failures/#txlost)**, reason
   `UnknownBatch`, once the bundler has not known it for two minutes. It may still run: look at the
   balance before you send again. While the bundler has it, the wait goes on, as for a transaction.
@@ -170,6 +181,10 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
     <Case when="together">
       <Request to="node" method="eth_getCode">until the account is there. For an account of a key, each time</Request>
       <Request to="node" method="eth_call">`getNonce(account, key)` of the entry point</Request>
+      <Case when="the last operation of that series is not in it, and somebody saw its block">
+        <Request to="node" method="eth_blockNumber">is the node behind that block?</Request>
+        <Request to="node" method="eth_call">if not, the same at the block it says. When a reorg undid that operation, the same once more for another series</Request>
+      </Case>
       <Request to="node" method="eth_blockNumber">where to look for it later</Request>
       <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice">or the fees [another way](/reference/erc4337/bundler/#fees)</Request>
     </Case>
@@ -183,8 +198,10 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
       <Request to="node" method="eth_call">was its nonce used?</Request>
       <Request to="node" method="eth_blockNumber">if it was: up to which block the logs are read</Request>
       <Request to="node" method="eth_getLogs">by which operation: from 64 blocks before this one was prepared, then 1,000, then 10,000. By this one: a `Tx.Handle` all the same</Request>
+      <Request to="node" method="eth_getCode">if it was not, for one that deploys its account: is that there already? `eth_getLogs` then says by which operation, or `eth_getCode` whether it was there 10 blocks ago</Request>
       <Request to="node" method="eth_getCode">is the account still there? If not, the send starts again and deploys it</Request>
     </Case>
+    <Case when="it is refused after an answer that was lost" gives="a `Tx.Handle`">in doubt, with a warning in the log</Case>
     <Case when="another program used the nonce, or created the account">prepared and signed again, once, in another series</Case>
   </Phase>
   <Phase when="`status(handle)`, which `Tx.wait` asks at each head">
@@ -192,11 +209,14 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
     <Case when="none, or no answer">
       <Request to="node" method="eth_call">is its nonce used?</Request>
       <Request to="node" method="eth_blockNumber">if it is: up to which block the logs are read. The next look starts 64 blocks below it</Request>
-      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`. A node that refuses says nothing</Request>
-      <Request to="node" method="eth_getCode">if not, for one that deploys its account: when another one did, it is `dropped`</Request>
+      <Request to="node" method="eth_getLogs">by which operation: this one, or another, and it is `dropped`, with the transaction of that one. A node that refuses says nothing</Request>
+      <Request to="node" method="eth_getCode">if not, for one that deploys its account: is that there without it?</Request>
+      <Request to="node" method="eth_getLogs">if it is: which operation deployed it. This one is `dropped`, with the transaction of that one</Request>
+      <Request to="node" method="eth_getCode">when no log says it: was it there 10 blocks ago? This one is then `dropped`, and `pending` until then</Request>
     </Case>
     <Case when="the chain says nothing of it either">
-      <Request to="other" label="the bundler" method="eth_getUserOperationByHash">does it still have it? Not at three looks in a row, and for two minutes: the wait fails with `TxLost`</Request>
+      <Request to="other" label="the bundler" method="eth_getUserOperationByHash">does it still have it?</Request>
+      <Case when="it does not, at three looks in a row, and for two minutes" fails="`TxLost`">nobody can say whether it will run</Case>
     </Case>
     <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
   </Phase>

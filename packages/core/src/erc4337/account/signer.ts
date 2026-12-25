@@ -312,12 +312,7 @@ const make = Effect.fnUntraced(function* (
               `A smart account gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
             ),
           )
-        : statusOf(account, lanes, unknown, handle.id as Hash.Hash).pipe(
-            Effect.tap(({ _tag }) =>
-              Effect.sync(() => {
-                if (_tag !== "pending") over(handle.id as Hash.Hash, _tag !== "dropped");
-              }),
-            ),
+        : statusOf(account, { lanes, over, unknown }, handle.id as Hash.Hash).pipe(
             Effect.provideService(Bundler, bundler),
             Effect.mapError((error) => {
               if (error._tag === "SignerError") return error;

@@ -121,11 +121,21 @@ const failures = [
   [
     new Tx.Dropped({
       reason: { _tag: "Replaced" },
+      replacedBy: other,
+      handle: { kind: "erc4337", id: hash },
+      receipts: [],
+    }),
+    "TxDropped",
+    `What was submitted (erc4337 ${hash}) will not be mined: another one took its place, in the transaction ${other}`,
+  ],
+  [
+    new Tx.Dropped({
+      reason: { _tag: "Replaced" },
       handle: { kind: "eip4337", id: hash },
       receipts: [],
     }),
     "TxDropped",
-    `What was submitted (eip4337 ${hash}) will not be mined: something else took its nonce, or its time is over`,
+    `What was submitted (eip4337 ${hash}) will not be mined: something else took its place, or its time is over`,
   ],
   [
     new Tx.Lost({ reason: { _tag: "UnknownTransaction" }, transaction: hash, receipts: [] }),

@@ -200,7 +200,7 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
   readonly reason: { readonly _tag: "Replaced" } | { readonly _tag: "Cancelled" };
   /** Its hash. Absent for a handle, which has none. */
   readonly transaction?: Hash.Hash;
-  /** What took its nonce, and is in a block. Absent for a handle. */
+  /** What took its nonce, and is in a block. For a handle, what its signer says took its place. */
   readonly replacedBy?: Hash.Hash;
   /** What was submitted, when it is a handle. Its signer proved that it will not be mined. */
   readonly handle?: { readonly kind: string; readonly id: string };
@@ -209,9 +209,14 @@ export class TxDropped extends Data.TaggedError("TxDropped")<{
 }> {
   override get message(): string {
     if (this.transaction === undefined) {
-      return this.handle === undefined
-        ? "What was submitted was replaced: something else took its nonce"
-        : `What was submitted (${this.handle.kind} ${this.handle.id}) will not be mined: something else took its nonce, or its time is over`;
+      if (this.handle === undefined) {
+        return "What was submitted was replaced: something else took its nonce";
+      }
+      const why =
+        this.replacedBy === undefined
+          ? "something else took its place, or its time is over"
+          : `another one took its place, in the transaction ${this.replacedBy}`;
+      return `What was submitted (${this.handle.kind} ${this.handle.id}) will not be mined: ${why}`;
     }
     return this.reason._tag === "Cancelled"
       ? `The transaction ${this.transaction} was cancelled: ${this.replacedBy} took its nonce, and does nothing`
