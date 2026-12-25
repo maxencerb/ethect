@@ -41,9 +41,9 @@ The layer needs nothing from the platform: the provider is the connection.
 ### As the transport of a chain
 
 Pipe a chain into `Transport.eip1193(provider)`, as into any transport. The wallet is asked
-`eth_chainId` once, with the first request, and one on another chain fails every request.
+`eth_chainId` with every request, and while it is on another chain each request fails.
 
-```ts {9-11}
+```ts
 import { Effect } from "effect";
 import { Address, type Eip1193, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -61,15 +61,21 @@ const supply = Erc20(USDC)
   .pipe(
     Effect.provide(ThroughWallet),
     // the wallet is on another chain
-    Effect.catchReason("TransportError", "Unreachable", () =>
+    Effect.catchReason("TransportError", "WrongChain", () =>
       Effect.succeed(undefined),
     ),
   );
 ```
 
-The check is made once. A user who changes chain afterwards is not noticed by this
-transport: an app that follows the wallet uses
-[`Signer.connected`](/reference/signer/connected/) and its own node instead.
+A user changes chain with no word, so an answer is given only when the wallet said its chain
+beside it. Nothing of another chain is returned, or [kept](/reference/call/caching/), and a
+transaction does not leave for one.
+
+- **One more request each time.** Wallets answer `eth_chainId` themselves, so no node is asked.
+  A read leaves beside the question, anything else after it.
+- **The wallet moved back is used again**, with the next request.
+- **An app that follows the wallet** uses [`Signer.connected`](/reference/signer/connected/)
+  and its own node.
 
 ### Every method, not only the wallet's
 

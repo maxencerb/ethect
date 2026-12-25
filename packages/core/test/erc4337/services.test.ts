@@ -59,7 +59,12 @@ describe("Bundler: the fees", () => {
         ? [second.success.maxFeePerGas, second.success.maxPriorityFeePerGas]
         : second.failure._tag;
       assert.strictEqual(first._tag, second._tag);
-      return { read, asked: asked.slice(1), node: node.asked };
+      // the provider is asked its chain with every request
+      return {
+        read,
+        asked: asked.filter((method) => method !== "eth_chainId"),
+        node: node.asked,
+      };
     });
 
   const pimlico = "pimlico_getUserOperationGasPrice";

@@ -141,8 +141,8 @@ of one group is not noticed.
 
 Given to a chain, by `Transport.layer` or in [`Transport.chains`](/reference/transport/chains/),
 the wallet keeps whatever wraps it: `Transport.wrap`, `measured`, `fallback`, `weighted` and
-`custom` are of the chain. Its chain is checked once, with the first request: a user who moves
-the wallet afterwards is [not noticed](/reference/transport/eip1193/#as-the-transport-of-a-chain).
+`custom` are of the chain. The wallet is asked its chain with every request, and one its user
+moved [fails each of them](/reference/transport/eip1193/#as-the-transport-of-a-chain).
 
 ## bare
 

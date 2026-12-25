@@ -49,6 +49,16 @@ const cannotSay = (error: Error): boolean =>
 /** What the node said when it was asked. */
 type Said = Result.Result<number, Error>;
 
+/** Why nothing passes to the node given for `chain`, after what it said of its own. */
+export const refusalOf =
+  (chain: Chain.Any, node: Node) =>
+  (said: Said): Error | undefined => {
+    if (Result.isSuccess(said)) {
+      return said.success === chain.id ? undefined : mismatch(chain, node.name, said.success);
+    }
+    return cannotSay(said.failure) ? undefined : said.failure;
+  };
+
 /**
  * The check of the transport to `node`, given for `chain`, whose node is asked its chain with
  * `request`: how calls are sent `through` it, and what waits until the node is known to be
@@ -63,13 +73,7 @@ export const checked = Effect.fnUntraced(function* (
   /** Whether the node said the right chain, or said that it cannot: it is not asked again. */
   let known = false;
 
-  /** Why nothing passes, after what the node said. */
-  const refusal = (said: Said): Error | undefined => {
-    if (Result.isSuccess(said)) {
-      return said.success === chain.id ? undefined : mismatch(chain, node.name, said.success);
-    }
-    return cannotSay(said.failure) ? undefined : said.failure;
-  };
+  const refusal = refusalOf(chain, node);
 
   const asked = shared(
     ask(ethChainId()).pipe(
