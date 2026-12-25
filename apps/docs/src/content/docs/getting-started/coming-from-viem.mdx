@@ -196,7 +196,7 @@ WebSocket.
 
 | viem or wagmi | ethect |
 | --- | --- |
-| wagmi `createConfig({ chains, transports, connectors })` | four layers, built once: a transport, or [`Transport.chains`](/reference/transport/chains/) for several chains, [`Wallets.browser`](/reference/wallets/#browser), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/). [The setup](/guides/wallet-selection/#the-setup) has them in one file |
+| wagmi `createConfig({ chains, transports, connectors })` | [`Connection.page({ wallets: Wallets.browser })`](/reference/connection/page/), beside a transport, or [`Transport.chains`](/reference/transport/chains/) for several chains |
 | wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
 | wagmi `baseAccount()`, and `coinbaseWallet()` for the passkey wallet | [`CoinbaseWallet.wallets`](/reference/coinbase/#wallets), from `@ethect/core/coinbase`: see [Coinbase Wallet with a passkey](/guides/coinbase-wallet/) |
 | wagmi `walletConnect({ projectId, metadata })` | [`WalletConnect.wallets`](/walletconnect/wallets/), of `@ethect/walletconnect`: see [Connect with WalletConnect](/walletconnect/guides/connect/). There is no modal: your page draws the code that [`WalletConnect.code`](/walletconnect/wallets/#code) gives |
@@ -206,7 +206,7 @@ WebSocket.
 | wagmi `useConnection`, `watchConnection`, which were `useAccount` and `watchAccount` before wagmi 3 | [`Connection.changes`](/reference/connection/state/#changes), `Connection.get` |
 | wagmi `useDisconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect). wagmi also has the wallet forget the page: [`Wallets.revoking`](/reference/wallets/#revoking) does |
 | wagmi `useReconnect`, `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect). Inside a wallet's browser, it [connects that wallet](/reference/wallets/#the-wallet-a-page-runs-in), even on a first visit |
-| wagmi `storage`, `reconnectOnMount` | [`Connection.remembered()`](/reference/connection/remembered/) in place of `Connection.layer()`: a cookie, and one `reconnect` when the page opens |
+| wagmi `storage`, `reconnectOnMount` | nothing to add: `Connection.page` keeps the wallet in a cookie, and reconnects when the page opens. `remember: false` does neither |
 | wagmi `safe()` | [`SafeApp.wallets`](/reference/safe/app/wallets/): see [An app inside Safe\{Wallet}](/guides/inside-a-safe/) |
 | Safe's `protocol-kit` and `api-kit` | [`Safe.signer`](/reference/safe/signer/), under the `Tx.submit` you have: see [each function of theirs](/guides/send-from-a-safe/#coming-from-safes-sdk) |
 | wagmi `shimDisconnect` | nothing to set: the state you store names the wallet the user [`left`](/reference/connection/state/#the-four-states) |

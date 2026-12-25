@@ -162,7 +162,7 @@ Type 'Sender' is not assignable to type 'never'.
 | `Sender`, `Signer` | [`Signer.privateKeyFromEnv(name)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
 | `Subscriptions` | a node that pushes: [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain |
 | `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/), which `Transport.on` picks from |
-| `Connection`, `Wallets` | the wallets of the page, and the one that is [connected](/reference/connection/) |
+| `Connection`, `Wallets` | [`Connection.page({ wallets: Wallets.browser })`](/reference/connection/page/), the wallets of a page and the signer of the connected one |
 | `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
 | `Scope` | nothing: pipe the program to `Effect.scoped` |
 
