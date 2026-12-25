@@ -2,7 +2,8 @@ import { Effect } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import * as Signer from "../signer/Signer.ts";
 import { make } from "./message.ts";
-import type { Failure, Fields, Signed } from "./Siwe.ts";
+import type { Signed } from "./signed.ts";
+import type { Failure, Fields } from "./Siwe.ts";
 
 /**
  * Writes the sign-in message and has the `Signer` in context sign it. What it

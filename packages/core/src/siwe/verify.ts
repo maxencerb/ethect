@@ -29,8 +29,8 @@ import { saysHowToDeploy, withoutDeployment } from "./deployment.ts";
 import { SiweMalformed, type SiweNoncesError, SiweRefused } from "./errors.ts";
 import { called, parse, quoted } from "./message.ts";
 import { Nonces } from "./nonces.ts";
-import { isSignature, MAX_SIGNATURE } from "./signed.ts";
-import type { Expected, Message as SignInMessage, Signed } from "./Siwe.ts";
+import { isSignature, MAX_SIGNATURE, type Signed } from "./signed.ts";
+import type { Expected, Message as SignInMessage } from "./Siwe.ts";
 
 const refuse = (reason: SiweRefused["reason"], message: string) =>
   new SiweRefused({ reason, message });

@@ -101,7 +101,7 @@ export const status = verified.pipe(
 );
 expectType<Same<typeof status, Effect.Effect<number, Node, Siwe.Nonces | Transport.Transport>>>();
 
-export const body = Schema.decodeUnknownEffect(Siwe.signedSchema)({});
+export const body = Schema.decodeUnknownEffect(Siwe.Signed)({});
 expectType<Same<Effect.Success<typeof body>, Siwe.Signed>>();
 expectType<Same<Siwe.Signed["signature"], Hex.Hex>>();
 

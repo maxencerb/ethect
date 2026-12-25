@@ -69,7 +69,7 @@ export const Api = (site: URL, chainId: number) => {
 
   const signIn = Effect.gen(function* () {
     const store = yield* Store;
-    const signed = yield* HttpServerRequest.schemaBodyJson(Siwe.signedSchema);
+    const signed = yield* HttpServerRequest.schemaBodyJson(Siwe.Signed);
     // The domain is what says that the message is for this site. Its `uri`, its `scheme` and, for an
     // account that is a key, its `chainId` can be anything: nothing here reads them.
     const { address } = yield* Siwe.verify(signed, { domain: site.host });

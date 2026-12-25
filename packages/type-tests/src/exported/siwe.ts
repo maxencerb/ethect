@@ -8,7 +8,7 @@ import { Recap, Siwe } from "@ethect/core/siwe";
 export const nonce = Siwe.nonce;
 export const inMemory = Siwe.noncesInMemory;
 export const memory = Siwe.noncesInMemory();
-export const body = Siwe.signedSchema;
+export const body = Siwe.Signed;
 export const parts = { make: Siwe.make, parse: Siwe.parse, parseResult: Siwe.parseResult };
 /** A page that says why a sign-in failed, with a failure of its own beside them. */
 export const attempt = <E extends { readonly message: string }>(

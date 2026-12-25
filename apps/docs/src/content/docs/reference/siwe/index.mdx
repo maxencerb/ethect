@@ -75,8 +75,7 @@ yourself.
 | [`Siwe.make(fields)`](/reference/siwe/make/) | function | Fields to a message. |
 | [`Siwe.parse(text)`](/reference/siwe/parse/) | function | A text to its fields. |
 | [`Siwe.parseResult(text)`](/reference/siwe/parse/#parseresult) | function | The same, as a `Result`. |
-| [`Siwe.signedSchema`](#signed) | schema | What a browser sends to the server, for the body of a request. |
-| [`Siwe.Signed`](#signed) | type | A message and its signature. |
+| [`Siwe.Signed`](#signed) | type and schema | A message and its signature: what a browser sends to the server. |
 | [`Siwe.Fields`](/reference/siwe/make/#fields) | type | What a message says. |
 | [`Siwe.Message`](/reference/siwe/parse/#message) | type | What it says, and its text. |
 | [`Siwe.Expected`](/reference/siwe/verify/#expected) | type | What a server expects of a sign-in. |
@@ -90,14 +89,14 @@ To ask for permissions in the same signature, see [`Recap`](/reference/siwe/reca
 ## Signed
 
 A sign-in is two strings: the text that was signed, and the signature. It is plain data, sent
-as JSON. `Siwe.signedSchema` reads it where it enters your server.
+as JSON. `Siwe.Signed` is its type, and the schema that reads it where it enters your server.
 
 ```ts
 import { Effect, Schema } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
 const read = (body: unknown) =>
-  Schema.decodeUnknownEffect(Siwe.signedSchema)(body); // { message, signature }
+  Schema.decodeUnknownEffect(Siwe.Signed)(body); // { message, signature }
 ```
 
 | Field | Type | Is |

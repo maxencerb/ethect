@@ -14,7 +14,6 @@
  */
 import type { DateTime } from "effect";
 import type * as Address from "../primitives/Address.ts";
-import type * as Hex from "../primitives/Hex.ts";
 import type { SignerError, SignerRejected } from "../signer/errors.ts";
 import type { SiweMalformed } from "./errors.ts";
 
@@ -26,7 +25,7 @@ export {
 } from "./errors.ts";
 export { make, parse, parseResult } from "./message.ts";
 export { nonce, Nonces, noncesInMemory } from "./nonces.ts";
-export { signedSchema } from "./signed.ts";
+export { Signed } from "./signed.ts";
 export { signIn } from "./signIn.ts";
 export { verify } from "./verify.ts";
 
@@ -71,13 +70,6 @@ export interface Message extends Fields {
   readonly issuedAt: DateTime.Utc;
   readonly expirationTime?: DateTime.Utc;
   readonly notBefore?: DateTime.Utc;
-}
-
-/** A sign-in message and its signature: what a browser sends to the server. Plain data. */
-export interface Signed {
-  /** The text that was signed. */
-  readonly message: string;
-  readonly signature: Hex.Hex;
 }
 
 /** Everything `Siwe.signIn` and `Siwe.connect` can fail with. */

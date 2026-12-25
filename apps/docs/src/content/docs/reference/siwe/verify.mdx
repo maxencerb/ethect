@@ -24,7 +24,7 @@ const Server = Layer.merge(
 
 const accountOf = (body: unknown) =>
   Effect.gen(function* () {
-    const signed = yield* Schema.decodeUnknownEffect(Siwe.signedSchema)(body);
+    const signed = yield* Schema.decodeUnknownEffect(Siwe.Signed)(body);
     const message = yield* Siwe.verify(signed, { domain: "app.example.com" });
     return message.address;
   });
