@@ -168,6 +168,21 @@ describe("answers of other clients", () => {
     }),
   );
 
+  it.effect("a node that syncs is not in sync, whatever it says of how far it is", () =>
+    Effect.gen(function* () {
+      // cosmos/evm, rpc/backend/node_info.go, Syncing: the highest block is not known
+      assert.deepStrictEqual(
+        yield* read(Eth.syncing, { startingBlock: "0x1", currentBlock: "0x2" }),
+        { startingBlock: 1n, currentBlock: 2n },
+      );
+      // nitro, execution/gethexec/sync_monitor.go, FullSyncProgressMap: messages, and no block
+      assert.deepStrictEqual(
+        yield* read(Eth.syncing, { consensusMaxMessageCount: 9, blockNum: 7 }),
+        {},
+      );
+    }),
+  );
+
   it.effect("the struct logs of an older geth have hex with no 0x", () =>
     Effect.gen(function* () {
       // eth/tracers/logger/logger.go of 1.16.0, formatLogs: the memory and the storage are

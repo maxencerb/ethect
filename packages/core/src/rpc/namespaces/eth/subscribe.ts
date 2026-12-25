@@ -54,7 +54,8 @@ export const syncing = Subscription.make()(
   [],
   // geth pushes `{ syncing: true, status }` while syncing and `false` after.
   Schema.Union([
-    SyncStatus.schema,
+    // first: a progress may say nothing, and takes any object
     Schema.Struct({ syncing: Schema.Boolean, status: SyncStatus.progressSchema }),
+    SyncStatus.schema,
   ]),
 );
