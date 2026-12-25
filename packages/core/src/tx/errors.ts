@@ -1,12 +1,12 @@
 import { Data, Effect, Predicate, type Schema } from "effect";
 import { callOf, hint, inWords, messageIn, unread, words } from "../contract/internal/asked.ts";
 import type { Any } from "../contract/internal/call.ts";
+import { shown } from "../contract/internal/text.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 import * as Beside from "../internal/beside.ts";
-import { shown } from "../contract/internal/text.ts";
 import { callAt, placeOf } from "../internal/place.ts";
 import type { DepositMissing, DepositUndelivered } from "../op-stack/deposit/errors.ts";
 import type * as Address from "../primitives/Address.ts";

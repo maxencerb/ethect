@@ -202,11 +202,11 @@ const delivered = Effect.fnUntraced(function* (receipts: ReadonlyArray<Receipt.R
  * Waits for deposits to be in a block of the L2, as deep as asked, and gives their receipts.
  * The transport is the one of the L2: `Transport.on(base)`.
  *
- * It is `Tx.wait` without `Tx.Dropped`, and with `Tx.Lost` once a `timeout` is over. A deposit is in a block of the L1: the L2
- * has to include it, however long its node says nothing of the hash. That holds as long as the
- * block does. If the L1 replaces it, the hash is another one and this waits for ever: ask for 5
- * confirmations of the deposit first. The L2 takes the blocks of the L1 later than that, so no time
- * is lost.
+ * It is `Tx.wait` without `Tx.Dropped`, and with `Tx.Lost` only once a `timeout` is over. A deposit
+ * is in a block of the L1: the L2 has to include it, however long its node says nothing of the hash.
+ * That holds as long as the block does. If the L1 replaces it, the hash is another one and this waits
+ * for ever: ask for 5 confirmations of the deposit first. The L2 takes the blocks of the L1 later
+ * than that, so no time is lost.
  *
  * It fails when the deposit did not do what it was for:
  *
