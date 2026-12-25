@@ -297,38 +297,36 @@ describe("answers recorded from the nodes themselves", () => {
     }),
   );
 
-  it.effect(
-    "a type with a list of calls: each client leaves out its own fields, and all are read",
-    () =>
-      Effect.gen(function* () {
-        const absent = {
-          // geth writes what the type does not have: no target, no data, no value
-          geth: ["r", "s", "v"],
-          reth: ["to", "input", "value", "gas", "r", "s", "v"],
-          ethrex: ["to", "input", "value", "gas", "r", "s", "v"],
-        };
-        for (const [client, keys] of Object.entries(absent)) {
-          const answer = recordedFrom(`${client}/eth_getTransactionByHash-frames.io`);
-          const transaction = (yield* read(Eth.getTransactionByHash, answer))!;
-          assert.deepStrictEqual([transaction.type, transaction.nonce], ["0x6", 0]);
-          for (const key of keys) assert.notProperty(transaction, key);
-          if (client === "geth")
-            assert.deepStrictEqual([transaction.to, transaction.input], [null, "0x"]);
-          const receipt = yield* read(
-            Eth.getTransactionReceipt,
-            recordedFrom(`${client}/eth_getTransactionReceipt-frames.io`),
-          );
-          assert.deepStrictEqual([receipt!.type, receipt!.to], ["0x6", null]);
-        }
-        const block = (yield* read(
-          blockByNumber,
-          recordedFrom("reth/eth_getBlockByNumber-frames.io"),
-        ))!;
-        assert.include(
-          block.transactions.map(({ type }) => type),
-          "0x6",
+  it.effect("a frame transaction: each client leaves out its own fields, and all are read", () =>
+    Effect.gen(function* () {
+      const absent = {
+        // geth writes what the type does not have: no target, no data, no value
+        geth: ["r", "s", "v"],
+        reth: ["to", "input", "value", "gas", "r", "s", "v"],
+        ethrex: ["to", "input", "value", "gas", "r", "s", "v"],
+      };
+      for (const [client, keys] of Object.entries(absent)) {
+        const answer = recordedFrom(`${client}/eth_getTransactionByHash-frames.io`);
+        const transaction = (yield* read(Eth.getTransactionByHash, answer))!;
+        assert.deepStrictEqual([transaction.type, transaction.nonce], ["0x6", 0]);
+        for (const key of keys) assert.notProperty(transaction, key);
+        if (client === "geth")
+          assert.deepStrictEqual([transaction.to, transaction.input], [null, "0x"]);
+        const receipt = yield* read(
+          Eth.getTransactionReceipt,
+          recordedFrom(`${client}/eth_getTransactionReceipt-frames.io`),
         );
-      }),
+        assert.deepStrictEqual([receipt!.type, receipt!.to], ["0x6", null]);
+      }
+      const block = (yield* read(
+        blockByNumber,
+        recordedFrom("reth/eth_getBlockByNumber-frames.io"),
+      ))!;
+      assert.include(
+        block.transactions.map(({ type }) => type),
+        "0x6",
+      );
+    }),
   );
 
   it.effect("geth: a block holds an authorization with the greatest value of every field", () =>

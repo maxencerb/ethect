@@ -147,7 +147,7 @@ export const measurable = (
     : Effect.void;
 
 /** What one simulated call used, or why it failed. */
-const usedBy = (
+export const usedBy = (
   block: Simulate.Simulate[number],
   call: Simulate.Call,
   index: number,

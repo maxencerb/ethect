@@ -4,8 +4,11 @@
  * does a node that forgets.
  *
  * ```text
- * eth_getTransactionCount(account, "pending")   the nonce the node expects next. From there on, at
- *                                               each nonce up to the last one of ours:
+ * eth_getTransactionCount(account, "pending")   the nonce the node expects next
+ * eth_getBlockByNumber("latest")                when something of ours from there on has a time limit
+ *                                               (EIP-8141): the time. What has none left is
+ *                                               forgotten, and the next one sent takes its nonce
+ * from there on, at each nonce up to the last one of ours:
  *   on its way, or cut                          nothing. The count is read once the node said
  *                                               whether it has what was cut
  *   accepted less than ten seconds ago          nothing: a node may count without its pool
@@ -38,6 +41,7 @@
  * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
  */
 import { Clock, Effect, Exit } from "effect";
+import { latest } from "../../chain/heads.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
 import { reworded } from "../../internal/reworded.ts";
@@ -110,12 +114,26 @@ const isTheirs = ({ sent }: Counter.Counter, nonce: number): boolean => {
   return kept !== undefined && kept.hash === undefined && isBelowOurs();
 };
 
+/**
+ * Forgets what has no time left, above the first `count` transactions of the account. The time is
+ * that of the chain, and is asked for only when something has a limit.
+ */
+export const expire = Effect.fnUntraced(function* (
+  counter: Counter.Counter,
+  count: number,
+): Effect.fn.Return<void, Error, Transport> {
+  if (!Counter.hasLimit(counter, count)) return;
+  const block = yield* latest;
+  if (block !== undefined) Counter.expire(counter, count, block.timestamp);
+});
+
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
 ): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
   const now = yield* Clock.currentTimeMillis;
   counter.looked = now;
   const count = yield* Counter.read(counter);
+  yield* expire(counter, count);
   const end = counter.next;
   const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
@@ -190,8 +208,8 @@ export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
   Effect.suspend(() => Effect.ignore(counter.looking ?? Effect.void));
 
 /** What a gap means, and what to do. */
-const failure = (
-  { account, chainId, floor }: Counter.Counter,
+export const failure = (
+  { account, chainId, floor, sent }: Counter.Counter,
   { nonce, refused, isTheirs }: Counter.Gap,
 ) => {
   if (refused !== undefined) {
@@ -201,15 +219,18 @@ const failure = (
         `The node lost ${refused.hash} (nonce ${nonce}), and refuses it now. What you send would wait behind it. ${said}. Send something else with fields: { nonce: ${nonce} } to give it up`,
     );
   }
+  const lost = sent.get(nonce)?.hash;
   const fill = `send something at it, with fields: { nonce: ${nonce} }`;
   return new SignerError({
     reason: { _tag: "MissingNonce", nonce },
     message:
       nonce < floor
         ? `The node expects nonce ${nonce} of ${account} on chain ${chainId}, and every nonce below ${floor} was used. It is behind, or the chain went back, and what is sent waits. If it lasts, ${fill}. If you took the chain back yourself, as Anvil.revert does, call Signer.Nonces.reset("${account}")`
-        : isTheirs
-          ? `The node has nothing at nonce ${nonce} of ${account} on chain ${chainId}. Your program had that nonce from Signer.Nonces.use, and its send went well: a relay may have what it sent. What is above it waits. If it lasts, ${fill}`
-          : `Nothing is at nonce ${nonce} of ${account} on chain ${chainId}, and this signer has nothing to send there again. What it sent above it waits: ${fill}`,
+        : isTheirs && lost !== undefined
+          ? `The node has nothing at nonce ${nonce} of ${account} on chain ${chainId}. ${lost} was sent there, and nobody said whether it arrived. What you send would wait behind it. If it lasts, ${fill}`
+          : isTheirs
+            ? `The node has nothing at nonce ${nonce} of ${account} on chain ${chainId}. Your program had that nonce from Signer.Nonces.use, and its send went well: a relay may have what it sent. What is above it waits. If it lasts, ${fill}`
+            : `Nothing is at nonce ${nonce} of ${account} on chain ${chainId}, and this signer has nothing to send there again. What it sent above it waits: ${fill}`,
   });
 };
 
@@ -234,15 +255,16 @@ const lasting = Effect.fnUntraced(function* (
  * for a nonce it sends something at itself, in `set` or given back. Nor for one that is known to
  * be used, when the node is only behind, or where the program sent something itself. A gap nothing
  * was sent at is no failure when the nonces are `elsewhere`, a strategy of the program: it is said
- * after the send.
+ * after the send. Nor for one above `last`, when the send waits for what is there first.
  */
 export const before = (
   counter: Counter.Counter,
   set: ReadonlyArray<number>,
   elsewhere: boolean,
+  last = Number.POSITIVE_INFINITY,
 ): Effect.Effect<void, SignerError | Error, Transport> =>
   lasting(counter, ({ nonce, refused, isTheirs }) => {
-    if (set.includes(nonce) || isTheirs) return false;
+    if (set.includes(nonce) || isTheirs || nonce > last) return false;
     if (refused !== undefined) return true;
     return !elsewhere && nonce >= counter.floor && !counter.holes.includes(nonce);
   }).pipe(

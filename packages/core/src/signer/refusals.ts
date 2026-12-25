@@ -32,7 +32,8 @@ import type { Error } from "../transport/service.ts";
  *   one transaction for an account that delegates (EIP-7702), or is about to, and never one with
  *   blobs (EIP-4844) beside one without. It takes this one once the other is mined.
  * - `"nonceTooHigh"`: the transaction before this one is not there. A node holds one that waits
- *   for another, unless it carries blobs: it takes that one once the other has arrived.
+ *   for another, unless it carries blobs: it takes that one once the other has arrived. It takes a
+ *   frame transaction (EIP-8141) once the other is mined.
  *
  * After the first two the nonce is used. After any other the transaction went nowhere, and its
  * nonce is free.
@@ -139,9 +140,12 @@ export const texts: Readonly<Record<Refusal, ReadonlyArray<string>>> = {
   ],
   // anvil has none: it holds blobs past a gap
   nonceTooHigh: [
-    "nonce too high", // Geth, reth, Nethermind: of blobs. Besu: of any that is too far ahead
+    // Geth, reth, Nethermind: of blobs. Geth: of a frame transaction (EIP-8141). Besu: of any that is
+    // too far ahead
+    "nonce too high",
     "nonce-gapped blob transaction", // Erigon
     "rejecting gapped-nonce tx", // ethrex: of any, while its pool is nearly full
+    "is not the sender's nonce", // ethrex: of a frame transaction (EIP-8141)
   ],
 };
 
@@ -174,6 +178,9 @@ export const unnamed: ReadonlyArray<string> = [
   "invalid signature", // Besu
   "gas required exceeds allowance", // Geth: the account cannot pay the gas a call takes
   "unknown account", // Geth, which has no key of the account
+  "expiry deadline passed", // Geth: a frame transaction (EIP-8141) whose time is over
+  "frame transaction expiry deadline has passed", // ethrex: the same
+  "validation prefix execution failed", // reth: any frame transaction it does not take, and not why
   "cannot estimate gas", // ethers, in a wallet made with it
 ];
 

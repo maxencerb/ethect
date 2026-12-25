@@ -10,9 +10,9 @@
 //                Effect, nodes and tests, which every other one stands on
 //   Reference    the API of `@ethect/core`, in sections named after what a program does: Contracts,
 //                Token standards, Reading and sending, Signing, Wallets and accounts, Smart
-//                accounts for `@ethect/core/erc4337`, Nodes and chains, Values and errors, and
-//                Testing for `@ethect/core/testing`. `@ethect/walletconnect` is a group of
-//                Wallets and accounts
+//                accounts for `@ethect/core/erc4337`, Nodes and chains, Values and errors,
+//                Testing for `@ethect/core/testing`, and Experimental. `@ethect/walletconnect` is a
+//                group of Wallets and accounts
 //   JSON-RPC     the layer underneath, `@ethect/core/rpc`: its guides, its namespaces, its
 //                definitions and its wire types. It is here and in no section of the Reference
 //
@@ -141,6 +141,10 @@ export const parts = [
               { label: "Test your app", slug: "guides/testing" },
               { label: "A wallet for development", slug: "guides/browser-wallet" },
             ],
+          },
+          {
+            label: "Experimental",
+            items: [{ label: "Frame transactions", slug: "guides/frame-transactions" }],
           },
         ],
       },
@@ -673,6 +677,25 @@ export const parts = [
           { label: "TestCoinbase", slug: "reference/testing/test-coinbase" },
           { label: "TestBundler", slug: "reference/testing/test-bundler" },
           { label: "TestPasskey", slug: "reference/testing/test-passkey" },
+        ],
+      },
+      // `@ethect/core/experimental`: what follows a text that is not final, under its own name.
+      {
+        label: "Experimental",
+        collapsed: true,
+        items: [
+          {
+            label: "Signers with frames",
+            badge: "FrameSigner",
+            slug: "reference/experimental/frame-signer",
+          },
+          {
+            label: "Frame transactions",
+            badge: "FrameTx",
+            slug: "reference/experimental/frame-tx",
+          },
+          { label: "Frames", badge: "Frame", slug: "reference/experimental/frame" },
+          { label: "Provers", badge: "Prover", slug: "reference/experimental/prover" },
         ],
       },
     ],

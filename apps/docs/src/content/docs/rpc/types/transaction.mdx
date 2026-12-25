@@ -174,6 +174,7 @@ leaves out today:
 | Type | Where | What it is | Absent |
 | --- | --- | --- | --- |
 | `0x76` | Tempo | a list of calls in one transaction | `to`, `value`, `input`, `r`, `s` |
+| `0x6` | test networks | a [frame transaction](/guides/frame-transactions/): [`FrameTx.get`](/reference/experimental/frame-tx/#get) reads all of it | `r`, `s`, and with most clients `to`, `value`, `input`, `gas` |
 | `0x7d` | OP Stack, from the Lagoon upgrade | a record the sequencer adds at the end of a block: the gas it gives back. Nobody sends it | with op-reth, `nonce`, `to`, `r`, `s` |
 | `0xff` | zkSync Era | a transaction sent from L1 | `r`, `s` |
 | `0x7e` | OP Stack | a deposit from L1 | nothing |
@@ -197,7 +198,8 @@ const moved = (block: Block.Full): bigint =>
 `to` keeps two meanings apart. `null` is what the node sent, as for a deposit that creates a
 contract. `undefined` is a type that has no single target.
 
-op-geth writes placeholders instead: `to: null` and `nonce: "0x0"` for a `0x7d`.
+Geth and op-geth write placeholders instead: `to: null` with `input: "0x"` for a frame
+transaction, `to: null` and `nonce: "0x0"` for a `0x7d`.
 
 The fields a chain adds of its own are not in the result:
 

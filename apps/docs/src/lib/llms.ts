@@ -27,6 +27,7 @@ const DETAILS = [
     `- \`${PACKAGE_NAME}/siwe\`: Sign in with Ethereum. Siwe has a wallet sign the message in a browser and verifies it on a server, and Recap says what a sign-in grants`,
     `- \`${PACKAGE_NAME}/rpc\`: the low-level JSON-RPC layer. The eth, anvil, evm, txpool, debug, net, web3, wallet, bundler and paymaster methods are functions that return an Effect, checked by Schema in both directions, with the wire types`,
     `- \`${PACKAGE_NAME}/testing\`: AnvilNode, MockProvider, TestWallet, TestSafe, TestCoinbase, TestSigner, TestBundler and TestPasskey`,
+    `- \`${PACKAGE_NAME}/experimental\`: frame transactions (EIP-8141), which no mainnet runs yet and which can change in any release`,
     "- `@ethect/walletconnect`: a package of its own. WalletConnect connects the wallet of a phone with a code to scan, with no WalletConnect SDK. Wallet (`@ethect/walletconnect/wallet`) makes a wallet that any app with a WalletConnect button can connect to, Relay carries the messages, and RelayServer (`@ethect/walletconnect/server`) is a relay to run yourself",
   ].join("\n"),
   `\`${PACKAGE_NAME}\` holds:`,

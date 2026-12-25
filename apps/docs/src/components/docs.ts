@@ -12,6 +12,7 @@ export { default as Trace } from "./motion/Trace.astro";
 // The diagrams. Each has its caption in `diagrams/captions.ts`.
 export { default as AccountCallers } from "./diagrams/AccountCallers.astro";
 export { default as IndexerPages } from "./diagrams/IndexerPages.astro";
+export { default as FrameList } from "./diagrams/FrameList.astro";
 export { default as HydratedCard } from "./diagrams/HydratedCard.astro";
 export { default as MergedReads } from "./diagrams/MergedReads.astro";
 export { default as OneSocket } from "./diagrams/OneSocket.astro";

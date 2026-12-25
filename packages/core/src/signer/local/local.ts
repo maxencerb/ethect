@@ -15,14 +15,13 @@
  *         → the transaction signed → sent
  * ```
  */
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Encode from "../../crypto/transaction/encode.ts";
 import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf, empty } from "../../internal/content.ts";
 import { ofEach, set } from "../../internal/fields.ts";
-import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { TxPartial, TxUnsupported } from "../../tx/errors.ts";
@@ -37,10 +36,10 @@ import type { Unsigned } from "./account.ts";
 import { carrying, ownOf, unsigned } from "./authorizations.ts";
 import { toTheNode } from "./broadcast.ts";
 import * as Counter from "./counter.ts";
-import { deliver } from "./deliver.ts";
 import { assemble, feesOf, possible, type Prepared, sendable } from "./drafts.ts";
 import * as Fees from "./fees.ts";
 import * as Gas from "./gas.ts";
+import { handed, type Place } from "./handing.ts";
 import * as Look from "./look.ts";
 import { Filler, isElsewhere, type LocalOptions, Nonces } from "./nonces.ts";
 import {
@@ -65,14 +64,6 @@ interface Standing {
   readonly nonce: number;
   readonly code?: Hex.Hex;
 }
-
-/** Where something is sent: `Counter.at`, or one that may send nothing, which is `undefined`. */
-type Place<N extends undefined> = <A extends Counter.Sent, E, R>(
-  counter: Counter.Counter,
-  nonce: number,
-  sending: Counter.Sending<A, E, R>,
-  count: number,
-) => Effect.Effect<A | N, E, R>;
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
@@ -163,40 +154,10 @@ export const sender = (
     (transaction: Prepared, count = 1) =>
       Effect.fnUntraced(function* (nonce: number) {
         const counter = yield* Counter.of(address, transaction.chainId);
-        const shown = yield* toTheNode;
         const content = contentOf(transaction);
-        /**
-         * What is kept of it. In doubt, the next look sends it again if the node has not got it.
-         */
-        const kept = (hash: Hash.Hash, raw: Hex.Hex, isTaken: boolean, now: number) =>
-          shown
-            ? { content, hash, raw, at: isTaken ? now : Number.NEGATIVE_INFINITY }
-            : { content, hash, raw: undefined, isTaken };
-        yield* Lookout.leave({
-          account: address,
-          chainId: transaction.chainId,
-          look: Look.ofWaits(counter),
-          word: (asked, now) => Counter.word(counter, asked, now),
-          at: (nonce) => Counter.hashesAt(counter, nonce),
-          quiet: Look.quiet(counter),
-          over: (over) => Counter.over(counter, over),
-        });
-        const sent = yield* place(
-          counter,
-          nonce,
-          Effect.fnUntraced(function* (leaves) {
-            const { hash: signed, raw } = yield* sign({ ...transaction, nonce });
-            leaves(kept(signed, raw, false, 0));
-            const { hash, doubt } = yield* deliver({ hash: signed, raw });
-            const now = yield* Clock.currentTimeMillis;
-            return { ...kept(hash, raw, doubt === undefined, now), hash, content, doubt };
-          }),
-          count,
-        );
-        if (sent === undefined) return sent;
-        const { hash, doubt } = sent;
-        if (doubt !== undefined) Counter.doubt(counter);
-        return { hash, nonce, content, doubt };
+        const signed = sign({ ...transaction, nonce });
+        const sent = yield* handed(place)(counter, nonce, signed, content, count);
+        return sent && { ...sent, nonce, content };
       });
   const send = sendAs<never>(Counter.at);
 
