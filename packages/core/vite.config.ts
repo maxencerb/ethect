@@ -255,7 +255,8 @@ export default defineConfig({
     // Several suites run side by side on one machine, each with its own anvils: under that
     // load the default 5 seconds is too short for a test, and for a hook, that is not slow alone.
     // A CI runner has two cores, where the same test takes three times as long.
-    testTimeout: process.env["CI"] ? 60_000 : 20_000,
+    // At night a test runs hundreds of cases, for minutes.
+    testTimeout: process.env["NIGHT"] ? 900_000 : process.env["CI"] ? 60_000 : 20_000,
     hookTimeout: process.env["CI"] ? 60_000 : 20_000,
     // The modules are loaded once per worker, and not once per test file: loading the library
     // and Effect again for each of two hundred files was a third of a run. So a test that

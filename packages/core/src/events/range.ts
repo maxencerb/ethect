@@ -148,9 +148,16 @@ export const piece = <A, R>(
 };
 
 /** Whether the node, or the server in front of it, ran out of time. */
-const isLate = ({ reason }: TransportError) =>
+const isLate = ({ reason }: Error) =>
   reason._tag === "Timeout" ||
   (reason._tag === "HttpStatus" && (reason.status === 504 || reason.status === 524));
+
+/**
+ * The pace of a program that goes on after `asked` blocks failed. A node that ran out of time over
+ * them is asked for half as many: the same ones would take as long again.
+ */
+export const afterFailure = (pace: Pace, asked: bigint, error: Error): Pace =>
+  isLate(error) ? { ...pace, width: asked / 2n || 1n } : pace;
 
 /**
  * The logs of several blocks. A node that ran out of time over them says nothing of why: the

@@ -16,6 +16,7 @@ import {
   Blob,
   Delegation,
   Err,
+  Ev,
   Fn,
   type Hex,
   Revert,
@@ -74,6 +75,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     AbiError.AbiError,
     new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
     { _tag: "AbiError", message: "uint8 takes 0 to 255, got 256" },
+  ],
+  [
+    Ev.Replaced,
+    new Ev.Replaced({ message: "Another chain" }),
+    { _tag: "EvReplaced", message: "Another chain" },
   ],
   [
     Revert.Reason,

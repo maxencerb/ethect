@@ -6,7 +6,7 @@
  * a reorg from it. A block whose parent was never given means the chain started over: the
  * reorg was deeper, or the head further ahead, than what is remembered.
  */
-import { Effect, Predicate } from "effect";
+import { Effect, Predicate, Schedule } from "effect";
 import type { Error, Transport } from "../transport/service.ts";
 import { byHash, byNumber, type Head } from "./heads.ts";
 
@@ -22,12 +22,37 @@ export const remembered = 256;
 /** How many blocks one step reads when the head is far: they are asked for together. */
 const stretch = 16;
 
+/** When a node that does not have the parent of a head is asked again: it is a moment behind. */
+const soon = Schedule.max([Schedule.exponential("250 millis"), Schedule.recurs(3)]);
+
+/**
+ * The block that a block follows. Behind one URL there are often several nodes, and the one that is
+ * asked may not have it yet. One that gives no block by a hash it did not mine on may give it by its
+ * number.
+ */
+const parentOf = ({ number, parentHash }: Head) =>
+  Effect.gen(function* () {
+    const parent = (yield* byHash(parentHash)) ?? (yield* byNumber(number - 1n));
+    return parent?.hash === parentHash ? parent : undefined;
+  }).pipe(Effect.repeat({ while: Predicate.isUndefined, schedule: soon }));
+
 /** The heights after `last` and before `tip`, a stretch of them at most. */
 const heightsBetween = (last: Head, tip: Head): ReadonlyArray<bigint> =>
   Array.from(
     { length: Math.max(0, Math.min(stretch, Number(tip.number - last.number) - 1)) },
     (_, index) => last.number + 1n + BigInt(index),
   );
+
+/**
+ * Whether a block is one that another follows, a stretch further on at most. A node that has nothing
+ * at the height of a block that was seen is behind, or it is on another chain, which is shorter.
+ */
+const isBefore = Effect.fnUntraced(function* (tip: Head, seen: Head) {
+  if (seen.number - tip.number > stretch) return false;
+  let block: Head | undefined = seen;
+  while (block !== undefined && block.number - 1n > tip.number) block = yield* parentOf(block);
+  return block?.parentHash === tip.hash;
+});
 
 /**
  * One step from the blocks seen towards `tip`. Gives the chain after the step, and the blocks
@@ -43,8 +68,12 @@ const heightsBetween = (last: Head, tip: Head): ReadonlyArray<bigint> =>
  * - A tip further ahead than what is remembered, or a reorg deeper than that, starts the chain
  *   over: nothing in between is asked for, and the first new block follows a block that was
  *   not seen. A process that slept through a hundred thousand blocks does not read them.
+ * - A tip whose parent no node gives, after it was asked for again, is nothing new: the next head
+ *   says more. Were it given, the blocks before it would be missed. Once the head is a stretch
+ *   ahead, the chain starts over: nobody will give that parent.
  * - A tip below everything remembered: the oldest block remembered is asked for by its number.
- *   While the node still has it, the tip is an older block of the same chain, and nothing new.
+ *   While the node still has it, the tip is an older block of the same chain, and nothing new. So
+ *   it is when the node has none there yet, and what was seen follows the tip.
  */
 export const advance = Effect.fnUntraced(function* (
   chain: Chain,
@@ -57,8 +86,11 @@ export const advance = Effect.fnUntraced(function* (
   if (tip.number - last.number > remembered) return [[tip], [tip]];
   // A head below everything remembered is nothing new while what is remembered stands: a block
   // the node pushed before it was read, or one the chain left behind.
-  if (tip.number < oldest.number && (yield* byNumber(oldest.number))?.hash === oldest.hash) {
-    return [chain, []];
+  if (tip.number < oldest.number) {
+    const now = yield* byNumber(oldest.number);
+    if (now === undefined ? yield* isBefore(tip, oldest) : now.hash === oldest.hash) {
+      return [chain, []];
+    }
   }
 
   const heights = heightsBetween(last, tip);
@@ -80,11 +112,11 @@ export const advance = Effect.fnUntraced(function* (
       return [[...chain.slice(0, ancestor + 1), ...fresh].slice(-remembered), fresh];
     }
     // A parent at the height of the oldest block remembered, and not it, is past the memory.
-    const parent =
-      first.number - 1n > oldest.number
-        ? (byParent.get(parentHash) ?? (yield* byHash(parentHash)))
-        : undefined;
-    if (parent === undefined) return [fresh.slice(-remembered), fresh];
+    if (first.number - 1n <= oldest.number) return [fresh.slice(-remembered), fresh];
+    const parent = byParent.get(parentHash) ?? (yield* parentOf(first));
+    if (parent === undefined) {
+      return tip.number - last.number > stretch ? [fresh.slice(-remembered), fresh] : [chain, []];
+    }
     first = parent;
   }
 });

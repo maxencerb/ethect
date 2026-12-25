@@ -9,7 +9,7 @@ How the logs of [`Ev.watch`](/reference/ev/watch/) arrive: pushed by the node, c
 filter of the node, or read block by block. The default picks from what the transport can do,
 and you can force one.
 
-```ts {8-10}
+```ts {9}
 import { Stream } from "effect";
 import { Erc20, Ev, type Address } from "@ethect/core";
 
@@ -56,8 +56,9 @@ range follows the one before it by its hash: where it does not, a reorg replaced
 reading goes back to the last one that still stands. A range that lacks an event that was given is
 read again while the block of that event stands.
 
-The logs given in the last 256 blocks are remembered, and up to 320. A reorg deeper than that is
-not followed: what it replaced further down is not taken back.
+The logs given in the last 256 blocks are remembered, and up to 320. When a new connection, a new
+filter or a head finds that a reorg went further down, the stream fails: what was given there
+cannot be taken back. It is an [`Ev.Replaced`](/reference/ev/pages/#replaced).
 
 Forcing a source chooses where that chain starts. `Ev.filter` never subscribes, and
 `Ev.polling` neither subscribes nor installs a filter.
@@ -84,7 +85,7 @@ const withFilters = Effect.provideService(Ev.Source, Ev.filter);
 
 | Member | Type | Gives |
 | --- | --- | --- |
-| `logs` | `(filter) => Stream<Log.Log, Transport.Error, Transport>` | every log that matches, from a block on |
+| `logs` | `(filter) => Stream<Log.Log, Transport.Error \| Ev.Replaced, Transport>` | every log that matches, from a block on |
 
 | `filter` | Type | Holds |
 | --- | --- | --- |
@@ -97,7 +98,7 @@ const withFilters = Effect.provideService(Ev.Source, Ev.filter);
 A source gives the [logs](/rpc/types/log/) of the blocks from `fromBlock` on, the past ones
 first, each once. A log the chain took back is given again with `removed`.
 
-```ts {7-16}
+```ts
 import { Stream } from "effect";
 import { Ev } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -115,6 +116,10 @@ const once: Ev.Source = {
     ),
 };
 ```
+
+With the `retry` of [`Ev.watch`](/reference/ev/watch/#optionsretry-optional), the three sources
+below go on after a node that failed. Yours finds the schedule in
+[`Block.Retry`](/reference/block/#retry).
 
 ## subscription
 
@@ -176,8 +181,8 @@ with each head of [`Block.watch`](/reference/block/#watch).
 
 - **One request per block**, whether or not it holds a log.
 - **The past is read first**, in ranges up to 16 blocks before the head.
-- **It tells the reorgs itself.** When a head replaces blocks, their logs are given again with `removed`, oldest first, then the logs
-  of the new blocks.
+- **It tells the reorgs itself.** When a head replaces blocks, their logs are given again with
+  `removed`, oldest first, then the logs of the new blocks.
 - **For 16 blocks after a reorg, the last 64 are read by their hash**: a node that is behind may
   still answer a range with the logs that were there.
 - **When it cannot tell where a reorg starts, it asks for the blocks it read**, from the last one

@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
@@ -6,7 +6,7 @@ import { Transfer } from "../contract/definitions.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
-import { noting, over, poll, until } from "./unit.ts";
+import { it, noting, over, poll, until } from "./unit.ts";
 import { alone } from "../harness/transports.ts";
 
 /** The transfers of the mock token since the first block, as they come from a source. */

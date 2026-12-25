@@ -13,6 +13,7 @@ import {
   Call,
   CodecError,
   Err,
+  Ev,
   type Hex,
   Revert,
   RpcError,
@@ -107,6 +108,7 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
     Err.schema(AbiError.AbiError),
     new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
   ],
+  ["Ev.Replaced", Err.schema(Ev.Replaced), new Ev.Replaced({ message: "Another chain" })],
   [
     "Revert.Reason",
     Err.schema(Revert.Reason),
@@ -329,6 +331,7 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
  */
 const written: Readonly<Record<string, readonly [string, string]>> = {
   AbiError: ['{"_tag":"AbiError","message":"uint8 takes 0 to 255, got 256"}', "same"],
+  "Ev.Replaced": ['{"_tag":"EvReplaced","message":"Another chain"}', "same"],
   "Revert.Reason": ['{"_tag":"RevertReason","message":"ERC20: insufficient balance"}', "same"],
   "Revert.Panic": ['{"_tag":"RevertPanic","code":17}', "same"],
   "Revert.Unknown": [

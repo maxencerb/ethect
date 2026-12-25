@@ -5,6 +5,7 @@ import {
   Address,
   Blob,
   Delegation,
+  Ev,
   Revert,
   RpcError,
   Signer,
@@ -222,6 +223,11 @@ const failures = [
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
     "TransportUnknownChain",
     "No transport was given for chain 10",
+  ],
+  [
+    new Ev.Replaced({ message: "None of the pages saved is on this chain any more" }),
+    "EvReplaced",
+    "None of the pages saved is on this chain any more",
   ],
 ] as const;
 

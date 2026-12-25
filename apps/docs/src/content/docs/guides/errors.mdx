@@ -340,6 +340,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `SignerRejected` | a send, a signature, a connection | The user refused in the wallet |
 | `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low. `reason` says which |
 | `TransportUnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
+| `EvReplaced` | [`Ev.pages`, `Ev.watch`](/reference/ev/pages/#replaced) | It is another chain, or a very deep reorg came. What was saved is wrong: start again from an empty store |
 | `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
 | `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |
 | `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `Timeout`, `WrongChain`… |
@@ -392,7 +393,7 @@ page. [Failures](/reference/tx/failures/) has every field of the six failures of
 Every failure in the table is a plain class. Those above `AddressError` have a Schema,
 which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts,
 `TxUnexplained`, the five failures of a send, `SignerRejected`, `SignerError`,
-`TransportUnknownChain`, `EnsError`, `SafeAppError`, `SafeError`, `SafeQueueError`,
+`TransportUnknownChain`, `EvReplaced`, `EnsError`, `SafeAppError`, `SafeError`, `SafeQueueError`,
 `DelegationSkipped`, `BlobError`, `AbiError`, `RpcError`, `TransportError` and `CodecError`.
 Declared in the failure of a query or of a command, each crosses a wire as its tag and its fields,
 and is read back as an instance of its class. Its message no longer says the read. A program that

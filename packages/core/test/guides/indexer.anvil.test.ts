@@ -44,14 +44,13 @@ const index = (vault: Address.Address, fromBlock: bigint, store: ReturnType<type
 
 /** The indexer that a node that is away does not stop. The page waits for 10 seconds. */
 const patient = (vault: Address.Address, fromBlock: bigint, store: ReturnType<typeof simple>) =>
-  // `suspend`: each start reads the store again
-  Stream.suspend(() =>
-    Ev.pages(Deposit, { address: vault, fromBlock, after: store.ends, confirmations: 64 }),
-  ).pipe(
-    Stream.tapError((error) => Effect.logWarning(error.message)),
-    Stream.retry(Schedule.spaced("20 millis")),
-    Stream.runForEach((page) => Effect.sync(() => store.save(page))),
-  );
+  Ev.pages(Deposit, {
+    address: vault,
+    fromBlock,
+    after: store.ends,
+    confirmations: 64,
+    retry: Schedule.spaced("20 millis"),
+  }).pipe(Stream.runForEach((page) => Effect.sync(() => store.save(page))));
 
 /** The store of the fast way: the one rule in `save`, and where the last pages end. */
 const fast = () => ({

@@ -2,7 +2,7 @@
  * What the watchers of a node that pushes have in common: how a subscription of a kind is
  * taken on each connection, and what happens when the node does not push or a connection goes.
  */
-import { Data, Effect, Option, Stream } from "effect";
+import { Data, Effect, Option, Schedule, Stream } from "effect";
 import type * as Subscription from "../rpc/Subscription.ts";
 import { isGone, isRateLimited } from "../transport/failures.ts";
 import { hereOf, onceHere } from "../transport/here.ts";
@@ -58,11 +58,25 @@ export const opened = <Kind extends Subscription.Any>(
   );
 };
 
+/** When what found no connection is done again: after 250 ms, twice as long each time, up to 5 s. */
+const pauses = Schedule.min([Schedule.exponential("250 millis"), Schedule.spaced("5 seconds")]);
+
 /**
  * What is done on a connection ends with it. A request the connection failed by going is no
- * failure of who watches: nothing more comes of this connection, and the next one does it
- * again.
+ * failure of who watches: the next connection does it again, and this one is left then.
+ *
+ * It is done again on this one too, after a pause. What is read may go another way than what is
+ * pushed, as with an HTTP transport beside a socket: the socket then stands, and no connection
+ * comes to replace it.
  */
-export const untilItGoes = <A, R>(
-  onOneConnection: Stream.Stream<A, Error, R>,
-): Stream.Stream<A, Error, R> => Stream.catchIf(onOneConnection, isGone, () => Stream.never);
+export const untilItGoes = <A, E extends { readonly _tag: string }, R>(
+  onOneConnection: Stream.Stream<A, E, R>,
+): Stream.Stream<A, E, R> =>
+  Stream.retry(
+    onOneConnection,
+    // a failure that is none of the transport's is never one of a connection
+    Schedule.while(
+      Schedule.setInputType<E>()(pauses),
+      ({ input }) => input._tag === "TransportError" && isGone(input as unknown as Error),
+    ),
+  );
