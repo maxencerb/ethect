@@ -9,7 +9,7 @@ A wallet that the apps of WalletConnect can reach. It reads the code an app show
 app proposes and asks, for the user to say yes or no. It is imported from `@ethect/walletconnect/wallet`.
 The guide is [Make a wallet for WalletConnect apps](/guides/walletconnect-wallet/).
 
-```ts {14-17,22,25}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -150,7 +150,7 @@ each run gets every request. A request that is over before you reach it is skipp
 
 [`Wallet.run`](#run) is made of it. This one shows up to three questions beside each other:
 
-```ts {9,16-19,21-22}
+```ts
 import { Effect, Stream } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
@@ -242,7 +242,7 @@ does.
 A text with nothing hidden in it. A character that is not seen, or that turns the others around, is written out:
 with one of those, `Pay 1 : 5000` shows as `Pay 5000 : 1`.
 
-```ts {4}
+```ts
 import { Wallet } from "@ethect/walletconnect/wallet";
 
 const turned = `Pay ${String.fromCodePoint(0x202e)}1 : 5000`;
@@ -272,7 +272,7 @@ interrupted, so fork it.
 `changes`, `ended`, and `batches`, where `handle` keeps each `Wallet.Batch` it sent. A test of your screens gives its
 own:
 
-```ts {4-15}
+```ts
 import { Effect, Layer, Stream } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 

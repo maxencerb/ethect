@@ -10,7 +10,7 @@ answer it or its time is over, even if the wallet closes meanwhile.
 
 ## Usage
 
-```ts {10,12}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
@@ -172,7 +172,7 @@ answers the same question in another tab.
 | `true` | the store takes or reads nothing, and the app was told so | was not done |
 | `false` | nobody waits any more: another tab answered, the time is over, or the session is | was not done |
 
-```ts {7-13}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/walletconnect/wallet";
 
