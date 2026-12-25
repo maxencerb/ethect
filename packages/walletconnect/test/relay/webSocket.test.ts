@@ -241,6 +241,69 @@ describe("a relay over a WebSocket", () => {
     );
   }
 
+  describe("asked for what it kept", () => {
+    /** Follows a topic, and asks for its messages while `during` holds. */
+    const asking = (live: LiveRelay.LiveRelay, relay: Relay.Relay["Service"]) =>
+      Effect.gen(function* () {
+        const before = live.asked("irn_subscribe").length;
+        const fiber = yield* Effect.forkChild(relay.refresh(topic));
+        yield* until(() => live.asked("irn_subscribe").length > before);
+        yield* settled;
+        assert.isUndefined(fiber.pollUnsafe());
+        return Fiber.join(fiber);
+      });
+
+    it.effect(
+      "is done when nobody listens to the topic any more: the relay never followed it",
+      () =>
+        Effect.gen(function* () {
+          const live = yield* LiveRelay.make;
+          const relay = yield* client(live);
+          const leaving = yield* Scope.make();
+          live.unanswered.add("irn_subscribe");
+          yield* Effect.forkChild(Scope.provide(listening(relay), leaving));
+          yield* until(() => live.asked("irn_subscribe").length === 1);
+          live.unanswered.clear();
+          const asked = yield* asking(live, relay);
+          yield* Scope.close(leaving, Exit.void);
+          yield* asked;
+        }),
+    );
+
+    it.effect("is done when who had to read a message left", () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        const leaving = yield* Scope.make();
+        yield* (yield* client(live)).publish(message("one"));
+        yield* Scope.provide(
+          relay.subscribe(topic, () => Effect.never),
+          leaving,
+        );
+        const asked = yield* asking(live, relay);
+        yield* Scope.close(leaving, Exit.void);
+        yield* asked;
+      }),
+    );
+
+    it.effect("on a socket that is new waits until the relay follows the topic there", () =>
+      Effect.gen(function* () {
+        const live = yield* LiveRelay.make;
+        const relay = yield* client(live);
+        yield* listening(relay);
+        yield* TestClock.adjust("10 seconds");
+        live.unanswered.add("irn_subscribe");
+        live.drop();
+        yield* until(() => live.dialed.length === 2 && live.asked("irn_subscribe").length === 2);
+        live.unanswered.clear();
+        const asked = yield* asking(live, relay);
+        live.drop();
+        yield* TestClock.adjust("5 seconds");
+        yield* asked;
+      }),
+    );
+  });
+
   it.effect("that is closed says so to who waits, and to every call after", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;

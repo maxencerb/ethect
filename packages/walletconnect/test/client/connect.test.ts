@@ -280,6 +280,8 @@ describe("connect", () => {
       assert.include((yield* service.connect()).uri, "expiryTimestamp=120&");
       const { uri } = yield* service.connect({ timeout: "1 minute" });
       assert.include(uri, "expiryTimestamp=60&");
+      const { uri: least } = yield* service.connect({ timeout: "500 millis" });
+      assert.include(least, "expiryTimestamp=1&");
     }),
   );
 
@@ -417,6 +419,27 @@ describe("connect", () => {
     }),
   );
 
+  it.effect("says nothing to a wallet that approved when the code is closed after that", () =>
+    Effect.gen(function* () {
+      const { published, relay } = tap(yield* memory);
+      const kept = yield* store;
+      const service = yield* start(relay, kept);
+      const codes = yield* shown(service);
+      yield* Queue.take(codes);
+      const { approval, uri } = yield* service.connect();
+      const code = yield* Queue.take(codes);
+      const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+      const session = yield* approval;
+      yield* Effect.orDie(wallet.settled);
+      const [before, records] = [published.length, yield* Effect.orDie(kept.keys)];
+      yield* code!.cancel;
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(published, before);
+      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), records);
+      assert.deepStrictEqual(yield* service.sessions, [session]);
+    }),
+  );
+
   it.effect("closes it once the relay is back, when it was given up offline", () =>
     Effect.gen(function* () {
       const { flaky, relay, set } = yield* breaking;
@@ -429,9 +452,10 @@ describe("connect", () => {
       yield* set(true);
       // the page does not wait for it
       yield* Fiber.interrupt(waiting);
+      yield* TestClock.adjust("20 seconds");
       yield* set(false);
       const over = yield* Effect.forkChild(proposal.over);
-      yield* TestClock.adjust("2 seconds");
+      yield* TestClock.adjust("20 seconds");
       yield* Fiber.join(over);
     }),
   );

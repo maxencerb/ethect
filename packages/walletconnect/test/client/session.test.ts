@@ -191,6 +191,21 @@ describe("a session as a provider", () => {
       }),
     );
 
+    it.effect("is not the limit of what only reads: others may wait for the same answer", () =>
+      Effect.gen(function* () {
+        const { session, wallet } = yield* connected({
+          namespaces: approving([1], undefined, { methods: ["wallet_getCallsStatus"] }),
+        });
+        const status = { method: "wallet_getCallsStatus", params: ["0x01"] };
+        yield* requested(session, status).pipe(
+          Effect.provideService(Deadline, 60_000),
+          Effect.exit,
+          Effect.forkChild,
+        );
+        assert.strictEqual((yield* wallet.next).expiryTimestamp, 300);
+      }),
+    );
+
     it.effect("sends nothing once it is over", () =>
       Effect.gen(function* () {
         const { session, wallet } = yield* connected();
