@@ -220,6 +220,90 @@ anvil("The transaction of a hash", (it) => {
     }).pipe(quickly, as(alice), empty),
   );
 
+  it.effect("is found on each side of where one range of blocks ends", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* ran(yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)])));
+      const second = yield* Safe.sign(yield* Safe.prepare(safe, [pay(2n)]));
+      yield* ran(second);
+      // the first range ends 2,000 blocks back
+      yield* Anvil.mine(1_999);
+      for (const back of [1_999, 2_000, 2_001, 2_002]) {
+        const found = yield* Effect.result(Safe.get(safe, second.safeTxHash));
+        expect(found, `${back} blocks back`).toMatchObject({ _tag: "Success" });
+        yield* Anvil.mine(1);
+      }
+    }).pipe(quickly, as(alice), empty),
+  );
+
+  it.effect("counts its nonces from the Safe that was read, and not from what it ran since", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const signed = (nonce: number) =>
+        Effect.flatMap(Safe.prepare(safe, [pay(BigInt(nonce))], { nonce }), (one) =>
+          Safe.sign(one),
+        );
+      const [first, second, third] = [yield* signed(0), yield* signed(1), yield* signed(2)];
+      yield* ran(first);
+      yield* ran(second);
+      const transport = yield* Transport.Transport;
+      const input = yield* bytesOf(third);
+      let isRun = false;
+      // the Safe runs one more between the read of its nonce and that of its logs
+      const meanwhile = Effect.updateService(Transport.Transport, () =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            Effect.suspend(() => {
+              if (method !== "eth_getLogs" || isRun) return transport.request(method, params);
+              isRun = true;
+              return Eth.sendTransactionSync({
+                from: Safes.stranger.address,
+                to: safe,
+                data: input,
+              }).pipe(
+                Effect.provideService(Transport.Transport, transport),
+                Effect.orDie,
+                Effect.andThen(transport.request(method, params)),
+              );
+            }),
+        }),
+      );
+      const found = yield* Safe.get(safe, second.safeTxHash).pipe(meanwhile);
+      expect(isRun).toBe(true);
+      expect(found.fields).toEqual(second.fields);
+      expect(found.since.nonce).toBe(1);
+      expect(yield* Safe.status(found)).toMatchObject({ _tag: "Executed" });
+    }).pipe(quickly, as(alice), empty),
+  );
+
+  it.effect("has each owner once, whatever follows the signatures the Safe read", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)]));
+      const [own] = signed.confirmations;
+      const { to, value, data, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver } =
+        signed.fields;
+      // the Safe reads as many as it needs, and looks at nothing after them
+      const twice = `${own!.signature}${own!.signature.slice(2)}abcdef` as Hex.Hex;
+      yield* Tx.send(
+        Safe.Contract(safe).execTransaction(
+          to,
+          value,
+          data,
+          0,
+          safeTxGas,
+          baseGas,
+          gasPrice,
+          gasToken,
+          refundReceiver,
+          twice,
+        ),
+      );
+      const found = yield* Safe.get(safe, signed.safeTxHash);
+      expect(found.confirmations).toEqual([own]);
+    }).pipe(quickly, as(alice), empty),
+  );
+
   it.effect("is said to be nowhere, and never made up", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
