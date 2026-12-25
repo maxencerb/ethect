@@ -19,7 +19,8 @@
  *   another contract                             mined or not
  *   the delegate, once per chain                 beside the code of the account: eth_call of
  *                                                supportsExecutionMode for ERC-7821, eth_getCode
- *                                                for any other
+ *                                                for any other. No code: twice more, half a second
+ *                                                apart, since a node may be behind
  * ```
  *
  * What it refuses with `Atomic`, `Tx.send` sends as one transaction per call under `"auto"`.
@@ -42,6 +43,7 @@ import * as Counter from "../signer/local/counter.ts";
 import { failed, hashed } from "../signer/local/signs.ts";
 import * as Refusals from "../signer/refusals.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
+import type * as Transport from "../transport/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import { encoded, opened, SUPPORTS, YES } from "./batch.ts";
 import { fromCode, toCode } from "./code.ts";
@@ -162,6 +164,8 @@ const through = (
 
   /** The chains where the delegate was found: it is asked for once on each. */
   const found = new Set<number>();
+  /** Those where it was not: it is not waited for again. */
+  const missed = new Set<number>();
 
   /**
    * Whether the delegate runs what it is sent. Many contracts take a function they do not have
@@ -170,24 +174,31 @@ const through = (
   const able = Effect.fnUntraced(function* (chainId: number, data: Hex.Hex) {
     if (found.has(chainId)) return;
     const { address: to } = delegate;
-    if (data.startsWith(SUPPORTS.function)) {
-      const answer = yield* ask(call({ to, data: SUPPORTS.data }, "latest")).pipe(
-        Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed("0x")),
-      );
-      if (answer !== YES) {
-        return yield* refused(
-          `${to} on chain ${chainId} does not say that it runs a batch sent to execute(bytes32,bytes) (ERC-7821): supportsExecutionMode(bytes32) is not there, or says no. An account that delegates to it could run nothing and succeed`,
+    const isAsked = data.startsWith(SUPPORTS.function);
+    /** `undefined`: nothing answers there, or not yet. */
+    const answer: Effect.Effect<boolean | undefined, Transport.Error, Transport.Transport> = isAsked
+      ? ask(call({ to, data: SUPPORTS.data }, "latest")).pipe(
+          Effect.map((said) => (said === "0x" ? undefined : said === YES)),
+          Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed(false)),
+        )
+      : Effect.map(ask(getCode(to, "latest")), (code) =>
+          code === "0x" ? undefined : Option.isNone(fromCode(code)),
         );
-      }
-    } else {
-      const code = yield* ask(getCode(to, "latest"));
-      if (code === "0x" || Option.isSome(fromCode(code))) {
-        return yield* refused(
-          `There is no contract at ${to} on chain ${chainId}: an account that delegates to it would run nothing`,
-        );
-      }
+    let runs = yield* answer;
+    // a node behind the others does not have the contract yet
+    for (let left = missed.has(chainId) ? 0 : 2; runs === undefined && left > 0; left--) {
+      runs = yield* Effect.delay(answer, "500 millis");
     }
-    found.add(chainId);
+    if (runs) {
+      found.add(chainId);
+      return;
+    }
+    missed.add(chainId);
+    return yield* refused(
+      isAsked
+        ? `${to} on chain ${chainId} does not say that it runs a batch sent to execute(bytes32,bytes) (ERC-7821): supportsExecutionMode(bytes32) is not there, or says no. An account that delegates to it could run nothing and succeed`
+        : `There is no contract at ${to} on chain ${chainId}: an account that delegates to it would run nothing`,
+    );
   });
 
   /** The call of the account to itself that runs these calls. */

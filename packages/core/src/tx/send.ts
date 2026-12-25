@@ -175,6 +175,9 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input) {
       Effect.mapError(placed(step, { first, of }, receipts)),
     );
     if (signed instanceof TxUnsupported) {
+      yield* Effect.logDebug(
+        `${step.calls.length} calls go one by one, and not as one: ${signed.message}`,
+      );
       const each = oneByOne(step);
       // One set of fields that is of one transaction: refused above when there were other steps.
       const several = shared(options.fields, each.length, signed.message);

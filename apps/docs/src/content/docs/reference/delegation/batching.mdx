@@ -57,7 +57,7 @@ Some calls cannot be one transaction: the [list](#behavior) is below. With `batc
 the send then fails with `Tx.Unsupported`, and nothing goes out.
 
 Without it, `Tx.send` sends the calls one by one. The first may be mined, and the second fail.
-Leave it out only when that is fine.
+Leave it out only when that is fine. A log at the debug level says that they go one by one, and why.
 
 ### Several keys
 
@@ -284,6 +284,7 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
   <Phase when="the first batch on a chain, together with the code of the account">
     <Request to="node" method='eth_call(supportsExecutionMode, "latest")'>of a contract of ERC-7821: `metaMask`, `calibur` and `erc7821`</Request>
     <Request to="node" method='eth_getCode(delegate, "latest")'>of any other, such as `simple7702`: the contract is on this chain</Request>
+    <Case when="nothing is there">asked twice more, half a second apart: a node may be behind the one that has it</Case>
   </Phase>
   <Phase when="a delegation this signer sent may not be mined yet">
     <Request to="node" method='eth_getTransactionCount(account, "latest")'>while it is not, the batch delegates again: the code of the account is about to change</Request>
