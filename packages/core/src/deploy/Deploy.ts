@@ -25,6 +25,7 @@ import { Data as Bound, Write } from "../contract/internal/bound.ts";
 import { define } from "../contract/internal/define.ts";
 import { type Explain, type Found, type Hidden, Why } from "../contract/internal/error.ts";
 import { type Definition, nothing, type Outputs, TypeId } from "../contract/internal/function.ts";
+import { signatureOf } from "../contract/internal/signature.ts";
 import { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, Values } from "../internal/abi.ts";
 import { ask } from "../internal/ask.ts";
@@ -106,7 +107,10 @@ const functionOf = (
   mutability: Fn.Mutability,
   definition: Pick<Definition, "inputs" | "errors" | "outputs">,
 ): Fn.Any =>
-  Object.assign(define(mutability, "constructor", definition), { selector: start as Hex.Hex });
+  define(mutability, "constructor", {
+    ...definition,
+    known: { text: signatureOf("constructor", definition.inputs), selector: start as Hex.Hex },
+  });
 
 const deployOf = (bytecode: string, constructor: Constructor): Deploy<any, any, any, any> => {
   const reason = reasonOf(bytecode);

@@ -15,7 +15,7 @@ import * as Internal from "./internal/error.ts";
 import { encode as reverted } from "./internal/reverted.ts";
 import { errorsOf } from "./internal/call.ts";
 import { errorFieldsOf } from "./internal/fields.ts";
-import { selectorOf, signatureOf } from "./internal/signature.ts";
+import { Signature } from "./internal/signature.ts";
 import { shown } from "./internal/text.ts";
 import type * as Fn from "./Fn.ts";
 import type * as Revert from "./Revert.ts";
@@ -83,17 +83,21 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
   fields: F & Solidity<F>,
 ): Class<Name, F> => {
   const defined = errorFieldsOf(fields);
-  const signature = signatureOf(name, defined.types);
+  const known = new Signature(name, defined.types);
   const definition: Internal.Definition = {
     name,
-    signature,
-    selector: selectorOf(signature),
+    signature: known.text,
+    get selector() {
+      return known.selector;
+    },
     fields: defined,
   };
   return class extends Data.TaggedError(name)<any> {
     static readonly [Internal.TypeId] = definition;
-    static readonly signature = signature;
-    static readonly selector = definition.selector;
+    static readonly signature = known.text;
+    static get selector() {
+      return known.selector;
+    }
 
     constructor(value: object) {
       super(untagged(value));

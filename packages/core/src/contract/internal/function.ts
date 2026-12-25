@@ -17,6 +17,7 @@ import * as Hex from "../../primitives/Hex.ts";
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
 import { fieldsOf, named, refusalOf, valuesOf } from "./fields.ts";
+import type { Signature } from "./signature.ts";
 
 /** The key under which a function holds its definition. */
 export const TypeId = "~@ethect/core/Fn";
@@ -120,6 +121,8 @@ export interface Rules {
  * the definition it holds.
  */
 export interface Definition<out F = unknown> {
+  /** What a node knows it by. A constructor has none a node knows: its bytecode is in its place. */
+  readonly known: Pick<Signature, "text" | "selector">;
   /** The types of its arguments, in order. */
   readonly inputs: ReadonlyArray<Type<any, F>>;
   readonly outputs: Outputs<F>;

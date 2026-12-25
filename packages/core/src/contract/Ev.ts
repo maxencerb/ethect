@@ -173,8 +173,10 @@ export const make = <const Name extends string, const F extends Abi.Fields>(
   return class extends Data.TaggedClass(name)<{ readonly [field: string]: unknown }> {
     static readonly [Internal.TypeId] = definition;
     static readonly signature = definition.signature;
-    static readonly topic = definition.topic;
     static readonly indexed = named(definition.indexed.names, definition.indexed.types);
+    static get topic() {
+      return definition.topic;
+    }
   } as never;
 };
 

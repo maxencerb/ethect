@@ -65,8 +65,8 @@ const program = Effect.gen(function* () {
 
 ## What a function holds
 
-A function is a JS function, with what says which function of the contract it is. Its
-signature and its selector are computed once, where it is defined.
+A function is a JS function, with what says which function of the contract it is. Its selector is
+hashed the first time it is asked for, once: defining a contract hashes nothing.
 
 ```ts {9-13}
 import { Abi, Fn, type _ } from "@ethect/core";
