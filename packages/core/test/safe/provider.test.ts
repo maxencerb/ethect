@@ -673,13 +673,18 @@ describe("the provider of a Safe", () => {
 
     it.effect("after asking a service that fails again, for ten minutes", () =>
       Effect.gen(function* () {
-        let up = false;
+        let up = true;
         const { asked, request } = yield* opened({
           getTxBySafeTxHash: () => {
             if (!up) throw new Refusal("Request failed");
             return details("CANCELLED");
           },
         });
+        // it has answered about this one
+        assert.deepInclude((yield* request("wallet_getCallsStatus", ID)) as object, {
+          status: 400,
+        });
+        up = false;
         const waited = yield* Effect.forkChild(request("wallet_getCallsStatus", ID));
         yield* minutes(5);
         assert.isUndefined(waited.pollUnsafe());
@@ -699,15 +704,72 @@ describe("the provider of a Safe", () => {
       }),
     );
 
+    it.effect("for ten minutes too for what it has just given to its owners", () =>
+      Effect.gen(function* () {
+        const { page, request } = yield* opened({
+          getTxBySafeTxHash: () => {
+            throw new Refusal("Request failed");
+          },
+        });
+        const sent = yield* Effect.forkChild(request("wallet_sendCalls", batch()));
+        yield* turn;
+        page.answer("sendTransactions", { safeTxHash: ID });
+        assert.deepStrictEqual(yield* Fiber.join(sent), { id: ID });
+        const failed = yield* Effect.forkChild(Effect.flip(request("wallet_getCallsStatus", ID)));
+        yield* minutes(9);
+        assert.isUndefined(failed.pollUnsafe());
+        yield* minutes(2);
+        assert.include((yield* Fiber.join(failed)).message, "Look in the queue of the Safe");
+      }),
+    );
+
+    it.effect("for one minute when it never said anything of the id to this page", () =>
+      Effect.gen(function* () {
+        // the id of the page before, whose prompt went with it. Safe{Wallet} answers "Request failed"
+        let up = false;
+        const { request } = yield* opened({
+          getTxBySafeTxHash: () => {
+            if (!up) throw new Refusal("Request failed");
+            return details("AWAITING_CONFIRMATIONS");
+          },
+        });
+        const asking = Effect.forkChild(Effect.exit(request("wallet_getCallsStatus", ID)));
+        for (let times = 0; times < 2; times++) {
+          const failed = yield* asking;
+          yield* TestClock.adjust("59 seconds");
+          yield* turn;
+          assert.isUndefined(failed.pollUnsafe());
+          yield* minutes(1);
+          const error = yield* Effect.flip(Effect.flatten(Fiber.join(failed)));
+          assert.strictEqual(error.code, -32603);
+          assert.include(error.message, "it does not know it, or the service of Safe is away");
+          assert.include(error.message, "Look in the queue of the Safe");
+        }
+        // it was the service: once it has answered, an outage has ten minutes
+        up = true;
+        const answered = yield* asking;
+        yield* minutes(1);
+        assert.isTrue(Exit.isSuccess(yield* Fiber.join(answered)));
+        up = false;
+        const waited = yield* asking;
+        yield* minutes(9);
+        assert.isUndefined(waited.pollUnsafe());
+      }),
+    );
+
     for (const [to, skew] of ways) {
       it.effect(`for ten minutes too when the date of the machine is set ${to}`, () =>
         Effect.gen(function* () {
           const date = yield* dateSet;
+          let up = true;
           const { request } = yield* opened({
             getTxBySafeTxHash: () => {
-              throw new Refusal("Request failed");
+              if (!up) throw new Refusal("Request failed");
+              return details("AWAITING_CONFIRMATIONS");
             },
           }).pipe(date.provide);
+          yield* request("wallet_getCallsStatus", ID);
+          up = false;
           const failed = yield* Effect.forkChild(Effect.flip(request("wallet_getCallsStatus", ID)));
           yield* minutes(1);
           yield* date.by(skew);
@@ -909,7 +971,13 @@ describe("the provider of a Safe", () => {
 
   it.effect("is disconnected once the page around does not answer for ten minutes", () =>
     Effect.gen(function* () {
-      const { request } = yield* opened({ rpcCall: () => receipt, getTxBySafeTxHash: undefined! });
+      let isThere = true;
+      const { request } = yield* opened({
+        getTxBySafeTxHash: () =>
+          isThere ? details("AWAITING_CONFIRMATIONS") : new Promise(() => {}),
+      });
+      yield* request("wallet_getCallsStatus", ID);
+      isThere = false;
       const waited = yield* Effect.forkChild(Effect.flip(request("wallet_getCallsStatus", ID)));
       yield* minutes(9);
       assert.isUndefined(waited.pollUnsafe());
