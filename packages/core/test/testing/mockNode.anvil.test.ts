@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Layer, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Transaction from "../../src/crypto/Transaction.ts";
-import { Eip1193, Hex, Signer, type Transport, Tx } from "../../src/index.ts";
+import { Address, Eip1193, Hex, Signer, type Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import type * as TransactionRequest from "../../src/rpc/shapes/execution/TransactionRequest.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
@@ -189,6 +189,29 @@ describe("MockProvider.node, beside anvil", () => {
       ]);
       assert.strictEqual(onMock.second, "InsufficientFunds");
       assert.deepStrictEqual(onMock, onAnvil);
+    }),
+  );
+
+  it.live("writes the bloom of the events as anvil does", () =>
+    Effect.gen(function* () {
+      const topics = [`0x${"ab".repeat(32)}`, `0x${"cd".repeat(32)}`] as const;
+      const address = yield* Address.fromCreate({ from: alice, nonce: 0 });
+      // PUSH32 PUSH32 PUSH0 PUSH0 LOG2: a contract that emits an event as it is created
+      const data = `0x7f${topics[1].slice(2)}7f${topics[0].slice(2)}5f5fa200` as const;
+      const mock = MockProvider.make(
+        MockProvider.node({
+          outcome: () => Effect.succeed({ logs: [{ address, topics, data: "0x" }] }),
+        }),
+      );
+      const created = Effect.gen(function* () {
+        const hash = yield* Eth.sendTransaction({ from: alice, data, gas: 200_000n });
+        yield* Effect.sleep("30 millis");
+        const receipt = (yield* Eth.getTransactionReceipt(hash))!;
+        const block = (yield* Eth.getBlockByNumber("latest", false))!;
+        return [receipt.logsBloom, block.logsBloom, receipt.logs[0]!.topics];
+      });
+      const onMock = yield* created.pipe(Effect.provide(Eip1193.layer(mock)));
+      assert.deepStrictEqual(onMock, yield* created.pipe(Effect.provide(nodes.anvil)));
     }),
   );
 

@@ -91,6 +91,73 @@ describe("MockProvider.node", () => {
     ),
   );
 
+  it.live(
+    "takes the gas of a transaction that reverts, and neither its ether nor its events",
+    () => {
+      const outcome = () =>
+        Effect.succeed<MockProvider.Outcome>({
+          status: "reverted",
+          logs: [{ address: USDC, topics: [`0x${"11".repeat(32)}`], data: "0x" }],
+        });
+      return Effect.gen(function* () {
+        const hash = yield* Eth.sendTransaction({ from: alice, to: bob, value: ETHER });
+        const receipt = (yield* Eth.getTransactionReceipt(hash))!;
+        assert.deepStrictEqual(receipt.logs, []);
+        assert.strictEqual(receipt.logsBloom, `0x${"00".repeat(256)}`);
+        assert.strictEqual(yield* Eth.getBalance(bob, "latest"), 10_000n * ETHER);
+        const paid = 21_000n * receipt.effectiveGasPrice!;
+        assert.strictEqual(yield* Eth.getBalance(alice, "latest"), 10_000n * ETHER - paid);
+      }).pipe(on(...MockProvider.node({ outcome })));
+    },
+  );
+
+  it.live("takes no more for a unit of gas than the transaction says", () =>
+    Effect.gen(function* () {
+      const hash = yield* Eth.sendTransaction({
+        from: alice,
+        to: bob,
+        maxFeePerGas: 1_500_000_000n,
+        maxPriorityFeePerGas: 1_000_000_000n,
+      });
+      const receipt = yield* Eth.getTransactionReceipt(hash);
+      assert.strictEqual(receipt!.effectiveGasPrice, 1_500_000_000n);
+    }).pipe(on(...MockProvider.node())),
+  );
+
+  it.live("refuses what it does not have", () =>
+    Effect.gen(function* () {
+      yield* Tx.send({ to: bob, value: 1n });
+      const authorization = {
+        chainId: 31337n,
+        address: USDC,
+        nonce: 0n,
+        r: "0x1",
+        s: "0x1",
+        yParity: 0,
+      } as const;
+      const delegating = { from: alice, to: bob, authorizationList: [authorization] };
+      const refusals = yield* Effect.all([
+        Effect.flip(Eth.sendTransaction(delegating)),
+        Effect.flip(Eth.estimateGas(delegating)),
+        Effect.flip(Eth.getBalance(alice, 0n)),
+        Effect.flip(Eth.getTransactionCount(alice, 0n)),
+        Effect.flip(Eth.getCode(USDC, "latest")),
+      ]);
+      const older = "MockProvider.node keeps no state of an older block";
+      const type = "transaction type not supported by MockProvider.node: eip7702";
+      assert.deepStrictEqual(
+        refusals.map(({ message }) => message),
+        [
+          type,
+          type,
+          older,
+          older,
+          `MockProvider.node knows no code at ${USDC}: answer eth_getCode`,
+        ],
+      );
+    }).pipe(asKey, on(...MockProvider.node())),
+  );
+
   it.live("counts a transaction that is replaced once, in what the account has to pay", () =>
     Effect.gen(function* () {
       const fields = { from: alice, to: bob, nonce: 0, value: 6_000n * ETHER } as const;
@@ -216,6 +283,16 @@ describe("MockProvider.node", () => {
           }),
         );
         assert.include(cheap.message, "replacement transaction underpriced");
+        const sameTip = yield* Effect.flip(
+          Eth.sendTransaction({
+            ...fields,
+            from: alice,
+            to: bob,
+            value: 2n,
+            maxFeePerGas: 6n * 10n ** 9n,
+          }),
+        );
+        assert.include(sameTip.message, "replacement transaction underpriced");
         const second = yield* Eth.sendTransaction({
           ...fields,
           from: alice,
