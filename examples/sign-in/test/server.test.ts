@@ -4,7 +4,7 @@ import { type AddressInfo, createServer } from "node:net";
 import { join } from "node:path";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Fiber, Layer, Redacted, Schedule } from "effect";
-import { FetchHttpClient, HttpRouter } from "effect/http";
+import { HttpRouter } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Abi, Address, Connection, Hash, Signing, Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
@@ -66,9 +66,7 @@ const sign = (ask: Ask, fields: Partial<Siwe.Fields> = {}) =>
   });
 
 /** No key needs a node: this one does not answer. */
-const NoNode = Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:1"))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const NoNode = Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:1")));
 
 layer(NoNode)("a key", (it) => {
   it.effect("signs in, keeps a list, and signs out", () =>

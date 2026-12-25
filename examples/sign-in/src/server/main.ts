@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { dirname } from "node:path";
 import { NodeHttpServer, NodeRuntime } from "@effect/platform-node";
 import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient, HttpRouter, HttpStaticServer } from "effect/http";
+import { HttpRouter, HttpStaticServer } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Api } from "./api.ts";
@@ -23,6 +23,6 @@ const Main = Effect.gen(function* () {
     Layer.provide(Transport.layer(mainnet.pipe(Transport.http(rpc)))),
     Layer.provide(NodeHttpServer.layer(createServer, { port })),
   );
-}).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer));
+}).pipe(Layer.unwrap);
 
 NodeRuntime.runMain(Layer.launch(Main));

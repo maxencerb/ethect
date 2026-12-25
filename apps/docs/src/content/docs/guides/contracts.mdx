@@ -8,9 +8,8 @@ import { Phase, ReaderLookup, Request, Requests, Trace } from '~/components/docs
 How much USDC does an address hold? Put [`Erc20`](/reference/standards/erc20/) at the
 token’s address and call the function. You can look up any account with a node alone.
 
-```ts title="balance.ts" {6-7,9-15}
+```ts title="balance.ts" {5-6,8-10}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -19,11 +18,7 @@ const me = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 const balance = await Erc20(USDC)
   .balanceOf(me)
-  .pipe(
-    Effect.provide(Transport.layer(mainnet)),
-    Effect.provide(FetchHttpClient.layer),
-    Effect.runPromise,
-  );
+  .pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
 console.log(balance);
 ```
 
@@ -185,10 +180,10 @@ export class Failed extends Err.make("Failed", {
 }) {}
 
 export const ByHand = Contract.make({
-  value: Fn.view()("value", { inputs: [], output: Abi.uint256 }),
+  value: Fn.view("value", { outputs: Abi.uint256 }),
   set: Fn.nonpayable<[next: _]>()("set", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   Set,
   Failed,

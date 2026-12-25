@@ -8,9 +8,8 @@ signature, 65 bytes of hex.
 
 ## Usage
 
-```ts {30}
+```ts {29}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -42,7 +41,6 @@ const program = Eth.signTypedDataV4(ADDRESS, JSON.stringify(typedData));
 
 const signature = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // "0x27de637b4508f088db9dc60bf22f422871320316e8dc0225bc8b1a06ef31243f

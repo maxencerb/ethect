@@ -24,12 +24,12 @@ const sent = (node: Node) => callsOf(node).map(({ calls }) => calls?.length ?? 1
 /** A function whose rule keeps nothing: it has a memory, which shares the reads on their way. */
 const echo = Fn.view<[value: bigint]>()("echo", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   cache: { timeToLive: 0 },
 });
 const forever = Fn.view<[value: bigint]>()("echo", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   cache: { timeToLive: "Infinity" },
 });
 
@@ -194,7 +194,7 @@ const users = Array.from({ length: 20 }, (_, index) => addressAt(0x1000 + index)
 const Factory = Contract.make({
   getPool: Fn.view<[tokenA: Address.Address, tokenB: Address.Address, fee: number]>()("getPool", {
     inputs: [Abi.address, Abi.address, Abi.uint24],
-    output: Abi.address,
+    outputs: Abi.address,
     cache: {
       timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0),
     },

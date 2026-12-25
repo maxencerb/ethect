@@ -128,7 +128,7 @@ describe("TypedData.make", () => {
       assert.strictEqual(encoded, yield* Abi.encode([plain, Abi.bytes], [item, "0x1234"]));
       const [decoded] = yield* Abi.decode([Item, Abi.bytes], encoded);
       assert.deepStrictEqual(decoded, { ...item, token: Address.makeUnsafe(item.token) });
-      const fill = Fn.nonpayable()("fill", { inputs: [Item, Abi.bytes] });
+      const fill = Fn.nonpayable("fill", { inputs: [Item, Abi.bytes] });
       assert.strictEqual(fill.signature, "fill((address,uint256),bytes)");
     }),
   );

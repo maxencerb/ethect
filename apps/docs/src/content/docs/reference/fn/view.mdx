@@ -26,7 +26,6 @@ A call of its own names the inputs, for the hover of who calls the function.
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -42,11 +41,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 // balanceOf(owner: Address): the name comes from the type argument
 const balance = await balanceOf(USER)
   .at(USDC)
-  .pipe(
-    Effect.provide(Transport.layer(mainnet)),
-    Effect.provide(FetchHttpClient.layer),
-    Effect.runPromise,
-  );
+  .pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
 ```
 
 Without names, `Fn.view("balanceOf", { … })` takes the same arguments, shown as `args_0`. The

@@ -112,7 +112,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 
 // Not a standard: WETH takes ether with `deposit()`.
 const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
 });
 
 const balance: Call.Read<bigint> = Erc20(USDC).balanceOf(USER);

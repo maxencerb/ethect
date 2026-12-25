@@ -9,9 +9,8 @@ returns its receipt. Not every client serves it.
 
 ## Usage
 
-```ts {11-15}
+```ts {10-13}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -34,7 +33,6 @@ const program = Effect.gen(function* () {
 
 const result = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // { status: "success", block: 1n, gas: 21000n }

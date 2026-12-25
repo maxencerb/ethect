@@ -9,9 +9,8 @@ Send one transaction or several, and wait for them. The example is a script that
 token, then deposits it in a vault.
 
 <Files>
-```ts title="deposit.ts" {16-21,31-34}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts title="deposit.ts" {15-18,30-32}
+import { Effect, Layer } from "effect";
 import {
   Abi,
   Contract,
@@ -48,16 +47,10 @@ export const deposit = (
   });
 
 // A key and a node, both read from the environment as secrets.
-export const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+export const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
 ```
 ```ts title="main.ts"
 import { Effect } from "effect";
@@ -112,22 +105,16 @@ export const Deployer = Layer.unwrap(
 
 Give it to the script in place of the key of the environment:
 
-```ts {10-13}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {6-8}
+import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Deployer } from "./deployer";
 
-export const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    return Layer.merge(
-      Deployer,
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+export const Script = Layer.merge(
+  Deployer,
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
 ```
 
 A file of geth or of ethers opens the same way. A wrong password fails the layer with
