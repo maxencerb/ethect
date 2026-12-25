@@ -37,15 +37,15 @@ They come from outside, where it runs. Here `pay` runs on a copy of Ethereum, on
 [a project](/getting-started/quick-start/#1-make-a-project) for the two files:
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { pay } from "./pay.ts";
 
 const Copy = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(anvil),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const friend = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -76,8 +76,9 @@ PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 n
 success
 ```
 
-On Ethereum itself, `pay.ts` stays as it is. In `main.ts`, write `mainnet` for `anvil`, and the address of somebody you
-know for `friend`: everybody has the key of this one. In a page, the wallet of the user takes the place of the key.
+On Ethereum, `pay.ts` stays as is. In `main.ts`, write `mainnet` for `anvil`,
+[your node](/guides/transports/) for the local one, and somebody you know for `friend`: everybody has the key of this
+one. In a page, the wallet of the user takes the place of the key.
 
 ## Reads leave together
 

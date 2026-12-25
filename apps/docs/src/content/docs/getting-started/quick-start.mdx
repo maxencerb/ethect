@@ -42,7 +42,7 @@ const program = Effect.gen(function* () {
 });
 
 const balance = await program.pipe(
-  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -63,14 +63,14 @@ node balance.ts
 | `Address.makeUnsafe("0x…")` | checks an address you wrote yourself, and throws on a typing mistake |
 | `Effect.gen(function* () { … })` | an `async` function that has not started |
 | `yield*` | its `await` |
-| `Transport.layer(mainnet)` | the node to ask |
+| `Transport.layer(…)` | the node to ask: here, a public one of Ethereum |
 | `FetchHttpClient.layer` | how it is asked: over HTTP, with `fetch` |
 | `Effect.provide(…)` | gives the program what it needs: the node, then what the node needs |
 | `Effect.runPromise` | starts the program, and gives a promise |
 | `a.pipe(f, g)` | `g(f(a))`, in the order you read it |
 
-You gave no URL, so a public node answered: `https://ethereum.reth.rs/rpc`. It is free, and it limits how much you ask.
-[Choose a node](/guides/transports/) puts yours in its place.
+`Transport.publicNode` is a node that somebody else runs, `https://ethereum.reth.rs/rpc`. It takes few requests: it is
+for trying something. [Choose a node](/guides/transports/) puts yours in its place.
 
 ## 3. Check the types
 
@@ -97,7 +97,7 @@ anvil
 ```
 
 ```ts title="send.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Call, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -112,8 +112,8 @@ const program = Effect.gen(function* () {
 });
 
 const Local = Layer.merge(
-  Transport.layer(anvil), // http://127.0.0.1:8545
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 console.log(await program.pipe(Effect.provide(Local), Effect.runPromise));

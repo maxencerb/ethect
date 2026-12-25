@@ -42,7 +42,7 @@ export interface Approved {
  */
 export interface ConnectOptions {
   /** The session starts on the first one the wallet approves. */
-  readonly chains?: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
+  readonly chains?: readonly [Chain.Chain, ...ReadonlyArray<Chain.Chain>];
   /** The methods the app calls. Default: every one that `Signer` and `Connection` send. */
   readonly methods?: ReadonlyArray<string>;
   /**
@@ -61,7 +61,7 @@ export interface ConnectOptions {
 export interface Options extends ConnectOptions {
   readonly metadata: Metadata;
   /** The chains of the app. A session starts on the first one the wallet approves. */
-  readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
+  readonly chains: readonly [Chain.Chain, ...ReadonlyArray<Chain.Chain>];
 }
 
 /** A code to show, and the wallet's answer to it. */

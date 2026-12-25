@@ -29,7 +29,7 @@ const getAuthor = Method.make<[block: unknown]>()(
 );
 
 const author = await getAuthor("latest").pipe(
-  Effect.provide(Transport.layer(polygon)),
+  Effect.provide(Transport.layer(polygon.pipe(Transport.publicNode))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -48,11 +48,11 @@ node main.ts
 
 ## On your node and your chain
 
-`Transport.layer(polygon)` asks a public node. For yours, give its URL. A chain with an id of its own is made with
-[`Chain.make`](/reference/chain/#make):
+`Transport.publicNode` asks a node that somebody else runs. For yours, give its URL. A chain with an id of its own is
+made with [`Chain.make`](/reference/chain/#make):
 
 ```ts title="node.ts"
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Chain, Transport } from "@ethect/core";
 
@@ -64,11 +64,11 @@ const mine = Chain.make({
 });
 
 export const Node = Transport.layer(
-  mine.pipe(Transport.httpFromEnv("RPC_URL")),
+  mine.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-Provide `Node` in place of `Transport.layer(polygon)`. When the node has another id, calls fail and name both ids.
+Provide `Node` in place of the layer of Polygon. When the node has another id, calls name both and fail.
 
 ## Choose the schemas
 
@@ -82,11 +82,11 @@ Provide `Node` in place of `Transport.layer(polygon)`. When the node has another
 | a value or `null` | `T \| null` | `Schema.NullOr(…)` |
 | an object, with a field it may leave out | an object | `Schema.Struct({ … })`, `Schema.optionalKey(…)` |
 
-Read what the node sends, not only its documentation: some send a plain number where it says hex.
+Read what the node sends, not only its documentation. Some send a plain number where it says hex.
 
 ## Variations
 
-**An answer that is an object.** The balance, the nonce and the code of an account, in one call of reth and anvil:
+**An answer that is an object.** The balance, nonce and code of an account, in one call of reth and anvil:
 
 ```ts
 import { Schema } from "effect";

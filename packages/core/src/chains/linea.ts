@@ -6,7 +6,7 @@ import { multicall3 } from "./deployments.ts";
  * Linea, a rollup that settles on Ethereum. The time between its blocks is the one measured: it
  * follows the traffic.
  *
- * Given no transport, it is read at a public node: `rpc.linea.build`.
+ * Its `Transport.publicNode` is `rpc.linea.build`.
  */
 export const linea: Chain.Chain = Chain.make({
   id: 59_144,

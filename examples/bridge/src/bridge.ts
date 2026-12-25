@@ -13,7 +13,7 @@ export const fromOf = (direction: Direction): Chain.Chain =>
   direction === "deposit" ? ethereum : l2;
 export const toOf = (direction: Direction): Chain.Chain =>
   direction === "deposit" ? l2 : ethereum;
-export const symbolOn = (token: Token, chain: Chain.Any) =>
+export const symbolOn = (token: Token, chain: Chain.Chain) =>
   chain.id === l2.id ? token.l2Symbol : token.symbol;
 
 /** What the page does not send, and why. */
@@ -41,7 +41,7 @@ const onlyKeys = (account: Address.Address) =>
     );
   });
 
-export const enough = (need: bigint, ether: bigint, chain: Chain.Any) =>
+export const enough = (need: bigint, ether: bigint, chain: Chain.Chain) =>
   ether >= need
     ? Effect.void
     : refuse(`You need ${showFee(need)} on ${chain.name}, and have ${showFee(ether)}`);

@@ -80,7 +80,9 @@ export const confirmed = Siwe.verify(signed, {
 });
 
 // Nonces are kept somewhere, or the program does not compile.
-const Node = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
+const Node = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 // @ts-expect-error nothing keeps the nonces
 export const forgetful: Promise<Siwe.Message> = Effect.runPromise(Effect.provide(verified, Node));
 export const kept: Promise<Siwe.Message> = Effect.runPromise(

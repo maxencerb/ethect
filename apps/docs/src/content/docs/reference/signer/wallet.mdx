@@ -29,7 +29,7 @@ import { Eth } from "@ethect/core/rpc";
 declare const provider: Eip1193.Provider;
 
 const Dapp = Layer.merge(
-  Transport.layer(mainnet), // reads go to your node
+  Transport.layer(mainnet.pipe(Transport.publicNode)), // reads go to this node
   Signer.wallet(provider), // signatures go to the wallet
 ).pipe(Layer.provide(FetchHttpClient.layer));
 

@@ -25,7 +25,7 @@ export interface Options {
    * The chains the wallet says it knows. The first URL of `rpc.http` is the node it names for each:
    * a chain with none has no node, and a read of the page fails on it.
    */
-  readonly chains: readonly [Chain.Any, ...ReadonlyArray<Chain.Any>];
+  readonly chains: readonly [Chain.Chain, ...ReadonlyArray<Chain.Chain>];
   /** What its user answers, now or as an effect. Default: yes to everything. */
   readonly approve?: NonNullable<TestWallet.Options["approve"]>;
   /** Requests the user looks at and does not answer until `wallet.unlock`: time to `close`. */

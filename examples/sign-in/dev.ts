@@ -19,7 +19,9 @@ export const api = (): Plugin => ({
     const runtime = ManagedRuntime.make(
       Layer.merge(
         Store.layer(":memory:"),
-        Transport.layer(url ? anvil.pipe(Transport.http(JSON.parse(url))) : anvil),
+        Transport.layer(
+          anvil.pipe(Transport.http(url ? JSON.parse(url) : "http://127.0.0.1:8545")),
+        ),
       ).pipe(Layer.provide(FetchHttpClient.layer)),
     );
     vite.httpServer?.on("close", () => void runtime.dispose());

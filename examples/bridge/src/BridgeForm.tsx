@@ -22,7 +22,7 @@ import { ETH, show, showFee, type Token, TOKENS } from "./tokens.ts";
 /** What the form says of an amount: what it costs, or why it does not go. */
 type Answer = { readonly quote: Quote } | { readonly problem: string };
 
-const words = (error: Failure | Refused, chain: Chain.Any) =>
+const words = (error: Failure | Refused, chain: Chain.Chain) =>
   error._tag === "Refused" ? error.message : inWords(error, chain);
 
 export function BridgeForm({ account }: { readonly account: Address.Address }) {
@@ -179,7 +179,7 @@ function Held({
   token,
   units,
 }: {
-  readonly of: Chain.Any;
+  readonly of: Chain.Chain;
   readonly token: Token;
   readonly units: bigint | undefined;
 }) {

@@ -19,12 +19,11 @@ const chains = { mainnet, anvil };
 const network = (name: keyof typeof chains) =>
   Layer.unwrap(
     Effect.map(Config.Redacted("RPC_URL").pipe(Config.option), (url) => {
-      const chain = chains[name];
       const node = Option.match(url, {
-        onNone: () => chain,
-        onSome: (url) => chain.pipe(Transport.http(url)),
+        onNone: () => Transport.publicNode,
+        onSome: (url) => Transport.http(url),
       });
-      return Ens.layer().pipe(Layer.provideMerge(Transport.layer(node)));
+      return Ens.layer().pipe(Layer.provideMerge(Transport.layer(chains[name].pipe(node))));
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 

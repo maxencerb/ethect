@@ -17,7 +17,7 @@ import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -165,5 +165,5 @@ This is the `eth_call` viem's `getEnsAddress` sends for the same name, once norm
 Lookups made together are merged, as any reads are: ten names are one `eth_call` to Multicall3
 on the transport of the names. An offchain name among them is still followed: its lookup comes
 back as the failure of its call alone. The layer built on
-`Layer.merge(Transport.bare(mainnet), Call.direct)` sends each lookup on its own.
+`Layer.merge(Transport.bare(chain), Call.direct)` sends each lookup on its own.
 

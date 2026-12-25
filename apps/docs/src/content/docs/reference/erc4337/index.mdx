@@ -10,21 +10,21 @@ import { OperationPath } from '~/components/docs';
 [guide](/guides/smart-accounts/) builds an app with it.
 
 ```ts title="treasury.ts"
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { SignOnly, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
 
-const service = base.pipe(Transport.httpFromEnv("SERVICE_URL"));
+const service = base.pipe(Transport.httpConfig(Config.Redacted("SERVICE_URL")));
 
 export const Treasury = SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
   Layer.provide([
-    SignOnly.privateKeyFromEnv("OWNER_KEY"), // who signs
+    SignOnly.privateKeyConfig(Config.Redacted("OWNER_KEY")), // who signs
     Paymaster.layer(service), // who pays
     Bundler.layer(service), // who sends
   ]),
-  Layer.provideMerge(Transport.layer(base)),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.publicNode))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

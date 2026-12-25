@@ -14,7 +14,7 @@
 import type * as Chain from "../chain/Chain.ts";
 import type { Transport } from "../transport/service.ts";
 
-const chains = new WeakMap<Transport["Service"], Chain.Any>();
+const chains = new WeakMap<Transport["Service"], Chain.Chain>();
 const wallets = new WeakSet<Transport["Service"]>();
 const mute = new WeakSet<Transport["Service"]>();
 
@@ -36,10 +36,10 @@ export const silence = (transport: Transport["Service"]): void => {
 export const pushesNothing = (transport: Transport["Service"]): boolean => mute.has(transport);
 
 /** Says which chain a transport is given for: a node on another one answers nothing through it. */
-export const register = (transport: Transport["Service"], chain: Chain.Any): void => {
+export const register = (transport: Transport["Service"], chain: Chain.Chain): void => {
   chains.set(transport, chain);
 };
 
 /** The chain a transport was given for. None for a transport provided on its own. */
-export const chainOf = (transport: Transport["Service"]): Chain.Any | undefined =>
+export const chainOf = (transport: Transport["Service"]): Chain.Chain | undefined =>
   chains.get(transport);

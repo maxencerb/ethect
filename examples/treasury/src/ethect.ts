@@ -13,7 +13,9 @@ export const chain = DEV ? anvil : mainnet;
 
 /** Reads from the node of the chain. */
 const Network = Transport.layer(
-  VITE_RPC_URL ? chain.pipe(Transport.http(VITE_RPC_URL, { timeout: "10 seconds" })) : chain,
+  chain.pipe(
+    VITE_RPC_URL ? Transport.http(VITE_RPC_URL, { timeout: "10 seconds" }) : Transport.publicNode,
+  ),
 );
 
 /** The Safe around the page, when there is one. */

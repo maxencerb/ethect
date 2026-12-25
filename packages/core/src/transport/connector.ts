@@ -3,9 +3,9 @@
  * a transport: `base.pipe(Transport.http(url))`. Alone it is no layer, so a transport that
  * was not told its chain does not compile where a layer is wanted.
  */
-import { type Duration, Effect, Layer } from "effect";
+import { Context, type Duration, Effect, Layer } from "effect";
 import type * as Chain from "../chain/Chain.ts";
-import type { Subscriptions, Transport } from "./service.ts";
+import { type Subscriptions, Transport } from "./service.ts";
 import type { Node } from "./timeout.ts";
 import type { Connected, Connector } from "./Transport.ts";
 import { TransportUnknownChain } from "./unknownChain.ts";
@@ -14,39 +14,44 @@ import { named as nameOfUrl, type Url, wrongWith } from "./url.ts";
 // Declared in the file of their module, `Transport`.
 export type { Connected, Connector } from "./Transport.ts";
 
-/** Where each transport goes. */
-const nodes = new WeakMap<Layer.Layer<never, any, any>, Node>();
+/**
+ * The node each transport goes to. It is kept by the transport that was built: one layer is built
+ * with another URL where a `Config` says another.
+ */
+const nodes = new WeakMap<Transport["Service"], Node>();
 
-/** A transport with the node it goes to. */
-export const named = <Transports extends Layer.Layer<never, any, any>>(
-  transport: Transports,
-  node: Node,
-): Transports => {
+/** Says which node a transport goes to. */
+export const goingTo = (transport: Transport["Service"], node: Node): Transport["Service"] => {
   nodes.set(transport, node);
   return transport;
 };
 
+/** The layer of a transport, with the node that what it builds goes to. */
+export const named = <Provided, E, R>(
+  transport: Layer.Layer<Provided, E, R>,
+  node: Node,
+): Layer.Layer<Provided, E, R> =>
+  Layer.tap(transport, (context: Context.Context<any>) =>
+    Effect.sync(() => goingTo(Context.get(context, Transport), node)),
+  );
+
 const custom: Node = { name: "custom" };
 
-/** The node of the transport of a chain. One of your own does not say its name: it is `custom`. */
-export const nodeOf = (chain: Connected<any, any>): Node => nodes.get(chain.transport) ?? custom;
-
-/** Whether a chain was given a transport. One that was not is reached at its public URL. */
-export const isConnected = (chain: Chain.Any): chain is Connected<unknown, Transport> =>
-  chain.transport !== undefined;
+/** The node of a transport that was built. One of your own does not say its name: it is `custom`. */
+export const nodeOf = (transport: Transport["Service"]): Node => nodes.get(transport) ?? custom;
 
 /** The same chain, with `transport` in place of any it had. */
 export const connect = <R, Provided>(
-  chain: Chain.Any,
+  chain: Chain.Chain,
   transport: Layer.Layer<Provided, never, R>,
 ): Connected<R, Provided> =>
-  Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Any, chain, { transport });
+  Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Chain, chain, { transport });
 
 /** A chain as a message says it: `Ethereum (chain 1)`. */
-export const called = (chain: Chain.Any): string => `${chain.name} (chain ${chain.id})`;
+export const called = (chain: Chain.Chain): string => `${chain.name} (chain ${chain.id})`;
 
 /** The failure of a chain that has no node, with what to do about it. */
-export const nowhereFor = (chain: Chain.Any, message: string): TransportUnknownChain =>
+export const nowhereFor = (chain: Chain.Chain, message: string): TransportUnknownChain =>
   new TransportUnknownChain({ chainId: chain.id, message });
 
 /**
@@ -54,18 +59,33 @@ export const nowhereFor = (chain: Chain.Any, message: string): TransportUnknownC
  * `TransportUnknownChain` and `message`. That failure is in the type of every layer made of a
  * chain, and of no transport.
  */
-export const nowhere = <R, Provided>(chain: Chain.Any, message: string): Connected<R, Provided> => {
+export const nowhere = <R, Provided>(
+  chain: Chain.Chain,
+  message: string,
+): Connected<R, Provided> => {
   const none: Layer.Layer<any, unknown> = Layer.effectContext(
     Effect.fail(nowhereFor(chain, message)),
   );
   return connect(chain, none as Layer.Layer<Provided>);
 };
 
+/**
+ * The chain as it was given. The types ask for one that has a transport, and a program whose types
+ * nobody checks may give a chain alone: it has no node, and its failure says what to write.
+ */
+export const given = (chain: Chain.Chain): Connected<any, any> =>
+  Layer.isLayer((chain as Partial<Connected<any, any>>).transport)
+    ? (chain as Connected<any, any>)
+    : nowhere(
+        chain,
+        `${called(chain)} has no transport. Give it your node, chain.pipe(Transport.http(url)), or its public one, chain.pipe(Transport.publicNode)`,
+      );
+
 /** What to write in place of what `verb` was given for a URL, for a chain. */
 const refusal = (
   { verb, schemes, instead }: Located,
   wrong: "absent" | "unreadable",
-  chain: Chain.Any,
+  chain: Chain.Chain,
 ): string => {
   if (wrong === "unreadable") {
     return `${verb} was given a URL that cannot be read for ${called(chain)}: it starts with ${schemes}`;
@@ -81,7 +101,7 @@ interface Located {
   /** How its URLs start. */
   readonly schemes: string;
   /** What a program with no URL for a chain may do, where there is something. */
-  readonly instead: (chain: Chain.Any) => string | undefined;
+  readonly instead: (chain: Chain.Chain) => string | undefined;
 }
 
 /**

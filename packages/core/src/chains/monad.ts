@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Monad.
  *
- * Given no transport, it is read at a public node: `rpc.monad.xyz`.
+ * Its `Transport.publicNode` is `rpc.monad.xyz`.
  */
 export const monad: Chain.Chain = Chain.make({
   id: 143,

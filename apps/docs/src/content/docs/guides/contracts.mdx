@@ -109,15 +109,15 @@ const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 console.log(
   await balances(OWNER).pipe(
-    Effect.provide(Transport.layer(mainnet)),
+    Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
     Effect.provide(FetchHttpClient.layer),
     Effect.runPromise,
   ),
 );
 ```
 
-A chain alone asks one of its public nodes, which is enough to try. For your own, pass
-`mainnet.pipe(Transport.http(url))`: see [Choose a node](/guides/transports/).
+`Transport.publicNode` is a node that somebody else runs, which is enough to try. For your own, write
+`Transport.http(url)` in its place: see [Choose a node](/guides/transports/).
 
 ## Run it
 

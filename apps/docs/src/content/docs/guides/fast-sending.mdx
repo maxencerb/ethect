@@ -111,15 +111,17 @@ After a node was away, the same block can come twice. Send what is safe to send 
 Over a WebSocket the node pushes its blocks:
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { bot } from "./bot.ts";
 
 const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))),
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  Transport.layer(
+    mainnet.pipe(Transport.webSocketConfig(Config.Redacted("WS_URL"))),
+  ),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 await bot.pipe(Effect.provide(Script), Effect.runPromise);
@@ -205,14 +207,14 @@ export const fire = (
 beside the signer.
 
 ```ts title="relay.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport, Tx, type Hex } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Relay = Transport.layer(
-  mainnet.pipe(Transport.httpFromEnv("RELAY_URL")),
+  mainnet.pipe(Transport.httpConfig(Config.Redacted("RELAY_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 export const ViaRelay = Layer.effect(Tx.Broadcast)(

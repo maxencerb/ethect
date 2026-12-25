@@ -20,7 +20,7 @@ import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 export const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
@@ -103,7 +103,9 @@ import { Ens } from "@ethect/core/ens";
 
 const App = Ens.layer().pipe(
   Layer.provide(Transport.fromChains(mainnet)),
-  Layer.provideMerge(Transport.chains([mainnet, base])),
+  Layer.provideMerge(
+    Transport.chains([mainnet, base].map(Transport.publicNode)),
+  ),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

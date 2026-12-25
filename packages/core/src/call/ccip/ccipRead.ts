@@ -34,7 +34,7 @@ type Answer = Result.Result<Hex.Hex, Revert.Unknown>;
  *
  * ```ts
  * const Reads = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
- *   Layer.provideMerge(Transport.layer(mainnet)),
+ *   Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(url)))),
  *   Layer.provide(FetchHttpClient.layer),
  * )
  * ```

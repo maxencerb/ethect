@@ -58,16 +58,18 @@ key the code of a contract (EIP-7702). The account keeps its address, its key an
 
 <Files>
 ```ts title="script.ts"
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const Script = Layer.merge(
-  Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
+  Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")).pipe(
     Delegation.batching(Delegation.simple7702), // the code it runs
   ),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  Transport.layer(
+    mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
+  ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 ```ts title="main.ts"

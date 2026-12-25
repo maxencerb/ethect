@@ -14,7 +14,7 @@ import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.layer(mainnet).pipe(
+const Node = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 const program = Call.blockNumber.pipe(Effect.provide(Node));
@@ -29,8 +29,8 @@ node main.ts
 26705260n
 ```
 
-No URL is given, so the chain names the node: for `mainnet` it is `https://ethereum.reth.rs/rpc`, which somebody else
-runs. They see what you ask, and may refuse when you ask a lot.
+`Transport.publicNode` is the node that the chain names: for `mainnet`, `https://ethereum.reth.rs/rpc`. Somebody else
+runs it. They see what you ask, and may refuse when you ask a lot.
 
 `FetchHttpClient.layer` is the HTTP client, over `fetch`. You choose it: [undici, a proxy or one of
 yours](/reference/transport/http/#another-client) goes in its place.
@@ -38,13 +38,13 @@ yours](/reference/transport/http/#another-client) goes in its place.
 ## 2. Give your own
 
 ```ts title="main.ts"
-import { Effect, Layer } from "effect";
+import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const Node = Transport.layer(
-  mainnet.pipe(Transport.httpFromEnv("RPC_URL")),
+  mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 const program = Call.blockNumber.pipe(Effect.provide(Node));
 console.log(await Effect.runPromise(program));
@@ -54,13 +54,13 @@ console.log(await Effect.runPromise(program));
 RPC_URL=https://… node main.ts
 ```
 
-The URL of a provider has a key in it, so it is read as a secret: a failure names `<redacted:RPC_URL>`, and never the
-URL.
+The URL of a provider has a key in it, so `Config.Redacted` reads it as a secret: a failure names
+`<redacted:RPC_URL>`, and never the URL.
 
 ## 3. Put a second one behind it
 
 ```ts title="node.ts"
-import { Layer } from "effect";
+import { Config, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -68,8 +68,8 @@ import { mainnet } from "@ethect/core/chains";
 export const Node = Transport.layer(
   mainnet.pipe(
     Transport.fallback([
-      Transport.httpFromEnv("RPC_URL"),
-      Transport.httpFromEnv("BACKUP_RPC_URL"),
+      Transport.httpConfig(Config.Redacted("RPC_URL")),
+      Transport.httpConfig(Config.Redacted("BACKUP_RPC_URL")),
     ]),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer));
@@ -115,9 +115,12 @@ const Node = Layer.unwrap(
 read, with every time it is asked again, put `Effect.timeout` around the read.
 
 ```ts
+import { Config } from "effect";
 import { Transport } from "@ethect/core";
 
-const http = Transport.httpFromEnv("RPC_URL", { timeout: "10 seconds" });
+const http = Transport.httpConfig(Config.Redacted("RPC_URL"), {
+  timeout: "10 seconds",
+});
 ```
 
 A send has [a limit of its own](/reference/tx/send/#a-time-limit), which says what may have left.
@@ -136,9 +139,12 @@ import { mainnet } from "@ethect/core/chains";
 declare const url: string | undefined;
 
 const Node = Transport.layer(
-  url ? mainnet.pipe(Transport.http(url)) : mainnet,
+  mainnet.pipe(url ? Transport.http(url) : Transport.publicNode),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
+
+For a `wss://` URL, write each chain whole:
+`url ? mainnet.pipe(Transport.webSocket(url)) : mainnet.pipe(Transport.publicNode)`.
 
 ## Provide it once
 
@@ -146,15 +152,15 @@ A layer is built where it is provided. A script does it once, around the program
 handlers keeps a runtime, so they all share one connection:
 
 ```ts title="runtime.ts"
-import { Layer, ManagedRuntime } from "effect";
+import { Config, Layer, ManagedRuntime } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const runtime = ManagedRuntime.make(
-  Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))).pipe(
-    Layer.provide(Socket.layerWebSocketConstructorGlobal),
-  ),
+  Transport.layer(
+    mainnet.pipe(Transport.webSocketConfig(Config.Redacted("WS_URL"))),
+  ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
 );
 // await runtime.runPromise(program), and runtime.dispose() at the end
 ```

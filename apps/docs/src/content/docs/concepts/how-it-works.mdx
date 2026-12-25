@@ -28,7 +28,8 @@ const usdc = Erc20(
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
 const units = await usdc.balanceOf(OWNER).pipe(
-  Effect.provide(Transport.layer(mainnet)), // which node
+  // which node
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise, // now it runs
 );

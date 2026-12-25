@@ -14,7 +14,7 @@ The code of the contract can move everything the account holds.
 ## Usage
 
 ```ts
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 import {
   type Address,
   Delegation,
@@ -24,7 +24,7 @@ import {
   Tx,
 } from "@ethect/core";
 
-const Script = Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
+const Script = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")).pipe(
   Delegation.batching(Delegation.simple7702),
 );
 
