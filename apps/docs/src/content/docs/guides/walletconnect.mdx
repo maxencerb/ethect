@@ -365,14 +365,14 @@ The full lists are in [`WalletConnect.Error`](/walletconnect/#errors) and
 wrong project id.
 
 ```ts {8-17}
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Connection, type Wallets } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
 
 const connect = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
     Effect.catchTag("SignerError", (error) => {
-      switch (WalletConnect.reasonOf(error)?._tag) {
+      switch (Option.getOrUndefined(WalletConnect.reasonOf(error))?._tag) {
         case "NoAnswer":
           return Effect.succeed("The code is too old: show a new one");
         case "Unreachable":

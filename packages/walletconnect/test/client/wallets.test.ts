@@ -387,7 +387,7 @@ describe("WalletConnect as a wallet of the list", () => {
         away.yes = true;
         const offline = yield* Effect.flip(connect);
         assert(offline._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(offline)?._tag, "Unreachable");
+        assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(offline))._tag, "Unreachable");
         assert.include(offline.message, "Away");
         away.yes = false;
 
@@ -396,7 +396,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* TestClock.adjust("305 seconds");
         const nobody = yield* Fiber.join(waiting);
         assert(nobody._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(nobody)?._tag, "NoAnswer");
+        assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(nobody))._tag, "NoAnswer");
 
         const connecting = yield* Effect.forkChild(connect);
         const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
@@ -407,7 +407,7 @@ describe("WalletConnect as a wallet of the list", () => {
         const chain = yield* Effect.flip(Connection.switchChain(optimism));
         assert(chain._tag === "SignerError");
         assert.include(chain.message, "Connect again with this chain");
-        assert.isUndefined(WalletConnect.reasonOf(chain));
+        assert.isTrue(Option.isNone(WalletConnect.reasonOf(chain)));
         const [session] = yield* WalletConnect.sessions;
         const signing = yield* Effect.forkChild(
           Effect.flip(Signer.signMessage("Hello").pipe(Effect.provide(session!.signer))),
@@ -416,7 +416,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* TestClock.adjust("905 seconds");
         const late = yield* Fiber.join(signing);
         assert(late._tag === "SignerError");
-        assert.strictEqual(WalletConnect.reasonOf(late)?._tag, "NoAnswer");
+        assert.strictEqual(Option.getOrThrow(WalletConnect.reasonOf(late))._tag, "NoAnswer");
         assert.include(late.message, "The wallet may have it: look in it first");
       }).pipe(Effect.provide(page(flaky, yield* store)));
     }),

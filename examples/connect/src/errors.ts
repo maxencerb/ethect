@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import type { Address, Amount, Signer, Transport, Tx } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -15,7 +16,7 @@ export const inWords = (error: Failure): string => {
     case "SignerRejected":
       return "You refused in your wallet";
     case "SignerError":
-      switch (WalletConnect.reasonOf(error)?._tag) {
+      switch (Option.getOrUndefined(WalletConnect.reasonOf(error))?._tag) {
         case "NoAnswer":
           return "Your phone did not answer. Look in its wallet before you try again";
         case "Unreachable":
