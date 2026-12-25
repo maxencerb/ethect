@@ -12,7 +12,7 @@
  *                                 place, and leaves only then
  *     refused: nothing was sent   what is there is removed. So it is when this is interrupted before the
  *                                 signer said that it asks somebody, or that something leaves
- *     the signer did not say      what is there stays
+ *     the signer did not say      what is there stays, with what it was asked for when that has a name
  *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
  *                                 the node has them not, are sent again
  *     of other calls              → TxUnsupported OtherCalls
@@ -265,7 +265,9 @@ const asking = Effect.fnUntraced(function* (
     Effect.tapError((error) => {
       if (error._tag === "TxPartial" || error._tag === "Overtaken") return Effect.void;
       if (error._tag !== "TxLost") return later(key, Effect.as(put(undefined), true));
-      return error.pending === undefined ? Effect.void : write(error.pending);
+      if (error.pending === undefined) return Effect.void;
+      // a handle here is what the signer was asked for, and not what it said that it sent
+      return error.pending._tag === "Handle" ? name(error.pending) : write(error.pending);
     }),
     // a page that is left, or a component that is taken away, before the wallet was asked
     Effect.onError((cause) => {
