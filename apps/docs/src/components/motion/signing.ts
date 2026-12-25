@@ -144,7 +144,7 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Read the remembered account from a `reconnecting` state.",
+            "Read the remembered account from a `Reconnecting` state.",
             "Remembered address",
           ],
           ["Signer", "Find no live session and no `reconnect` in progress.", "No session"],
@@ -356,6 +356,49 @@ export const signing = {
             "Write what decrypts it as JSON, and never the password.",
             "Text of the file",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/sign-only/page": {
+    question: "What does a page that signs in do with its wallets?",
+    paths: [
+      {
+        label: "Next visit",
+        summary: "Find the wallet of the last visit, then sign with it.",
+        demo: {
+          api: "SignOnly.page({ wallets })",
+          moves: [
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "State", "Connected"],
+            ["Wallet", "personal_sign", "Signature", "0x5a5a…1b"],
+          ],
+        },
+        names: ["Ask", "Connect", "Sign"],
+        steps: [
+          [
+            "Wallet",
+            "The one the cookie remembers answers `eth_accounts` without a prompt.",
+            "eth_accounts",
+          ],
+          ["Program", "Become `Connected`.", "State: Connected"],
+          ["Wallet", "Ask its user to sign the message. Nothing is sent.", "personal_sign"],
+        ],
+      },
+      {
+        label: "remember: false",
+        summary: "Read no cookie, and ask no wallet before a click.",
+        demo: {
+          api: "SignOnly.page({ wallets, remember: false })",
+          moves: [
+            ["store", "MetaMask, Rabby", "Wallets", "2"],
+            ["store", "{}", "State", "Disconnected"],
+          ],
+        },
+        names: ["List", "Start"],
+        steps: [
+          ["Program", "Build the `wallets`: the browser lists what is installed.", "Wallets"],
+          ["Program", "Start as `Disconnected`, and wait for a click.", "Connection.layer()"],
         ],
       },
     ],
@@ -862,7 +905,7 @@ export const signing = {
           ],
           [
             "Wallet",
-            "Return no accounts, leaving the connection `disconnected`.",
+            "Return no accounts, leaving the connection `Disconnected`.",
             "eth_accounts → []",
           ],
           ["Signer", "Fail with `Disconnected` before asking any wallet to send.", "Disconnected"],
@@ -2323,8 +2366,8 @@ export const signing = {
           ["Wallet", "Report the current chain through `eth_chainId`.", "eth_chainId"],
           [
             "Program",
-            "Listen for wallet events and return `connected` with accounts and chain.",
-            "State: connected",
+            "Listen for wallet events and return `Connected` with accounts and chain.",
+            "State: Connected",
           ],
         ],
       },
@@ -2337,15 +2380,15 @@ export const signing = {
             ["store", "MetaMask", "State", "Connecting"],
             ["Wallet", "accounts?", "Reply", "4001", true],
             ["decode", "4001", "State", "Disconnected"],
-            ["store", "disconnected", "Prompts", "1 total"],
+            ["store", "Disconnected", "Prompts", "1 total"],
           ],
         },
         names: ["Prompt", "Refuse", "Reject", "State"],
         steps: [
           [
             "Program",
-            "Show `connecting` for the chosen wallet while its prompt is open.",
-            "State: connecting",
+            "Show `Connecting` for the chosen wallet while its prompt is open.",
+            "State: Connecting",
           ],
           ["Wallet", "Reject `eth_requestAccounts` with code `4001`.", "User refusal: 4001"],
           ["Program", "Restore the previous state and catch `SignerRejected`.", "SignerRejected"],
@@ -2371,13 +2414,13 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Start the connection layer in its default `disconnected` state.",
-            "State: disconnected",
+            "Start the connection layer in its default `Disconnected` state.",
+            "State: Disconnected",
           ],
           ["Service", "Return an empty list from `Wallets.get`.", "Wallets.get → []"],
           [
             "Program",
-            "Read `disconnected` from `Connection.get` without a wallet request.",
+            "Read `Disconnected` from `Connection.get` without a wallet request.",
             "No connection",
           ],
         ],
@@ -2402,7 +2445,7 @@ export const signing = {
         },
         names: ["Provider", "Accounts", "Chain", "Session", "Address"],
         steps: [
-          ["Program", "Set `connecting` and get the selected wallet’s provider.", "Get provider"],
+          ["Program", "Set `Connecting` and get the selected wallet’s provider.", "Get provider"],
           [
             "Wallet",
             "Prompt with `eth_requestAccounts` and return at least one account.",
@@ -2433,7 +2476,7 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Start in `reconnecting` and find the remembered wallet by ID.",
+            "Start in `Reconnecting` and find the remembered wallet by ID.",
             "Find saved wallet",
           ],
           [
@@ -2444,7 +2487,7 @@ export const signing = {
           ["Wallet", "Report the current chain with `eth_chainId`.", "eth_chainId"],
           [
             "Program",
-            "Use those answers instead of the stored values and return `connected`.",
+            "Use those answers instead of the stored values and return `Connected`.",
             "Session confirmed",
           ],
         ],
@@ -2463,7 +2506,7 @@ export const signing = {
         },
         names: ["Find", "Ask", "Prompt", "Connect"],
         steps: [
-          ["Program", "Find the wallet with `host: true` and set `connecting`.", "Find host"],
+          ["Program", "Find the wallet with `host: true` and set `Connecting`.", "Find host"],
           [
             "Wallet",
             "Answer `eth_accounts` with `[]`: this page is new to the wallet.",
@@ -2474,7 +2517,7 @@ export const signing = {
             "Prompt with `eth_requestAccounts`, and the user approves.",
             "eth_requestAccounts",
           ],
-          ["Wallet", "Answer `eth_chainId`. The state is `connected`.", "Connected"],
+          ["Wallet", "Answer `eth_chainId`. The state is `Connected`.", "Connected"],
         ],
       },
       {
@@ -2498,8 +2541,8 @@ export const signing = {
           ],
           [
             "Program",
-            "Return `disconnected` without asking for the chain or prompting again.",
-            "State: disconnected",
+            "Return `Disconnected` without asking for the chain or prompting again.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2519,7 +2562,7 @@ export const signing = {
           ["Program", "Stop waiting for any open connection prompt.", "Cancel prompt"],
           [
             "Service",
-            "Set `disconnected`, with the wallet as `left`, and remove the listeners.",
+            "Set `Disconnected`, with the wallet as `left`, and remove the listeners.",
             "Close session",
           ],
           [
@@ -2527,6 +2570,49 @@ export const signing = {
             "Send an installed wallet no request. It keeps the permission it gave.",
             "Access unchanged",
           ],
+        ],
+      },
+    ],
+  },
+  "reference/connection/page": {
+    question: "What do the wallets of a page do as it opens?",
+    paths: [
+      {
+        label: "Remembered",
+        summary: "Read which wallet the last visit left, and ask it again.",
+        demo: {
+          api: "Connection.page({ wallets })",
+          moves: [
+            ["decode", "%7B%22v…", "Cookie", "0xf39f…2266"],
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "State", "Connected"],
+          ],
+        },
+        names: ["Read", "Ask", "Connect"],
+        steps: [
+          ["Program", "Read which wallet the cookie remembers.", "Read cookie"],
+          ["Wallet", "Answer `eth_accounts` without a prompt.", "eth_accounts"],
+          [
+            "Program",
+            "Become `Connected`: what the page signs goes to this wallet.",
+            "Signer.connected",
+          ],
+        ],
+      },
+      {
+        label: "remember: false",
+        summary: "Read no cookie, and ask no wallet before a click.",
+        demo: {
+          api: "Connection.page({ wallets, remember: false })",
+          moves: [
+            ["store", "MetaMask, Rabby", "Wallets", "2"],
+            ["store", "{}", "State", "Disconnected"],
+          ],
+        },
+        names: ["List", "Start"],
+        steps: [
+          ["Program", "Build the `wallets`: the browser lists what is installed.", "Wallets"],
+          ["Program", "Start as `Disconnected`, and wait for a click.", "Connection.layer()"],
         ],
       },
     ],
@@ -2552,15 +2638,15 @@ export const signing = {
           ["Program", "Read `document.cookie` with `Connection.fromCookie`.", "Read cookie"],
           [
             "Program",
-            "Start as `reconnecting`, with the account of the last visit.",
-            "State: reconnecting",
+            "Start as `Reconnecting`, with the account of the last visit.",
+            "State: Reconnecting",
           ],
           [
             "Wallet",
             "Answer `eth_accounts` without a prompt: the user is on another account now.",
             "eth_accounts",
           ],
-          ["Program", "Become `connected`, with what the wallet says now.", "State: connected"],
+          ["Program", "Become `Connected`, with what the wallet says now.", "State: Connected"],
           [
             "Program",
             "Write the new state with `Connection.toCookie`, for the visit after.",
@@ -2583,7 +2669,7 @@ export const signing = {
           ["Program", "Find no `document`: a server imports the same file.", "No document"],
           [
             "Program",
-            "Start as `disconnected`. No cookie is read or written, and no wallet is asked.",
+            "Start as `Disconnected`. No cookie is read or written, and no wallet is asked.",
             "Connection.layer()",
           ],
         ],
@@ -2647,8 +2733,8 @@ export const signing = {
           ["Program", "Decode its value and validate the JSON with `fromJson`.", "Decode cookie"],
           [
             "Program",
-            "Return `reconnecting` with the wallet ID, accounts and chain.",
-            "State: reconnecting",
+            "Return `Reconnecting` with the wallet ID, accounts and chain.",
+            "State: Reconnecting",
           ],
           ["Program", "Use the address for display, not as proof of identity.", "Display address"],
         ],
@@ -2670,8 +2756,8 @@ export const signing = {
           ["Program", "Reject the incomplete percent escape at the end.", "Incomplete escape"],
           [
             "Program",
-            "Return `disconnected` without throwing or contacting the wallet.",
-            "State: disconnected",
+            "Return `Disconnected` without throwing or contacting the wallet.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2711,8 +2797,8 @@ export const signing = {
           ],
           [
             "Program",
-            "Return `reconnecting`: the wallet has not confirmed the accounts yet.",
-            "State: reconnecting",
+            "Return `Reconnecting`: the wallet has not confirmed the accounts yet.",
+            "State: Reconnecting",
           ],
         ],
       },
@@ -2731,14 +2817,14 @@ export const signing = {
         steps: [
           [
             "Program",
-            "Read the `disconnected` state from `Connection.changes`.",
+            "Read the `Disconnected` state from `Connection.changes`.",
             "Connection.changes",
           ],
           ["Program", 'Replace the old stored connection with `{"v":1}`.', '{"v":1}'],
           [
             "Program",
-            "Read it back as `disconnected`, with no wallet to reconnect.",
-            "State: disconnected",
+            "Read it back as `Disconnected`, with no wallet to reconnect.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2767,8 +2853,8 @@ export const signing = {
           ],
           [
             "Program",
-            "Return `disconnected` rather than a partial list or an error.",
-            "State: disconnected",
+            "Return `Disconnected` rather than a partial list or an error.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2799,8 +2885,8 @@ export const signing = {
           ],
           [
             "Service",
-            "Start in `reconnecting` without asking the wallet anything.",
-            "State: reconnecting",
+            "Start in `Reconnecting` without asking the wallet anything.",
+            "State: Reconnecting",
           ],
           [
             "Wallet",
@@ -2842,8 +2928,8 @@ export const signing = {
           ],
           [
             "Service",
-            "Set `disconnected` if the wallet misses that second deadline.",
-            "State: disconnected",
+            "Set `Disconnected` if the wallet misses that second deadline.",
+            "State: Disconnected",
           ],
         ],
       },
@@ -2863,7 +2949,7 @@ export const signing = {
           ["Program", "Read a saved account from the request cookie as `initial`.", "Read cookie"],
           [
             "Service",
-            "Expose `reconnecting` over the fixed list `Wallets.of([])`.",
+            "Expose `Reconnecting` over the fixed list `Wallets.of([])`.",
             "Wallets.of([])",
           ],
           [
@@ -2924,8 +3010,8 @@ export const signing = {
           ],
           [
             "Service",
-            "Set `disconnected` and remove the listeners without `eth_accounts`.",
-            "State: disconnected",
+            "Set `Disconnected` and remove the listeners without `eth_accounts`.",
+            "State: Disconnected",
           ],
           [
             "Program",
@@ -2953,7 +3039,7 @@ export const signing = {
           ["Wallet", "Return a nonempty list of accounts.", "Accounts retained"],
           [
             "Service",
-            "Keep the state `connected` with the accounts just returned.",
+            "Keep the state `Connected` with the accounts just returned.",
             "Stay connected",
           ],
         ],
@@ -3416,11 +3502,11 @@ export const signing = {
         },
         names: ["Start", "Prompt", "Accounts", "Chain", "State"],
         steps: [
-          ["Program", "Check the fields, and set `connecting`.", "Connecting"],
+          ["Program", "Check the fields, and set `Connecting`.", "Connecting"],
           ["Wallet", "Prompt once: which account, and the message to sign.", "wallet_connect"],
           ["Wallet", "Give the accounts, with no second prompt.", "eth_requestAccounts"],
           ["Wallet", "Give the chain.", "eth_chainId"],
-          ["Program", "Set `connected`, and give the message with its signature.", "Signed in"],
+          ["Program", "Set `Connected`, and give the message with its signature.", "Signed in"],
         ],
       },
       {
@@ -3442,7 +3528,7 @@ export const signing = {
           ["Wallet", "Refuse the method, with no prompt.", "wallet_connect"],
           ["Wallet", "Prompt a first time, for the account.", "eth_requestAccounts"],
           ["Wallet", "Give the chain.", "eth_chainId"],
-          ["Program", "Set `connected`.", "Connected"],
+          ["Program", "Set `Connected`.", "Connected"],
           ["Wallet", "Prompt a second time, for the signature.", "personal_sign"],
         ],
       },
@@ -3460,7 +3546,7 @@ export const signing = {
         },
         names: ["Start", "Refuse", "Restore"],
         steps: [
-          ["Program", "Set `connecting`.", "Connecting"],
+          ["Program", "Set `Connecting`.", "Connecting"],
           ["Wallet", "The user says no. Nothing else is asked.", "User refusal"],
           ["Program", "Set the state it had, and fail with `SignerRejected`.", "SignerRejected"],
         ],
@@ -3783,7 +3869,7 @@ export const signing = {
         },
         names: ["Leave", "Forget"],
         steps: [
-          ["Program", "Run `Connection.disconnect`: the state changes first.", "disconnected"],
+          ["Program", "Run `Connection.disconnect`: the state changes first.", "Disconnected"],
           [
             "Wallet",
             "Give up the page’s permission on `eth_accounts`, within one second.",

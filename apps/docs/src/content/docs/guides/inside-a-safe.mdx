@@ -24,7 +24,7 @@ import { SafeApp, SafeQueue } from "@ethect/core/safe";
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   // the Safe, before the wallets of the browser
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
   // what its owners were asked for
   Layer.provideMerge(SafeQueue.hosted()),
@@ -201,7 +201,7 @@ import { SafeApp, SafeQueue } from "@ethect/core/safe";
 // The file of "Let the user pick a wallet", with the lines that are marked.
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(SafeQueue.hosted()),
   Layer.provideMerge(Transport.layer(mainnet)),
@@ -449,7 +449,7 @@ only, and sends nothing to any other site.
 <Requests>
   <Phase when="the page opens">
     <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo" repeat="until it answers. In a browser that does not name the site around, the app goes on after 2 s">which Safe, which chain, which owners</Request>
-    <Request to="program" gives="`connected`">the state, with the Safe as the account</Request>
+    <Request to="program" gives="`Connected`">the state, with the Safe as the account</Request>
   </Phase>
   <Phase when="`Safe.waiting(safe)`">
     <Request to="node" method="eth_call">the owners, the threshold and the nonce of the Safe</Request>

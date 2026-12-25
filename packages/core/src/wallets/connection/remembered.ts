@@ -8,21 +8,23 @@
  * ```
  *
  * A wallet that does not answer at a visit is not forgotten: it was late, or locked, or this
- * browser has it no more. What the cookie has:
+ * browser has it no more. Neither is one that is locked while the page is open. What the cookie has:
  *
  * ```text
  * connected                                  that wallet
  * connecting to B                            B as `asked`, beside the wallet that was connected, if one was
  * connecting, given up or refused            the wallet that was connected, if one was
- * disconnected by the user or by the wallet  nothing, and the wallet the user `left`, one that did not
+ * disconnected by the user                   nothing, and the wallet the user `left`, one that did not
  *                                            answer at this visit included
  * disconnected since the wallet did not
- * answer at this visit                       what it had before: it is asked again at the next one
+ * answer, or has no account any more         what it had before: it is asked again at the next one
  * ```
  *
  * Several tabs have one cookie. A tab writes what its user does, and what its wallet says while the
  * cookie still names the wallets this tab left there. Otherwise another tab changed it since, and
- * it stays.
+ * it stays. The cookie is read again before a wallet that answers late is connected, and when a
+ * browser brings back a page that it kept aside (`pageshow`, `persisted`): changed since, the page
+ * starts again from it.
  *
  * In a frame, a cookie that is not there once it was written is written again with `partitioned`,
  * and so is each one after it. The site around is another one: Safe{Wallet}, for an app it opens.
@@ -32,21 +34,21 @@ import type { CookieOptions, State } from "../Connection.ts";
 import type { Wallets } from "../service.ts";
 import { fromCookie, toCookie, valueOf } from "./cookie.ts";
 import { toJson } from "./json.ts";
-import { layer } from "./layer.ts";
+import { layer, sharing } from "./layer.ts";
 import { Connection } from "./service.ts";
 import { type Disconnected, disconnected, type Reconnecting } from "./state.ts";
 
-type Settled = Exclude<State, { readonly status: "connecting" }>;
+type Settled = Exclude<State, { readonly _tag: "Connecting" }>;
 
 /** The wallets a cookie names. The accounts and the chain change with no wallet picked. */
 const named = (held: Disconnected | Reconnecting): string =>
-  held.status === "disconnected"
+  held._tag === "Disconnected"
     ? JSON.stringify({ left: held.left, asked: held.asked })
     : JSON.stringify({ wallet: held.wallet, asked: held.asked });
 
-/** `next`, unless it only says that the wallet known before gave no answer at this visit. */
+/** `next`, unless it only says that the wallet known before has no account to give now. */
 const following = (known: Settled, next: Settled): Settled =>
-  known.status === "reconnecting" && next.status === "disconnected" && next.left === undefined
+  known._tag !== "Disconnected" && next._tag === "Disconnected" && next.left === undefined
     ? known
     : next;
 
@@ -62,10 +64,10 @@ const writing = (initial: Settled) => {
    */
   let borrowed = false;
   let asked: string | undefined;
-  let left = initial.status === "disconnected" ? initial.left : undefined;
+  let left = initial._tag === "Disconnected" ? initial.left : undefined;
 
   return (state: State, held: Settled, changed: boolean): State | undefined => {
-    if (state.status === "connecting") {
+    if (state._tag === "Connecting") {
       asked = state.wallet;
       if (changed) {
         known = held;
@@ -73,14 +75,14 @@ const writing = (initial: Settled) => {
       } else if (!borrowed) {
         known = following(known, state.replaces ?? { ...disconnected, ...leaving(state.left) });
       }
-      const connecting = { status: state.status, wallet: state.wallet };
-      return known.status === "disconnected"
+      const connecting = { _tag: state._tag, wallet: state.wallet };
+      return known._tag === "Disconnected"
         ? { ...connecting, ...leaving(known.left) }
         : { ...connecting, replaces: known };
     }
-    const gone = state.status === "disconnected" ? state.left : undefined;
+    const gone = state._tag === "Disconnected" ? state.left : undefined;
     // The user connected a wallet in this tab, or left one.
-    const acted = state.status === "connected" ? state.wallet === asked : (gone ?? left) !== left;
+    const acted = state._tag === "Connected" ? state.wallet === asked : (gone ?? left) !== left;
     asked = undefined;
     left = gone;
     if (acted) {
@@ -98,10 +100,12 @@ const writing = (initial: Settled) => {
 const leaving = (left: string | undefined) => (left === undefined ? {} : { left });
 
 /**
- * Layer: `Connection.layer` for a page, whether a server renders it or not: it starts from the
- * connection its cookie holds, keeps the cookie in step with the wallet, and runs
- * `Connection.reconnect` once. Where there is no `document`, on a server, it is
- * `Connection.layer()`.
+ * Layer: the connection of a page, which finds its wallet again at the next visit. A cookie
+ * remembers the wallet for a year. It is asked again when the page opens, without a prompt. A wallet
+ * the page runs inside may prompt then.
+ *
+ * It is `Connection.layer`, started from the connection the cookie holds, with one
+ * `Connection.reconnect`. Where there is no `document`, on a server, it is `Connection.layer()`.
  *
  * These are `fromCookie`, `toCookie` and `reconnect`. Another store takes the three in its place.
  */
@@ -135,7 +139,7 @@ export const remembered = (
     }
     /** The wallets in the cookie, once this tab has written it. */
     let mine = named(held());
-    const toWrite = writing(initial);
+    let toWrite = writing(initial);
 
     const has = (cookie: string) => Option.exists(value(), (text) => cookie.includes(`=${text};`));
     const framed = typeof window !== "undefined" && window.parent !== window;
@@ -171,5 +175,22 @@ export const remembered = (
         Effect.forkScoped(reconnect, { startImmediately: true }),
       ),
     );
-    return Layer.provideMerge(Layer.effectDiscard(kept), layer({ ...options, initial }));
+    const back =
+      typeof window === "undefined"
+        ? Stream.empty
+        : Stream.fromEventListener<PageTransitionEvent>(window, "pageshow").pipe(
+            Stream.filter(({ persisted }) => persisted && named(held()) !== mine),
+            Stream.map(() => {
+              const now = held();
+              mine = named(now);
+              toWrite = writing(now);
+              return now;
+            }),
+          );
+    const names = (wallet: string) => {
+      const now = held();
+      return now._tag === "Reconnecting" && now.wallet === wallet;
+    };
+    const connection = sharing({ ...options, initial }, { names, changed: back });
+    return Layer.provideMerge(Layer.effectDiscard(kept), connection);
   });

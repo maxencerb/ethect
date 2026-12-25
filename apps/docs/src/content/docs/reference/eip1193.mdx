@@ -55,6 +55,11 @@ const provider: Eip1193.Provider = {
 | `request` | `(args: { method: string; params?: unknown }) => Promise<unknown>` |
 | `on` | `(event: string, listener: (payload: any) => void) => unknown` |
 | `removeListener` | `(event: string, listener: (payload: any) => void) => unknown` |
+| `namesChain` | `true`, or left out |
+
+`namesChain` is for a provider whose wallet is told the chain of each request, and answers it there
+wherever the provider went since: WalletConnect, Coinbase Wallet. Left out, a signer moves no wallet
+[while it shows a payment](/reference/signer/wallet/#one-signature-at-a-time).
 
 TypeScript's DOM types do not declare `window.ethereum`. The
 page [Ask a wallet](/rpc/guides/wallets/#1-define) shows how to type it.

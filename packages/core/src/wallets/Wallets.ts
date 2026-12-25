@@ -2,7 +2,7 @@
  * The wallets a page can talk to: a list, and a stream of it that tells when a
  * wallet announces itself.
  */
-import { type Effect, Stream } from "effect";
+import { Array as Arr, Effect, type Option, Schema, Stream } from "effect";
 // The errors of a signer are classes of another module, declared in a private file. They are
 // taken through that module, so that a declaration that names one finds the module with it.
 import type * as Signer from "../signer/Signer.ts";
@@ -66,6 +66,30 @@ export interface Wallet {
   readonly cancel?: Effect.Effect<void>;
 }
 
+/**
+ * What a picker shows of a wallet, as plain data. A {@link Wallet} holds effects, so it cannot be in
+ * a message, a store or JSON: this can. {@link find} gives the wallet back from its `id`.
+ */
+export interface Info {
+  /** As in {@link Wallet}. */
+  readonly id: string;
+  readonly name: string;
+  readonly icon?: string;
+}
+/** Schema: an {@link Info}, for one in data of your own. */
+export const Info: Schema.Codec<Info> = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  icon: Schema.optionalKey(Schema.String),
+});
+
+/** The plain data of a wallet: its `id`, its `name` and its `icon`. */
+export const info = ({ icon, id, name }: Wallet): Info => ({
+  id,
+  name,
+  ...(icon !== undefined && { icon }),
+});
+
 /** The wallets known now. */
 export const get: Effect.Effect<ReadonlyArray<Wallet>, never, Wallets> = Wallets.use(
   (wallets) => wallets.get,
@@ -75,3 +99,18 @@ export const get: Effect.Effect<ReadonlyArray<Wallet>, never, Wallets> = Wallets
 export const changes: Stream.Stream<ReadonlyArray<Wallet>, never, Wallets> = Stream.unwrap(
   Wallets.useSync((wallets) => wallets.changes),
 );
+
+/**
+ * The wallet of this `id`, or none while the list does not have it: an extension that loads late
+ * announces itself later, and {@link changes} says so.
+ *
+ * ```ts
+ * const wallet = yield* Wallets.find("io.metamask");
+ * if (Option.isSome(wallet)) yield* Connection.connect(wallet.value);
+ * ```
+ */
+export const find = (id: string): Effect.Effect<Option.Option<Wallet>, never, Wallets> =>
+  Effect.map(
+    get,
+    Arr.findFirst((wallet) => wallet.id === id),
+  );

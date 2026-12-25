@@ -622,7 +622,7 @@ anvil("guide: a button with steps", (it) => {
         const { alice, bob, wallet, app, stored, calls, flow } = yield* depositing({
           atomic: "unsupported",
         });
-        const connection = app.useConnection({ status: "disconnected" });
+        const connection = app.useConnection({ _tag: "Disconnected" });
         // The approval is signed and not mined yet when the user changes account.
         yield* Chain.automine(false);
         const signing = flow.next();
@@ -630,7 +630,7 @@ anvil("guide: a button with steps", (it) => {
         yield* wallet.setAccounts([bob, alice]);
         yield* eventually(() => {
           const state = last(connection.renders);
-          return state.status === "connected" && state.accounts[0] === bob;
+          return state._tag === "Connected" && state.accounts[0] === bob;
         });
         // The component renders for the new account: other calls, and a plan of its own. What
         // the first account left pending is not this one's to wait for.

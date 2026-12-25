@@ -1,7 +1,9 @@
 import { Effect, type Scope } from "effect";
 import { addListener } from "../../internal/provider.ts";
+import type { Address } from "../../primitives/Address.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import type { Transport } from "../../transport/service.ts";
+import type { SignerError, SignerRejected } from "../errors.ts";
 
 /**
  * Sends a request to the wallet: it runs on the transport over the wallet's
@@ -9,6 +11,19 @@ import type { Transport } from "../../transport/service.ts";
  * application is its node, and is never that one.
  */
 export type Link = <A, E>(request: Effect.Effect<A, E, Transport>) => Effect.Effect<A, E>;
+
+/**
+ * Asks for a signature of an account, once the wallet is on the chain it is for. That may take a
+ * while, so the account is looked at last: right before the prompt.
+ */
+export type Prompt = <A, E>(
+  account: Address,
+  chainId: number,
+  sign: Effect.Effect<A, E>,
+) => Effect.Effect<A, E | SignerRejected | SignerError>;
+
+/** Fails when the wallet is not to be asked for an account. */
+export type Shares = (account: Address) => Effect.Effect<void, SignerError>;
 
 /**
  * Listens to events of the wallet until the scope closes, and says whether it

@@ -2,7 +2,7 @@
  * Which wallet an app is connected to, with which accounts, on which chain:
  * one state, as plain data that can be stored and rendered from.
  */
-import { type Duration, type Effect, type Scope, Stream } from "effect";
+import { type Duration, type Effect, type Schema, type Scope, Stream } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WatchAsset from "../rpc/shapes/wallet/WatchAsset.ts";
@@ -10,6 +10,7 @@ import type * as WatchAsset from "../rpc/shapes/wallet/WatchAsset.ts";
 // taken through that module, so that a declaration that names one finds the module with it.
 import type * as Signer from "../signer/Signer.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
+import { states } from "./connection/schema.ts";
 import { Connection } from "./connection/service.ts";
 import { watchAsset as watch } from "./connection/watch.ts";
 import type * as Wallets from "./Wallets.ts";
@@ -17,14 +18,60 @@ import type * as Wallets from "./Wallets.ts";
 export { fromCookie, toCookie } from "./connection/cookie.ts";
 export { fromJson, toJson } from "./connection/json.ts";
 export { layer } from "./connection/layer.ts";
+export { page } from "./connection/page.ts";
 export { remembered } from "./connection/remembered.ts";
 export { Connection } from "./connection/service.ts";
 
-/** Which wallet the app is connected to, with which accounts, on which chain. Plain data. */
+/**
+ * Which wallet the app is connected to, with which accounts, on which chain. Plain data, told apart
+ * by its `_tag`.
+ */
 export type State = Disconnected | Connecting | Reconnecting | Connected;
+/**
+ * Schema: a {@link State}, for one in data of your own:
+ * `Schema.Struct({ wallet: Connection.State })`.
+ *
+ * It writes each account in its EIP-55 form, and reads it in any case. For a cookie or local storage
+ * use {@link toCookie} and {@link toJson}: what they give back is still to be confirmed by the wallet.
+ */
+export const State: Schema.Codec<State, State.Encoded> = states;
+export declare namespace State {
+  /** A {@link State} as JSON data. A key set to `undefined` is read as absent. */
+  type Encoded = Settled | Connecting;
+  type Settled =
+    | {
+        readonly _tag: "Disconnected";
+        readonly left?: string | undefined;
+        readonly asked?: string | undefined;
+      }
+    | Known;
+  /** A state with a wallet and its accounts. */
+  type Known =
+    | {
+        readonly _tag: "Reconnecting";
+        readonly wallet: string;
+        readonly accounts: ReadonlyArray<string>;
+        readonly chainId: number;
+        readonly host?: true | undefined;
+        readonly asked?: string | undefined;
+      }
+    | {
+        readonly _tag: "Connected";
+        readonly wallet: string;
+        readonly accounts: readonly [string, ...Array<string>];
+        readonly chainId: number;
+        readonly host?: true | undefined;
+      };
+  interface Connecting {
+    readonly _tag: "Connecting";
+    readonly wallet: string;
+    readonly left?: string | undefined;
+    readonly replaces?: Known | undefined;
+  }
+}
 
 export interface Disconnected {
-  readonly status: "disconnected";
+  readonly _tag: "Disconnected";
   /**
    * The wallet the user left, or refused when the page asked by itself. `reconnect` does not
    * connect it again, even where it hosts the page: `connect` does.
@@ -36,7 +83,7 @@ export interface Disconnected {
 
 /** The wallet is being asked for its accounts, with a prompt, or without one by `reconnect`. */
 export interface Connecting {
-  readonly status: "connecting";
+  readonly _tag: "Connecting";
   readonly wallet: string;
   /** The wallet the user left before, as in `Disconnected`, until this one is connected. */
   readonly left?: string;
@@ -49,7 +96,7 @@ export interface Connecting {
 
 /** Read from storage, not confirmed by the wallet yet. Good enough to render with. */
 export interface Reconnecting {
-  readonly status: "reconnecting";
+  readonly _tag: "Reconnecting";
   readonly wallet: string;
   readonly accounts: ReadonlyArray<Address.Address>;
   readonly chainId: number;
@@ -60,7 +107,7 @@ export interface Reconnecting {
 }
 
 export interface Connected {
-  readonly status: "connected";
+  readonly _tag: "Connected";
   readonly wallet: string;
   /** The first is the one the wallet shows as active. */
   readonly accounts: readonly [Address.Address, ...Array<Address.Address>];
@@ -129,21 +176,24 @@ export const cancel: Effect.Effect<void, never, Connection> = Connection.use(
 
 /**
  * Connects the wallet the page runs inside, or else the remembered one: what an app runs when it
- * opens. It ends as `connected` or as `disconnected`. While the user is asked by a `connect`, the
+ * opens. It ends as `Connected` or as `Disconnected`. While the user is asked by a `connect`, the
  * remembered wallet waits: it is asked once that ended without a connection.
  *
- * The remembered wallet is asked without a prompt, and given up when it does not show up in
- * time. A wallet that hosts the page prompts when it has no account to give yet. One that is late
- * is connected when it answers, unless the user connected or disconnected a wallet meanwhile.
+ * The remembered wallet is asked without a prompt. A wallet that hosts the page prompts when it has
+ * no account to give yet. Either is waited for `reconnectTimeout`. One that is late is connected when
+ * it answers, unless the user connected or disconnected a wallet meanwhile.
  */
 export const reconnect: Effect.Effect<State, never, Connection> = Connection.use(
   (connection) => connection.reconnect,
 );
 
 /**
- * Lets go of the wallet. The state is `disconnected` at once, and remembers which wallet the
- * user left. Then the wallet ends what it keeps open for the app, when it has such a thing. A
- * remembered wallet that did not answer at this visit is left the same way.
+ * Lets go of the wallet, which keeps the permission it gave: the next `connect` to it may not
+ * prompt. `Wallets.revoking` takes the permission back.
+ *
+ * The state is `Disconnected` at once, and remembers which wallet the user left. Then the wallet ends
+ * what it keeps open for the app, when it has such a thing. A remembered wallet that did not answer
+ * at this visit is left the same way.
  */
 export const disconnect: Effect.Effect<void, never, Connection> = Connection.use(
   (connection) => connection.disconnect,
@@ -151,7 +201,9 @@ export const disconnect: Effect.Effect<void, never, Connection> = Connection.use
 
 /**
  * Asks the wallet to change chain. With a `Chain`, a wallet that does not know the chain is offered
- * to add it.
+ * to add it. While the wallet shows a payment for another chain, it is not asked, and this fails with
+ * `SignerError` `RequestPending`: Rainbow would send that payment on the new one. Until the wallet
+ * answers the switch, a payment for another chain fails the same way.
  */
 export const switchChain = (
   chain: number | Chain.Any,
