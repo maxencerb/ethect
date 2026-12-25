@@ -496,7 +496,8 @@ anvil("what a signer that batches refuses", (it) => {
         yield* Anvil.setCode(kit.alice, Delegation.toCode(basic.address));
         const { reason, message, methods } = yield* refusal([pay, pay]);
         assert.strictEqual(reason, "Atomic");
-        assert.deepStrictEqual(methods, ["eth_getCode"]);
+        // the contract is looked for beside it, the first time on a chain
+        assert.deepStrictEqual(methods, ["eth_getCode", "eth_getCode"]);
         assert.match(message!, new RegExp(`delegates to ${basic.address} already`));
         const receipts = yield* Tx.send(deposit(kit, 10n));
         assert.deepStrictEqual(

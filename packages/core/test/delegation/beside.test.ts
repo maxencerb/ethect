@@ -4,7 +4,7 @@
  * is written by the test: it includes each transaction as it comes, and keeps what the account ran.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Clock, type Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256 } from "viem";
 import {
@@ -21,11 +21,16 @@ import { ok } from "../crypto/keys.ts";
 import { basic, simple7702 } from "../fixtures/delegates.ts";
 import { alice, ANVIL, bob, keyOf } from "../signer/local/kit.ts";
 
+interface Options {
+  readonly mines?: boolean;
+  readonly measures?: Duration.Input;
+}
+
 /**
  * A node where alice runs the delegate. It measures gas slowly, so that a send can overtake one. One
  * that does not mine takes what it is sent, and says that nothing changed.
  */
-const node = ({ mines = true } = {}) => {
+const node = ({ mines = true, measures = "1 second" }: Options = {}) => {
   let [code, nonce] = [Delegation.toCode(simple7702.address), 0];
   const included: Array<{ readonly batch: boolean; readonly on: Hex.Hex }> = [];
   const include = (raw: Hex.Hex) => {
@@ -60,7 +65,7 @@ const node = ({ mines = true } = {}) => {
             Effect.succeed(
               "authorizationList" in (first as unknown as object) ? "0x186a0" : "0xc350",
             ),
-            "1 second",
+            measures,
           );
         case "eth_getBlockByNumber":
           return Effect.succeed(null);
@@ -170,4 +175,36 @@ describe("a batch behind a delegation that is not mined", () => {
       assert.strictEqual(outcome._tag, "Success");
     }).pipe(Effect.provide(Pipelined)),
   );
+});
+
+describe("the first batch on a chain", () => {
+  /** How many requests one after another a batch takes, on a node where each takes a second. */
+  const rounds = Effect.fnUntraced(function* () {
+    const inner = yield* Transport.Transport;
+    let last = 0;
+    const sending = yield* batch.pipe(
+      Effect.andThen(Clock.currentTimeMillis),
+      Effect.tap((now) => Effect.sync(() => (last = now))),
+      Effect.provideService(
+        Transport.Transport,
+        Transport.Transport.of({
+          request: (method, params) => Effect.delay(inner.request(method, params), "1 second"),
+        }),
+      ),
+      Effect.forkChild,
+    );
+    const start = yield* Clock.currentTimeMillis;
+    yield* TestClock.adjust("30 seconds");
+    yield* Fiber.join(sending);
+    return (last - start) / 1000;
+  });
+
+  it.effect("looks at the account and at the contract at the same time", () => {
+    const { provide } = node({ measures: "0 seconds" });
+    return Effect.gen(function* () {
+      const [first, second] = [yield* rounds(), yield* rounds()];
+      // the contract is not asked for again, and it was not waited for
+      assert.strictEqual(first - second, 0);
+    }).pipe(provide, Effect.provide(Pipelined));
+  });
 });

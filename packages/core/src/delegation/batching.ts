@@ -16,8 +16,9 @@
  *   a delegation of the account is on its way    it delegates again: the code may change before
  *                                                the batch is mined. To another contract: TxUnsupported
  *                                                Atomic, as for one it runs already
- *   the delegate, once per chain                 eth_call of supportsExecutionMode for ERC-7821,
- *                                                eth_getCode for any other
+ *   the delegate, once per chain                 beside the code of the account: eth_call of
+ *                                                supportsExecutionMode for ERC-7821, eth_getCode
+ *                                                for any other
  * ```
  *
  * What it refuses with `Atomic`, `Tx.send` sends as one transaction per call under `"auto"`.
@@ -204,8 +205,13 @@ const through = (
     if (problem !== undefined) return yield* refused(problem);
     yield* encodable(calls, chainId);
     const data = yield* asOne(calls);
-    const asked = yield* delegation(request);
-    yield* able(chainId, data);
+    // asked together, and what the account runs is said first
+    const [own, contract] = yield* Effect.all(
+      [Effect.exit(delegation(request)), Effect.exit(able(chainId, data))],
+      { concurrency: "unbounded" },
+    );
+    const asked = yield* own;
+    yield* contract;
     const itself: Call.Encoded = { to: request.from, data, value: 0n };
     const pending = yield* carried({ ...request, calls: [itself] }, asked).pipe(
       Effect.catchTag("EstimateReverted", ({ data: returned = "0x", cause }) =>
