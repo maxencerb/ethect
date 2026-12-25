@@ -29,7 +29,7 @@ const program = Effect.gen(function* () {
 ```
 
 In a wallet picker, [`Connection.reconnect`](/reference/connection/connect/#reconnect) does it, with
-the connection kept in [a cookie](/guides/ssr/#the-setup). It shows no code.
+the connection kept in [a cookie](/reference/connection/page/). It shows no code.
 
 :::caution[A request does not survive a reload]
 A page that closes while the user is signing never gets the answer. The wallet may still sign, and

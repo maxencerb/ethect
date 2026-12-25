@@ -3,7 +3,7 @@ title: Call.dehydrate
 description: What a server's memories keep, as plain JSON a browser takes. Call.dehydrate gives everything kept by a rule, Call.recorded what one effect read, Call.hydrate takes it before the first read. Call.Dehydrated is the value.
 ---
 
-import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Files, HydratedCard, Phase, Request, Requests, Trace } from '~/components/docs';
 
 What the memories of a server keep, as one plain value a browser takes. The server reads, then
 sends `Call.dehydrate`. The browser runs [`Call.hydrate`](#hydrate) before its first read, and
@@ -269,6 +269,10 @@ export const Token = Contract.rules(Erc20, {
 });
 ```
 </Files>
+
+What the browser asks for that card, in the three ways of starting it:
+
+<HydratedCard />
 
 ## hydrate
 

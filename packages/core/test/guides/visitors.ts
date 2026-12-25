@@ -4,8 +4,9 @@ import { base, mainnet } from "../../src/chains.ts";
 import { Ens } from "../../src/ens.ts";
 import { Call, Connection, Transport, Wallets } from "../../src/index.ts";
 
-// `server.ts` of the guide `guides/ssr`, as the page has it, but for its nodes: their URLs come
-// from the test, and what sends the requests can be a `fetch` it wrote.
+// A server that reads two chains and a name for each of its visitors: the variation of `guides/ssr`,
+// with a layer for the life of the server and one for each request. The URLs of its nodes come from
+// the test, and what sends the requests can be a `fetch` it wrote.
 
 // A node that sends the server elsewhere fails: no redirect is followed.
 const Direct = Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" });

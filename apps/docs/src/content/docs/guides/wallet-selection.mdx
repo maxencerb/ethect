@@ -1,372 +1,225 @@
 ---
 title: Let the user pick a wallet
-description: A wallet picker in React. The list of installed wallets, a click that connects, and a state that follows the account and the chain as the user changes them in the wallet.
+description: A page in React where a person picks one of their wallets, sees their account, changes chain and disconnects. The page finds their wallet again on the next visit.
 ---
 
-import { Files, Request, Requests, ThreeLayers, Trace } from '~/components/docs';
+import { Files, ThreeLayers, Trace } from '~/components/docs';
 
-A wallet picker in React: the list of installed wallets, a click that connects, and a state
-that follows the wallet. There is no React package: the hooks the picker uses are in
-[one file](#the-setup), which you copy into your app. If you come from wagmi,
-[this table](/getting-started/coming-from-viem/#wallets-and-connection) names each piece.
+You will have a list of the wallets that are installed, a click that connects one, and an account that follows the
+wallet. You need `@ethect/core`, `effect` and React. The hooks are in a file of your own: ethect has no package for
+React.
+
+## 1. Define
+
+The wallets of the browser, and a public node to read from. For [a node of your own](/guides/transports/), pipe its
+URL into the chain: `mainnet.pipe(Transport.http(url))`.
+
+```ts title="app.ts"
+import { Layer } from "effect";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+export const App = Layer.merge(
+  Connection.page({ wallets: Wallets.browser }),
+  Transport.layer(mainnet),
+);
+```
+
+[`Connection.page`](/reference/connection/page/) remembers the wallet in a cookie, for a year. When the page opens
+again, it asks that wallet for its accounts, without a prompt.
+
+## 2. Write the program
+
+What the buttons do. Each gives the sentence to show, which is empty when all went well or when the user said no:
+
+```ts title="wallet.ts"
+import { Effect } from "effect";
+import { Connection, type Signer, type Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const explain = (error: Signer.Rejected | Signer.Error) =>
+  Effect.succeed(error._tag === "SignerRejected" ? "" : error.message);
+
+/** Opens the prompt of this wallet, and of no other. */
+export const connect = (wallet: Wallets.Wallet) =>
+  Connection.connect(wallet).pipe(Effect.as(""), Effect.catch(explain));
+
+/** Brings the wallet back to the chain of the app. */
+export const toMainnet = Connection.switchChain(mainnet).pipe(
+  Effect.as(""),
+  Effect.catch(explain),
+);
+```
+
+## 3. Wire it
+
+`ethect.tsx` builds the app once, and gives React its values. The other guides use this file too:
+
+```tsx title="ethect.tsx"
+import { useEffect, useState } from "react";
+import { Effect, type Layer, ManagedRuntime, Stream } from "effect";
+import { Connection, Wallets } from "@ethect/core";
+import { App } from "./app";
+
+type Services = Layer.Success<typeof App>;
+
+/** Built once, for the life of the page: it holds the connection. */
+export const runtime = ManagedRuntime.make(App);
+
+/**
+ * Runs an effect from a click. The promise
+ * never rejects: a failure is in the `Exit`.
+ */
+export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
+  runtime.runPromiseExit(effect);
+
+/**
+ * The latest value of a stream. Give it a stream made outside of the component.
+ */
+export function useStream<A>(
+  stream: Stream.Stream<A, never, Services>,
+  initial: A,
+): A {
+  const [value, setValue] = useState(initial);
+  useEffect(() => {
+    const show = (next: A) => Effect.sync(() => setValue(next));
+    // gives what stops it
+    return runtime.runCallback(Stream.runForEach(stream, show));
+  }, [stream]);
+  return value;
+}
+
+export const useWallets = () => useStream(Wallets.changes, []);
+export const useConnection = (
+  initial: Connection.State = { _tag: "Disconnected" },
+) => useStream(Connection.changes, initial);
+```
+
+Then the page:
 
 <Files>
 ```tsx title="WalletPicker.tsx"
-import { Address, Connection } from "@ethect/core";
+import { useState } from "react";
+import { Exit } from "effect";
+import { Account } from "./Account";
 import { run, useConnection, useWallets } from "./ethect";
+import { connect } from "./wallet";
 
 export function WalletPicker() {
-  const wallets = useWallets(); // fills in as wallets announce themselves
-  // follows the wallet
-  const connection = useConnection({ _tag: "Disconnected" });
+  const wallets = useWallets(); // one more each time a wallet says it is there
+  const connection = useConnection();
+  const [problem, setProblem] = useState("");
 
-  if (connection._tag === "Connected") {
-    return (
-      <p>
-        {Address.checksum(connection.accounts[0])} on chain {connection.chainId}{" "}
-        <button onClick={() => void run(Connection.disconnect)}>
-          Disconnect
-        </button>
-      </p>
-    );
-  }
-  // After a reload, until the wallet answers.
+  if (connection._tag === "Connected") return <Account of={connection} />;
   if (connection._tag === "Reconnecting") return <p>Connecting…</p>;
   return (
-    <ul>
+    <>
       {wallets.map((wallet) => (
-        <li key={wallet.id}>
-          <button onClick={() => void run(Connection.connect(wallet))}>
-            {wallet.icon && (
-              <img src={wallet.icon} alt="" width={20} height={20} />
-            )}
-            {wallet.name}
-            {connection._tag === "Connecting" &&
-              connection.wallet === wallet.id &&
-              "…"}
-          </button>
-        </li>
+        <button
+          key={wallet.id}
+          onClick={async () => {
+            const exit = await run(connect(wallet));
+            if (Exit.isSuccess(exit)) setProblem(exit.value);
+          }}
+        >
+          {wallet.icon && <img src={wallet.icon} alt="" width={20} />}
+          {wallet.name}
+        </button>
       ))}
-    </ul>
+      {wallets.length === 0 && <p>Install a wallet to connect.</p>}
+      {connection._tag === "Connecting" && <p>Confirm in your wallet…</p>}
+      <p>{problem}</p>
+    </>
   );
 }
 ```
-```tsx title="ethect.tsx"
-import { useEffect, useState } from "react";
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+```tsx title="Account.tsx"
+import { useState } from "react";
+import { Exit } from "effect";
+import { Address, Connection } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
+import { run } from "./ethect";
+import { toMainnet } from "./wallet";
 
-// The app, read from the bottom up.
-const App = Signer.connected().pipe(
-  // 4. signs with the connected wallet
-  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
-  Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
-  Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
-);
-type Services = Layer.Success<typeof App>;
-
-// Built once, for the life of the page:
-// the connection is the one of this runtime.
-export const runtime = ManagedRuntime.make(App);
-
-// Runs an effect from an event handler.
-// A failure is in the Exit: nothing is thrown.
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
-  runtime.runPromiseExit(effect);
-
-// The latest value of a stream, as React state.
-export function useStream<A>(
-  stream: Stream.Stream<A, never, Services>,
-  initial: A,
-): A {
-  const [value, setValue] = useState(initial);
-  useEffect(() => {
-    const fiber = runtime.runFork(
-      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
-    );
-    // stop when the component goes
-    return () => void runtime.runFork(Fiber.interrupt(fiber));
-  }, [stream]);
-  return value;
+export function Account({ of }: { of: Connection.Connected }) {
+  const [problem, setProblem] = useState("");
+  const onSwitch = async () => {
+    const exit = await run(toMainnet);
+    if (Exit.isSuccess(exit)) setProblem(exit.value);
+  };
+  return (
+    <>
+      <p>{Address.checksum(of.accounts[0])}</p>
+      {of.chainId !== mainnet.id && (
+        <button onClick={onSwitch}>Switch to {mainnet.name}</button>
+      )}
+      <button onClick={() => void run(Connection.disconnect)}>
+        Disconnect
+      </button>
+      <p>{problem}</p>
+    </>
+  );
 }
-
-export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) =>
-  useStream(Connection.changes, initial);
 ```
 </Files>
 
-## The setup
+When the user changes account or chain in the wallet, `useConnection` renders the page again. Nothing polls.
 
-Three pieces, one after the other. The picker reads the first two and never names the third.
+## Run it
 
-<ThreeLayers />
-
-Each piece is a layer, built once. A runtime holds them and runs what the components ask for.
-
-`ethect.tsx`, the second tab above, is the whole of it. If you have never seen Effect, three
-words are enough here:
-
-| Word | Is | In this file |
-| --- | --- | --- |
-| effect | a description of work. Nothing happens until it is run | `Connection.connect(wallet)`, run by `run` |
-| stream | values over time | `Wallets.changes` and `Connection.changes`, read by `useStream` |
-| layer | a part of the app, built once and shared | the numbered lines of `App` |
-
-## Listing wallets
-
-`useWallets()` is a list of [`Wallets.Wallet`](/reference/wallets/#wallet): an `id` that is
-the same on every visit, a `name`, an `icon` to use as the `src` of an image, and a `provider`
-that nothing asks for until the app connects to that wallet.
-
-- **Each installed wallet announces itself** to the page
-  ([EIP-6963](https://eips.ethereum.org/EIPS/eip-6963)), so several are listed side by side.
-- **The list starts empty and grows.** Installed wallets answer at once, and one that loads
-  later is added when it does. A component that mounts late gets the whole list.
-- **Listing asks the wallets nothing.** No request, no prompt, no permission.
-- **In a wallet's own browser there is nothing to pick.**
-  [It is connected](/reference/wallets/#the-wallet-a-page-runs-in) when the page opens.
-  The same goes for [an app opened in Safe\{Wallet}](/guides/inside-a-safe/).
-- **A user may have no wallet installed.** [Coinbase's passkey wallet](/guides/coinbase-wallet/)
-  needs none: it opens in a popup. List it after the installed ones.
-- **Wallets on a phone can be in the list too.**
-  [WalletConnect](/walletconnect/guides/picker/) adds one entry. See
-  [Every kind of wallet in one list](#every-kind-of-wallet-in-one-list).
-
-## Connecting
-
-A click runs `Connection.connect(wallet)`: that wallet opens its prompt, and no other wallet
-is asked anything. The state says how it went, so the picker stores nothing.
-
-| The user | The state becomes | `run` resolves with |
-| --- | --- | --- |
-| clicks a wallet | `Connecting`, with the `id` of that wallet | nothing yet |
-| approves | `Connected`, with the accounts and the chain | a success: that state |
-| refuses | what it was before the click | a failure: `SignerRejected` |
-| cancels, with a button that runs [`Connection.cancel`](/reference/connection/connect/#cancel) | what it was before the click | an interruption |
-| clicks another wallet meanwhile | `Connecting`, with the new wallet | an interruption, for the first click |
-
-`run` never throws, and its promise never rejects: it resolves with an `Exit`, a success or a
-failure. To show a refusal, turn each outcome into a sentence before you run it.
-
-```tsx title="connect.tsx"
-import { Effect, Exit } from "effect";
-import { Address, Connection, type Wallets } from "@ethect/core";
-import { run } from "./ethect";
-
-const connect = (wallet: Wallets.Wallet) =>
-  Connection.connect(wallet).pipe(
-    Effect.map(
-      (state) => `Connected as ${Address.checksum(state.accounts[0])}`,
-    ),
-    Effect.catchTag("SignerRejected", () =>
-      Effect.succeed("You refused the connection"),
-    ),
-    // every failure has a message
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
-
-// `show` is the `setState` of a line under the picker.
-export const onPick = (wallet: Wallets.Wallet, show: (text: string) => void) =>
-  run(connect(wallet)).then((exit) => {
-    // not a success: cancelled, or another click took over
-    if (Exit.isSuccess(exit)) show(exit.value);
-  });
+```sh
+npm create vite@latest my-app -- --template react-ts
+cd my-app
+npm install @ethect/core@alpha effect
+npm run dev
 ```
 
-:::caution[Run a click with `run`, not with `runtime.runPromise`]
-A second click interrupts the first `connect`. With `runPromise`, the promise of the first
-click rejects and nothing catches it. With `run` it resolves, with an `Exit` that says so.
-:::
+Put the five files in `src/`, and render `<WalletPicker />` in `App.tsx`. The page has a button for each wallet that
+is installed. After a click and a yes in the wallet, it shows the account:
 
-## Staying in step
+```text
+0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+Disconnect
+```
 
-The user changes account or chain in the wallet, not in your page. The wallet tells the page,
-the state changes, and every component that calls `useConnection` renders again.
+## Variations
 
-| In the wallet, the user | The state becomes |
-| --- | --- |
-| picks another account | `Connected`, with that account first in `accounts` |
-| picks another chain | `Connected`, with the new `chainId` |
-| removes your site | `Disconnected` |
+**A phone and a passkey in the same list.** Only `app.ts` changes:
 
-- **`connection.accounts[0]` is the account to show.** A `Connected` state always has one.
-  It is lowercase, as every `Address` in memory: show
-  [`Address.checksum`](/reference/primitives/address/#checksum) of it, its EIP-55 form.
-- **`chainId` is where the wallet is.** Your reads still go to your node. A button brings
-  the wallet back: [`Connection.switchChain(1)`](/reference/connection/switch-chain/).
-- **A reload keeps the connection.** [`Connection.remembered`](/reference/connection/remembered/)
-  stores it in a cookie, and asks the same wallet again without a prompt.
-- **Signing names no wallet.** `run(Tx.send(call))` goes to the connected one: see
-  [A button with steps](/guides/transaction-button/).
-
-## Leaving, or picking another account
-
-**Disconnect** ends the connection in your page. The wallet still knows the page: the next click on
-it connects at once, with no prompt. To have the wallet forget the page, change the second line of
-`App` in `ethect.tsx`:
-
-```ts {8}
+```ts title="app.ts"
 import { Layer } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  // 2. the wallets
-  Layer.provideMerge(Wallets.browser.pipe(Wallets.map(Wallets.revoking))),
-  Layer.provideMerge(Transport.layer(mainnet)),
-);
-```
-
-[`Wallets.revoking`](/reference/wallets/#revoking) says which wallets do it.
-
-**Another account** is picked in the wallet, and your page follows. Say so beside the address.
-MetaMask can also open its list of accounts from your page:
-
-```ts
-import { Effect } from "effect";
-import { Connection, Eip1193 } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-
-// For the wallet "io.metamask". The state follows what the user picks.
-const pickAccounts = Effect.gen(function* () {
-  const { provider } = yield* Connection.session;
-  yield* Wallet.requestPermissions({ eth_accounts: {} }).pipe(
-    Effect.provide(Eip1193.layer(provider)),
-  );
-}).pipe(Effect.ignore); // closed, or not a wallet that has it: nothing changed
-```
-
-Rabby and Ambire answer this request without asking the user, and Rainbow does not have it.
-
-## Every kind of wallet in one list
-
-A phone, a passkey and the Safe around the page are sources of wallets too.
-[`Wallets.all`](/reference/wallets/#all) puts them in one list. This setup takes the place of
-`ethect.tsx` above, and the picker stays as it is:
-
-<Files>
-```tsx title="setup.tsx" {18-22,29-33}
-import { useEffect, useState } from "react";
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
-import { SafeApp } from "@ethect/core/safe";
 import { WalletConnect } from "@ethect/walletconnect";
 
-// What a phone and Coinbase Wallet show of your site.
 const metadata = {
   name: "Example",
   description: "An example",
-  url: "https://example.com",
+  url: "https://example.com", // the address of your site
   icons: ["https://example.com/icon.png"],
 };
-const app = { metadata, chains: [mainnet] } as const;
+const Remote = Layer.merge(
+  CoinbaseWallet.layer({ metadata, chains: [mainnet] }),
+  WalletConnect.layer({ metadata, chains: [mainnet], projectId: "…" }),
+).pipe(Layer.provide(Wallets.storage));
 
-const Every = Wallets.all([
-  SafeApp.wallets, // the Safe around the page
-  Wallets.browser, // the extensions, or the app the page is open in
-  CoinbaseWallet.wallets, // a passkey, in a popup
-  WalletConnect.wallets, // a phone
-]);
-
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Every),
-  // Below them, so that a component can read what the wallet it asks waits for.
-  Layer.provideMerge(
-    Layer.mergeAll(
-      SafeApp.layer(),
-      CoinbaseWallet.layer(app),
-      WalletConnect.layer({ ...app, projectId: "…" }),
-    ),
-  ),
+export const App = Connection.page({
+  wallets: Wallets.all([
+    Wallets.browser,
+    CoinbaseWallet.wallets, // a passkey, in a popup
+    WalletConnect.wallets, // a phone
+  ]),
+}).pipe(
+  Layer.provideMerge(Remote),
   Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide(Wallets.storage),
 );
-type Services = Layer.Success<typeof App>;
-
-// The same as above from here.
-export const runtime = ManagedRuntime.make(App);
-
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
-  runtime.runPromiseExit(effect);
-
-export function useStream<A>(
-  stream: Stream.Stream<A, never, Services>,
-  initial: A,
-): A {
-  const [value, setValue] = useState(initial);
-  useEffect(() => {
-    const fiber = runtime.runFork(
-      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
-    );
-    return () => void runtime.runFork(Fiber.interrupt(fiber));
-  }, [stream]);
-  return value;
-}
-
-export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) =>
-  useStream(Connection.changes, initial);
 ```
-```tsx title="Asking.tsx"
-import type { ReactNode } from "react";
-import { Option } from "effect";
-import type { Wallets } from "@ethect/core";
-import { CoinbaseWallet } from "@ethect/core/coinbase";
-import { WalletConnect } from "@ethect/walletconnect";
-import { run, useStream } from "./setup";
 
-// The one of `qrcode.react`, or any component that draws a QR code.
-declare const QRCodeSVG: (props: { value: string; size?: number }) => ReactNode;
+A phone scans a code that your page draws: [Wallet picker](/walletconnect/guides/picker/) has the component.
 
-const isPhone = matchMedia("(pointer: coarse)").matches;
-
-export function Asking({
-  wallet,
-  connecting,
-}: {
-  wallet: Wallets.Wallet;
-  connecting: boolean;
-}) {
-  const code = Option.getOrUndefined(
-    useStream(WalletConnect.code, Option.none()),
-  );
-  const blocked = Option.getOrUndefined(
-    useStream(CoinbaseWallet.blocked, Option.none()),
-  );
-
-  // A phone cannot scan its own screen: a link opens the app of a wallet.
-  if (code && isPhone) {
-    return (
-      <a href={WalletConnect.link("https://metamask.app.link", code.uri)}>
-        Open MetaMask
-      </a>
-    );
-  }
-  if (code) return <QRCodeSVG value={code.uri} size={256} />;
-  // The browser blocked the popup: it lets one through from a click.
-  if (blocked)
-    return (
-      <button onClick={() => void run(blocked.open)}>
-        Open Coinbase Wallet
-      </button>
-    );
-  // The code takes a moment to be made.
-  if (connecting && wallet.id === WalletConnect.id) return <p>One moment…</p>;
-  return <p>Confirm in {wallet.name}</p>;
-}
-```
-</Files>
-
-A dialog for all of them has three things more to do.
-
-**List the wallet around the page alone.** Inside a Safe, or in the browser of a wallet, it is the only
-one that can sign there. It has `host: true`:
+**The page is open in the app of a wallet.** It is connected as it opens, with no click. That wallet is the only one
+that can sign there, so list it alone:
 
 ```ts
 import type { Wallets } from "@ethect/core";
@@ -377,108 +230,50 @@ const toList = (wallets: ReadonlyArray<Wallets.Wallet>) => {
 };
 ```
 
-**Give an icon of your own.** WalletConnect and the passkey come without one. `Wallets.map` changes
-whatever the list shows, a name too:
+**The wallet forgets the page.** After a disconnect, the next click connects with no prompt, for the wallet still
+allows your page. To take that away too, in the wallets that can:
 
 ```ts
-import { Wallets } from "@ethect/core";
-import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { Connection, Wallets } from "@ethect/core";
 
-// In the place of `CoinbaseWallet.wallets`.
-const Passkey = CoinbaseWallet.wallets.pipe(
-  Wallets.map((wallet) => ({ ...wallet, icon: "/coinbase.svg" })),
-);
+const Page = Connection.page({
+  wallets: Wallets.browser.pipe(Wallets.map(Wallets.revoking)),
+});
 ```
 
-**Say what to do while a wallet is asked.** `Asking.tsx`, the second tab, is shown while the state is
-`Connecting`, and beside a button that signs. It draws the code for a phone, and "One moment…" until
-there is one. On a phone, which cannot scan its own screen,
-[`WalletConnect.link`](/walletconnect/wallets/#link) opens the app of a wallet. After a blocked popup, it is a
-button that opens it.
-
-A **Back** button runs [`Connection.cancel`](/reference/connection/connect/#cancel): the code or the popup
-goes, and the list is there again. While another wallet is asked, `replaces` in the
-[state](/reference/connection/state/) is the account to go on showing.
-
-Each kind of wallet is in your build only if you list it. What it adds to a page in React that connects
-extensions, minified and gzipped:
-
-| To list | Adds |
-| --- | --- |
-| the Safe around the page | 4 kB |
-| Coinbase Wallet with a passkey | 6 kB |
-| a phone, by WalletConnect | 40 kB, and 6 kB for `qrcode.react` |
-
-[`examples/connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) is the whole page,
-with [a key of the local node](/reference/eip1193/make/#the-accounts-of-a-local-node) for development.
-It runs with no account anywhere: a phone, a popup and a Safe that approve by themselves come with it.
-
-## A value that follows the chain
-
-A price or a balance changes with the blocks. `useStream` shows it, with
-[`Block.refresh`](/reference/block/#refresh):
-
-```tsx title="SharePrice.tsx"
-import { BigDecimal, Option, Result, Stream } from "effect";
-import { Address, Block, Erc4626 } from "@ethect/core";
-import { useStream } from "./ethect";
-
-// A vault over USDC: its shares have 18 decimals, USDC has 6.
-const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-
-// Outside of the component: one stream, and not one per render.
-const price = Block.refresh(() =>
-  Erc4626(VAULT).convertToAssets(10n ** 18n),
-).pipe(Stream.map(Option.some));
-
-export function SharePrice() {
-  const read = useStream(price, Option.none());
-  if (Option.isNone(read)) return <p>Loading…</p>;
-  if (Result.isFailure(read.value)) return <p>Price unavailable</p>;
-  return (
-    <p>{BigDecimal.format(BigDecimal.make(read.value.success, 6))} USDC</p>
-  );
-}
-```
-
-The next block is the next try: there is no button to press again.
-
-## Under the hood
-
-<Trace />
-
-<Requests>
-  <Request to="program">the page loads: listens to `"eip6963:announceProvider"`, dispatches `"eip6963:requestProvider"`</Request>
-  <Request to="wallet" method="eth_accounts">the page loads: then `eth_chainId`, to the remembered wallet, with no prompt</Request>
-  <Request to="wallet" method="eth_requestAccounts">a click on a wallet: the prompt, to that wallet alone</Request>
-  <Request to="wallet" method="eth_chainId">then</Request>
-  <Request to="program">then listens to `accountsChanged`, `chainChanged` and `disconnect` on it</Request>
-  <Request to="program">a change in a wallet: no request, the event carries the accounts or the chain</Request>
-  <Request to="program">Disconnect: no request, the listeners are removed, and the wallet keeps its permission. With `Wallets.revoking`, `wallet_revokePermissions`</Request>
-</Requests>
-
-Something works in one wallet and not in another? See
-[What each wallet does](/guides/what-wallets-do/), and what your app does about it.
-
-Your node is never asked. See [`Wallets`](/reference/wallets/#under-the-hood),
-[`Connection.connect`](/reference/connection/connect/#under-the-hood) and
-[`Connection.State`](/reference/connection/state/#under-the-hood).
-
-:::note[The same without React]
-The hooks are two streams, and a click is one effect, `Connection.connect(wallet)`. Any
-framework can run them.
+**Without React.** The hooks are two streams. Any framework can follow them:
 
 ```ts
 import { Effect, Stream } from "effect";
-import { Connection, Wallets } from "@ethect/core";
+import { Connection } from "@ethect/core";
 
-const watchWallets = (show: (wallets: ReadonlyArray<Wallets.Wallet>) => void) =>
-  Wallets.changes.pipe(
-    Stream.runForEach((wallets) => Effect.sync(() => show(wallets))),
-  );
-const watchConnection = (render: (state: Connection.State) => void) =>
+const follow = (render: (state: Connection.State) => void) =>
   Connection.changes.pipe(
-    Stream.runForEach((next) => Effect.sync(() => render(next))),
+    Stream.runForEach((state) => Effect.sync(() => render(state))),
   );
 ```
-:::
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `SignerRejected` | the user said no. The page is as it was before the click | let them click again |
+| `SignerError`, reason `RequestPending` | the wallet still shows an older request | show `message`: they answer it first |
+| `SignerError`, any other reason | the wallet did not answer, or not as it should | show `message` |
+| an interruption, in the `Exit` | the user clicked another wallet meanwhile | nothing: that click goes on |
+
+## Under the hood
+
+`Connection.page` is three layers, and each one can be [used alone](/reference/connection/page/#usage):
+
+<ThreeLayers />
+
+<Trace />
+
+## Next
+
+- [Send a transaction](/guides/transactions/): `run(pay(to, "1.5"))`, from a button
+- [Sign in](/guides/sign-in/): prove to your server whose account it is
+- [Server rendering](/guides/ssr/): the account is in the first HTML
+- [A price that follows the blocks](/reference/block/#in-a-page): what else `useStream` is for
+- [Wallet quirks](/guides/what-wallets-do/): something works in one wallet and not in another

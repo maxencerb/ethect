@@ -1,5 +1,5 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { SafeApp, SafeQueue } from "@ethect/core/safe";
@@ -21,10 +21,8 @@ const Around = SafeApp.layer(VITE_SAFE_ORIGIN ? { origins: [VITE_SAFE_ORIGIN] } 
 /** What waits for the owners of a Safe. */
 const Waiting = VITE_SAFE_SERVICE ? SafeQueue.at(VITE_SAFE_SERVICE) : SafeQueue.hosted();
 
-const App = Signer.connected().pipe(
-  // The Safe is connected with no click. In a tab, the wallet of the last visit is, with no prompt.
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
+// The Safe is connected with no click. In a tab, the wallet of the last visit is, with no prompt.
+const App = Connection.page({ wallets: Wallets.all([SafeApp.wallets, Wallets.browser]) }).pipe(
   Layer.provideMerge(Around),
   Layer.provideMerge(Waiting),
   Layer.provideMerge(Ens.layer()),

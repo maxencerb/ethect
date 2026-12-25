@@ -1205,7 +1205,7 @@ export const guides = {
         label: "Reconnect",
         summary: "Show the saved account while the browser checks it with the wallet.",
         demo: {
-          api: "Connection.layer → reconnect",
+          api: "Connection.page",
           moves: [
             ["decode", "cookie", "Address", "0xf39f…2266"],
             ["store", "0xf39f…2266", "Session", "Waiting"],
@@ -1247,11 +1247,11 @@ export const guides = {
         label: "Wallet missing",
         summary: "See what happens when the saved wallet never announces itself.",
         demo: {
-          api: "Connection.layer → reconnect",
+          api: "Connection.page",
           moves: [
             ["decode", "cookie", "Session", "Waiting"],
             ["wait", "2 s", "Wallet", "Missing", true],
-            ["store", '{"v":1}', "Session", "Offline"],
+            ["store", "Disconnected", "Session", "Offline"],
           ],
         },
         names: ["Restore", "Timeout", "Close"],
@@ -1268,7 +1268,7 @@ export const guides = {
           ],
           [
             "Program",
-            '`reconnect` settles on `Disconnected`. The cookie now holds `{"v":1}`.',
+            "The page shows `Not connected`. The cookie keeps the wallet, for the next visit.",
             "Disconnected",
           ],
         ],

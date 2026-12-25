@@ -233,7 +233,7 @@ yourself, start `anvil` and `bunx vite`: "Local wallet" is in its list.
 - **Read `anvil` in development.** The accounts of the wallet are on `anvil`: a page that reads
   mainnet asks the wallet for a chain it does not know. `ethect.tsx` has the one line to change.
 - **Keep the connection over a reload.** `ethect.tsx` stores it in a cookie, as in
-  [Render on the server](/guides/ssr/#the-setup). No server is needed for that.
+  [Connect a wallet](/guides/wallet-selection/#1-define). No server is needed for that.
 - **To start from the state of mainnet**, run `anvil --fork-url` with the URL of your node, and
   `--chain-id 31337`.
 

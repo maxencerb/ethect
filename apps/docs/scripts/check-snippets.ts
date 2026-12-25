@@ -23,8 +23,8 @@
  *   `uses="guides/wallet-selection/ethect.tsx"` is the fence titled `ethect.tsx` of the page
  *   `guides/wallet-selection`, copied next to the fences of this page so that
  *   `import { run } from "./ethect"` resolves. That is how a file is shown once and used by the
- *   guides that follow. The copy is alone: what it imports from its own page does not come
- *   with it. A page cannot borrow a file it also defines;
+ *   guides that follow. The files it imports from its own page come with it, but for those that
+ *   this page shows itself. A page cannot borrow a file it also defines;
  * - a fence that imports something this app cannot resolve opts out with a `nocheck` word in
  *   the fence meta: ```ts nocheck. It is never used to hide a type error: to show code that
  *   must not compile, mark the line with `// @ts-expect-error`, which the gate then enforces.
@@ -140,6 +140,24 @@ async function fenceOf(file: string): Promise<Snippet | string> {
   return `there is no page ${slug}`;
 }
 
+/** The titled fences of its own page that a fence imports, and those that they import. */
+async function importedBy(
+  fence: Snippet,
+  found = new Map<string, Snippet>(),
+): Promise<Map<string, Snippet>> {
+  const siblings = extractSnippets(fence.page, await readFile(fence.page, "utf8"));
+  for (const [, name] of fence.code.matchAll(/ from "\.\/([\w.-]+)"/g)) {
+    const sibling = siblings.find(({ checked, meta }) => {
+      const title = titleOf(meta);
+      return checked && title !== undefined && title.replace(/\.tsx?$/, "") === name;
+    });
+    const title = sibling && titleOf(sibling.meta);
+    if (sibling === undefined || title === undefined || found.has(title)) continue;
+    await importedBy(sibling, found.set(title, sibling));
+  }
+  return found;
+}
+
 /** The file name a fence is titled with, when it names a .ts or .tsx file. */
 function titleOf(meta: string): string | undefined {
   return /\btitle=(["'])([\w./-]+\.tsx?)\1/.exec(meta)?.[2];
@@ -233,7 +251,13 @@ transfer satisfies Effect.Effect<${result}, unknown, unknown>;`,
         : await fenceOf(used);
       if (typeof fence === "string") {
         useErrors.push(`${rel}:${snippet.line} uses "${used}", but ${fence}`);
-      } else copies.set(`${dir}/${name}`, fence);
+        continue;
+      }
+      copies.set(`${dir}/${name}`, fence);
+      for (const [title, imported] of await importedBy(fence)) {
+        const isShown = fences.some((own) => titleOf(own.meta) === title);
+        if (!isShown) copies.set(`${dir}/${title}`, imported);
+      }
     }
   }
   for (const snippet of fences) {
