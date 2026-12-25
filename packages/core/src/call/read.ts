@@ -92,9 +92,7 @@ const requestFrom = (call: Internal.Any, options: ReadOptions) =>
     const { from, gas, stateOverride, blockOverride } = options;
     const alone = changed(options);
     // what the function says one call takes: a weight the batching reader counts, never sent.
-    // Raw bytes have no function: the `fn` of a string is nothing. Every read has its data: a
-    // `Call.all` given to a `Call.all`, which the types refuse, has none and dies here, before
-    // anything is asked
+    // Raw bytes have no function: the `fn` of a string is nothing
     const weight = (call.data as Fn.Data<unknown>).fn?.[TypeId].rules.gas;
     return {
       ...(weight !== undefined && { weight }),

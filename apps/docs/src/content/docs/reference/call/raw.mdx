@@ -10,7 +10,7 @@ decoded. Without `to`, the bytes run as the code of a deployment.
 
 ## Usage
 
-```ts {5}
+```ts
 import { Call, type Address } from "@ethect/core";
 
 // `totalSupply()`, written by hand: its selector
@@ -28,7 +28,7 @@ It is still `{ to, data }`, so [`Call.all`](/reference/call/all/) takes it besid
 contracts: in one `eth_call` on the reader that batches. A raw read with no `to` is never put in
 a batch. Options are piped as for any read.
 
-```ts {10,13}
+```ts
 import { Call, Erc20, type Address, type Hex } from "@ethect/core";
 
 const finalized = (
@@ -50,7 +50,7 @@ const finalized = (
 A raw call is sent like any other, written out as `{ to, data, value }`, alone or beside calls
 of functions, with [`Tx`](/reference/tx/).
 
-```ts {9,11,13}
+```ts
 import { type Address, type Call, type Hex } from "@ethect/core";
 
 const calls = (

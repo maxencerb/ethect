@@ -35,10 +35,18 @@ export type Group = (requests: ReadonlyArray<Request>) => Outcomes;
 /** What tells two calls apart in a group: where they go, and with which bytes. */
 const keyOf = ({ to, data }: Request) => `${to}${data}`;
 
-/** The requests, each once. */
-const distinct = (requests: ReadonlyArray<Request>): ReadonlyArray<Request> => [
-  ...new Map(requests.map((request) => [keyOf(request), request])).values(),
-];
+/** The requests, each once, and the place among them of each one given. */
+const onceOf = (requests: ReadonlyArray<Request>) => {
+  const places = new Map<string, number>();
+  const once: Array<Request> = [];
+  const placeOf = requests.map((request) => {
+    const key = keyOf(request);
+    const place = places.get(key) ?? once.push(request) - 1;
+    places.set(key, place);
+    return place;
+  });
+  return { once, placeOf };
+};
 
 /**
  * The group of a node: its aggregator is at `address`, `piece` runs what is
@@ -50,6 +58,21 @@ export const groupOf = (
   piece: Piece,
   known: Known,
 ): Group => {
+  /** The outcome of each call, in order: in as many requests as the limits say, at one block. */
+  const carried = Effect.fnUntraced(function* (
+    calls: ReadonlyArray<Request>,
+    block: BlockId.BlockId,
+  ) {
+    const pieces = cut(calls, limits);
+    // several requests at a tag whose block changes would read several blocks: its number is fixed
+    // first
+    const fixed = pieces.length > 1 ? yield* pinned(block) : block;
+    const outcomes = yield* Effect.forEach(pieces, (requests) => piece(requests, fixed), {
+      concurrency: "unbounded",
+    });
+    return outcomes.flat();
+  });
+
   /**
    * Several reads, as the calls that carry them inside one `eth_call`, on a chain that is ArbOS or
    * is not.
@@ -74,22 +97,17 @@ export const groupOf = (
     const asked = reads.map((read) =>
       read === fee && header !== undefined ? fromHeader(header) : askedOf(read, arbos),
     );
-    const pieces = cut(distinct(asked.flatMap(({ entries }) => entries)), limits);
-    const at = hash === null ? block : { blockHash: hash };
-    // several requests at a tag whose block changes would read several blocks: its number is fixed
-    // first
-    const fixed = pieces.length > 1 ? yield* pinned(at) : at;
-    const outcomes = yield* Effect.forEach(pieces, (requests) => piece(requests, fixed), {
-      concurrency: "unbounded",
-    });
-    const answered = outcomes.flat();
-    const said = new Map(pieces.flat().map((entry, index) => [keyOf(entry), answered[index]]));
+    const { once, placeOf } = onceOf(asked.flatMap(({ entries }) => entries));
+    const said = yield* carried(once, hash === null ? block : { blockHash: hash });
+    let next = 0;
+    const answers = asked.map(({ entries, answer }) =>
+      answer(entries.map(() => said[placeOf[next++]!])),
+    );
     return yield* Effect.forEach(
       reads,
+      // what the chain does not hold is the node's to give
       (read, index) => {
-        const { entries, answer } = asked[index]!;
-        const outcome = answer(entries.map((entry) => said.get(keyOf(entry))));
-        // what the chain does not hold is the node's to give
+        const outcome = answers[index];
         return outcome === undefined ? Effect.exit(direct.call(read)) : Effect.succeed(outcome);
       },
       { concurrency: "unbounded" },
@@ -105,6 +123,8 @@ export const groupOf = (
     reads: ReadonlyArray<Request>,
     block: BlockId.BlockId,
   ): Effect.fn.Return<ReadonlyArray<Outcome>, never, Transport.Transport> {
+    // calls of contracts alone: each carries itself
+    if (reads.every(({ state }) => state === undefined)) return yield* carried(reads, block);
     const arbos = reads.some(dependsOnArbos) ? known.isArbos() : false;
     if (arbos !== undefined) return yield* inside(reads, block, arbos);
     const [outcomes, found] = yield* Effect.all(
@@ -155,17 +175,13 @@ export const groupOf = (
 
   return (requests) => {
     const asked = requests.map((request) => Multicall3.aimedAt(address, request));
-    const reads = distinct(asked);
-    const [first] = reads;
+    const [first] = asked;
     if (first === undefined) return Effect.succeed([]);
-    // a group of one request: its outcome is the one of that read alone
     if (asked.length === 1) return alone(first);
-    return Effect.map(
-      reads.length === 1 ? alone(first) : together(reads, first.block),
-      (outcomes) => {
-        const answers = new Map(reads.map((read, index) => [keyOf(read), outcomes[index]!]));
-        return asked.map((request) => answers.get(keyOf(request))!);
-      },
-    );
+    const { once, placeOf } = onceOf(asked);
+    const outcomes = once.length === 1 ? alone(first) : together(once, first.block);
+    return once.length === requests.length
+      ? outcomes
+      : Effect.map(outcomes, (answers) => placeOf.map((place) => answers[place]!));
   };
 };

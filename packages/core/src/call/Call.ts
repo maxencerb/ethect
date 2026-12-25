@@ -27,6 +27,7 @@ import { Reader as reader } from "./Reader.ts";
 export type { How } from "./complete.ts";
 
 export { all } from "./all.ts";
+export type { Answers, Calls, Failures, Outcomes } from "./all.ts";
 export { callOf, contractTags } from "./failed.ts";
 export type { Failed } from "./failed.ts";
 export { cacheOf, caching, keyOf, rule } from "./cache/caching.ts";
@@ -223,8 +224,8 @@ export interface ReadOptions {
 /** How reads are merged into multicalls. */
 export interface Batching {
   /**
-   * How long a group waits for more calls. Default 0: it takes the reads issued before the
-   * program waits for anything, and leaves a microtask later. No clock is read.
+   * How long reads wait for others, from the first one. Default 0: those issued before the
+   * program waits for anything leave together, a microtask later. No clock is read.
    */
   readonly window?: Duration.Input;
   /** The most calls one `eth_call` carries. Default 1,000. */

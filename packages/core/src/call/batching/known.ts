@@ -11,7 +11,9 @@
  *                                gas }, "latest"), which answers the chain id on ArbOS
  * does a call that offers a fee  eth_call of aggregate3([getBasefee()]), with a fee and the
  * see the true base fee?         override that pays for it
- *                                the fee it offered, or an error: no. Anything else: yes
+ *                                the fee it offered, or an error: no. Anything else: yes.
+ *                                After an error, a plain eth_call at that block: a node that
+ *                                refuses it too said nothing of the fee, and is asked again
  * ```
  */
 import { Effect, Exit } from "effect";
@@ -22,7 +24,7 @@ import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import type * as Transport from "../../transport/service.ts";
 import type { Request } from "../Reader.ts";
-import { aggregateOf, FEE_CAP, unreached } from "./aggregate.ts";
+import { aggregateOf, FEE_CAP, refusalAt, unreached } from "./aggregate.ts";
 import { ARB_CHAIN_ID, ARBSYS } from "./inside.ts";
 import type * as Memory from "./memory.ts";
 
@@ -104,10 +106,14 @@ export const knownOf = (
                 );
               }),
         ).pipe(
-          // a node that refuses the request cannot be paid: that is an answer, and is kept
+          // a node that refuses the request cannot be paid: that is an answer, and is kept. One
+          // that runs no call at that block did not say it
           Effect.catchIf(
             (error) => !unreached(error),
-            () => Effect.succeed(false),
+            () =>
+              Effect.flatMap(refusalAt(address, fee.block), (refusal) =>
+                refusal === undefined ? Effect.succeed(false) : Effect.fail(refusal),
+              ),
           ),
         ),
       ).pipe(Effect.orElseSucceed(() => false)),

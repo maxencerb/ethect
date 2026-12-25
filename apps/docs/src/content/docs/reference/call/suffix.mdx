@@ -8,7 +8,7 @@ transaction came from (ERC-8021), such as the Builder Code of an app on Base.
 
 ## Usage
 
-```ts {6-9}
+```ts
 import { Effect } from "effect";
 import { type Address, Call, Erc20, Tx } from "@ethect/core";
 
@@ -26,7 +26,7 @@ all have them.
 
 ### A list of calls
 
-```ts {4}
+```ts
 import { Call, type Hex, Tx } from "@ethect/core";
 
 const sendAll = (calls: ReadonlyArray<Call.Call>, suffix: Hex.Hex) =>
@@ -41,7 +41,7 @@ sends, and leaves it to a wallet that can add the code itself.
 `Call.attribution(codes)` writes the suffix of one or several codes:
 `Effect<Hex.Hex, AbiError.AbiError>`.
 
-```ts {4}
+```ts
 import { Call } from "@ethect/core";
 
 // The app, then the service it is built on.

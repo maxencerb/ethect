@@ -11,7 +11,7 @@ read does not change. This is CCIP read ([EIP-3668](https://eips.ethereum.org/EI
 
 ## Usage
 
-```ts {11,18}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, type Address, Call, type Hex, Transport } from "@ethect/core";
@@ -48,7 +48,7 @@ Provide the layer to the reads that need it, and the rest of the program follows
 function with a [rule](/reference/call/caching/), provide it to the whole program: its reads share
 one memory, those with the layer and those without.
 
-```ts {6-8,14-18}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, type Address, Call, Erc20, type Hex } from "@ethect/core";
@@ -76,7 +76,7 @@ const worth = (gold: Address.Address, prices: Address.Address, id: Hex.Hex) =>
 
 Contracts you do not know name servers you do not know.
 
-```ts {6}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
@@ -99,7 +99,7 @@ export const Offchain = Call.ccipRead().pipe(
 
 A gateway you are writing is asked over plain `http`, once it is named with its port.
 
-```ts {3}
+```ts
 import { Call } from "@ethect/core";
 
 export const Local = Call.ccipRead({ hosts: ["localhost:8787"] });
@@ -178,7 +178,7 @@ In a [`Call.all`](/reference/call/all/), a lookup fails its own call, and the ot
 values. A server that is down is then a `Revert.Unknown` too, with the `TransportError` as its
 `cause`.
 
-```ts {13-16}
+```ts
 import { Effect, Result } from "effect";
 import { type Address, Abi, Call, type Hex } from "@ethect/core";
 
