@@ -321,7 +321,10 @@ export const sign: (
 
 /** The handle of a transaction that was proposed, and what the queue did with it. */
 export type Proposed = Tx.Handle & {
-  /** `"Unchanged"` when the queue had it already, with these signatures: nobody has to be told. */
+  /**
+   * `"Unchanged"` when the queue had it already, with these signatures. On each other word, the
+   * owners may have to be told, `"Unknown"` among them.
+   */
   readonly queued: SafeQueue.Queued;
 };
 
@@ -340,7 +343,8 @@ export const propose: (
  * queue is asked, then the node: what the Safe executed is read from the transaction that executed
  * it, after every queue has let go of it. What is found has the hash, computed again.
  *
- * {@link status} then says where it stands. One that neither has fails with `NotFound`.
+ * {@link status} then says where it stands. One that neither has fails with `NotFound`. When the node
+ * does not have all the logs of the Safe, it fails with `LogsMissing`: the Safe may have executed it.
  */
 export const get: (
   safe: Address.Address,

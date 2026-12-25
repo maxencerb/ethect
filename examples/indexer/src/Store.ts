@@ -3,23 +3,20 @@ import { dirname } from "node:path";
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-node";
 import { Array, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
-import type { Address, Hash } from "@ethect/core";
+import type { Address, Ev, Hash } from "@ethect/core";
 import type { Page, Source } from "./source.ts";
-
-/**
- * How many pages of a source are remembered with their hash. A reorg that happens while the
- * indexer is stopped is found by comparing them with the chain.
- */
-const REMEMBERED = 256;
 
 /** SQLite takes 32,766 values in one statement: a row of this file has at most 10. */
 const ROWS_PER_INSERT = 1_000;
 
-/** The last block of a page that was saved, and its hash. */
-export interface SavedBlock {
-  readonly number: bigint;
-  readonly hash: Hash.Hash;
-}
+/** `Ev.Page.ends` as text, and back: JSON has no `bigint`. */
+const textOf = (ends: ReadonlyArray<Ev.Cursor>) =>
+  JSON.stringify(ends.map(({ toBlock, hash }) => [String(toBlock), hash]));
+const endsOf = (text: string): ReadonlyArray<Ev.Cursor> =>
+  (JSON.parse(text) as ReadonlyArray<[string, Hash.Hash]>).map(([toBlock, hash]) => ({
+    toBlock: BigInt(toBlock),
+    hash,
+  }));
 
 export interface TokenInfo {
   readonly symbol: string | null;
@@ -91,11 +88,11 @@ const migrations = SqliteMigrator.fromRecord({
       chainId INTEGER NOT NULL, address TEXT NOT NULL, symbol TEXT, decimals INTEGER,
       PRIMARY KEY (chainId, address)
     )`;
-    // One row per page saved: the last one says where a source stands.
-    yield* sql`CREATE TABLE pages (
+    // One row per source: the last block saved, and what `Ev.pages` goes on from.
+    yield* sql`CREATE TABLE progress (
       chainId INTEGER NOT NULL, contract TEXT NOT NULL,
-      toBlock INTEGER NOT NULL, hash TEXT NOT NULL,
-      PRIMARY KEY (chainId, contract, toBlock)
+      savedBlock INTEGER NOT NULL, ends TEXT NOT NULL,
+      PRIMARY KEY (chainId, contract)
     )`;
   }),
 });
@@ -151,30 +148,22 @@ const make = Effect.gen(function* () {
     const from = Number(page.fromBlock);
     yield* sql`DELETE FROM transfers WHERE chainId = ${chainId} AND token = ${address} AND block >= ${from}`;
     yield* sql`DELETE FROM vaultEvents WHERE chainId = ${chainId} AND vault = ${address} AND block >= ${from}`;
-    yield* sql`DELETE FROM pages WHERE chainId = ${chainId} AND contract = ${address} AND toBlock >= ${from}`;
     yield* insert("transfers", transfers);
     yield* insert("vaultEvents", vaultEvents);
-    yield* sql`INSERT INTO pages ${sql.insert({
+    yield* sql`INSERT OR REPLACE INTO progress ${sql.insert({
       chainId,
       contract: address,
-      toBlock: Number(page.toBlock),
-      hash: page.hash,
+      savedBlock: Number(page.toBlock),
+      ends: textOf(page.ends),
     })}`;
-    yield* sql`DELETE FROM pages WHERE chainId = ${chainId} AND contract = ${address} AND toBlock <= (
-      SELECT toBlock FROM pages WHERE chainId = ${chainId} AND contract = ${address}
-      ORDER BY toBlock DESC LIMIT 1 OFFSET ${REMEMBERED}
-    )`;
   }, sql.withTransaction);
 
-  /** The last blocks saved of a source, the latest first. */
-  const savedBlocks = (source: Source) =>
-    sql<{ toBlock: number; hash: Hash.Hash }>`
-      SELECT toBlock, hash FROM pages
-      WHERE chainId = ${source.chainId} AND contract = ${source.address}
-      ORDER BY toBlock DESC`.pipe(
-      Effect.map((rows) =>
-        rows.map(({ toBlock, hash }): SavedBlock => ({ number: BigInt(toBlock), hash })),
-      ),
+  /** Where a source goes on from: nothing before its first page. */
+  const ends = (source: Source) =>
+    sql<{ ends: string }>`
+      SELECT ends FROM progress
+      WHERE chainId = ${source.chainId} AND contract = ${source.address}`.pipe(
+      Effect.map((rows) => rows.flatMap((row) => endsOf(row.ends))),
     );
 
   const saveToken = (source: Source, { symbol, decimals }: TokenInfo) =>
@@ -216,7 +205,7 @@ const make = Effect.gen(function* () {
   const balances = (account: Address.Address) =>
     sql<TransferRow & TokenInfo & { savedBlock: number }>`
       SELECT transfers.*, symbol, decimals, (
-        SELECT MAX(toBlock) FROM pages WHERE chainId = transfers.chainId AND contract = token
+        SELECT savedBlock FROM progress WHERE chainId = transfers.chainId AND contract = token
       ) AS savedBlock
       FROM transfers
       LEFT JOIN tokens ON tokens.chainId = transfers.chainId AND tokens.address = transfers.token
@@ -236,7 +225,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  return { save, savedBlocks, saveToken, transfers, vaultEvents, balances };
+  return { save, ends, saveToken, transfers, vaultEvents, balances };
 });
 
 /** The database: what was read of the chains, and where each source stands. */

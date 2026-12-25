@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Layer, Redacted, Tracer } from "effect";
 import { KeyValueStore } from "effect/persistence";
@@ -61,6 +64,24 @@ const over =
   ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provide(layer), Effect.provide(service.layer));
+
+/** A server of this machine, for as long as the scope. It gives its host. */
+const serving = (handler: RequestListener) =>
+  Effect.map(
+    Effect.acquireRelease(
+      Effect.promise(async () => {
+        const server = createServer(handler).listen(0, "127.0.0.1");
+        await once(server, "listening");
+        return server;
+      }),
+      (server) =>
+        Effect.sync(() => {
+          server.closeAllConnections();
+          server.close();
+        }),
+    ),
+    (server) => `127.0.0.1:${(server.address() as AddressInfo).port}`,
+  );
 
 const queue = SafeQueue.SafeQueue;
 const getting = (transaction: Safe.Transaction) => queue.use((it) => it.get(transaction));
@@ -450,12 +471,54 @@ describe("The queue of a service", () => {
         });
         yield* Safe.propose(transaction).pipe(over(mute));
       }
-      const moved = Service.make(owners, {
-        before: () => new Response(null, { status: 301, headers: { location: "https://a.b" } }),
+    }),
+  );
+
+  it.live("goes to the service it was given, and not where that one points", () =>
+    Effect.gen(function* () {
+      const elsewhere: Array<string> = [];
+      const other = yield* serving((request, response) => {
+        elsewhere.push(`${request.method} ${request.url}`);
+        response.writeHead(200).end("{}");
       });
-      const away = yield* Effect.flip(Safe.propose(transaction).pipe(over(moved)));
-      expect(away).toMatchObject({ reason: { _tag: "Refused" } });
-      expect(away.message).toContain("at another address");
+      const transaction = yield* signedBy([alice], {}, { note: "Salaries of May" });
+      for (const status of [301, 307]) {
+        const moved = yield* serving((request, response) => {
+          request.resume();
+          response.writeHead(status, { location: `http://${other}${request.url}?key=abc` }).end();
+        });
+        const headers = { authorization: Redacted.make("Bearer secret") };
+        const layer = SafeQueue.at(`http://${moved}/queue`, { headers });
+        for (const asked of [Safe.propose(transaction), getting(transaction)]) {
+          const refused = yield* Effect.flip(
+            (asked as Effect.Effect<unknown, SafeQueue.Error, SafeQueue.SafeQueue>).pipe(
+              Effect.provide(layer),
+            ),
+          );
+          expect(refused).toMatchObject({ reason: { _tag: "Refused" } });
+          expect(refused).not.toHaveProperty("mayHaveIt");
+          expect(refused.message).toContain(`HTTP status ${status}`);
+          expect(refused.message).toContain(other);
+          expect(refused.message).not.toContain("key=abc");
+        }
+      }
+      expect(elsewhere).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("says so in a page, which is not told where the service points", () =>
+    Effect.gen(function* () {
+      const moved = Service.make(owners, {
+        before: () =>
+          Object.defineProperties(new Response(null), {
+            status: { value: 0 },
+            type: { value: "opaqueredirect" },
+          }),
+      });
+      const transaction = yield* signedBy([alice]);
+      const refused = yield* Effect.flip(Safe.propose(transaction).pipe(over(moved)));
+      expect(refused).toMatchObject({ reason: { _tag: "Refused" } });
+      expect(refused.message).toContain("at another address");
     }),
   );
 
@@ -694,6 +757,23 @@ describe("A queue with no service", () => {
         expect((yield* it.get(all)).confirmations).toEqual(expect.arrayContaining([first, false_]));
       }).pipe(Effect.provide(layer)),
   );
+
+  it.effect.each([
+    ["memory", SafeQueue.memory],
+    ["stored", SafeQueue.stored.pipe(Layer.provide(KeyValueStore.layerMemory))],
+  ] as const)("gives a key back the signature that was said to be of a contract: %s", ([, layer]) =>
+    Effect.gen(function* () {
+      const right = yield* signedBy([alice]);
+      const [own] = right.confirmations;
+      const wrong = { ...right, confirmations: [{ ...own!, contract: true as const }] };
+      expect((yield* Safe.propose(wrong)).queued).toBe("Added");
+      expect((yield* Safe.propose(right)).queued).toBe("Signed");
+      expect((yield* getting(right)).confirmations).toEqual([own]);
+      // and not the other way round
+      expect((yield* Safe.propose(wrong)).queued).toBe("Unchanged");
+      expect((yield* getting(right)).confirmations).toEqual([own]);
+    }).pipe(Effect.provide(layer)),
+  );
 });
 
 describe("SafeQueue.stored", () => {
@@ -733,24 +813,29 @@ describe("SafeQueue.stored", () => {
     ),
   );
 
-  it.effect("says that a row cannot be read, and hides no payment", () =>
+  it.effect("writes a row that cannot be read again, and gives the other payments meanwhile", () =>
     over((store) =>
       Effect.gen(function* () {
-        const transaction = yield* signedBy([alice]);
-        yield* Safe.propose(transaction);
+        const [cut, other] = [yield* signedBy([alice]), yield* signedBy([alice], { nonce: 4 })];
+        yield* Safe.propose(cut);
         const [key] = yield* store.keys;
-        yield* store.set(`${key!}0`, "{}");
-        for (const asked of [
-          getting(transaction),
-          queue.use((it) => it.waiting({ safe, chainId: 1 })),
-        ]) {
-          const refused = yield* Effect.flip(asked as Effect.Effect<unknown, SafeQueue.Error>);
-          expect(refused).toMatchObject({
-            reason: { _tag: "Unreadable" },
-            cause: { _tag: "CodecError" },
-          });
-          expect(refused.message).toContain(key!);
-        }
+        yield* store.set(key!, (yield* store.get(key!))!.slice(0, 40));
+        yield* Safe.propose(other);
+        const waiting = queue.use((it) => it.waiting({ safe, chainId: 1 }));
+        const nonces = Effect.map(waiting, (all) => all.map(({ fields }) => fields.nonce));
+        expect(yield* nonces).toEqual([4]);
+        expect((yield* getting(other)).safeTxHash).toBe(other.safeTxHash);
+        // it is not said to be absent
+        const refused = yield* Effect.flip(getting(cut));
+        expect(refused).toMatchObject({
+          reason: { _tag: "Unreadable" },
+          cause: { _tag: "CodecError" },
+        });
+        expect(refused.message).toContain(key!);
+        expect((yield* Safe.propose(cut)).queued).toBe("Added");
+        expect((yield* getting(cut)).confirmations).toEqual(cut.confirmations);
+        expect(new Set(yield* nonces)).toEqual(new Set([3, 4]));
+        expect((yield* Safe.propose(cut)).queued).toBe("Unchanged");
       }),
     ),
   );
@@ -767,6 +852,36 @@ describe("SafeQueue.stored", () => {
       expect(unwritten.message).toContain("It is full");
       const proposed = yield* over(() => Safe.propose(transaction), { set: full });
       expect(proposed.queued).toBe("Unknown");
+    }),
+  );
+
+  it.effect("has a word for the owners to be told, whichever run lost an answer", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice, bob]);
+      for (const lost of [0, 1]) {
+        const rows = new Map<string, string>();
+        let writes = 0;
+        const words = yield* over(
+          () =>
+            Effect.forEach([1, 2, 3], () =>
+              Effect.map(Safe.propose(transaction), ({ queued }) => queued),
+            ),
+          {
+            keys: Effect.sync(() => [...rows.keys()]),
+            get: (key) => Effect.sync(() => rows.get(key)),
+            // it writes the row, and its answer is lost
+            set: (key, value) =>
+              Effect.suspend(() => {
+                rows.set(key, String(value));
+                return writes++ === lost ? full() : Effect.void;
+              }),
+          },
+        );
+        expect(words[0]).toBe("Unknown");
+        expect(words.slice(1)).toEqual(
+          lost === 0 ? ["Signed", "Unchanged"] : ["Unchanged", "Unchanged"],
+        );
+      }
     }),
   );
 });
