@@ -54,6 +54,7 @@ export const signerError = once<typeof SignerError>(() =>
   ofClass(SignerError, "SignerError", {
     reason: Schema.Union([
       Schema.TaggedStruct("MissingNonce", { nonce: Schema.Number }),
+      Schema.TaggedStruct("MissingKey", { variable: Schema.String }),
       bare<SignerError["reason"]["_tag"]>([
         "Unauthorized",
         "ChainMismatch",

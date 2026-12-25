@@ -44,9 +44,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(
     Connection.layer({ initial: Connection.fromCookie(cookies) }),
   ),
-  // the wallets of the browser, then Coinbase Wallet.
-  // It asks for the `HttpClient` below:
-  // its popup only answers what a person decides
+  // the wallets of the browser, then Coinbase Wallet
   Layer.provideMerge(Sources),
   Layer.provideMerge(Transport.layer(base)),
   Layer.provide(FetchHttpClient.layer),
@@ -301,7 +299,7 @@ speaks the wallet's protocol, and needs no browser.
     <Request to="program">the account and the chain are read from the store. No popup</Request>
   </Phase>
   <Phase when="a batch is waited for">
-    <Request to="node" label="HttpClient" method="wallet_getCallsStatus(id)">the node the wallet named for the chain</Request>
+    <Request to="node" label="fetch" method="wallet_getCallsStatus(id)">the node the wallet named for the chain</Request>
   </Phase>
 </Requests>
 

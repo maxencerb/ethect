@@ -22,7 +22,7 @@ const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const salt = Hash.keccak256Utf8("treasury v1");
 const args = ["Main", alice, 100n, Address.zero] as const;
 
-const CapIsZero = Err.make("CapIsZero", {});
+const CapIsZero = Err.make("CapIsZero");
 const deployTreasury = Deploy.fromJson(abi, creation);
 
 const signatures = [
@@ -65,7 +65,7 @@ describe("Deploy: a contract to deploy", () => {
       const bare = [
         Deploy.fromJson([], "0x6001"),
         Deploy.parse(["error Never()"], "0x6001"),
-        Deploy.make()("0x6001", { inputs: [] }),
+        Deploy.make("0x6001"),
       ];
       for (const deploy of bare) {
         assert.strictEqual(yield* Deploy.initCode(deploy()), "0x6001");
@@ -133,6 +133,10 @@ describe("Deploy: a contract to deploy", () => {
       assert.include(yield* fail(unlinked), "a library to link at byte 2");
       // what the types refuse
       assert.include(yield* fail(undefined as never), "a string of hex");
+      // a file read from a disk, and the object a compiler writes
+      assert.include(yield* fail("0x6001\n"), "a line break at one end: trim it");
+      assert.include(yield* fail(" 0x6001"), "a line break at one end: trim it");
+      assert.include(yield* fail({ object: "0x6001" } as never), "the string is its `object`");
     }),
   );
 
@@ -193,8 +197,8 @@ describe("Deploy: a contract to deploy", () => {
   });
 
   it("has a key that tells two contracts apart, though their constructors are written the same", () => {
-    const one = Deploy.make()("0x6001", { inputs: [Abi.uint256] });
-    const two = Deploy.make()("0x6002", { inputs: [Abi.uint256] });
+    const one = Deploy.make("0x6001", { inputs: [Abi.uint256] });
+    const two = Deploy.make("0x6002", { inputs: [Abi.uint256] });
     assert.strictEqual(Call.key(one(1n)), Call.key(one(1n)));
     assert.notStrictEqual(Call.key(one(1n)), Call.key(one(2n)));
     assert.notStrictEqual(Call.key(one(1n)), Call.key(two(1n)));

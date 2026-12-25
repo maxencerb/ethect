@@ -10,7 +10,7 @@ export const standIns = (): Plugin => {
   let stop = () => {};
   return {
     name: "stand-ins",
-    apply: "serve",
+    apply: (_, { command, mode }) => command === "serve" || mode === "test",
     config: async ({ define, server }, { mode }) => {
       if (mode === "test") return; // each test has its own: see `test/app.ts`
       const url = define?.["import.meta.env.VITE_RPC_URL"]; // from `devnet()`

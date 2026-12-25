@@ -6,6 +6,7 @@
  *
  * ```text
  * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
+ * by the environment   Transport.httpFromEnv("RPC_URL"), webSocketFromEnv("RPC_WS_URL")
  * several, as one      Transport.fallback([…]), weighted([…]), custom([…], route)
  * one of your own      Transport.fromLayer(layer)
  * around its requests  Transport.wrap({ init, request }), Transport.measured
@@ -28,7 +29,6 @@ import {
   type Scope,
   type Stream,
 } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import { rpcError, transportError } from "../errors/schemas.ts";
@@ -49,9 +49,11 @@ export {
 } from "./chains.ts";
 export { fromLayer } from "./connector.ts";
 export { custom } from "./custom.ts";
+export { httpFromEnv, webSocketFromEnv } from "./env.ts";
 export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
 export { http } from "./http.ts";
+export { httpClient } from "./httpClient.ts";
 export { ipc } from "./ipc.ts";
 export { measured } from "./measured.ts";
 export { measuredSubscriptions } from "./measuredSubscriptions.ts";
@@ -63,6 +65,7 @@ export { Subscriptions, Transport } from "./service.ts";
 export { make as subscriptionsOver } from "./subscriptions.ts";
 export { Timeout } from "./timeout.ts";
 export { webSocket } from "./webSocket.ts";
+export { WebSocketConstructor } from "./webSocketConstructor.ts";
 export { weighted } from "./weighted.ts";
 export { wrap } from "./wrap.ts";
 export { wrapSubscriptions } from "./wrapSubscriptions.ts";
@@ -121,6 +124,12 @@ export interface HttpOptions {
    */
   readonly traceHeaders?: boolean;
   /**
+   * Headers sent with each request, such as the key of a node: `{ "x-api-key": key }`. A value
+   * may be `Redacted`. None is in a failure, a log or a span. From a page, the browser first asks
+   * the node whether it takes them.
+   */
+  readonly headers?: Readonly<Record<string, string | Redacted.Redacted<string>>>;
+  /**
    * How long the node has to answer one request, its body included. 30 seconds by default, and
    * `"Infinity"` for no limit. The reference `Transport.Timeout` comes before it, for one call.
    */
@@ -177,8 +186,8 @@ export interface PushConnection {
 
 /**
  * A chain with how it is reached: what a connector makes of a chain. `R` is what its
- * transport needs (an HTTP client, a WebSocket constructor), and `Provided` what it gives:
- * `Transport`, and `Subscriptions` too when it can push.
+ * transport needs, such as the `HttpClient` of `Transport.httpClient`, and `Provided` what it
+ * gives: `Transport`, and `Subscriptions` too when it can push.
  */
 export interface Connected<R = never, Provided = Transport> extends Chain.Any {
   readonly transport: Layer.Layer<Provided, never, R>;
@@ -196,9 +205,9 @@ export type Connector<R = never, Provided = Transport> = (
 
 /**
  * What the transport of a chain needs. A chain that was given none is reached over HTTP, at
- * its public URL: it needs an `HttpClient`.
+ * its public URL: it needs nothing.
  */
-export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : HttpClient.HttpClient;
+export type Needs<Entry> = Entry extends Connected<infer R, any> ? R : never;
 
 /**
  * What the transport of a chain gives: `Transport`, and `Subscriptions` when it can push. Of a

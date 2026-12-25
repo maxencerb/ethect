@@ -8,7 +8,7 @@ failures caught by their tag.
 
 ## Usage
 
-```ts {6-10,16,24-26}
+```ts
 import { Effect } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
@@ -23,7 +23,7 @@ class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
 // function previewDeposit(uint256 assets) view returns (uint256)
 const previewDeposit = Fn.view<[assets: _]>()("previewDeposit", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
 
@@ -46,7 +46,7 @@ it.
 
 An instance holds the fields, the tag, and a `message` that writes the error with its values.
 
-```ts {10-13}
+```ts
 import { Abi, Err, type Address } from "@ethect/core";
 
 class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
@@ -71,7 +71,7 @@ instance a revert decodes to.
 The class says the signature of the error, and the selector hashed from it: the four bytes
 its revert data starts with.
 
-```ts {9,12}
+```ts
 import { Abi, Err } from "@ethect/core";
 
 class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
@@ -92,21 +92,25 @@ the error.
 
 ### No field
 
-An error without fields takes an empty object.
+An error without fields is its name, and `new` takes nothing.
 
 ```ts
 import { Err } from "@ethect/core";
 
 // error Unauthorized()
-class Unauthorized extends Err.make("Unauthorized", {}) {}
+class Unauthorized extends Err.make("Unauthorized") {}
+
+const error = new Unauthorized();
+error.message; // "Unauthorized()"
 ```
 
 ## Returns
 
-`Err.Class<Name, F>`
+`Err.Class<Name, Values>`
 
-A class. An instance is an `Err.Instance<Name, F>`: an `Error` with the fields of the error as
-properties, and a failure of an `Effect`: `yield*` on one fails with it.
+A class. An instance is an `Err.Instance<Name, Values>`: an `Error` with the fields of the error as
+properties, and a failure of an `Effect`: `yield*` on one fails with it. `Values` is what the
+fields hold, `{ readonly balance: bigint }`.
 
 | On the class | Type | Is |
 | --- | --- | --- |
@@ -115,8 +119,8 @@ properties, and a failure of an `Effect`: `yield*` on one fails with it.
 
 | Type | Is |
 | --- | --- |
-| `Err.Class<Name, F>` | the class: `new (value) => Err.Instance<Name, F>`, `signature` and `selector` |
-| `Err.Instance<Name, F>` | `YieldableError & Fields & { readonly _tag: Name }`: what decoding gives, typed. At run time it is an instance of your class |
+| `Err.Class<Name, Values>` | the class: `new (value) => Err.Instance<Name, Values>`, `signature` and `selector` |
+| `Err.Instance<Name, Values>` | `YieldableError & Values & { readonly _tag: Name }`: what decoding gives, typed. At run time it is an instance of your class |
 
 ## As a Schema
 
@@ -126,7 +130,7 @@ query or of a command. An error is written as its tag and its fields, each
 [by its Solidity type](/reference/err/schema/#how-a-field-is-written), and read back as an
 instance of your class. Its message no longer says the read.
 
-```ts {10}
+```ts
 import { Schema } from "effect";
 import { Abi, Err } from "@ethect/core";
 
@@ -149,14 +153,15 @@ const Json = Schema.toCodecJson(Err.schema(InsufficientBalance));
 
 The name of the error in the contract.
 
-### fields
+### fields (optional)
 
 - **Type:** `Abi.Fields`
 
 The [Solidity types](/reference/abi/types/) of the fields, by name, in the order the contract
 declares them. The names are yours: only the order and the types are in the selector.
+Left out, the error has none.
 
-```ts {4}
+```ts
 import { Abi, Err } from "@ethect/core";
 
 // @ts-expect-error a field is named by a Solidity identifier

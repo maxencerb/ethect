@@ -15,8 +15,7 @@ no contract is read and sent this way.
 ```ts title="definitions.ts"
 import { Abi, Fn, type _ } from "@ethect/core";
 
-export const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+export const getReserves = Fn.view("getReserves", {
   outputs: {
     reserve0: Abi.uint112,
     reserve1: Abi.uint112,
@@ -27,7 +26,7 @@ export const getReserves = Fn.view()("getReserves", {
 export const skim = Fn.nonpayable<[to: _]>()("skim", { inputs: [Abi.address] });
 ```
 
-```ts title="program.ts" {14-17,21,26}
+```ts title="program.ts"
 import { Effect } from "effect";
 import { Call, Erc20, Tx, type Address } from "@ethect/core";
 import { getReserves, skim } from "./definitions";
@@ -65,7 +64,7 @@ const reservesAt = (pair: Address.Address, block: bigint) =>
 Each definition of a standard is also exported alone, by the path of the standard. A program
 that imports one ships that definition and no other.
 
-```ts {5,7}
+```ts
 import { Tx, type Address } from "@ethect/core";
 import { balanceOf, transfer } from "@ethect/core/Erc20";
 
@@ -80,7 +79,7 @@ const pay = (usdc: Address.Address, to: Address.Address, amount: bigint) =>
 Without `at`, the data stays what it is: the function and its arguments. That is what
 [`Fn.encode`](/reference/fn/encode/) takes.
 
-```ts {4-5}
+```ts
 import { Fn } from "@ethect/core";
 import { balanceOf } from "@ethect/core/Erc20";
 
