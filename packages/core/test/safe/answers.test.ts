@@ -236,6 +236,22 @@ describe("where a transaction stands", () => {
       }),
     );
 
+    it.effect("is found by counting back, over as many reads of the logs as it takes", () =>
+      Effect.gen(function* () {
+        // the first read is of the 1,000 blocks that end ten before the latest: 88,991 to 89,990
+        const ran = after(88_990, { of: ID }, ...others.slice(1));
+        const node = history(safe, 90_000, ran);
+        assert.deepStrictEqual(yield* said(node), ["Executed", ranIn(ID)]);
+        // a node that gives the logs of other contracts too
+        const loose: typeof node = (asked) => {
+          const answer = node(asked);
+          if (!Array.isArray(answer)) return answer;
+          return answer.flatMap((log) => [log, { ...log, address: alice, logIndex: "0x64" }]);
+        };
+        assert.deepStrictEqual(yield* said(loose), ["Executed", ranIn(ID)]);
+      }),
+    );
+
     it.effect("was replaced once another one that took its nonce is ten blocks deep", () =>
       Effect.gen(function* () {
         const ran = after(500, ...others);
