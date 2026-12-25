@@ -53,8 +53,8 @@ minutes. So `Connected` says what to do meanwhile, and offers another phone:
 import { useState } from "react";
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
-import { runtime } from "./page.ts";
-import { acceptTerms, type Phone } from "./phone.ts";
+import { runtime } from "./page";
+import { acceptTerms, type Phone } from "./phone";
 
 export function Connected({ phone }: { phone: Phone }) {
   const [isAsked, setAsked] = useState(false);
@@ -92,11 +92,11 @@ export function Connected({ phone }: { phone: Phone }) {
 ```tsx title="PhoneLogin.tsx" uses="walletconnect/guides/connect/connect.ts, walletconnect/guides/connect/walletconnect.ts, walletconnect/guides/connect/page.ts, walletconnect/guides/connect/ShowCode.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Stream } from "effect";
-import { connect } from "./connect.ts";
-import { Connected } from "./Connected.tsx";
-import { runtime } from "./page.ts";
-import { phone, type Phone } from "./phone.ts";
-import { ShowCode } from "./ShowCode.tsx";
+import { connect } from "./connect";
+import { Connected } from "./Connected";
+import { runtime } from "./page";
+import { phone, type Phone } from "./phone";
+import { ShowCode } from "./ShowCode";
 
 export function PhoneLogin() {
   const [code, setCode] = useState<string>();

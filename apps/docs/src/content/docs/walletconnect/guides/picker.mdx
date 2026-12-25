@@ -51,7 +51,7 @@ a phone can scan it:
 import { Option } from "effect";
 import { QRCodeSVG } from "qrcode.react";
 import { WalletConnect } from "@ethect/walletconnect";
-import { run, useConnection, useStream } from "./ethect.tsx";
+import { run, useConnection, useStream } from "./ethect";
 
 export function ScanCode() {
   const code = useStream(WalletConnect.code, Option.none());
@@ -80,7 +80,7 @@ import { Layer } from "effect";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
-import { Phone } from "./walletconnect.ts";
+import { Phone } from "./walletconnect";
 
 export const App = Connection.page({
   wallets: Wallets.all([Wallets.browser, WalletConnect.wallets]),
@@ -90,8 +90,8 @@ export const App = Connection.page({
 );
 ```
 ```tsx title="Wallets.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
-import { ScanCode } from "./ScanCode.tsx";
-import { WalletPicker } from "./WalletPicker.tsx";
+import { ScanCode } from "./ScanCode";
+import { WalletPicker } from "./WalletPicker";
 
 /** Render it where the picker is today. */
 export function Wallets() {
@@ -126,7 +126,7 @@ Click WalletConnect and scan the code. After a yes on the phone, the page shows 
 
 ```tsx
 import type { Connection } from "@ethect/core";
-import { useWallets } from "./ethect.tsx";
+import { useWallets } from "./ethect";
 
 export function Confirm({ of }: { of: Connection.Connected }) {
   const wallet = useWallets().find(({ id }) => id === of.wallet);
@@ -139,7 +139,7 @@ export function Confirm({ of }: { of: Connection.Connected }) {
 ```tsx title="Offline.tsx"
 import { Stream } from "effect";
 import { Relay } from "@ethect/walletconnect/relay";
-import { useStream } from "./ethect.tsx";
+import { useStream } from "./ethect";
 
 const isAway = Stream.map(Relay.state, ({ _tag }) => _tag === "Away");
 

@@ -118,7 +118,7 @@ A session works while its layer is open, so a page has one runtime. `Login` show
 import { Layer, ManagedRuntime } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { Phone } from "./walletconnect.ts";
+import { Phone } from "./walletconnect";
 
 export const runtime = ManagedRuntime.make(
   Layer.merge(Phone, Transport.layer(mainnet)),
@@ -143,10 +143,10 @@ export function ShowCode({ code }: { code: string }) {
 import { useState } from "react";
 import { Effect } from "effect";
 import type { Siwe } from "@ethect/core/siwe";
-import { connect } from "./connect.ts";
-import { runtime } from "./page.ts";
-import { signIn } from "./session.ts";
-import { ShowCode } from "./ShowCode.tsx";
+import { connect } from "./connect";
+import { runtime } from "./page";
+import { signIn } from "./session";
+import { ShowCode } from "./ShowCode";
 
 export function Login(props: {
   nonce: string; // from your server

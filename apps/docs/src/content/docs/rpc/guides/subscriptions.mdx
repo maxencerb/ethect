@@ -43,7 +43,12 @@ WS_URL=wss://ethereum-rpc.publicnode.com node main.ts
 [06:08:36.772] INFO (#1): block 26705198
 ```
 
-A wrong `WS_URL` does not fail: the transport tries for good, and no block comes.
+A wrong `WS_URL` does not fail: the transport tries for good, and says it [once in the log](/reference/transport/reconnecting/#in-the-log):
+
+```text
+[07:06:52.201] WARN (#5): rpc.example.com cannot be reached, and the platform does not say why: the node is down, the URL is wrong, or the server refuses it (HTTP 401, 429). It is tried again, and subscriptions wait
+```
+
 [When it fails](#when-it-fails) shows how to give up.
 
 ## What a node pushes

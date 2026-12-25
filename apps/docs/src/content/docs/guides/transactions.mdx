@@ -149,13 +149,13 @@ export const quick = (to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
     const pending = yield* Tx.submit(usdc.transfer(to, amount)); // sent
     yield* Effect.log(Tx.toJson(pending)); // keep it, to wait again later
-    return yield* Tx.wait(pending).pipe(Effect.timeout("2 minutes"));
+    return yield* Tx.wait(pending, { timeout: "2 minutes" });
   });
 ```
 
-:::caution[Limit the wait, never the send]
-A time limit around `Tx.send` can cut it after the transaction has left. Your program then says that it failed, and
-the money still goes. Put the limit on `Tx.wait`, as above.
+:::caution[Give the limit as an option]
+`Tx.send` takes `{ timeout: "2 minutes" }` too, and says [`TxLost`](/reference/tx/failures/#txlost) when something may
+have left. An `Effect.timeout` around it says only that the time is over, and the money may still go.
 :::
 
 ## When it fails

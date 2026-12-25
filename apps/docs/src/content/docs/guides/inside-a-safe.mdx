@@ -49,7 +49,7 @@ days.
 import { Effect, Result, Schedule, Stream } from "effect";
 import type { Address, Tx } from "@ethect/core";
 import { Safe, SafeApp } from "@ethect/core/safe";
-import { sentence } from "./sentence.ts";
+import { sentence } from "./sentence";
 
 // Other apps ask the same owners: the queue names the one of each transaction.
 const isOurs = ({ origin }: Safe.Transaction) =>
@@ -118,7 +118,7 @@ owner has signed. `Tx.send` would wait for the others.
 <Files>
 ```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { Effect, Layer, ManagedRuntime, Stream } from "effect";
 import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp, SafeQueue } from "@ethect/core/safe";
@@ -144,11 +144,9 @@ export function useStream<A>(
 ): A {
   const [value, setValue] = useState(initial);
   useEffect(() => {
-    const show = Stream.runForEach(stream, (next) =>
-      Effect.sync(() => setValue(next)),
-    );
-    const fiber = runtime.runFork(show);
-    return () => void runtime.runFork(Fiber.interrupt(fiber));
+    const show = (next: A) => Effect.sync(() => setValue(next));
+    // gives what stops it
+    return runtime.runCallback(Stream.runForEach(stream, show));
   }, [stream]);
   return value;
 }
@@ -157,9 +155,9 @@ export function useStream<A>(
 import { useMemo, useState } from "react";
 import { Effect, Result } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
-import { run, useStream } from "./ethect.tsx";
-import { waiting } from "./payments.ts";
-import { Submitted, Waiting } from "./Progress.tsx";
+import { run, useStream } from "./ethect";
+import { waiting } from "./payments";
+import { Submitted, Waiting } from "./Progress";
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 type Props = { safe: Address.Address; salaries: Calls };
@@ -198,8 +196,8 @@ export function Payroll({ safe, salaries }: Props) {
 import { useMemo } from "react";
 import type { Tx } from "@ethect/core";
 import type { Safe } from "@ethect/core/safe";
-import { useStream } from "./ethect.tsx";
-import { followed, submitted } from "./payments.ts";
+import { useStream } from "./ethect";
+import { followed, submitted } from "./payments";
 
 export function Submitted({ pending }: { pending: Tx.Pending }) {
   const sentences = useMemo(() => submitted(pending), [pending]);
@@ -218,8 +216,8 @@ export function Waiting({ it }: { it: Safe.Transaction }) {
 ```tsx title="App.tsx"
 import { type Call, Connection } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
-import { useStream } from "./ethect.tsx";
-import { Payroll } from "./Payroll.tsx";
+import { useStream } from "./ethect";
+import { Payroll } from "./Payroll";
 
 const none: Connection.State = { _tag: "Disconnected" };
 
@@ -236,7 +234,7 @@ export function App({ salaries }: Props) {
 ```tsx title="main.tsx"
 import { createRoot } from "react-dom/client";
 import { Address, Erc20 } from "@ethect/core";
-import { App } from "./App.tsx";
+import { App } from "./App";
 
 const usdc = Erc20(
   Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
