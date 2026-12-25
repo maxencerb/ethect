@@ -56,7 +56,8 @@ npm ls @ethect/core   # pnpm why @ethect/core, bun why @ethect/core
 
 With two copies, an `instanceof` check on an error of the other one is `false`: compare `_tag`. Each
 copy also [counts the nonces](/reference/signer/nonces/#one-key-two-transports-or-two-processes) of a key by
-itself. Sign with one copy only.
+itself: of the payments made at once through both, two can take the same nonce, and only one of them
+is mined. Sign with one copy only.
 
 If you publish a library, put `@ethect/core` and `effect` in its `peerDependencies`.
 `@ethect/walletconnect` does.
