@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Option } from "effect";
-import { Call, Err, Hash, Hex, Revert, Signer, Transport, Tx } from "../../src/index.ts";
+import { Block, Call, Err, Hash, Hex, Revert, Signer, Transport, Tx } from "../../src/index.ts";
 import { contentOf } from "../../src/internal/content.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
@@ -278,6 +278,39 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", bumped]);
       // and with nothing kept but its hash, the node does not know it: nobody can say
       assert.isNull(yield* Eth.getTransactionByHash(hash));
+    }),
+  );
+
+  it.effect("replaced in a block that is final: the first look says it", () =>
+    Effect.gen(function* () {
+      const { alice, bob, hash, nonce, request } = yield* pendingTransfer;
+      const bumped = yield* Eth.sendTransaction({ ...request, ...more, value: 2n });
+      yield* Chain.mine();
+      const pending: Tx.Transactions = {
+        _tag: "Transactions",
+        hashes: [hash],
+        nonces: [nonce],
+        contents: [contentOf({ to: bob, data: "0x", value: 1n })],
+        from: alice,
+        chainId: ANVIL,
+      };
+      // no head comes in the hour, and no clock is moved: there is one look
+      const requests = Counting.make();
+      const look = Tx.wait(pending).pipe(
+        requests.provide,
+        Effect.provideService(Block.Interval, "1 hour"),
+      );
+      // the final block is 64 blocks behind the head: the one before it
+      yield* Chain.mine(63);
+      const waiting = yield* Effect.forkChild(look);
+      yield* eventually(() => requests.count("eth_getTransactionCount") === 2);
+      yield* aLook;
+      assert.isFalse(isDone(waiting));
+      yield* Fiber.interrupt(waiting);
+      yield* Chain.mine(1);
+      const error = yield* Effect.flip(look);
+      assert.instanceOf(error, Tx.Dropped);
+      assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", bumped]);
     }),
   );
 });
