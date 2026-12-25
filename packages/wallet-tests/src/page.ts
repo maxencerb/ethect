@@ -194,7 +194,7 @@ export const page = (wallets: ReadonlyArray<Results>): string => {
     ]),
     ...wallets.flatMap(({ name, because }) => [`### ${name}`, reasons(because)]),
     "## Codes",
-    "`Connection`, `Signer` and `Tx` read these for you. You need them when your program\n[talks to a wallet directly](/guides/wallets/).",
+    "`Connection`, `Signer` and `Tx` read these for you. You need them when your program\n[talks to a wallet directly](/rpc/guides/wallets/).",
     table("The wallet is asked for", wallets, said),
   ].join("\n\n");
 };
