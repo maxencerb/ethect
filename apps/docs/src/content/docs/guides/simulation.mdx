@@ -102,7 +102,7 @@ With viem, `simulateContract` runs one call: a deposit that needs an approval re
 The simulation fails with `TxReverted`. `call` says which call, and `reason` is the error of
 the contract, typed by the errors the contracts of the calls declare.
 
-```ts {17-24}
+```ts
 import { Effect } from "effect";
 import { type Address } from "@ethect/core";
 import { preview } from "./preview";
@@ -154,7 +154,7 @@ calls the same way, and reads both before them and after them.
 No line does not mean the calls are safe: a signature can give a right too. See [what is not
 seen](/reference/tx/preview/#what-is-not-seen).
 
-```ts title="changes.ts" {49-52}
+```ts title="changes.ts"
 import { BigDecimal, Effect } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -263,7 +263,7 @@ one.
 | A sender with code: a contract, a smart account, an account that delegates | its code is replaced: a contract that calls it back reaches the executor, and may revert | its code runs |
 | A node that does not serve it | the other method is tried, unless you named this one | `TxUnsupported` |
 
-```ts title="limits.ts" {12-15}
+```ts title="limits.ts"
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { depositCalls } from "./vault";
@@ -292,7 +292,7 @@ Name `"simulateV1"` in three cases:
 
 The calls that were simulated are the calls to send.
 
-```ts {13-17}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { depositCalls } from "./vault";

@@ -83,7 +83,7 @@ You write the same program for all three, and a Safe that changes its threshold 
 sends nothing, so its owner needs no ether, and can be a key in a KMS (a service that keeps the key
 and signs for you).
 
-```ts {11-12}
+```ts
 import { Layer, type Redacted } from "effect";
 import { type Address, SignOnly } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
@@ -113,7 +113,7 @@ proposed is displaced.
 **To replace one that waits, give its nonce.** Two transactions then have the same place. The first
 one to be executed takes it, and the other never runs.
 
-```ts {9}
+```ts
 import { type Address, Erc20, Tx } from "@ethect/core";
 
 // The wrong amount was proposed at nonce 42: this one takes its place.
@@ -135,7 +135,7 @@ one and put nothing instead, sign [`Safe.rejection`](/reference/safe/prepare/#re
 `Tx.submit` answers a [`Tx.Handle`](/reference/tx/wait/#txhandle), in every case of the table. What it
 holds is read without asking anything.
 
-```ts title="link.ts" {8,10-11}
+```ts title="link.ts"
 import { Option } from "effect";
 import { Address, type Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -168,7 +168,7 @@ In a page, the owner is the connected wallet. The person picks one of the Safes 
 `Safe.signer(safe)` around a submit is all it takes to send from it.
 
 <Files>
-```ts title="treasury.ts" {29}
+```ts title="treasury.ts"
 import { Array, Effect, Stream } from "effect";
 import { Address, type Call, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -219,7 +219,7 @@ export const progress = (pending: Tx.Pending) =>
     Stream.catch(({ message }) => Stream.make(message)),
   );
 ```
-```tsx title="Pay.tsx" {23-25,32-34}
+```tsx title="Pay.tsx"
 import { useEffect, useMemo, useState } from "react";
 import { Effect } from "effect";
 import { Address, type Call, type Tx } from "@ethect/core";
@@ -397,7 +397,7 @@ A signature can move everything the Safe holds.
   names another hash than theirs fails with `Mismatch`, before the owner is asked for anything.
 :::
 
-```ts title="review.ts" {9,12-14,25-28,33-34,38-39}
+```ts title="review.ts"
 import { Array, Effect } from "effect";
 import { type Address, Erc20, type Hash } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -452,7 +452,7 @@ a page.
 `SafeQueue.memory` keeps the transactions in your program, and asks nobody. With it, a Safe with a
 threshold of one needs a node and nothing else.
 
-```ts {7}
+```ts
 import { Layer, type Redacted } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
@@ -467,7 +467,7 @@ With several owners, pass the transaction from one to the next as text: by mail,
 chat. Each program needs its owner and a node.
 
 <Files>
-```ts title="first-owner.ts" {12-16}
+```ts title="first-owner.ts"
 import { Effect } from "effect";
 import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -486,7 +486,7 @@ export const ask = (
     return Safe.toJson(yield* Safe.sign(transaction));
   });
 ```
-```ts title="last-owner.ts" {9,11}
+```ts title="last-owner.ts"
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -550,7 +550,7 @@ The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the 
 `SafeQueue.memory` plays the service, and the real contracts of Safe play the Safe. A
 [fork](/reference/testing/anvil-node/) of a chain has them, so a test makes a Safe of its own there.
 
-```ts {9-10}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";

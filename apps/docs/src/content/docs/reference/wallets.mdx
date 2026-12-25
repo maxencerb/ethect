@@ -52,7 +52,7 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and when `Connection` reconnects to it. |
-| `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](/guides/inside-a-wallet/#which-wallets-are-recognized). |
+| `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](#the-wallet-a-page-runs-in). |
 | `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, and so does a [`connect`](/reference/connection/connect/) to another wallet. |
 | `forget` | `Effect<void>`, optional | Has the wallet forget the page, so that the user is asked again the next time. Only [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, at the same time as `disconnect`: a wallet that another one takes the place of keeps its permission. [`Wallets.revoking`](#revoking) sets it. |
 | `cancel` | `Effect<void>`, optional | Gives up what the wallet shows for a connection nobody waits for any more. [See below](#a-wallet-that-shows-something). |
@@ -187,9 +187,42 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
   same, [add `window.ethereum` yourself](#windowethereum-beside-the-others).
 - **The host is in the list at once.** Where the page is open in the browser of a wallet's app,
   that wallet has `host: true`, `"injected"` included.
-  [The guide](/guides/inside-a-wallet/#which-wallets-are-recognized) says how it is recognized.
+  [Its rules](#the-wallet-a-page-runs-in) say how it is recognized.
 - **The same id again replaces the wallet**, in the place it had. An announcement that
   changes nothing is not said again.
+
+### The wallet a page runs in
+
+It is the **host** of the page. `browser` reads what the page and the provider of the wallet say, and
+asks the wallet nothing.
+
+| The page has | So it is in | A wallet that says no name is listed as |
+| --- | --- | --- |
+| a provider with `isCoinbaseBrowser`, or `CoinbaseWalletRN/` in the user agent | Coinbase Wallet | "Coinbase Wallet" |
+| `window.ReactNativeWebView` | an app made with React Native, such as MetaMask, Rainbow, Rabby or Ledger Live | "Browser wallet" |
+| a provider with `isTrust`, on a phone | Trust Wallet | "Trust Wallet" |
+
+A wallet that is not recognized is listed as usual, and costs its user one click. The rule is
+strict on purpose: a browser extension taken for a host would prompt as the page loads.
+
+[`map`](#map) adds one, or takes them all away:
+
+```ts {4-9}
+import { Wallets } from "@ethect/core";
+
+const Sources = Wallets.browser.pipe(
+  Wallets.map((wallet) =>
+    wallet.id === "com.example.wallet" &&
+    navigator.userAgent.includes("ExampleWallet/")
+      ? { ...wallet, host: true }
+      : wallet,
+  ),
+);
+```
+
+With `{ ...wallet, host: false }` for every wallet,
+[`reconnect`](/reference/connection/connect/#reconnect) only restores the last connection, and never
+prompts.
 
 ## of
 

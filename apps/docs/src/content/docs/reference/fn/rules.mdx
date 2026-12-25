@@ -87,7 +87,7 @@ export const quote = (quoter: Address.Address, amountIn: bigint) =>
 
 To say it of a function inside its contract, so that `Quoter(quoter).quoteExactInputSingle(…)`
 reads, use [`Contract.rules`](/reference/contract/rules/#a-function-that-writes-and-leaves-nothing-behind).
-[Read many things at once](/guides/reading/#quotes) reads a hundred quotes in one request.
+[`Call.all`](/reference/call/all/) reads a hundred quotes in one request.
 
 ```ts
 import { Fn, Erc20 } from "@ethect/core";

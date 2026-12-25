@@ -47,7 +47,7 @@ ${body}
 });`,
 }));
 
-export const transferGuide = "/guides/write-contract/";
+export const transferGuide = "/guides/transactions/";
 
 export const anatomy = [
   {
@@ -80,7 +80,7 @@ export const starts = [
   {
     title: "Connect a phone",
     detail: "Show a code, and let a wallet on a phone scan it with WalletConnect.",
-    href: "/guides/walletconnect/",
+    href: "/walletconnect/guides/connect/",
   },
   {
     title: "Sign users in",

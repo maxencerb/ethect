@@ -5,7 +5,7 @@
 // page to HTML and converting it back took a third of the site build.
 import { getCollection, type CollectionEntry } from "astro:content";
 
-import { sidebar } from "../../sidebar.mjs";
+import { parts } from "../../sidebar.mjs";
 import { NPM_URL, PACKAGE_NAME, REPO_URL, SITE_TITLE, SITE_URL } from "../../site.mjs";
 import { markdownPath, pageToMarkdown } from "./page-markdown.ts";
 
@@ -76,17 +76,21 @@ const isGroup = (item: unknown): item is { label: string; items: unknown[] } =>
 /**
  * The sections of the index, with the pages each one holds: a top-level sidebar group, and
  * for a group made of groups (the JSON-RPC layer) one section per group inside it, named
- * after both ("JSON-RPC: Eth").
+ * after both ("JSON-RPC: Eth"). Those of the WalletConnect tab have its name first: the index has
+ * no tabs, and "API" alone would not say of what.
  */
 function sidebarGroups(): Group[] {
   const groups: Group[] = [];
-  for (const group of sidebar) {
-    if (!isGroup(group)) continue;
-    const items: unknown[] = group.items;
-    const own = items.filter((item) => !isGroup(item));
-    if (own.length > 0) groups.push({ label: group.label, slugs: own.flatMap(slugsOf) });
-    for (const inner of items.filter(isGroup)) {
-      groups.push({ label: `${group.label}: ${nameOf(inner)}`, slugs: slugsOf(inner) });
+  for (const { tab, groups: ofPart } of parts) {
+    for (const group of ofPart) {
+      if (!isGroup(group)) continue;
+      const label = tab === "WalletConnect" ? `${tab}: ${group.label}` : group.label;
+      const items: unknown[] = group.items;
+      const own = items.filter((item) => !isGroup(item));
+      if (own.length > 0) groups.push({ label, slugs: own.flatMap(slugsOf) });
+      for (const inner of items.filter(isGroup)) {
+        groups.push({ label: `${label}: ${nameOf(inner)}`, slugs: slugsOf(inner) });
+      }
     }
   }
   return groups;
@@ -130,7 +134,7 @@ export async function llmsIndex(origin: string): Promise<Response> {
       "## Documentation sets",
       [
         `- [Complete documentation](${origin}/llms-full.txt): every page in one file`,
-        `- [Guides only](${origin}/llms-small.txt): the introduction, guides and concepts, and the guides of the JSON-RPC layer, without the reference`,
+        `- [Guides only](${origin}/llms-small.txt): every guide, those of the JSON-RPC layer and of WalletConnect included, without the reference`,
       ].join("\n"),
       "## Optional",
       LINKS.map(({ label, url }) => `- [${label}](${url})`).join("\n"),

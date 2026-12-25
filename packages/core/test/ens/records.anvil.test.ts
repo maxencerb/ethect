@@ -2,17 +2,18 @@ import { assert } from "@effect/vitest";
 import { Effect, Layer, Option } from "effect";
 import { createPublicClient, http } from "viem";
 import { labelhash } from "viem/ens";
-import { Abi, Address, type Revert, Signer, Tx } from "../../src/index.ts";
+import { Abi, Address, type Revert, Signer, type Transport, Tx } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode, TestSigner } from "../../src/testing.ts";
 import * as Offchain from "../fixtures/contracts/OffchainResolver.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
+import { programs } from "../harness/page.ts";
 import { as, ens, packet, permissioned, Registry, relayTo, Wrapper } from "./deployed.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 
-// Records written as the "Resolve ENS names" guide writes them, on the real contracts of ENS.
+// Records written on the real contracts of ENS, and the files of `guides/ens-update` run there.
 
 const Resolver = Abi.parse([
   "function setText(bytes32 node, string key, string value)",
@@ -20,7 +21,7 @@ const Resolver = Abi.parse([
   "function approve(bytes32 node, address delegate, bool approved)",
 ]);
 
-/** The program of the guide: writes both records, and reads them back. */
+/** Writes both records, and reads them back. */
 const update = (name: string, url: string) =>
   Effect.gen(function* () {
     const records = yield* Ens.records(name);
@@ -59,7 +60,61 @@ const signed =
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provide([names, TestSigner.layer({ accounts: [account] })]));
 
+/** What the files of the page export. */
+interface Guide {
+  readonly mayEdit: (
+    name: string,
+    account: Address.Address,
+  ) => Effect.Effect<boolean, unknown, Ens.Ens | Transport.Transport>;
+  readonly setUrl: (
+    name: string,
+    url: string,
+  ) => Effect.Effect<
+    Option.Option<string>,
+    unknown,
+    Ens.Ens | Transport.Transport | Signer.Signer | Signer.Sender
+  >;
+}
+
 anvil("the records of a name", (it) => {
+  it.effect("on a chain without the resolver, a record is refused and nothing is sent", () =>
+    Effect.gen(function* () {
+      const { alice, names } = yield* setup;
+      const records = yield* Ens.records("alice.eth").pipe(Effect.provide(names));
+      const before = yield* Eth.getTransactionCount(alice, "latest");
+      yield* Anvil.setCode(records.resolver, "0x");
+      const refused = yield* Tx.send(records.setText("url", "https://alice.example")).pipe(
+        signed(alice, names),
+        Effect.flip,
+      );
+      assert.strictEqual(refused._tag, "TxNoContract");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), before);
+    }),
+  );
+
+  it.effect("the guide: who may edit is known with nothing sent, and then the url is written", () =>
+    Effect.gen(function* () {
+      const { mayEdit, setUrl } = yield* programs<Guide>("guides/ens-update", [
+        "mayEdit.ts",
+        "update.ts",
+      ]);
+      const { alice, bob, names } = yield* setup;
+      const block = yield* Eth.blockNumber();
+      const may = (name: string, account: Address.Address) =>
+        mayEdit(name, account).pipe(Effect.provide(names));
+      assert.deepStrictEqual(
+        // the third name has no resolver: nobody may
+        yield* Effect.all([may("alice.eth", alice), may("alice.eth", bob), may("bob.eth", bob)]),
+        [true, false, false],
+      );
+      assert.strictEqual(yield* Eth.blockNumber(), block);
+      assert.deepStrictEqual(
+        yield* setUrl("alice.eth", "https://alice.example").pipe(signed(alice, names)),
+        Option.some("https://alice.example"),
+      );
+    }),
+  );
+
   it.effect("the manager writes a text and an address, and reads both back", () =>
     Effect.gen(function* () {
       const { alice, names, viem, universal } = yield* setup;
