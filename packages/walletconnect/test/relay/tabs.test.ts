@@ -1,6 +1,18 @@
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
-import { Clock, Context, Effect, Exit, Fiber, Latch, Layer, Option, Scope, Stream } from "effect";
+import {
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Latch,
+  Layer,
+  Option,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
@@ -397,6 +409,35 @@ describe("two tabs of an app", () => {
       yield* first.close;
       yield* pass(2);
       yield* until(() => [two, three].every((seen) => seen.at(-1)?._tag === "Connected"));
+    }),
+  );
+
+  it.effect("what is asked as the relay goes away does not say that it is still there", () =>
+    Effect.gen(function* () {
+      const states = yield* SubscriptionRef.make<Relay.State>({ _tag: "Connected" });
+      const own = Layer.succeed(Relay.Relay)({
+        id: Effect.succeed("a client"),
+        state: SubscriptionRef.changes(states),
+        publish: () => Effect.void,
+        subscribe: () => Effect.void,
+        refresh: () => Effect.void,
+      });
+      const { relay } = yield* tab(Relay.acrossTabs(own));
+      const seen: Array<Relay.State> = [];
+      yield* relay.publish(message("one"));
+      yield* relay.state.pipe(
+        Stream.runForEach((state) => Effect.sync(() => void seen.push(state))),
+        Effect.forkScoped,
+      );
+      yield* until(() => seen.at(-1)?._tag === "Connected");
+      const error = new Relay.Error({ reason: { _tag: "Unreachable" }, message: "No network" });
+      yield* SubscriptionRef.set(states, { _tag: "Away", since: 0, error });
+      yield* relay.publish(message("two"));
+      yield* pause;
+      assert.deepStrictEqual(
+        seen.map(({ _tag }) => _tag),
+        ["Connected", "Away"],
+      );
     }),
   );
 
