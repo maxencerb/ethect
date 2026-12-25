@@ -1,10 +1,12 @@
 import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
+import { HDKey } from "@scure/bip32";
 import { Effect, Redacted } from "effect";
 import { Hex, Signer } from "../../src/index.ts";
 import { Mnemonic } from "../../src/mnemonic.ts";
 import { english } from "../../src/mnemonic/wordlists/english.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
+import { residue } from "../harness/residue.ts";
 import { given } from "./kit.ts";
 
 const junk = "test test test test test test test test test test test junk";
@@ -76,6 +78,32 @@ describe("a seed phrase stays secret", () => {
         "<redacted:mnemonic>",
         "<redacted>",
       ]);
+    }),
+  );
+
+  it.effect("in memory too: no key on the way to an account is left there", () =>
+    Effect.gen(function* () {
+      const phrase = yield* given(junk, english);
+      const paths = ["m", "m/44'/60'/1'/0/0", "m/0'/7"];
+      const root = HDKey.fromMasterSeed(Redacted.value(yield* Mnemonic.toSeed(phrase)));
+      const { looked, left } = yield* residue(
+        Signer.accounts.pipe(Effect.provide(Mnemonic.signer(phrase, { paths }))),
+      );
+      assert.isAbove(looked, 5);
+      const secrets: Record<string, Uint8Array> = {
+        seed: Redacted.value(yield* Mnemonic.toSeed(phrase)),
+      };
+      for (const path of paths) {
+        const parts = path.split("/");
+        for (const depth of parts.keys()) {
+          const at = parts.slice(0, depth + 1).join("/");
+          const { privateKey, chainCode } = root.derive(at);
+          secrets[`the key of ${at}`] = privateKey!;
+          secrets[`the chain code of ${at}`] = chainCode!;
+        }
+      }
+      for (const [name, secret] of Object.entries(secrets))
+        assert.strictEqual(left(secret), 0, name);
     }),
   );
 });
