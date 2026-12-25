@@ -84,8 +84,11 @@ jobs:
       - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           # `changeset version`, then the lockfile again: bun.lock records the version of each
-          # workspace package, and `--frozen-lockfile` refuses one that is behind
-          script: vp run changeset:version
+          # workspace package, and `--frozen-lockfile` refuses one that is behind.
+          # `--no-cache`: it writes files, so it is never replayed, and it is given the environment
+          # as it is. A task that may be replayed is not given the GITHUB_TOKEN of this action,
+          # with which the changelog names the pull request of each change.
+          script: vp run --no-cache changeset:version
           commit-message: "chore(release): version packages"
           pr-title: "chore(release): version packages"
 
