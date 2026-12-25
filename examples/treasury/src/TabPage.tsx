@@ -15,7 +15,7 @@ const inSafe = `https://app.safe.global/share/safe-app?appUrl=${encodeURICompone
 /** The page in a tab of its own: a wallet of the browser pays. */
 export function TabPage() {
   const connection = useStream(Connection.changes, remembered);
-  const [account] = connection.status === "connected" ? connection.accounts : [];
+  const [account] = connection._tag === "Connected" ? connection.accounts : [];
   return (
     <>
       <p>

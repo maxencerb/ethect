@@ -14,19 +14,19 @@ is connected to, with which accounts, on which chain, in one of four cases.
 import { Effect, Stream } from "effect";
 import { Address, Connection } from "@ethect/core";
 
-// What a header shows. `status` tells the four cases apart.
+// What a header shows. `_tag` tells the four cases apart.
 const label = (state: Connection.State): string => {
-  switch (state.status) {
-    case "disconnected":
+  switch (state._tag) {
+    case "Disconnected":
       return "Connect a wallet";
-    case "connecting":
+    case "Connecting":
       return `Confirm in ${state.wallet}`; // its prompt is open
-    case "reconnecting": // what storage held, not confirmed yet
+    case "Reconnecting": // what storage held, not confirmed yet
       return state.accounts[0]
         ? Address.checksum(state.accounts[0])
         : "Connect a wallet";
     // the account the wallet shows as active, in its EIP-55 form
-    case "connected":
+    case "Connected":
       return Address.checksum(state.accounts[0]);
   }
 };
@@ -43,12 +43,12 @@ The state is plain data: it has no method and holds no provider. That is what le
 
 ## The four states
 
-| `status` | Type | Holds | Means |
+| `_tag` | Type | Holds | Means |
 | --- | --- | --- | --- |
-| `"disconnected"` | `Connection.Disconnected` | `left` and `asked`, if any | No wallet is connected. |
-| `"connecting"` | `Connection.Connecting` | `wallet`, and `left` and `replaces`, if any | That wallet is being asked for its accounts, with a prompt, or without one by `reconnect`. |
-| `"reconnecting"` | `Connection.Reconnecting` | `wallet`, `accounts`, `chainId`, and `host` and `asked`, if any | Read from storage. The wallet has not confirmed it yet. |
-| `"connected"` | `Connection.Connected` | `wallet`, `accounts`, `chainId`, and `host`, if any | The wallet gave these accounts, and is listened to. |
+| `"Disconnected"` | `Connection.Disconnected` | `left` and `asked`, if any | No wallet is connected. |
+| `"Connecting"` | `Connection.Connecting` | `wallet`, and `left` and `replaces`, if any | That wallet is being asked for its accounts, with a prompt, or without one by `reconnect`. |
+| `"Reconnecting"` | `Connection.Reconnecting` | `wallet`, `accounts`, `chainId`, and `host` and `asked`, if any | Read from storage. The wallet has not confirmed it yet. |
+| `"Connected"` | `Connection.Connected` | `wallet`, `accounts`, `chainId`, and `host`, if any | The wallet gave these accounts, and is listened to. |
 
 | Field | Type | Is |
 | --- | --- | --- |
@@ -60,19 +60,50 @@ The state is plain data: it has no method and holds no provider. That is what le
 | `replaces` | `Connection.Connected \| Connection.Reconnecting`, optional | The connection this wallet takes the place of, once the user approves. |
 | `asked` | `string`, optional | Read from storage: the `id` of the wallet that was being asked when the page closed. [`reconnect`](/reference/connection/connect/#reconnect) asks it first, without a prompt. |
 
-- **A `connected` state has an account.** Its `accounts` is typed as a list with a first
+- **A `Connected` state has an account.** Its `accounts` is typed as a list with a first
   element, so `state.accounts[0]` is an address and needs no check.
-- **A `reconnecting` state may have none.** It is whatever storage held.
+- **A `Reconnecting` state may have none.** It is whatever storage held.
 - **While another wallet is asked, the account is in `replaces`.** Go on showing it. Nothing is signed
   with it until the user has answered.
 
 ```ts
+import { Stream } from "effect";
 import { Connection } from "@ethect/core";
 
-// The connection to show, whichever wallet is being asked.
-const visible = (state: Connection.State) =>
-  state.status === "connecting" ? state.replaces : state;
+// The account to show now, and again each time it is another one.
+const account = Connection.changes.pipe(
+  Stream.map((state) => (state._tag === "Connecting" ? state.replaces : state)),
+  Stream.map((shown) =>
+    shown && "accounts" in shown ? shown.accounts[0] : undefined,
+  ),
+  Stream.changes,
+);
 ```
+
+## As a schema
+
+`Connection.State` is also a Schema: a state as a field of data of your own, such as what a server
+sends to a page.
+
+```ts
+import { Schema } from "effect";
+import { Connection } from "@ethect/core";
+
+const Session = Schema.Struct({
+  user: Schema.String,
+  wallet: Connection.State,
+});
+
+const send = Schema.encodeEffect(Schema.fromJsonString(Session));
+const receive = Schema.decodeUnknownEffect(Schema.fromJsonString(Session));
+```
+
+It writes each account in its EIP-55 form, and reads it in any case. `Connection.State.Encoded` is
+the type of what it writes.
+
+It gives back the state as it was, `Connected` included. For a cookie or local storage, use
+[`toCookie`](/reference/connection/cookie/) and [`toJson`](/reference/connection/json/): what they
+give back is `Reconnecting`, still to be confirmed by the wallet.
 
 ## get
 
@@ -86,7 +117,7 @@ import { Connection } from "@ethect/core";
 
 const account = Effect.gen(function* () {
   const state = yield* Connection.get;
-  return state.status === "connected" ? state.accounts[0] : undefined;
+  return state._tag === "Connected" ? state.accounts[0] : undefined;
 });
 ```
 
@@ -118,24 +149,24 @@ nothing.
 
 | What happens | The state becomes |
 | --- | --- |
-| [`connect(wallet)`](/reference/connection/connect/) starts | `connecting`, with that wallet |
-| the user approves | `connected`, with the accounts and the chain of the wallet. The wallet before ends its connection |
+| [`connect(wallet)`](/reference/connection/connect/) starts | `Connecting`, with that wallet |
+| the user approves | `Connected`, with the accounts and the chain of the wallet. The wallet before ends its connection |
 | the user refuses, or the wallet fails | the state it had before |
 | [`cancel`](/reference/connection/connect/#cancel) | the state it had before |
-| [`reconnect`](/reference/connection/connect/#reconnect) finds the wallet and its accounts | `connected`, with what the wallet says now |
-| `reconnect` finds the wallet that was being asked when the page closed | `connecting`, then `connected` if the user approved meanwhile |
-| `reconnect` finds no wallet in time, or no account | `disconnected` |
-| the remembered wallet shows up, or answers, after that | `connected`, with no prompt, unless the user connected or disconnected a wallet meanwhile |
-| `reconnect` finds the [host](/guides/inside-a-wallet/) of the page | `connecting`, then `connected` once it gives an account |
-| the user refuses the prompt that `reconnect` opened | `disconnected`, with `left` |
-| the user changes account in the wallet | `connected`, with the new accounts |
-| the user changes chain in the wallet | `connected`, with the new chain |
-| the user removes every account in the wallet, or locks it | `disconnected`, without `left`: they did not leave from the app, so a host asks again on the next visit |
-| the wallet says it lost its chains, and still gives accounts | `connected`, with those accounts |
-| the wallet says it lost its chains, and gives no account or no answer | `disconnected` |
-| [`disconnect`](/reference/connection/connect/#disconnect) | `disconnected`, with `left` |
-| [`switchChain`](/reference/connection/switch-chain/) | `connected`, with the chain the wallet is on afterwards |
-| a signature with [`Signer.connected`](/reference/signer/connected/) or [`Signing.connected`](/reference/signing/connected/) | `connected`, with the chain the wallet answers it is on, before and after a switch |
+| [`reconnect`](/reference/connection/connect/#reconnect) finds the wallet and its accounts | `Connected`, with what the wallet says now |
+| `reconnect` finds the wallet that was being asked when the page closed | `Connecting`, then `Connected` if the user approved meanwhile |
+| `reconnect` finds no wallet in time, or no account | `Disconnected` |
+| the remembered wallet shows up, or answers, after that | `Connected`, with no prompt, unless the user connected or disconnected a wallet meanwhile |
+| `reconnect` finds the [host](/guides/inside-a-wallet/) of the page | `Connecting`, then `Connected` once it gives an account |
+| the user refuses the prompt that `reconnect` opened | `Disconnected`, with `left` |
+| the user changes account in the wallet | `Connected`, with the new accounts |
+| the user changes chain in the wallet | `Connected`, with the new chain |
+| the user removes every account in the wallet, or locks it | `Disconnected`, without `left`: they did not leave from the app, so a host asks again on the next visit |
+| the wallet says it lost its chains, and still gives accounts | `Connected`, with those accounts |
+| the wallet says it lost its chains, and gives no account or no answer | `Disconnected` |
+| [`disconnect`](/reference/connection/connect/#disconnect) | `Disconnected`, with `left` |
+| [`switchChain`](/reference/connection/switch-chain/) | `Connected`, with the chain the wallet is on afterwards |
+| a signature with [`Signer.connected`](/reference/signer/connected/) or [`Signing.connected`](/reference/signing/connected/) | `Connected`, with the chain the wallet answers it is on, before and after a switch |
 
 ## Behavior
 
@@ -143,7 +174,7 @@ nothing.
   not the chain of the program, which is the chain of its
   [`Transport`](/reference/transport/), and it is not what a signature is checked against:
   the wallet is asked again before each one.
-- **`connecting` loses nothing.** While another wallet is being asked, the wallet that was connected
+- **`Connecting` loses nothing.** While another wallet is being asked, the wallet that was connected
   still is, and `replaces` is its state. What it says in the meantime is kept: when
   the new one refuses, the state is the one the old wallet has by then. A wait on a batch goes on
   asking the wallet that took it. Nothing is signed meanwhile.
@@ -172,7 +203,7 @@ true. Two events can ask the wallet something: `disconnect`, and a `chainChanged
 
 <Requests>
   <Case when="`accountsChanged(list)`" gives="the accounts, the first being the active one" />
-  <Case when="`accountsChanged([])`" gives="`disconnected`, and the wallet is no longer listened to" />
+  <Case when="`accountsChanged([])`" gives="`Disconnected`, and the wallet is no longer listened to" />
   <Case when="`chainChanged(id)`" gives="the chain" />
   <Case when="`chainChanged(id)`, another chain than the one the wallet last answered, which no event has said yet">
     <Request to="wallet" method="eth_chainId">once, for 3 seconds at most. With no answer, the chain is that of the event</Request>
@@ -180,6 +211,6 @@ true. Two events can ask the wallet something: `disconnect`, and a `chainChanged
   <Case when="`disconnect`">
     <Request to="wallet" method="eth_accounts">once, whatever the code of the event</Request>
     <Case when="accounts" gives="the accounts" />
-    <Case when="none, or a failure" gives="`disconnected`, and the wallet is no longer listened to" />
+    <Case when="none, or a failure" gives="`Disconnected`, and the wallet is no longer listened to" />
   </Case>
 </Requests>

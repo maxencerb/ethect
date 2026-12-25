@@ -42,7 +42,7 @@ cookies, and finds its own among them.
 ### On a server
 
 The same function reads the `Cookie` header of a request. A request with no cookie has no
-header: `null` and `undefined` read as `disconnected`.
+header: `null` and `undefined` read as `Disconnected`.
 
 ```ts
 import { Layer } from "effect";
@@ -99,11 +99,11 @@ const value = encodeURIComponent(
 
 Connection.fromCookie(`theme=dark; connection=${value}`);
 // {
-//   status: "reconnecting", wallet: "io.metamask",
+//   _tag: "Reconnecting", wallet: "io.metamask",
 //   accounts: ["0xf39fd6e5…fffb92266"], chainId: 1,
 // }
 
-// { status: "disconnected" } for each of these
+// { _tag: "Disconnected" } for each of these
 Connection.fromCookie("theme=dark; connection=%7B%22v%22%3A1%7D"); // no wallet
 Connection.fromCookie("theme=dark"); // no such cookie
 Connection.fromCookie(null); // no cookie at all
@@ -134,10 +134,10 @@ that value to [`Connection.fromJson`](/reference/connection/json/#fromjson).
 
 | What is read | `fromCookie` gives |
 | --- | --- |
-| a cookie of that name with a stored connection | `reconnecting`, with its wallet, accounts and chain |
-| a cookie of that name with `{"v":1}`, or `{"v":1,"left":"io.metamask"}` | `disconnected`, with that `left` if there is one |
+| a cookie of that name with a stored connection | `Reconnecting`, with its wallet, accounts and chain |
+| a cookie of that name with `{"v":1}`, or `{"v":1,"left":"io.metamask"}` | `Disconnected`, with that `left` if there is one |
 | either, with `"asked":"walletConnect"` | the same, with that `asked` |
-| no text, no cookie of that name, a value that is cut, that is not percent-encoded, or that is not what `toJson` writes | `disconnected` |
+| no text, no cookie of that name, a value that is cut, that is not percent-encoded, or that is not what `toJson` writes | `Disconnected` |
 
 ## Returns
 
@@ -230,7 +230,7 @@ The options of the cookie have a type of their own, `Connection.CookieOptions`.
 - **A cookie is a hint, never an identity.** Anyone can write a cookie with any address in
   it. Render with it, and decide nothing from it: what an account may see or do is proved by
   a signature that your server checks.
-- **A stored connection reads as `reconnecting`, never as `connected`.** Only the wallet can
+- **A stored connection reads as `Reconnecting`, never as `Connected`.** Only the wallet can
   say that it is connected: [`reconnect`](/reference/connection/connect/#reconnect) asks it.
 - **Neither function fails, and neither throws**, whatever text and whatever options it is
   given.
@@ -243,7 +243,7 @@ The options of the cookie have a type of their own, `Connection.CookieOptions`.
   `{"v":1,"left":"io.metamask"}`. The next visit does not connect it behind their back.
 - **Only what percent-encoding writes is read.** A value with a quote or a brace in it was
   not written by `toCookie`, and one cut in the middle of an escape cannot be decoded: both
-  read as `disconnected`.
+  read as `Disconnected`.
 - **The first cookie of the name is the one.** When two paths each have one, a browser sends
   the closest path first.
 - **The name is encoded as the value is**, so no name breaks the cookie. A name of letters,
@@ -271,5 +271,5 @@ fromCookie(cookies, options)
   the text is split at each ";"
   the first pair whose name is the one asked for
   its value, if it is percent-encoded and decodes → fromJson(value)
-  anything else                                     → { status: "disconnected" }
+  anything else                                     → { _tag: "Disconnected" }
 ```

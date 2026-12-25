@@ -460,7 +460,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       yield* until(() => shown.length === 3);
       assert.deepStrictEqual(shown, [undefined, "eth_requestAccounts", undefined]);
       const state = yield* Effect.provideContext(Connection.get, services);
-      assert.strictEqual(state.status, "disconnected");
+      assert.strictEqual(state._tag, "Disconnected");
     }),
   );
 

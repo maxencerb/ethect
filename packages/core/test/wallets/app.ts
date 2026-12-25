@@ -40,10 +40,10 @@ export const watched = Effect.gen(function* () {
   return states;
 });
 
-/** Waits for the state to be in `status`: what a wallet's answer brings is not there at once. */
-export const until = (status: Connection.State["status"]) =>
+/** Waits for the state to have this `_tag`: what a wallet's answer brings is not there at once. */
+export const until = (tag: Connection.State["_tag"]) =>
   Connection.changes.pipe(
-    Stream.filter((state) => state.status === status),
+    Stream.filter((state) => state._tag === tag),
     Stream.runHead,
   );
 

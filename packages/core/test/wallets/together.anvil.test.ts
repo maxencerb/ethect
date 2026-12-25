@@ -24,7 +24,7 @@ anvil("The wallets of an app, in a Safe", (it) => {
 
       // the page was last connected to Coinbase Wallet, out of a Safe
       const initial = {
-        status: "reconnecting",
+        _tag: "Reconnecting",
         wallet: "com.coinbase.keys",
         accounts: [alice!],
         chainId: local.id,
@@ -42,7 +42,7 @@ anvil("The wallets of an app, in a Safe", (it) => {
       yield* Effect.gen(function* () {
         const state = yield* Connection.reconnect;
         assert.deepStrictEqual(state, {
-          status: "connected",
+          _tag: "Connected",
           wallet: "safe",
           accounts: [safe.address],
           chainId: local.id,

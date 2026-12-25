@@ -118,7 +118,7 @@ const isUnauthorized = (error: SignerRejected | SignerError) =>
  * its own by now, or the other way around.
  */
 const isLeft = (from: Disconnected | Reconnecting, host: Listed) =>
-  from.status === "disconnected" &&
+  from._tag === "Disconnected" &&
   from.left !== undefined &&
   (from.left === host.id || from.left === INJECTED || host.id === INJECTED);
 
@@ -185,7 +185,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
       ),
     );
 
-  /** What a wallet gives without a prompt. It is `connected` when it has an account to give. */
+  /** What a wallet gives without a prompt. It is `Connected` when it has an account to give. */
   const silent = (wallet: Listed) =>
     unprompted(wallet, (provider) =>
       Effect.catchIf(answer(wallet, provider, Wallet.accounts()), isUnauthorized, () =>
@@ -411,9 +411,9 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     const from = yield* resume(stored);
     // It is connected, or the user did something else.
     if (from === undefined) return shown(yield* now);
-    const found = yield* from.status === "disconnected" ? anew(from) : again(from);
+    const found = yield* from._tag === "Disconnected" ? anew(from) : again(from);
     const { settled } = yield* now;
-    if (settled.status === "disconnected") yield* watch(settled, found);
+    if (settled._tag === "Disconnected") yield* watch(settled, found);
     return shown(yield* now);
   });
 
@@ -430,7 +430,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     Stream.runHead,
     Effect.andThen(now),
     Effect.flatMap((kept) =>
-      kept.settled.status === "reconnecting"
+      kept.settled._tag === "Reconnecting"
         ? reconnection(kept.settled)
         : Effect.succeed(shown(kept)),
     ),
@@ -441,7 +441,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     const state = SubscriptionRef.getUnsafe(kept);
     const { settled } = state;
     const clicked = state.asking !== undefined;
-    if (settled.status === "connected" || (clicked && settled.status === "disconnected")) {
+    if (settled._tag === "Connected" || (clicked && settled._tag === "Disconnected")) {
       return Effect.succeed(shown(state));
     }
     // It is no caller's own: one who gives up takes it from nobody who waits for it. It starts

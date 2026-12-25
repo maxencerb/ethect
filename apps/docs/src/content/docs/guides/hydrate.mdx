@@ -193,7 +193,7 @@ import type { Connection } from "@ethect/core";
  * before it answers, what the cookie said.
  */
 export const accountOf = (state: Connection.State) =>
-  state.status === "connected" || state.status === "reconnecting"
+  state._tag === "Connected" || state._tag === "Reconnecting"
     ? state.accounts[0]
     : undefined;
 ```

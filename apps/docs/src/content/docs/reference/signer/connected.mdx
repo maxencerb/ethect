@@ -59,9 +59,9 @@ The example uses the [`Sender` service](/reference/signer/#the-services) itself:
 
 | The [state](/reference/connection/state/) | `accounts` | Everything else: sending, signing, capabilities |
 | --- | --- | --- |
-| `connected` | the state's accounts | goes to that wallet, through [`Signer.wallet`](/reference/signer/wallet/) built for its provider |
-| `reconnecting` | the state's accounts | `SignerError` `Disconnected` |
-| `disconnected`, `connecting` | `SignerError` `Disconnected` | `SignerError` `Disconnected` |
+| `Connected` | the state's accounts | goes to that wallet, through [`Signer.wallet`](/reference/signer/wallet/) built for its provider |
+| `Reconnecting` | the state's accounts | `SignerError` `Disconnected` |
+| `Disconnected`, `Connecting` | `SignerError` `Disconnected` | `SignerError` `Disconnected` |
 
 Before any of these failures, a [`reconnect`](/reference/connection/connect/#reconnect) that runs is
 waited for, and the row is that of the state it ends in.
@@ -178,7 +178,7 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
   [host](/guides/inside-a-wallet/) prompts, it takes as long as the user does.
   With no `reconnect` running, it fails at once: it never waits for a wallet that nobody is
   looking for.
-- **`connecting` is not connected.** While the user connects a wallet, nothing is signed, even
+- **`Connecting` is not connected.** While the user connects a wallet, nothing is signed, even
   when another wallet was connected before. That one is still asked what became of the batches it
   took: a [`Tx.wait`](/reference/tx/wait/) goes on.
 - **The chain is checked by the wallet's signer.** The `chainId` of the state is for your
@@ -189,8 +189,8 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SignerError` | `Disconnected` | no wallet is connected, and no `reconnect` runs. Also while the user connects one. While `reconnecting`, `accounts` does not fail: it is the stored accounts |
-| `SignerError` | `Unauthorized` | `Signer.address`, and the stored connection of a `reconnecting` state has no account |
+| `SignerError` | `Disconnected` | no wallet is connected, and no `reconnect` runs. Also while the user connects one. While `Reconnecting`, `accounts` does not fail: it is the stored accounts |
+| `SignerError` | `Unauthorized` | `Signer.address`, and the stored connection of a `Reconnecting` state has no account |
 | anything [`Signer.wallet`](/reference/signer/wallet/#errors) fails with | | the connected wallet answered it |
 
 ## Under the hood
@@ -205,12 +205,12 @@ The `Connection` is asked which wallet is connected. The wallet is asked the res
     <Request to="program">nothing: no wallet is asked, no listener</Request>
   </Phase>
   <Phase when="`accounts`">
-    <Request to="program">the accounts of a `connected` or `reconnecting` state. No request</Request>
+    <Request to="program">the accounts of a `Connected` or `Reconnecting` state. No request</Request>
     <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="anything else" fails='`SignerError` `Disconnected`' />
   </Phase>
   <Phase when="`capabilities`, `submit`, `status`, `signMessage`, `signTypedData`, `signTransaction`">
-    <Case when="the state is `connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signer.wallet`</Case>
+    <Case when="the state is `Connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signer.wallet`</Case>
     <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="the user connects another wallet">`status` asks the one that is still connected. The others fail, as below</Case>
     <Case when="anything else" fails='`SignerError` `Disconnected`' />

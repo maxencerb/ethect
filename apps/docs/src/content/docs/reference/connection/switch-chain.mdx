@@ -19,7 +19,7 @@ import { Connection } from "@ethect/core";
 const toBase = Effect.gen(function* () {
   yield* Connection.switchChain(8453);
   return yield* Connection.get;
-  // { status: "connected", wallet: "io.metamask",
+  // { _tag: "Connected", wallet: "io.metamask",
   //   accounts: ["0x…"], chainId: 8453 }
 }).pipe(
   // the user refused: the state is as it was

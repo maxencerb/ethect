@@ -28,9 +28,9 @@ const Vault = Contract.extend(
 type Props = { usdc: Address.Address; vault: Address.Address; amount: bigint };
 
 export function DepositButton({ usdc, vault, amount }: Props) {
-  const connection = useConnection({ status: "disconnected" });
+  const connection = useConnection({ _tag: "Disconnected" });
   const account =
-    connection.status === "connected" ? connection.accounts[0] : undefined;
+    connection._tag === "Connected" ? connection.accounts[0] : undefined;
   // Calls are plain data: building them sends nothing.
   // The same array until an input changes.
   const calls = useMemo(() => {

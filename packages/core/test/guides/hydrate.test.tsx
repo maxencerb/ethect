@@ -369,7 +369,7 @@ describe("guide: send the cache to the browser, with React", () => {
 // --- `account.ts`, `load.ts` and `Card.tsx`: a framework writes the HTML and carries the data -----
 
 const accountOf = (state: Connection.State) =>
-  state.status === "connected" || state.status === "reconnecting" ? state.accounts[0] : undefined;
+  state._tag === "Connected" || state._tag === "Reconnecting" ? state.accounts[0] : undefined;
 
 const [alice, bob] = TestSigner.accounts;
 
@@ -388,7 +388,7 @@ const BOB = "2 USDC, 20 approved";
 /** The `Cookie` header of a visitor who connected this account before. */
 const cookieOf = (account: Address.Address) =>
   Connection.toCookie({
-    status: "reconnecting",
+    _tag: "Reconnecting",
     wallet: "test.wallet",
     accounts: [account],
     chainId: 1,

@@ -58,7 +58,7 @@ export interface Answer {
   readonly provider: Eip1193.Provider;
   readonly connected: Connected;
   /**
-   * The accounts it said last: those of `connected`, or of an event since, until the scope closes.
+   * The accounts it said last: those of `Connected`, or of an event since, until the scope closes.
    */
   readonly last: () => ReadonlyArray<Address.Address>;
 }
@@ -99,7 +99,7 @@ export const answer = (
     });
     const chain = yield* ask(patience === undefined ? chainId : soonChainId(patience));
     const connected: Connected = {
-      status: "connected",
+      _tag: "Connected",
       wallet: wallet.id,
       accounts: yield* some(last),
       chainId: chain,

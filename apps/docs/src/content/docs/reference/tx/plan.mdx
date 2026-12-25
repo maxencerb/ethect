@@ -123,7 +123,7 @@ import { Connection, Signer } from "@ethect/core";
 // What the wallet can do, asked as soon
 // as it connects: kept for the first plan.
 const warm = Connection.changes.pipe(
-  Stream.filter((state) => state.status === "connected"),
+  Stream.filter((state) => state._tag === "Connected"),
   Stream.runForEach(() =>
     Effect.ignore(Signer.capabilities({ chainId: 8453 })),
   ),

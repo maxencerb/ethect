@@ -45,7 +45,7 @@ const pair = (name: string, state: State): string => {
   // The text of `toJson` is always well formed: it encodes.
   const write = (stored: State) => `${name}=${Option.getOrElse(encode(toJson(stored)), () => "")}`;
   const whole = write(connection);
-  if (whole.length <= LONGEST || connection.status === "disconnected") return whole;
+  if (whole.length <= LONGEST || connection._tag === "Disconnected") return whole;
   const kept = connection.accounts.length - Math.ceil((whole.length - LONGEST) / ACCOUNT);
   return write({ ...connection, accounts: connection.accounts.slice(0, Math.max(1, kept)) });
 };
@@ -65,7 +65,7 @@ export const valueOf = (cookies: string, name: string | undefined): Option.Optio
 /**
  * Reads the connection in the text of cookies: `document.cookie` in a browser,
  * the `Cookie` header on a server. Never fails and never throws: with no such
- * cookie, or one that is not what `toCookie` writes, it is `disconnected`.
+ * cookie, or one that is not what `toCookie` writes, it is `Disconnected`.
  *
  * The id of a wallet is as the cookie has it: escape `<` to write the state in a `<script>` tag.
  */

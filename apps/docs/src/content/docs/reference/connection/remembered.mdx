@@ -40,7 +40,7 @@ It is three parts of the module:
 
 | Part | Does |
 | --- | --- |
-| [`Connection.fromCookie(document.cookie)`](/reference/connection/cookie/#fromcookie) | reads what the last visit stored: the state starts as `reconnecting` |
+| [`Connection.fromCookie(document.cookie)`](/reference/connection/cookie/#fromcookie) | reads what the last visit stored: the state starts as `Reconnecting` |
 | [`Connection.toCookie(state)`](/reference/connection/cookie/) | writes the cookie each time the account, the chain or the wallet changes |
 | [`Connection.reconnect`](/reference/connection/connect/#reconnect) | asks the remembered wallet for its accounts, once |
 
@@ -72,17 +72,17 @@ runtime.runFork(Connection.reconnect);
 ```
 
 Written this way, a wallet that does not answer at one visit is forgotten: what is stored is then
-`disconnected`. `Connection.remembered` keeps it.
+`Disconnected`. `Connection.remembered` keeps it.
 
 ## What the cookie has
 
 | The state | In the cookie |
 | --- | --- |
-| `connected` | that wallet |
-| `connecting` to a wallet | that wallet as `asked`, beside the one that was connected, if one was |
-| `connecting`, then given up or refused | the wallet that was connected, if one was |
-| `disconnected` by the user, whether the wallet had answered or not, or by the wallet | no wallet to ask, and the one the user `left` |
-| `disconnected` since the wallet did not answer at this visit | what it had before: it is asked again at the next one |
+| `Connected` | that wallet |
+| `Connecting` to a wallet | that wallet as `asked`, beside the one that was connected, if one was |
+| `Connecting`, then given up or refused | the wallet that was connected, if one was |
+| `Disconnected` by the user, whether the wallet had answered or not, or by the wallet | no wallet to ask, and the one the user `left` |
+| `Disconnected` since the wallet did not answer at this visit | what it had before: it is asked again at the next one |
 
 At the next visit, `reconnect` asks `asked` first, without a prompt. A user who approved on their
 phone once the page was closed is connected. If that wallet has no connection to give within
@@ -118,7 +118,7 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
 - **On a server it is `Connection.layer()`.** Where there is no `document` it reads nothing, writes
   nothing and asks no wallet, so a server can import the same file.
 - **A wallet that is late or locked is still remembered.** The price: a wallet that was uninstalled
-  shows as `reconnecting` for 2 seconds at each visit, until the user connects another one. One that
+  shows as `Reconnecting` for 2 seconds at each visit, until the user connects another one. One that
   is there and says nothing takes up to 4.
 - **In a frame of another site, the cookie is partitioned.** An app that Safe opens is in
   one. A browser drops the usual cookie there, so `remembered` writes one with
@@ -140,7 +140,7 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
 
 <Requests>
   <Phase when="building the layer">
-    <Request to="program">reads the cookie: the state is `reconnecting`, or `disconnected`</Request>
+    <Request to="program">reads the cookie: the state is `Reconnecting`, or `Disconnected`</Request>
     <Request to="wallet">then what [`Connection.reconnect`](/reference/connection/connect/#reconnect) asks, once</Request>
   </Phase>
   <Phase when="each change of the state">

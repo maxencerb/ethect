@@ -42,5 +42,5 @@ export const run = <A>(effect: Effect.Effect<A, never, Services>) => runtime.run
 export const isFramed = window.self !== window.top;
 /** What the page shows first. In a frame there is nothing to remember: the Safe is asked. */
 export const remembered: Connection.State = isFramed
-  ? { status: "disconnected" }
+  ? { _tag: "Disconnected" }
   : Connection.fromCookie(document.cookie);

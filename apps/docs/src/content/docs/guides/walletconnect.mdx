@@ -188,7 +188,7 @@ wallet is waited for, and goes away by itself.
 | The user | `Connection.connect` | Your page shows |
 | --- | --- | --- |
 | clicks WalletConnect | waits | "Preparing the code…", for 10 seconds at most, then the code |
-| approves on the phone | succeeds: `connected` | the account |
+| approves on the phone | succeeds: `Connected` | the account |
 | refuses on the phone | fails with `SignerRejected` | "You refused the connection", and the list again |
 | closes the dialog, which runs `cancel` | is interrupted: nothing failed | what it showed before the click |
 | picks another wallet | is interrupted | the prompt of that wallet. The code goes away by itself |

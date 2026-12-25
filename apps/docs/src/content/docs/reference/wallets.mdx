@@ -114,7 +114,7 @@ const phone: Wallets.Wallet = {
 };
 ```
 
-- **It cannot fail.** Handle its errors inside: the state is `disconnected` already.
+- **It cannot fail.** Handle its errors inside: the state is `Disconnected` already.
 - **It sets its own limit.** `Connection.disconnect` waits for it, with no time limit. A wallet
   that asks a server or a phone gives up by itself, as here. A `connect` to the same wallet waits
   for it too, so that it opens a new session and not the one that is ending.
@@ -344,7 +344,7 @@ const Sources = Wallets.browser.pipe(Wallets.map(Wallets.revoking));
 
 - **It never fails.** A wallet that does not know the request, or answers an error, is disconnected
   all the same, and may keep the permission.
-- **The wallet has one second to answer.** The state is `disconnected` before it is asked. The
+- **The wallet has one second to answer.** The state is `Disconnected` before it is asked. The
   wallet's own `disconnect`, when it has one, runs at the same time.
 - **Only the wallet the user leaves forgets the page.** One they replaced by picking another keeps
   its permission, and so does one that gave its place to the wallet around the page.

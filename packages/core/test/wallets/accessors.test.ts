@@ -10,9 +10,9 @@ const metamask = wallet("io.metamask");
 const rabby = wallet("io.rabby");
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
-const connecting: Connection.State = { status: "connecting", wallet: "io.metamask" };
+const connecting: Connection.State = { _tag: "Connecting", wallet: "io.metamask" };
 const connected: Connection.Connected = {
-  status: "connected",
+  _tag: "Connected",
   wallet: "io.metamask",
   accounts: [alice],
   chainId: 1,
@@ -58,7 +58,7 @@ describe("Connection", () => {
     Connection.Connection,
     Connection.Connection.of({
       get: Effect.succeed(connecting),
-      changes: Stream.make({ status: "disconnected" }, connecting),
+      changes: Stream.make({ _tag: "Disconnected" }, connecting),
       connect: (wallet) =>
         Effect.as(
           Effect.sync(() => calls.push(wallet)),
@@ -83,7 +83,7 @@ describe("Connection", () => {
   it.effect("changes is its stream", () =>
     Effect.gen(function* () {
       const states = yield* state(Stream.runCollect(Connection.changes));
-      assert.deepStrictEqual(states, [{ status: "disconnected" }, connecting]);
+      assert.deepStrictEqual(states, [{ _tag: "Disconnected" }, connecting]);
     }),
   );
 

@@ -36,17 +36,17 @@ import { layer } from "./layer.ts";
 import { Connection } from "./service.ts";
 import { type Disconnected, disconnected, type Reconnecting } from "./state.ts";
 
-type Settled = Exclude<State, { readonly status: "connecting" }>;
+type Settled = Exclude<State, { readonly _tag: "Connecting" }>;
 
 /** The wallets a cookie names. The accounts and the chain change with no wallet picked. */
 const named = (held: Disconnected | Reconnecting): string =>
-  held.status === "disconnected"
+  held._tag === "Disconnected"
     ? JSON.stringify({ left: held.left, asked: held.asked })
     : JSON.stringify({ wallet: held.wallet, asked: held.asked });
 
 /** `next`, unless it only says that the wallet known before gave no answer at this visit. */
 const following = (known: Settled, next: Settled): Settled =>
-  known.status === "reconnecting" && next.status === "disconnected" && next.left === undefined
+  known._tag === "Reconnecting" && next._tag === "Disconnected" && next.left === undefined
     ? known
     : next;
 
@@ -62,10 +62,10 @@ const writing = (initial: Settled) => {
    */
   let borrowed = false;
   let asked: string | undefined;
-  let left = initial.status === "disconnected" ? initial.left : undefined;
+  let left = initial._tag === "Disconnected" ? initial.left : undefined;
 
   return (state: State, held: Settled, changed: boolean): State | undefined => {
-    if (state.status === "connecting") {
+    if (state._tag === "Connecting") {
       asked = state.wallet;
       if (changed) {
         known = held;
@@ -73,14 +73,14 @@ const writing = (initial: Settled) => {
       } else if (!borrowed) {
         known = following(known, state.replaces ?? { ...disconnected, ...leaving(state.left) });
       }
-      const connecting = { status: state.status, wallet: state.wallet };
-      return known.status === "disconnected"
+      const connecting = { _tag: state._tag, wallet: state.wallet };
+      return known._tag === "Disconnected"
         ? { ...connecting, ...leaving(known.left) }
         : { ...connecting, replaces: known };
     }
-    const gone = state.status === "disconnected" ? state.left : undefined;
+    const gone = state._tag === "Disconnected" ? state.left : undefined;
     // The user connected a wallet in this tab, or left one.
-    const acted = state.status === "connected" ? state.wallet === asked : (gone ?? left) !== left;
+    const acted = state._tag === "Connected" ? state.wallet === asked : (gone ?? left) !== left;
     asked = undefined;
     left = gone;
     if (acted) {

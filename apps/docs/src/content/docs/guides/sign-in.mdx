@@ -35,7 +35,7 @@ interface User {
 
 export function SignIn() {
   const [user, setUser] = useState<User>(); // nothing: not known yet
-  const wallet = useConnection({ status: "disconnected" });
+  const wallet = useConnection({ _tag: "Disconnected" });
   const show = (exit: Exit.Exit<Partial<User>, unknown>) => {
     const answer = Exit.isSuccess(exit)
       ? exit.value
@@ -49,7 +49,7 @@ export function SignIn() {
 
   // The wallet is on another account than the one signed in.
   const moved =
-    wallet.status === "connected" &&
+    wallet._tag === "Connected" &&
     Address.checksum(wallet.accounts[0]) !== user.address;
   const [label, click] =
     user.address && !moved
@@ -302,7 +302,7 @@ Nothing is closed. The user who goes back to the first account is still signed i
 with another wallet, keeps its own view. A session ends when the user signs in again, signs out, or
 after a day.
 
-Only a `connected` wallet counts. Without one, or while the page [reconnects](/guides/ssr/), the
+Only a `Connected` wallet counts. Without one, or while the page [reconnects](/guides/ssr/), the
 session is shown.
 
 ## What the server checks

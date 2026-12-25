@@ -194,9 +194,7 @@ const button = (app: Ethect, server: Server) =>
     /** Whether the wallet is on another account than the one signed in. */
     const moved = Effect.promise(async () => {
       const wallet = await app.runtime.runPromise(Connection.get);
-      return (
-        wallet.status === "connected" && Address.checksum(wallet.accounts[0]) !== user!.address
-      );
+      return wallet._tag === "Connected" && Address.checksum(wallet.accounts[0]) !== user!.address;
     });
     /** Whose session the component shows: nobody's when the label is "Sign in". */
     const shown = Effect.map(moved, (moved) => (moved ? null : user!.address));
@@ -220,7 +218,7 @@ const onPick = (
     return yield* askOf(server)("POST", "/api/session", signed);
   });
 
-/** A page with one wallet, connected when `connected` says so. */
+/** A page with one wallet, connected when `Connected` says so. */
 const page = (options: Partial<TestWallet.Options> = {}, connected = true) =>
   Effect.gen(function* () {
     const testWallet = yield* TestWallet.make({ accounts: [aliceKey.address], ...options });
@@ -369,7 +367,7 @@ anvil("guides/sign-in", (it) => {
         assert.deepStrictEqual(exit, Exit.succeed({ address: alice }));
         assert.strictEqual(server.accountOf(server.cookies()), aliceKey.address);
         const state = yield* Effect.promise(() => app.runtime.runPromise(Connection.get));
-        assert.strictEqual(state.status, "connected");
+        assert.strictEqual(state._tag, "Connected");
         assert.deepStrictEqual(someone.prompts, prompts);
       }
     }),
@@ -379,13 +377,13 @@ anvil("guides/sign-in", (it) => {
     Effect.gen(function* () {
       const server = yield* serverOf();
       const { app, testWallet } = yield* page();
-      const states = app.useConnection({ status: "disconnected" });
+      const states = app.useConnection({ _tag: "Disconnected" });
       const on = (account: Address.Address) =>
         Effect.andThen(
           testWallet.setAccounts([account]),
           eventually(() => {
             const state = states.renders.at(-1)!;
-            return state.status === "connected" && state.accounts[0] === account;
+            return state._tag === "Connected" && state.accounts[0] === account;
           }),
         );
       const tab = yield* button(app, server);

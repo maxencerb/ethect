@@ -41,20 +41,20 @@ import { extension, page } from "./page.ts";
 
 const carol = `0x${"c4".repeat(20)}` as Address.Address;
 
-const disconnected: Connection.State = { status: "disconnected" };
+const disconnected: Connection.State = { _tag: "Disconnected" };
 
 /** After `Connection.disconnect`: the wallet the user left is remembered as such. */
-const leftTestWallet: Connection.State = { status: "disconnected", left: "test.wallet" };
+const leftTestWallet: Connection.State = { _tag: "Disconnected", left: "test.wallet" };
 
 const connectedTo = (
   wallet: string,
   accounts: readonly [Address.Address, ...Array<Address.Address>],
   chainId = 1,
-): Connection.Connected => ({ status: "connected", wallet, accounts, chainId });
+): Connection.Connected => ({ _tag: "Connected", wallet, accounts, chainId });
 
 /** What storage held: a connection to the test wallet, with alice, on mainnet. */
 const stored: Connection.Reconnecting = {
-  status: "reconnecting",
+  _tag: "Reconnecting",
   wallet: "test.wallet",
   accounts: [alice],
   chainId: 1,
@@ -90,7 +90,7 @@ describe("Connection.connect", () => {
       assert.deepStrictEqual(yield* Connection.get, state);
       assert.deepStrictEqual(states, [
         disconnected,
-        { status: "connecting", wallet: "test.wallet" },
+        { _tag: "Connecting", wallet: "test.wallet" },
         state,
       ]);
       assert.deepStrictEqual(yield* requests(wallet), ["eth_requestAccounts", "eth_chainId"]);
@@ -106,7 +106,7 @@ describe("Connection.connect", () => {
       const connecting = yield* Effect.forkChild(Connection.connect(silent()));
       yield* turn;
       assert.deepStrictEqual(yield* Connection.get, {
-        status: "connecting",
+        _tag: "Connecting",
         wallet: "silent.wallet",
       });
       yield* Fiber.interrupt(connecting);
@@ -126,7 +126,7 @@ describe("Connection.connect", () => {
       assert.strictEqual(error.message, "The user refused to connect");
       assert.deepStrictEqual(states, [
         disconnected,
-        { status: "connecting", wallet: "test.wallet" },
+        { _tag: "Connecting", wallet: "test.wallet" },
         disconnected,
       ]);
       assert.deepStrictEqual(yield* requests(wallet), ["eth_requestAccounts"]);
@@ -246,8 +246,8 @@ describe("Connection.connect", () => {
       assert.deepStrictEqual(yield* Connection.get, state);
       assert.deepStrictEqual(states, [
         disconnected,
-        { status: "connecting", wallet: "silent.wallet" },
-        { status: "connecting", wallet: "test.wallet" },
+        { _tag: "Connecting", wallet: "silent.wallet" },
+        { _tag: "Connecting", wallet: "test.wallet" },
         state,
       ]);
     }).pipe(app(), node()),
@@ -259,7 +259,7 @@ describe("Connection.connect", () => {
       const before = yield* Connection.connect(wallet.wallet);
       const connecting = yield* Effect.forkChild(Connection.connect(silent()));
       yield* turn;
-      assert.strictEqual((yield* Connection.get).status, "connecting");
+      assert.strictEqual((yield* Connection.get)._tag, "Connecting");
       yield* Fiber.interrupt(connecting);
       assert.deepStrictEqual(yield* Connection.get, before);
       assert.deepStrictEqual(yield* listening(wallet), [1, 1, 1]);
@@ -457,7 +457,7 @@ describe("Connection: what the connected wallet says", () => {
       yield* Connection.connect(wallet.wallet);
       yield* wallet.disconnect;
       // not at once: the wallet is asked first, and it answers nothing any more
-      yield* until("disconnected");
+      yield* until("Disconnected");
       yield* turn;
       assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
       assert.deepStrictEqual((yield* requests(wallet)).slice(2), ["eth_accounts"]);
@@ -523,7 +523,7 @@ describe("Connection: what the connected wallet says", () => {
       yield* turn;
       // the other one is being asked still, and the page shows this one as it is
       const during = (account: Address.Address, chainId: number) => ({
-        status: "connecting",
+        _tag: "Connecting",
         wallet: "silent.wallet",
         replaces: connectedTo("test.wallet", [account], chainId),
       });
@@ -546,7 +546,7 @@ describe("Connection: what the connected wallet says", () => {
       yield* turn;
       yield* wallet.disconnect;
       yield* turn;
-      assert.strictEqual((yield* Connection.get).status, "connecting");
+      assert.strictEqual((yield* Connection.get)._tag, "Connecting");
       yield* Fiber.interrupt(connecting);
       assert.deepStrictEqual(yield* Connection.get, disconnected);
     }).pipe(app(), node()),
@@ -646,7 +646,7 @@ describe("Connection.reconnect", () => {
         assert.deepStrictEqual(yield* requests(wallet), ["eth_requestAccounts", "eth_chainId"]);
         const connecting = yield* Effect.forkChild(Connection.connect(silent()));
         yield* turn;
-        assert.strictEqual((yield* Connection.reconnect).status, "connecting");
+        assert.strictEqual((yield* Connection.reconnect)._tag, "Connecting");
         yield* Fiber.interrupt(connecting);
       }).pipe(app(undefined, Wallets.of([wallet.wallet])));
     }).pipe(node()),
@@ -735,7 +735,7 @@ describe("Connection.reconnect", () => {
           yield* turn;
           const reconnecting = yield* Effect.forkChild(Connection.reconnect);
           yield* turn;
-          assert.strictEqual((yield* Connection.get).status, "connecting");
+          assert.strictEqual((yield* Connection.get)._tag, "Connecting");
           assert.deepStrictEqual(yield* requests(wallet), []);
           // a signature is not held up by the prompt of the click
           const session = Connection.Connection.use((connection) => connection.session);
@@ -1039,7 +1039,7 @@ describe("Connection.reconnect", () => {
           // the remembered wallet confirms while the prompt of the other is open
           yield* source.announce(remembered.wallet);
           assert.deepStrictEqual<unknown>(yield* Fiber.join(reconnecting), {
-            status: "connecting",
+            _tag: "Connecting",
             wallet: "picked.wallet",
             replaces: connectedTo("test.wallet", [alice]),
           });
@@ -1700,12 +1700,12 @@ describe("Connection: a chain changed for a signature", () => {
     );
 
   const chainOf = Effect.map(Connection.get, (state) =>
-    state.status === "connected" ? state.chainId : undefined,
+    state._tag === "Connected" ? state.chainId : undefined,
   );
 
   /** The chains of the states, each time one comes. */
   const chains = (states: ReadonlyArray<Connection.State>) =>
-    states.map((state) => (state.status === "connected" ? state.chainId : state.status));
+    states.map((state) => (state._tag === "Connected" ? state.chainId : state._tag));
 
   it.effect("has the chain of a wallet that is brought back at once, and says nothing", () =>
     Effect.gen(function* () {
@@ -1907,7 +1907,7 @@ describe("Connection: a chain changed for a signature", () => {
       assert.include(given[0], "interrupted=true");
       yield* TestClock.adjust("10 seconds");
       assert.deepStrictEqual(yield* Connection.get, {
-        status: "disconnected",
+        _tag: "Disconnected",
         left: "stuck.wallet",
       });
     }).pipe(
@@ -2005,13 +2005,13 @@ describe("Connection.layer", () => {
       const from = (initial: Connection.State) => Connection.get.pipe(app({ initial }));
       assert.deepStrictEqual(yield* from(stored), stored);
       assert.deepStrictEqual(
-        yield* from({ ...stored, status: "connected", accounts: [alice] }),
+        yield* from({ ...stored, _tag: "Connected", accounts: [alice] }),
         stored,
       );
       assert.deepStrictEqual(yield* from(disconnected), disconnected);
       assert.deepStrictEqual(yield* from(leftTestWallet), leftTestWallet);
       // nobody is being asked when a page loads: the wallet is one to ask
-      const connecting = { status: "connecting", wallet: "other.wallet" } as const;
+      const connecting = { _tag: "Connecting", wallet: "other.wallet" } as const;
       assert.deepStrictEqual(yield* from(connecting), { ...disconnected, asked: "other.wallet" });
       assert.deepStrictEqual(yield* from({ ...connecting, replaces: stored }), {
         ...stored,

@@ -5,16 +5,16 @@ import { type Address, Connection } from "../../src/index.ts";
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
 const bob = `0x${"b0".repeat(20)}` as Address.Address;
 
-const disconnected: Connection.State = { status: "disconnected" };
+const disconnected: Connection.State = { _tag: "Disconnected" };
 const reconnecting: Connection.Reconnecting = {
-  status: "reconnecting",
+  _tag: "Reconnecting",
   wallet: "io.metamask",
   accounts: [alice, bob],
   chainId: 8453,
 };
 const connected: Connection.Connected = {
   ...reconnecting,
-  status: "connected",
+  _tag: "Connected",
   accounts: [alice, bob],
 };
 
@@ -152,7 +152,7 @@ describe("Connection.toCookie", () => {
       assert.isAbove(length, 4096 - 51);
       const some = "accounts" in read ? read.accounts : [];
       assert.deepStrictEqual(some, accounts(count).slice(0, some.length));
-      assert.strictEqual(read.status, "reconnecting");
+      assert.strictEqual(read._tag, "Reconnecting");
     }
   });
 
@@ -185,7 +185,7 @@ describe("Connection.fromCookie", () => {
     assert.deepStrictEqual(back(connected), reconnecting);
     assert.deepStrictEqual(back(reconnecting), reconnecting);
     assert.deepStrictEqual(back(disconnected), disconnected);
-    assert.deepStrictEqual(back({ status: "connecting", wallet: "io.metamask" }), {
+    assert.deepStrictEqual(back({ _tag: "Connecting", wallet: "io.metamask" }), {
       ...disconnected,
       asked: "io.metamask",
     });
@@ -226,8 +226,8 @@ describe("Connection.fromCookie", () => {
       assert.deepStrictEqual(Connection.fromCookie(`${mine}; ${name}=${other}`), reconnecting);
       // and it is the cookie when it is the name asked for
       assert.strictEqual(
-        Connection.fromCookie(`${name}=${other}; ${mine}`, { name }).status,
-        "reconnecting",
+        Connection.fromCookie(`${name}=${other}; ${mine}`, { name })._tag,
+        "Reconnecting",
       );
     }
   });
@@ -347,12 +347,12 @@ describe("Connection.fromCookie", () => {
     const forged = (stored: unknown) =>
       Connection.fromCookie(`connection=${encodeURIComponent(JSON.stringify(stored))}`);
     const stored = JSON.parse(Connection.toJson(connected)) as Record<string, unknown>;
-    // anyone can write any address: it reads as `reconnecting`, never as `connected`
+    // anyone can write any address: it reads as `Reconnecting`, never as `Connected`
     assert.deepStrictEqual(forged({ ...stored, accounts: [bob] }), {
       ...reconnecting,
       accounts: [bob],
     });
-    assert.deepStrictEqual(forged({ ...stored, status: "connected" }), reconnecting);
+    assert.deepStrictEqual(forged({ ...stored, _tag: "Connected" }), reconnecting);
     // and what is not a stored connection is nothing
     const nothing = [
       { ...stored, v: 2 },
@@ -363,7 +363,7 @@ describe("Connection.fromCookie", () => {
       connected,
       [stored],
       null,
-      "connected",
+      "Connected",
     ];
     for (const value of nothing) assert.deepStrictEqual(forged(value), disconnected);
     const text = (json: string) => Connection.fromCookie(`connection=${encodeURIComponent(json)}`);
@@ -381,7 +381,7 @@ describe("Connection.fromCookie", () => {
     ([text, name]) => {
       for (const cookies of [text, `connection=${text}`, `${text}; connection=${value}`]) {
         const state = Connection.fromCookie(cookies, { name });
-        assert.include(["disconnected", "reconnecting"], state.status);
+        assert.include(["Disconnected", "Reconnecting"], state._tag);
       }
       assert.isString(Connection.toCookie(connected, { name, path: text, domain: text }));
     },
@@ -395,13 +395,13 @@ describe("Connection.fromCookie", () => {
       Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 ** 32 })),
     ],
     ([wallet, name, chainId]) => {
-      const state: Connection.State = { status: "connected", wallet, accounts: [bob], chainId };
+      const state: Connection.State = { _tag: "Connected", wallet, accounts: [bob], chainId };
       const cookie = Connection.toCookie(state, { name });
       assert.lengthOf(attributes(cookie), 3);
       // between two cookies whose names no name is written as: a `/` is always encoded
       assert.deepStrictEqual(Connection.fromCookie(`/a=1; ${kept(cookie)}; /b=2`, { name }), {
         ...state,
-        status: "reconnecting",
+        _tag: "Reconnecting",
       });
     },
   );

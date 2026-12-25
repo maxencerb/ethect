@@ -29,23 +29,20 @@ The `ethect.tsx` of [Let the user pick a wallet](/guides/wallet-selection/#the-s
 `Account` then shows the connection. Its `WalletPicker.tsx` is the one of
 [Let the user pick a wallet](/guides/wallet-selection/).
 
-```tsx title="Account.tsx" {8,20-22,26-33} uses="guides/wallet-selection/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
+```tsx title="Account.tsx" {8,17-19,23-30} uses="guides/wallet-selection/ethect.tsx,guides/wallet-selection/WalletPicker.tsx"
 import { Address, Connection } from "@ethect/core";
 import { run, useConnection, useWallets } from "./ethect";
 import { WalletPicker } from "./WalletPicker";
 
 export function Account() {
-  const connection = useConnection({ status: "disconnected" });
+  const connection = useConnection({ _tag: "Disconnected" });
   // The wallet the page runs inside, if there is one.
   const host = useWallets().find((wallet) => wallet.host);
 
-  if (
-    connection.status === "connecting" ||
-    connection.status === "reconnecting"
-  ) {
+  if (connection._tag === "Connecting" || connection._tag === "Reconnecting") {
     return <p>Connecting…</p>;
   }
-  if (connection.status === "connected") {
+  if (connection._tag === "Connected") {
     return (
       <p>
         {Address.checksum(connection.accounts[0])}{" "}
@@ -75,13 +72,13 @@ The wallet the page runs inside is its **host**. In the list of wallets, it has 
 | --- | --- |
 | is in a wallet that already gave it an account | connects it, with no prompt |
 | is in a wallet for the first time | asks for an account: the wallet prompts |
-| is in a wallet its user left | asks nothing: the state stays `disconnected` |
+| is in a wallet its user left | asks nothing: the state stays `Disconnected` |
 | is in a wallet, and remembers another one | connects the wallet it is in |
 | is in a browser, and remembers a wallet | connects the remembered wallet, with no prompt |
-| is in a browser, and remembers the wallet it was in | waits for nothing: the state is `disconnected` |
-| is in a browser, and remembers none | does nothing: the state is `disconnected` |
+| is in a browser, and remembers the wallet it was in | waits for nothing: the state is `Disconnected` |
+| is in a browser, and remembers none | does nothing: the state is `Disconnected` |
 
-While the host is asked, the state is `connecting`, or still `reconnecting` when the host is also
+While the host is asked, the state is `Connecting`, or still `Reconnecting` when the host is also
 the wallet of the last visit. Show that instead of a button.
 
 :::note[The prompt]
@@ -92,7 +89,7 @@ give a new page no account before their user agrees.
 ## When the user says no
 
 A user can refuse the prompt, or click Disconnect later. The state then names the wallet they left:
-`{ status: "disconnected", left: "io.metamask.mobile" }`.
+`{ _tag: "Disconnected", left: "io.metamask.mobile" }`.
 
 `reconnect` does not ask that wallet again. A click on your button does, and clears `left`.
 
@@ -176,7 +173,7 @@ it.effect("a user who refuses is not asked again", () =>
   Effect.gen(function* () {
     const refused = yield* Connection.reconnect;
     assert.deepStrictEqual(refused, {
-      status: "disconnected",
+      _tag: "Disconnected",
       left: "com.example.wallet",
     });
     yield* Connection.reconnect;
@@ -195,15 +192,15 @@ it.effect("a user who refuses is not asked again", () =>
 <Requests>
   <Phase when="the page opens">
     <Request to="program">finds the wallet with `host: true` in the list</Request>
-    <Case when="the user left it" gives="`disconnected`">nothing is asked</Case>
-    <Request to="program" gives="`connecting`">the state</Request>
+    <Case when="the user left it" gives="`Disconnected`">nothing is asked</Case>
+    <Request to="program" gives="`Connecting`">the state</Request>
     <Request to="wallet" method="eth_accounts">no prompt</Request>
     <Case when="no account">
       <Request to="wallet" method="eth_requestAccounts">the wallet prompts, and is waited for</Request>
-      <Case when="4001" gives="`disconnected`, with `left`" />
+      <Case when="4001" gives="`Disconnected`, with `left`" />
     </Case>
     <Request to="wallet" method="eth_chainId" />
-    <Request to="program" gives="`connected`">the state</Request>
+    <Request to="program" gives="`Connected`">the state</Request>
   </Phase>
   <Phase when="the wallet fails, or does not answer in 2 s without a prompt">
     <Request to="program">goes on with the remembered wallet, as in any browser</Request>
@@ -213,8 +210,8 @@ it.effect("a user who refuses is not asked again", () =>
 A host that fails, or that does not answer, is one warning in the log, with why.
 
 Some apps announce their wallet after the page has loaded, and some take longer than 2 seconds to
-answer. The state is `disconnected` until then. The host is connected when it answers, if the user did
-nothing meanwhile. After a click on another wallet, refused or cancelled too, it stays `disconnected`.
+answer. The state is `Disconnected` until then. The host is connected when it answers, if the user did
+nothing meanwhile. After a click on another wallet, refused or cancelled too, it stays `Disconnected`.
 
 `host` says which wallet to ask. It proves nothing about the user or the app, since any page or
 extension can set these marks. A user proves that an account is theirs when they

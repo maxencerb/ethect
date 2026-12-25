@@ -63,14 +63,14 @@ describe("Siwe.connect", () => {
       yield* turn;
       assert.deepStrictEqual(signed, { message, signature: ofConnect });
       const connected = {
-        status: "connected",
+        _tag: "Connected",
         wallet: "one.wallet",
         accounts: [alice],
         chainId: 1,
       };
       assert.deepStrictEqual<ReadonlyArray<unknown>>(states, [
-        { status: "disconnected" },
-        { status: "connecting", wallet: "one.wallet" },
+        { _tag: "Disconnected" },
+        { _tag: "Connecting", wallet: "one.wallet" },
         connected,
       ]);
       assert.deepStrictEqual(asked(provider), IN_ONE);
@@ -254,7 +254,7 @@ describe("Siwe.connect", () => {
       assert.strictEqual(tagged(error), "SignerRejected");
       assert.strictEqual(error.message, "The user refused to connect");
       assert.deepStrictEqual(asked(first), ["wallet_connect"]);
-      assert.deepStrictEqual(yield* Connection.get, { status: "disconnected" });
+      assert.deepStrictEqual(yield* Connection.get, { _tag: "Disconnected" });
 
       // connected with the first prompt, and not signed in with the second
       const asking = user("personal_sign");
@@ -267,7 +267,7 @@ describe("Siwe.connect", () => {
       const refused = yield* Effect.flip(Siwe.connect(wallet.wallet, fields));
       assert.strictEqual(tagged(refused), "SignerRejected");
       assert.deepStrictEqual(asking.prompts, ["eth_requestAccounts", "personal_sign"]);
-      assert.strictEqual((yield* Connection.get).status, "connected");
+      assert.strictEqual((yield* Connection.get)._tag, "Connected");
     }).pipe(app(), node()),
   );
 
@@ -290,13 +290,13 @@ describe("Siwe.connect", () => {
           Siwe.connect(listed("silent.wallet", provider), fields),
         );
         yield* turn;
-        assert.strictEqual((yield* Connection.get).status, "connecting");
+        assert.strictEqual((yield* Connection.get)._tag, "Connecting");
         yield* Connection.disconnect;
         yield* turn;
         assert.isTrue(interrupted(connecting));
         yield* Fiber.interrupt(connecting);
         assert.deepStrictEqual(yield* Connection.get, {
-          status: "disconnected",
+          _tag: "Disconnected",
           left: "silent.wallet",
         });
       }).pipe(app(), node()),
@@ -319,13 +319,13 @@ describe("Siwe.connect", () => {
 
 describe("Siwe.connect, with the wallet the page is opened in", () => {
   const connected = {
-    status: "connected",
+    _tag: "Connected",
     wallet: "host.wallet",
     accounts: [alice],
     chainId: 1,
     host: true,
   };
-  const left = { status: "disconnected", left: "host.wallet" };
+  const left = { _tag: "Disconnected", left: "host.wallet" };
 
   /** A host the page is new to: it gives no account until its user said yes to a prompt. */
   const hosting = (answers: {
@@ -362,7 +362,7 @@ describe("Siwe.connect, with the wallet the page is opened in", () => {
         assert.deepStrictEqual(signed, { message, signature: ofConnect });
         assert.deepStrictEqual<unknown>(yield* Connection.reconnect, connected);
         yield* turn;
-        const connecting = { ...left, status: "connecting", wallet: "host.wallet" };
+        const connecting = { ...left, _tag: "Connecting", wallet: "host.wallet" };
         assert.deepStrictEqual<ReadonlyArray<unknown>>(states, [
           left,
           connecting,
@@ -372,7 +372,7 @@ describe("Siwe.connect, with the wallet the page is opened in", () => {
         ]);
         assert.deepStrictEqual(asked(provider), ["wallet_connect", ...IN_ONE]);
       }).pipe(
-        app({ initial: { status: "disconnected", left: "host.wallet" } }, Wallets.of([wallet])),
+        app({ initial: { _tag: "Disconnected", left: "host.wallet" } }, Wallets.of([wallet])),
       );
     }).pipe(node()),
   );
@@ -468,7 +468,7 @@ describe("Siwe.connect, given up half way", () => {
       yield* Fiber.interrupt(click);
       yield* turn;
       assert.deepStrictEqual(events, ["wallet_connect", "cancel"]);
-      assert.deepStrictEqual(yield* Connection.get, { status: "disconnected" });
+      assert.deepStrictEqual(yield* Connection.get, { _tag: "Disconnected" });
     }).pipe(app(), node()),
   );
 
@@ -481,7 +481,7 @@ describe("Siwe.connect, given up half way", () => {
       yield* Fiber.interrupt(click); // who gives up does not wait for the popup to close
       yield* turn;
       assert.deepStrictEqual(events, ["personal_sign", "cancel"]);
-      assert.strictEqual((yield* Connection.get).status, "connected");
+      assert.strictEqual((yield* Connection.get)._tag, "Connected");
     }).pipe(app(), node()),
   );
 
@@ -496,7 +496,7 @@ describe("Siwe.connect, given up half way", () => {
       // it was connected: the wallet that takes its place ends that
       assert.deepStrictEqual(events, ["personal_sign", "cancel", "disconnect"]);
       assert.strictEqual(signed.signature, ofPersonalSign);
-      assert.deepInclude(yield* Connection.get, { status: "connected", wallet: "other" });
+      assert.deepInclude(yield* Connection.get, { _tag: "Connected", wallet: "other" });
     }).pipe(app(), node()),
   );
 
@@ -526,7 +526,7 @@ describe("Siwe.connect, given up half way", () => {
       yield* turn;
       assert.isTrue(interrupted(click));
       assert.deepStrictEqual(events, ["personal_sign", "cancel", "disconnect"]);
-      assert.deepStrictEqual(yield* Connection.get, { status: "disconnected", left: "popup" });
+      assert.deepStrictEqual(yield* Connection.get, { _tag: "Disconnected", left: "popup" });
     }).pipe(app(), node()),
   );
 

@@ -89,14 +89,14 @@ const around = (page: TestSafe.TestSafe, queue = page.queue): Around =>
   Layer.merge(page.layer, queue);
 
 const connected = (renders: ReadonlyArray<Connection.State>) =>
-  eventually(() => last(renders).status === "connected");
+  eventually(() => last(renders)._tag === "Connected");
 
 /** The app, with this page around it, once it has run the last line of its `ethect.tsx`. */
 const opened = (page: Around, browser: Layer.Layer<Wallets.Wallets> = Wallets.of([])) =>
   Effect.gen(function* () {
     const app = yield* ethect(Wallets.all(SafeApp.wallets, browser).pipe(Layer.provideMerge(page)));
     app.fork(Connection.reconnect);
-    return { app, connection: app.useConnection({ status: "disconnected" }) };
+    return { app, connection: app.useConnection({ _tag: "Disconnected" }) };
   });
 
 /** The same, once the Safe is connected. */
@@ -177,7 +177,7 @@ anvil("guides/inside-a-safe", (it) => {
       yield* Effect.gen(function* () {
         const { app, connection } = yield* loaded(around(page));
         assert.deepStrictEqual(last(connection.renders), {
-          status: "connected",
+          _tag: "Connected",
           wallet: "safe",
           accounts: [page.address],
           chainId: 31337,

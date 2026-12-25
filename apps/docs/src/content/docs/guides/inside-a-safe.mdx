@@ -451,7 +451,7 @@ only, and sends nothing to any other site.
 <Requests>
   <Phase when="the page opens">
     <Request to="wallet" label="Safe{Wallet}" method="getSafeInfo" repeat="until it answers. In a browser that does not name the site around, the app goes on after 2 s">which Safe, which chain, which owners</Request>
-    <Request to="program" gives="`connected`">the state, with the Safe as the account</Request>
+    <Request to="program" gives="`Connected`">the state, with the Safe as the account</Request>
   </Phase>
   <Phase when="`Safe.waiting(safe)`">
     <Request to="node" method="eth_call">the owners, the threshold and the nonce of the Safe</Request>

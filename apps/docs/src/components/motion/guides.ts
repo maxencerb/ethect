@@ -997,7 +997,7 @@ export const guides = {
         },
         names: ["Find", "Ask", "Prompt", "Connect"],
         steps: [
-          ["Program", "Find the wallet with `host: true` and set `connecting`.", "Find host"],
+          ["Program", "Find the wallet with `host: true` and set `Connecting`.", "Find host"],
           [
             "Wallet",
             "Answer `eth_accounts` with `[]`: this page is new to the wallet.",
@@ -1008,7 +1008,7 @@ export const guides = {
             "Prompt with `eth_requestAccounts`, and the user approves.",
             "eth_requestAccounts",
           ],
-          ["Wallet", "Answer `eth_chainId`. The state is `connected`.", "Connected"],
+          ["Wallet", "Answer `eth_chainId`. The state is `Connected`.", "Connected"],
         ],
       },
       {
@@ -1025,7 +1025,7 @@ export const guides = {
         names: ["Prompt", "Keep", "Reopen"],
         steps: [
           ["Wallet", "The user refuses `eth_requestAccounts`.", "4001"],
-          ["Program", "Set `disconnected`, with the wallet as `left`.", "State: disconnected"],
+          ["Program", "Set `Disconnected`, with the wallet as `left`.", "State: Disconnected"],
           [
             "Program",
             "With the state in a cookie, `reconnect` finds the host in `left`. It asks nothing until a click.",
@@ -1548,7 +1548,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "The server shows the cookie’s unverified account as `reconnecting`.",
+            "The server shows the cookie’s unverified account as `Reconnecting`.",
             "Cookie hint",
           ],
           [
@@ -1563,7 +1563,7 @@ export const guides = {
           ],
           [
             "Program",
-            "Show `connected` with the wallet’s current account, even if it changed.",
+            "Show `Connected` with the wallet’s current account, even if it changed.",
             "Account confirmed",
           ],
           [
@@ -1588,7 +1588,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "The cookie names a wallet, so the first render shows `reconnecting`.",
+            "The cookie names a wallet, so the first render shows `Reconnecting`.",
             "Reconnecting",
           ],
           [
@@ -1598,7 +1598,7 @@ export const guides = {
           ],
           [
             "Program",
-            '`reconnect` settles on `disconnected`. The cookie now holds `{"v":1}`.',
+            '`reconnect` settles on `Disconnected`. The cookie now holds `{"v":1}`.',
             "Disconnected",
           ],
         ],
@@ -2177,7 +2177,7 @@ export const guides = {
             "`Wallets.browser` listens for announcements before requesting providers.",
             "Discover wallets",
           ],
-          ["Program", "A click sets `connecting` with the chosen wallet’s ID.", "Connecting"],
+          ["Program", "A click sets `Connecting` with the chosen wallet’s ID.", "Connecting"],
           [
             "Wallet",
             "Only the chosen wallet prompts for `eth_requestAccounts`.",
@@ -2206,7 +2206,7 @@ export const guides = {
             [7.5, "local", "Pick again", "A or B"],
           ],
           slots: [
-            ["App state", [0, "disconnected"], [1, "connecting"], [6, "disconnected"]],
+            ["App state", [0, "Disconnected"], [1, "Connecting"], [6, "Disconnected"]],
             ["Access", [0, "None"], [4.6, "Declined"]],
           ],
         },

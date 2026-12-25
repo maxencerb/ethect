@@ -41,9 +41,9 @@ with that one. An app that sends as well builds its signer with
 
 | The [state](/reference/connection/state/) | `accounts` | `signMessage`, `signTypedData` |
 | --- | --- | --- |
-| `connected` | the state's accounts | go to that wallet, through [`Signing.wallet`](/reference/signing/wallet/) built for its provider |
-| `reconnecting` | the state's accounts | `SignerError` `Disconnected` |
-| `disconnected`, `connecting` | `SignerError` `Disconnected` | `SignerError` `Disconnected` |
+| `Connected` | the state's accounts | go to that wallet, through [`Signing.wallet`](/reference/signing/wallet/) built for its provider |
+| `Reconnecting` | the state's accounts | `SignerError` `Disconnected` |
+| `Disconnected`, `Connecting` | `SignerError` `Disconnected` | `SignerError` `Disconnected` |
 
 Before any of these failures, a [`reconnect`](/reference/connection/connect/#reconnect) that runs is
 waited for, and the row is that of the state it ends in.
@@ -95,8 +95,8 @@ const Strict = Signing.connected({ onWrongChain: "fail" });
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SignerError` | `Disconnected` | no wallet is connected: the state is `disconnected` or `connecting`, or it is `reconnecting` and no `reconnect` runs |
-| `SignerError` | `Unauthorized` | `Signer.address`, and the stored connection of a `reconnecting` state has no account |
+| `SignerError` | `Disconnected` | no wallet is connected: the state is `Disconnected` or `Connecting`, or it is `Reconnecting` and no `reconnect` runs |
+| `SignerError` | `Unauthorized` | `Signer.address`, and the stored connection of a `Reconnecting` state has no account |
 | anything [`Signing.wallet`](/reference/signing/wallet/#errors) fails with | | the connected wallet answered it |
 
 ## Under the hood
@@ -111,12 +111,12 @@ The `Connection` is asked which wallet is connected. The wallet is asked the res
     <Request to="program">nothing: no wallet is asked, no listener</Request>
   </Phase>
   <Phase when="`accounts`">
-    <Request to="program">the accounts of a `connected` or `reconnecting` state. No request</Request>
+    <Request to="program">the accounts of a `Connected` or `Reconnecting` state. No request</Request>
     <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="anything else" fails='`SignerError` `Disconnected`' />
   </Phase>
   <Phase when="`signMessage`, `signTypedData`">
-    <Case when="the state is `connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signing.wallet`</Case>
+    <Case when="the state is `Connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signing.wallet`</Case>
     <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="anything else" fails='`SignerError` `Disconnected`' />
   </Phase>

@@ -86,26 +86,26 @@ describe("types of Connection", () => {
     void Connection.layer({ initial: '{"v":1}' });
   });
 
-  it("is a state that tells its four cases apart by `status`", () => {
+  it("is a state that tells its four cases apart by `_tag`", () => {
     expectTypeOf(Connection.get).toEqualTypeOf<
       Effect.Effect<Connection.State, never, Connection.Connection>
     >();
     expectTypeOf(Connection.changes).toEqualTypeOf<
       Stream.Stream<Connection.State, never, Connection.Connection>
     >();
-    expectTypeOf<Connection.State["status"]>().toEqualTypeOf<
-      "disconnected" | "connecting" | "reconnecting" | "connected"
+    expectTypeOf<Connection.State["_tag"]>().toEqualTypeOf<
+      "Disconnected" | "Connecting" | "Reconnecting" | "Connected"
     >();
-    if (state.status === "connected") {
+    if (state._tag === "Connected") {
       // a connection has an account: the first needs no check
       expectTypeOf(state.accounts[0]).toEqualTypeOf<Address.Address>();
       expectTypeOf(state.chainId).toEqualTypeOf<number>();
     }
-    if (state.status === "reconnecting") {
+    if (state._tag === "Reconnecting") {
       // what storage held may have none
       expectTypeOf(state.accounts[0]).toEqualTypeOf<Address.Address | undefined>();
     }
-    if (state.status === "connecting") {
+    if (state._tag === "Connecting") {
       expectTypeOf(state).toEqualTypeOf<Connection.Connecting>();
       // @ts-expect-error a wallet that is being asked has given no account yet
       void state.accounts;

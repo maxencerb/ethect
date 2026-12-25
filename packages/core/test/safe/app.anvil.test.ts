@@ -71,7 +71,7 @@ anvil("An app in a Safe", (it) => {
       yield* opened(page)(
         Effect.gen(function* () {
           assert.deepStrictEqual(yield* Connection.get, {
-            status: "connected",
+            _tag: "Connected",
             wallet: "safe",
             accounts: [page.address],
             chainId: 31337,

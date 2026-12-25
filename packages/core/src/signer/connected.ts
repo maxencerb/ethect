@@ -3,8 +3,8 @@
  *
  * | The state          | `accounts`                     | Everything else                                   |
  * | ------------------ | ------------------------------ | ------------------------------------------------- |
- * | `connected`        | the state's accounts           | the signer of that wallet, built for its provider |
- * | `reconnecting`     | the state's accounts           | as below                                          |
+ * | `Connected`        | the state's accounts           | the signer of that wallet, built for its provider |
+ * | `Reconnecting`     | the state's accounts           | as below                                          |
  * | a `reconnect` runs | waits for it, then as it ended | the same                                          |
  * | the user connects  | `SignerError` `Disconnected`   | the same. The wallet that is still connected      |
  * | another wallet     |                                | says what became of what it sent: `status`        |
@@ -50,7 +50,7 @@ const following = <A>(
     const current = Effect.flatMap(connection.session, of);
     const accountsOr = <E, R>(otherwise: Effect.Effect<ReadonlyArray<Address>, E, R>) =>
       Effect.flatMap(connection.get, (state) =>
-        state.status === "connected" || state.status === "reconnecting"
+        state._tag === "Connected" || state._tag === "Reconnecting"
           ? Effect.succeed(state.accounts)
           : otherwise,
       );

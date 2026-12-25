@@ -112,8 +112,8 @@ export const layer = (
         const found = new Map<string, Effect.Effect<Listed | undefined>>();
         // One that was stored may have it open without having been confirmed, or asked, here.
         const stored = [unanswered];
-        if (settled.status !== "connected") stored.push(settled.asked);
-        if (settled.status === "reconnecting") stored.push(settled.wallet);
+        if (settled._tag !== "Connected") stored.push(settled.asked);
+        if (settled._tag === "Reconnecting") stored.push(settled.wallet);
         for (const wanted of stored) {
           if (wanted === undefined) continue;
           found.set(
@@ -136,7 +136,7 @@ export const layer = (
        */
       const says = (session: Open, to: (connected: Connected) => Connected) =>
         change((now) =>
-          now.session === session && now.settled.status === "connected"
+          now.session === session && now.settled._tag === "Connected"
             ? { ...now, settled: to(now.settled) }
             : now,
         );
@@ -148,7 +148,7 @@ export const layer = (
       const answered = (session: Open, chainId: number) =>
         change((now) =>
           now.session === session &&
-          now.settled.status === "connected" &&
+          now.settled._tag === "Connected" &&
           now.settled.chainId !== chainId
             ? { ...now, settled: { ...now.settled, chainId }, unsaid: (now.unsaid ?? 0) + 1 }
             : now,
@@ -162,7 +162,7 @@ export const layer = (
        */
       const moved = Effect.fnUntraced(function* (session: Open, chainId: number) {
         const before = yield* SubscriptionRef.modify(kept, (now): [number | undefined, Kept] => {
-          if (now.session !== session || now.settled.status !== "connected") {
+          if (now.session !== session || now.settled._tag !== "Connected") {
             return [undefined, now];
           }
           const { settled, unsaid = 0 } = now;
@@ -180,7 +180,7 @@ export const layer = (
           change((now) =>
             // Unless the wallet said something else meanwhile.
             now.session === session &&
-            now.settled.status === "connected" &&
+            now.settled._tag === "Connected" &&
             now.settled.chainId === before
               ? {
                   ...now,
@@ -387,7 +387,7 @@ export const layer = (
         );
         const attempt = Effect.acquireUseRelease(
           change((now) => {
-            const left = now.settled.status === "disconnected" ? now.settled.left : undefined;
+            const left = now.settled._tag === "Disconnected" ? now.settled.left : undefined;
             asking = { wallet, left };
             return {
               ...(over === undefined ? now : settle(now, over.from, over.settled)),
@@ -509,18 +509,18 @@ export const layer = (
       const current: Effect.Effect<Open, SignerError> = Effect.suspend(() => {
         const now = SubscriptionRef.getUnsafe(kept);
         const state = shown(now);
-        if (state.status === "connected" && now.session !== undefined) {
+        if (state._tag === "Connected" && now.session !== undefined) {
           return Effect.succeed(now.session);
         }
         // Then as the reconnection ended. A wallet the user picked meanwhile is not its to wait
         // for.
         const running = reconnection.running();
-        if (running !== undefined && (state.status === "reconnecting" || !reconnection.stopped())) {
+        if (running !== undefined && (state._tag === "Reconnecting" || !reconnection.stopped())) {
           return Effect.andThen(Fiber.await(running), current);
         }
-        if (state.status === "connecting") return Effect.fail(beingAsked());
+        if (state._tag === "Connecting") return Effect.fail(beingAsked());
         return Effect.fail(
-          state.status === "reconnecting"
+          state._tag === "Reconnecting"
             ? noWallet(
                 `the connection to ${state.wallet} is not confirmed, which Connection.reconnect does`,
               )

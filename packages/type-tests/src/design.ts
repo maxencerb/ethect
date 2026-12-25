@@ -630,7 +630,7 @@ export const depositOnBase = deposit(100n).pipe(Transport.on(8453));
 // Or the chain the wallet is on. One the app has no node for fails with `TransportUnknownChain`.
 export const onWalletChain = Effect.gen(function* () {
   const state = yield* Connection.get;
-  if (state.status !== "connected") return Option.none<bigint>();
+  if (state._tag !== "Connected") return Option.none<bigint>();
   const balance = yield* Erc20(USDC).balanceOf(user).pipe(Transport.on(state.chainId));
   return Option.some(balance);
 });
@@ -653,7 +653,7 @@ export const Server = (cookie: string | undefined) =>
 export const picker = (show: (wallets: ReadonlyArray<Wallets.Wallet>) => void) =>
   Wallets.changes.pipe(Stream.runForEach((wallets) => Effect.sync(() => show(wallets))));
 
-// A click on a wallet: it prompts, and the state becomes `connected`.
+// A click on a wallet: it prompts, and the state becomes `Connected`.
 export const onPick = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
     Effect.catchTag("SignerRejected", () => Connection.get), // the user closed the prompt
@@ -674,7 +674,7 @@ export const persist = Connection.changes.pipe(
 // Rendering, on the server or in the browser: the account comes from the state.
 export const header = Effect.gen(function* () {
   const state = yield* Connection.get;
-  if (state.status === "disconnected" || state.status === "connecting") return "Connect";
+  if (state._tag === "Disconnected" || state._tag === "Connecting") return "Connect";
   const [account] = state.accounts;
   if (account === undefined) return "Connect";
   const balance = yield* Erc20(USDC).balanceOf(account);

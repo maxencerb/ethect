@@ -22,7 +22,7 @@ const program = Effect.gen(function* () {
   // no wallet is installed
   if (wallet === undefined) return yield* Connection.get;
   return yield* Connection.connect(wallet); // the wallet prompts
-  // { status: "connected", wallet: "io.metamask",
+  // { _tag: "Connected", wallet: "io.metamask",
   //   accounts: ["0x…"], chainId: 1 }
 }).pipe(
   // the user closed the prompt: the state is as it was
@@ -51,7 +51,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.toJson(state)`](/reference/connection/json/) | function | The state as text, for local storage or a framework that holds the cookie. |
 | [`Connection.fromJson(text)`](/reference/connection/json/#fromjson) | function | Reads it back. It never fails. |
 | [`Connection.Connection`](#the-service) | service | The connection: what the functions above go to. |
-| [`Connection.State`](/reference/connection/state/) | type | Any of the four states below. |
+| [`Connection.State`](/reference/connection/state/) | type, schema | Any of the four states below. |
 | [`Connection.Session`](#session) | type | The connected wallet, for as long as it is: its `provider` and a `scope`. |
 
 ## The three pieces
@@ -64,12 +64,12 @@ Each is a layer, and each needs the one above it:
 
 ## The states
 
-| Type | `status` | Holds |
+| Type | `_tag` | Holds |
 | --- | --- | --- |
-| `Connection.Disconnected` | `"disconnected"` | `left`: the wallet the user left, if any. `asked`, from storage: the wallet that was being asked |
-| `Connection.Connecting` | `"connecting"` | `wallet`: the one that is being asked. `replaces`: the connection it takes the place of, if any. `left`, as before |
-| `Connection.Reconnecting` | `"reconnecting"` | `wallet`, `accounts`, `chainId`: read from storage, not confirmed by the wallet yet |
-| `Connection.Connected` | `"connected"` | `wallet`, `accounts` with the active one first, `chainId` |
+| `Connection.Disconnected` | `"Disconnected"` | `left`: the wallet the user left, if any. `asked`, from storage: the wallet that was being asked |
+| `Connection.Connecting` | `"Connecting"` | `wallet`: the one that is being asked. `replaces`: the connection it takes the place of, if any. `left`, as before |
+| `Connection.Reconnecting` | `"Reconnecting"` | `wallet`, `accounts`, `chainId`: read from storage, not confirmed by the wallet yet |
+| `Connection.Connected` | `"Connected"` | `wallet`, `accounts` with the active one first, `chainId` |
 
 [`Connection.State`](/reference/connection/state/) says what moves the state from one to the
 other.

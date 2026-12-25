@@ -17,7 +17,7 @@ import { alice, approving, bob, scan } from "../harness/wallet.ts";
 const page = (
   relay: Relay.Relay["Service"],
   kept: KeyValueStore.KeyValueStore,
-  initial: Connection.State = { status: "disconnected" },
+  initial: Connection.State = { _tag: "Disconnected" },
 ) =>
   Connection.layer({ initial }).pipe(
     Layer.provideMerge(WalletConnect.wallets),
@@ -65,18 +65,18 @@ describe("WalletConnect as a wallet of the list", () => {
         });
         const connected = yield* Fiber.join(connecting);
         assert.deepStrictEqual(connected, {
-          status: "connected",
+          _tag: "Connected",
           wallet: WalletConnect.id,
           accounts: [alice.toLowerCase() as Address.Address, bob.toLowerCase() as Address.Address],
           chainId: 1,
         });
 
         yield* phone.event("chainChanged", 8453, "eip155:8453");
-        const moved = yield* state((now) => now.status === "connected" && now.chainId === 8453);
-        assert.strictEqual(moved.status, "connected");
+        const moved = yield* state((now) => now._tag === "Connected" && now.chainId === 8453);
+        assert.strictEqual(moved._tag, "Connected");
 
         yield* Effect.forkChild(phone.ask("wc_sessionDelete", { code: 6000, message: "" }));
-        yield* state(({ status }) => status === "disconnected");
+        yield* state(({ _tag }) => _tag === "Disconnected");
       }).pipe(Effect.provide(page(relay, yield* store)));
     }),
   );
@@ -97,7 +97,7 @@ describe("WalletConnect as a wallet of the list", () => {
         // no code is shown: the session is the one of the last visit
         const connected = yield* Connection.reconnect;
         assert.deepStrictEqual(connected, {
-          status: "connected",
+          _tag: "Connected",
           wallet: WalletConnect.id,
           accounts: [alice.toLowerCase() as Address.Address],
           chainId: 1,
@@ -108,7 +108,7 @@ describe("WalletConnect as a wallet of the list", () => {
       }).pipe(
         Effect.provide(
           page(relay, kept, {
-            status: "reconnecting",
+            _tag: "Reconnecting",
             wallet: WalletConnect.id,
             accounts: [alice.toLowerCase() as Address.Address],
             chainId: 1,
@@ -132,7 +132,7 @@ describe("WalletConnect as a wallet of the list", () => {
           assert.deepStrictEqual(yield* Queue.take(states), before);
 
           const closing = yield* Effect.forkChild(connect);
-          assert.strictEqual((yield* Queue.take(states)).status, "connecting");
+          assert.strictEqual((yield* Queue.take(states))._tag, "Connecting");
           yield* (yield* code).cancel;
           const exit = yield* Fiber.await(closing);
           assert(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause));
@@ -154,7 +154,7 @@ describe("WalletConnect as a wallet of the list", () => {
         const proposal = yield* scan(relay, (yield* code).uri);
         yield* proposal.reject({ code: 5000, message: "User rejected." });
         assert.strictEqual((yield* Fiber.join(refusing))._tag, "SignerRejected");
-        assert.strictEqual((yield* Connection.get).status, "disconnected");
+        assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
       }).pipe(Effect.provide(page(relay, yield* store)));
     }),
   );
@@ -177,7 +177,7 @@ describe("WalletConnect as a wallet of the list", () => {
               .catch((error) => Deferred.doneUnsafe(script, Exit.fail(error)));
           });
           yield* Effect.forkChild(connect);
-          yield* state(({ status }) => status === "connecting");
+          yield* state(({ _tag }) => _tag === "Connecting");
           const { uri } = yield* code;
 
           yield* Connection.disconnect;
@@ -196,7 +196,7 @@ describe("WalletConnect as a wallet of the list", () => {
           const next = yield* code;
           assert.notStrictEqual(next.uri, uri);
           yield* (yield* scan(relay, next.uri)).approve({ namespaces: approving([1]) });
-          assert.strictEqual((yield* Fiber.join(again)).status, "connected");
+          assert.strictEqual((yield* Fiber.join(again))._tag, "Connected");
           assert.strictEqual((yield* WalletConnect.sessions).length, 1);
         }).pipe(Effect.provide(page(relay, yield* store)));
       }),
@@ -223,7 +223,7 @@ describe("WalletConnect as a wallet of the list", () => {
         assert.deepStrictEqual(yield* Deferred.await(given), [alice]);
 
         yield* Effect.forkChild(phone.ask("wc_sessionDelete", { code: 6000, message: "" }));
-        yield* state(({ status }) => status === "disconnected");
+        yield* state(({ _tag }) => _tag === "Disconnected");
         const closing = yield* Effect.forkChild(connect);
         yield* (yield* code).cancel;
         assert.isTrue(Exit.isFailure(yield* Fiber.await(closing)));
@@ -273,7 +273,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* Effect.forkScoped(
           Stream.runForEach(Connection.changes, (state) => Queue.offer(states, state)),
         );
-        assert.strictEqual((yield* Queue.take(states)).status, "disconnected");
+        assert.strictEqual((yield* Queue.take(states))._tag, "Disconnected");
 
         const connecting = yield* Effect.forkChild(connect);
         const phone = yield* (yield* scan(relay, (yield* code).uri)).approve({
@@ -286,11 +286,11 @@ describe("WalletConnect as a wallet of the list", () => {
         ]);
         // the connection hears of nothing but its wallet: a new entry of the list is no event of it
         yield* phone.event("chainChanged", 8453, "eip155:8453");
-        yield* state((now) => now.status === "connected" && now.chainId === 8453);
+        yield* state((now) => now._tag === "Connected" && now.chainId === 8453);
         const seen = yield* Queue.takeAll(states);
         assert.deepStrictEqual(
-          seen.map(({ status }) => status),
-          ["connecting", "connected", "connected"],
+          seen.map(({ _tag }) => _tag),
+          ["Connecting", "Connected", "Connected"],
         );
         assert.strictEqual(yield* Queue.size(lists), 0);
       }).pipe(Effect.scoped, Effect.provide(page(relay, kept)));
@@ -368,7 +368,7 @@ describe("WalletConnect as a wallet of the list", () => {
         assert.strictEqual(entry?.name, "First");
 
         yield* Effect.forkChild(first.ask("wc_sessionDelete", { code: 6000, message: "" }));
-        yield* state(({ status }) => status === "disconnected");
+        yield* state(({ _tag }) => _tag === "Disconnected");
         yield* named("Second");
       }).pipe(Effect.provide(page(relay, yield* store)));
     }),
@@ -434,7 +434,7 @@ describe("WalletConnect as a wallet of the list", () => {
         yield* Connection.disconnect;
         assert.strictEqual((yield* Queue.take(phone.inbox)).method, "wc_sessionDelete");
         assert.deepStrictEqual(yield* WalletConnect.sessions, []);
-        assert.strictEqual((yield* Connection.get).status, "disconnected");
+        assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
       }).pipe(Effect.provide(page(relay, yield* store)));
     }),
   );
