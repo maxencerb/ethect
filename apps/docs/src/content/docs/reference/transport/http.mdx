@@ -145,6 +145,9 @@ const Counted = Layer.effect(HttpClient.HttpClient)(
 const Http = Transport.layer(mainnet).pipe(Layer.provide(Counted));
 ```
 
+A client that takes an error status for a failure, as `HttpClient.filterStatusOk` makes one, changes
+nothing here. What the node said with that status is read: a revert is still a revert.
+
 ### Redirects
 
 A node that redirects is not followed: the host it names would be sent your transaction and your

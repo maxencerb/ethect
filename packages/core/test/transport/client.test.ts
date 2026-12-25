@@ -209,6 +209,41 @@ describe("the client of a program", () => {
     }),
   );
 
+  const reverted = (body: any) =>
+    MockHttp.json(MockHttp.error(body, 3, "execution reverted: too late", "0x"), 500);
+  const strict = [
+    ["a revert", reverted, "ExecutionReverted", "execution reverted: too late"],
+    [
+      "the rate of the node",
+      () => new Response("slow down", { status: 429 }),
+      "HttpStatus",
+      "node.test answered with HTTP status 429: slow down",
+    ],
+    [
+      "a redirect",
+      () => new Response(null, { status: 307, headers: { location: "https://other.test/" } }),
+      "HttpStatus",
+      "node.test redirects to other.test, and is not followed: give the URL it leads to",
+    ],
+  ] as const;
+
+  it.effect.each(strict)(
+    "keeps the answers of 2xx alone, and what the node said is said: %s",
+    (it) =>
+      Effect.gen(function* () {
+        const [, answer, reason, message] = it;
+        const server = MockHttp.make((body) => Effect.sync(() => answer(body)));
+        const filtering = Layer.effect(HttpClient.HttpClient)(
+          Effect.map(HttpClient.HttpClient, HttpClient.filterStatusOk),
+        ).pipe(Layer.provide(server.layer));
+        const error = yield* Effect.flip(Eth.blockNumber()).pipe(
+          Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(filtering))),
+        );
+        assert.strictEqual(error.message, message);
+        assert.strictEqual((error as Transport.Error).reason._tag, reason);
+      }),
+  );
+
   it.effect("fails with an answer it cannot read, without the URL", () =>
     Effect.gen(function* () {
       // a client that gives an answer whose body breaks, with the URL in what it says

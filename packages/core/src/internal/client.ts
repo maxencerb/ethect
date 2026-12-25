@@ -4,7 +4,7 @@
 import { Clock, Context, Effect, Exit, Fiber, References, Tracer } from "effect";
 import { RequestInit } from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
-import type { HttpClientError } from "effect/http/HttpClientError";
+import type { HttpClientError, StatusCodeError } from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type { HttpClientResponse } from "effect/http/HttpClientResponse";
 
@@ -127,6 +127,21 @@ export type Told = (given: globalThis.RequestInit) => globalThis.RequestInit;
 /** For the server that was chosen, and for no other: whatever the program says of redirects. */
 export const neverElsewhere: Told = (given) => ({ ...given, redirect: "manual" });
 
+/**
+ * A client may take an error status for a failure of its own, as `HttpClient.filterStatusOk` does.
+ * The server answered all the same, and what it said is read here: a node reverts with a 500, and a
+ * queue says 404 of what it does not have.
+ */
+const answering = (client: HttpClient.HttpClient): HttpClient.HttpClient =>
+  HttpClient.transformResponse(
+    client,
+    Effect.catchIf(
+      // a client may fail with what its type does not say
+      ({ reason }: HttpClientError) => reason?._tag === "StatusCodeError",
+      ({ reason }) => Effect.succeed((reason as StatusCodeError).response),
+    ),
+  );
+
 const isTraced = () => true;
 
 /** Lets go of an answer whose body nobody reads. Giving up what reads it aborts its request. */
@@ -146,7 +161,7 @@ export const asking = (
 ): Effect.Effect<Ask, never, HttpClient.HttpClient> =>
   Effect.contextWith((built: Context.Context<HttpClient.HttpClient>) => {
     const client = HttpClient.mapRequestEffect(
-      wrap(Context.get(built, HttpClient.HttpClient)),
+      wrap(answering(Context.get(built, HttpClient.HttpClient))),
       (request) =>
         // Here, and not around the call: what is around it hides what the program gave to the layer
         // of its client. What is set lasts for this request: `provideService` below takes it back.
