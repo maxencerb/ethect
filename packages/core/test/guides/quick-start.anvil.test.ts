@@ -1,66 +1,49 @@
-import { assert, it } from "@effect/vitest";
+import { assert, vi } from "@effect/vitest";
 import { Effect } from "effect";
-import { anvil as local } from "../../src/chains.ts";
-import { Address, Amount, Call, Transport, Tx } from "../../src/index.ts";
+import { Address, Call } from "../../src/index.ts";
+import { AnvilNode } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
-import { Alice } from "../signer/local/kit.ts";
-import { quickly } from "../tx/kit.ts";
+import { programs } from "../harness/page.ts";
 
-// The programs of `getting-started/quick-start`, run as the page has them, on an anvil started
-// with no option, as the page starts one. Only what surrounds them differs: the URL is the one
-// of the harness, and the key is anvil's first, which the page reads from the environment.
+// The files of `getting-started/quick-start`, taken from the page and run whole, as `node` runs
+// them: each prints its answer as it loads. Both chains they import are the anvil of the harness.
 
-// --- the page ---------------------------------------------------------------------------------
+/** The key the page gives in the command, the first of anvil. */
+const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+const FRIEND = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-// `read.ts`
-// anvil's first account
-const ACCOUNT = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
+const chains = (url: string) => `
+  import { Chain } from "../../../src/index.ts";
+  export const anvil = Chain.make({
+    id: 31337,
+    name: "Anvil",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpc: { http: ["${url}"] },
+    blockTime: "10 millis",
+  });
+  export const mainnet = anvil;`;
 
-// Three values, read together at one block.
-const read = Call.all({
-  chainId: Call.chainId,
-  block: Call.blockNumber,
-  balance: Call.balance(ACCOUNT),
-});
-
-// `send.ts`
-// anvil's second account
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const send = Effect.gen(function* () {
-  // One ether: signed with the key, sent, and waited for until it is in a block.
-  const receipt = yield* Tx.send({ to: TO, value: Amount.ether });
-  return { block: receipt.blockNumber, balance: yield* Call.balance(TO) };
-});
-
-// "When it fails"
-const careful = read.pipe(
-  Effect.map(({ block }) => `block ${block}`),
-  // the node is not running, or the URL is wrong
-  Effect.catchReason("TransportError", "Unreachable", () => Effect.succeed("no node at this URL")),
-);
-
-// --- what surrounds it ------------------------------------------------------------------------
+/** What a file of the page prints. */
+const printed = (file: string) =>
+  Effect.gen(function* () {
+    const { httpUrl } = yield* AnvilNode.AnvilNode;
+    const lines: Array<unknown> = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(line));
+    yield* programs("getting-started/quick-start", [file], chains(httpUrl)).pipe(
+      Effect.ensuring(Effect.sync(() => log.mockRestore())),
+    );
+    return lines;
+  });
 
 anvil("getting-started/quick-start", (it) => {
-  it.effect("read.ts: the chain id, the block and a balance, as the page prints them", () =>
+  it.effect("each file prints what the page says", () =>
     Effect.gen(function* () {
-      assert.deepStrictEqual(yield* read, { chainId: 31337, block: 0n, balance: 10n ** 22n });
+      vi.stubEnv("PRIVATE_KEY", KEY);
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+
+      assert.deepStrictEqual(yield* printed("balance.ts"), ["0 ETH"]);
+      assert.deepStrictEqual(yield* printed("send.ts"), ["Block 1: they have 10001 ETH"]);
+      assert.strictEqual(yield* Call.balance(FRIEND), 10_001n * 10n ** 18n);
     }),
   );
-
-  it.effect("send.ts: one ether to the second account, in the first block", () =>
-    Effect.gen(function* () {
-      assert.deepStrictEqual(yield* send, { block: 1n, balance: 10n ** 22n + 10n ** 18n });
-      assert.strictEqual(yield* careful, "block 1");
-    }).pipe(Effect.provide(Alice), quickly),
-  );
 });
-
-it.live("when it fails: no node at the URL is a value, not a rejected promise", () =>
-  careful.pipe(
-    // port 9 is the discard service: nothing listens there
-    Effect.provide(Transport.layer(local.pipe(Transport.http("http://127.0.0.1:9")))),
-    Effect.tap((text) => Effect.sync(() => assert.strictEqual(text, "no node at this URL"))),
-  ),
-);

@@ -60,10 +60,6 @@ const LOOKUP = new Set([
 const NOT_YET = new Set([
   "concepts/how-it-works",
   "getting-started/bundle-size",
-  "getting-started/coming-from-viem",
-  "getting-started/installation",
-  "getting-started/quick-start",
-  "getting-started/why-ethect",
   "guides/amounts",
   "guides/batch-from-a-key",
   "guides/blobs",
@@ -72,7 +68,6 @@ const NOT_YET = new Set([
   "guides/caching",
   "guides/coinbase-wallet",
   "guides/deploy",
-  "guides/effect-essentials",
   "guides/errors",
   "guides/events",
   "guides/fast-sending",
