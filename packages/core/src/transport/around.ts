@@ -18,7 +18,7 @@ import type { Self } from "./Transport.ts";
 
 /** Where a wrap is: what its `init` is told, and its function with the model. */
 export interface Place {
-  readonly chain: Chain.Any;
+  readonly chain: Chain.Chain;
   readonly transport: string;
 }
 

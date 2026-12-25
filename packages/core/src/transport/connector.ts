@@ -33,16 +33,16 @@ export const nodeOf = (chain: Connected<any, any>): Node => nodes.get(chain.tran
 
 /** The same chain, with `transport` in place of any it had. */
 export const connect = <R, Provided>(
-  chain: Chain.Any,
+  chain: Chain.Chain,
   transport: Layer.Layer<Provided, never, R>,
 ): Connected<R, Provided> =>
-  Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Any, chain, { transport });
+  Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Chain, chain, { transport });
 
 /** A chain as a message says it: `Ethereum (chain 1)`. */
-export const called = (chain: Chain.Any): string => `${chain.name} (chain ${chain.id})`;
+export const called = (chain: Chain.Chain): string => `${chain.name} (chain ${chain.id})`;
 
 /** The failure of a chain that has no node, with what to do about it. */
-export const nowhereFor = (chain: Chain.Any, message: string): TransportUnknownChain =>
+export const nowhereFor = (chain: Chain.Chain, message: string): TransportUnknownChain =>
   new TransportUnknownChain({ chainId: chain.id, message });
 
 /**
@@ -50,7 +50,10 @@ export const nowhereFor = (chain: Chain.Any, message: string): TransportUnknownC
  * `TransportUnknownChain` and `message`. That failure is in the type of every layer made of a
  * chain, and of no transport.
  */
-export const nowhere = <R, Provided>(chain: Chain.Any, message: string): Connected<R, Provided> => {
+export const nowhere = <R, Provided>(
+  chain: Chain.Chain,
+  message: string,
+): Connected<R, Provided> => {
   const none: Layer.Layer<any, unknown> = Layer.effectContext(
     Effect.fail(nowhereFor(chain, message)),
   );
@@ -61,19 +64,19 @@ export const nowhere = <R, Provided>(chain: Chain.Any, message: string): Connect
  * The chain as it was given. The types ask for one that has a transport, and a program whose types
  * nobody checks may give a chain alone: it has no node, and its failure says what to write.
  */
-export const given = (chain: Chain.Any): Connected<any, any> =>
-  chain.transport === undefined
-    ? nowhere(
+export const given = (chain: Chain.Chain): Connected<any, any> =>
+  "transport" in chain
+    ? (chain as Connected<any, any>)
+    : nowhere(
         chain,
         `${called(chain)} has no transport. Give it your node, chain.pipe(Transport.http(url)), or its public one, chain.pipe(Transport.publicNode)`,
-      )
-    : (chain as Connected<any, any>);
+      );
 
 /** What to write in place of what `verb` was given for a URL, for a chain. */
 const refusal = (
   { verb, schemes, instead }: Located,
   wrong: "absent" | "unreadable",
-  chain: Chain.Any,
+  chain: Chain.Chain,
 ): string => {
   if (wrong === "unreadable") {
     return `${verb} was given a URL that cannot be read for ${called(chain)}: it starts with ${schemes}`;
@@ -89,7 +92,7 @@ interface Located {
   /** How its URLs start. */
   readonly schemes: string;
   /** What a program with no URL for a chain may do, where there is something. */
-  readonly instead: (chain: Chain.Any) => string | undefined;
+  readonly instead: (chain: Chain.Chain) => string | undefined;
 }
 
 /**

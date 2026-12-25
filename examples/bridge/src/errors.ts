@@ -46,7 +46,7 @@ const refused = (reason: PortalError | Revert.Revert | Tx.Unexplained): string =
 };
 
 /** A failure on a chain, for the person in front of the page. */
-export const inWords = (error: Failure, chain: Chain.Any = ethereum): string => {
+export const inWords = (error: Failure, chain: Chain.Chain = ethereum): string => {
   switch (error._tag) {
     case "SignerRejected":
       return "You refused in your wallet. Nothing was moved";

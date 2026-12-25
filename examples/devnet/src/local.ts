@@ -23,7 +23,7 @@ const forkBlock = (url: string) =>
   );
 
 /** Starts an anvil with the id of a chain, empty or a fork of mainnet, until the scope closes. */
-export const start = (chain: Chain.Any, fork?: string) =>
+export const start = (chain: Chain.Chain, fork?: string) =>
   Effect.gen(function* () {
     const args = ["--chain-id", `${chain.id}`];
     if (fork) args.push("--fork-url", fork, "--fork-block-number", `${yield* forkBlock(fork)}`);

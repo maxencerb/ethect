@@ -7,7 +7,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 
 const { VITE_RPC_URL, VITE_RELAY_URL } = import.meta.env as Record<string, string | undefined>;
-const chain = VITE_RPC_URL ? anvil.pipe(Transport.http(VITE_RPC_URL)) : anvil;
+const chain = anvil.pipe(Transport.http(VITE_RPC_URL ?? "http://127.0.0.1:8545"));
 const SHOP = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const PRICE = 10n ** 16n;
 

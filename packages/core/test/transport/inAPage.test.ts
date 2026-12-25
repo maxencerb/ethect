@@ -15,7 +15,7 @@ const url = "https://node.test";
 
 describe("over HTTP, from a page", () => {
   it.effect.each([
-    ["the public URL of the chain", mainnet],
+    ["the public node of the chain", mainnet.pipe(Transport.publicNode)],
     ["a URL", mainnet.pipe(Transport.http(url))],
     ["a secret URL", mainnet.pipe(Transport.http(Redacted.make(url)))],
     ["calls in a batch", mainnet.pipe(Transport.http(url, { batch: {} }))],
@@ -88,7 +88,7 @@ describe("what is given for a URL", () => {
   Redacted.wipeUnsafe(wiped);
 
   const none =
-    "Transport.http was given no URL for Ethereum (chain 1). Give one, or leave Transport.http out: a chain with no transport is read at its public URL.";
+    "Transport.http was given no URL for Ethereum (chain 1). Give one, or use Transport.publicNode, which somebody else runs.";
   const unreadable =
     "Transport.http was given a URL that cannot be read for Ethereum (chain 1): it starts with https://, or http://";
 
@@ -143,7 +143,9 @@ describe("what is given for a URL", () => {
       );
       const oneOfSeveral = Eth.chainId().pipe(
         Transport.on(mainnet),
-        Effect.provide(Transport.chains([anvil, given]).pipe(Layer.provide(needs))),
+        Effect.provide(
+          Transport.chains([anvil.pipe(Transport.publicNode), given]).pipe(Layer.provide(needs)),
+        ),
         Effect.flip,
       );
       // the same on a server and in a page, where a browser would read a path of the page
@@ -190,9 +192,8 @@ describe("what is given for a URL", () => {
     const maybe = undefined as string | undefined;
     // @ts-expect-error a URL that may be absent
     Transport.http(maybe);
-    // the condition is a chain, with a transport or without
     const layer: Layer.Layer<Transport.Transport, Transport.UnknownChain> = Transport.bare(
-      maybe ? mainnet.pipe(Transport.http(maybe)) : mainnet,
+      mainnet.pipe(maybe ? Transport.http(maybe) : Transport.publicNode),
     ).pipe(Layer.provide(FetchHttpClient.layer));
     assert.isTrue(Layer.isLayer(layer));
   });

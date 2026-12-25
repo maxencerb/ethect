@@ -159,7 +159,7 @@ const revertedWith = ({ data }: RpcError): Hex.Hex | undefined => {
 /** An operation, where it runs, and what its account can pay with when somebody read it. */
 export interface About extends On {
   readonly operation: Unsigned;
-  readonly chain: Chain.Any | undefined;
+  readonly chain: Chain.Chain | undefined;
 }
 
 /** The most an operation costs its account: every gas limit, at the price it gives. */
@@ -168,7 +168,7 @@ export const mostOf = (operation: Unsigned): bigint =>
   operation.maxFeePerGas;
 
 /** An amount to three digits, for a person: what is needed is rounded up, what is held down. */
-const amount = (value: bigint, mode: "ceil" | "floor", chain: Chain.Any | undefined): string => {
+const amount = (value: bigint, mode: "ceil" | "floor", chain: Chain.Chain | undefined): string => {
   const { symbol, decimals } = chain?.nativeCurrency ?? { symbol: "ETH", decimals: 18 };
   const unit = 10n ** BigInt(Math.max(0, value.toString().length - 3));
   const rounded = ((mode === "ceil" ? value + unit - 1n : value) / unit) * unit;

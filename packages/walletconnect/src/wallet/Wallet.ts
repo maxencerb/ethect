@@ -38,7 +38,7 @@ export { unattended } from "./unattended.ts";
 
 /** What a wallet has for an app. A session gets the part of it that the app asked for. */
 export interface Offer {
-  readonly chains: ReadonlyArray<Chain.Any>;
+  readonly chains: ReadonlyArray<Chain.Chain>;
   /** The first one is the one the app uses, unless it lets the user pick. */
   readonly accounts: ReadonlyArray<Address.Address>;
   /** Default: {@link methods}, those that {@link handle} answers. */

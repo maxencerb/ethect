@@ -258,7 +258,7 @@ describe("Transport.wrap", () => {
       });
       assert.strictEqual(
         yield* Eth.blockNumber().pipe(
-          Effect.provide(Transport.layer(mine.pipe(told))),
+          Effect.provide(Transport.layer(mine.pipe(Transport.publicNode, told))),
           Effect.provide(nodes.layer),
         ),
         9n,
@@ -280,12 +280,12 @@ describe("Transport.wrap", () => {
       const seen: Array<string> = [];
       const nodes = web(() => "0x9");
       const alone = yield* Eth.blockNumber().pipe(
-        Effect.provide(Transport.layer(chain(5))),
+        Effect.provide(Transport.layer(chain(5).pipe(Transport.publicNode))),
         Effect.provide(nodes.layer),
         Effect.flip,
       );
       const wrapped = yield* Eth.blockNumber().pipe(
-        Effect.provide(Transport.layer(chain(5).pipe(noting("wrap", seen)))),
+        Effect.provide(Transport.layer(chain(5).pipe(Transport.publicNode, noting("wrap", seen)))),
         Effect.provide(nodes.layer),
         Effect.flip,
       );
@@ -294,7 +294,9 @@ describe("Transport.wrap", () => {
       // and under Transport.chains, where it is said when the chain is used
       const listed = yield* Eth.blockNumber().pipe(
         Transport.on(5),
-        Effect.provide(Transport.chains([chain(5).pipe(noting("wrap", seen))])),
+        Effect.provide(
+          Transport.chains([chain(5).pipe(Transport.publicNode, noting("wrap", seen))]),
+        ),
         Effect.provide(nodes.layer),
         Effect.flip,
       );

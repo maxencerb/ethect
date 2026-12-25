@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ConfigProvider, Effect, Layer } from "effect";
+import { Config, ConfigProvider, Effect, Layer, Redacted } from "effect";
 import { Signer, SignOnly } from "../../../src/index.ts";
 import { marker, written } from "../../harness/leaks.ts";
 
@@ -11,8 +11,8 @@ const environment = (variables: Record<string, string>) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: variables }));
 
 const signers: Readonly<Record<string, Layer.Layer<Signer.Signer, Signer.Error>>> = {
-  "Signer.privateKeyFromEnv": Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  "SignOnly.privateKeyFromEnv": SignOnly.privateKeyFromEnv("PRIVATE_KEY"),
+  "Signer.privateKeyConfig": Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+  "SignOnly.privateKeyConfig": SignOnly.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
 };
 
 describe.each(Object.entries(signers))("%s", (_, signer) => {
@@ -50,7 +50,7 @@ describe.each(Object.entries(signers))("%s", (_, signer) => {
         const error = yield* failureIn({ PRIVATE_KEY: value });
         assert.strictEqual(error.reason._tag, "InvalidKey");
         assert.isTrue(
-          error.message.startsWith("The variable PRIVATE_KEY holds no private key: "),
+          error.message.startsWith("There is no private key in the variable PRIVATE_KEY: "),
           error.message,
         );
         assert.notInclude(written(error), value);
@@ -58,3 +58,30 @@ describe.each(Object.entries(signers))("%s", (_, signer) => {
     }),
   );
 });
+
+it.effect("the Config of a key is any: a default, a nested name, one that asks for nothing", () =>
+  Effect.gen(function* () {
+    const signer = Signer.privateKeyConfig(
+      Config.Redacted("PRIVATE_KEY").pipe(Config.withDefault(Redacted.make(KEY))),
+    );
+    const address = yield* Signer.address.pipe(
+      Effect.provide(signer.pipe(Layer.provide(environment({})))),
+    );
+    assert.strictEqual(address.toLowerCase(), ADDRESS);
+    const failureOf = (config: Config.Config<Redacted.Redacted<string>>) =>
+      Layer.build(Signer.privateKeyConfig(config)).pipe(
+        Effect.scoped,
+        Effect.flip,
+        Effect.provide(environment({})),
+      );
+    // the name is the one the environment has, whichever way the Config says it
+    const nested = yield* failureOf(Config.Redacted("KEY").pipe(Config.nested("SIGNER")));
+    assert.deepStrictEqual(nested.reason, { _tag: "MissingKey", variable: "SIGNER_KEY" });
+    const empty = yield* failureOf(Config.succeed(Redacted.make("")));
+    assert.deepStrictEqual(empty.reason, { _tag: "MissingKey", variable: "" });
+    assert.strictEqual(
+      empty.message,
+      "There is no private key: the Config is not set, or is empty",
+    );
+  }),
+);
