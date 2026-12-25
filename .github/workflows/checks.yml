@@ -13,6 +13,10 @@ on:
         description: Whether a task that passed before on the same files is replayed, and not run.
         type: boolean
         default: false
+      night:
+        description: Whether the tests that are too long for the day are run too.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -97,36 +101,21 @@ jobs:
       - name: Tests of the wallets
         run: vp run @ethect/wallet-tests#test:node
 
-  # The apps of `examples/`, as a person uses them: in a browser, on anvils. The tests ask nothing of
-  # the network. A page is never skipped: without Chromium the job fails.
-  #
-  # Shared out by the seconds each app takes on a runner. The last job has every app that the others do
-  # not name, so a new one is tested from its first day.
+  # The apps of `examples/`, as a person uses them: built, in a browser, on anvils. The tests ask nothing
+  # of the network. A page is never skipped: without Chromium the job fails.
   examples:
-    name: Examples (${{ matrix.apps }})
+    name: Examples (${{ matrix.shard }} of 2)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - apps: script, treasury
-            filters: --filter @ethect/example-script --filter @ethect/example-treasury
-          - apps: wallet, morpho-deposit, bridge
-            filters: --filter @ethect/example-wallet --filter @ethect/example-morpho-deposit --filter @ethect/example-bridge
-          - apps: keeper, weth
-            filters: --filter @ethect/example-keeper --filter @ethect/example-weth
-          - apps: the others
-            filters: >-
-              --filter './examples/*'
-              --filter '!@ethect/example-script' --filter '!@ethect/example-treasury'
-              --filter '!@ethect/example-wallet' --filter '!@ethect/example-morpho-deposit' --filter '!@ethect/example-bridge'
-              --filter '!@ethect/example-keeper' --filter '!@ethect/example-weth'
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
-          tasks: examples-${{ strategy.job-index }}
+          tasks: examples-${{ matrix.shard }}
           replay: ${{ inputs.replay }}
       - uses: ./.github/actions/foundry
       # The one of the Playwright of the lockfile. The runner has the libraries it needs.
@@ -135,7 +124,6 @@ jobs:
         working-directory: examples/devnet
       - name: Build the packages
         run: vp run build:packages
-      # Two apps at once, and no more: the machine has four cores, and each app has up to four pages
-      # open. `check:code` checks their types.
+      # `check:code` checks the types of the apps
       - name: Tests
-        run: vp run --concurrency-limit 2 ${{ matrix.filters }} test
+        run: vp run test:examples${{ inputs.night && ':night' || '' }} -- --shard=${{ matrix.shard }}/2

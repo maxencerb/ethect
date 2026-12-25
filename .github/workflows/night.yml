@@ -19,6 +19,8 @@ jobs:
   checks:
     name: Checks
     uses: ./.github/workflows/checks.yml
+    with:
+      night: true
 
   # The real wallets: each extension in a Chromium, against local chains (`packages/wallet-tests`).
   # They are downloaded from the releases of each wallet, pinned by their SHA-256, and nothing they

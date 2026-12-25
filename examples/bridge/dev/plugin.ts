@@ -22,7 +22,7 @@ export const chains = (): Plugin => {
   let runtime: ManagedRuntime.ManagedRuntime<Services, unknown>;
   return {
     name: "chains",
-    apply: "serve",
+    apply: (_, { command, mode }) => command === "serve" || mode === "test",
     config: async (_, { mode }) => {
       isTest = mode === "test"; // a test starts its own: see `test/app.ts`
       if (isTest) return;

@@ -11,7 +11,10 @@
   "type": "module",
   "scripts": {
     "ready": "vp run check:code && vp run --filter './packages/*' test && vp run check:docs",
-    "examples": "vp run build:packages && vp run --filter './examples/*' typecheck && vp run --filter './examples/*' test",
+    "examples": "vp run build:packages && vp run --filter './examples/*' typecheck && vp run test:examples",
+    "examples:night": "vp run build:packages && vp run test:examples:night",
+    "test:examples": "vp test run --root examples",
+    "test:examples:night": "NIGHT=1 vp test run --root examples",
     "check:code": "vp run build:packages && vp check && vp run typecheck:checkers && vp run --filter './examples/*' typecheck",
     "check:docs": "vp run @ethect/docs#check:format && vp run -r build && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
     "build:packages": "vp run --filter './packages/*' build",
