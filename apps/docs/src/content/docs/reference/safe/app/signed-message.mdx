@@ -27,11 +27,40 @@ const accepted = Effect.gen(function* () {
 });
 ```
 
-Outside of a Safe it fails with `Outside`: the [guide](/guides/inside-a-safe/#sign-a-message) has
-the version for both.
+Outside of a Safe it fails with `Outside`: [below](#in-a-safe-or-in-a-tab) is the version for both.
 
 This is what brings back a signature that was finished later. An owner signs and closes the window,
 `Signer.signMessage` fails with `SignerRejected`, and the others sign the next day.
+
+### In a Safe or in a tab
+
+```ts title="sign-in.ts"
+import { Effect, Option } from "effect";
+import { Signer } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+
+export const signIn = (message: string) =>
+  Effect.gen(function* () {
+    // Complete since the last visit? Nothing opens. None in a page that is in
+    // no Safe.
+    const earlier = yield* SafeApp.signedMessage(message).pipe(
+      Effect.orElseSucceed(() => Option.none()),
+    );
+    if (Option.isSome(earlier)) return earlier.value;
+    return yield* Signer.signMessage(message).pipe(
+      Effect.timeout("10 minutes"),
+    );
+  });
+```
+
+- **Ask for the same text again.** A signature is found by its message, so keep the message, with its nonce, until you
+  have it. The nonce of a sign-in lasts 10 minutes by default: give several owners
+  [a longer `lifetime`](/reference/siwe/nonces/#noncesinmemory).
+- **Give it a time limit.** Some Safes sign with a transaction, and Safe\{Wallet} does not say when its user closes that
+  window. A prompt your page gives up stays open there, and the next one fails with `SignerError` until it is closed.
+- **Check it with [`Signature.verifyMessage`](/reference/signature/verify-message/)**, or
+  [`Siwe.verify`](/reference/siwe/verify/) for a sign-in. It is the signature of a contract: recovering an address from
+  it gives a wrong one.
 
 ## Returns
 

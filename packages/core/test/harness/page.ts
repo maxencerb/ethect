@@ -56,7 +56,9 @@ export const programs = <Exports>(
         .replaceAll(`"@ethect/core"`, `"../../../src/index.ts"`)
         .replaceAll(/"@ethect\/core\/([\w-]+)"/g, `"../../../src/$1.ts"`)
         .replaceAll(/from "\.\.\/out\/\w+\.sol\/(\w+\.json)"/g, `from "./$1"`)
-        .replaceAll(/from "(\.\/[\w-]+)"/g, `from "$1.ts"`);
+        .replaceAll(/from "\.\/([\w-]+)"/g, (_, name: string) =>
+          files.has(`${name}.tsx`) ? `from "./${name}.tsx"` : `from "./${name}.ts"`,
+        );
       yield* Effect.promise(() => write(name, here));
     }
     const modules = yield* Effect.promise(() =>

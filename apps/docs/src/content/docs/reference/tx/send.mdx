@@ -109,6 +109,34 @@ export const Weth = Contract.make({
 
 [`Tx.plan`](/reference/tx/plan/) is what decides, and says so before anything is signed.
 
+### How many fit
+
+One transaction has to fit in 16,777,216 gas, the most Ethereum lets one have. An account that receives something for the
+first time costs more. From a Safe:
+
+| One transaction pays at most | payments |
+| --- | --- |
+| USDC, to people who have some | 1,342 |
+| USDC, to people who have none | 557 |
+| ether, to accounts that exist | 1,578 |
+| ether, to new accounts | 460 |
+
+Measured on anvil 1.9.0 with a Safe 1.4.1 of one owner. Each further owner takes a little more.
+
+So cut a longer list. 80 payments fit in every case above, and leave each 200,000 gas: room for a token that does more
+than USDC.
+
+```ts
+import { Array, Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const payAll = (payments: ReadonlyArray<Call.Call<unknown, unknown>>) =>
+  Effect.forEach(Array.chunksOf(payments, 80), (part) => Tx.submit(part));
+```
+
+`Tx.submit` does not count: a Safe takes a list that no block can hold, and its owners sign for nothing.
+[`Tx.simulate`](/reference/tx/simulate/#errors) refuses one that is longer than a block.
+
 ### With a wallet, check first
 
 The gas of a key is estimated, and a call that reverts is refused there. A wallet is asked at once,
