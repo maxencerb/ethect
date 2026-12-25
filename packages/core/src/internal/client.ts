@@ -223,9 +223,9 @@ export const askingInSpan = (
     asking(...how),
     (ask) =>
       (attributes): Ask =>
-      (request, read) =>
+      (request, read, sent) =>
         inSpan(request, attributes, (answered) =>
-          ask(request, read).pipe(
+          ask(request, read, sent).pipe(
             Effect.tap(({ status }) =>
               Effect.sync(() => answered(status, () => `HTTP status ${status}`)),
             ),
