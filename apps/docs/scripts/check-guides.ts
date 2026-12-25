@@ -60,7 +60,6 @@ const LOOKUP = new Set([
 const NOT_YET = new Set([
   "concepts/how-it-works",
   "getting-started/bundle-size",
-  "getting-started/coming-from-viem",
   "guides/amounts",
   "guides/batch-from-a-key",
   "guides/blobs",

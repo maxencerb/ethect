@@ -1,16 +1,15 @@
 ---
 title: Coming from viem
-description: Each viem and wagmi function you know and its counterpart in ethect, for contracts, transactions, events, wallets, units and names. What works differently, and what has no counterpart yet.
+description: The ethect name of each viem and wagmi function you know, for contracts, transactions, events, wallets, units and names, with what differs and what has no counterpart.
 ---
 
-This page maps what you know to its counterpart. It was checked against viem 2.58 and
-wagmi 3.7.
+Look up the function you know, and find its name here. The names are those of viem 2.58 and wagmi 3.7.
 
 ## A client becomes a program and its layers
 
-In viem a client holds the transport and the account, and an action runs when you call it.
+This reads a balance and sends half of it, with viem:
 
-```ts
+```ts title="viem.ts"
 import { createPublicClient, createWalletClient, erc20Abi, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet } from "viem/chains";
@@ -19,12 +18,9 @@ declare const key: `0x${string}`;
 declare const url: string;
 
 const account = privateKeyToAccount(key);
-const reader = createPublicClient({ chain: mainnet, transport: http(url) });
-const wallet = createWalletClient({
-  account,
-  chain: mainnet,
-  transport: http(url),
-});
+const node = { chain: mainnet, transport: http(url) };
+const reader = createPublicClient(node);
+const wallet = createWalletClient({ account, ...node });
 
 const usdc = {
   address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
@@ -45,25 +41,21 @@ const hash = await wallet.writeContract({
 const receipt = await reader.waitForTransactionReceipt({ hash });
 ```
 
-In ethect a program describes the calls. What it needs is provided where it runs: a node, and
-a signer when it sends.
+With ethect, the program comes first, and the node and the key where it runs:
 
-```ts {12-15}
+```ts title="ethect.ts"
 import { Effect, Layer } from "effect";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const usdc = Erc20(
+  Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+);
+const to = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-// `Erc20` is built in, as `erc20Abi` is.
-// An ABI of your own goes through `Abi.fromJson`.
 const program = Effect.gen(function* () {
-  const me = yield* Signer.address;
-  const balance = yield* Erc20(USDC).balanceOf(me);
-  return yield* Erc20(USDC)
-    .transfer(TO, balance / 2n)
-    .pipe(Tx.send); // the receipt
+  const balance = yield* usdc.balanceOf(yield* Signer.address);
+  return yield* usdc.transfer(to, balance / 2n).pipe(Tx.send);
 });
 
 const Script = Layer.merge(
@@ -74,23 +66,26 @@ const Script = Layer.merge(
 const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
+[Effect basics](/guides/effect-essentials/) has `Effect.gen`, `yield*` and layers.
+
 | In viem | In ethect |
 | --- | --- |
 | `createPublicClient`, `createWalletClient` | no client: a [`Transport`](/reference/transport/) layer, and a [`Signer`](/reference/signer/) layer to send |
 | an action runs when you call it | a read or a send is an `Effect`: a description, run where the program ends |
-| `await` | `yield*` inside `Effect.gen`, and `Effect.runPromise` at the edge |
+| `await` | `yield*` inside `Effect.gen`, and `Effect.runPromise` at the end |
 | `{ address, abi, functionName, args }` | `Erc20(address).balanceOf(owner)`: a [call](/reference/call/), the function and its arguments at an address. `yield*` reads it |
 | a failure is thrown | a failure is a value with a `_tag`, in the type of the program |
 | `chain: mainnet` | the transport is said for a chain: `mainnet.pipe(Transport.http(url))`. The node is asked once whether it is on it, with the first request |
 | an address is any `` `0x${string}` ``, and sent as given | an [`Address`](/reference/primitives/address/) is checked once, lowercase, and sent in its EIP-55 form |
 
-[Effect essentials](/guides/effect-essentials/) covers `Effect.gen`, `yield*` and layers.
-
 ## Contracts
+
+[Read contracts](/guides/contracts/) and [Send a transaction](/guides/transactions/) use these in a program.
 
 | viem | ethect | What differs |
 | --- | --- | --- |
 | `parseAbi([…])` | [`Abi.parse([…])`](/reference/abi/parse/) | It gives a contract, with its functions, events and errors on it: `Vault.deposit`, `Vault.Deposit`. `Vault(address)` puts it at an address |
+| `parseAbiItem("function …")` | [`Fn.parse("function …")`](/reference/fn/parse/) | A function alone. `Abi.parse` takes events and errors too |
 | a JSON ABI `as const` | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | The same object works |
 | `erc20Abi` | [`Erc20`](/reference/standards/erc20/) | A contract, with the same items |
 | `erc721Abi` | [`Erc721`](/reference/standards/erc721/) | `safeTransferFrom` with `data` is payable, and `Approval` has `approved`: both as the EIP declares them |
@@ -108,6 +103,7 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | no `salt` in `deployContract`: you call a factory yourself | [`Deploy.deterministic(salt)`](/reference/deploy/#deterministic), piped before `Tx.send` | A constructor that reverts says its error, and a contract that is there already is `AlreadyDeployed` |
 | `encodeDeployData` | [`Deploy.initCode(deployment)`](/reference/deploy/#initcode) | |
 | `encodeFunctionData` | [`Fn.encode(Erc20.transfer(to, amount))`](/reference/fn/encode/) | [`Call.encode(call)`](/reference/call/encode/) gives the `to`, `data` and `value` of a whole call |
+| `toFunctionSelector`, `toEventSelector` | `Erc20.transfer.selector`, `Erc20.Transfer.topic` | [A function](/reference/fn/#what-a-function-holds) and [an event](/reference/ev/make/) hold them |
 | `decodeFunctionData` | [`Fn.decodeCall(functions, data)`](/reference/fn/decode-call/) | It takes the functions you know, and gives `name`, `args` and the function itself |
 | `decodeFunctionResult` | [`Fn.decode(Erc20.balanceOf, data)`](/reference/fn/decode/) | It takes the function, not its name |
 | `encodeFunctionResult` | [`Fn.encodeOutput(balanceOf, 7n)`](/reference/fn/encode-output/) | It takes the function, not its name |
@@ -118,27 +114,29 @@ const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
 | `encodeEventTopics` | [`Ev.encode(Erc20.Transfer, fields)`](/reference/ev/encode/) | It gives the `data` too, and takes every field. For a filter, use the `args` of [`Ev.logs`](/reference/ev/logs/) |
 | `ContractFunctionRevertedError` | the error of the contract, [caught by its tag](/guides/errors/) | Its message says the function, the arguments and the contract, except that of `Revert.Reason`, which is the words of the contract. [`Call.callOf`](/reference/call/#callcallof) gives them as data for every one |
 
-See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/transactions/).
-
 ## Transactions
+
+A receipt here is always a success: a transaction that reverts is a failure.
 
 | viem | ethect | What differs |
 | --- | --- | --- |
-| `privateKeyToAccount(key)` | [`Signer.privateKey(key)`](/reference/signer/private-key/) | A layer. The key is a `Redacted`, never a string |
+| `privateKeyToAccount(key)` | [`Signer.privateKey(key)`](/reference/signer/private-key/), [`Signer.privateKeyFromEnv(name)`](/reference/signer/private-key/) | A layer. The key is a `Redacted`, never a string. [`SignOnly.privateKey(key)`](/reference/sign-only/) signs, and cannot send |
 | `generatePrivateKey()` | [`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey) | An effect, and the key is a `Redacted` |
 | `mnemonicToAccount(phrase)` | [`Mnemonic.signer(phrase, { paths })`](/reference/mnemonic/signer/), from `@ethect/core/mnemonic` | One signer, one account per path. `Mnemonic.path(n)` is viem's `addressIndex`. Check the phrase first with [`Mnemonic.make`](/reference/mnemonic/make/) |
 | `accountIndex`, `changeIndex`, `path` | the path as a string: `"m/44'/60'/1'/0/0"` | [Which account is at which path](/reference/mnemonic/private-key/#which-account-is-at-which-path) |
 | `generateMnemonic(english)` | [`Mnemonic.generate(english)`](/reference/mnemonic/generate/) | `{ words: 24 }` where viem takes 256 bits. Ten lists, [each an import](/reference/mnemonic/#the-word-lists) |
 | none: ox has `Keystore` | [`Keystore.decrypt(file, password)`](/reference/keystore/#decrypt) | The files of geth, Foundry and ethers. The key it gives goes to `Signer.privateKey` |
-| `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | |
+| `toAccount({ … })`, a KMS | [`Signer.fromSign`](/reference/signer/from-sign/), [`Signer.make`](/reference/signer/make/) | [`Signature.fromDer`](/reference/signature/from-der/) reads what a KMS answers |
 | `sendTransaction({ to, value })` | `Tx.send({ to, value })` | A call with no data |
 | `sendTransaction`, then `waitForTransactionReceipt` | [`Tx.send`](/reference/tx/send/) | One step. [`Tx.submit`](/reference/tx/submit/) is the first half alone |
 | `sendTransactionSync`, `writeContractSync` | [`Tx.send(call).pipe(Tx.sync())`](/reference/tx/sync/) | For a key in your program. Said once, it holds for every send of a program |
 | `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/) | A reverted transaction is a failure, `TxReverted`, with its reason. viem gives a receipt with `status: "reverted"`, and leaves the reason to you |
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/) | An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
-| its `timeout`, 180 seconds by default | `Tx.wait(hash, { timeout: "3 minutes" })` | Nothing times out by itself |
+| its `timeout`, 180 seconds by default | `Tx.wait(hash, { timeout: "3 minutes" })`, and the same on `Tx.send` | Nothing times out by itself |
+| its `onReplaced` | [how the wait ends](/reference/tx/wait/#when-another-transaction-takes-the-nonce) | Sped up: the receipt of the new one. Cancelled or replaced: a failure, `TxDropped` |
 | `prepareTransactionRequest` | nothing to call | `Tx.submit` estimates what you did not set in [`fields`](/reference/tx/submit/#txfields) |
 | `estimateGas` or `estimateContractGas`, then `estimateFeesPerGas` | [`Tx.estimate(calls)`](/reference/tx/estimate/) | The cost in wei, and the `fields` to send with. It takes several calls, and works when the account cannot pay |
+| `gas` left out: the estimate as it is | the estimate and a fifth more, from a key | [`Tx.GasMargin`](/reference/tx/gas-margin/) changes it, and `0` is what viem does |
 | `nonceManager` | [`Signer.Nonces`](/reference/signer/nonces/) | On by default for a key |
 | `signTransaction` | [`Signer.signTransaction`](/reference/signer/sign-transaction/) | Send its `raw` when you want, and wait for [`Tx.fromSigned(signed)`](/reference/tx/storing/#txfromsigned) |
 | `signMessage`, `signTypedData` | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) | |
@@ -174,13 +172,13 @@ See [Read from a contract](/guides/contracts/) and [Write to a contract](/guides
 | `blockOverrides` of `call` and `simulateContract` | [`Call.blockOverride`](/reference/call/options/#blockoverride), and the `blockOverride` of [`Tx.simulate`](/reference/tx/simulate/#optionsblockoverride-optional) | `simulateCalls` takes none in viem |
 | `simulateCalls` with `traceAssetChanges` | [`Tx.preview`](/reference/tx/preview/) | Both balances are read in the block of the calls. ERC-1155 is in it, and each NFT has its `id`. So is what others may take afterwards. Symbols are read when you ask for them |
 
-viem derives from the text of a seed phrase as it is given: a line break at the end, a capital
-letter or a wrong checksum each opens another account there. `Mnemonic.make` puts the first two
-right and refuses the third, so an account viem opened from such a text is not found here.
-
-See [Send transactions](/guides/transactions/).
+viem opens an account from the text of a seed phrase as it is given. `Mnemonic.make` removes a line break, lowers a
+capital letter, and refuses a wrong checksum: an account that viem opened from such a text is not found here.
 
 ## Events
+
+[Watch events](/guides/events/) follows a token with these. Both libraries poll over HTTP, and are pushed to over a
+WebSocket.
 
 | viem | ethect | What differs |
 | --- | --- | --- |
@@ -192,13 +190,9 @@ See [Send transactions](/guides/transactions/).
 | a read in `onBlock`, wagmi's `useBlockNumber({ watch: true })` with a `refetch` | [`Block.refresh`](/reference/block/#refresh) | One run at a time, at the newest block. A failure is a value, and the next block runs again |
 | the `unwatch` function | stop reading the stream | |
 
-Like viem, `Ev.watch` and `Block.watch` poll over HTTP and are pushed over a WebSocket. See
-[Decode and watch events](/guides/events/).
-
 ## Wallets and connection
 
-[Let the user pick a wallet](/guides/wallet-selection/) builds a picker with the ethect side of
-this table.
+[Connect a wallet](/guides/wallet-selection/) builds a picker with the right side of this table.
 
 | viem or wagmi | ethect |
 | --- | --- |
@@ -227,9 +221,8 @@ this table.
 
 ## Smart accounts
 
-What `viem/account-abstraction` has is at [`@ethect/core/erc4337`](/reference/erc4337/). There
-is no second client: a smart account is a signer, so what sends is `Tx.send`. The
-[guide](/guides/smart-accounts/) builds an app with it.
+A smart account is a signer, so `Tx.send` sends for it: [Passkey accounts](/guides/smart-accounts/) builds an app. All
+is in [`@ethect/core/erc4337`](/reference/erc4337/).
 
 | viem | ethect |
 | --- | --- |
@@ -245,21 +238,27 @@ is no second client: a smart account is a signer, so what sends is `Tx.send`. Th
 
 ## Units, names and values
 
+The values are those of viem: wei, gas and block numbers are `bigint`, chain ids and nonces are `number`, a receipt
+has `status: "success"`.
+
 | viem | ethect | What differs |
 | --- | --- | --- |
 | `parseUnits("1.5", 6)` | [`Amount.parse("1.5", 6)`](/reference/primitives/amount/#parse) | A digit too many or a minus sign fails. viem rounds the first and reads the second |
 | `parseEther("1.5")` | `Amount.parse("1.5", 18)` | The same. In your source: [`Amount.parseUnsafe("1.5", 18)`](/reference/primitives/amount/#parseunsafe) |
 | `parseGwei("2")` | [`2n * Amount.gwei`](/reference/primitives/amount/#gwei) | For text a person typed, `Amount.parse(typed, 9)` |
+| `formatGwei(wei)` | `Amount.format(wei, 9)` | |
 | `formatUnits(1500000n, 6)`, `formatEther(wei)` | [`Amount.format(1500000n, 6)`](/reference/primitives/amount/#format), `Amount.format(wei, 18)` | `{ digits: 2 }` keeps two digits, and never rounds up |
 | `maxUint256` | [`Amount.maxUint256`](/reference/primitives/amount/#maxuint256) | |
-| `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/) | From `@ethect/core/ens` |
+| `getEnsAddress`, `getEnsName` | [`Ens.address`](/reference/ens/address/), [`Ens.name`](/reference/ens/name/) | From `@ethect/core/ens`. An `Option`: a name with no address is no failure |
 | `getEnsAvatar`, `getEnsText` | [`Ens.avatar`](/reference/ens/avatar/), [`Ens.text`](/reference/ens/text/) | |
 | `getEnsResolver` | [`Ens.resolver`](/reference/ens/resolver/) | For a name of ENSv1, viem gives the relay of ENSv2, and this the resolver behind it |
-| write an ENS text record or address, with your own ABI | [`Ens.records(name)`](/reference/ens/records/) | It gives the calls |
+| write an ENS text record or address, with your own ABI | [`Ens.records(name)`](/reference/ens/records/) | It gives the calls. Its `set` writes several records in one transaction |
 | `normalize`, `namehash`, from `viem/ens` | [`Ens.normalize`](/reference/ens/normalize/), [`Ens.namehash`](/reference/ens/normalize/#namehash) | `namehash` normalises first |
 | `getAddress(text)`, for an address in your source | [`Address.makeUnsafe(text)`](/reference/primitives/address/#makeunsafe) | Both throw. ethect gives the lowercase form, and refuses a wrong checksum, which viem corrects |
 | `getAddress(text)`, for one you were given | [`Address.make(text)`](/reference/primitives/address/#make) | A failure, and no throw |
-| `getAddress(address)`, for display | [`Address.checksum`](/reference/primitives/address/#checksum) | |
+| `getAddress(address)`, `checksumAddress(address)`, for display | [`Address.checksum`](/reference/primitives/address/#checksum) | |
+| `isAddressEqual(a, b)` | [`Address.equals(a, b)`](/reference/primitives/address/#equals) | |
+| `zeroAddress` | [`Address.zero`](/reference/primitives/address/#zero) | |
 | `isAddress(text)` | [`Address.isAddress`](/reference/primitives/address/#isaddress) | A mixed-case address with a wrong checksum is `false` in both |
 | `getContractAddress`, `getCreateAddress` | [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | The nonce is a `number` |
 | `getCreate2Address` | [`Address.fromCreate2`](/reference/primitives/address/#fromcreate2) | A salt is 32 bytes. viem pads a shorter one |
@@ -282,22 +281,20 @@ is no second client: a smart account is a signer, so what sends is `Tx.send`. Th
 | `concat([a, b])` | [`Hex.concat(a, b)`](/reference/primitives/hex/#concat) | |
 | `size(hex)` | [`Hex.size(hex)`](/reference/primitives/hex/#size) | |
 
-- **From ethers v6:** `parseUnits` and `parseEther` are `Amount.parse`, and both refuse a digit
-  too many. `formatUnits` is `Amount.format`, which writes `"1"` where ethers writes `"1.0"`.
-  `solidityPacked` is `Abi.encodePacked`, `getCreateAddress` is `Address.fromCreate`, `id(text)`
-  is `Hash.keccak256Utf8`, and `zeroPadValue` is `Hex.padStart`.
-- **[Amounts and decimals](/guides/amounts/)** has fields, prices and thousands separators.
-- **A name with no address is not an error.** The lookups of `Ens` give an `Option`.
-- **A key asks for a fifth more gas than the estimate.** viem sends the estimate as it is.
-  [`Tx.GasMargin`](/reference/tx/gas-margin/) changes it, and `0` is what viem does.
-- **The values are those of viem.** Wei, gas and block numbers are `bigint`. Chain ids and
-  nonces are `number`. A receipt has `status: "success"`, a transaction `type: "eip1559"`.
-- **An ethect address is accepted wherever viem wants a `` `0x${string}` ``.** The other way,
-  pass a viem address through `Address.make`.
+An ethect address is accepted wherever viem wants a `` `0x${string}` ``. The other way, pass it through `Address.make`.
+
+| ethers v6 | ethect | What differs |
+| --- | --- | --- |
+| `parseUnits`, `parseEther` | [`Amount.parse`](/reference/primitives/amount/#parse) | Both refuse a digit too many |
+| `formatUnits`, `formatEther` | [`Amount.format`](/reference/primitives/amount/#format) | `"1"` where ethers writes `"1.0"` |
+| `solidityPacked` | [`Abi.encodePacked`](/reference/abi/encode-packed/) | |
+| `getCreateAddress` | [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | |
+| `id(text)` | [`Hash.keccak256Utf8`](/reference/primitives/hash/#keccak256utf8) | |
+| `zeroPadValue` | [`Hex.padStart`](/reference/primitives/hex/#padstart-and-padend) | A longer value is left as it is. ethers throws |
 
 ## Errors
 
-viem throws, and you find the cause by walking the error.
+With viem, you find the cause by walking the error:
 
 ```ts
 import { BaseError, ContractFunctionRevertedError } from "viem";
@@ -313,7 +310,7 @@ const describe = (error: unknown) => {
 };
 ```
 
-ethect fails with a value, and you match its tag. The compiler knows which tags are possible.
+With ethect, you match a tag, and the compiler knows which ones are possible:
 
 ```ts
 import { Effect } from "effect";
@@ -340,6 +337,8 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
     );
 ```
 
+[Handle errors](/guides/errors/) says what to do with each.
+
 | viem | ethect |
 | --- | --- |
 | `ContractFunctionRevertedError`, with `data.errorName` | the error itself, with its fields, [caught by its tag](/guides/errors/). `TxReverted` with a `reason` in a send |
@@ -350,9 +349,9 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | `HttpRequestError`, `SocketClosedError`, `TimeoutError` | [`TransportError`](/reference/errors/transport-error/), with a `reason` |
 | `BlockNotFoundError`, `TransactionNotFoundError` | not an error: `null` |
 
-[Errors](/guides/errors/) has every failure of the library in one table.
-
 ## Transports
+
+A transport is a layer, given once: see [Choose a node](/guides/transports/).
 
 | viem | ethect | What differs |
 | --- | --- | --- |
@@ -374,8 +373,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 
 ## OP Stack
 
-`viem/op-stack` extends a client with actions. Here there are three modules and a few
-functions, at `@ethect/core/op-stack`. See [Bridge to an L2](/guides/bridge/).
+[Bridge to L2](/guides/bridge/) goes both ways with the functions of `@ethect/core/op-stack`.
 
 | `viem/op-stack` | ethect | What differs |
 | --- | --- | --- |
@@ -393,9 +391,8 @@ functions, at `@ethect/core/op-stack`. See [Bridge to an L2](/guides/bridge/).
 
 ## Plain JSON-RPC
 
-An action of viem that is one request has a method in the [JSON-RPC layer](/rpc/), imported
-from `@ethect/core/rpc`. A method takes the params of the request in order, and sends exactly
-that request.
+An action that is one request is a method of [`@ethect/core/rpc`](/rpc/). It takes the params in their order, and fills
+nothing in.
 
 | viem action | ethect method |
 | --- | --- |
@@ -406,23 +403,20 @@ that request.
 | `getTransaction`, `getTransactionReceipt` | [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/), [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) |
 | `call`, `estimateGas`, `createAccessList` | [`Eth.call`](/rpc/eth/call/), [`Eth.estimateGas`](/rpc/eth/estimate-gas/), [`Eth.createAccessList`](/rpc/eth/create-access-list/) |
 | `simulateBlocks` | [`Eth.simulateV1`](/rpc/eth/simulate-v1/) |
-| `getGasPrice`, `getFeeHistory` | [`Eth.gasPrice`](/rpc/eth/fees/#gasprice), [`Eth.feeHistory`](/rpc/eth/fee-history/) |
+| `getGasPrice`, `getFeeHistory`, `getBlobBaseFee` | [`Eth.gasPrice`](/rpc/eth/fees/#gasprice), [`Eth.feeHistory`](/rpc/eth/fee-history/), [`Eth.blobBaseFee`](/rpc/eth/fees/#blobbasefee) |
 | `getLogs`, `createEventFilter`, `getFilterChanges` | [`Eth.getLogs`](/rpc/eth/get-logs/), the [filter methods](/rpc/eth/filters/) |
 | `sendRawTransaction` | [`Eth.sendRawTransaction`](/rpc/eth/send-raw-transaction/) |
 | `watchPendingTransactions` | [`Eth.subscribe.newPendingTransactions`](/rpc/eth/subscribe/new-pending-transactions/) |
 | `watchAsset`, `getPermissions`, `requestPermissions` | [`Wallet.watchAsset`](/rpc/wallet/watch-asset/), the [permission methods](/rpc/wallet/permissions/) |
-| the test actions: `setBalance`, `mine`, `impersonateAccount`, `snapshot`… | the [`Anvil`](/rpc/anvil/) namespace |
+| `createTestClient`, and its actions: `setBalance`, `mine`, `impersonateAccount`, `snapshot`… | the [`Anvil`](/rpc/anvil/) namespace. [`AnvilNode`](/reference/testing/anvil-node/) starts a node for a test |
 | wagmi's `mock` connector, a wallet extension in Playwright | [`TestWallet.announce`](/reference/testing/test-wallet/#testwalletannouncewallet-announcement): see [A wallet for development and Playwright](/guides/browser-wallet/) |
 
-- **Not found is `null`.** viem throws `BlockNotFoundError` or `TransactionNotFoundError`.
-- **No prepared defaults.** `Eth.estimateGas` sends what you give it, and fills nothing in.
-- **To start a node for a test**, see [`AnvilNode`](/guides/testing/).
+A block or a transaction that is not found is `null`, where viem throws.
 
 ## The chains with a module of their own
 
-viem has a module for four chains, for what their nodes or their transactions have of their own.
-An ordinary transaction works on all four, and [`Tx.send`](/reference/tx/send/) sends it.
-Transactions and receipts of their own types are read too, without the fields only they have.
+[`Tx.send`](/reference/tx/send/) sends an ordinary transaction on all four. Transactions of their own types are read,
+without the fields that only they have.
 
 | viem | With an ordinary transaction | What it does not do | Use instead |
 | --- | --- | --- | --- |
@@ -436,6 +430,8 @@ is written with [`Chain.make`](/reference/chain/#make).
 
 ## What has no counterpart yet
 
+What to do in the meantime is beside each.
+
 | viem or wagmi | Status in ethect |
 | --- | --- |
 | the chains of `viem/chains` that are not in [`@ethect/core/chains`](/reference/chains/) | write them with [`Chain.make`](/reference/chain/#make) |
@@ -448,9 +444,9 @@ is written with [`Chain.make`](/reference/chain/#make).
 | `serializeErc6492Signature`, and ERC-7739 | none. [`Signature.verify`](/reference/signature/verify/) reads an ERC-6492 signature |
 | wagmi's hooks, and its connectors for the SDK of a wallet | none: [`Wallets.of`](/reference/wallets/#of) takes a provider you built |
 
-## Next steps
+## Next
 
-- [Quick start](/getting-started/quick-start/): a first program.
-- [Read from a contract](/guides/contracts/) to look up a token balance.
-- [Effect essentials](/guides/effect-essentials/): the ideas behind `yield*` and `provide`.
-- [How it works](/concepts/how-it-works/): the two services, and who is asked what.
+- [Quick start](/getting-started/quick-start/): a first program
+- [Effect basics](/guides/effect-essentials/): `yield*` and `provide`
+- [Read contracts](/guides/contracts/): the balance of a token
+- [How it works](/concepts/how-it-works/): who is asked what
