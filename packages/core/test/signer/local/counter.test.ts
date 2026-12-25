@@ -1052,6 +1052,23 @@ describe("what a wait hears of a transaction that is lost", () => {
     ),
   );
 
+  it.effect("a wait that says its nonce is answered without a walk over what is kept", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        for (let nonce = 5; nonce < 55; nonce++)
+          yield* accepted(counter, nonce, 1, hashOf(`${nonce + 5}`));
+        let walks = 0;
+        const entries = counter.sent[Symbol.iterator].bind(counter.sent);
+        counter.sent[Symbol.iterator] = () => {
+          walks++;
+          return entries();
+        };
+        Counter.word(counter, { hash: hashOf("59"), nonce: 54 }, 0);
+        assert.strictEqual(walks, 0);
+      }),
+    ),
+  );
+
   it.effect("that the node counted one at its nonce, for thirty seconds", () =>
     five((counter) =>
       Effect.gen(function* () {

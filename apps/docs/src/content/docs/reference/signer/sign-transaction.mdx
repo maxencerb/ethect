@@ -62,23 +62,40 @@ To read what was signed, use [`Transaction.parse`](/reference/transaction/parse/
 ### Every field set
 
 What `fields` sets is used as it is, and nothing is asked for it. With the nonce, the gas and the
-fees set, the node is asked its chain, and whether there is a contract where the call goes. With no
-network, a transport of a chain of `@ethect/core/chains` signs after two seconds at most.
+fees set, two questions are left: the chain of the node, once for a transport, and whether there is a
+contract where the call goes. [`Call.encode`](/reference/call/encode/) gives bytes, for which the
+second is not asked.
 
-```ts
-import { Effect } from "effect";
-import { type Call, Signer } from "@ethect/core";
+With no network, a transport that says its chain is enough:
 
-const offline = (call: Call.Call<unknown>, nonce: number) =>
-  Signer.signTransaction(call, {
-    fields: {
-      nonce,
-      gas: 80_000n,
-      maxFeePerGas: 30n * 10n ** 9n,
-      maxPriorityFeePerGas: 10n ** 9n,
-    },
-  });
+```ts title="offline.ts"
+import { Effect, Layer } from "effect";
+import { Call, Signer, Transport } from "@ethect/core";
+
+/** It answers which chain it is on, and nothing else. */
+const Offline = Layer.succeed(Transport.Transport, {
+  request: (method) =>
+    method === "eth_chainId" ? Effect.succeed("0x1") : Effect.never,
+});
+
+export const signOffline = (call: Call.Call<unknown>, nonce: number) =>
+  Effect.gen(function* () {
+    const encoded = yield* Call.encode(call);
+    return yield* Signer.signTransaction(encoded, {
+      fields: {
+        nonce,
+        gas: 80_000n,
+        maxFeePerGas: 30n * 10n ** 9n,
+        maxPriorityFeePerGas: 10n ** 9n,
+      },
+    });
+  }).pipe(Effect.provide(Offline));
 ```
+
+- **A transport of a node that is away fails**, with a `Transport.Error`, until that node has said its
+  chain once.
+- **After that, a call of a function takes two seconds** when nobody answers, and is signed: the look
+  for its contract ends there. Bytes take no time.
 
 ### Options piped around it
 
@@ -118,6 +135,21 @@ const bundle = (first: Call.Call<unknown>, second: Call.Call<unknown>) =>
     const fields = { nonce: one.nonce + 1 };
     const two = yield* Signer.signTransaction(second, { fields });
     return [one.raw, two.raw];
+  });
+```
+
+### A contract that the bundle deploys
+
+Say `deployedLater` when an earlier transaction of the bundle deploys the contract that is called, or
+the one that `Tx.delegate` names. Set the `gas`: the node cannot measure it yet.
+
+```ts
+import { type Call, Signer } from "@ethect/core";
+
+const early = (call: Call.Call<unknown>, nonce: number) =>
+  Signer.signTransaction(call, {
+    fields: { nonce, gas: 200_000n },
+    deployedLater: true,
   });
 ```
 
@@ -162,6 +194,13 @@ The account that signs.
 Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, `accessList`,
 `type`.
 
+### options.deployedLater (optional)
+
+- **Type:** `boolean`
+- **Default:** `false`
+
+Signs for an address that has [no contract yet](#a-contract-that-the-bundle-deploys).
+
 ## Behavior
 
 - **Nothing is sent.** Not through the node, and not through
@@ -173,9 +212,7 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
   "nonce too low", reads the count again and goes on.
 - **The chain is the one of the transport.** The transaction is good for that chain only.
 - **It looks for the contract, as a send does.** With no code where a function is called, it fails with
-  `Tx.NoContract`. Raw bytes and ether alone are signed as they are. So is a call to a contract that
-  an earlier transaction of a bundle creates: give the bytes of
-  [`Call.encode`](/reference/call/encode/).
+  `Tx.NoContract`. Raw bytes and ether alone are signed as they are.
 - **A call that would revert fails with `Tx.Reverted`** when its gas is estimated, and nothing is
   signed. Set `gas` to sign it anyway.
 - **It asks for [a fifth more gas](/reference/tx/gas-margin/) than the estimate,** as a send does.
@@ -211,7 +248,7 @@ For a signer that signs here. Each line is skipped when `fields` sets what it is
 
 <Requests>
   <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain was asked with its first request</Request>
-  <Request to="node" method='eth_getCode(to, "pending")'>is there a contract? For a function, the first time on this transport. No code: twice more in a second. No answer in two seconds: it signs</Request>
+  <Request to="node" method='eth_getCode(to, "pending")'>is there a contract? For a function, the first time on this transport, and not with `deployedLater`. No code: twice more in a second. No answer in two seconds: it signs</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, and the limit of a block, read when either is needed</Request>
   <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
   <Request to="node" method="eth_estimateGas(call)">the gas, and a fifth more</Request>

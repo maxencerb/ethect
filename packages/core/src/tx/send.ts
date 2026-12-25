@@ -123,16 +123,18 @@ const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions
 
 /** One signature, and its receipts. */
 const sign = Effect.fnUntraced(function* (
-  { confirmations, fields: set, ...options }: Asked,
+  { confirmations, fields: set, onSigned, ...options }: Asked,
   step: Step<unknown, unknown>,
   first: number,
 ): Effect.fn.Return<ReadonlyArray<Receipt.Receipt>, Failure<unknown>, Needs> {
   const fields = fieldsOf(set, first, step);
-  const submitted = submitting(step, { ...options, ...(fields && { fields }) }) as Effect.Effect<
-    Pending,
-    Failure<unknown>,
-    Needs
-  >;
+  const submitted = submitting(step, {
+    ...options,
+    ...(fields && { fields }),
+    ...(onSigned && {
+      onSigned: (signed, { call, kind }) => onSigned(signed, { call: first + call, kind }),
+    }),
+  }) as Effect.Effect<Pending, Failure<unknown>, Needs>;
   // the account delegates once: in the first transaction
   const pending = yield* first === 0
     ? submitted
@@ -232,8 +234,8 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  *   it before the prompt.
  * - A key pays up to twice the base fee, and the tip, with a gas limit a fifth over the estimate:
  *   `fields` sets both. It sends one transaction at a time, unless `Signer.Nonces` says more.
- * - A key signs and sends once more after "nonce too low", and sends again, with the same bytes,
- *   what the node forgot.
+ * - A key signs and sends once more after "nonce too low", once a block has another transaction at
+ *   that nonce. It sends again, with the same bytes, what the node forgot.
  * - The node is asked whether the first call has a contract: once, or three times when it has none.
  *
  * It is `plan`, then `submit` and `wait` for each signature. Its options are its second argument, or
