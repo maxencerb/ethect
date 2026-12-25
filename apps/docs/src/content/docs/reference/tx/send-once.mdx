@@ -286,7 +286,10 @@ the same calls asks the Safe first:
 | another transaction took its nonce, 10 blocks ago or more | signs anew, at the next nonce |
 | nobody can say yet, or the Safe cannot be asked | fails with a `Tx.Lost`. Nothing is signed: call it again later |
 
-It is the same when you gave the nonce yourself. Other calls under the key fail, as after a payment.
+It is the same when you gave the nonce yourself.
+
+Other calls under the key fail, as after a payment. To pay something else in its place, take another key and
+[the same nonce](/reference/safe/signer/#the-nonce): only one of the two can run.
 
 ## A server that stopped
 
