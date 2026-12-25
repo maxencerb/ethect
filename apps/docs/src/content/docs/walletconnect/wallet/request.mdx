@@ -155,7 +155,7 @@ It never fails: a refusal or a failure of the signer is what the app is told. Re
 
 **It gives `true` while the relay is away too.** The answer is kept, and goes out once the relay is back, for as long
 as the app waits. The call ends after 5 seconds. Show [`Relay.state`](/walletconnect/relay/#state) beside it, so that
-nobody reads "done" as "the app knows".
+nobody reads "done" as "the app knows": `Wallet.layer` gives the relay it takes.
 
 **Two tabs send one after the other**, for one account on one chain. Two that asked the node at once would take the
 same nonce, and two equal payments would be one. A payment that waits for the other tab until its request is over is
