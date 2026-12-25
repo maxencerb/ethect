@@ -21,23 +21,23 @@ import { NonexistentToken } from "../contract/definitions.ts";
 const TOKEN = Address.zero;
 const user = Address.zero;
 
-const symbol = Fn.view()("symbol", { inputs: [], output: Abi.string });
+const symbol = Fn.view("symbol", { outputs: Abi.string });
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 const transfer = Fn.nonpayable<[to: _, value: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
+  outputs: Abi.bool,
 });
-const deposit = Fn.payable()("deposit", { inputs: [] });
+const deposit = Fn.payable("deposit");
 
-class Paused extends Err.make("Paused", {}) {}
+class Paused extends Err.make("Paused") {}
 
 /** What any read can fail with, beyond the errors of its function. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;

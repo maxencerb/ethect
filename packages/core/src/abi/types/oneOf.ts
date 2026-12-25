@@ -19,7 +19,7 @@ const offset = /* @__PURE__ */ layoutOf(uint256);
  *
  * ```ts
  * // a string, else 32 bytes, as MKR answers `symbol`: "USDC", or 0x4d4b5200…
- * const symbol = Fn.view()("symbol", { inputs: [], output: Abi.oneOf(Abi.string, Abi.bytes32) })
+ * const symbol = Fn.view("symbol", { outputs: Abi.oneOf(Abi.string, Abi.bytes32) })
  * ```
  *
  * The bytes fit a type when its layout reads them: a `string` is at least two words, an offset

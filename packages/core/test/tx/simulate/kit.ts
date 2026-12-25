@@ -38,17 +38,17 @@ export const made = (last: number): Address.Address =>
 
 /** `Teller.sol`: the size of the caller's code, and ether sent back as `transfer` does. */
 export const Teller = Contract.make({
-  codeSize: Fn.view()("codeSize", { inputs: [], output: Abi.uint256 }),
-  refund: Fn.payable()("refund", { inputs: [] }),
+  codeSize: Fn.view("codeSize", { outputs: Abi.uint256 }),
+  refund: Fn.payable("refund"),
 });
 
 /** `Pool.sol`: a contract that sends calls and is called back by them. */
 export const Pool = Contract.make({
-  supplied: Fn.view()("supplied", { inputs: [], output: Abi.uint256 }),
-  supply: Fn.nonpayable<[amount: _]>()("supply", { inputs: [Abi.uint256], output: Abi.uint256 }),
+  supplied: Fn.view("supplied", { outputs: Abi.uint256 }),
+  supply: Fn.nonpayable<[amount: _]>()("supply", { inputs: [Abi.uint256], outputs: Abi.uint256 }),
   supplyBack: Fn.nonpayable<[amount: _]>()("supplyBack", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
 });
 

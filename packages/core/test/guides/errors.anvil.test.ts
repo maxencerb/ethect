@@ -73,7 +73,7 @@ const Router = Abi.parse([
   "function execute(bytes commands, bytes[] inputs) payable",
   "error ExecutionFailed(uint256 commandIndex, bytes message)",
 ]);
-class TooLittleReceived extends Err.make("V3TooLittleReceived", {}) {}
+class TooLittleReceived extends Err.make("V3TooLittleReceived") {}
 
 const swap = (router: Address.Address, commands: Hex.Hex, inputs: ReadonlyArray<Hex.Hex>) =>
   Router(router)

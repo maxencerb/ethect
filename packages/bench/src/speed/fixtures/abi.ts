@@ -57,7 +57,7 @@ export const positionComponents = [
   { name: "id", type: "bytes32" },
 ] as const;
 export const positionsFn = {
-  ethect: Fn.view()("positions", { inputs: [], output: Abi.array(Position) }),
+  ethect: Fn.view("positions", { outputs: Abi.array(Position) }),
   viem: [
     {
       type: "function",
@@ -111,7 +111,7 @@ export const orderParameter = {
   ],
 } as const;
 export const submitFn = {
-  ethect: Fn.nonpayable()("submit", { inputs: [Order], output: Order }),
+  ethect: Fn.nonpayable("submit", { inputs: [Order], outputs: Order }),
   viem: [
     {
       type: "function",

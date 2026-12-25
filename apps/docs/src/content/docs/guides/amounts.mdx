@@ -52,7 +52,7 @@ fee. Both are a `bigint`: multiply and divide them.
 import { Contract, Fn, Tx, Amount, type Address } from "@ethect/core";
 
 const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
 });
 
 const tip = (to: Address.Address) =>

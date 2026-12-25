@@ -38,7 +38,6 @@ would then have to tell the same lie.
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth, Proof } from "@ethect/core/rpc";
@@ -68,9 +67,7 @@ const balance = Effect.gen(function* () {
   return (yield* Proof.verify(proof, block.stateRoot)).balance;
 });
 
-console.log(
-  await balance.pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromise),
-);
+console.log(await balance.pipe(Effect.runPromise));
 // 5992177369643463469n
 ```
 

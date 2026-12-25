@@ -8,7 +8,6 @@ state, mining, moving the clock and rewriting history.
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -28,7 +27,6 @@ const program = Effect.gen(function* () {
 
 const staged = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // { balance: 1000000000000000000n, block: 3n }

@@ -4,11 +4,11 @@ import { Abi, Call, Contract, Err, Fn, type Hex, Revert, Transport } from "../..
 import * as FakeNode from "../fakeNode.ts";
 import { TOKEN } from "../reads.ts";
 
-class Paused extends Err.make("Paused", {}) {}
+class Paused extends Err.make("Paused") {}
 
 /** A function that returns its argument, under the rule given: a definition of its own each time. */
 const echo = (cache: Fn.Cache<bigint, Fn.Failure<never>>) =>
-  Fn.view<[value: bigint]>()("echo", { inputs: [Abi.uint256], output: Abi.uint256, cache });
+  Fn.view<[value: bigint]>()("echo", { inputs: [Abi.uint256], outputs: Abi.uint256, cache });
 
 /**
  * A reader of the program's own whose every call reverts with `Paused`, after a yield: a read
@@ -81,7 +81,7 @@ describe("a revert is decoded by each read with its own function", () => {
           const onCopy: Array<string> = [];
           const plain = Fn.view<[value: bigint]>()("echo", {
             inputs: [Abi.uint256],
-            output: Abi.uint256,
+            outputs: Abi.uint256,
           });
           const Copy = Contract.make({ echo: plain, Paused });
           const rules = Call.caching({

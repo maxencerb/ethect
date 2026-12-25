@@ -17,11 +17,11 @@ import { imageAt, type Located, locate } from "./uri.ts";
 /** ERC-721: where the metadata of a token is. */
 const tokenURI = Fn.view<[tokenId: _]>()("tokenURI", {
   inputs: [Abi.uint256],
-  output: Abi.string,
+  outputs: Abi.string,
 });
 
 /** ERC-1155: the same, as a template that holds `{id}`. */
-const uri = Fn.view<[id: _]>()("uri", { inputs: [Abi.uint256], output: Abi.string });
+const uri = Fn.view<[id: _]>()("uri", { inputs: [Abi.uint256], outputs: Abi.string });
 
 const standards = { erc721: tokenURI, erc1155: uri };
 

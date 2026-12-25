@@ -9,7 +9,6 @@ Returns the code of a contract as hex, or `0x` for an account without code.
 
 ```ts
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -25,7 +24,6 @@ const program = Effect.gen(function* () {
 
 const code = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // "0x3660105763deadbeef5f526004601cfd5b5f35805f555f527fabab…abab60205fa160205ff3"
