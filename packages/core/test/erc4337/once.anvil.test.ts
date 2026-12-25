@@ -230,6 +230,8 @@ anvil("A payment is made once", (it) => {
             Effect.provide(Owned()),
             Effect.provideService(Transport.Transport, node),
             Effect.orDie,
+            // the clock is hurried: the time of the answer may be over before this one is mined
+            Effect.uninterruptible,
           );
           let sent = 0;
           const overtaken = between((request) => (method, params) => {
