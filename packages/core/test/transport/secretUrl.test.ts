@@ -1,8 +1,6 @@
 import { type AddressInfo, createServer } from "node:net";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Redacted, Schedule, Schema, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
 import { CodecError, Err, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { assertSealed, marker, observed, written } from "../harness/leaks.ts";
@@ -132,23 +130,23 @@ describe("a secret URL stays secret, over HTTP", () => {
       const refused = yield* observed(Eth.chainId()).pipe(
         overHttp(keyed, httpFailures["nobody listening"]),
       );
-      assert.strictEqual(refused.error.message, "The HTTP request to <redacted:mainnet> failed");
-      // the cause is a plain error: the tag of the client's, and its message without the URL
+      // why it failed is what the system said, under the "fetch failed" of the platform
+      assert.strictEqual(
+        refused.error.message,
+        "The HTTP request to <redacted:mainnet> failed: getaddrinfo ENOTFOUND <redacted:mainnet>",
+      );
+      // the cause is a plain error: the name of what `fetch` failed with, and its message
       const cause = (refused.error as { readonly cause: Error & { readonly _tag: string } }).cause;
-      assert.strictEqual(cause._tag, "HttpClientError");
-      assert.strictEqual(cause.message, "Transport error (POST <redacted:mainnet>)");
+      assert.strictEqual(cause._tag, "TypeError");
+      assert.strictEqual(cause.message, "fetch failed");
       assert.deepStrictEqual(Object.keys(cause), ["_tag"]);
       assert.deepStrictEqual(JSON.parse(JSON.stringify(refused.error)).cause, {
-        _tag: "HttpClientError",
-        message: "Transport error (POST <redacted:mainnet>)",
+        _tag: "TypeError",
+        message: "fetch failed",
         cause: {
-          _tag: "TypeError",
-          message: "fetch failed",
-          cause: {
-            _tag: "Error",
-            code: "ENOTFOUND",
-            message: "getaddrinfo ENOTFOUND <redacted:mainnet>",
-          },
+          _tag: "Error",
+          code: "ENOTFOUND",
+          message: "getaddrinfo ENOTFOUND <redacted:mainnet>",
         },
       });
       // and so are the causes under it, down to what the system said
@@ -228,11 +226,13 @@ describe("a secret URL stays secret, over HTTP", () => {
       const refused = yield* observed(Eth.chainId()).pipe(
         overHttp(plainHttpUrl, () => Effect.fail(new TypeError(`Failed to fetch ${plainHttpUrl}`))),
       );
-      assert.strictEqual(refused.error.message, "The HTTP request to node.test:8545 failed");
+      assert.strictEqual(
+        refused.error.message,
+        "The HTTP request to node.test:8545 failed: Failed to fetch node.test:8545",
+      );
       assert.deepStrictEqual(JSON.parse(JSON.stringify(refused.error)).cause, {
-        _tag: "HttpClientError",
-        message: "Transport error (POST node.test:8545)",
-        cause: { _tag: "TypeError", message: "Failed to fetch node.test:8545" },
+        _tag: "TypeError",
+        message: "Failed to fetch node.test:8545",
       });
 
       const status = yield* observed(Eth.chainId()).pipe(
@@ -278,13 +278,15 @@ describe("a secret URL stays secret, over HTTP", () => {
     Effect.gen(function* () {
       const port = yield* closedPort;
       const { error } = yield* observed(Eth.chainId()).pipe(
-        Effect.provide(
-          alone(Transport.http(`http://localhost:${port}`)).pipe(
-            Layer.provide(FetchHttpClient.layer),
-          ),
-        ),
+        Effect.provide(alone(Transport.http(`http://localhost:${port}`))),
       );
-      assert.strictEqual(error.message, `The HTTP request to localhost:${port} failed`);
+      // one reason for each address that was tried
+      const [said, ...reasons] = error.message.split(/failed: |, /);
+      assert.strictEqual(said, `The HTTP request to localhost:${port} `);
+      assert.isNotEmpty(reasons);
+      for (const reason of reasons) {
+        assert.match(reason, new RegExp(`^connect ECONNREFUSED .+:${port}$`));
+      }
       const causes: Array<any> = [];
       for (let at: any = error; at !== undefined; at = at.cause) causes.push(at);
       assert.strictEqual(causes.at(-1).code, "ECONNREFUSED");
@@ -296,9 +298,7 @@ describe("a secret URL stays secret, over HTTP", () => {
     Effect.gen(function* () {
       const url = `http://127.0.0.1:1/${marker}?apikey=${marker}`;
       const seen = yield* observed(Eth.chainId()).pipe(
-        Effect.provide(
-          alone(Transport.http(Redacted.make(url))).pipe(Layer.provide(FetchHttpClient.layer)),
-        ),
+        Effect.provide(alone(Transport.http(Redacted.make(url)))),
       );
       assertSealed(seen);
       assert.isTrue(
@@ -439,16 +439,18 @@ describe("a secret URL stays secret, in a failure that crosses a wire", () => {
   it.effect("the cause of a transport failure is never written", () =>
     Effect.gen(function* () {
       const { error } = yield* observed(Eth.chainId()).pipe(
-        overHttp(plainHttpUrl, httpFailures["nobody listening"]),
+        overHttp(plainHttpUrl, () =>
+          Effect.fail(new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") })),
+        ),
       );
       assert.isTrue(error._tag === "TransportError");
-      // the cause says the host the system looked for, and is left out
-      assert.include(written((error as TransportError.TransportError).cause), "ENOTFOUND");
+      // the message says why, and the cause itself is left out
+      assert.include(written((error as TransportError.TransportError).cause), "fetch failed");
       const encoded: unknown = Schema.encodeUnknownSync(Transport.Error)(error);
       assert.deepStrictEqual(encoded, {
         _tag: "TransportError",
         reason: { _tag: "Unreachable" },
-        message: "The HTTP request to node.test:8545 failed",
+        message: "The HTTP request to node.test:8545 failed: connect ECONNREFUSED",
       });
 
       // a cause that holds a secret, under a message that does not
@@ -525,7 +527,7 @@ const overWebSocket = (url: Transport.Url, behaviour: Behaviour) =>
     // one attempt: a transport that gives up fails its subscriptions too
     alone(Transport.webSocket(url, { reconnect: Schedule.recurs(0), keepAlive: false })).pipe(
       Layer.provide(
-        Layer.succeed(Socket.WebSocketConstructor)(
+        Layer.succeed(Transport.WebSocketConstructor)(
           (url) => new FakeWebSocket(url, behaviour) as unknown as globalThis.WebSocket,
         ),
       ),
@@ -593,11 +595,7 @@ describe("a secret URL stays secret, over WebSocket", () => {
     Effect.gen(function* () {
       const url = `ws://127.0.0.1:1/${marker}?apikey=${marker}`;
       const seen = yield* observed(Eth.chainId()).pipe(
-        Effect.provide(
-          alone(Transport.webSocket(Redacted.make(url))).pipe(
-            Layer.provide(Socket.layerWebSocketConstructorGlobal),
-          ),
-        ),
+        Effect.provide(alone(Transport.webSocket(Redacted.make(url)))),
       );
       assertSealed(seen);
       assert.isTrue(

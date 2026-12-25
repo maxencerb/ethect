@@ -9,7 +9,7 @@ Encodes an error to its revert data. Use it in a test whose node reverts.
 
 ## Usage
 
-```ts {15-17}
+```ts
 import { Effect } from "effect";
 import { Abi, Err } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -45,7 +45,7 @@ A gateway of offchain lookups reverts with it too.
 A `require` with a message, a panic, and data nothing reads are the three errors of
 [`Revert`](/reference/revert/).
 
-```ts {5,9}
+```ts
 import { Effect } from "effect";
 import { Err, Revert } from "@ethect/core";
 

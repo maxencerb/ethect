@@ -1,9 +1,10 @@
 import { Redacted } from "effect";
+import * as Base64 from "effect/encoding/Base64";
 import { RpcError } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { malformed } from "./jsonRpc.ts";
 import type { Error } from "./service.ts";
-import type { Url } from "./Transport.ts";
+import type { HttpOptions, Url } from "./Transport.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { Url } from "./Transport.ts";
@@ -71,6 +72,45 @@ const decoded = (text: string): string => {
   } catch {
     return text;
   }
+};
+
+/** A URL as a request is made to it. */
+export interface Asked {
+  readonly url: string | URL;
+  /** The `Authorization` header of the user and the password that were in the URL. */
+  readonly authorization?: string;
+}
+
+/**
+ * The URL a request goes to. `fetch` refuses one with a user in it, `https://user:password@host`:
+ * they are the `Authorization` header instead, as a browser and `curl` send them.
+ */
+export const asked = (url: Url | URL): Asked => {
+  const revealed = reveal(url);
+  if (!String(revealed).includes("@")) return { url: revealed };
+  const [parts] = parsed(String(revealed));
+  if (parts === undefined || (parts.username === "" && parts.password === "")) {
+    return { url: revealed };
+  }
+  const user = `${decoded(parts.username)}:${decoded(parts.password)}`;
+  parts.username = "";
+  parts.password = "";
+  return { url: parts.href, authorization: `Basic ${Base64.encode(user)}` };
+};
+
+type Headers = HttpOptions["headers"];
+
+/** Every header of a request to `asked`, by name in lower case: what a program gives comes last. */
+export const headersOf = (
+  { authorization }: Asked,
+  given: Headers,
+): Readonly<Record<string, string>> => {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (authorization !== undefined) headers["authorization"] = authorization;
+  for (const [name, value] of Object.entries(given ?? {})) {
+    headers[name.toLowerCase()] = String(reveal(value));
+  }
+  return headers;
 };
 
 // A key is long. A shorter piece of a path or of a query (`v2`, `rpc`) is a word of any text.
@@ -162,6 +202,39 @@ export const withoutUrl = (url: Url | URL): ((text: string) => string) => {
     : (text) => text.replace(its, (_, before: string | undefined = "") => before + name);
 };
 
+/**
+ * Writes a text without what a request carries: the values of its headers, and the password of
+ * its URL. A server may repeat them, and `fetch` quotes a header it cannot send. A value that is
+ * no secret is taken out too, but for its short words: a key is long.
+ */
+const withoutCarried =
+  (url: Url | URL, headers: Headers): ((text: string) => string) =>
+  (text) => {
+    const carried: Array<readonly [name: string, said: string]> = [];
+    const add = (name: string, value: string) => {
+      for (const word of value.split(/\s+/)) {
+        if (word.length >= longEnoughForAKey) carried.push([name, word]);
+      }
+    };
+    const { authorization } = asked(url);
+    if (authorization !== undefined) {
+      add("authorization", authorization);
+      for (const { password } of parsed(String(reveal(url)))) {
+        add("authorization", password);
+        add("authorization", decoded(password));
+      }
+    }
+    for (const [given, value] of Object.entries(headers ?? {})) {
+      const name = given.toLowerCase();
+      const said = String(reveal(value));
+      if (Redacted.isRedacted(value) && said.trim().length > 1) carried.push([name, said.trim()]);
+      add(name, said);
+    }
+    return carried
+      .toSorted(([, a], [, b]) => b.length - a.length)
+      .reduce((text, [name, said]) => text.replaceAll(said, `<redacted:${name}>`), text);
+  };
+
 /** The same for what a server answered, read as JSON or not: every text in it. */
 export const throughout =
   (write: (text: string) => string) =>
@@ -213,6 +286,15 @@ const messageOf = (error: unknown): string => {
     : said;
 };
 
+/**
+ * Why a request was not answered, as whoever knows says it: `connect ECONNREFUSED 127.0.0.1:8545`.
+ * A runtime says `fetch failed`, and the reason is the last cause of that.
+ */
+export const whyOf = (error: unknown, level = 0): string => {
+  const cause = has(error, "cause") && level < depth ? whyOf(error.cause, level + 1) : "";
+  return cause === "" ? (typeof error === "string" ? error : messageOf(error)) : cause;
+};
+
 const codeOf = (error: unknown): string | number | undefined =>
   has(error, "code") && (typeof error.code === "string" || typeof error.code === "number")
     ? error.code
@@ -245,10 +327,13 @@ const bytes = /^(?:Reverted )?0x[\da-f]*$/i;
  * revert, which nothing may be taken out of.
  *
  * Of a secret URL nothing is left, down to a long piece of its path said alone. A plain one is
- * its host where it is repeated, whole or by its path. A key of it said alone is left.
+ * its host where it is repeated, whole or by its path. A key of it said alone is left. Nothing is
+ * left of the headers of the request, nor of the password in the URL.
  */
-export const sealing = (url: Url | URL): ((error: Error) => Error) => {
-  const write = withoutUrl(url);
+export const sealing = (url: Url | URL, headers?: Headers): ((error: Error) => Error) => {
+  const withoutIt = withoutUrl(url);
+  const without = withoutCarried(url, headers);
+  const write = (text: string) => without(withoutIt(text));
   const keep = kept(write);
   const sealed = throughout((text) => (bytes.test(text) ? text : write(text)));
   return (error) => {

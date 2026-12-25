@@ -330,7 +330,6 @@ describe("an avatar record that names a token", () => {
         Ens.avatar("a.eth").pipe(
           Effect.provide(
             Names.make({
-              http: { layer: FetchHttpClient.layer },
               answer: (_, index) =>
                 index === 0 ? Names.resolved(text(erc721)) : text("ar://rgW4h3ff/42.json"),
               ...(hosts && { hosts }),
