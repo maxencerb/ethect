@@ -136,10 +136,9 @@ export const layer = (
           for (const call of calls) Deferred.doneUnsafe(call, Exit.fail(error));
         });
 
-      // Ids are compared as text: a node may echo a number as a string.
       const complete = (id: unknown, outcome: JsonRpc.Outcome) =>
         Effect.suspend(() => {
-          const key = String(id);
+          const key = JsonRpc.keyOf(id);
           const call = pending.get(key);
           if (call === undefined) return Effect.void;
           pending.delete(key);
@@ -212,7 +211,11 @@ export const layer = (
       // could not be opened, or why it ended. Text that is not JSON ends it,
       // since nothing after it can be trusted to be a whole message.
       const connection = Effect.gen(function* () {
-        const reader = yield* Effect.mapError(socket.reader, unreached);
+        const reader = yield* socket.reader.pipe(
+          Effect.mapError(unreached),
+          // A socket can also die: its constructor throws on a URL it cannot use.
+          Effect.catchDefect((defect) => Effect.fail(unreached(defect))),
+        );
         const since = yield* Clock.currentTimeMillis;
         yield* SubscriptionRef.set(state, { _tag: "Connected", connection: ++connections, since });
         const split = framing.splitter();
@@ -231,8 +234,8 @@ export const layer = (
         return yield* Effect.raceFirst(read, keepAlive);
       }).pipe(
         Effect.scoped,
-        // A socket can also die: its constructor throws on a URL it cannot use.
-        Effect.catchDefect((defect) => Effect.fail(unreached(defect))),
+        // It had opened: whatever breaks from then on, the node may have what was written.
+        Effect.catchDefect((defect) => Effect.fail(connectionLost(defect))),
       );
 
       // Every end of a connection is a failure for the schedule to pace,

@@ -1,14 +1,10 @@
 import { Effect, Layer, ManagedRuntime, Option, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import { Ens } from "../../src/ens.ts";
 import { Call, Connection, Transport, Wallets } from "../../src/index.ts";
 
 // `server.ts` of the guide `guides/ssr`, as the page has it, but for its nodes: their URLs come
 // from the test, and what sends the requests can be a `fetch` it wrote.
-
-// A node that sends the server elsewhere fails: no redirect is followed.
-const Direct = Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" });
 
 // 1. As long as the server: its nodes, and the names, on the same mainnet.
 const Nodes = (urls: Urls) =>
@@ -20,7 +16,6 @@ const Nodes = (urls: Urls) =>
         base.pipe(Transport.http(urls.base)),
       ]),
     ),
-    Layer.provide(Direct),
   );
 
 // 2. As long as a request: its visitor. The cookie is the state, and there is no wallet.
