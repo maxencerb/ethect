@@ -326,9 +326,10 @@ the one: a token's metadata is the same for every visitor. The app ships the fil
 it, on the server and in the browser. An imported `.json` file types as what `Call.hydrate`
 takes.
 
-A memory holds 1,000 answers of a function by default, so `Call.dehydrate` sends at most that
-many. For a longer list, raise it while building: `Call.caching({ capacity: 10_000 })`, or
-[`Call.rule`](/reference/call/caching/#rule) for one function.
+A memory holds 10,000 tokens for `decimals`, `symbol` and `name`, and 1,000 answers of any other
+function, so `Call.dehydrate` sends at most that many. For a longer list, raise it while building with
+[`Call.rule`](/reference/call/caching/#rule), or `Call.caching({ capacity })` for a function whose
+definition says none.
 
 On a server, what `Call.hydrate` takes serves every request that follows. Hydrate there only what
 every visitor may see.

@@ -187,8 +187,8 @@ export const guides = {
           ],
           [
             "Program",
-            "`decimals` and `symbol` are kept for good. The balances have no rule: never kept.",
-            "Kept for good",
+            "`decimals` is kept for good, `symbol` a day. The balances have no rule: never kept.",
+            "Both kept",
           ],
         ],
       },

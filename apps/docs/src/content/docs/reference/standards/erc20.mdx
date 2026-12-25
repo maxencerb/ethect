@@ -288,8 +288,9 @@ const rows = (token: Address.Address, users: ReadonlyArray<Address.Address>) =>
 - **`decimals` at any block.** The key of a function kept for `"Infinity"` has no block: `decimals`
   read at block 19,000,000 is the answer kept from `"latest"`. The key of `symbol` has one: read at
   each new block number, it is asked at each.
-- **Until the memory is full.** 1,000 tokens per chain by default. Past it, the token read the
-  longest ago is asked again at its next read.
+- **Until the memory is full.** 10,000 tokens per chain, enough for a long token list. Past it, the
+  token read the longest ago is asked again at its next read. `Call.rule(Erc20.decimals, { capacity })`
+  says another number.
 - **A revert is not kept.** A token without `symbol` is asked at each read, and fails each time.
   [`Fn.optional(Erc20.symbol)`](#a-token-without-a-symbol) gives `None` there, and keeps the
   `Some` of the tokens that have one.

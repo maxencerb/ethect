@@ -29,14 +29,15 @@ import { text32 } from "./internal/text32.ts";
 const text = oneOf(string, text32);
 
 // A token can change its name: it is asked once a day per token and chain. What never changes says
-// so, and is kept for good.
+// so, and is kept for good. The lists of tokens that wallets and exchanges show are longer than the
+// 1,000 answers a function keeps by default.
 /**
  * The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string.
  */
 export const name = Fn.view()("name", {
   inputs: [],
   output: text,
-  cache: { timeToLive: "1 day" },
+  cache: { timeToLive: "1 day", capacity: 10_000 },
 });
 
 /**
@@ -45,13 +46,13 @@ export const name = Fn.view()("name", {
 export const symbol = Fn.view()("symbol", {
   inputs: [],
   output: text,
-  cache: { timeToLive: "1 day" },
+  cache: { timeToLive: "1 day", capacity: 10_000 },
 });
 
 export const decimals = Fn.view()("decimals", {
   inputs: [],
   output: uint8,
-  cache: { timeToLive: "Infinity" },
+  cache: { timeToLive: "Infinity", capacity: 10_000 },
 });
 
 export const totalSupply = Fn.view()("totalSupply", { inputs: [], output: uint256 });

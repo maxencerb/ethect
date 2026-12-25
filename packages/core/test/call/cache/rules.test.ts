@@ -5,11 +5,14 @@ import {
   Abi,
   Address,
   Call,
+  Erc20,
+  Erc4626,
   Fn,
   type Hex,
   type Transport,
   TransportError,
 } from "../../../src/index.ts";
+import { TypeId } from "../../../src/contract/internal/function.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { TOKEN } from "../reads.ts";
@@ -185,6 +188,34 @@ describe("what is never kept", () => {
       failing.now = false;
       assert.strictEqual(yield* read.pipe(node.provide), 1n);
       assert.strictEqual(node.count("eth_call"), 2);
+    }),
+  );
+});
+
+describe("the rules the standards come with", () => {
+  it("what never changes for good, a name a day, with room for a token list", () => {
+    const ruleOf = (fn: Fn.Any) => fn[TypeId].rules.cache;
+    const forever = { timeToLive: "Infinity", capacity: 10_000 };
+    const day = { timeToLive: "1 day", capacity: 10_000 };
+    assert.deepStrictEqual(ruleOf(Erc20.decimals), forever);
+    assert.deepStrictEqual(ruleOf(Erc4626.asset), forever);
+    assert.deepStrictEqual(ruleOf(Erc20.symbol), day);
+    assert.deepStrictEqual(ruleOf(Erc20.name), day);
+  });
+
+  it.effect("a list of 3,000 tokens is read once", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ contract: () => FakeNode.word(18) });
+      const list = Array.from({ length: 3000 }, (_, index) =>
+        Erc20(
+          `0x${(index + 0x10000).toString(16).padStart(40, "0")}` as Address.Address,
+        ).decimals(),
+      );
+      const read = Call.all(list).pipe(Effect.provide(Call.caching({})), node.provide);
+      yield* read;
+      const asked = node.requests.length;
+      yield* read;
+      assert.strictEqual(node.requests.length, asked);
     }),
   );
 });

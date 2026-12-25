@@ -109,9 +109,9 @@ const put = (
  * encode, as a number in `Abi.oneOf(Abi.string, Abi.uint256)`. The same is by `Equal.equals`: a
  * value holding a function made at each decode, or compared by reference (`Equal.byReference`), is
  * never sent. A function the program keeps out of the store, `Call.rule(fn, { store: false })`, is
- * in it. What is sent is what the memories hold, and a memory holds 1,000 answers of its function
- * by default: a build reading the symbols of 2,000 tokens sends 1,000 of them, unless `capacity` is
- * raised, by `Call.caching`, `Call.rule` or the definition's `cache`. Where there is no `WeakRef`,
+ * in it. What is sent is what the memories hold: 10,000 answers for the metadata of `Erc20`, 1,000
+ * for a function whose rule names no `capacity`. A build that reads more sends the last ones,
+ * unless `Call.rule` raises it. Where there is no `WeakRef`,
  * no memory is walked: it gives nothing. It never fails, and never dies for a value.
  *
  * ```ts

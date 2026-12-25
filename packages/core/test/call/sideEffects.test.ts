@@ -269,7 +269,7 @@ describe("gas, and maxGas on the batching reader", () => {
       assert.lengthOf(sent(node), 2);
       // Fn.rules with gas alone keeps the definition's cache
       const kept = Fn.rules(Erc20.decimals, { gas: 30_000n });
-      assert.deepStrictEqual(kept[TypeId].rules.cache, { timeToLive: "Infinity" });
+      assert.deepStrictEqual(kept[TypeId].rules.cache, Erc20.decimals[TypeId].rules.cache);
       assert.strictEqual(kept[TypeId].rules.gas, 30_000n);
     }),
   );

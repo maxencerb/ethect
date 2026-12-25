@@ -48,7 +48,7 @@ export {
 export const asset = Fn.view()("asset", {
   inputs: [],
   output: address,
-  cache: { timeToLive: "Infinity" },
+  cache: { timeToLive: "Infinity", capacity: 10_000 },
 });
 
 export const totalAssets = Fn.view()("totalAssets", { inputs: [], output: uint256 });
