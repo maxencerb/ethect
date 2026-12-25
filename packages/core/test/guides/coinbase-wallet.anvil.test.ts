@@ -36,7 +36,7 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
       yield* eventually(() => last(wallets.renders).length === 1);
       const [wallet] = last(wallets.renders);
       assert.strictEqual(wallet!.name, "Coinbase Wallet (passkey)");
-      assert.isTrue(Exit.isSuccess(yield* click(Connection.connect(wallet!))));
+      yield* Effect.flatten(click(Connection.connect(wallet!)));
 
       const button = useStream(CoinbaseWallet.blocked, Option.none());
       yield* eventually(() => button.renders.length === 2);
@@ -52,7 +52,7 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
       yield* coinbase.block(false);
       yield* click(Option.getOrThrow(last(button.renders)).open);
       const exit = yield* Effect.promise(() => paid);
-      assert.isTrue(Exit.isSuccess(exit) && exit.value.status === "success");
+      assert.strictEqual((yield* exit).status, "success");
       assert.isTrue(Option.isNone(last(button.renders)));
 
       // Cancel: the user said no
@@ -93,7 +93,7 @@ anvil("guide: Coinbase Wallet with a passkey", (it) => {
           );
         }),
       );
-      assert.isTrue(Exit.isSuccess(exit) && exit.value.status === "success");
+      assert.strictEqual((yield* exit).status, "success");
     }),
   );
 });

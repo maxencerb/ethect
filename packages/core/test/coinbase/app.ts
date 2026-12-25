@@ -69,12 +69,15 @@ export const watched = (coinbase: TestCoinbase.TestCoinbase, answered: () => voi
   return { ...coinbase, layer, windows };
 };
 
-/** A store in memory that a test looks into, and that keeps what a page left when it reloads. */
-export const store = () => {
+/**
+ * A store in memory that a test looks into, and that keeps what a page left when it reloads. `read`
+ * runs before each read of it.
+ */
+export const store = (read: Effect.Effect<void> = Effect.void) => {
   const values = new Map<string, string>();
   const layer = Layer.succeed(KeyValueStore.KeyValueStore)(
     KeyValueStore.makeStringOnly({
-      get: (key) => Effect.sync(() => values.get(key)),
+      get: (key) => Effect.map(read, () => values.get(key)),
       set: (key, value) => Effect.sync(() => void values.set(key, value)),
       remove: (key) => Effect.sync(() => void values.delete(key)),
       clear: Effect.sync(() => values.clear()),

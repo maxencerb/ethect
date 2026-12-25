@@ -45,6 +45,7 @@ import { Transport } from "../transport/service.ts";
 import {
   type Failure,
   internal,
+  Left,
   Refused,
   rejected,
   sent,
@@ -345,7 +346,11 @@ export const make = Effect.fnUntraced(function* (options: {
         const batch = request.method === "wallet_sendCalls" ? first(request.params) : undefined;
         // before its answer, which may never come
         if (Predicate.hasProperty(batch, "id")) batches.set(batch.id, chainId);
-        const answer = yield* window.ask(keys.public, { encrypted }, pays);
+        const answer = yield* Effect.tapError(
+          window.ask(keys.public, { encrypted }, pays),
+          // not posted: the popup it is asked in next may never open
+          (error) => Effect.sync(() => void (asked = !(error instanceof Left))),
+        );
         const { learn, said } = yield* read(before, answer, secret);
         // Kept or not, the answer is the wallet's: a transaction it sent is sent.
         yield* keep(before, learn);
