@@ -40,7 +40,15 @@ import type { Sender } from "../../signer/service.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
 import { Delegating, Options as Sending } from "../options.ts";
-import type { Fails, Given, Reverts, Simulatable, SimulateOptions, Simulation } from "../Tx.ts";
+import type {
+  Reverted,
+  Fails,
+  Given,
+  Reverts,
+  Simulatable,
+  SimulateOptions,
+  Simulation,
+} from "../Tx.ts";
 import { why } from "../why.ts";
 import * as Executor from "./executor.ts";
 import { origin } from "./origin.ts";
@@ -326,7 +334,7 @@ export const simulate: <
     I extends ReadonlyArray<unknown> ? I : readonly [I],
     O extends { readonly method: "simulateV1" } ? never : undefined
   >,
-  | TxReverted<Reverts<I>>
+  | Reverted<Reverts<I>>
   // what a type of your own in the calls fails with
   | Fails<I>
   | TxUnsupported
