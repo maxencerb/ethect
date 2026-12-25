@@ -199,6 +199,15 @@ describe("Tx.limit", { concurrent: true }, () => {
 });
 
 describe("a signer that does not pick its fees", { concurrent: true }, () => {
+  /** The same signer, that says nothing of its fees. */
+  const silent = <E>(signer: Layer.Layer<Signer.Signer | Signer.Sender, E>) =>
+    Layer.merge(
+      Layer.effect(Signer.Signer)(Signer.Signer),
+      Layer.effect(Signer.Sender)(
+        Effect.map(Signer.Sender, (inner) => Struct.omit(inner, ["picksFees"])),
+      ),
+    ).pipe(Layer.provide(signer));
+
   it.effect("is asked nothing, and what refuses says it", () => {
     const node = market();
     const { rows, Table } = table();
@@ -223,7 +232,7 @@ describe("a signer that does not pick its fees", { concurrent: true }, () => {
 
   it.effect("beside one that does: each account is asked for itself", () => {
     const node = market();
-    const other = TestSigner.layer({ accounts: [carol.address] });
+    const other = silent(TestSigner.layer({ accounts: [carol.address] }));
     return Effect.gen(function* () {
       const limit = 15n * gwei;
       yield* Tx.submit(payment, { limit, from: alice.address });
@@ -237,14 +246,11 @@ describe("a signer that does not pick its fees", { concurrent: true }, () => {
 
   it.effect("made of one that does, and that leaves `picksFees` out", () => {
     const node = market();
-    const Around = Layer.effect(Signer.Sender)(
-      Effect.map(Signer.Sender, (inner) => Struct.omit(inner, ["picksFees"])),
-    ).pipe(Layer.provide(Alice));
     return Effect.gen(function* () {
       const error = yield* Effect.flip(Tx.submit(payment, { limit: 15n * gwei }));
       assert.strictEqual(error._tag, "TxUnsupported");
       assert.deepStrictEqual(node.sent, []);
-    }).pipe(Effect.provide(Around), node.provide);
+    }).pipe(Effect.provide(silent(Alice)), node.provide);
   });
 });
 
@@ -306,6 +312,77 @@ describe("Tx.sendOnce with a limit on the fee", { concurrent: true }, () => {
       yield* once("invoice-7", reason.fee);
       assert.strictEqual(node.taken[0]!.cap, reason.fee);
     }).pipe(Effect.provide([Alice, Table]), node.provide);
+  });
+});
+
+/** A test of a program with a limit runs as the program does with a key. */
+describe("TestSigner, under a limit", { concurrent: true }, () => {
+  // as a key: it says that it asks nobody, and takes several calls in one go
+  const One = TestSigner.layer({ accounts: [alice.address], unattended: true });
+  const Whole = TestSigner.layer({ accounts: [alice.address], atomic: "supported" });
+  /** A node that signs for the account, and what it was asked to send. */
+  const unlocked = () => {
+    const node = market();
+    const sent: Array<Record<string, unknown>> = [];
+    const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.updateService(Transport.Transport, (transport) => ({
+          ...transport,
+          request: (method, params) => {
+            if (method === "anvil_setCode") return Effect.succeed(null);
+            if (method === "eth_getCode") return Effect.succeed("0x");
+            if (method !== "eth_sendTransaction") return transport.request(method, params);
+            sent.push((params as [Record<string, unknown>])[0]);
+            return Effect.succeed(`0x${"11".repeat(32)}`);
+          },
+        })),
+        node.provide,
+      );
+    return { ...node, sent, provide };
+  };
+  const quantity = (wei: bigint) => `0x${wei.toString(16)}`;
+
+  it.effect.each([
+    ["the limit holds the cap", 15n * gwei, {}, [15n * gwei, gwei]],
+    ["it is not reached", 100n * gwei, {}, [21n * gwei, gwei]],
+    ["none: the node picks", undefined, {}, [undefined, undefined]],
+    ["what is set stays", 15n * gwei, { maxFeePerGas: 12n * gwei }, [12n * gwei, gwei]],
+  ] as const)("sends the fees that a key picks: %s", ([, limit, fields, [cap, tip]]) =>
+    Effect.gen(function* () {
+      for (const [Layer, calls] of [
+        [One, [payment]],
+        [Whole, [payment, payment]],
+      ] as const) {
+        const node = unlocked();
+        yield* Tx.submit(calls, { fields, ...(limit && { limit }) }).pipe(
+          Effect.provide(Layer),
+          node.provide,
+        );
+        assert.lengthOf(node.sent, 1);
+        const { maxFeePerGas, maxPriorityFeePerGas } = node.sent[0]!;
+        assert.deepStrictEqual(
+          [maxFeePerGas, maxPriorityFeePerGas],
+          [cap && quantity(cap), tip && quantity(tip)],
+        );
+      }
+    }),
+  );
+
+  it.effect("above it, nothing is sent: none of several calls either", () => {
+    const node = unlocked();
+    return Effect.gen(function* () {
+      const own = [{}, { maxFeePerGas: 16n * gwei }];
+      const refusals = [
+        [yield* Effect.flip(Tx.submit(payment, { limit: 5n * gwei })), 10n, 5n],
+        [
+          yield* Effect.flip(Tx.send([payment, payment], { fields: own, limit: 15n * gwei })),
+          16n,
+          15n,
+        ],
+      ] as const;
+      for (const [error, fee, limit] of refusals) tooHigh(error, fee * gwei, limit * gwei);
+      assert.lengthOf(node.sent, 0);
+    }).pipe(Effect.provide(One), node.provide);
   });
 });
 

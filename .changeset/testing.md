@@ -29,6 +29,7 @@
 - **[`AnvilNode.http()` and `AnvilNode.webSocket()`](https://ethect.dev/reference/testing/anvil-node/)** are the transports of the node of a test.
 - **[`AnvilNode.placeSafe(read)`](https://ethect.dev/reference/testing/place-safe/)** puts Safe's contracts on a fresh anvil, from the package Safe publishes.
 - **[`TestPaymaster`](https://ethect.dev/reference/testing/test-paymaster/)** pays for the operations of a test, and `approve` says which it refuses.
+- **[`TestSigner`](https://ethect.dev/reference/testing/test-signer/) keeps a `limit`** as a signer with a key does.
 - **[`TestSigner.keys`](https://ethect.dev/reference/testing/test-signer/)** are the private keys of `TestSigner.accounts`: `Signer.privateKey(TestSigner.keys[0])`.
 - **[`page.goTo` and `page.lag`](https://ethect.dev/reference/testing/test-safe/)** of `TestSafe` have the user go to another Safe, and Safe's service be late.
 
