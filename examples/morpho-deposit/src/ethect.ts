@@ -8,7 +8,7 @@ import { anvil, mainnet } from "@ethect/core/chains";
 const url = import.meta.env["VITE_RPC_URL"];
 const network = import.meta.env.DEV ? anvil : mainnet;
 export const chain = network.pipe(
-  url ? Transport.http(url, { timeout: "10 seconds" }) : Transport.publicNode,
+  url ? Transport.http(url, { timeout: "10 seconds" }) : Transport.http(),
 );
 
 const Network = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));

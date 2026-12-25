@@ -101,17 +101,13 @@ export const layer = (
 /** How the URL of a WebSocket starts. */
 export const schemes = "wss://, or ws://";
 
-const connector = located({
-  verb: "Transport.webSocket",
-  schemes,
-  // no chain has a public URL of a WebSocket that is used for it
-  instead: () => "use Transport.http",
-});
+const connector = located({ kind: "webSocket", schemes });
 
 /**
- * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain
- * it is piped into: `base.pipe(Transport.webSocket(url))`. It sends a keep-alive call every 30
- * seconds unless told otherwise.
+ * Transport: one WebSocket connection to a node, which also serves subscriptions, for the chain it is
+ * piped into: the one at `url`, `base.pipe(Transport.webSocket(url))`, or the one that the chain names,
+ * `anvil.pipe(Transport.webSocket())`. It sends a keep-alive call every 30 seconds unless told
+ * otherwise.
  *
  * It opens with the `WebSocketConstructor` in context: `Socket.layerWebSocketConstructorGlobal`
  * where there is a global `WebSocket`, as in browsers, Node 22, Bun and Deno, or the one of your
@@ -121,8 +117,31 @@ const connector = located({
  * A failure names a `url` by its host. One given as a `Redacted` is a secret: no failure
  * holds it, host included.
  */
-export const webSocket = (
-  url: Url | URL,
-  options?: SocketTransport.Options,
-): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
-  connector(url, layer(url, options), options?.timeout);
+export const webSocket: {
+  /**
+   * Transport: one WebSocket connection to the node that the chain names, the first URL of its
+   * `rpc.webSocket`: `anvil.pipe(Transport.webSocket())`. It also serves subscriptions.
+   *
+   * Many chains name none, as `mainnet` and `base`: the layer then fails with `TransportUnknownChain`.
+   *
+   * It opens with the `WebSocketConstructor` in context, such as
+   * `Socket.layerWebSocketConstructorGlobal`.
+   */
+  (): Connector<Socket.WebSocketConstructor, Transport | Subscriptions>;
+  /**
+   * Transport: one WebSocket connection to `url`, which also serves subscriptions, for the chain it is
+   * piped into: `base.pipe(Transport.webSocket(url))`.
+   *
+   * It opens with the `WebSocketConstructor` in context, such as
+   * `Socket.layerWebSocketConstructorGlobal`. A failure names `url` by its host. One given as a
+   * `Redacted` is a secret: no failure holds it.
+   */
+  (
+    url: Url | URL,
+    options?: SocketTransport.Options,
+  ): Connector<Socket.WebSocketConstructor, Transport | Subscriptions>;
+} = (...given: [] | [url: Url | URL, options?: SocketTransport.Options | undefined]) => {
+  if (given.length === 0) return connector.own(layer);
+  const [url, options] = given;
+  return connector.at(url, layer(url, options), options?.timeout);
+};

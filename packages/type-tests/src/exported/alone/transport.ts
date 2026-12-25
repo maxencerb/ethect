@@ -20,7 +20,7 @@ export const connected = mainnet.pipe(Transport.http("https://mainnet.example"))
 export const chains = Transport.chains([connected]);
 export const one = Transport.layer(connected);
 // the node somebody else runs, and one whose URL is read where the program runs
-export const publicNode = Transport.layer(mainnet.pipe(Transport.publicNode));
+export const ownNode = Transport.layer(mainnet.pipe(Transport.http()));
 export const configured = Transport.layer(
   mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL"))),
 );
@@ -67,16 +67,14 @@ export const measuredSubscriptions = Transport.measuredSubscriptions;
 export const metrics = Transport.metrics;
 export const wrapped = mainnet.pipe(Transport.http("https://mainnet.example"), limited, logged);
 export const wrappedLayer = Transport.layer(wrapped);
-export const wrappedPublic = Transport.layer(
-  mainnet.pipe(Transport.publicNode, Transport.measured),
-);
+export const wrappedPublic = Transport.layer(mainnet.pipe(Transport.http(), Transport.measured));
 export const wrappedMember = Transport.fallback([
   flow(Transport.http("https://mainnet.example"), limited),
   either,
 ]);
 // a list kept in a variable, and mapped: each chain keeps what its transport needs
 export const list = [
-  mainnet.pipe(Transport.publicNode),
+  mainnet.pipe(Transport.http()),
   mainnet.pipe(Transport.webSocket("wss://mainnet.example")),
 ];
 export const listed = Transport.chains(list);

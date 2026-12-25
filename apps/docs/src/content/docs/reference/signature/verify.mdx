@@ -29,7 +29,7 @@ const program = Signature.verify({
 });
 
 const signed = await program.pipe(
-  Effect.provide(Transport.bare(mainnet.pipe(Transport.publicNode))),
+  Effect.provide(Transport.bare(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 ); // true

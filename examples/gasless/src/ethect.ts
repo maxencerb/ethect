@@ -10,7 +10,7 @@ import { USDC } from "./contracts.ts";
 const url = import.meta.env["VITE_RPC_URL"];
 const here = import.meta.env.DEV ? anvil : mainnet;
 export const chain = here.pipe(
-  url ? Transport.http(url, { timeout: "10 seconds" }) : Transport.publicNode,
+  url ? Transport.http(url, { timeout: "10 seconds" }) : Transport.http(),
 );
 
 /** The gas service, through the server of the app, which has its key: `server/gas.ts`. */

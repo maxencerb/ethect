@@ -70,15 +70,15 @@ const deposit = depositAll.pipe(
 
 ### Pick a node
 
-`Transport.publicNode` is a node that somebody else runs: it takes few requests, and is for trying
-something. `Transport.http(url)` is yours.
+`Transport.http(url)` is your node. With no URL, `Transport.http()` asks the one that the chain
+names: a public one for `mainnet`, which takes few requests and is for trying something.
 
 ```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "@ethect/core/chains";
 
-const Mainnet = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
+const Mainnet = Transport.layer(mainnet.pipe(Transport.http())).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -87,7 +87,7 @@ const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example
 );
 
 const Resilient = Transport.layer(
-  mainnet.pipe(Transport.fallback([Transport.http("https://eth.example"), Transport.publicNode])),
+  mainnet.pipe(Transport.fallback([Transport.http("https://eth.example"), Transport.http()])),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const Multichain = Transport.chains([

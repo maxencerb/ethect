@@ -9,7 +9,7 @@ import { Pay } from "./Pay.ts";
 // nothing for ten seconds, it does not answer.
 const url = import.meta.env["VITE_RPC_URL"];
 const network = import.meta.env.DEV ? anvil : mainnet;
-const node = url ? Transport.http(url, { timeout: "10 seconds" }) : Transport.publicNode;
+const node = url ? Transport.http(url, { timeout: "10 seconds" }) : Transport.http();
 
 // The page is a layer too. What it needs of a wallet and of a chain are the layers below it.
 BrowserHost.mount(Pay, {}, document.getElementById("app")!).pipe(

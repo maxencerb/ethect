@@ -46,7 +46,7 @@ const open = ({
     Layer.provideMerge(Wallet.onRelay({ metadata })),
     Layer.provide([
       Signer.privateKey(key),
-      Transport.chains([mainnet, base].map(Transport.publicNode)),
+      Transport.chains([mainnet, base].map(Transport.http())),
     ]),
     Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(store)),
     Layer.provide(Layer.succeed(Relay.Relay)(relay)),

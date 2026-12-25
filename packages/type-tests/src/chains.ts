@@ -33,7 +33,7 @@ declare const keyed: Redacted.Redacted<string>;
 const Chains = Transport.chains([
   mainnet.pipe(Transport.http(keyed)),
   // the node somebody else runs, which is asked over HTTP too
-  base.pipe(Transport.publicNode),
+  base.pipe(Transport.http()),
 ]);
 // the chains, and the reader that batches
 // and the HTTP client the program gives, once for all of them
@@ -43,13 +43,13 @@ expectType<
 // the chains alone, for a program that reads no contract
 const BareChains = Transport.bareChains([
   mainnet.pipe(Transport.http(keyed)),
-  base.pipe(Transport.publicNode),
+  base.pipe(Transport.http()),
 ]);
 expectType<Same<typeof BareChains, Layer.Layer<Transport.Chains, never, HttpClient.HttpClient>>>();
 // what the transports of the list need is what the layer needs
 const Pushed = Transport.chains([
   mainnet.pipe(Transport.webSocket("wss://mainnet.example")),
-  base.pipe(Transport.publicNode),
+  base.pipe(Transport.http()),
 ]);
 expectType<
   Same<
@@ -181,10 +181,7 @@ expectType<Same<typeof connected, Transport.Connected<HttpClient.HttpClient>>>()
 expectType<Same<typeof connected.id, number>>();
 expectType<Same<typeof connected extends Chain.Chain ? true : false, true>>();
 // and a list keeps what the transport of each needs
-const list = [
-  mine.pipe(Transport.publicNode),
-  base.pipe(Transport.webSocket("wss://base.example")),
-];
+const list = [mine.pipe(Transport.http()), base.pipe(Transport.webSocket("wss://base.example"))];
 const Listed = Transport.chains(list);
 expectType<
   Same<

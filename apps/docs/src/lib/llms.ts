@@ -35,7 +35,7 @@ const DETAILS = [
     "- Reading and sending: Call reads, Tx sends",
     "- Signing: Signer signs with a key or a wallet, TypedData declares what is signed, Signature checks what was signed, Transaction reads and writes the bytes of a transaction, Keystore opens a key kept in a file with a password, Delegation has an account run the code of a contract (EIP-7702), which batches the calls of a key, Blob writes, proves and reads blobs (EIP-4844)",
     "- In a browser: Wallets finds the wallets, Connection connects one",
-    "- What every program uses: the transports, the tagged errors, and the primitives (Amount, Address, Hex, Hash, Quantity). A transport is said for a chain, as in `mainnet.pipe(Transport.http(url))`, or `mainnet.pipe(Transport.publicNode)` to try, and `Transport.layer` makes its Layer",
+    "- What every program uses: the transports, the tagged errors, and the primitives (Amount, Address, Hex, Hash, Quantity). A transport is said for a chain, as in `mainnet.pipe(Transport.http(url))`, or `mainnet.pipe(Transport.http())` for the node that the chain names, and `Transport.layer` makes its Layer",
   ].join("\n"),
 ].join("\n\n");
 

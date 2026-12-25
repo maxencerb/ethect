@@ -23,7 +23,7 @@ const Prices = Abi.parse([
 
 // The one server that may be asked.
 const Offchain = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -83,7 +83,7 @@ import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const Offchain = Call.ccipRead().pipe(
-  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

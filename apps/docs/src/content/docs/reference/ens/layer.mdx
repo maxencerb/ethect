@@ -23,7 +23,7 @@ import { Ens } from "@ethect/core/ens";
 // ENS lives on mainnet, whatever chain the
 // app reads: it takes its own transport.
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 
@@ -47,9 +47,9 @@ import { Ens } from "@ethect/core/ens";
 import { Eth } from "@ethect/core/rpc";
 
 // The app reads Base.
-const Base = Transport.layer(base.pipe(Transport.publicNode));
+const Base = Transport.layer(base.pipe(Transport.http()));
 const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
 );
 
 const App = Layer.merge(Base, Names).pipe(Layer.provide(FetchHttpClient.layer));
@@ -125,7 +125,7 @@ import { Ens } from "@ethect/core/ens";
 const Names = Ens.layer({
   hosts: ["api.coinbase.com", "ipfs.io"], // *.base.eth, and avatars on IPFS
 }).pipe(
-  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
@@ -166,7 +166,7 @@ const Names = Ens.layer({
     arweave: "https://arweave.example",
   },
 }).pipe(
-  Layer.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

@@ -73,7 +73,7 @@ describe("walletconnect/guides/relay", () => {
         Layer.mergeAll(
           Answering,
           Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
-          Transport.chains([anvil].map(Transport.publicNode)),
+          Transport.chains([anvil].map(Transport.http())),
         ).pipe(Layer.provide([Layer.fresh(KeyValueStore.layerMemory), FetchHttpClient.layer])),
       ).pipe(env);
       yield* Wallet.unattended({ chains: [anvil] }).pipe(Effect.provide(theirs), Effect.forkScoped);

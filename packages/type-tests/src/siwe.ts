@@ -80,7 +80,7 @@ export const confirmed = Siwe.verify(signed, {
 });
 
 // Nonces are kept somewhere, or the program does not compile.
-const Node = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
+const Node = Transport.layer(mainnet.pipe(Transport.http())).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 // @ts-expect-error nothing keeps the nonces

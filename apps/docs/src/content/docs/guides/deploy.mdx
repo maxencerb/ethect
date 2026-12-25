@@ -80,7 +80,7 @@ import { anvil } from "@ethect/core/chains";
 import { open } from "./open.ts";
 
 const Local = Layer.merge(
-  Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
+  Transport.layer(anvil.pipe(Transport.http())),
   Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 

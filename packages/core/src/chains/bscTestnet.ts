@@ -6,7 +6,7 @@ import { multicall3 } from "./deployments.ts";
  * The testnet of BNB Smart Chain. The first URL has the state of the last 75 minutes, and BNB
  * Chain's own node, the second one, of the last few seconds.
  *
- * Its `Transport.publicNode` is `bsc-testnet-rpc.publicnode.com`.
+ * `Transport.http()` asks `bsc-testnet-rpc.publicnode.com`, a public node.
  */
 export const bscTestnet: Chain.Chain = Chain.make({
   id: 97,

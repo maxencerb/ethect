@@ -38,8 +38,9 @@ export interface Fields {
     readonly decimals: number;
   };
   /**
-   * Public URLs that need no key. The first HTTP one is the node of `Transport.publicNode`, and
-   * all of them are what a wallet is offered.
+   * Where its nodes are. `Transport.http()` asks the first of `http`, and `Transport.webSocket()` the
+   * first of `webSocket`. A wallet that adds the chain is given every one of `http`: a URL with a key
+   * in it goes in `Transport.http(url)`, and not here.
    */
   readonly rpc: {
     readonly http: ReadonlyArray<string>;

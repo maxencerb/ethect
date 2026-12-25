@@ -77,7 +77,7 @@ const program = Effect.gen(function* () {
 });
 
 await program.pipe(
-  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
@@ -126,7 +126,7 @@ import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 export const App = Layer.merge(
-  Transport.layer(mainnet.pipe(Transport.publicNode)),
+  Transport.layer(mainnet.pipe(Transport.http())),
   Call.caching({
     functions: [Call.rule(Erc20.balanceOf, { timeToLive: "12 seconds" })],
   }),

@@ -24,7 +24,7 @@ export const Treasury = SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
     Paymaster.layer(service), // who pays
     Bundler.layer(service), // who sends
   ]),
-  Layer.provideMerge(Transport.layer(base.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

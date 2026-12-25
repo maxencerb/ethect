@@ -5,7 +5,7 @@ import { multicall3 } from "./deployments.ts";
 /**
  * Hoodi, a testnet of Ethereum.
  *
- * Its `Transport.publicNode` is `rpc.hoodi.ethpandaops.io`.
+ * `Transport.http()` asks `rpc.hoodi.ethpandaops.io`, a public node.
  */
 export const hoodi: Chain.Chain = Chain.make({
   id: 560_048,

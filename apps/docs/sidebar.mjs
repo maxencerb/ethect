@@ -531,7 +531,7 @@ export const parts = [
               { label: "Overview", slug: "reference/transport" },
               { label: "layer, bare", slug: "reference/transport/layer" },
               { label: "chains, bareChains", slug: "reference/transport/chains" },
-              { label: "http, publicNode, httpConfig", slug: "reference/transport/http" },
+              { label: "http, httpConfig", slug: "reference/transport/http" },
               { label: "webSocket, webSocketConfig", slug: "reference/transport/web-socket" },
               { label: "ipc", slug: "reference/transport/ipc" },
               { label: "Reconnecting", slug: "reference/transport/reconnecting" },

@@ -38,7 +38,7 @@ export const passkeyAccount = (passkey: Passkey.Credential) => {
       Bundler.layer(service), // puts it in a block
     ]),
     // the node to read from
-    Layer.provideMerge(Transport.layer(base.pipe(Transport.publicNode))),
+    Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
     Layer.provide(FetchHttpClient.layer),
   );
 };

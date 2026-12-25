@@ -319,7 +319,7 @@ const Caching = Call.caching({
 });
 
 export const App = Layer.merge(
-  Transport.layer(mainnet.pipe(Transport.publicNode)),
+  Transport.layer(mainnet.pipe(Transport.http())),
   Caching,
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```

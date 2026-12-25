@@ -47,8 +47,8 @@ const node = Layer.effect(Anvil)(
 const chains = Layer.unwrap(
   Anvil.useSync((anvil) =>
     Layer.merge(
-      Transport.layer(anvil.pipe(Transport.publicNode)),
-      Transport.chains([anvil.pipe(Transport.publicNode)]),
+      Transport.layer(anvil.pipe(Transport.http())),
+      Transport.chains([anvil.pipe(Transport.http())]),
     ),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(node));
@@ -185,7 +185,7 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
         const pay = Tx.submit({ to: carol, value: 5n });
         const inOtherTab = pay.pipe(
           Effect.provide(Signer.privateKey(KEY)),
-          Effect.provide(Layer.fresh(Transport.layer(anvil.pipe(Transport.publicNode)))),
+          Effect.provide(Layer.fresh(Transport.layer(anvil.pipe(Transport.http())))),
           Effect.provide(FetchHttpClient.layer),
         );
         yield* Effect.acquireRelease(AnvilRpc.setAutomine(false), () =>

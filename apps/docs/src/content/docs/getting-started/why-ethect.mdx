@@ -45,7 +45,7 @@ import { pay } from "./pay.ts";
 
 const Copy = Layer.merge(
   Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
-  Transport.layer(anvil.pipe(Transport.http("http://127.0.0.1:8545"))),
+  Transport.layer(anvil.pipe(Transport.http())),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const friend = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -123,7 +123,7 @@ connect, sign and send in a real browser: [here is how they differ](/guides/what
 
 - **You do not want Effect.** Every read and every send is an effect. [Five ideas](/guides/effect-essentials/) are
   enough, and you need them.
-- **Every kilobyte of your page counts.** One read is 63.7 kB gzipped, most of it Effect:
+- **Every kilobyte of your page counts.** One read is 63.8 kB gzipped, most of it Effect:
   [Bundle size](/getting-started/bundle-size/).
 - **You need an API that no longer moves.** This one is in alpha.
 - **You want hooks for React.** The table above says what to write in their place.

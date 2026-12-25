@@ -26,7 +26,7 @@ const Service = Bundler.layer(
 
 export const App = SmartAccount.signer(SmartAccount.coinbase()).pipe(
   Layer.provide([Owner, Service]),
-  Layer.provideMerge(Transport.layer(base.pipe(Transport.publicNode))),
+  Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
   Layer.provide(FetchHttpClient.layer),
 );
 ```

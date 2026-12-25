@@ -31,7 +31,7 @@ const program = Effect.gen(function* () {
 });
 
 const result = await program.pipe(
-  Effect.provide(Transport.layer(mainnet.pipe(Transport.publicNode))),
+  Effect.provide(Transport.layer(mainnet.pipe(Transport.http()))),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );

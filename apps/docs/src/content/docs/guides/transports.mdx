@@ -14,7 +14,7 @@ import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Node = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
+const Node = Transport.layer(mainnet.pipe(Transport.http())).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 const program = Call.blockNumber.pipe(Effect.provide(Node));
@@ -29,7 +29,7 @@ node main.ts
 26705260n
 ```
 
-`Transport.publicNode` is the node that the chain names: for `mainnet`, `https://ethereum.reth.rs/rpc`. Somebody else
+`Transport.http()` asks the node that the chain names: for `mainnet`, `https://ethereum.reth.rs/rpc`. Somebody else
 runs it. They see what you ask, and may refuse when you ask a lot.
 
 `FetchHttpClient.layer` is the HTTP client, over `fetch`. You choose it: [undici, a proxy or one of
@@ -56,6 +56,9 @@ RPC_URL=https://… node main.ts
 
 The URL of a provider has a key in it, so `Config.Redacted` reads it as a secret: a failure names
 `<redacted:RPC_URL>`, and never the URL.
+
+[A chain you define](/reference/chains/#a-chain-that-is-not-here) names your node itself: `mine.pipe(Transport.http())`
+asks it.
 
 ## 3. Put a second one behind it
 
@@ -126,7 +129,7 @@ const http = Transport.httpConfig(Config.Redacted("RPC_URL"), {
 A send has [a limit of its own](/reference/tx/send/#a-time-limit), which says what may have left.
 
 **In a page.** The bundler puts the URL in the code, so everybody can read it: restrict the key to your domain. On a
-machine where it is not set, this asks the public node.
+machine where it is not set, this asks the public node that the chain names.
 
 ```ts
 import { Layer } from "effect";
@@ -139,12 +142,12 @@ import { mainnet } from "@ethect/core/chains";
 declare const url: string | undefined;
 
 const Node = Transport.layer(
-  mainnet.pipe(url ? Transport.http(url) : Transport.publicNode),
+  mainnet.pipe(url ? Transport.http(url) : Transport.http()),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 For a `wss://` URL, write each chain whole:
-`url ? mainnet.pipe(Transport.webSocket(url)) : mainnet.pipe(Transport.publicNode)`.
+`url ? mainnet.pipe(Transport.webSocket(url)) : mainnet.pipe(Transport.http())`.
 
 ## Provide it once
 

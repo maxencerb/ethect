@@ -7,7 +7,7 @@ import { multicall3 } from "./deployments.ts";
  * block. The first URL has all the past, and refuses `eth_simulateV1`: several calls of a private key
  * need the second one, Celo's own, which has the state of the last three hours.
  *
- * Its `Transport.publicNode` is `celo-sepolia.gateway.tenderly.co`.
+ * `Transport.http()` asks `celo-sepolia.gateway.tenderly.co`, a public node.
  */
 export const celoSepolia: Chain.Chain = Chain.make({
   id: 11_142_220,
