@@ -14,6 +14,8 @@ yield* Tx.simulate(call);
 yield* Tx.send(call);
 ```
 
+A `from` that may be `undefined`, such as the account of a visitor, still asks for the signer in the type. Give `{ from: visitor ?? Address.zero }` where there is none.
+
 **Breaking:**
 
 - A program with no signer gives `from`. To keep the old answer: `{ from: Address.zero }`.

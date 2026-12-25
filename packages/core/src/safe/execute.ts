@@ -23,6 +23,7 @@ import type * as Call from "../call/Call.ts";
 import * as Calls from "../call/Call.ts";
 import * as Err from "../contract/Err.ts";
 import type { AbiError } from "../errors/AbiError.ts";
+import { asking } from "../internal/limit.ts";
 import { SafeError } from "../internal/safeError.ts";
 import { withoutSync } from "../internal/synced.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -119,7 +120,9 @@ export const send = (
 > =>
   Effect.flatMap(Calls.encode(running(transaction, signatures) as Call.Call), (call) =>
     // the Safe says what became of its transaction, and not the receipt of who executed it
-    withoutSync(sender.submit({ calls: [call], atomic: true, from, chainId: transaction.chainId })),
+    withoutSync(
+      asking(sender, "submit", { calls: [call], atomic: true, from, chainId: transaction.chainId }),
+    ),
   ).pipe(
     Effect.catchTag("EstimateReverted", (outer) =>
       Effect.flatMap(inner(transaction), (found) => Effect.fail(found ?? outer)),

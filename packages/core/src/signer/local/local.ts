@@ -22,7 +22,7 @@ import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf, empty } from "../../internal/content.ts";
 import { ofEach, set } from "../../internal/fields.ts";
-import { leaves, Limit } from "../../internal/limit.ts";
+import { leaves, Limit, own } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Now from "../../internal/now.ts";
 import * as Hash from "../../primitives/Hash.ts";
@@ -249,191 +249,209 @@ export const sender = (
     send: (nonce: number) => Effect.Effect<A, E, R>,
   ) =>
     nonce === undefined
-      ? nonces.use(address, chainId, send, count).pipe(Effect.provideService(Filler, fill(chainId)))
+      ? Effect.flatMap(Limit, (limit) =>
+          nonces
+            .use(
+              address,
+              chainId,
+              // a strategy may send from a fiber of its own, that has nothing of this one
+              (nonce) => Effect.provideService(send(nonce), Limit, limit),
+              count,
+            )
+            .pipe(Effect.provideService(Filler, fill(chainId))),
+        )
       : send(nonce);
 
   return {
     accounts: Effect.succeed([address]),
     capabilities: (asked) => Effect.as(held(asked), capabilities),
     signsHere: (asked) => Effect.as(held(asked), true),
-    submit: Effect.fnUntraced(function* (request) {
-      const { calls, atomic, from, chainId, capabilities: asked, delegate: wanted } = request;
-      const { fields: given } = request;
-      yield* leaves("nothing");
-      const send = sendAs<never>(Counter.at, request.onSigned);
-      yield* held(from);
-      if (atomic && calls.length > 1) {
-        return yield* new TxUnsupported({
-          reason: { _tag: "Atomic" },
-          message:
-            "A local signer sends one transaction per call: several calls cannot succeed or fail as one",
-        });
-      }
-      const lacking = required(asked);
-      if (lacking !== undefined) {
-        return yield* new TxUnsupported({
-          reason: { _tag: "Capability" },
-          message: `A local signer has no capability "${lacking}"`,
-        });
-      }
-      yield* onChain(chainId);
-      const fields = yield* Effect.forEach(ofEach(calls, given), (each) => sendable(each, request));
-      const seen = new Set<string>();
-      const own = yield* Effect.forEach(fields, (fields) =>
-        Effect.fromResult(ownOf(address, chainId, fields, seen)),
-      );
-      const [first = {}, ...others] = fields;
-      // the fields of a transaction that went out hold the authorization it had: it is that one
-      const carried = own[0]?.at(-1)?.address === wanted?.address;
-      const delegate = carried ? undefined : wanted;
-      // what the first one carries before the account signs that it delegates
-      const drafts =
-        delegate === undefined
-          ? fields
-          : [carrying(first, unsigned(delegate.address, chainId)), ...others];
-      yield* possible(chainId, calls, drafts, Encode.encode);
-
-      /** How many nonces each transaction takes. */
-      const counts = own.map(
-        ({ length }, index) => 1 + length + (index === 0 && delegate !== undefined ? 1 : 0),
-      );
-      const counter = yield* Counter.of(address, chainId);
-      const shown = yield* toTheNode;
-      const chosen = fields.flatMap(({ nonce }) => nonce ?? []);
-      // The signer picks a nonce, and something is asked of the node anyway: what the node has is
-      // asked with it, and nothing is sent behind a gap. With nothing to ask, a send is one
-      // request: it goes first, and the look is beside it, now and then.
-      const looks =
-        shown &&
-        chosen.length < calls.length &&
-        (fields.some(isOpen) || Counter.inDoubt(counter) || Look.isStuck(counter));
-      // With a broadcast of the program, the node may never see what is sent: no gap is looked for.
-      // What another process sent is in its count all the same.
-      const reads = !shown && chosen.length < calls.length && fields.some(isOpen);
-      const looking = looks
-        ? Look.before(
-            counter,
-            fields.flatMap(({ nonce }, index) =>
-              nonce === undefined
-                ? []
-                : Array.from({ length: counts[index]! }, (_, after) => nonce + after),
-            ),
-            isElsewhere(nonces),
-          ).pipe(Effect.mapError(explained))
-        : reads
-          ? Effect.asVoid(Effect.mapError(Counter.read(counter), explained))
-          : Effect.void;
-      // A nonce that was set may leave a gap below it, which only the node can say.
-      const ahead = chosen.some((nonce) => nonce > counter.next);
-
-      /**
-       * Every transaction, sent by an account that stands as is said. A node that measures the
-       * gas refuses for the account first: it cannot pay.
-       */
-      const ready = <E = never, R = never>(
-        standing: Standing | undefined,
-        besides?: Effect.Effect<void, E, R>,
-      ) =>
-        prepare(
-          chainId,
-          calls,
-          drafts,
-          (blockGas) => Gas.of(from, calls, drafts, blockGas, standing && { [from]: standing }),
-          besides,
+    submit: own(
+      Effect.fnUntraced(function* (request) {
+        const { calls, atomic, from, chainId, capabilities: asked, delegate: wanted } = request;
+        const { fields: given } = request;
+        const send = sendAs<never>(Counter.at, request.onSigned);
+        yield* held(from);
+        if (atomic && calls.length > 1) {
+          return yield* new TxUnsupported({
+            reason: { _tag: "Atomic" },
+            message:
+              "A local signer sends one transaction per call: several calls cannot succeed or fail as one",
+          });
+        }
+        const lacking = required(asked);
+        if (lacking !== undefined) {
+          return yield* new TxUnsupported({
+            reason: { _tag: "Capability" },
+            message: `A local signer has no capability "${lacking}"`,
+          });
+        }
+        yield* onChain(chainId);
+        const fields = yield* Effect.forEach(ofEach(calls, given), (each) =>
+          sendable(each, request),
         );
-      // with an authorization of the account, the nonce of the first transaction is known
-      const signs = own.findIndex((own) => own.length > 0);
-      const at = fields[signs]?.nonce;
-      let prepared: ReadonlyArray<Prepared> =
-        delegate === undefined
-          ? yield* ready(at === undefined ? at : { nonce: at - signs }, looking)
-          : yield* Effect.as(looking, []);
+        const seen = new Set<string>();
+        const own = yield* Effect.forEach(fields, (fields) =>
+          Effect.fromResult(ownOf(address, chainId, fields, seen)),
+        );
+        const [first = {}, ...others] = fields;
+        // the fields of a transaction that went out hold the authorization it had: it is that one
+        const carried = own[0]?.at(-1)?.address === wanted?.address;
+        const delegate = carried ? undefined : wanted;
+        // what the first one carries before the account signs that it delegates
+        const drafts =
+          delegate === undefined
+            ? fields
+            : [carrying(first, unsigned(delegate.address, chainId)), ...others];
+        yield* possible(chainId, calls, drafts, Encode.encode);
 
-      /**
-       * The first transaction, in which the account delegates: prepared once its nonce is known.
-       */
-      const delegating = (delegate: NonNullable<typeof wanted>) =>
-        Effect.fnUntraced(function* (nonce: number) {
-          const measured = yield* ready({ nonce, code: toCode(delegate.address) });
-          const authorization = yield* delegate.authorize(nonce + 1 + (own[0]?.length ?? 0));
-          const { authorizationList } = carrying(first, authorization);
-          prepared = measured.map((each, index) =>
-            index === 0 ? { ...each, authorizationList } : each,
+        /** How many nonces each transaction takes. */
+        const counts = own.map(
+          ({ length }, index) => 1 + length + (index === 0 && delegate !== undefined ? 1 : 0),
+        );
+        const counter = yield* Counter.of(address, chainId);
+        const shown = yield* toTheNode;
+        const chosen = fields.flatMap(({ nonce }) => nonce ?? []);
+        // The signer picks a nonce, and something is asked of the node anyway: what the node has is
+        // asked with it, and nothing is sent behind a gap. With nothing to ask, a send is one
+        // request: it goes first, and the look is beside it, now and then.
+        const looks =
+          shown &&
+          chosen.length < calls.length &&
+          (fields.some(isOpen) || Counter.inDoubt(counter) || Look.isStuck(counter));
+        // With a broadcast of the program, the node may never see what is sent: no gap is looked for.
+        // What another process sent is in its count all the same.
+        const reads = !shown && chosen.length < calls.length && fields.some(isOpen);
+        const looking = looks
+          ? Look.before(
+              counter,
+              fields.flatMap(({ nonce }, index) =>
+                nonce === undefined
+                  ? []
+                  : Array.from({ length: counts[index]! }, (_, after) => nonce + after),
+              ),
+              isElsewhere(nonces),
+            ).pipe(Effect.mapError(explained))
+          : reads
+            ? Effect.asVoid(Effect.mapError(Counter.read(counter), explained))
+            : Effect.void;
+        // A nonce that was set may leave a gap below it, which only the node can say.
+        const ahead = chosen.some((nonce) => nonce > counter.next);
+
+        /**
+         * Every transaction, sent by an account that stands as is said. A node that measures the
+         * gas refuses for the account first: it cannot pay.
+         */
+        const ready = <E = never, R = never>(
+          standing: Standing | undefined,
+          besides?: Effect.Effect<void, E, R>,
+        ) =>
+          prepare(
+            chainId,
+            calls,
+            drafts,
+            (blockGas) => Gas.of(from, calls, drafts, blockGas, standing && { [from]: standing }),
+            besides,
           );
-          return yield* sendNext(prepared[0]!, counts[0])(nonce);
-        });
+        // with an authorization of the account, the nonce of the first transaction is known
+        const signs = own.findIndex((own) => own.length > 0);
+        const at = fields[signs]?.nonce;
+        let prepared: ReadonlyArray<Prepared> =
+          delegate === undefined
+            ? yield* ready(at === undefined ? at : { nonce: at - signs }, looking)
+            : yield* Effect.as(looking, []);
 
-      const out: Array<Out> = [];
-      const pendingOf = (all: ReadonlyArray<Out>): Tx.Transactions => ({
-        _tag: "Transactions",
-        hashes: all.map(({ hash }) => hash),
-        nonces: all.map(({ nonce }) => nonce),
-        // what each one went out with: enough to send another one in its place
-        fields: all.map(({ nonce }, index) => sentWith(prepared[index]!, nonce)),
-        contents: all.map(({ content }) => content),
-        calls: calls.slice(0, all.length),
-        from,
-        chainId,
-      });
-      /** The next one, which a time limit knows of from the moment it leaves, until it is refused. */
-      const sendNext = (transaction: Prepared, count?: number) => (nonce: number) =>
-        send(transaction, count, (next) => pendingOf([...out, next]))(nonce).pipe(
-          Effect.tapError(() => leaves(out.length === 0 ? "nothing" : pendingOf(out))),
-        );
-      const stopped = (cause: TxPartial["cause"]) =>
-        new TxPartial({ sent: pendingOf(out), failedAt: out.length, receipts: [], cause });
-      for (const [index, { nonce: at }] of fields.entries()) {
-        const delegates = index === 0 && delegate !== undefined;
-        const count = counts[index]!;
-        const sending = one(
+        /**
+         * The first transaction, in which the account delegates: prepared once its nonce is known.
+         */
+        const delegating = (delegate: NonNullable<typeof wanted>) =>
+          Effect.fnUntraced(function* (nonce: number) {
+            const measured = yield* ready({ nonce, code: toCode(delegate.address) });
+            const authorization = yield* delegate.authorize(nonce + 1 + (own[0]?.length ?? 0));
+            const { authorizationList } = carrying(first, authorization);
+            prepared = measured.map((each, index) =>
+              index === 0 ? { ...each, authorizationList } : each,
+            );
+            return yield* sendNext(prepared[0]!, counts[0])(nonce);
+          });
+
+        const out: Array<Out> = [];
+        const pendingOf = (all: ReadonlyArray<Out>): Tx.Transactions => ({
+          _tag: "Transactions",
+          hashes: all.map(({ hash }) => hash),
+          nonces: all.map(({ nonce }) => nonce),
+          // what each one went out with: enough to send another one in its place
+          fields: all.map(({ nonce }, index) => sentWith(prepared[index]!, nonce)),
+          contents: all.map(({ content }) => content),
+          calls: calls.slice(0, all.length),
+          from,
           chainId,
-          at,
-          count,
-          delegates ? delegating(delegate) : sendNext(prepared[index]!, count),
+        });
+        /** The next one, which a time limit knows of from the moment it leaves, until it is refused. */
+        const sendNext = (transaction: Prepared, count?: number) => (nonce: number) =>
+          send(transaction, count, (next) => pendingOf([...out, next]))(nonce).pipe(
+            Effect.tapError(() => leaves(out.length === 0 ? "nothing" : pendingOf(out))),
+          );
+        const stopped = (cause: TxPartial["cause"]) =>
+          new TxPartial({ sent: pendingOf(out), failedAt: out.length, receipts: [], cause });
+        for (const [index, { nonce: at }] of fields.entries()) {
+          const delegates = index === 0 && delegate !== undefined;
+          const count = counts[index]!;
+          const sending = one(
+            chainId,
+            at,
+            count,
+            delegates ? delegating(delegate) : sendNext(prepared[index]!, count),
+          );
+          // once the last one is mined, so are those before it
+          const isLast = index === calls.length - 1;
+          const { hash, nonce, content, doubt } = yield* (
+            isLast ? sending : withoutSync(sending)
+          ).pipe(
+            Effect.mapError(explained),
+            Effect.mapError((error) =>
+              index === 0 || error._tag === "EstimateReverted" ? error : stopped(error),
+            ),
+          );
+          out.push({ hash, nonce, content });
+          // two minutes with no answer: the next one would wait as long, behind this one
+          if (doubt !== undefined && out.length < calls.length) return yield* stopped(doubt);
+        }
+        if (shown && (ahead || (yield* Look.isDue(counter)))) {
+          yield* Effect.forkDetach(Look.beside(counter));
+        }
+        return pendingOf(out);
+      }),
+    ),
+    replace: own(
+      Effect.fnUntraced(function* ({ call, from, chainId, fields, replaces, onSigned }) {
+        yield* held(from);
+        yield* onChain(chainId);
+        const set = yield* sendable(fields, { fields });
+        const own = yield* Effect.fromResult(ownOf(address, chainId, set));
+        const instead = sendAs<undefined>(
+          (counter, nonce, sending, count) =>
+            Counter.instead(counter, nonce, replaces, sending, count),
+          onSigned,
         );
-        // once the last one is mined, so are those before it
-        const isLast = index === calls.length - 1;
-        const { hash, nonce, content, doubt } = yield* (
-          isLast ? sending : withoutSync(sending)
-        ).pipe(
-          Effect.mapError(explained),
-          Effect.mapError((error) =>
-            index === 0 || error._tag === "EstimateReverted" ? error : stopped(error),
+        const { nonce, gas } = fields;
+        return yield* instead({ ...call, ...set, gas, chainId }, 1 + own.length, ({ hash }) => ({
+          _tag: "Transactions",
+          hashes: [hash],
+          nonces: [nonce],
+          from,
+          chainId,
+        }))(nonce).pipe(
+          Effect.map((sent) => sent?.hash),
+          // something is mined there: these bytes went nowhere
+          Effect.catchIf(
+            (error) => Refusals.of(error) === "nonceTooLow",
+            () => Effect.undefined,
           ),
+          Effect.mapError(explained),
         );
-        out.push({ hash, nonce, content });
-        // two minutes with no answer: the next one would wait as long, behind this one
-        if (doubt !== undefined && out.length < calls.length) return yield* stopped(doubt);
-      }
-      if (shown && (ahead || (yield* Look.isDue(counter)))) {
-        yield* Effect.forkDetach(Look.beside(counter));
-      }
-      return pendingOf(out);
-    }),
-    replace: Effect.fnUntraced(function* ({ call, from, chainId, fields, replaces, onSigned }) {
-      yield* held(from);
-      yield* onChain(chainId);
-      const set = yield* sendable(fields, { fields });
-      const own = yield* Effect.fromResult(ownOf(address, chainId, set));
-      const instead = sendAs<undefined>(
-        (counter, nonce, sending, count) =>
-          Counter.instead(counter, nonce, replaces, sending, count),
-        onSigned,
-      );
-      const { nonce, gas } = fields;
-      return yield* instead(
-        { ...call, ...set, gas, chainId },
-        1 + own.length,
-      )(nonce).pipe(
-        Effect.map((sent) => sent?.hash),
-        // something is mined there: these bytes went nowhere
-        Effect.catchIf(
-          (error) => Refusals.of(error) === "nonceTooLow",
-          () => Effect.undefined,
-        ),
-        Effect.mapError(explained),
-      );
-    }),
+      }),
+    ),
     status: (handle) =>
       Effect.fail(
         failed(

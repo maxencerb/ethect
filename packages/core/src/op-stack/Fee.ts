@@ -90,10 +90,10 @@ const sum = (parts: ReadonlyArray<bigint>): bigint =>
  */
 export const estimate: <
   const I extends Tx.Sendable | ReadonlyArray<Tx.Sendable>,
-  From extends Address.Address | undefined = undefined,
+  const O extends Tx.EstimateOptions = {},
 >(
   calls: I,
-  options?: Tx.EstimateOptions<From>,
+  options?: Tx.Given<Tx.EstimateOptions, O>,
 ) => Effect.Effect<
   // one call has one set of fields, as in `Tx.estimate`
   Estimate<
@@ -108,7 +108,9 @@ export const estimate: <
   | AbiError
   | Call.Error,
   // who sends is asked of the signer, unless it is given
-  Call.Reader | Transport.Transport | (From extends Address.Address ? never : Sender)
+  | Call.Reader
+  | Transport.Transport
+  | (O extends { readonly from: Address.Address } ? never : Sender)
 > = Effect.fnUntraced(function* (input: Input, options?: Tx.EstimateOptions) {
   const { each, delegate, others } = yield* costs(input, options, (from, fields) =>
     Effect.all(

@@ -324,7 +324,7 @@ anvil("a transaction that carries blobs", (it) => {
 
 anvil("what is of one transaction, given once for several calls,", (it) => {
   /** A signer that takes calls alone, and refuses them together for this reason. */
-  const refusing = (reason: Tx.Unsupported["reason"]["_tag"]) =>
+  const refusing = (reason: Exclude<Tx.Unsupported["reason"]["_tag"], "OtherCalls">) =>
     Effect.updateService(Signer.Sender, (sender) =>
       Signer.Sender.of({
         ...sender,

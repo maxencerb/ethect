@@ -46,8 +46,8 @@ The `_tag` of each is its name without the dot: `"TxReverted"`, `"SignerRejected
 | [`Tx.Reverted`](#txreverted) | `submit`, `wait`, `receipt`, `send`, `simulate`, `preview` | a call reverted |
 | [`Tx.Dropped`](#txdropped) | `wait`, `send` | another transaction took the nonce |
 | [`Tx.Partial`](#txpartial) | `submit`, `send`, `speedUp`, `cancel` | a list was stopped half way |
-| [`Tx.Lost`](#txlost) | `submit`, `wait`, `send` | nobody knows how it ended |
-| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `send`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this |
+| [`Tx.Lost`](#txlost) | `submit`, `wait`, `send`, `speedUp`, `cancel` | nobody knows how it ended |
+| [`Tx.Unsupported`](#txunsupported) | `plan`, `submit`, `wait`, `send`, `sendOnce`, `simulate`, `preview`, `speedUp`, `cancel` | the signer, or the node, cannot do this, or an option is not valid |
 | [`Tx.NoContract`](#txnocontract) | `plan`, `submit`, `send` | there is no contract at the address of the call, or where `Tx.delegate` says |
 | [`Signer.Rejected`](/reference/signer/) | `submit`, `send`, `speedUp`, `cancel` | the user refused |
 | [`Signer.Error`](/reference/signer/#failures) | `plan`, `submit`, `wait`, `send`, `speedUp`, `cancel` | the signer or the network refused, and `reason` says why |
@@ -86,14 +86,14 @@ A program that waits again asks it first. `settled` waits until it is known how 
 
 ```ts title="settled.ts"
 import { Effect, Schedule } from "effect";
-import { type Call, Err, Tx } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
 
 /** Waits until it is known how it ended, however long nobody answers. */
 export const settled = <E>(
   pending: Tx.Pending,
   calls: ReadonlyArray<Call.Call<unknown, E>>,
 ) =>
-  Tx.wait(pending, { errors: Err.of(calls) }).pipe(
+  Tx.wait(pending, { calls }).pipe(
     Effect.retry({
       // over, lost, or of another chain: asking again changes nothing
       while: (error) =>
@@ -182,10 +182,11 @@ node said. A `cause` ends the `message`:
 The second call, deposit(5, 0xf39f…2266) at 0x5fbd…0aa3, reverted without data (the node said: out of gas)
 ```
 
-A function the contract does not have reverts without data, and the node says nothing more of it:
+A function the contract does not have reverts without data, and the node says nothing more of it.
+An old token refuses a transfer in the same way:
 
 ```text wrap
-deposit(5, 0xf39f…2266) at 0x5fbd…0aa3 reverted without data: there may be no such function there
+deposit(5, 0xf39f…2266) at 0x5fbd…0aa3 reverted without data: there may be no such function there, or it refuses without saying why
 ```
 
 `Tx.send`, `Tx.submit` and `Tx.simulate` name the function and the contract, and
@@ -451,7 +452,8 @@ another hash, sped up in the wallet.
 - **`Unanswered`, with a `pending`:** wait for it again. The node, or the signer, had stopped
   answering.
 - **`TimedOut`:** the [`timeout`](/reference/tx/send/#a-time-limit) was over. With a `pending`, wait
-  for it again, or cancel it. Without one, the prompt of the wallet may still be open.
+  for it again, or cancel it. Without one, the signer had not answered: a wallet may still show its
+  prompt.
 - **`UnknownTransaction`, with a `nonce`:** a local key sent it. [Send it again at that nonce](#sent-again-at-its-nonce).
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
@@ -489,7 +491,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `Unanswered` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` | |
 | `UnknownTransaction` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal | `nonce`, when a local key sent it: [send it again there](#sent-again-at-its-nonce) |
 | `NonceTaken` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other | `replacedBy`, when what took it was found. `sameCalls: false`, when that one does something else than the batch |
-| `TimedOut` | the `timeout` of a send, a submit or a wait was over, and something may have left. There is no `pending` when a wallet was asked for one transaction and had not answered | |
+| `TimedOut` | the `timeout` of a send, a submit, a wait or a replacement was over, and something may have left. There is no `pending` when a wallet was asked for one transaction, or a [signer of your own](/reference/signer/#a-sender-of-your-own) for anything, and had not answered | |
 | `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes. [Send the same one again](/reference/erc4337/user-operation/prepare/#send) | |
 
 ```text wrap
@@ -552,6 +554,9 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `Simulation` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 | `Creation` | a deployment, a call with no `to`, is asked to go in a batch, with a capability, an authorization or blobs, or of a signer that creates no contract, such as a [smart account](/reference/erc4337/smart-account/) | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
 | `Replacement` | this cannot be [sped up or cancelled](/reference/tx/speed-up/#errors) here: a wallet sent it, a wallet is asked to, it carries blobs, it was stored without its `calls`, or its account delegates in it, which only `Tx.speedUp` can send again | read the `message`: it says which. `Tx.wait` still follows it |
+| `Read` | a call that only reads was given to be sent, through a type that does not say so. Nobody was asked | run it with `yield*`, or give it to [`Tx.simulate`](/reference/tx/simulate/). To send it all the same, send what [`Call.encode`](/reference/call/encode/) gives |
+| `InvalidOption` | a `timeout` is no duration, as `"120"` from a configuration, or `confirmations` is no whole number of at least 1. Nothing was asked | correct it: the `message` says which option, and what it was given |
+| `OtherCalls` | other calls were sent under the key of a [`Tx.sendOnce`](/reference/tx/send-once/#other-calls-under-the-key). `sent` is what was sent | `Tx.wait(reason.sent)` follows that. Another payment takes another key |
 
 ## Tx.NoContract
 
@@ -598,7 +603,7 @@ calls before `failedAt` went out.
 | `receipts` | `ReadonlyArray<Receipt>` | the receipts of those in a block already. Empty from a key, which sends several before any is mined |
 | `failedAt` | `number` | the first call that did not go out: its index in the list you gave |
 | `cause` | [`Signer.Rejected`](/reference/signer/), [`Signer.Error`](/reference/signer/#failures), [`Tx.Unsupported`](#txunsupported), [`Tx.NoContract`](#txnocontract), [`Tx.Reverted`](#txreverted), [`AbiError`](/reference/errors/abi-error/) or [`Transport.Error`](/reference/transport/#types) | why, as it would have failed alone |
-| `message` | `string` | `1 call went out, and the second did not: ` and the message of the `cause` |
+| `message` | `string` | `1 call went out, and the second did not: ` and the message of the `cause`. `1 call may have gone out` when a time limit cut the last one before its answer |
 
 With a key, a call that nobody answered for in two minutes is the last of `sent`. It may never have
 arrived: the wait for `sent` says so.

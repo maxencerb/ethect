@@ -40,7 +40,7 @@ import type { Sender } from "../../signer/service.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
 import { Delegating, Options as Sending } from "../options.ts";
-import type { Fails, Reverts, Simulatable, SimulateOptions, Simulation } from "../Tx.ts";
+import type { Fails, Given, Reverts, Simulatable, SimulateOptions, Simulation } from "../Tx.ts";
 import { why } from "../why.ts";
 import * as Executor from "./executor.ts";
 import { origin } from "./origin.ts";
@@ -316,16 +316,15 @@ export const simulate: <
   // One signature, so that the function is read whole where it is given as a value:
   // `call.pipe(Tx.simulate)`.
   const I extends Simulatable | ReadonlyArray<Simulatable>,
-  From extends Address.Address | undefined = undefined,
-  Method extends SimulateOptions["method"] = undefined,
+  const O extends SimulateOptions = {},
 >(
   calls: I,
-  options?: SimulateOptions<From, Method>,
+  options?: Given<SimulateOptions, O>,
 ) => Effect.Effect<
   // with "simulateV1" named, the node measures every call: `gas` is always there
   Simulation<
     I extends ReadonlyArray<unknown> ? I : readonly [I],
-    Method extends "simulateV1" ? never : undefined
+    O extends { readonly method: "simulateV1" } ? never : undefined
   >,
   | TxReverted<Reverts<I>>
   // what a type of your own in the calls fails with
@@ -334,8 +333,8 @@ export const simulate: <
   | AbiError
   | Transport.Error
   // who sends is asked of the signer, unless it is given
-  | (From extends Address.Address ? never : SignerError),
-  Transport.Transport | (From extends Address.Address ? never : Sender)
+  | (O extends { readonly from: Address.Address } ? never : SignerError),
+  Transport.Transport | (O extends { readonly from: Address.Address } ? never : Sender)
 > = Effect.fnUntraced(function* (
   calls: Input,
   options?: SimulateOptions,

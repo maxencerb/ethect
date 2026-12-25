@@ -124,7 +124,13 @@ export const hint = (error: object): string => {
   }
   const isNamed = nameOf(call) !== "0x";
   const count = callsBeside(error);
-  if (count === undefined) return isNamed ? ": there may be no such function there" : "";
+  if (count === undefined) {
+    if (!isNamed) return "";
+    // An old token refuses a transfer with a bare `require`. Asked here, and not of `bound.ts`:
+    // a program that only reads the chain ships none of it.
+    const isWrite = typeof call.data === "object" && call.data.fn.mutability.endsWith("payable");
+    return `: there may be no such function there${isWrite ? ", or it refuses without saying why" : ""}`;
+  }
   const missing = isNamed ? ", or there is no such function there" : "";
   return `, in a multicall of ${count}: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`)${missing}`;
 };
