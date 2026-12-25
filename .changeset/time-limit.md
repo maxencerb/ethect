@@ -15,7 +15,7 @@ An `Effect.timeout` says `TimeoutError`, and the payment may still be made. This
 
 | When the time is over | It fails with |
 | --- | --- |
-| nothing was signed, and no wallet was asked | `Signer.Error` `TimedOut`: nothing was sent |
+| nothing left, and no wallet was asked | `Signer.Error` `TimedOut`: nothing was sent |
 | a wallet shows its prompt | `Tx.Lost` `TimedOut`: it may still be approved. For a batch, with its `pending` |
 | it was sent, and is not in a block, or not as deep as asked | `Tx.Lost` `TimedOut`, with its `pending`, its nonce and its `receipts` |
 | a part of a list was sent | `Tx.Partial`, whose `cause` is the `Signer.Error` |

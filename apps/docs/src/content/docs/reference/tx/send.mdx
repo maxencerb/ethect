@@ -212,9 +212,9 @@ const pay = <E>(call: Call.Call<unknown, E>) =>
 
 | When the time is over | It fails with |
 | --- | --- |
-| nothing was signed, and no wallet was asked | `Signer.Error` `TimedOut`: nothing was sent |
+| nothing left, and no wallet was asked | `Signer.Error` `TimedOut`: nothing was sent |
 | a wallet shows its prompt | `Tx.Lost` `TimedOut`: it may still be approved. Of a batch, `pending` is its handle |
-| a key signed it, or it waits for its block | `Tx.Lost` `TimedOut`, with its `pending` and its nonce |
+| a key sent it, or it waits for its block | `Tx.Lost` `TimedOut`, with its `pending` and its nonce |
 | it is in a block, and not as deep as asked | the same, with its `receipts` |
 | a part of a list was sent | `Tx.Partial`, whose `cause` is the `Signer.Error` |
 

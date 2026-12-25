@@ -40,7 +40,7 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    *   enough more to take its place
    * - `RequestPending`: the wallet is already asking its user something
    * - `Unsupported`: the wallet does not have the method, or not for this
-   * - `TimedOut`: the `timeout` of a send was over before anything was signed or any wallet asked.
+   * - `TimedOut`: the `timeout` of a send was over before anything left or any wallet was asked.
    *   Nothing was sent
    */
   readonly reason:

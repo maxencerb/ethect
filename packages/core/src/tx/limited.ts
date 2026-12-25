@@ -3,10 +3,10 @@
  * says what may have left:
  *
  * ```text
- * nothing was signed, and no wallet asked    SignerError TimedOut: nothing was sent
+ * nothing left, and no wallet was asked      SignerError TimedOut: nothing was sent
  * a wallet was asked, and did not answer     TxLost TimedOut. Its prompt is still open. Of a batch it
  *                                            has the handle: the id was chosen before it was asked
- * it was signed here, or is waited for       TxLost TimedOut, with the pending, and the receipts of
+ * it left from here, or is waited for        TxLost TimedOut, with the pending, and the receipts of
  *                                            what is in a block already
  * a part of a list left, and no more         TxPartial: what left, and the first call that did not
  * ```
@@ -32,7 +32,7 @@ export const timedOut = (
   const reason = { _tag: "TimedOut" } as const;
   const nothing = new SignerError({
     reason,
-    message: "The time limit was over before anything was signed: nothing was sent",
+    message: "The time limit was over before anything left: nothing was sent",
   });
   if (left === "nothing") return nothing;
   if (left === "unnamed") return new TxLost({ reason, receipts: [] });
