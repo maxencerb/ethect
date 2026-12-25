@@ -318,9 +318,49 @@ interface Nonces {
 `count` is how many nonces the transaction takes: 1 when it is left out, 2 when the account
 [delegates](#an-account-that-delegates) in it.
 
-Two processes on one key each have a counter. A send that asks for its fees sees what the other
-one sent, and goes on after it. Two sends at the same moment take the same nonce. Write a
-strategy that shares one counter: a row lock in a database does it.
+`send` fails with what the node answered: an `RpcError` for a refusal, a `TransportError` when
+it did not answer for two minutes. A strategy of your own decides what to do with each. The
+two built-in ones do what [the table above](#what-the-node-answered) says.
+
+Your strategy is in charge of the numbers. [What the node forgets](#what-the-node-forgets) is sent
+again all the same, and a missing nonce is a warning in the log, never a failure.
+
+### One key, two transports or two processes
+
+Each transport and each process has a counter of its own. A send that asks for its fees sees what the
+other one sent, and goes on after it. Two sends at the same moment, or through two nodes of which one
+has not heard of the other's, take the same nonce. The chain then takes one of the two.
+
+| The two payments | What each says |
+| --- | --- |
+| **are alike**: the same `to`, `data` and `value` | **both are said to be made, and one was** |
+| differ | the second is refused, `ReplacementUnderpriced` |
+| differ, and the second pays a tenth more | the first ends in a [`Tx.Dropped`](/reference/tx/failures/#txdropped) `Replaced` |
+
+Send from one key through one transport. When a process has two, give the signer one counter for both:
+
+```ts title="one-counter.ts"
+import { Effect, Semaphore } from "effect";
+import { Signer } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const one = Semaphore.makeUnsafe(1);
+const next = new Map<string, number>();
+
+export const oneCounter: Signer.Nonces = {
+  use: (account, chainId, send, count = 1) =>
+    Effect.gen(function* () {
+      const key = `${chainId}:${account}`;
+      const counted = yield* Eth.getTransactionCount(account, "pending");
+      const nonce = Math.max(next.get(key) ?? 0, counted);
+      const sent = yield* send(nonce);
+      next.set(key, nonce + count);
+      return sent;
+    }).pipe(Semaphore.withPermit(one)),
+};
+```
+
+Two processes need the lock and the number in a place they share: a row of a database.
 
 ```ts
 import { Effect } from "effect";
@@ -343,13 +383,6 @@ const shared: Signer.Nonces = {
 
 const Worker = Signer.privateKeyFromEnv("PRIVATE_KEY", { nonces: shared });
 ```
-
-`send` fails with what the node answered: an `RpcError` for a refusal, a `TransportError` when
-it did not answer for two minutes. A strategy of your own decides what to do with each. The
-two built-in ones do what [the table above](#what-the-node-answered) says.
-
-Your strategy is in charge of the numbers. [What the node forgets](#what-the-node-forgets) is sent
-again all the same, and a missing nonce is a warning in the log, never a failure.
 
 ### A transaction you send yourself
 
@@ -414,8 +447,7 @@ The options of [`Signer.privateKey`](/reference/signer/private-key/),
   counters. So has the same key on two nodes of one chain, such as a fork and the chain it
   forks.
 - **Do not send from one key through two transports of a chain at once.** Both can take the same
-  nonce. The node refuses the second payment with `ReplacementUnderpriced`, or, when it pays enough
-  more, puts it in the place of the first: that one is never made, and its wait ends in a `TxDropped`.
+  nonce, and of [two payments alike](#one-key-two-transports-or-two-processes) both are said to be made.
 - **The built-in strategies share their counters.** Two signers of the same account, on the
   same transport, hand out one sequence of nonces.
 - **The count is not read before a send that has nothing else to ask.** It is on the first use,
