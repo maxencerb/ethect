@@ -175,6 +175,7 @@ Run without a type check, the program stops with `Service not found: @ethect/cor
 | `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node. In a program that holds several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
 | `Subscriptions` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain: a transport that can push |
 | `HttpClient` | `FetchHttpClient.layer`, after the transport |
+| `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
 | `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
 | `Sender`, `Signer` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
 | `Connection` | [`Connection.remembered()`](/reference/connection/remembered/), or [`Connection.layer()`](/reference/connection/layer/) in a test |
