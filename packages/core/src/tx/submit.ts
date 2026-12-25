@@ -31,7 +31,6 @@ import {
   type TxLost,
   type TxNoContract,
   type TxPartial,
-  type TxReverted,
   TxUnsupported,
 } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
@@ -41,6 +40,7 @@ import { checked, raised, saving } from "./onSigned.ts";
 import { Delegating, Options } from "./options.ts";
 import { creates, origin, plan } from "./plan.ts";
 import type {
+  Reverted,
   Fails,
   OnSigned,
   Pending,
@@ -175,7 +175,7 @@ export const submit: <
   | TxPartial
   | TxLost
   // the errors a step holds, or those the calls declare
-  | TxReverted<I extends Step<infer E, any> ? E : Reverts<I>>
+  | Reverted<I extends Step<infer E, any> ? E : Reverts<I>>
   // what a type of your own in the calls fails with
   | (I extends Step<any, infer F> ? F : Fails<I>)
   | Unsaved
