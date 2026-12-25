@@ -55,7 +55,7 @@ describe("the fetch of a request", () => {
         inits.push(init);
         return saying("0x1")(at, init);
       };
-      const options = { redirect: "error", method: "GET", headers: { "x-other": "1" } } as const;
+      const options = { redirect: "follow", method: "GET", headers: { "x-other": "1" } } as const;
       yield* Eth.chainId().pipe(
         Effect.provide(alone(Transport.http(url))),
         Effect.provideService(FetchHttpClient.RequestInit, options),
@@ -63,7 +63,7 @@ describe("the fetch of a request", () => {
       );
       const [{ body: _, signal: __, ...init } = {}] = inits;
       const headers = { "content-type": "application/json" };
-      assert.deepStrictEqual(init, { redirect: "error", method: "POST", headers });
+      assert.deepStrictEqual(init, { redirect: "follow", method: "POST", headers });
     }),
   );
 
@@ -171,11 +171,6 @@ describe("an answer that is none", () => {
       "what the server says of its refusal",
       () => new Response('{"error":"invalid api key"}', { status: 401 }),
       'node.test answered with HTTP status 401: {"error":"invalid api key"}',
-    ],
-    [
-      "an answer after a redirect",
-      () => Object.defineProperty(new Response("Moved"), "redirected", { value: true }),
-      "The answer is not valid JSON-RPC: Moved. The server redirected the request, and a redirect may drop its body: give the URL it leads to",
     ],
     [
       "a request that a browser says nothing of",

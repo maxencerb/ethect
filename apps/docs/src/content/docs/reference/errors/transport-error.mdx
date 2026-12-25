@@ -94,8 +94,8 @@ the failure of a query or of a command, it is written as its tag, its `reason` a
 - **The message says how the answer starts**, by its first 100 characters, for a
   `MalformedResponse` and an `HttpStatus`. An HTML page is said by its title:
   `The answer is not valid JSON-RPC: a web page, "Just a moment..."`.
-- **A redirect is followed**, by `fetch`. When what answers there is no JSON-RPC, the message says
-  that the request was redirected: give the URL it leads to.
+- **A redirect is an `HttpStatus`.** It is [not followed](/reference/transport/http/#redirects). Its
+  `body` is empty, and its `status` is `0` in a page, which is told no more.
 - **A browser hides why a request failed.** The message of the `Unreachable` says so: whether the
   node was out of reach, or refuses requests from your site (CORS), is in the console alone.
 - **An error status with a JSON-RPC body is not `HttpStatus`.** The body is read, and a

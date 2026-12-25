@@ -126,10 +126,16 @@ const block = await Eth.blockNumber().pipe(
 );
 ```
 
-The options of `fetch`, such as `redirect`, are in the reference beside it:
-`Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })`.
-
 A program that has an `HttpClient` of Effect set up gives it with [`httpClient`](#httpclient).
+
+### Redirects
+
+A node that redirects is not followed: the host it names would be sent your transaction and your
+headers. The call fails with `HttpStatus`, and the message names that host: give its URL. For a
+`Redacted` URL, and in a page, it says only that the node redirects.
+
+To follow it anyway, set the options of `fetch`:
+`Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" })`.
 
 ### Retries
 
@@ -322,8 +328,8 @@ const Http = Transport.layer(
 ```
 
 It takes the same `url` and `options`, and behaves as this page says. The types ask for the
-client: without one, the program does not compile. The span of the client is off, since it holds
-the URL. The request has the one of the transport.
+client: without one, the program does not compile. The client decides whether it follows a
+redirect. Its span is off, since it holds the URL: the request has the one of the transport.
 
 ## Behavior
 
@@ -368,7 +374,7 @@ Their `reason` says which:
 | Reason | When |
 | --- | --- |
 | `Unreachable` | the HTTP request failed: no connection, a DNS failure, a refused port, or a connection cut before the end of the answer |
-| `HttpStatus` | a non-2xx status whose body is not JSON-RPC. The reason carries `status`, `body`, and `retryAfter` when the server says how long to wait. |
+| `HttpStatus` | a non-2xx status whose body is not JSON-RPC, or a [redirect](#redirects). The reason carries `status`, `body`, and `retryAfter` when the server says how long to wait. |
 | `Timeout` | the node did not answer in [time](#less-time-or-more). The message names the node, the method and the time |
 | `MalformedResponse` | the body is not JSON, not a JSON-RPC response, or empty. The reason carries `body`, and the message says how it starts. |
 | `Unserializable` | the request cannot be written as JSON. Nothing was sent. |

@@ -178,7 +178,7 @@ export const make = Effect.fnUntraced(function* (options: {
   readonly loadTimeout: Duration.Input;
 }): Effect.fn.Return<Windows, never, Popup | Scope.Scope> {
   const popup = yield* Popup;
-  const ask = yield* asking;
+  const ask = yield* asking();
   const scope = yield* Effect.scope;
   const blocked = yield* SubscriptionRef.make(Option.none<Blocked>());
   let listeners = 0;
