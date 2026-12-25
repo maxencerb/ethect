@@ -2,23 +2,42 @@ name: Setup Vite+ (Node.js and bun), then install
 description: >
   Install the Vite+ CLI (its version is the `vite-plus` entry of the catalog in the root
   package.json), the Node.js the project declares and the bun pinned in
-  `devEngines.packageManager`, restore bun's install cache, then `vp install --frozen-lockfile`.
+  `devEngines.packageManager`, then `vp install --frozen-lockfile`. Nothing is built: a job that
+  reads the built packages builds them.
 
 inputs:
-  cache:
-    description: Whether to keep what bun downloads in the cache of the repository, and to restore it.
-    default: "true"
+  tasks:
+    description: >
+      The name under which the results of the `vp run` tasks of this job are kept for later runs.
+      Without one, nothing is kept.
+    default: ""
+  replay:
+    description: >
+      Whether a task that passed before on the same files is replayed, and not run. `false` keeps
+      the results of this run, and reads none.
+    default: "false"
 
 runs:
   using: composite
   steps:
-    # setup-vp replaces setup-node, setup-bun and actions/cache: vp provides Node.js and the
-    # package manager, and `cache` caches what bun downloads, keyed on bun.lock.
+    # What bun downloads is not kept in the cache of the repository: 300 MB take 8 seconds to
+    # restore and install, and npm gives the same packages in 5.
     - uses: voidzero-dev/setup-vp@f73b5bad028718b08aaee25279c97aecd73644b3 # v1.23.2
       with:
-        cache: ${{ inputs.cache }}
+        cache: false
+        # without the script `prepare`, which builds the core and installs the git hooks
         run-install: |
-          args: ['--frozen-lockfile']
+          args: ['--frozen-lockfile', '--ignore-scripts']
+    # Vite Task knows each file that a task read, so it runs again what a change can break. What it
+    # does not see is in the key: the tools that these actions install, and the lockfile.
+    - if: inputs.tasks != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules/.vite/task-cache
+        key: tasks-${{ inputs.tasks }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', '.node-version', '.github/actions/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          tasks-${{ inputs.tasks }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', '.node-version', '.github/actions/**') }}-
+        lookup-only: ${{ inputs.replay != 'true' }}
     # `bun check` is one of the type checkers of `vp run typecheck:checkers`, and the release
     # packs with `bun pm pack`: both use the bun of the project, through the shim of Vite+.
     - name: Tool versions
