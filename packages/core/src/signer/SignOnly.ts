@@ -5,11 +5,14 @@
  * only signs ships no nonce, gas, fee or submission with one. A program that sends does not
  * compile with one: it still needs `Signer.Sender`.
  */
-import { Effect, Layer, type Redacted } from "effect";
+import { type Duration, Effect, Layer, type Redacted } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
+import { connecting } from "../wallets/connection/page.ts";
 import type { Connection } from "../wallets/connection/service.ts";
+import type { CookieOptions } from "../wallets/Connection.ts";
+import type { Wallets } from "../wallets/service.ts";
 import { signing } from "./connected.ts";
 import type { SignerError, SignerRejected } from "./errors.ts";
 import { authorizations, authorizes, messages } from "./local/account.ts";
@@ -77,3 +80,29 @@ export const wallet = (
 export const connected = (options?: {
   readonly onWrongChain?: "switch" | "fail";
 }): Layer.Layer<Signer, never, Connection> => signing(options);
+
+/**
+ * Layer: the wallets of a page that signs in, and sends nothing. It is `Connection.page` with
+ * `SignOnly.connected` in place of `Signer.connected`: it lists the wallets, connects the one the
+ * user picks, and signs with it. A cookie remembers that wallet for a year, and it is asked again
+ * when the page opens, without a prompt. A wallet the page runs inside may prompt then.
+ * `remember: false` does neither.
+ *
+ * ```ts
+ * const App = SignOnly.page({ wallets: Wallets.browser });
+ * ```
+ */
+export const page = <E = never, R = never>(options: {
+  /** Every wallet of the page: `Wallets.browser`, or several sources with `Wallets.all`. */
+  readonly wallets: Layer.Layer<Wallets, E, R>;
+  /** Whether the page finds its wallet again at the next visit: `true`, or how the cookie is. */
+  readonly remember?: boolean | CookieOptions;
+  /**
+   * How long the wallet of the last visit is waited for: to show up, then to answer. Default 2
+   * seconds.
+   */
+  readonly reconnectTimeout?: Duration.Input;
+  /** Whether the wallet is asked to change chain for typed data on another one. Default `"switch"`. */
+  readonly onWrongChain?: "switch" | "fail";
+}): Layer.Layer<Signer | Connection | Wallets, E, R> =>
+  Layer.provideMerge(signing(options), connecting(options));

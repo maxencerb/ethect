@@ -45,13 +45,13 @@ const Remote = Layer.mergeAll(
 ).pipe(Layer.provide(Wallets.storage));
 
 /** Every wallet, in the order the page lists them. */
-const Every = Wallets.all(
+const Every = Wallets.all([
   SafeApp.wallets, // the Safe around the page
   Wallets.browser, // the extensions, or the app the page is open in
   CoinbaseWallet.wallets, // a passkey, in a popup
   WalletConnect.wallets, // a phone
   DEV ? localKey() : Wallets.of([]), // an account of the local node
-);
+]);
 
 /** The page has all of these, and signs with the wallet that is connected, also after a reload. */
 const App = Signer.connected().pipe(

@@ -58,9 +58,9 @@ The example uses the [`Sender` service](/reference/signer/#the-services) itself:
 
 | The [state](/reference/connection/state/) | `accounts` | Everything else: sending, signing, capabilities |
 | --- | --- | --- |
-| `connected` | the state's accounts | goes to that wallet, through [`Signer.wallet`](/reference/signer/wallet/) built for its provider |
-| `reconnecting` | the state's accounts | `SignerError` `Disconnected` |
-| `disconnected`, `connecting` | `SignerError` `Disconnected` | `SignerError` `Disconnected` |
+| `Connected` | the state's accounts | goes to that wallet, through [`Signer.wallet`](/reference/signer/wallet/) built for its provider |
+| `Reconnecting` | the state's accounts | `SignerError` `Disconnected` |
+| `Disconnected`, `Connecting` | `SignerError` `Disconnected` | `SignerError` `Disconnected` |
 
 Before any of these failures, a [`reconnect`](/reference/connection/connect/#reconnect) that runs is
 waited for, and the row is that of the state it ends in.
@@ -96,6 +96,13 @@ pay from the account they are on.
 So the wallet is asked to sign or to send for an account of the state, and for no other. The rest
 fails with `SignerError` `Unauthorized`, and the message names both accounts. Read the address again
 in the program that sends.
+
+The account is looked at once more right before the prompt. A payment may have waited behind another
+one, or for the user to agree to change chain.
+
+A wallet may share several accounts. Any of them can be asked for, and only the wallet knows which one
+it will sign with: MetaMask takes the one you name, and Rabby refuses all but the active one. To pay
+from the account the wallet is on, send from `Signer.address`, the first of the state.
 
 ### On a server
 
@@ -174,7 +181,7 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
 - **A signature waits for a reconnection, and for nothing else.** That takes a few seconds at most: see
   [`reconnectTimeout`](/reference/connection/layer/#optionsreconnecttimeout-optional). When the page's
   [host](/reference/wallets/#the-wallet-a-page-runs-in) prompts, it takes as long as the user does.
-- **`connecting` is not connected.** Nothing is signed while the user connects a wallet, even when
+- **`Connecting` is not connected.** Nothing is signed while the user connects a wallet, even when
   another one was connected before. That one is still asked what became of its batches: a
   [`Tx.wait`](/reference/tx/wait/) goes on.
 
@@ -182,8 +189,8 @@ const Impatient = Signer.connected({ capabilitiesRequestTimeout: "1 second" });
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `SignerError` | `Disconnected` | no wallet is connected, and no `reconnect` runs. Also while the user connects one. While `reconnecting`, `accounts` does not fail: it is the stored accounts |
-| `SignerError` | `Unauthorized` | the account is not one of the connection: its user [changed it](#the-user-changes-account). Also `Signer.address`, when the stored connection of a `reconnecting` state has no account |
+| `SignerError` | `Disconnected` | no wallet is connected, and no `reconnect` runs. Also while the user connects one. While `Reconnecting`, `accounts` does not fail: it is the stored accounts |
+| `SignerError` | `Unauthorized` | the account is not one of the connection: its user [changed it](#the-user-changes-account). Also `Signer.address`, when the stored connection of a `Reconnecting` state has no account |
 | anything [`Signer.wallet`](/reference/signer/wallet/#errors) fails with | | the connected wallet answered it |
 
 ## Under the hood
@@ -198,13 +205,13 @@ The `Connection` is asked which wallet is connected. The wallet is asked the res
     <Request to="program">nothing: no wallet is asked, no listener</Request>
   </Phase>
   <Phase when="`accounts`">
-    <Request to="program">the accounts of a `connected` or `reconnecting` state. No request</Request>
+    <Request to="program">the accounts of a `Connected` or `Reconnecting` state. No request</Request>
     <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="anything else" fails='`SignerError` `Disconnected`' />
   </Phase>
   <Phase when="`capabilities`, `submit`, `status`, `signMessage`, `signTypedData`, `signTransaction`">
-    <Case when="the state is `connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signer.wallet`</Case>
-    <Case when="the account is none of the state" fails='`SignerError` `Unauthorized`'>no request</Case>
+    <Case when="the state is `Connected`">the signer of that wallet, built once for its provider: what it sends is on the page of `Signer.wallet`</Case>
+    <Case when="the account is none of the state" fails='`SignerError` `Unauthorized`'>no request. Looked at again right before the prompt, and the wallet then signs nothing</Case>
     <Case when="a `reconnect` runs">waits for it, then as above</Case>
     <Case when="the user connects another wallet">`status` asks the one that is still connected. The others fail, as below</Case>
     <Case when="anything else" fails='`SignerError` `Disconnected`' />

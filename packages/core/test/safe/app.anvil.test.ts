@@ -71,7 +71,7 @@ anvil("An app in a Safe", (it) => {
       yield* opened(page)(
         Effect.gen(function* () {
           assert.deepStrictEqual(yield* Connection.get, {
-            status: "connected",
+            _tag: "Connected",
             wallet: "safe",
             accounts: [page.address],
             chainId: 31337,
@@ -332,7 +332,7 @@ anvil("An app in a Safe", (it) => {
       const other = yield* TestWallet.make({ accounts: [alice] });
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.of([other.wallet])])),
         Layer.provideMerge(layer),
       );
       yield* Effect.gen(function* () {
@@ -358,7 +358,7 @@ anvil("An app in a Safe", (it) => {
       const other = yield* TestWallet.make({ accounts: [alice] });
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.of([other.wallet])])),
         Layer.provideMerge(page.layer),
       );
       yield* Effect.gen(function* () {

@@ -71,8 +71,9 @@ has the code.
 
 ## The wallet is locked
 
-- **Rabby and Ambire disconnect.** The [state](/reference/connection/state/) is `disconnected`, at
-  once and after a reload. Show your list of wallets.
+- **Rabby and Ambire disconnect.** The [state](/reference/connection/state/) is `Disconnected`, at
+  once and after a reload. Show your list of wallets. Once it is unlocked, the wallet of the last visit
+  is connected with no click.
 - **MetaMask and Rainbow stay connected.** A signature waits until the user types their password.
   While it is pending, tell them to open their wallet.
 
@@ -95,13 +96,15 @@ approve the payment. On 24 December 2026:
   waits.
 
 A [`Signer`](/reference/signer/wallet/#behavior) does not move a wallet in that state: the next
-signature, for another chain, fails with `SignerError` `RequestPending`. Tell the person to answer
-the request that waits, or to close it. `Connection.switchChain` does move it: turn your chain
-selector off while a signature is open.
+signature, for another chain, fails with `SignerError` `RequestPending`, and so does
+`Connection.switchChain`. Tell the person to answer the request that waits, or to close it.
 
-**Do not tell them to load the page again.** All four wallets keep the payment, and the new page does
+**Do not tell them to load the page again while the wallet shows the payment.** All four wallets keep the payment, and the new page does
 not know of it: its next signature may move the wallet. The window of Rainbow went from Base to
 Ethereum that way, and the payment for Base was sent on Ethereum.
+
+A wallet can lose its window, and never answer. The refusal then stays. When the wallet shows no
+request, and only then, tell them to load the page again.
 
 {/* Written by the tests of the wallets, from here */}
 

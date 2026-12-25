@@ -55,14 +55,14 @@ describe("Wallets.all", () => {
       assert.deepStrictEqual(yield* Stream.runCollect(Wallets.changes), [
         [metamask, rabby, ledger],
       ]);
-    }).pipe(Effect.provide(Wallets.all(Wallets.of([metamask, rabby]), Wallets.of([ledger])))),
+    }).pipe(Effect.provide(Wallets.all([Wallets.of([metamask, rabby]), Wallets.of([ledger])]))),
   );
 
   it.effect("keeps the first of two wallets with one id", () =>
     Effect.gen(function* () {
       const other = wallet("io.metamask", "A copy");
       const list = yield* Wallets.get.pipe(
-        Effect.provide(Wallets.all(Wallets.of([metamask, rabby]), Wallets.of([other, ledger]))),
+        Effect.provide(Wallets.all([Wallets.of([metamask, rabby]), Wallets.of([other, ledger])])),
       );
       assert.deepStrictEqual(list, [metamask, rabby, ledger]);
     }),
@@ -72,7 +72,7 @@ describe("Wallets.all", () => {
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* Wallets.get, []);
       assert.deepStrictEqual(yield* Stream.runCollect(Wallets.changes), [[]]);
-    }).pipe(Effect.provide(Wallets.all())),
+    }).pipe(Effect.provide(Wallets.all([]))),
   );
 
   it.effect("says the whole list again each time one source changes", () =>
@@ -98,20 +98,20 @@ describe("Wallets.all", () => {
           ["io.metamask", "io.rabby", "com.ledger"],
         ]);
         assert.deepStrictEqual(ids(yield* Wallets.get), ["io.metamask", "io.rabby", "com.ledger"]);
-      }).pipe(Effect.provide(Wallets.all(first.layer, second.layer)));
+      }).pipe(Effect.provide(Wallets.all([first.layer, second.layer])));
     }),
   );
 
   it.effect("ends when no source can change any more, and not before", () =>
     Effect.gen(function* () {
       const source = yield* changing([metamask]);
-      const fixed = Wallets.all(Wallets.of([rabby]), Wallets.of([ledger]));
+      const fixed = Wallets.all([Wallets.of([rabby]), Wallets.of([ledger])]);
       assert.deepStrictEqual(
         yield* Stream.runCollect(Wallets.changes).pipe(Effect.provide(fixed)),
         [[rabby, ledger]],
       );
       const watching = yield* Stream.runCollect(Wallets.changes).pipe(
-        Effect.provide(Wallets.all(Wallets.of([rabby]), source.layer)),
+        Effect.provide(Wallets.all([Wallets.of([rabby]), source.layer])),
         Effect.forkChild,
       );
       yield* turn;
@@ -128,7 +128,7 @@ describe("Wallets.all", () => {
         assert.deepStrictEqual(ids(yield* Wallets.get), ["io.rabby", "com.ledger"]);
         window.install(extension("io.metamask", "MetaMask"));
         assert.deepStrictEqual(ids(yield* Wallets.get), ["io.rabby", "io.metamask", "com.ledger"]);
-      }).pipe(Effect.provide(Wallets.all(Wallets.browser, Wallets.of([ledger]))));
+      }).pipe(Effect.provide(Wallets.all([Wallets.browser, Wallets.of([ledger])])));
     }),
   );
 });
@@ -161,7 +161,7 @@ describe("Wallets.map", () => {
       assert.deepStrictEqual(lists.map(ids), [["io.metamask", "io.rabby"]]);
     }).pipe(
       Effect.provide(
-        Wallets.all(Wallets.of([metamask]).pipe(named), Wallets.of([rabby]).pipe(named)),
+        Wallets.all([Wallets.of([metamask]).pipe(named), Wallets.of([rabby]).pipe(named)]),
       ),
     ),
   );

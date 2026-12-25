@@ -321,8 +321,8 @@ phone does not hold the wait up.
 ### One signature at a time
 
 The chain is checked and the signature asked as one step, and the next signature waits for the answer.
-A signer knows what the wallet still asks through every other signer of the same provider: a page may
-build one for each click.
+A signer knows what the wallet still asks through every other signer of the same provider, and through
+[`Connection.switchChain`](/reference/connection/switch-chain/): a page may build a signer for each click.
 
 - **It waits for a minute**, the switch included: a phone that was put away holds nothing back after
   that. The first signature is still heard. The next one checks the chain again.
@@ -330,11 +330,26 @@ build one for each click.
   next signature is for Base. Moved to Base, Rainbow would send the first one there. The next one fails
   with `SignerError` `RequestPending` until the first is answered. One for the same chain goes.
 - **Nothing is signed under an open switch** to another chain: the user may agree to it first, and sign
-  there. It fails with `RequestPending` too.
+  there. It fails with `RequestPending`, at once.
+- **It is for a wallet that signs on the chain it is on.** WalletConnect and Coinbase Wallet are told the
+  chain of each request: [their provider says so](/reference/eip1193/#provider), and nothing fails there.
 
-Three things can still move a wallet under a request: the user,
-[`Connection.switchChain`](/reference/connection/switch-chain/), and a page that was loaded again, which
-does not know what is [open in the wallet](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits).
+`Connection.switchChain` moves no wallet under an open request either. Two things still can: the user,
+and a page that was loaded again, which does not know what is
+[open in the wallet](/guides/what-wallets-do/#the-app-changes-chain-while-a-payment-waits).
+
+### A request that was lost
+
+Your program gives a payment up, and the wallet still shows it. So the next signature for another chain
+fails, until one of these:
+
+- the wallet answers the payment, whatever it says;
+- its user takes another account;
+- its user moves the wallet to another chain than the ones of the request.
+
+A wallet that lost its window does none of them by itself. No time ends the wait: the payment may still
+be there. The message says what to do: answer it or close it, and load the page again when the wallet
+shows nothing.
 
 ### The chain
 
@@ -469,6 +484,7 @@ before one call, and its chain id, by `signTransaction`.
   </Phase>
   <Phase when="`submit`, `signTransaction`, and `signTypedData` with a `chainId` in its domain: before the signature">
     <Request to="wallet" method="eth_chainId">every time: nothing is kept</Request>
+    <Case when="a switch to another chain waits in it" fails='`SignerError` `RequestPending`'>no request</Case>
     <Case when="the wallet is on another chain">
       <Case when="a request to sign on the chain it is on waits in it" fails='`SignerError` `RequestPending`'>no request</Case>
       <Case when='`"switch"`'>

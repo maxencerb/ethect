@@ -9,7 +9,7 @@ export function WalletPicker({ connection }: { readonly connection: Connection.S
   const wallets = useStream(Wallets.changes, []);
   const [error, setError] = useState("");
 
-  if (connection.status === "connected" || connection.status === "reconnecting") {
+  if (connection._tag === "Connected" || connection._tag === "Reconnecting") {
     return <button onClick={() => run(Connection.disconnect)}>Disconnect</button>;
   }
   const connect = (wallet: Wallets.Wallet) =>
@@ -27,7 +27,7 @@ export function WalletPicker({ connection }: { readonly connection: Connection.S
         <button key={wallet.id} onClick={() => connect(wallet)}>
           {wallet.icon && <img src={wallet.icon} alt="" />}
           {wallet.name}
-          {connection.status === "connecting" && connection.wallet === wallet.id && "…"}
+          {connection._tag === "Connecting" && connection.wallet === wallet.id && "…"}
         </button>
       ))}
       {error && <p role="alert">{error}</p>}

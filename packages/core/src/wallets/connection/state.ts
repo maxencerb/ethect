@@ -3,7 +3,7 @@ import type { Connected, Disconnected, Reconnecting, State } from "../Connection
 // The states are declared in the file of their module, `Connection`.
 export type { Connected, Connecting, Disconnected, Reconnecting, State } from "../Connection.ts";
 
-export const disconnected: Disconnected = { status: "disconnected" };
+export const disconnected: Disconnected = { _tag: "Disconnected" };
 
 /**
  * A state as storage gives it back: a connection is to be confirmed by its
@@ -11,21 +11,23 @@ export const disconnected: Disconnected = { status: "disconnected" };
  * its user may answer it once the page is closed: the wallet is one to ask.
  */
 export const restored = (state: State): Disconnected | Reconnecting => {
-  if (state.status === "connecting") {
+  if (state._tag === "Connecting") {
     const { left, replaces, wallet: asked } = state;
     return replaces === undefined
       ? { ...disconnected, ...(left !== undefined && { left }), asked }
       : { ...restored(replaces), asked };
   }
   const more = "asked" in state && state.asked !== undefined ? { asked: state.asked } : undefined;
-  if (state.status === "disconnected") {
+  if (state._tag === "Disconnected") {
     const { left } = state;
     return left === undefined && more === undefined
       ? disconnected
       : { ...disconnected, ...(left !== undefined && { left }), ...more };
   }
+  // Of another shape: what an app parsed by itself may be one that an earlier version wrote.
+  if (state._tag !== "Connected" && state._tag !== "Reconnecting") return disconnected;
   return {
-    status: "reconnecting",
+    _tag: "Reconnecting",
     wallet: state.wallet,
     accounts: state.accounts,
     chainId: state.chainId,

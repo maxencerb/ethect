@@ -55,7 +55,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         const [wallet] = yield* Wallets.get;
         const signed = yield* Siwe.connect(wallet!, yield* fields);
         assert.strictEqual(yield* coinbase.opened, 1);
-        assert.strictEqual((yield* Connection.get).status, "connected");
+        assert.strictEqual((yield* Connection.get)._tag, "Connected");
         assert.include(signed.message, "Sign in to the test dapp.");
         const expected = { domain: "app.example.com", chainId: local.id };
         assert.strictEqual((yield* Siwe.verify(signed, expected)).address, alice);
@@ -80,7 +80,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         const [wallet] = yield* Wallets.get;
         const refused = yield* Effect.flip(Siwe.connect(wallet!, yield* fields));
         assert.strictEqual(refused._tag, "SignerRejected");
-        assert.strictEqual((yield* Connection.get).status, "disconnected");
+        assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
         assert.strictEqual(yield* coinbase.opened, 1);
       }).pipe(Effect.provide(App(coinbase)));
     }).pipe(Effect.provide(Siwe.noncesInMemory())),
@@ -106,7 +106,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
           assert.isFalse(coinbase.windows[1]!.closed);
           yield* Fiber.interrupt(signing);
           yield* until(() => coinbase.windows[1]!.closed);
-          assert.strictEqual((yield* Connection.get).status, "connected");
+          assert.strictEqual((yield* Connection.get)._tag, "Connected");
 
           yield* coinbase.wallet.unlock;
           const signature = yield* prompt(Signer.signMessage("hello"));

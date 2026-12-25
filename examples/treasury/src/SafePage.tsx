@@ -41,7 +41,7 @@ type Asking =
 
 function Safe({ info }: { readonly info: SafeApp.Info }) {
   const { address, owners, threshold, readOnly } = info;
-  const isConnected = useStream(Connection.changes, remembered).status === "connected";
+  const isConnected = useStream(Connection.changes, remembered)._tag === "Connected";
   const held = useLive(useMemo(() => holdings(address), [address]));
   const nameOf = useOwners(owners);
   const { runs, problem, add } = useRuns(address);

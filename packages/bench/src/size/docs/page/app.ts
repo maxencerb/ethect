@@ -36,7 +36,7 @@ export interface State {
 }
 export const initial: State = {
   wallets: [],
-  connection: { status: "disconnected" },
+  connection: { _tag: "Disconnected" },
   balance: undefined,
 };
 
