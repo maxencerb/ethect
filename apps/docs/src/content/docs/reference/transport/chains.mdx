@@ -166,14 +166,13 @@ const Live = Chains.pipe(
 // Layer<Transport.Chains>
 ```
 
-A chain with its transport is no `Chain.Chain`: the type of the list keeps the two apart, and
-with them what each transport needs. See [`Chain.Any`](/reference/chain/#any).
+Leave the type of the list to TypeScript: it says that each chain has a node, and what its transport
+needs. A list typed by hand loses both.
 
 | The list is typed | `Transport.chains` |
 | --- | --- |
 | by what is in it, as above | takes it, and its layer needs what the transports need |
-| `Array<Chain.Chain>` | does not compile: no chain of it has a node. `chains.map(Transport.publicNode)` gives each its public one |
-| `Array<Chain.Any>` | does not compile: the list no longer says how its chains are reached |
+| `Array<Chain.Chain>` | does not compile: the type says of no chain that it has a node, even when one has. `chains.map(Transport.publicNode)` gives each its public one |
 
 ## Returns
 
@@ -287,7 +286,7 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `chain` | `Chain.Any \| number` | The chain, alone or with a transport, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
+| `chain` | `Chain.Chain \| number` | The chain, with a node or without, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
 
 ## fromChains
 
@@ -332,7 +331,7 @@ const profile = (user: Address.Address) =>
 - **Kept in a constant, it is one layer.** Effect builds a layer once in a build: one
   `fromChains(1)` given to two `Transport.chains` in one build has the list that was built first.
   Write the call at each place.
-- **`chain`** is a `Chain.Any | number`, as for [`Transport.on`](#on): only the id is read.
+- **`chain`** is a `Chain.Chain | number`, as for [`Transport.on`](#on): only the id is read.
 - **It fails the layer** with [`TransportUnknownChain`](#unknownchain) when the chain is not in the
   list, or when nothing reaches it. No request is made when the layer is built.
 

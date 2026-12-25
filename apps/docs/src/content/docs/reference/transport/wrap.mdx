@@ -326,7 +326,7 @@ One object.
 
 ### init (optional)
 
-- **Type:** `(where: { chain: Chain.Any, transport: string }) => Effect<Model, never, R | Scope>`
+- **Type:** `(where: { chain: Chain.Chain, transport: string }) => Effect<Model, never, R | Scope>`
 - **Default:** none: `model` is `undefined`
 
 Makes what the wrap remembers. It is called once for each transport, when its layer is built,
@@ -362,7 +362,7 @@ What `request` is told, as its third argument. The `subscribe` of a
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `chain` | [`Chain.Any`](/reference/chain/#any) | the chain the transport is for |
+| `chain` | [`Chain.Chain`](/reference/chain/) | the chain the transport is for |
 | `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted>` for a secret one, `ipc`, `eip1193`, `custom` for a layer of your own, `fallback(a.example, b.example)` for a merged one |
 | `model` | `Model` | what `init` made for this transport. `undefined` without an `init` |
 

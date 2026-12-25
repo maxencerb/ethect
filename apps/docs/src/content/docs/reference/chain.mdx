@@ -33,8 +33,7 @@ that is not there is written as above.
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Chain.make(fields)`](#make) | function | A chain from its fields. |
-| [`Chain.Chain`](#fields) | type | A chain alone: the fields below, and `pipe`. |
-| [`Chain.Any`](#any) | type | A chain, alone or with a transport: what reads a chain whichever way it is reached is given one. |
+| [`Chain.Chain`](#a-chain-and-its-node) | type | A chain: the fields below, and `pipe`. |
 | [`Chain.Fields`](#fields) | type | What `Chain.make` is given. |
 | [`Chain.Deployment`](#deployment) | type | A contract of a chain: its `address`, and the block it was deployed in. |
 | [`Chain.OpStack`](#opstack) | type | A chain of the OP Stack: it says which chain it settles on, and its contracts there. |
@@ -61,32 +60,25 @@ It is still the chain, with every field, so it goes wherever a chain goes:
 [`Transport.layer`](/reference/transport/layer/), [`Transport.chains`](/reference/transport/chains/),
 [`Transport.on`](/reference/transport/chains/#on) and `Connection.switchChain`.
 
-## Any
+## A chain and its node
 
-- **Type:** `Chain.Any`
+A chain says nothing of the node that is asked. Piped into a transport, it is a
+[`Transport.Connected`](/reference/transport/#types): the same chain, and `transport`, the layer that
+reaches its node.
 
-A chain, alone or with a transport. The two are told apart by their types:
+- **What reads the fields of a chain takes both.** A `Transport.Connected` is a `Chain.Chain` too.
+- **What asks a node takes the second only.** `Transport.layer(mainnet)` does not compile: `transport`
+  is missing in its type.
 
-| Type | Is | `transport` |
-| --- | --- | --- |
-| `Chain.Chain` | a chain alone: what `Chain.make` gives, and each chain of [`@ethect/core/chains`](/reference/chains/) | none, and none can be set |
-| [`Transport.Connected`](/reference/transport/#types) | a chain piped into a transport | the layer that reaches its node |
-| `Chain.Any` | either | not said |
-
-A function of your own that reads the fields of a chain, whichever way it is reached, takes a
-`Chain.Any`:
+A function of your own that reads a chain takes a `Chain.Chain`:
 
 ```ts
 import { Chain } from "@ethect/core";
 
 /** Where a transaction of the chain is shown. */
-const explorer = (chain: Chain.Any, hash: string) =>
+const explorer = (chain: Chain.Chain, hash: string) =>
   chain.explorers?.[0] && `${chain.explorers[0].url}/tx/${hash}`;
 ```
-
-A chain with its transport is no `Chain.Chain`. That is how a list of chains says what
-[each of its transports needs](/reference/transport/chains/#a-list-in-a-variable), and why
-`Transport.layer(mainnet)`, which names no node, does not compile.
 
 ## Fields
 

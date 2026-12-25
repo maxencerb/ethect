@@ -224,8 +224,8 @@ at once, and each part of the program says which chain it is on.
 | --- | --- |
 | `Transport.Error` | what a transport can fail with: `RpcError \| TransportError`. Also a value: the Schema of that type, to declare in the failure of a query or of a command |
 | `Transport.Url` | where a node is: a `string`, or a `Redacted<string>` for a URL with a key in it, which is then [never written](/reference/transport/http/#url) |
-| `Transport.Connector` | a transport before it is told its chain: `(chain: Chain.Any) => Transport.Connected`. What `Transport.http(url)` and the others return, and what a chain is [piped into](/reference/transport/layer/#chain) |
-| `Transport.Connected` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node. A [`Chain.Any`](/reference/chain/#any), and no longer a `Chain.Chain` |
+| `Transport.Connector` | a transport before it is told its chain: `(chain: Chain.Chain) => Transport.Connected`. What `Transport.http(url)` and the others return, and what a chain is [piped into](/reference/transport/layer/#chain) |
+| `Transport.Connected` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node. It goes wherever a [`Chain.Chain`](/reference/chain/#a-chain-and-its-node) goes |
 | `Transport.Needs`, `Transport.Provides` | what the transport of a chain needs and provides. Of a condition, `Subscriptions` only when both sides push |
 | `Transport.ProvidesSome` | what a transport made of several provides, of the list of its members: `Subscriptions` when one of them pushes |
 | `Transport.On` | what `Transport.on` makes of an effect or a stream: it needs `Transport.Chains` in place of `Transport`, and can fail with `Transport.UnknownChain` |

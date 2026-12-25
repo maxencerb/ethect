@@ -2480,7 +2480,7 @@ export const network = {
         demo: {
           api: "Transport.publicNode",
           moves: [
-            ["select", "rpc.http[0]", "Node", "reth.rs"],
+            ["store", "rpc.http[0]", "Node", "reth.rs"],
             ["Mainnet", "blockNumber + chainId", "Replies", "0x1977d6c · 0x1"],
             ["decode", "0x1977d6c", "Height", "26705260n"],
           ],
@@ -2506,7 +2506,7 @@ export const network = {
         demo: {
           api: "Transport.publicNode",
           moves: [
-            ["select", "rpc.http[0]", "Node", "None", true],
+            ["store", "rpc.http[0]", "Node", "None", true],
             ["test", ["node", "none"], "Layer", "Fails", true],
           ],
         },
