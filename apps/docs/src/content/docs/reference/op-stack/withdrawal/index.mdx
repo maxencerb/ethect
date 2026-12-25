@@ -142,6 +142,33 @@ export const find = (hash: Hash.Hash) =>
   }).pipe(Transport.on(base));
 ```
 
+### When the hash is lost
+
+The L2 writes an event for each withdrawal, `MessagePassed`. [`Ev.logs`](/reference/ev/logs/) finds
+those of an account:
+
+```ts
+import { Effect } from "effect";
+import { type Address, Ev, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { MessagePassed, Withdrawal } from "@ethect/core/op-stack";
+
+export const findAll = (sender: Address.Address, fromBlock: bigint) =>
+  Effect.gen(function* () {
+    const found = yield* Ev.logs(MessagePassed, {
+      args: { sender },
+      fromBlock,
+    });
+    const logs = found.map(({ log }) => log);
+    return yield* Withdrawal.of(base, { logs });
+  }).pipe(Transport.on(base));
+```
+
+For a token, and for ether over the bridge, the `sender` is the messenger of the L2, whoever started
+it: `0x4200000000000000000000000000000000000007`. Look for that one, and keep those whose
+[`describe`](#describe) has the `from` you want. Start from a block near the day: a wide range
+is asked in pieces, one request each.
+
 ## describe
 
 - **Type:** `(withdrawal: Withdrawal.Withdrawal) => Withdrawal.Moved`
@@ -360,7 +387,7 @@ it to another block, the visit has the new one.
 - **There is no deadline.** A withdrawal can be proved and finalised at any time after. Nobody does
   it for you: one that is ready and forgotten stays in the portal.
 - **Nothing is kept for you.** See [after a restart](#after-a-restart). Lost data is found again with
-  [`of`](#of), from the hash of the first transaction.
+  [`of`](#of), from the hash of the first transaction, or [without it](#when-the-hash-is-lost).
 - **A smart account can start one.** `status` and `finalize` do not ask who signs, so another
   account can do the last two steps.
 

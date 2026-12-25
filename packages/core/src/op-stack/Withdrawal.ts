@@ -18,8 +18,6 @@
  */
 import { type DateTime, Duration, Effect, Equal, type Option, type Schema, Stream } from "effect";
 import { address, bytes } from "../abi/types/hex.ts";
-import { bytes32 } from "../abi/types/fixedBytes.ts";
-import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
@@ -40,6 +38,7 @@ import {
   type ProveError,
 } from "./OptimismPortal.ts";
 import { logsOf } from "./logs.ts";
+import { MessagePassed } from "./MessagePassed.ts";
 import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
@@ -222,16 +221,6 @@ export declare namespace Status {
 
 const initiateWithdrawal = Fn.payable<[target: _, gasLimit: _, data: _]>()("initiateWithdrawal", {
   inputs: [address, uint256, bytes],
-});
-
-const MessagePassed = Ev.make("MessagePassed", {
-  nonce: indexed(uint256),
-  sender: indexed(address),
-  target: indexed(address),
-  value: uint256,
-  gasLimit: uint256,
-  data: bytes,
-  withdrawalHash: bytes32,
 });
 
 /**

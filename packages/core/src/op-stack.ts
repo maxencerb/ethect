@@ -8,4 +8,5 @@ export * as Withdrawal from "./op-stack/Withdrawal.ts";
 export * as Fee from "./op-stack/Fee.ts";
 export { OptimismPortal } from "./op-stack/OptimismPortal.ts";
 export { GasPriceOracle } from "./op-stack/GasPriceOracle.ts";
+export { MessagePassed } from "./op-stack/MessagePassed.ts";
 export { MintableErc20 } from "./op-stack/MintableErc20.ts";
