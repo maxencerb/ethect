@@ -19,7 +19,7 @@ address of its visitor. Such a page sends what its own render read, with [`Call.
 
 ## Usage
 
-```ts {16,27}
+```ts
 import { Effect } from "effect";
 import { Amount, Call, Erc20, type Address } from "@ethect/core";
 
@@ -75,7 +75,7 @@ visitor, such as an allowance, goes through [`Call.recorded`](#recorded). Reads 
 
 `Call.Dehydrated` is plain data: `JSON.stringify` takes it, and `JSON.parse` gives it back.
 
-```ts {7-10,13-17}
+```ts
 import type { Call } from "@ethect/core";
 
 // the keys are shortened here
@@ -145,7 +145,7 @@ any other: `store: false` is about the store alone.
 `Call.recorded(effect)` runs the effect, and gives with its result what its reads asked for and
 is still kept at its end.
 
-```ts {12-14}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -202,7 +202,7 @@ An answer at a block hash never changes, so every read there is kept, the balanc
 `Call.dehydrate` leaves answers at a hash out, as a store does. `card` and `contracts.ts` are those
 of [Send the cache to the browser](/guides/hydrate/).
 
-```ts {8-11,21-24} uses="guides/hydrate/card.ts" uses="guides/hydrate/contracts.ts"
+```ts uses="guides/hydrate/card.ts" uses="guides/hydrate/contracts.ts"
 import { Effect } from "effect";
 import { Call, type Address, type Hash } from "@ethect/core";
 import { card } from "./card";
@@ -234,7 +234,7 @@ export const resume = (
 
 `Call.hydrate(dehydrated)` takes what a server sent into the memories of the program.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -329,7 +329,7 @@ many. For a longer list, raise it while building: `Call.caching({ capacity: 10_0
 On a server, what `Call.hydrate` takes serves every request that follows. Hydrate there only what
 every visitor may see.
 
-```ts {17,23}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -369,8 +369,8 @@ Several chains go in one value: the chain id is in each key, and two values merg
 - **The time is the program's clock**, as Effect's `Clock` gives it: a `TestClock` moves it in a
   test.
 - **A program that names none of them ships none of them.** A browser that only hydrates ships
-  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 238.5 kB
-  minified with rolldown, `Call.hydrate` adds 0.9 kB, `Call.dehydrate` 0.9 kB and
+  neither the walk nor the encoding back. Beside a program that reads an ERC-20, 239.2 kB
+  minified with rolldown, `Call.hydrate` adds 0.8 kB, `Call.dehydrate` 0.9 kB and
   `Call.recorded` 1.0 kB. With esbuild, import `Call` from `@ethect/core/Call`: from
   `@ethect/core` it keeps all three, about 2.1 kB.
 - **Where there is no `WeakRef`**, an old runtime, no memory is tracked. `Call.dehydrate` gives

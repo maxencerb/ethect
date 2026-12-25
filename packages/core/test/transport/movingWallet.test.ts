@@ -9,6 +9,7 @@ import {
   RpcError,
   Signer,
   Transport,
+  TransportError,
   Tx,
 } from "../../src/index.ts";
 import { MockProvider } from "../../src/testing.ts";
@@ -437,5 +438,55 @@ describe("a wallet moved right after it said its chain: what was learnt there is
           );
         }).pipe(Effect.provide(Eip1193.layer(provider)));
       }).pipe(Effect.scoped),
+  );
+});
+
+describe("a wallet given for a chain, which its user moves with no word", () => {
+  const OTHER = "0x00000000000000000000000000000000000000aa" as Address.Address;
+  /** The reasons a transport gave for failing. */
+  const reasonOf = <A, R>(effect: Effect.Effect<A, unknown, R>) =>
+    Effect.map(Effect.flip(effect), (error) =>
+      error instanceof TransportError.TransportError ? error.reason._tag : error,
+    );
+  const moved = () => {
+    const ten = FakeNode.make({ chainId: 10, contract: () => FakeNode.word(6) });
+    const base = FakeNode.make({ chainId: 8453, contract: () => FakeNode.word(18) });
+    const current = { node: ten };
+    const provider = walletOver(current);
+    const layer = Transport.layer(chain(10).pipe(Transport.eip1193(provider)));
+    return { ten, base, current, provider, layer };
+  };
+
+  it.effect("a read made on another chain fails, and nothing of that chain is kept", () =>
+    Effect.gen(function* () {
+      const { ten, base, current, layer } = moved();
+      yield* Effect.gen(function* () {
+        assert.strictEqual(yield* Erc20(TOKEN).decimals(), 6);
+        current.node = base;
+        // kept for good by its definition: a wrong answer would be there for all later reads
+        assert.strictEqual(yield* reasonOf(Erc20(OTHER).decimals()), "WrongChain");
+        assert.strictEqual(yield* reasonOf(Erc20(OTHER).totalSupply()), "WrongChain");
+        // what is kept is of the chain the wallet was given for
+        assert.strictEqual(yield* Erc20(TOKEN).decimals(), 6);
+        current.node = ten;
+        assert.strictEqual(yield* Erc20(OTHER).decimals(), 6);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("what is not a read is not sent to another chain", () =>
+    Effect.gen(function* () {
+      const { base, current, provider, layer } = moved();
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        assert.strictEqual(yield* request("eth_sendTransaction", [{}]), HASH);
+        current.node = base;
+        assert.strictEqual(yield* reasonOf(request("eth_sendTransaction", [{}])), "WrongChain");
+        assert.strictEqual(
+          methodsOf(provider).filter((method) => method === "eth_sendTransaction").length,
+          1,
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
   );
 });

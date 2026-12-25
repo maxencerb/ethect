@@ -575,10 +575,10 @@ Only a memory shared by chain reaches the store. Under `shared: false`, through 
 for no chain, and on a [local chain](#on-a-local-chain) as `anvil`, it is neither asked nor
 written.
 
-A store must let a key expire when the `timeToLive` it is given ends. An answer it gives back is
-kept in memory again for the rule's whole time. A `get` that fails, dies or throws when called is a
+A value says when its answer was read, so an answer found is never older than the rule of the read,
+however long the store held it. A `get` that fails, dies or throws when called is a
 miss, a `set` is awaited and its failure ignored. A store that hangs holds the read and every read
-that joined it: give its `get` a timeout. A store of Cloudflare KV, one of Redis, and every rule of
+that joined it: give its `get` and its `set` a timeout. A store of Cloudflare KV, one of Redis, and every rule of
 what a store is given: [the store](/reference/call/caching/#the-store).
 
 A store saves the server's requests. The browser still asks. To send what a server read to the
@@ -621,7 +621,7 @@ export const sharedAnvil = Chain.make({ ...anvil, local: false });
 
 | The wallet given | Keeps by a rule | Its chain id, `Transport.chainId` |
 | --- | --- | --- |
-| for no chain: `Eip1193.layer(provider)`, `Eip1193.bare(provider)` | nothing: `decimals` is asked at each read. A read on its way is shared, an answer at a block hash kept | asked each time with `eth_chainId`. Those who ask at once share one request |
+| for no chain: `Eip1193.layer(provider)`, `Eip1193.bare(provider)` | nothing: `decimals` is asked at each read, and shares none on its way. An answer at a block hash is kept | asked each time with `eth_chainId`. Those who ask at once share one request |
 | for a chain: `mainnet.pipe(Transport.eip1193(provider))`, alone or in `Transport.chains` | as any transport of that chain | the chain's `id`, never asked |
 
 Its user can move a wallet to another chain, and not every wallet says so. A key holds no chain:

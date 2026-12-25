@@ -1,8 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { Abi, Call, Fn, Transport } from "../../../src/index.ts";
+import { Abi, Call, Fn, Transport, TransportError } from "../../../src/index.ts";
+import { register } from "../../../src/internal/chain.ts";
 import { within } from "../../../src/transport/timeout.ts";
+import { chain, multicall3 } from "../../harness/chains.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { TOKEN } from "../reads.ts";
@@ -53,6 +55,38 @@ describe("a cached read that several wait for", () => {
       yield* TestClock.adjust("60 millis");
       for (const reader of readers) assert.isTrue(Exit.isFailure(yield* Fiber.await(reader)));
       assert.lengthOf(callsOf(node), 1);
+    }),
+  );
+
+  it.effect("a node that failed fails its own readers: one of another node asks that one", () =>
+    Effect.gen(function* () {
+      const down = FakeNode.make({
+        before: () =>
+          Effect.andThen(
+            Effect.sleep("300 millis"),
+            Effect.fail(
+              new TransportError.TransportError({
+                message: "the node was not reached",
+                reason: { _tag: "Unreachable" },
+              }),
+            ),
+          ),
+      });
+      const well = FakeNode.make();
+      // two nodes of one chain: one memory
+      register(down.transport, chain(10, { contracts: multicall3(0n) }));
+      register(well.transport, chain(10, { contracts: multicall3(0n) }));
+      const caching = Call.caching({});
+      const first = yield* Effect.forkChild(read(down).pipe(Effect.provide(caching)));
+      yield* TestClock.adjust("10 millis");
+      const beside = yield* Effect.forkChild(read(down).pipe(Effect.provide(caching)));
+      const other = yield* Effect.forkChild(read(well).pipe(Effect.provide(caching)));
+      yield* TestClock.adjust("300 millis");
+      assert.strictEqual((yield* Effect.flip(Fiber.join(first)))._tag, "TransportError");
+      assert.strictEqual((yield* Effect.flip(Fiber.join(beside)))._tag, "TransportError");
+      assert.strictEqual(yield* Fiber.join(other), 7n);
+      assert.lengthOf(callsOf(down), 1);
+      assert.lengthOf(callsOf(well), 1);
     }),
   );
 

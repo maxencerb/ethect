@@ -11,7 +11,7 @@ Beside others, they are read inside the same `eth_call`, so they are of the same
 
 ## Usage
 
-```ts {10,13-17}
+```ts
 import { Effect } from "effect";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -43,7 +43,7 @@ Each is a [`Call.Read`](/reference/call/read/): an effect, and nothing is asked 
 `yield*` runs it, its [options](/reference/call/options/) are piped, and
 [`Call.all`](/reference/call/all/) reads it beside others.
 
-```ts {5,8}
+```ts
 import { Call, type Address } from "@ethect/core";
 
 // what an account held at a past block
@@ -82,7 +82,7 @@ therefore asked of a contract, with the override, and not of the plain method. I
 contract a group asks, so the value is the one a group gives and the node gives, as the
 override leaves it.
 
-```ts {6}
+```ts
 import { Call, type Address } from "@ethect/core";
 
 // what the account would hold, were it given one ether
@@ -113,7 +113,7 @@ const funded = (user: Address.Address) =>
 The number of the block the read is at. Beside others it is read inside their `eth_call`: it is
 the number of the block those reads ran at, and there is no request before it.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Call, type Address } from "@ethect/core";
 
@@ -286,7 +286,7 @@ requests of its own:
     </Case>
   </Phase>
   <Phase when="`Call.baseFee.pipe(Call.stateOverride(state))`">
-    <Request to="node" method="eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, block, { …stateOverride, [the sender]: { balance: 2^200 } })" />
+    <Request to="node" method="eth_call({ to: Multicall3, data: getBasefee(), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, block, { …stateOverride, [the sender]: { balance: 2^128 } })" />
   </Phase>
   <Phase when="`Call.blockHash(n).pipe(Call.stateOverride(state))`">
     <Request to="node" method="eth_call({ to: 0x0000F908…2935, data: n }, block, stateOverride)" />
@@ -305,7 +305,7 @@ In a group, each is one more call of the `aggregate3` that carries the reads:
     <Case when="on ArbOS">the first call is `{ target: ArbSys, callData: arbBlockNumber() }`</Case>
   </Phase>
   <Phase when="`Call.all([Call.baseFee, Erc20(token).balanceOf(a)])`">
-    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest", { [0x0000…0000]: { balance: 2^200 } })' />
+    <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ getBasefee(), balanceOf(a) ]), maxFeePerGas: 2^64 - 1, maxPriorityFeePerGas: 0 }, "latest", { [0x0000…0000]: { balance: 2^128 } })' />
   </Phase>
   <Phase when="`Call.all([Call.blockHash(n), Erc20(token).balanceOf(a)])`">
     <Request to="node" method='eth_call({ to: Multicall3, data: aggregate3([ { target: 0x0000F908…2935, callData: n }, getBlockHash(n), balanceOf(a) ]) }, "latest")'>the first call is to the contract of EIP-2935. On ArbOS the second is `ArbSys.arbBlockHash(n)`</Request>

@@ -124,7 +124,7 @@ const fromMainnet = decimals.pipe(Effect.provide(OnMainnet));
 | whether the chain is ArbOS, and how its base fee is read, for a [`Call.blockNumber`](/reference/call/state/#blocknumber) or a [`Call.baseFee`](/reference/call/state/#basefee) beside other reads, or alone under an override | `eth_chainId` at each such group, and asked once per chain id. With `Eip1193.bare` and `Call.batching`, asked at each such group | asked once |
 | where Multicall3 is, and whether the node takes an override | for the groups of the row above, as that row. Asked at each other group that needs it | asked once |
 | an answer by a rule | not kept: asked at each read | kept as on any transport of that chain, under `shared: false` too |
-| a read on its way, for a function with a rule | shared | shared |
+| a read on its way, for a function with a rule | not shared: it can be of the chain the wallet left | shared |
 | an answer at a [block hash](/reference/call/caching/#at-a-block-hash) | kept for good: a hash is of one chain | kept for good |
 | `Cache.set` on [`Call.cacheOf`](/reference/call/cache/) | keeps nothing | keeps |
 | the [store](/reference/call/caching/#the-store) | never asked | asked as the rule says |
@@ -141,8 +141,8 @@ of one group is not noticed.
 
 Given to a chain, by `Transport.layer` or in [`Transport.chains`](/reference/transport/chains/),
 the wallet keeps whatever wraps it: `Transport.wrap`, `measured`, `fallback`, `weighted` and
-`custom` are of the chain. Its chain is checked once, with the first request: a user who moves
-the wallet afterwards is [not noticed](/reference/transport/eip1193/#as-the-transport-of-a-chain).
+`custom` are of the chain. The wallet is asked its chain with every request, and one its user
+moved [fails each of them](/reference/transport/eip1193/#as-the-transport-of-a-chain).
 
 ## bare
 

@@ -12,29 +12,16 @@
  * kept      as the rule keeps the answer, and never past the entry's end
  * ```
  */
-import { Clock, Effect, MutableHashMap, Option, Result } from "effect";
+import { Clock, Effect, Result } from "effect";
 import type * as Hex from "../../primitives/Hex.ts";
-import { Caching, type Dehydrated, type Hydrated } from "./configuration.ts";
+import { Caching, type Dehydrated, ends, type Hydrated } from "./configuration.ts";
 
 /**
  * What was hydrated into one registry, and how a lookup takes an entry: out of it, whatever
  * follows. A fresh read drops it. Else it is served when it has time left on the clock of the
  * lookup's fiber and its bytes decode with the function read; it is dropped otherwise, and the
- * lookup goes on. Served, it is kept as the rule keeps it: Effect gives the entry its end when
- * the lookup ends, and an observer of the lookup's fiber, told after, brings that end down to
- * the entry's `until`. A lookup interrupted keeps nothing, and the observer finds nothing.
- *
- * "Told after" is Effect 4.2.2's order, not a promise of `Fiber.addObserver`: a fiber calls its
- * observers in the order they were added, and `Cache`'s `runLookup` adds its own before the
- * lookup runs. Should that change, the tests of "what Call.hydrate relies on in Effect" go red,
- * which say it as Effect does, and so does the table's "served 40 s, then asked". Under
- * `"Infinity"` the order does not show: Cache gives such an entry no end to overwrite.
- *
- * A known window, not closed: a fiber that joined the lookup before the taking resumes among
- * those observers, before the taking's. A `Call.dehydrate`, or the end of a `Call.recorded`,
- * that it runs in that same step sends the rule's end (none under `"Infinity"`) for the entry's,
- * which is lowered right after. It opens only when the lookup's fiber yields before the taking,
- * some 26 operations into its first run: never under Effect's default of 2,048 before a yield.
+ * lookup goes on. Served, it is kept as the rule keeps it, and never past the entry's `until`
+ * (`ends`).
  */
 const taking = (): Hydrated => {
   const entries = new Map<string, unknown>();
@@ -62,15 +49,7 @@ const taking = (): Hydrated => {
         return undefined;
       const decoded = decode(answer as Hex.Hex);
       if (Result.isFailure(decoded)) return undefined;
-      if (until !== undefined) {
-        fiber.addObserver(() => {
-          const kept = Option.getOrUndefined(MutableHashMap.get(memory.cache.map, key));
-          // the entry this lookup made, kept by the rule, for good, or past the entry's end:
-          // brought down to it. Another lookup's entry under the key keeps its own end
-          if ((kept?.fiber as unknown) === fiber && (kept!.expiresAt ?? Infinity) > until)
-            kept!.expiresAt = until;
-        });
-      }
+      if (until !== undefined) ends.set(fiber, until);
       return Effect.succeed(decoded.success);
     },
   };

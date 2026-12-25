@@ -31,21 +31,24 @@ import type { Reader, Request } from "../Call.ts";
 
 /**
  * Where answers go besides the memory: kept across restarts, or between processes. Its key is
- * `<chain id>:<key of the read>`, its value the bytes the contract answered, as hex. Asked only
- * for a function whose rule can keep an answer, on a memory shared by chain.
+ * `<chain id>:<key of the read>`, its value `<milliseconds>:<hex>`: when the node was asked, and
+ * the bytes the contract answered. Asked only for a function whose rule can keep an answer, on a
+ * memory shared by chain.
+ *
+ * An answer found is served while it is younger than the rule of the read, however long the store
+ * held it: a store that lets nothing expire is right too.
  *
  * A `get` that fails or dies is a miss: the read asks the node. A `set` that fails or dies is
  * ignored: the read still gives what the node answered. An interruption stays one. A store
  * that hangs holds the read, and the reads that joined it: give it a timeout of its own
- * (`Effect.timeout`). An answer found in the store is kept in memory for the rule's whole
- * time again: a store must let a key expire by the `timeToLive` it was written with.
+ * (`Effect.timeout`).
  */
 export interface Store {
-  /** The bytes kept under `key`, or `undefined`. */
-  readonly get: (key: string) => Effect.Effect<string | undefined, unknown>;
+  /** The value kept under `key`, as it was given to `set`. None: `undefined` or `null`. */
+  readonly get: (key: string) => Effect.Effect<string | null | undefined, unknown>;
   /**
-   * Keeps `value` under `key` for `timeToLive`, the rule's time for that answer: a store must
-   * let the key expire when it ends. Never called with `0`.
+   * Keeps `value` under `key`. After `timeToLive`, the rule's time for that answer, no read of
+   * that rule takes it: the store can let the key expire. Never called with `0`.
    */
   readonly set: (
     key: string,
@@ -122,16 +125,15 @@ export interface Memory {
 
 /**
  * What a store does in a lookup: nothing, `undefined`, when the rule `timeToLive` can keep no
- * answer; else asked before the node unless the read is fresh (`stored`), and
- * what the node answers written to it for the time the rule gives the decoded answer. Made by
+ * answer; else asked before the node unless the read is fresh, and what the node answers written to it for the time the rule gives the decoded answer. Made by
  * `Call.caching` from the program's store, so that a program without one ships none of it.
  */
 export type Keep = (
-  where: string,
-  stored: boolean,
+  pending: Pending,
   node: Effect.Effect<Hex.Hex, unknown, Transport.Transport>,
   decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>,
   timeToLive: TimeToLive | undefined,
+  fiber: Fiber.Fiber<unknown, unknown>,
 ) => Effect.Effect<unknown, unknown, Transport.Transport> | undefined;
 
 /**
@@ -168,6 +170,13 @@ export interface Hydrated {
   readonly entries: Map<string, unknown>;
   readonly take: Take;
 }
+
+/**
+ * When the answer a lookup gives ends at the latest, in the clock's milliseconds, by the fiber of
+ * the lookup: said by who serves an answer older than the lookup, `Call.hydrate` or a store. The memory
+ * keeps it as the rule says, and never past it.
+ */
+export const ends = new WeakMap<Fiber.Fiber<unknown, unknown>, number>();
 
 /** Where the memories of a program are, each held as long as the rules object of its function. */
 export interface Registry {

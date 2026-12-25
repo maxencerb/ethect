@@ -27,6 +27,7 @@ import { Reader as reader } from "./Reader.ts";
 export type { How } from "./complete.ts";
 
 export { all } from "./all.ts";
+export type { Answers, Calls, Failures, Outcomes } from "./all.ts";
 export { callOf, contractTags } from "./failed.ts";
 export type { Failed } from "./failed.ts";
 export { cacheOf, caching, keyOf, rule } from "./cache/caching.ts";
@@ -56,12 +57,14 @@ export interface View<out A = unknown, out E = never, out F = never> {
 /**
  * A call that reads, `Erc20(USDC).balanceOf(owner)`: an effect. Run, it gives what the function
  * returns, or fails with the error it reverts with. It is still the data it was made of, so
- * `Call.all` takes it. Its options are piped: `Call.block(n)`.
+ * `Call.all` takes it. Its options are piped: `Call.block(n)`. A function with a rule, `cache` on its
+ * definition, as `decimals` of `Erc20`, answers from memory while the rule holds: `Call.fresh` asks.
  *
  * ```text
  * service   Call.Reader (a transport's layer gives it), Transport
- * RPC       eth_call to Multicall3 aggregate3, with the other reads of the same window.
- *           With from, gas or an override, or on Call.direct: an eth_call of its own
+ * RPC       none for an answer kept. Else eth_call to Multicall3 aggregate3, with the other
+ *           reads of the same window. With from, gas or an override, or on Call.direct: an
+ *           eth_call of its own
  * ```
  */
 export interface Read<out A = unknown, out E = never, out F = never>
@@ -222,8 +225,8 @@ export interface ReadOptions {
 /** How reads are merged into multicalls. */
 export interface Batching {
   /**
-   * How long a group waits for more calls. Default 0: it takes the reads issued before the
-   * program waits for anything, and leaves a microtask later. No clock is read.
+   * How long reads wait for others, from the first one. Default 0: those issued before the
+   * program waits for anything leave together, a microtask later. No clock is read.
    */
   readonly window?: Duration.Input;
   /** The most calls one `eth_call` carries. Default 1,000. */

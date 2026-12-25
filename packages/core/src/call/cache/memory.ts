@@ -4,16 +4,17 @@
  *
  * ```text
  * the key         <block>:<to>:<data>, and :<from> with a sender; no block for "Infinity"
- * a wallet        given for no chain: no rule, its reads on their way shared
+ * a wallet        given for no chain: read past it, unless at a block hash
  * a local chain   anvil: a memory per transport, as under shared: false
  * the lookup      the store, when the rule can keep and the read is not fresh, then the node
  * what is kept    the answer decoded; a revert as the node gave it, which each reader decodes
  *                 with its own function
  * how long        the rule, given the exit: a failure of the node 0; at a block hash an
- *                 answer is kept for good, in memory only
+ *                 answer is kept for good, in memory only. A hash that must be canonical is
+ *                 no such block: a reorg changes what the node says
  * ```
  */
-import { Cache, Cause, Context, Duration, Effect, Exit, type Fiber } from "effect";
+import { Cache, Cause, Clock, Context, Duration, Effect, Exit, Fiber } from "effect";
 import { fromCodec } from "../../abi/codec/parameters.ts";
 import { decode as revertOf } from "../../contract/internal/error.ts";
 import { asked, decodeOutput, type Rules, TypeId } from "../../contract/internal/function.ts";
@@ -23,11 +24,13 @@ import type * as Revert from "../../contract/Revert.ts";
 import { chainOf, moving } from "../../internal/chain.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
-import type { Transport as Node } from "../../transport/service.ts";
+import { Transport } from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 import { patienceOf } from "../patience.ts";
-import { Caching } from "./configuration.ts";
+import { Caching, ends } from "./configuration.ts";
 import type { Configuration, Memory, Pending as Asked, TimeToLive } from "./configuration.ts";
+
+type Node = Transport;
 
 export type { Sink } from "./configuration.ts";
 /** The read a lookup serves. */
@@ -79,8 +82,20 @@ export const isOfNode = (error: unknown): boolean => {
   return tag === "RpcError" || tag === "TransportError";
 };
 
-/** The patience of the reader whose lookup a failure came from: others may have waited for it. */
-export const under = new WeakMap<object, ReturnType<typeof patienceOf>>();
+/** Who asks a node: which one, through its transport, and how long it is waited for. */
+export interface Asker {
+  readonly transport: Node["Service"];
+  readonly patience: ReturnType<typeof patienceOf>;
+}
+
+/** Who a fiber asks. */
+export const askerOf = (fiber: Fiber.Fiber<unknown, unknown>): Asker => ({
+  transport: Context.getUnsafe(fiber.context as Context.Context<Node>, Transport),
+  patience: patienceOf(fiber.context),
+});
+
+/** Who asked the node a failure came from: others may have waited for it. */
+export const under = new WeakMap<object, Asker>();
 
 /** Whether a contract asked for an offchain lookup that has no answer: the next read asks again. */
 const unanswered = (exit: Exit.Exit<unknown, unknown>): boolean => {
@@ -99,6 +114,17 @@ const blockKey = (block: BlockId.BlockId): string =>
         ? // a hash the node must find on the canonical chain is a key of its own
           `${block.blockHash.toLowerCase()}${block.requireCanonical === true ? "!" : ""}`
         : block.blockNumber.toString();
+
+/**
+ * Whether what is read at a block can never change: a block named by its hash. Asked to be on the
+ * canonical chain too, the node says no after a reorg: such an answer holds as the rule says, as
+ * at a number.
+ */
+export const isSettled = (block: BlockId.BlockId | undefined): boolean =>
+  typeof block === "object" && "blockHash" in block && block.requireCanonical !== true;
+
+/** Whether a key which has a block is at a settled one: a hash, 66 characters, with no `!`. */
+const atSettled = (key: string): boolean => key.startsWith("0x") && key[66] !== "!";
 
 /** The key of a request in the memory of its function. */
 export const keyOf = (blockless: boolean, request: Request): string => {
@@ -170,8 +196,8 @@ const make = (
   // about the store alone. `kept`: how the function keeps its answers, as `Fn.optional` keeps
   // no `None` by a duration
   const { store, kept } = fn[TypeId].rules;
-  // a wallet given for no chain keeps nothing by a rule: its next answer can be of another
-  // chain, at the same key
+  // a wallet given for no chain keeps nothing by a rule, `Cache.set` by a program neither: its
+  // next answer can be of another chain, at the same key
   const said = wallet ? undefined : rule.timeToLive;
   const blockless = isForever(said);
   const timeToLive = kept?.(said) ?? said;
@@ -184,7 +210,7 @@ const make = (
     keep: Configuration["keep"],
     fiber: Fiber.Fiber<unknown, unknown>,
   ) => {
-    const { key, fn: read, request, sink } = pending;
+    const { fn: read, request, sink } = pending;
     // asked as it is, or as its function says (`Fn.optional`, `Fn.firstOf`), through this memory
     // a wallet given for no chain: nothing remembered of what answered on the chain before; a
     // capacity of 0: nothing remembered at all
@@ -194,9 +220,7 @@ const make = (
     // the program's rule says none; `keep` asks whether the rule can keep an answer
     return (
       configuration.registry.hydrated?.take(memory, pending, decode, fiber) ||
-      (chainId !== undefined &&
-        rule.store &&
-        keep?.(`${chainId}:${key}`, !pending.fresh, node, decode, timeToLive)) ||
+      (chainId !== undefined && rule.store && keep?.(pending, node, decode, timeToLive, fiber)) ||
       Effect.flatMap(node, (bytes) => fromCodec(decode(bytes)))
     );
   };
@@ -213,25 +237,39 @@ const make = (
           ? Effect.flatMap(memory.unasked!(key), (again) => serve(again, keep, fiber))
           : serve(pending, keep, fiber);
       return Effect.mapError(served, (error) => {
-        under.set(error as object, patienceOf(fiber.context));
+        under.set(error as object, askerOf(fiber));
         return error;
       });
     });
+
+  const lasting = (exit: Exit.Exit<unknown, unknown>, key: string): Duration.Input =>
+    never || ofNode(exit) || unanswered(exit)
+      ? zero
+      : // a revert, or what the function keeps by no duration, gives `zero` itself
+        !blockless && atSettled(key) && ruled(atHash, exit) !== zero
+        ? Duration.infinity
+        : ruled(
+            timeToLive,
+            typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
+          );
 
   const made = Cache.makeWith(lookup, {
     // what is on its way counts against the capacity: with none kept, room for it
     capacity: never ? 1000 : rule.capacity,
     requireServicesAt: "lookup",
-    timeToLive: (exit, key) =>
-      never || ofNode(exit) || unanswered(exit)
-        ? zero
-        : // a revert, or what the function keeps by no duration, gives `zero` itself
-          !blockless && key.startsWith("0x") && ruled(atHash, exit) !== zero
-          ? Duration.infinity
-          : ruled(
-              timeToLive,
-              typeof timeToLive === "function" ? decodedWith(rule.errors, exit) : exit,
-            ),
+    // asked in the fiber of the lookup, or of `Cache.set`
+    timeToLive: (exit, key) => {
+      const fiber = Fiber.getCurrent()!;
+      const until = ends.get(fiber);
+      const time = lasting(exit, key);
+      // an answer that was older than the lookup ends no later than it says
+      return until === undefined
+        ? time
+        : Duration.min(
+            Duration.fromInputUnsafe(time),
+            Duration.millis(until - fiber.getRef(Clock.Clock).currentTimeMillisUnsafe()),
+          );
+    },
   });
   // in a fiber of its own with no context: `Cache.makeWith` keeps the context it is made in,
   // and gives it to every lookup (`Effect.runSync` would add its scheduler of one step)

@@ -230,6 +230,71 @@ describe("the types of Call.all", () => {
     >();
   });
 
+  it("gives any nesting of lists and records its shape, in both modes", () => {
+    const rows = [TOKEN].map((token) => ({
+      symbol: Erc20(token).symbol(),
+      units: Erc20(token).balanceOf(user),
+    }));
+    expectTypeOf(Call.all(rows)).toEqualTypeOf<
+      Effect.Effect<
+        ReadonlyArray<{ readonly symbol: string; readonly units: bigint }>,
+        ReadError,
+        Needs
+      >
+    >();
+    const nested = {
+      rows,
+      pair: { of: [Call.blockNumber, { owner: { to: TOKEN, data: ownerOf(1n) } }] },
+    } as const;
+    expectTypeOf(Call.all(nested)).toEqualTypeOf<
+      Effect.Effect<
+        {
+          readonly rows: ReadonlyArray<{ readonly symbol: string; readonly units: bigint }>;
+          readonly pair: { readonly of: readonly [bigint, { readonly owner: Address.Address }] };
+        },
+        NonexistentToken | ReadError,
+        Needs
+      >
+    >();
+    type Outcome<A, E = never> = Result.Result<A, E | Revert.Revert | AbiError.AbiError>;
+    expectTypeOf(Call.all(nested, { mode: "result" })).toEqualTypeOf<
+      Effect.Effect<
+        {
+          readonly rows: ReadonlyArray<{
+            readonly symbol: Outcome<string>;
+            readonly units: Outcome<bigint>;
+          }>;
+          readonly pair: {
+            readonly of: readonly [
+              Outcome<bigint>,
+              { readonly owner: Outcome<Address.Address, NonexistentToken> },
+            ];
+          };
+        },
+        Transport.Error,
+        Needs
+      >
+    >();
+  });
+
+  it("is written over any calls in a function of the program's own", () => {
+    const titled = <const C extends Call.Calls>(title: string, calls: C) =>
+      Call.all({ calls, height: Call.blockNumber }).pipe((read) => ({ title, read }));
+    const { read } = titled("one", { owner: { to: TOKEN, data: ownerOf(1n) } });
+    expectTypeOf<Effect.Success<typeof read>>().toEqualTypeOf<{
+      readonly calls: { readonly owner: Address.Address };
+      readonly height: bigint;
+    }>();
+    expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<NonexistentToken | ReadError>();
+    // calls made at run time, of a shape no type says
+    const unknown = (calls: Call.Calls) => Call.all(calls);
+    expectTypeOf<Effect.Success<ReturnType<typeof unknown>>>().toEqualTypeOf<unknown>();
+    const listed = (calls: ReadonlyArray<Call.Calls>) => Call.all(calls, { mode: "result" });
+    expectTypeOf<Effect.Success<ReturnType<typeof listed>>>().toEqualTypeOf<
+      ReadonlyArray<unknown>
+    >();
+  });
+
   it("takes the options of a read, and reads only what can be read", () => {
     const options: Call.ReadOptions = { block: "finalized", from: user, gas: 1n, batch: false };
     expectTypeOf(Call.all([{ to: TOKEN, data: symbol() }], options)).toEqualTypeOf<
@@ -239,6 +304,10 @@ describe("the types of Call.all", () => {
     void (() => Call.all([{ to: TOKEN, data: transfer(user, 1n) }]));
     // @ts-expect-error nor in a record
     void (() => Call.all({ sent: { to: TOKEN, data: transfer(user, 1n) } }));
+    // @ts-expect-error at any depth
+    void (() => Call.all([{ rows: [{ to: TOKEN, data: transfer(user, 1n) }] }]));
+    // @ts-expect-error in mode result too
+    void (() => Call.all({ sent: Erc20(TOKEN).transfer(user, 1n) }, { mode: "result" }));
     // @ts-expect-error the data of a function is read at an address
     void (() => Call.all([{ data: symbol() }]));
     // @ts-expect-error the only mode there is to name is "result"
@@ -299,7 +368,7 @@ describe("the types of the state of the chain", () => {
       });
     };
     type Read = Effect.Success<ReturnType<typeof some>>;
-    expectTypeOf<Read["list"]>().toEqualTypeOf<bigint | ReadonlyArray<unknown>>();
+    expectTypeOf<Read["list"]>().toEqualTypeOf<bigint | ReadonlyArray<never>>();
     expectTypeOf<Read["bytes"]>().toEqualTypeOf<bigint | Hex.Hex>();
     const calls = (known: boolean) =>
       Call.all({ list: known ? Call.balance(user) : [user].map((of) => Call.balance(of)) });

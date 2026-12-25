@@ -462,6 +462,28 @@ describe("how long a hydrated answer is kept: as the rule keeps it from now, nev
     }),
   );
 
+  it.effect(
+    "a page recorded by a read that joined the taking sends its until, not the rule's",
+    () =>
+      Effect.gen(function* () {
+        // the lookup of the first read yields at each step, and the second joins it one step later
+        // each time: at one of them, before the entry is taken
+        const slowly = Effect.provideService(References.MaxOpsBeforeYield, 1);
+        for (let steps = 0; steps < 60; steps++) {
+          const browser = browserOf();
+          const where = yield* browser.run(keyOf);
+          const entry = { [where]: { answer: FakeNode.word(7), until: 30_000 } };
+          yield* browser.run(Call.hydrate(entry));
+          const read = minute(7n).at(AT);
+          const later = Effect.repeat(Effect.yieldNow, { times: steps }).pipe(Effect.andThen(read));
+          const [, [sent]] = yield* browser.run(
+            Effect.all([slowly(read), Call.recorded(later)], { concurrency: "unbounded" }),
+          );
+          assert.deepStrictEqual(sent, entry, `joined after ${steps} steps`);
+        }
+      }),
+  );
+
   it.effect("a read at a block hash of an entry with no until is kept for good", () =>
     Effect.gen(function* () {
       const browser = browserOf();

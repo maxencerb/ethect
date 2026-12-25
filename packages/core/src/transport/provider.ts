@@ -18,10 +18,18 @@ import { mark } from "../internal/chain.ts";
 import { isWire } from "../internal/isWire.ts";
 import { addListener } from "../internal/provider.ts";
 import * as RpcError from "../errors/RpcError.ts";
-import { type Connector, fromLayer, named } from "./connector.ts";
+import type * as Chain from "../chain/Chain.ts";
+import { ask } from "../internal/ask.ts";
+import { chainId } from "../rpc/namespaces/eth/client.ts";
+import { refusalOf } from "./checked.ts";
+import { connect, type Connector, named } from "./connector.ts";
+import { checking } from "./here.ts";
+import { isRead } from "./methods.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
+import { remade, type Through } from "./through.ts";
+import { type Node, within } from "./timeout.ts";
 
 /** An error that throws while it is read is the wallet's all the same: `fromWire` says so. */
 const isRpcError = (error: unknown): error is typeof RpcError.Wire.Type => {
@@ -136,13 +144,57 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
     }),
   );
 
+const wallet: Node = { name: "eip1193" };
+
+/**
+ * The transport of a wallet for `chain`: the wallet is asked its chain with each request, since
+ * its user moves it with no word. A read leaves beside the question, and its answer is given when
+ * the wallet was on `chain`. Anything else leaves after it.
+ */
+const following = (chain: Chain.Any, provider: Eip1193.Provider) =>
+  Layer.effectContext(
+    Effect.map(Layer.build(layer(provider)), (context) => {
+      const inner = Context.get(context, Transport);
+      const refusal = refusalOf(chain, wallet);
+      // not shared: the answer of a question asked before says nothing of a request that leaves now
+      const here = within(
+        wallet,
+        "eth_chainId",
+        Effect.provideService(ask(chainId()), Transport, inner).pipe(
+          Effect.result,
+          Effect.flatMap((said) => {
+            const error = refusal(said);
+            return error === undefined ? Effect.void : Effect.fail(error);
+          }),
+        ),
+      );
+      const through: Through = (send) => (method, params) =>
+        method === "eth_chainId"
+          ? send(method, params)
+          : isRead(method)
+            ? Effect.map(
+                Effect.all([here, send(method, params)], { concurrency: "unbounded" }),
+                ([, answer]) => answer,
+              )
+            : Effect.andThen(here, send(method, params));
+      const subscriptions = remade(Context.get(context, Subscriptions), through);
+      return Context.make(
+        Transport,
+        checking(Transport.of({ request: through(inner.request) }), here),
+      ).pipe(Context.add(Subscriptions, checking(subscriptions, here)));
+    }),
+  );
+
 /**
  * Transport: an EIP-1193 provider, for the chain it is piped into:
  * `mainnet.pipe(Transport.eip1193(provider))`. Reads go through the wallet, to its node.
  *
- * A wallet changes chain when its user says so. As the transport of a chain it is checked
- * once, when it is first used: to talk to a wallet whatever its chain, as `Wallet` methods
- * do, provide `Eip1193.layer(provider)`, or `Eip1193.bare(provider)` for the transport alone.
+ * A wallet changes chain when its user says so: it is asked `eth_chainId` with every request, and
+ * while it is on another chain each fails with a `TransportError`, reason `WrongChain`. To talk to
+ * a wallet whatever its chain, as `Wallet` methods do, provide `Eip1193.layer(provider)`, or
+ * `Eip1193.bare(provider)` for the transport alone.
  */
-export const eip1193 = (provider: Eip1193.Provider): Connector<never, Transport | Subscriptions> =>
-  fromLayer(named(layer(provider), { name: "eip1193" }));
+export const eip1193 =
+  (provider: Eip1193.Provider): Connector<never, Transport | Subscriptions> =>
+  (chain) =>
+    connect(chain, named(following(chain, provider), wallet));

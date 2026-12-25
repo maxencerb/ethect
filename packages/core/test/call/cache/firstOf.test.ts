@@ -370,7 +370,7 @@ describe("Fn.firstOf", () => {
       assert.instanceOf(failed, Revert.Unknown);
       assert.deepStrictEqual(asked, [key]);
       // had its bytes been written there, the store would have served them
-      entries.set(key, word);
+      entries.set(key, `0:${word}`);
       const served = yield* kept()
         .at(C_USDC)
         .pipe(Effect.provide(Call.caching({ store: Effect.succeed(store) })), node.provide);

@@ -225,8 +225,8 @@ describe("Fn.optional", () => {
       assert.deepStrictEqual(
         written.map(([, value, time]) => [value, time]),
         [
-          ["0x", Duration.hours(1)],
-          [FakeNode.word(9n), Duration.hours(1)],
+          ["0:0x", Duration.hours(1)],
+          [`0:${FakeNode.word(9n)}`, Duration.hours(1)],
         ],
       );
       // another memory finds both in the store: the node is not asked
@@ -243,7 +243,7 @@ describe("Fn.optional", () => {
       yield* hour(4n).at(TOKEN).pipe(Effect.provide(layer), fake.provide);
       assert.deepStrictEqual(
         written.map(([, value]) => value),
-        [FakeNode.word(4n)],
+        [`0:${FakeNode.word(4n)}`],
       );
     }),
   );

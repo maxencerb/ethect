@@ -24,6 +24,7 @@ import {
   Transport,
   TransportError,
 } from "../../../src/index.ts";
+import type { BlockId } from "../../../src/rpc.ts";
 import { ARBSYS, callsOf, hex, HISTORY, MULTICALL3 } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { chain, multicall3 } from "../../harness/chains.ts";
@@ -283,6 +284,33 @@ describe("a group", () => {
     }),
   );
 
+  it.effect("is told by what a block says, not by the object that says it", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const blockHash = node.chain.at(5).hash;
+      const at = (block: BlockId.BlockId) => separately(reads(2)).pipe(Call.block(block));
+      yield* Effect.all(
+        [
+          at({ blockHash }),
+          at({ blockHash }),
+          // a node checks one, and not the other
+          at({ blockHash, requireCanonical: true }),
+          at({ blockNumber: 6n }),
+          at(6n),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(node.provide);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ block, calls }) => [block, calls?.length]),
+        [
+          [{ blockHash }, 2],
+          [{ blockHash, requireCanonical: true }, 2],
+          [{ blockNumber: "0x6" }, 2],
+        ],
+      );
+    }),
+  );
+
   it.effect("is the reads of one node: each transport has its own", () =>
     Effect.gen(function* () {
       const [one, two] = [FakeNode.make(), FakeNode.make()];
@@ -526,12 +554,13 @@ describe("a group too large, or that fails", () => {
       const node = FakeNode.make({ maxCalls: 10, moving: true });
       const answers = yield* Call.all([...reads(49), height]).pipe(node.provide);
       assert.deepStrictEqual(answers, [...upTo(49), 10n]);
-      // 50 fails, then 25 and 25, then four of 12 or 13: the eight of 6 or 7 are answered
+      // 50 fails, and a call alone is answered. Then 25 and 25 fail, then four of 12 or 13: the
+      // eight of 6 or 7 are answered
       assert.deepStrictEqual(
         callsOf(node)
           .map(({ calls }) => calls?.length ?? 0)
           .toSorted((a, b) => b - a),
-        [50, 25, 25, 13, 13, 12, 12, 7, 7, 6, 6, 6, 6, 6, 6],
+        [50, 25, 25, 13, 13, 12, 12, 7, 7, 6, 6, 6, 6, 6, 6, 0],
       );
       // before the halves leave, the number of the block is asked, once
       assert.strictEqual(node.count("eth_blockNumber"), 1);
@@ -550,7 +579,8 @@ describe("a group too large, or that fails", () => {
         callsOf(node)
           .map(({ calls }) => calls?.length ?? 0)
           .toSorted((a, b) => b - a),
-        [4, 2, 2, 0, 0, 0, 0],
+        // the last: the one that says the node runs a call at all
+        [4, 2, 2, 0, 0, 0, 0, 0],
       );
     }),
   );
@@ -629,8 +659,71 @@ describe("a group too large, or that fails", () => {
       assert.deepStrictEqual(yield* Call.all(reads(4)).pipe(node.provide), upTo(4));
       assert.deepStrictEqual(
         callsOf(node).map(({ calls }) => calls?.length),
-        [4, 2, 2],
+        // one call alone between them: the node runs it, so it is the size
+        [4, undefined, 2, 2],
       );
+    }),
+  );
+
+  // what a node says of a block it does not have, of a day that is used up, of a method it lacks
+  const ofAnyCall = [
+    { code: -32000, message: "missing trie node 5f (path ) state is not available" },
+    { code: -32001, message: "block not found" },
+    { code: -32005, message: "daily request count exceeded" },
+    { code: -32601, message: "the method eth_call does not exist/is not available" },
+  ];
+
+  it.effect("is not halved when the node runs no call at that block", () =>
+    Effect.gen(function* () {
+      for (const error of ofAnyCall) {
+        const refused = RpcError.fromWire(error);
+        const node = FakeNode.make({
+          before: (method) => (method === "eth_call" ? Effect.fail(refused) : Effect.void),
+        });
+        const read = Call.all(reads(400)).pipe(node.provide);
+        assert.strictEqual(yield* Effect.flip(read), refused);
+        // the group, the number of the block, and one call: halving would send 797
+        assert.deepStrictEqual(methodsOf(node), ["eth_call", "eth_blockNumber", "eth_call"]);
+        // at a block named, its number is not asked
+        yield* Effect.flip(Call.all(reads(400), { block: 5n }).pipe(node.provide));
+        assert.deepStrictEqual(methodsOf(node, 3), ["eth_call", "eth_call"]);
+      }
+    }),
+  );
+
+  it.effect("learns nothing of a node that runs no call at that block", () =>
+    Effect.gen(function* () {
+      let pruned = true;
+      const node = FakeNode.make({
+        deployed: false,
+        baseFee: 7n,
+        before: (method) =>
+          pruned && method === "eth_call"
+            ? Effect.fail(RpcError.fromWire(ofAnyCall[0]!))
+            : Effect.void,
+      });
+      // a chain that names no Multicall3: it is placed from the first group
+      yield* Effect.gen(function* () {
+        yield* Effect.flip(Call.all(reads(3), { block: 5n }));
+        yield* Effect.flip(Call.all([Call.baseFee, height], { block: 5n }));
+        pruned = false;
+        const asked = node.requests.length;
+        assert.deepStrictEqual(yield* Call.all(reads(3)), upTo(3));
+        assert.deepStrictEqual(yield* Call.all([Call.baseFee, height]), [7n, 9n]);
+        assert.deepStrictEqual(
+          callsOf({ requests: node.requests.slice(asked) }).map(({ placed, calls, fee }) => [
+            placed,
+            calls?.length,
+            fee !== undefined,
+          ]),
+          [
+            // the node takes the override, and pays: a refusal of the block said nothing of it
+            [true, 3, false],
+            [true, 1, true],
+            [true, 2, true],
+          ],
+        );
+      }).pipe(given(node, {}));
     }),
   );
 });
@@ -799,8 +892,10 @@ describe("the tiers, remembered", () => {
           [
             [false, 3],
             [true, 3],
-            // the smallest aggregate there is: refused too, so it is the override
+            // the smallest aggregate there is: refused too, where a call without the override is
+            // answered. So it is the override
             [true, 1],
+            [false, undefined],
             ...Array.from({ length: 6 }, () => [false, undefined]),
           ],
         );

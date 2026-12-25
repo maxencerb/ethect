@@ -84,7 +84,7 @@ const reverted: Answer = { revert: "0x" };
 
 /** A call as `eth_call` takes it, with what this node reads of it. */
 interface Called {
-  readonly to: Address.Address;
+  readonly to?: Address.Address;
   readonly data: Hex.Hex;
   readonly maxFeePerGas?: string;
 }
@@ -187,8 +187,8 @@ export const make = (options: Options = {}) => {
   const call = (params: ReadonlyArray<unknown>) => {
     const [called, at, given] = params as readonly [Called, unknown, Override | undefined];
     const { data, maxFeePerGas } = called;
-    // a node reads an address in any case, and the wire has them in EIP-55
-    const to = called.to.toLowerCase() as Address.Address;
+    // a node reads an address in any case, and the wire has them in EIP-55. A deployment has none
+    const to = (called.to ?? "").toLowerCase() as Address.Address;
     const override =
       given === undefined
         ? undefined
