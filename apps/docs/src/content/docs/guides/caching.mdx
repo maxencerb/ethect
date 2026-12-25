@@ -130,8 +130,8 @@ export const App = Layer.merge(
 **Turn it off.** `Call.caching(false)` for the program, `Call.rule(Erc20.symbol, false)` for a function,
 `.pipe(Call.uncached)` for one read.
 
-**On Cloudflare Workers.** Build the transport in each request. The memory of the Worker stays from one to the
-next.
+**On Cloudflare Workers.** Provide `Transport.layer` in each request. The Worker keeps what was cached for the
+next one.
 
 **A store that your servers share.** It is asked before the node, when the memory has no answer. Here, a table of
 your database:
@@ -158,7 +158,7 @@ A failure of the node is never kept: the next read asks again.
 | --- | --- | --- |
 | an old balance after a transfer | a rule kept the one from before | `Call.forget`, or read it with `Call.fresh` |
 | a fork answers as the real chain does | both have one chain id, and so one memory | [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives) beside the transport of the fork |
-| a wallet is asked for the decimals each time | it was given for no chain, and may move to another | [give it its chain](/reference/eip1193/#what-it-keeps) |
+| a wallet is asked for the decimals each time | you gave the wallet no chain. Its user can change chain, so nothing is kept | [give it its chain](/reference/eip1193/#what-it-keeps) |
 | the store is down, or slow | the node is asked, after a second at most | nothing: the reads go on |
 
 ## Under the hood

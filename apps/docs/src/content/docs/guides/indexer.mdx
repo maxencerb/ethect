@@ -10,8 +10,11 @@ later, which has SQLite built in, with `@ethect/core` and `effect`.
 
 ## 1. Define
 
-Two tables: the deposits, and the `ends` of the last pages. An end is the last block of a page, with its hash. A reorg
-can take the last ones away. With several, `after` below finds the last block that is still on the chain.
+Two tables: `deposits`, and `ends`, which says how far the program has read. It reads the chain in pages, each a range
+of blocks. An end is the last block of a page, with its hash.
+
+A reorg can remove the last blocks of the chain. The program then goes back to the latest end that is still there, so it
+keeps several.
 
 ```ts title="store.ts"
 import { DatabaseSync } from "node:sqlite";
@@ -34,7 +37,7 @@ export const save = (page: Ev.Page<typeof Erc4626.Deposit>) =>
     const deposit = db.prepare("INSERT INTO deposits VALUES (?, ?, ?, ?)");
     for (const { owner, assets, log } of page.events)
       deposit.run(log.blockNumber, log.logIndex, owner, String(assets));
-    db.exec("DELETE FROM ends"); // the ends of a page are whole each time
+    db.exec("DELETE FROM ends"); // each page gives the whole list again
     const end = db.prepare("INSERT INTO ends VALUES (?, ?)");
     for (const { toBlock, hash } of page.ends) end.run(toBlock, hash);
     db.exec("COMMIT");
@@ -180,4 +183,4 @@ const both = (vault: Address.Address, fromBlock: bigint) =>
 
 - [Watch events](/guides/events/): one event after the other, with nothing to save
 - [Choose a node](/guides/transports/): a node of your own for a long history
-- [Examples](/getting-started/examples/): an indexer of several chains, with an HTTP API
+- [Example apps](/getting-started/examples/): an indexer of several chains, with an HTTP API

@@ -262,7 +262,7 @@ import { balance } from "./app";
 const [alice] = TestSigner.accounts;
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
-const url = "https://ethereum-rpc.publicnode.com"; // or your own node
+const url = "https://ethereum.reth.rs/rpc"; // or your own node
 const Fork = AnvilNode.http(mainnet).pipe(
   Layer.provideMerge(AnvilNode.layer({ args: ["--fork-url", url] })),
   Layer.provide(NodeServices.layer),

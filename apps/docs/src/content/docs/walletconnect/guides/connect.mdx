@@ -9,6 +9,9 @@ import { Files, SealedRelay, Trace } from '~/components/docs';
 Your page shows a code, the user scans it with the wallet on their phone, and your page signs and sends with that
 wallet. A server carries the messages between the two: the relay.
 
+Your page has a list of wallets, or will have one? Take [Wallet picker](/walletconnect/guides/picker/) in place of this
+page.
+
 No phone and no project id yet? Try it with [your own relay](/walletconnect/guides/relay/).
 
 You need three things:
@@ -104,14 +107,19 @@ export const signIn = (session: WalletConnect.Session, nonce: string) =>
 
 /** Sends 0.01 ether, and waits until it is in a block. */
 export const tip = (session: WalletConnect.Session, to: Address.Address) =>
-  Tx.send({ to, value: Amount.ether / 100n }).pipe(
+  Tx.send({ to, value: Amount.ether / 100n }, { timeout: "2 minutes" }).pipe(
     Effect.provide(session.signer),
   );
 ```
 
+:::caution[Give up with `timeout` alone]
+The phone is told of these two minutes. Without `timeout` it has 15. With `Effect.timeout`, your page gives up and the
+phone does not, and the user may pay twice.
+:::
+
 ## 3. Wire it
 
-A session works while its layer is open, so a page has one runtime. `Login` shows the code, or why the login failed:
+A session works while its layer is open, so the page keeps one runtime. `Login` shows the code, or why the login failed:
 
 <Files>
 ```ts title="page.ts"
@@ -176,29 +184,12 @@ export function Login(props: {
 ```
 </Files>
 
-Your server gives the nonce and checks what was signed: [Sign in](/guides/sign-in/) has both.
+Your server gives the nonce and checks the signature: [Sign in](/guides/sign-in/) has both.
 
 ## Run it
 
-Open the page, click, and scan the code with a wallet. The phone asks to connect, then to sign. From then on, `connect`
-gives that session with no code.
-
-:::caution[Tell the phone when you give up]
-`tip` waits 15 minutes for the phone. Give `Tx.send` less, and the phone knows it too:
-
-```ts
-import { Effect } from "effect";
-import { type Address, Amount, Tx } from "@ethect/core";
-import type { WalletConnect } from "@ethect/walletconnect";
-
-export const tip = (session: WalletConnect.Session, to: Address.Address) =>
-  Tx.send({ to, value: Amount.ether / 100n }, { timeout: "2 minutes" }).pipe(
-    Effect.provide(session.signer),
-  );
-```
-
-With `Effect.timeout`, your page gives up and the phone does not, and the user may pay twice.
-:::
+Open the page, click, and scan the code. The phone asks to connect, then to sign. From then on, `connect` gives that
+session with no code.
 
 ## Variations
 

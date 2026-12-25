@@ -135,19 +135,19 @@ import type { Signer } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
 const lock = Semaphore.makeUnsafe(1);
-const nexts = new Map<string, number>();
+const nextNonces = new Map<string, number>();
 
 /** One count for a key on a chain, whichever transport sends. */
 export const oneCount: Signer.Nonces = {
   use: (account, chainId, send, count = 1) =>
     Effect.gen(function* () {
       const key = `${chainId}:${account}`;
-      const seen = yield* Eth.getTransactionCount(account, "pending").pipe(
+      const onNode = yield* Eth.getTransactionCount(account, "pending").pipe(
         Effect.catchTag("CodecError", Effect.die), // no number: a broken node
       );
-      const nonce = Math.max(nexts.get(key) ?? 0, seen);
+      const nonce = Math.max(nextNonces.get(key) ?? 0, onNode);
       const sent = yield* send(nonce); // when it fails, the nonce is still free
-      nexts.set(key, nonce + count);
+      nextNonces.set(key, nonce + count);
       return sent;
     }).pipe(Semaphore.withPermit(lock)),
 };
@@ -175,19 +175,19 @@ const Key = Signer.privateKeyFromEnv("PRIVATE_KEY", {
 });
 ```
 
-When the node refuses one of them, its nonce is a hole, and those above it wait. The next send takes it. With no send
-left, `gap` says who pays for it:
+A chain takes the nonces of an account in order. When the node refuses one of the sixteen, its nonce is free, and the
+payments with a higher nonce wait for it. The next payment takes it. When there is no next payment, `gap` decides:
 
-- **`"fill"`: you do**, the gas of a transfer. An empty transaction to yourself takes the nonce, and a warning is
+- **`"fill"`** sends an empty transaction to yourself with that nonce. You pay the gas of a transfer, and a warning is
   logged.
-- **`"leave"`: nobody does.** The payments above it wait until you send again.
+- **`"leave"`** sends nothing. The payments that wait are made once you send again.
 
 ## When it fails
 
 | What you see | What happened | What to do |
 | --- | --- | --- |
 | `SignerError`, reason `InsufficientFunds` | this one was not sent. The next one takes its nonce | add ether, and pay this one again |
-| `SignerError`, reason `MissingNonce` | not sent. A nonce below it is empty, often of another program with this key | [send something there](/reference/signer/nonces/#a-missing-nonce) |
+| `SignerError`, reason `MissingNonce` | not sent. The nonce before this one was never used, so the chain would not take it. Often another program sends with this key | [send something there](/reference/signer/nonces/#a-missing-nonce) |
 | `TxReverted` | this one was not paid: a contract refused the ether | look at who you pay |
 | `TxLost`: "The time limit was over" | in no block after five minutes, and **it may still be paid** | do not run the list again. [Raise it](#a-payment-that-hangs), or [send it at the nonce](/reference/tx/failures/#sent-again-at-its-nonce) of the hash in its line |
 | any other `TxLost` | **it may still be paid** | do not pay it anew: [its reason](/reference/tx/failures/#txlost) says what to do |

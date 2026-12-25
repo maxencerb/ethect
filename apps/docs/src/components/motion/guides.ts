@@ -166,7 +166,7 @@ export const guides = {
         label: "Success",
         summary: "Run the payment with a signer and a node to get the block number and balance.",
         demo: {
-          api: "pay(1_000_000n) → Effect.runPromise",
+          api: "pay(friend, 1_000_000n) → Effect.runPromise",
           moves: [
             ["pack", ["pay(1 USDC)", "Script"], "Effect", "Ready"],
             ["store", "runPromise", "Effect", "Running"],
@@ -179,8 +179,8 @@ export const guides = {
         steps: [
           [
             "Program",
-            "`pay(1_000_000n)` and `Effect.provide(Script)` describe work only.",
-            "pay(1_000_000n)",
+            "`pay(friend, 1_000_000n)` and `Effect.provide(Script)` describe work only.",
+            "pay(friend, 1_000_000n)",
           ],
           [
             "Program",
@@ -701,7 +701,7 @@ export const guides = {
           moves: [
             ["Wallet", "0.001 ETH", "Answer", "none", true],
             ["decode", "order-7", "Kept", "asked"],
-            ["test", ["asked", "a hash"], "This click", "Tx.Lost", true],
+            ["test", ["asked", "a hash"], "This click", "TxLost", true],
             ["store", "forget", "Kept", "nothing"],
           ],
         },
@@ -713,7 +713,7 @@ export const guides = {
             "eth_sendTransaction",
           ],
           ["Program", "The next click finds that the wallet was asked for this order.", "order-7"],
-          ["Program", "It opens no window: the payment may be sent.", "Tx.Lost"],
+          ["Program", "It opens no window: the payment may be sent.", "TxLost"],
           [
             "Program",
             "The person looked, and it is not there: `forget` frees the order.",
@@ -2045,7 +2045,7 @@ export const guides = {
           ["Node", "Say that the account runs another contract.", "eth_getCode"],
           [
             "Program",
-            'Leave it in place. With `batch: "atomic"`, fail here with `Tx.Unsupported`.',
+            'Leave it in place. With `batch: "atomic"`, fail here with `TxUnsupported`.',
             "Not replaced",
           ],
           ["Node", "Take the approval as a transaction of its own.", "1 of 2"],

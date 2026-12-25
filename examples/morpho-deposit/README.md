@@ -36,7 +36,6 @@ compounded over a year, less the fee of the vault.
 
 - Rewards paid in other tokens are not in the rate.
 - The vaults are the three of `src/contracts.ts`. They are of the first version of Morpho Vaults.
-- USDC could take a signature in place of an approval, which costs nothing. It is not here.
 
 ## On mainnet
 

@@ -34,7 +34,6 @@ the page, with two test wallets that hold ether, USDC, USDT and DAI. Try a swap 
 ## What it leaves out
 
 - The router is allowed the amount of the swap, for twenty minutes. That is a transaction each time.
-  Permit2 also takes a signature, which costs nothing: it is not here.
 - A swap has twenty minutes to be mined. Ether is not swapped for WETH: [`weth`](../weth) wraps it.
 - Pools of Uniswap v3 only, one or two of them, with WETH in the middle. An amount is not split.
 - The best price is the one that gives most tokens: what each path costs in gas is not counted.

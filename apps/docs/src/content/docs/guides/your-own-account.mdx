@@ -163,7 +163,6 @@ The first send makes the account run the contract, in the same transaction. This
 | to sign in, or sign an order | `isValidSignature` of ERC-1271 | a contract that asks the account hears no |
 | to receive ether | `receive()` | the payment reverts |
 | to receive NFTs | `onERC721Received`, `onERC1155Received`, `onERC1155BatchReceived` | the transfer reverts |
-| `Tx.wait`, receipts and their logs | nothing | |
 
 ## Run it
 
@@ -213,7 +212,7 @@ console.log(await deploy.pipe(Effect.provide([Key, Node]), Effect.runPromise));
 Try it on a copy of Ethereum first:
 
 ```sh
-anvil --fork-url https://ethereum-rpc.publicnode.com # in another terminal
+anvil --fork-url https://ethereum.reth.rs/rpc # in another terminal
 
 forge build
 export RPC_URL=http://127.0.0.1:8545 PRIVATE_KEY=0x$(openssl rand -hex 32)
@@ -229,8 +228,8 @@ Deposited: 0x7135b19bb8b1a239aa63b7ace5994ec5f597518abb341be0ae2721e6a6c6694b
 
 ## Variations
 
-**A second key, with a limit.** A bot spends 12 USDC a day from your account, and a thief of its key no more than that. It
-is another contract, so `contract.ts` changes, and `move.ts` has the account run the new one:
+**A second key, with a limit.** A bot spends 12 USDC a day from your account. Whoever steals its key gets no more
+than that. It is another contract, so `contract.ts` changes, and `move.ts` has the account run the new one:
 
 <Files>
 ```solidity title="BotAccount.sol"
@@ -414,7 +413,8 @@ The code can move everything the account holds, so ask of each function who may 
 
 <AccountCallers />
 
-- **Set nothing in the constructor.** It writes in the storage of the contract, and the account reads its own.
+- **Set nothing in the constructor.** Your account runs the code of the contract with its own storage, so it never sees
+  what the constructor wrote.
 - **A leaked key is still a leaked account.** The contract adds ways in, and closes none.
 - **Have it audited.** OpenZeppelin's parts are. What you make of them is not.
 

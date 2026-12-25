@@ -93,9 +93,11 @@ export class OldPrice extends Data.TaggedError("OldPrice")<{
   readonly seconds: bigint;
 }> {}
 
-const inDollars = (owner: Address.Address, priced: typeof usdc) =>
+const inDollars = (
+  owner: Address.Address,
+  { token, feed, maxAge }: typeof usdc,
+) =>
   Effect.gen(function* () {
-    const { token, feed, maxAge } = priced;
     const { symbol, units, decimals, price, priceDecimals, now } =
       yield* Call.all({
         symbol: token.symbol(),
@@ -115,7 +117,7 @@ const inDollars = (owner: Address.Address, priced: typeof usdc) =>
 
 /** What an account holds of the three tokens, in dollars. */
 export const worth = (owner: Address.Address) =>
-  Effect.forEach([usdc, wbtc, weth], (priced) => inDollars(owner, priced), {
+  Effect.forEach([usdc, wbtc, weth], (held) => inDollars(owner, held), {
     concurrency: "unbounded",
   }).pipe(Effect.map(BigDecimal.sumAll));
 ```

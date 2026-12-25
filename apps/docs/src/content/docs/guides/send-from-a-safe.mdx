@@ -209,10 +209,12 @@ console.log(await program.pipe(Effect.provide(Node), Effect.runPromise));
 ```
 </Files>
 
-`node new-safe.ts` prints the address for `TREASURY`. Now one owner proposes:
+`node new-safe.ts` prints an address: write it in `TREASURY`. In `main.ts`, put `Folder` in the place of
+`SafeQueue.hosted()`. For a Safe with real money, change neither, and give your own node and key.
+
+Now one owner proposes:
 
 ```sh
-export RPC_URL=https://… PRIVATE_KEY=0x…
 node main.ts propose invoice-1207 0x… 1500.5
 ```
 
@@ -224,6 +226,7 @@ Tell the owners that invoice-1207 waits
 Another one reads what waits, with their own key:
 
 ```sh
+export PRIVATE_KEY=0x… # of the second owner
 node main.ts waiting
 ```
 

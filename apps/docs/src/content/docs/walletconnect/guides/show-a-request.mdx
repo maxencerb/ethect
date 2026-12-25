@@ -247,10 +247,10 @@ wallet does. This page shows permits as they came.
 
 ## Variations
 
-**Say what came of it.** `Wallet.answer` gives `true` once the app has an answer, which may be that the signer failed.
+**Say what came of it.** `Wallet.answer` gives `true` once the app has its answer, also when that answer is a failure.
 [Listen to the work](/walletconnect/wallet/request/#true-or-false) to show "Done".
 
-**A question with a time limit.** An app may wait for days, and a question holds the next ones.
+**A question with a time limit.** An app may wait for days, and the next questions wait behind this one.
 [Close it after two minutes](/walletconnect/wallet/#run).
 
 **A sign-in.** A text can open an account on a site. [`Siwe.parse`](/reference/siwe/) gives the site it is for: warn when

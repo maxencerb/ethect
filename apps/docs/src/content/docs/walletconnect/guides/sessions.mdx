@@ -135,21 +135,9 @@ back.
 
 ## Variations
 
-**Less time for a payment.** The time goes with the request, and the phone drops it once it is over:
-
-```ts
-import { Effect } from "effect";
-import { Amount, Tx, type Address } from "@ethect/core";
-import type { WalletConnect } from "@ethect/walletconnect";
-
-const tip = (session: WalletConnect.Session, to: Address.Address) =>
-  Tx.send(
-    { to, value: Amount.ether / 100n }, // 0.01 ether
-    { timeout: "2 minutes" },
-  ).pipe(Effect.provide(session.signer));
-```
-
-[A signature](/walletconnect/session/#give-the-phone-less-time) takes two lines more.
+**Less time for a payment.** Give `Tx.send` a `timeout`, as [`tip`](/walletconnect/guides/connect/#2-write-the-program)
+does: the phone drops the request once it is over. [A signature](/walletconnect/session/#give-the-phone-less-time) takes
+two lines more.
 
 **Two tabs of your site.** They share the phone, and nothing is to be written:
 

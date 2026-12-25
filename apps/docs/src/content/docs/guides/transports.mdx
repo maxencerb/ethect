@@ -97,7 +97,7 @@ const Node = Layer.unwrap(
 ```
 
 **A time limit.** A node has 30 seconds to answer each request. Give it less where you name it. For a limit on a whole
-read, whatever is asked again, put `Effect.timeout` around the read.
+read, with every time it is asked again, put `Effect.timeout` around the read.
 
 ```ts
 import { Transport } from "@ethect/core";
