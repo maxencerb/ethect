@@ -10,7 +10,7 @@ Ethereum, and may add a fee of its own.
 
 ```ts
 import { Effect } from "effect";
-import { type Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { type Address, Erc20, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Fee } from "@ethect/core/op-stack";
 
@@ -21,9 +21,8 @@ export const pay = (
 ) =>
   Effect.gen(function* () {
     const transfer = Erc20(token).transfer(to, amount);
-    const expected = yield* Fee.estimate(transfer, {
-      from: yield* Signer.address,
-    });
+    // from the account that sends it below
+    const expected = yield* Fee.estimate(transfer);
     yield* Effect.log(
       `about ${expected.fee} wei, and ${expected.maxFee} at most`,
     );
@@ -55,17 +54,17 @@ A `Fee.Fee` is in wei.
 
 ## estimate
 
-- **Type:** `(calls: Call.Call | ReadonlyArray<Call.Call>, options?: Tx.EstimateOptions) => Effect<Fee.Estimate, Tx.Reverted | Tx.Unsupported | Signer.Error | AbiError | Call.Error, Call.Reader | Transport>`
+- **Type:** `(calls: Tx.Sendable | ReadonlyArray<Tx.Sendable>, options?: Tx.EstimateOptions) => Effect<Fee.Estimate, Tx.Reverted | Tx.Unsupported | Signer.Error | AbiError | Call.Error, Call.Reader | Sender | Transport>`, without `Sender` when `from` is given
 
 What calls would cost, sent now. The program is on the L2. It takes what
 [`Tx.estimate`](/reference/tx/estimate/) takes, one call or a list, and gives the same shape with the
-parts beside. It needs no signer, and answers for an account that cannot pay. `Tx.delegate` and
+parts beside. It answers for an account that cannot pay. `Tx.delegate` and
 `Call.stateOverride` piped around it [hold as they do there](/reference/tx/estimate/#options-piped-around-it),
 and the bytes of the authorization are counted.
 
 | Option | Type | Is |
 | --- | --- | --- |
-| `from` (optional) | [`Address`](/reference/primitives/address/) | the account that would send them. Default the one of [`Tx.from`](/reference/tx/options/), else the zero address |
+| `from` (optional) | [`Address`](/reference/primitives/address/) | the account that would send them. Default the one of [`Tx.from`](/reference/tx/options/), else the first of the signer. With it, no signer is needed |
 | `fields` (optional) | [`Tx.Fields`](/reference/tx/submit/#txfields), or one per call | the fields of the transactions. What is set is not asked for |
 
 A `Fee.Estimate` has the fields of a [`Fee.Fee`](#the-three-parts), and two more:

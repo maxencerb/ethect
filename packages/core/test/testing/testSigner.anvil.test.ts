@@ -341,11 +341,11 @@ anvil("TestSigner: several calls as one", (it) => {
       assert.deepStrictEqual(rest, { _tag: "Handle", kind: "batch", from: alice, chainId: ANVIL });
       const hashes = [id as Hex.Hex];
       assert.strictEqual((yield* Txpool.status()).pending, 1);
-      assert.deepStrictEqual(yield* status(handle), { _tag: "pending" });
+      assert.deepStrictEqual(yield* status(handle), { _tag: "Pending" });
       assert.notStrictEqual(yield* Eth.getCode(alice, "latest"), "0x");
 
       yield* Chain.mine();
-      assert.deepStrictEqual(yield* status(handle), { _tag: "included", hashes });
+      assert.deepStrictEqual(yield* status(handle), { _tag: "Included", hashes });
       assert.strictEqual(yield* valueOf(probe), 7n);
       assert.strictEqual(yield* Eth.getBalance(probe, "latest"), 5n);
       // once it has seen the transaction mined, the account has its own code back
@@ -409,7 +409,7 @@ anvil("TestSigner: several calls as one", (it) => {
       const handle = yield* submit(alice, calls, { fields: { gas: 300_000n } });
       const hash = (handle as Tx.Handle).id as Hex.Hex;
       yield* Chain.mined(hash);
-      assert.deepStrictEqual(yield* status(handle), { _tag: "reverted", hashes: [hash] });
+      assert.deepStrictEqual(yield* status(handle), { _tag: "Reverted", hashes: [hash] });
       assert.strictEqual(yield* valueOf(probe), 0n);
     }).pipe(Effect.provide(Batching)),
   );

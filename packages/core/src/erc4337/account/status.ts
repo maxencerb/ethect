@@ -65,7 +65,7 @@ import type { SmartAccount } from "../SmartAccount.ts";
 import type { First } from "./first.ts";
 import type { Lanes } from "./lanes.ts";
 
-const pending: Tx.Handle.Status = { _tag: "pending" };
+const pending: Tx.Handle.Status = { _tag: "Pending" };
 
 /**
  * What undid the calls of an operation, when that may be its paymaster: it takes its due after
@@ -99,12 +99,12 @@ const settled = (
   const { success, data, logs } = outcome;
   const { revert } = account;
   const hashes = [transaction];
-  if (success) return { _tag: "included", hashes, logs };
+  if (success) return { _tag: "Included", hashes, logs };
   const undone = undoneBy(account, outcome);
-  if (undone !== undefined) return { _tag: "reverted", hashes, logs, ...undone };
+  if (undone !== undefined) return { _tag: "Reverted", hashes, logs, ...undone };
   // The transaction of the bundle is a success: the data is what says that these calls are not.
   const opened = data === "0x" ? undefined : revert?.(data);
-  return { _tag: "reverted", hashes, logs, data, ...opened };
+  return { _tag: "Reverted", hashes, logs, data, ...opened };
 };
 
 /** Where an operation stands, and the block that used its nonce. */
@@ -265,8 +265,8 @@ export const statusOf: (
     /** What was found of it, told to what the signer keeps. */
     const told = ({ status, usedAt }: Found): Tx.Handle.Status => {
       unknown.delete(hash);
-      if (status._tag !== "pending") lanes.settled(hash, usedAt);
-      over(hash, status._tag === "included" || status._tag === "reverted");
+      if (status._tag !== "Pending") lanes.settled(hash, usedAt);
+      over(hash, status._tag === "Included" || status._tag === "Reverted");
       return status;
     };
     const said = yield* Effect.result(ask(answered(getUserOperationReceipt(hash))));
@@ -287,7 +287,7 @@ export const statusOf: (
         case "over": {
           const { by, usedAt } = fate;
           found = {
-            status: { _tag: "dropped", ...(by !== undefined && { replacedBy: by }) },
+            status: { _tag: "Dropped", ...(by !== undefined && { replacedBy: by }) },
             usedAt,
           };
           break;

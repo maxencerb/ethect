@@ -340,6 +340,7 @@ describe("say.ts", () => {
       Disconnected: { _tag: "Disconnected" },
       Unknown: { _tag: "Unknown" },
       InvalidKey: { _tag: "InvalidKey" },
+      TimedOut: { _tag: "TimedOut" },
       MissingKey: { _tag: "MissingKey", variable: "PRIVATE_KEY" },
     };
     for (const reason of Object.values(reasons)) {

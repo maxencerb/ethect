@@ -7,6 +7,7 @@ import {
   Fn,
   type Hex,
   type Revert,
+  type Signer,
   type Transport,
   Tx,
   type _,
@@ -45,6 +46,19 @@ const burn = Fn.nonpayable<[value: _]>()("burn", { inputs: [Abi.uint256] });
 /** What any simulation can fail with, beyond a call that reverts. */
 type Failure = Tx.Unsupported | AbiError.AbiError | Transport.Error;
 type Declared = InsufficientAllowance | ExceededMaxDeposit;
+
+// --- who sends -------------------------------------------------------------------
+// the account that would send, asked of the signer: the two lines before a wallet's prompt
+export const checked = Effect.gen(function* () {
+  const call = { to: VAULT, data: deposit(100n, user) };
+  yield* Tx.simulate(call);
+  return yield* Tx.send(call);
+});
+expectType<Same<Effect.Services<typeof checked>, Signer.Sender | Transport.Transport>>();
+// options made elsewhere say in their type whether the sender is among them
+export const later = (options: Tx.SimulateOptions<Address.Address>) =>
+  Tx.simulate({ to: VAULT, data: deposit(100n, user) }, options);
+expectType<Same<Effect.Services<ReturnType<typeof later>>, Transport.Transport>>();
 
 // --- several calls --------------------------------------------------------------
 const calls = [
@@ -88,10 +102,13 @@ export const limits = Effect.gen(function* () {
 // --- one call, a raw call, a function that returns nothing ------------------------
 const one = Tx.simulate({ to: VAULT, data: deposit(100n, user) });
 expectType<Same<Effect.Success<typeof one>["results"], readonly [bigint]>>();
-const mixed = Tx.simulate([
-  { to: USDC, data: burn(1n) },
-  { to: user, data: typed, value: 1n },
-]);
+const mixed = Tx.simulate(
+  [
+    { to: USDC, data: burn(1n) },
+    { to: user, data: typed, value: 1n },
+  ],
+  { from: user },
+);
 expectType<Same<Effect.Success<typeof mixed>["results"], readonly [void, Hex.Hex]>>();
 expectType<Same<Effect.Error<typeof mixed>, Tx.Reverted<never> | Failure>>();
 // calls whose number is not known

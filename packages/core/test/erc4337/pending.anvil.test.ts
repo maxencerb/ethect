@@ -78,7 +78,7 @@ anvil("An operation that was stored", (it) => {
       // this one was never told of it
       yield* Effect.gen(function* () {
         yield* funded;
-        assert.strictEqual((yield* lookAt(pending))._tag, "pending");
+        assert.strictEqual((yield* lookAt(pending))._tag, "Pending");
         yield* UserOperation.send(reloaded(pending));
         yield* bundled;
         yield* Tx.wait(reloaded(pending));
@@ -117,7 +117,7 @@ anvil("An operation that was stored", (it) => {
           assert.strictEqual(again._tag, "UserOperationRefused");
           assert(pending._tag === "Handle");
           const { signed: _, ...byHash } = pending;
-          assert.strictEqual((yield* lookAt(byHash))._tag, "pending");
+          assert.strictEqual((yield* lookAt(byHash))._tag, "Pending");
         }).pipe(Effect.provide(Mine()));
         assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
       }).pipe(Effect.provide(Manual)),
@@ -139,7 +139,7 @@ anvil("An operation that was stored", (it) => {
           for (const amount of [0n, 1n]) {
             yield* Tx.send(giving(token, me, amount)).pipe(Effect.provide(Owned(1)));
           }
-          assert.strictEqual((yield* lookAt(reloaded(pending)))._tag, "pending");
+          assert.strictEqual((yield* lookAt(reloaded(pending)))._tag, "Pending");
         }).pipe(Effect.provide(Mine(1)));
         yield* bundled;
         yield* Effect.provide(Tx.wait(reloaded(pending)), Mine());

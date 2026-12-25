@@ -96,6 +96,7 @@ describe("guides/ens-lookup", () => {
         text: () => none,
         avatar: () => Effect.succeedSome("https://alice.example/me.png"),
         resolver: () => none,
+        canWrite: () => Effect.succeed(false),
       });
       const dead = Address.makeUnsafe("0x000000000000000000000000000000000000dEaD");
       const shown = yield* Effect.forEach([VITALIK, dead], profile).pipe(Effect.provide(Names));
