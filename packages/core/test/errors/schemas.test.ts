@@ -699,6 +699,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },
       RequestPending: { _tag: "RequestPending" },
       Unsupported: { _tag: "Unsupported" },
+      TimedOut: { _tag: "TimedOut" },
     };
     for (const reason of Object.values(reasons)) {
       const error = new Signer.Error({ reason, message: "No" });

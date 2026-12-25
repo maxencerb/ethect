@@ -186,6 +186,42 @@ const fromTreasury = (
   });
 ```
 
+### A time limit
+
+Nothing times out by itself. `timeout` is a limit on the whole send, the prompt of a wallet included.
+
+```ts
+import { Effect } from "effect";
+import { type Call, Tx } from "@ethect/core";
+
+const pay = <E>(call: Call.Call<unknown, E>) =>
+  Tx.send(call, { timeout: "2 minutes" }).pipe(
+    Effect.catchReason("SignerError", "TimedOut", () =>
+      Effect.succeed("Nothing was sent. Try again" as const),
+    ),
+    Effect.catchReason("TxLost", "TimedOut", (_, { pending }) =>
+      Effect.succeed(
+        pending === undefined
+          ? "Close the request in your wallet before you try again"
+          : pending, // on its way: wait for it, or cancel it
+      ),
+    ),
+  );
+```
+
+| When the time is over | It fails with |
+| --- | --- |
+| nothing was signed, and no wallet was asked | `Signer.Error` `TimedOut`: nothing was sent |
+| a wallet shows its prompt | `Tx.Lost` `TimedOut`: it may still be approved. Of a batch, `pending` is its handle |
+| a key signed it, or it waits for its block | `Tx.Lost` `TimedOut`, with its `pending` and its nonce |
+| it is in a block, and not as deep as asked | the same, with its `receipts` |
+| a part of a list was sent | `Tx.Partial`, whose `cause` is the `Signer.Error` |
+
+- **Giving up takes nothing back.** Wait for `pending` again, or take its place with
+  [`Tx.cancel(pending)`](/reference/tx/speed-up/) when a key sent it.
+- **It is a limit on each send.** Piped around a program with three sends, it is three limits.
+- **The next send does not wait behind a prompt you gave up.** The wallet may show both.
+
 ### Many at once
 
 Each send is a signature of its own. A key signs the next one once the node has the one before.
@@ -289,6 +325,14 @@ How deep each transaction must be before its receipt is given. See
 [`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional). Piped:
 [`Tx.confirmations`](/reference/tx/options/#confirmations).
 
+### options.timeout (optional)
+
+- **Type:** `Duration.Input`
+- **Default:** no limit
+
+How long the send may take: [a time limit](#a-time-limit). Piped:
+[`Tx.timeout`](/reference/tx/options/#timeout).
+
 ### options.sync (optional)
 
 - **Type:** `Duration.Input`
@@ -357,8 +401,8 @@ export const send = (
   `cause` why it stopped.
 - **Failures speak of the calls you gave.** The `call` of a `TxReverted` counts from your first
   call. The `receipts` start with those of the signatures before.
-- **An `Effect.timeout` around a send does not take it back.** Do not send it again: on most nodes
-  both are paid. Put the limit [on the wait](/reference/tx/sync/#stop-waiting).
+- **An `Effect.timeout` around a send says nothing of what was sent.** Use [`timeout`](#a-time-limit),
+  which does. Sent again, both may be paid.
 
 ### What a key does by itself
 

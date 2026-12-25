@@ -98,7 +98,7 @@ export const txLost = once<typeof TxLost>(() =>
         replacedBy: absent(Hash.schema),
         sameCalls: absent(Schema.Literal(false)),
       }),
-      bare<TxLost["reason"]["_tag"]>(["Unanswered", "UnknownBatch"]),
+      bare<TxLost["reason"]["_tag"]>(["Unanswered", "UnknownBatch", "TimedOut"]),
     ]),
     pending: Schema.optionalKey(pendingSchema),
     transaction: Schema.optionalKey(Hash.schema),

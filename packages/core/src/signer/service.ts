@@ -57,6 +57,7 @@ export class Sender extends Context.Service<
      *
      * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`,
      * nobody can say. A signer that was not answered fails with `Tx.Lost`, reason `Unanswered`.
+     * One that is interrupted by the `timeout` of a send is taken to have sent them.
      */
     readonly submit: (request: {
       readonly calls: ReadonlyArray<Call.Encoded>;

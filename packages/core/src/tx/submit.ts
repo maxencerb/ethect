@@ -8,6 +8,7 @@
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
  * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, delegate })
+ * with a `timeout`                 all of it within that: limited.ts
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.
  *                                    Nothing was sent
@@ -19,6 +20,7 @@ import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
+import { leaves } from "../internal/limit.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
@@ -33,6 +35,7 @@ import {
   TxUnsupported,
 } from "./errors.ts";
 import { merge } from "../internal/merge.ts";
+import { limited, timedOut } from "./limited.ts";
 import { Delegating, Options } from "./options.ts";
 import { creates, origin, plan } from "./plan.ts";
 import type { Pending, PlanOptions, Step, SubmitCallsOptions, SubmitOptions } from "./Tx.ts";
@@ -82,6 +85,42 @@ const offered = Effect.fnUntraced(function* (
   return Object.fromEntries(
     entries.filter(([name, capability]) => capability.optional !== true || has(all[name])),
   );
+});
+
+/** Submits a step, with options that are merged already, for as long as it takes. */
+export const submitted = Effect.fnUntraced(function* (
+  step: Step<unknown, unknown>,
+  options: SubmitCallsOptions,
+) {
+  const { calls, atomic, from, chainId } = step;
+  const { id, fields } = options;
+  // calls that do not go as one are a transaction each
+  const refused = miscounted(fields, calls.length) ?? shared(fields, atomic ? 1 : calls.length);
+  if (refused !== undefined) return yield* refused;
+  if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
+  yield* deployed(step, options.fields);
+  const signer = yield* Sender;
+  const capabilities = yield* offered(options.capabilities, () =>
+    signer.capabilities(from, chainId),
+  );
+  const encoded = yield* Effect.forEach(calls, Call.encode);
+  const delegating = yield* Delegating;
+  // a signer of a program may say nothing of what it does: from here on, it may have sent it
+  yield* leaves("unnamed");
+  const pending = yield* signer
+    .submit({
+      calls: encoded,
+      atomic,
+      from,
+      chainId,
+      ...(id !== undefined && { id }),
+      ...(Object.keys(capabilities).length > 0 && { capabilities }),
+      ...(fields !== undefined && { fields }),
+      ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
+    })
+    .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
+  yield* leaves(pending);
+  return pending;
 });
 
 /**
@@ -142,30 +181,13 @@ export const submit: <
   given?: SubmitCallsOptions,
 ) {
   const options: SubmitCallsOptions = merge(yield* Options, given);
-  const step = isStep(input) ? input : yield* together(input, options);
-  const { calls, atomic, from, chainId } = step;
-  const { id, fields } = options;
-  // calls that do not go as one are a transaction each
-  const refused = miscounted(fields, calls.length) ?? shared(fields, atomic ? 1 : calls.length);
-  if (refused !== undefined) return yield* refused;
-  if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
-  yield* deployed(step, options.fields);
-  const signer = yield* Sender;
-  const capabilities = yield* offered(options.capabilities, () =>
-    signer.capabilities(from, chainId),
+  let step = isStep(input) ? input : undefined;
+  return yield* limited(
+    Effect.gen(function* () {
+      step ??= yield* together(input as Input, options);
+      return yield* submitted(step, options);
+    }),
+    options.timeout,
+    (reached) => Effect.fail(timedOut(reached, step)),
   );
-  const encoded = yield* Effect.forEach(calls, Call.encode);
-  const delegating = yield* Delegating;
-  return yield* signer
-    .submit({
-      calls: encoded,
-      atomic,
-      from,
-      chainId,
-      ...(id !== undefined && { id }),
-      ...(Object.keys(capabilities).length > 0 && { capabilities }),
-      ...(fields !== undefined && { fields }),
-      ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
-    })
-    .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
 }) as never;

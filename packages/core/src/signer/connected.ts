@@ -11,6 +11,7 @@
  * | anything else      | `SignerError` `Disconnected`   | `SignerError` `Disconnected`                      |
  */
 import { Effect, Layer, Scope, Semaphore } from "effect";
+import { leaves } from "../internal/limit.ts";
 import type { Address } from "../primitives/Address.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { isOpen } from "../wallets/connection/kept.ts";
@@ -82,7 +83,12 @@ export const connected = (
           accounts,
           capabilities: (account, chainId) =>
             Effect.flatMap(current, ({ sender }) => sender.capabilities(account, chainId)),
-          submit: (request) => Effect.flatMap(current, ({ sender }) => sender.submit(request)),
+          submit: (request) =>
+            Effect.andThen(
+              // the wallet may have to be found first, and nothing is asked of it before
+              leaves("nothing"),
+              Effect.flatMap(current, ({ sender }) => sender.submit(request)),
+            ),
           replace: (request) => Effect.flatMap(current, ({ sender }) => sender.replace(request)),
           status: (handle) => Effect.flatMap(still, ({ sender }) => sender.status(handle)),
           signTransaction: (account, call, fields) =>

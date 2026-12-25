@@ -59,6 +59,7 @@
 import { Effect, Predicate } from "effect";
 import { randomBytes } from "../../crypto/random.ts";
 import { ofEach, setIn } from "../../internal/fields.ts";
+import { leaves } from "../../internal/limit.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -253,7 +254,10 @@ export const make = (
     return chain
       .on(
         chainId,
-        wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(refusedAlone(request))),
+        Effect.andThen(
+          leaves("unnamed"),
+          wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(refusedAlone(request))),
+        ),
       )
       .pipe(Effect.map((hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId })));
   };
@@ -301,7 +305,7 @@ export const make = (
       Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed({ id })),
       Effect.mapError(afterAskingBatch(handle)),
     );
-    const answer = yield* chain.on(chainId, sent);
+    const answer = yield* chain.on(chainId, Effect.andThen(leaves(handle), sent));
     const hashes = named(answer, chainId);
     return { ...handle, id: answer.id, ...(hashes !== undefined && { hashes }) };
   });
@@ -328,6 +332,6 @@ export const make = (
     if (request.delegate !== undefined) return Effect.fail(Request.unauthorized());
     const refused = fieldsOf(request).map(Request.refused).find(Predicate.isNotUndefined);
     if (refused !== undefined) return Effect.fail(refused);
-    return isPlain(request) ? single(request) : batch(request);
+    return Effect.andThen(leaves("nothing"), isPlain(request) ? single(request) : batch(request));
   };
 };

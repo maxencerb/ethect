@@ -340,6 +340,7 @@ describe("say.ts", () => {
       Disconnected: { _tag: "Disconnected" },
       Unknown: { _tag: "Unknown" },
       InvalidKey: { _tag: "InvalidKey" },
+      TimedOut: { _tag: "TimedOut" },
     };
     for (const reason of Object.values(reasons)) {
       const text = say(new Signer.Error({ reason, message: "No" }));

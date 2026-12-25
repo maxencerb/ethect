@@ -28,6 +28,7 @@
  * ```
  */
 import { Clock, Effect, Stream } from "effect";
+import { mined } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import { handed } from "../../internal/synced.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
@@ -56,6 +57,10 @@ export interface Ended {
 }
 
 const receiptOf = ({ receipt, instead }: Followed) => (instead === undefined ? receipt : undefined);
+
+/** Says to a time limit what is in a block, whether or not it is as deep as asked. */
+const seen = (txs: ReadonlyArray<Followed>) =>
+  mined(() => txs.flatMap((tx) => receiptOf(tx) ?? []));
 
 /** What a wait ends with. `nonces` are those of the transactions a signer of this program sent. */
 const ended = (txs: ReadonlyArray<Followed>, nonces: ReadonlyArray<number | undefined>): Ended => {
@@ -133,6 +138,7 @@ const atHead = Effect.fnUntraced(function* (
   const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
     concurrency: "unbounded",
   });
+  yield* seen(next);
   if (!isOver(next)) return [{ txs: next, breaks: now }, []] as const;
   const over = yield* proven(next, waited);
   return [{ txs: over, breaks: now }, over === next ? [next] : []] as const;
@@ -183,6 +189,7 @@ const followed = Effect.fnUntraced(function* (
     }),
     { concurrency: "unbounded" },
   );
+  yield* seen(asked);
   const receipts = asked.flatMap((tx) => tx.receipt ?? []);
   // One is in no block yet: the heads say when. What was read stands at the first of them.
   if (receipts.length < asked.length) return yield* watched(asked, confirmations);

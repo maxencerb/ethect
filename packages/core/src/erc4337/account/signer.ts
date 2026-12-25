@@ -19,6 +19,7 @@ import { Effect, type Layer, Predicate } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
+import { leaves } from "../../internal/limit.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
@@ -225,7 +226,12 @@ const make = Effect.fnUntraced(function* (
             { concurrency: "unbounded" },
           );
           const operation = yield* sign(account, unsigned);
-          const { hash, doubt } = yield* sent(entryPoint, operation, Effect.succeed(since));
+          const { hash, doubt } = yield* sent(
+            entryPoint,
+            operation,
+            Effect.succeed(since),
+            (hash) => leaves(handleOf(hash)),
+          );
           const first = deploys(operation);
           if (first && doubt) doubted = { hash, operation };
           lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
@@ -239,7 +245,9 @@ const make = Effect.fnUntraced(function* (
         lanes.refused(tried);
         // The chain says that an operation of another program used the nonce, or deployed the
         // account: this one can never run, and is prepared again, once, where that one is not.
-        return passing === undefined ? operate(calls, given, tried) : Effect.fail(refusal);
+        return passing === undefined
+          ? Effect.andThen(leaves("nothing"), operate(calls, given, tried))
+          : Effect.fail(refusal);
       }),
     );
   };
@@ -281,6 +289,7 @@ const make = Effect.fnUntraced(function* (
       delegate,
       fields,
     }) {
+      yield* leaves("nothing");
       yield* held(from);
       if (delegate !== undefined) {
         return yield* unsupported(

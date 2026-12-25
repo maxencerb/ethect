@@ -64,6 +64,7 @@ export const signerError = once<typeof SignerError>(() =>
         "ReplacementUnderpriced",
         "RequestPending",
         "Unsupported",
+        "TimedOut",
       ]),
     ]),
     message: Schema.String,

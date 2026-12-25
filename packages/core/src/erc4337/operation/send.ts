@@ -97,11 +97,15 @@ export interface Sent {
   readonly doubt: boolean;
 }
 
-/** Hands over an operation that was prepared at the block `since`, when that is known. */
+/**
+ * Hands over an operation that was prepared at the block `since`, when that is known. `goes` is told
+ * its hash just before it leaves.
+ */
 export const sent = (
   entryPoint: EntryPoint,
   operation: UserOperation,
   since: Effect.Effect<bigint, Transport.Error, Transport.Transport> = ask(blockNumber()),
+  goes: (hash: Hash.Hash) => Effect.Effect<void> = () => Effect.void,
 ): Effect.Effect<Sent, Failure, Bundler | Transport.Transport> =>
   Effect.gen(function* () {
     const { chainId } = yield* Bundler;
@@ -158,6 +162,7 @@ export const sent = (
       ),
     );
 
+    yield* goes(id);
     return yield* asked(once, operation, on, heldBy(sender, entryPoint)).pipe(
       Effect.retry({
         while: (error) => Effect.map(left, (left) => isPassing(error) && left > PAUSE),

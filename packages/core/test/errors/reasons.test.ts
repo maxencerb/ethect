@@ -93,6 +93,7 @@ failure<Signer.Error>(
     ReplacementUnderpriced: bare,
     RequestPending: bare,
     Unsupported: bare,
+    TimedOut: bare,
   },
   Err.schema(Signer.Error),
 );
@@ -108,6 +109,7 @@ failure<Tx.Lost>(
     UnknownTransaction: [[{}], [{ nonce: 0 }], [{ nonce: 7 }]],
     NonceTaken: [[{}], [{ replacedBy: other }], [{ replacedBy: other, sameCalls: false }]],
     UnknownBatch: bare,
+    TimedOut: bare,
   },
   Err.schema(Tx.Lost),
 );

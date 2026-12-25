@@ -1,0 +1,25 @@
+---
+"@ethect/core": minor
+---
+
+**A send, a submit and a wait take a time limit that says what may have left.** `timeout` is a key of `Tx.send`, `Tx.submit` and `Tx.wait`, and `Tx.timeout` is piped.
+
+```ts
+const receipt = yield* Tx.send(call, { timeout: "2 minutes" });
+
+// a limit on each send of a program
+const both = program.pipe(Tx.timeout("2 minutes"));
+```
+
+An `Effect.timeout` says `TimeoutError`, and the payment may still be made. This one fails with what is known:
+
+| When the time is over | It fails with |
+| --- | --- |
+| nothing was signed, and no wallet was asked | `Signer.Error` `TimedOut`: nothing was sent |
+| a wallet shows its prompt | `Tx.Lost` `TimedOut`: it may still be approved. For a batch, with its `pending` |
+| it was sent, and is not in a block, or not as deep as asked | `Tx.Lost` `TimedOut`, with its `pending`, its nonce and its `receipts` |
+| a part of a list was sent | `Tx.Partial`, whose `cause` is the `Signer.Error` |
+
+Giving up takes nothing back. Wait for `pending` again, or replace it with `Tx.cancel(pending)`, also when the node had not answered yet.
+
+**Breaking:** `TimedOut` is a new reason of `Signer.Error` and of `Tx.Lost`. A `switch` over all of them needs a case for it.

@@ -7,6 +7,7 @@ import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { blobbed, listed, ofEach, set, uncreatable } from "../internal/fields.ts";
 import { type Failure, unmeasured } from "../internal/halts.ts";
+import { leaves } from "../internal/limit.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -98,7 +99,7 @@ const gasOf = (
 
 /** The node was asked to send: what is no refusal is no answer. */
 const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
-  Effect.mapError(asked, (cause) =>
+  Effect.mapError(Effect.andThen(leaves("unnamed"), asked), (cause) =>
     isRefusal(cause, "eth_sendTransaction")
       ? cause
       : new TxLost({ reason: { _tag: "Unanswered" }, receipts: [], cause }),
@@ -170,6 +171,7 @@ const service = (
           }),
         );
         hashes.push(hash);
+        yield* leaves({ ...sent(), hashes: [...hashes] });
       }
       return sent();
     });
@@ -216,6 +218,7 @@ const service = (
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
       submit: ({ calls, atomic: together, from, chainId, capabilities, fields: given, delegate }) =>
         Effect.gen(function* () {
+          yield* leaves("nothing");
           if (delegate !== undefined) {
             return yield* unsupported(
               { _tag: "Signing" },

@@ -440,6 +440,8 @@ another hash, sped up in the wallet.
 
 - **`Unanswered`, with a `pending`:** wait for it again. The node, or the signer, had stopped
   answering.
+- **`TimedOut`:** the [`timeout`](/reference/tx/send/#a-time-limit) was over. With a `pending`, wait
+  for it again, or cancel it. Without one, the prompt of the wallet may still be open.
 - **`UnknownTransaction`, with a `nonce`:** a local key sent it. [Send it again at that nonce](#sent-again-at-its-nonce).
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
@@ -477,6 +479,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `Unanswered` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` | |
 | `UnknownTransaction` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal | `nonce`, when a local key sent it: [send it again there](#sent-again-at-its-nonce) |
 | `NonceTaken` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other | `replacedBy`, when what took it was found. `sameCalls: false`, when that one does something else than the batch |
+| `TimedOut` | the `timeout` of a send, a submit or a wait was over, and something may have left. There is no `pending` when a wallet was asked for one transaction and had not answered | |
 | `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes | |
 
 ```text wrap

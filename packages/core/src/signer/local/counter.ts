@@ -57,7 +57,10 @@ import { isKnown } from "./deliver.ts";
 /** A transaction the node may have. */
 interface Known {
   readonly hash: Hash.Hash;
-  /** What it does, when a press may replace it. Not what was cut: the program has no pending of it. */
+  /**
+   * What it does, when a press may replace it. Not what was cut, but by a time limit of `Tx`: the
+   * program has no pending of any other.
+   */
   readonly content: Hash.Hash | undefined;
   /** How many nonces it takes: its own, and those of its authorizations. */
   readonly count: number;
@@ -666,9 +669,12 @@ const inTurn = <A, E, R>(
       }),
   );
 
-/** Signs something and hands it over. It says what it signed just before that leaves. */
+/**
+ * Signs something and hands it over. It says what it signed just before that leaves, and whether the
+ * program has its pending even when it is cut.
+ */
 export type Sending<A extends Sent, E, R> = (
-  leaves: (signed: Sent) => void,
+  leaves: (signed: Sent, isGiven?: boolean) => void,
 ) => Effect.Effect<A, E, R>;
 
 /**
@@ -704,15 +710,22 @@ const place = <A extends Sent, E, R>(
         for (const at of nonces) counter.taken.set(at, undefined);
         counter.taken.set(nonce, counter.sent.get(nonce));
         counter.sent.delete(nonce);
-        const going = { floor: nonce, holes, theirs, signed: undefined as Sent | undefined };
+        const going = {
+          floor: nonce,
+          holes,
+          theirs,
+          signed: undefined as Sent | undefined,
+          isGiven: false,
+        };
         counter.going.add(going);
         return going;
       }),
       (going): Effect.Effect<A | undefined, E, R> =>
         going === undefined
           ? Effect.undefined
-          : sending((signed) => {
+          : sending((signed, isGiven = false) => {
               going.signed = signed;
+              going.isGiven = isGiven;
             }),
       (going, exit) =>
         Effect.map(Clock.currentTimeMillis, (now) => {
@@ -739,7 +752,8 @@ const place = <A extends Sent, E, R>(
             // The node may have this one, or still what was there. That is not sent again, there or
             // not: the program wanted this one in its place.
             const { hash } = signed;
-            const cut = hash === undefined ? [] : [{ hash, content: undefined, count }];
+            const content = going.isGiven ? signed.content : undefined;
+            const cut = hash === undefined ? [] : [{ hash, content, count }];
             const known = [...cut, ...unsure(counter, nonce)];
             counter.cut = once([
               ...counter.cut,

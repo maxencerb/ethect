@@ -38,6 +38,7 @@
 import { Clock, Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
+import { merge } from "../internal/merge.ts";
 import { onChain } from "../internal/onChain.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -48,6 +49,7 @@ import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Known, type Source, reverted } from "./declared.ts";
 import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { limited, timedOut } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
@@ -471,22 +473,25 @@ export const wait: {
   >;
 } = (pending: Hash.Hash | Pending, given: Options = {}): Effect.Effect<any, any, any> =>
   // A signer is needed for a handle alone, which the signatures say.
-  Effect.flatMap(Set, ({ confirmations }): Effect.Effect<any, any, any> => {
-    const options: Options =
-      confirmations === undefined || given.confirmations !== undefined
-        ? given
-        : { ...given, confirmations };
+  Effect.flatMap(Set, ({ confirmations, timeout }): Effect.Effect<any, any, any> => {
+    const options: Options = merge({ confirmations, timeout }, given);
     const errors = options.errors ?? [];
     if (typeof pending !== "string") {
       // it is on a chain, and is waited for there: one read back from storage meets any transport
-      return Effect.andThen(
+      const waiting = Effect.andThen(
         onChain(pending.chainId, "What was submitted", "wait for it"),
         settled(pending, { errors }, options),
       );
+      return limited(waiting, options.timeout, ({ receipts }) =>
+        Effect.fail(timedOut({ left: pending, receipts })),
+      );
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
-    return follow([{ hash: pending }], options.confirmations).pipe(
+    const waiting = follow([{ hash: pending }], options.confirmations).pipe(
       Effect.flatMap((ended) => judged(ended, { errors }, () => ({}))),
       Effect.map(([receipt]) => receipt),
+    );
+    return limited(waiting, options.timeout, ({ receipts }) =>
+      Effect.fail(new TxLost({ reason: { _tag: "TimedOut" }, transaction: pending, receipts })),
     );
   });

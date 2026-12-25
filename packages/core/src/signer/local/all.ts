@@ -1,4 +1,5 @@
 import { Context, Effect, identity, Layer, Option } from "effect";
+import { leaves, relaying } from "../../internal/limit.ts";
 import type * as Address from "../../primitives/Address.ts";
 import { SignerError } from "../errors.ts";
 import { Authorizer, type Both, Digests, Sender, Signer } from "../service.ts";
@@ -57,6 +58,9 @@ const authorizing = (built: ReadonlyArray<Authorizer["Service"]>): Authorizer["S
   };
 };
 
+/** What the sender that holds the account says of what it sends. */
+const itsOwn = relaying((left) => left);
+
 /** Several signers as one: the `Signer` of each and the `Sender` of each, each kind together. */
 const joined = (built: ReadonlyArray<Both>): Both => {
   const signers = together(built.map(({ signer }) => signer));
@@ -73,7 +77,11 @@ const joined = (built: ReadonlyArray<Both>): Both => {
       accounts: senders.accounts,
       capabilities: (account, chainId) =>
         senders.ask(account, (sender) => sender.capabilities(account, chainId)),
-      submit: (request) => senders.ask(request.from, (sender) => sender.submit(request)),
+      submit: (request) =>
+        Effect.andThen(
+          leaves("nothing"),
+          senders.ask(request.from, (sender) => itsOwn(sender.submit(request))),
+        ),
       replace: (request) => senders.ask(request.from, (sender) => sender.replace(request)),
       status: (handle) => senders.ask(handle.from, (sender) => sender.status(handle)),
       signTransaction: (account, call, fields) =>

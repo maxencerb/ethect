@@ -60,6 +60,7 @@ export {
   fields,
   from,
   sync,
+  timeout,
   value,
 } from "./options.ts";
 export { plan } from "./plan.ts";
@@ -179,6 +180,11 @@ export interface SubmitOptions {
    * A list of another length than the calls is a {@link Unsupported} `Signing`.
    */
   readonly fields?: Fields | ReadonlyArray<Fields>;
+  /**
+   * How long it may take, a wallet's prompt included. No limit by default. Giving up takes nothing
+   * back: the failure says what may have left. See {@link timeout}.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /**
@@ -192,6 +198,11 @@ export interface WaitOptions<Errors extends Constructors = readonly []> {
   readonly confirmations?: number | "safe" | "finalized";
   /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
   readonly errors?: Errors;
+  /**
+   * How long to wait. No limit by default. Then it fails with a {@link Lost} `TimedOut`, whose
+   * `pending` can be waited for again.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /** What {@link speedUp} and {@link cancel} pay. */

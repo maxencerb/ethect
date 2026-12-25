@@ -22,6 +22,7 @@ import { required } from "../../internal/capability.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import { contentOf, empty } from "../../internal/content.ts";
 import { ofEach, set } from "../../internal/fields.ts";
+import { leaves, Limit } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
@@ -73,6 +74,13 @@ type Place<N extends undefined> = <A extends Counter.Sent, E, R>(
   sending: Counter.Sending<A, E, R>,
   count: number,
 ) => Effect.Effect<A | N, E, R>;
+
+/** A transaction that was signed, as a pending names it. */
+interface Out {
+  readonly hash: Hash.Hash;
+  readonly nonce: number;
+  readonly content: Hash.Hash;
+}
 
 /** What a local signer can do: sign without asking anyone, one transaction per call. */
 const capabilities: Capabilities = { atomic: "unsupported", unattended: true, all: {} };
@@ -156,15 +164,17 @@ export const sender = (
   /**
    * Signs a transaction at a nonce and hands it to the network. It is kept, to be sent again if
    * the node forgets it, or never got it: beside a later send, or by a wait on this transport. It
-   * takes `count` nonces.
+   * takes `count` nonces. `goes` names it for a time limit, which hears of it just before it leaves.
    */
   const sendAs =
     <N extends undefined>(place: Place<N>) =>
-    (transaction: Prepared, count = 1) =>
+    (transaction: Prepared, count = 1, goes?: (out: Out) => Tx.Pending) =>
       Effect.fnUntraced(function* (nonce: number) {
         const counter = yield* Counter.of(address, transaction.chainId);
         const shown = yield* toTheNode;
         const content = contentOf(transaction);
+        // cut by a time limit of `Tx`, it is given all the same
+        const limit = goes === undefined ? undefined : yield* Limit;
         /**
          * What is kept of it. In doubt, the next look sends it again if the node has not got it.
          */
@@ -184,9 +194,13 @@ export const sender = (
         const sent = yield* place(
           counter,
           nonce,
-          Effect.fnUntraced(function* (leaves) {
+          Effect.fnUntraced(function* (left) {
             const { hash: signed, raw } = yield* sign({ ...transaction, nonce });
-            leaves(kept(signed, raw, false, 0));
+            // both hear of it at once: what one of them does not know of never left
+            if (limit?.leaves(goes!({ hash: signed, nonce, content })) === false) {
+              return yield* Effect.interrupt;
+            }
+            left(kept(signed, raw, false, 0), limit !== undefined);
             const { hash, doubt } = yield* deliver({ hash: signed, raw });
             const now = yield* Clock.currentTimeMillis;
             return { ...kept(hash, raw, doubt === undefined, now), hash, content, doubt };
@@ -237,6 +251,7 @@ export const sender = (
     submit: Effect.fnUntraced(function* (request) {
       const { calls, atomic, from, chainId, capabilities: asked, delegate: wanted } = request;
       const { fields: given } = request;
+      yield* leaves("nothing");
       yield* held(from);
       if (atomic && calls.length > 1) {
         return yield* new TxUnsupported({
@@ -336,25 +351,28 @@ export const sender = (
           prepared = measured.map((each, index) =>
             index === 0 ? { ...each, authorizationList } : each,
           );
-          return yield* send(prepared[0]!, counts[0])(nonce);
+          return yield* sendNext(prepared[0]!, counts[0])(nonce);
         });
 
-      const hashes: Array<Hash.Hash> = [];
-      const used: Array<number> = [];
-      const contents: Array<Hash.Hash> = [];
-      const sent = (): Tx.Transactions => ({
+      const out: Array<Out> = [];
+      const pendingOf = (all: ReadonlyArray<Out>): Tx.Transactions => ({
         _tag: "Transactions",
-        hashes: [...hashes],
-        nonces: [...used],
+        hashes: all.map(({ hash }) => hash),
+        nonces: all.map(({ nonce }) => nonce),
         // what each one went out with: enough to send another one in its place
-        fields: used.map((nonce, index) => sentWith(prepared[index]!, nonce)),
-        contents: [...contents],
-        calls: calls.slice(0, used.length),
+        fields: all.map(({ nonce }, index) => sentWith(prepared[index]!, nonce)),
+        contents: all.map(({ content }) => content),
+        calls: calls.slice(0, all.length),
         from,
         chainId,
       });
+      /** The next one, which a time limit knows of from the moment it leaves, until it is refused. */
+      const sendNext = (transaction: Prepared, count?: number) => (nonce: number) =>
+        send(transaction, count, (next) => pendingOf([...out, next]))(nonce).pipe(
+          Effect.tapError(() => leaves(out.length === 0 ? "nothing" : pendingOf(out))),
+        );
       const stopped = (cause: TxPartial["cause"]) =>
-        new TxPartial({ sent: sent(), failedAt: hashes.length, receipts: [], cause });
+        new TxPartial({ sent: pendingOf(out), failedAt: out.length, receipts: [], cause });
       for (const [index, { nonce: at }] of fields.entries()) {
         const delegates = index === 0 && delegate !== undefined;
         const count = counts[index]!;
@@ -362,7 +380,7 @@ export const sender = (
           chainId,
           at,
           count,
-          delegates ? delegating(delegate) : send(prepared[index]!, count),
+          delegates ? delegating(delegate) : sendNext(prepared[index]!, count),
         );
         // once the last one is mined, so are those before it
         const isLast = index === calls.length - 1;
@@ -374,16 +392,14 @@ export const sender = (
             index === 0 || error._tag === "EstimateReverted" ? error : stopped(error),
           ),
         );
-        hashes.push(hash);
-        used.push(nonce);
-        contents.push(content);
+        out.push({ hash, nonce, content });
         // two minutes with no answer: the next one would wait as long, behind this one
-        if (doubt !== undefined && hashes.length < calls.length) return yield* stopped(doubt);
+        if (doubt !== undefined && out.length < calls.length) return yield* stopped(doubt);
       }
       if (shown && (ahead || (yield* Look.isDue(counter)))) {
         yield* Effect.forkDetach(Look.beside(counter));
       }
-      return sent();
+      return pendingOf(out);
     }),
     replace: Effect.fnUntraced(function* ({ call, from, chainId, fields, replaces }) {
       yield* held(from);

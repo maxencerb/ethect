@@ -1,6 +1,6 @@
 ---
 title: Send options
-description: Tx.confirmations, Tx.batch, Tx.from, Tx.sync, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, and Tx.value gives ether to a call.
+description: Tx.confirmations, Tx.batch, Tx.from, Tx.timeout, Tx.sync, Tx.capabilities and Tx.fields, piped after a send or around a whole program. Each is also a key of Tx.send. Tx.delegate makes the account delegate in a send, and Tx.value gives ether to a call.
 ---
 
 import { Request, Requests, Trace } from '~/components/docs';
@@ -105,6 +105,19 @@ and of [`Tx.submit`](/reference/tx/submit/#optionsbatch-optional) for calls.
 
 `Tx.from(account)`, the key `from`. The account that sends. Default the signer's first. Also a
 key of `Tx.plan` and `Tx.submit`.
+
+## timeout
+
+`Tx.timeout(limit)`, the key `timeout`. How long each send, submit and wait may take. No limit by
+default. The failure says what may have left: see
+[a time limit](/reference/tx/send/#a-time-limit). Also a key of `Tx.submit` and `Tx.wait`.
+
+```ts
+import { type Call, Tx } from "@ethect/core";
+
+const within = (call: Call.Call<unknown, unknown>) =>
+  Tx.send(call).pipe(Tx.timeout("2 minutes"));
+```
 
 ## sync
 

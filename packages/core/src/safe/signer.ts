@@ -30,6 +30,7 @@ import { required } from "../internal/capability.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
 import { ask } from "../internal/ask.ts";
 import { setIn } from "../internal/fields.ts";
+import { leaves, relaying } from "../internal/limit.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -195,6 +196,7 @@ const build = Effect.fnUntraced(function* (
     signedBy?: Address.Address,
   ) =>
     sending.pipe(
+      relaying((left) => handleOf(transaction, left === "unnamed" ? undefined : left, signedBy)),
       Effect.map((execution) => handleOf(transaction, execution, signedBy)),
       Effect.mapError((error) =>
         error instanceof TxLost
@@ -244,7 +246,10 @@ const build = Effect.fnUntraced(function* (
           : error,
     );
     if (sender === undefined || now.threshold > 1 || nonce !== now.nonce) {
-      const { handle, isSure } = yield* leave(yield* signedAs(signer, transaction, now, owner));
+      const signed = yield* signedAs(signer, transaction, now, owner);
+      // the queue may have it before it answers
+      yield* leaves(handleOf(signed));
+      const { handle, isSure } = yield* leave(signed);
       if (isSure) yield* sureOf(handle.id);
       return handle;
     }
@@ -386,6 +391,8 @@ const build = Effect.fnUntraced(function* (
       submit: (request) =>
         submit(request).pipe(
           Semaphore.withPermit(turn),
+          // also while it waits for its turn
+          (submitting) => Effect.andThen(leaves("nothing"), submitting),
           Effect.catchTag("AbiError", ({ message }) =>
             Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message })),
           ),

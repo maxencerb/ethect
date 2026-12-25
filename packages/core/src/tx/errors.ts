@@ -269,6 +269,30 @@ const lostBecause = (lost: TxLost): string => {
     : `The nonce of the transaction ${transaction} is taken, and the node could not look for what took it. It may no longer have the state of older blocks${said}`;
 };
 
+/** What is known of what was sent when the time was over, and what to do. */
+const outOfTime = ({ pending, transaction, receipts }: TxLost): string => {
+  if (pending === undefined && transaction === undefined) {
+    return "The time limit was over, and the wallet had not answered. Its prompt may still be open, and be approved later: close it there, and look at its activity, before you send again";
+  }
+  const what = pending === undefined ? `the transaction ${transaction}` : sentAs(pending);
+  const again = pending === undefined ? "for it" : "for `pending`";
+  if (receipts.some(({ status }) => status === "reverted")) {
+    return `The time limit was over before the wait for ${what} was. One reverted in its block: wait ${again} again, and it says why`;
+  }
+  if (pending?._tag === "Handle") {
+    return `The time limit was over before ${what} was. Its prompt may still be open, or it may be mined: wait ${again} again, or look in the wallet, before you send again`;
+  }
+  const hashes = pending?.hashes ?? [transaction];
+  const isOne = hashes.length === 1;
+  // the receipts may be those of the calls sent before these, too
+  if (hashes.every((hash) => receipts.some(({ transactionHash }) => transactionHash === hash))) {
+    return `The time limit was over, and ${what} ${isOne ? "is" : "are"} in a block, not as deep as asked. Nothing is to be sent again: wait ${again} again`;
+  }
+  const instead =
+    pending?.nonces === undefined ? "" : ", or take its place with `Tx.cancel(pending)`";
+  return `The time limit was over, and ${what} ${isOne ? "is in no block yet. It" : "are not all in a block yet. They"} may still be mined: wait ${again} again${instead}`;
+};
+
 /**
  * Error: nobody knows how it ended. What was sent may still be mined, or be in a block already
  * under another hash, sped up in the wallet. Signing again may send it twice: look in the wallet
@@ -282,6 +306,9 @@ const lostBecause = (lost: TxLost): string => {
  *   does the same.
  * - `UnknownBatch`: the signer does not know the batch, gave up on it, or cannot be asked for
  *   one. Or it says that the calls reverted, and the transactions it names are successes.
+ * - `TimedOut`: the `timeout` was over. Giving up took nothing back. With a `pending`, wait for it
+ *   again, and what `receipts` holds is in a block already. Without one, the prompt of the wallet is
+ *   still open, and may be approved later.
  *
  * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
@@ -309,7 +336,8 @@ export class TxLost extends Data.TaggedError("TxLost")<{
          */
         readonly sameCalls?: false;
       }
-    | { readonly _tag: "UnknownBatch" };
+    | { readonly _tag: "UnknownBatch" }
+    | { readonly _tag: "TimedOut" };
   /**
    * What was waited for: `Tx.wait` takes it again. For a batch the wallet did not answer about, the
    * id it was given. Absent when a hash alone was waited for, and when a wallet did not say whether
@@ -325,6 +353,7 @@ export class TxLost extends Data.TaggedError("TxLost")<{
 }> {
   override get message(): string {
     const { reason } = this;
+    if (reason._tag === "TimedOut") return outOfTime(this);
     if (reason._tag === "Unanswered") {
       const said = quoted(this.cause);
       return this.pending === undefined

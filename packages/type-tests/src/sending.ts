@@ -125,8 +125,14 @@ export const piped = Tx.send(calls, { confirmations: 2 }).pipe(
   Tx.confirmations("finalized"),
   Tx.capabilities({ paymasterService: { url: "https://paymaster.example", optional: true } }),
   Tx.fields([{ gas: 60_000n }, { gas: 200_000n, maxFeePerGas: 1n }]),
+  Tx.timeout("2 minutes"),
 );
 expectType<Same<typeof piped, typeof options>>();
+// a limit adds no error of its own: what it fails with is a failure of a send
+export const within = Tx.send(calls, { timeout: "2 minutes" });
+expectType<Same<typeof within, typeof options>>();
+// @ts-expect-error a limit is a duration
+Tx.send(calls, { timeout: "soon" });
 // @ts-expect-error an id names one signature, and a send may take several
 Tx.send(calls, { id: "0x01" });
 // @ts-expect-error calls go together when the signer can, as one, or never

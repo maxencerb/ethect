@@ -98,7 +98,8 @@ still runs. The transaction may then be on its way.
 ### A send that is cut
 
 An `Effect.timeout`, a race or a scope that closes can end a send once its bytes left, before the node
-answered. Your program has no hash of it, and the node may have it. The next send asks for it by its hash
+answered. [`Tx.timeout`](/reference/tx/options/#timeout) gives your program its `pending`. With the
+others it has no hash of it, and the node may have it. The next send asks for it by its hash
 (`eth_getTransactionByHash`), beside the count of the account:
 
 | The node | The nonce |
@@ -116,7 +117,7 @@ cut in the middle, or one sent with [`pipelined`](#pipelined), cut while a nonce
 
 **Either way, do not send the payment again yourself.** On most nodes both are paid: the first one
 is there, and the second one takes the next nonce. To stop waiting without losing the transaction,
-put the limit [on the wait](/reference/tx/sync/#stop-waiting).
+use [`Tx.timeout`](/reference/tx/options/#timeout).
 
 With a [`Tx.Broadcast`](/reference/tx/broadcast/) that is private, the node never shows what was cut. Its
 nonce goes to the next send after three seconds, and only one of the two is mined.

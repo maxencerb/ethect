@@ -26,6 +26,7 @@ import type * as Call from "../call/Call.ts";
 import * as Encode from "../crypto/transaction/encode.ts";
 import { ask } from "../internal/ask.ts";
 import { listed } from "../internal/fields.ts";
+import { leaves, relaying } from "../internal/limit.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call } from "../rpc/namespaces/eth/execution.ts";
@@ -35,6 +36,7 @@ import * as Counter from "../signer/local/counter.ts";
 import { failed, hashed } from "../signer/local/signs.ts";
 import { Authorizer, type Digests, Sender, type Signer } from "../signer/service.ts";
 import { TxUnsupported } from "../tx/errors.ts";
+import type * as Tx from "../tx/Tx.ts";
 import { encoded, opened, SUPPORTS, YES } from "./batch.ts";
 import { fromCode, toCode } from "./code.ts";
 import type { Delegate, Execution } from "./Delegation.ts";
@@ -79,6 +81,13 @@ const encodable = (calls: ReadonlyArray<Call.Encoded>, chainId: number) =>
 
 /** Whether an account can run a call: a deployment has no `to`. */
 const isExecution = (call: Call.Encoded): call is Execution => call.to !== undefined;
+
+/** A pending whose calls one transaction carries. */
+const together = (pending: Tx.Pending): Tx.Pending =>
+  pending._tag === "Transactions" ? { ...pending, atomic: true } : pending;
+
+/** What the sender says of a call it sends as it is given. */
+const itsOwn = relaying((left) => left);
 
 /** What an account that has code of its own, and not that of the delegate, says. */
 const taken = (from: Address.Address, code: `0x${string}`, { address }: Delegate) =>
@@ -159,9 +168,9 @@ const through = (
    */
   const itself = Effect.fnUntraced(function* (request: Request, call: Execution) {
     const asked = yield* delegation(request);
-    if (asked === undefined) return yield* sender.submit(request);
+    if (asked === undefined) return yield* itsOwn(sender.submit(request));
     yield* able(request.chainId, yield* asOne([call]));
-    return yield* sender.submit({ ...request, delegate: asked });
+    return yield* itsOwn(sender.submit({ ...request, delegate: asked }));
   });
 
   const batch = Effect.fnUntraced(function* (request: Request) {
@@ -183,6 +192,7 @@ const through = (
     const pending = yield* sender
       .submit({ ...request, calls: [itself], ...(asked !== undefined && { delegate: asked }) })
       .pipe(
+        relaying((left) => (left === "unnamed" ? left : together(left))),
         Effect.catchTag("EstimateReverted", ({ data: returned = "0x", cause }) =>
           Effect.fail(new Reverted({ ...opened(data, returned), ...(cause && { cause }) })),
         ),
@@ -192,7 +202,7 @@ const through = (
           ({ message }) => Effect.fail(refused(message)),
         ),
       );
-    return pending._tag === "Transactions" ? { ...pending, atomic: true as const } : pending;
+    return together(pending);
   });
 
   return {
@@ -212,7 +222,10 @@ const through = (
       }
       return Effect.flatMap(holds(from), (holds) => {
         if (!holds) return sender.submit(request);
-        return calls.length > 1 ? batch(request) : itself(request, { ...first!, to: from });
+        return Effect.andThen(
+          leaves("nothing"),
+          calls.length > 1 ? batch(request) : itself(request, { ...first!, to: from }),
+        );
       });
     },
   };
