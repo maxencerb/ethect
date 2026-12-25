@@ -476,6 +476,27 @@ describe("answers recorded from the nodes themselves", () => {
     }),
   );
 
+  it.effect(
+    "Sepolia: a call frame splits its gas, and one that gives state back is below zero",
+    () =>
+      Effect.gen(function* () {
+        const answer = recordedFrom("sepolia/debug_traceCall-state-gas.io");
+        const schema = Debug.traceCall.variants[1].result;
+        const frame = yield* Schema.decodeUnknownEffect(schema)(answer);
+        assert.deepStrictEqual(
+          [frame.gasUsed, frame.regularGasUsed, frame.stateGasUsed, frame.gasRefund],
+          [24_180n, 30_224n, 0n, 6_044n],
+        );
+        const [made] = frame.calls!;
+        assert.strictEqual(made!.stateGasUsed, -97_920n);
+        assert.notProperty(made, "gasRefund");
+        // and it is written back as it came
+        const written = yield* Schema.encodeEffect(schema)(frame);
+        assert.deepStrictEqual(Fixtures.lost(answer, written), []);
+        assert.strictEqual(written.calls![0]!.stateGasUsed, "-0x17e80");
+      }),
+  );
+
   it.effect("a proof that is null is an empty one", () =>
     Effect.gen(function* () {
       const account = yield* read(Eth.getProof, recordedFrom("bsc/eth_getProof-no-proof.io"));
