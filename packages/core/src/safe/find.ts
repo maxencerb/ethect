@@ -2,7 +2,8 @@
  * From the hash that the owners sign to the transaction it is of, executed or not.
  *
  * ```text
- * SafeQueue.get     the transaction, with the signatures it has. It is hashed again
+ * SafeQueue.get     the transaction, with the signatures of its owners, each checked. It is
+ *                   hashed again
  *   the nonce of the Safe is not past it    that is all
  * eth_getLogs       the executions of the Safe, from the last one back, until one has the hash. In
  *                   more and more blocks at once, and never further than the first nonce it looks for
@@ -32,6 +33,7 @@ import type * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Transport from "../transport/service.ts";
 import { nonceAt, type Reads, type Standing, standing } from "./account.ts";
+import { confirmed } from "./confirmations.ts";
 import { Contract } from "./contract.ts";
 import { bytesOf, type Of } from "./hash.ts";
 import { type Execution, executions, RAN } from "./outcome.ts";
@@ -189,7 +191,9 @@ export const get: (
   const read = Result.flatMap(queued, (entry) =>
     ofEntry({ ...of, safeTxHash }, entry, sinceOf(now)),
   );
-  const known = Result.getOrUndefined(read);
+  const kept = Result.getOrUndefined(read);
+  // whoever may write to the queue can put a signature there
+  const known = kept && { ...kept, confirmations: yield* confirmed(kept, now) };
   if (known !== undefined && known.fields.nonce >= now.nonce) return known;
 
   const all = now.nonce === 0 ? [] : yield* back(safe, safeTxHash, known?.fields.nonce ?? 0, now);

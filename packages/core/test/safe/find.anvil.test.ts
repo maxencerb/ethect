@@ -278,6 +278,26 @@ anvil("The transaction of a hash", (it) => {
     }).pipe(quickly, as(alice), empty),
   );
 
+  it.effect("has the signatures of its owners alone, whatever was put in the queue", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const made = yield* Safe.sign(yield* Safe.prepare(safe, [pay(7n)])).pipe(as(alice));
+      const [own] = made.confirmations;
+      const queue = yield* SafeQueue.SafeQueue;
+      yield* queue.put(made);
+      // the signature of alice under the name of bob, and one of who owns nothing
+      yield* queue.put({ ...made, confirmations: [{ ...own!, owner: bob.address }] });
+      yield* queue.put({ ...made, confirmations: [{ ...own!, owner: dan.address }] });
+      const waits = yield* Safe.get(safe, made.safeTxHash);
+      expect(waits.confirmations).toEqual([own]);
+      const signed = yield* Safe.sign(waits).pipe(as(carol));
+      yield* Safe.propose(signed);
+      yield* ran(signed);
+      const executed = yield* Safe.get(safe, made.safeTxHash);
+      expect(executed.confirmations).toEqual(signed.confirmations);
+    }).pipe(quickly, as(Safes.stranger), Effect.provide(SafeQueue.memory)),
+  );
+
   it.effect("is not known when a contract made its fields", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
