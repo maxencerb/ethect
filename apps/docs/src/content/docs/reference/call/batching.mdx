@@ -246,7 +246,7 @@ The defaults are far below what nodes take. Measured with calls of `balanceOf`:
 
 | Node | 1,000 calls | 5,000 calls | 10,000 calls | 1 MiB of calldata |
 | --- | --- | --- | --- | --- |
-| anvil 1.9 | answered | refused: a request body over 2 MiB | refused | refused |
+| anvil 1.11 | answered | refused: a request body over 2 MiB | refused | refused |
 | Geth 1.17, mainnet | answered, 0.2 s | answered, 0.6 s | out of gas: 50 million per call | answered |
 | reth 2.11, mainnet | answered, 0.2 s | answered, 0.5 s | request too large | answered |
 

@@ -9,11 +9,21 @@ interface Props {
   text: string;
 }
 
-const { part, left, top, width, fill = 'var(--white)', ink = 'var(--ink)', text } = Astro.props;
+const { part, left, top, width, fill = "var(--white)", ink = "var(--ink)", text } = Astro.props;
 ---
 
 <g transform={`translate(${left} ${top})`} data-part={part} fill={fill}>
-  <rect x={-width / 2} y="-14" width={width} height="34" rx="6" fill="var(--ink)" stroke="none"></rect>
+  <rect
+    x={-width / 2}
+    y="-14"
+    width={width}
+    height="34"
+    rx="6"
+    fill="var(--ink)"
+    stroke="none"
+  ></rect>
   <rect x={-width / 2} y="-17" width={width} height="34" rx="6" stroke-width="2.4"></rect>
-  <text x="0" y="6" fill={ink}>{text}</text>
+  <text x="0" y="6" fill={ink}>
+    {text}
+  </text>
 </g>

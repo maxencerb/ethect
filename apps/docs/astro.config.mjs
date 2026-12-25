@@ -11,6 +11,9 @@ import { tables } from "./tables.mjs";
 export default defineConfig({
   // The site URL lives in site.mjs, with the repository and package links.
   site: SITE_URL,
+  // `:where(.astro-…)`: a component's own style weighs nothing, and the sheets of `src/styles`
+  // win over it. Astro's default weighs as much as a class.
+  scopedStyleStrategy: "where",
   vite: {
     build: {
       rollupOptions: {

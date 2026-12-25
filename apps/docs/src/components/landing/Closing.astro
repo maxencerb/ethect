@@ -1,20 +1,27 @@
 ---
-import PeakIcon from '../PeakIcon.astro';
-import Install from './Install.astro';
-import { closing } from './content.ts';
+import PeakIcon from "../PeakIcon.astro";
+import Install from "./Install.astro";
+import { closing } from "./content.ts";
 
-const accent = closing.title.lastIndexOf(' ') + 1;
+const accent = closing.title.lastIndexOf(" ") + 1;
 ---
 
 <section class="landing-wrap closing not-content">
   <div>
     <p class="landing-kicker">Quick start</p>
-    <h2 class="landing-title">{closing.title.slice(0, accent)}<span>{closing.title.slice(accent)}</span></h2>
+    <h2 class="landing-title">
+      {closing.title.slice(0, accent)}
+      <span>{closing.title.slice(accent)}</span>
+    </h2>
     <p class="description">{closing.text}</p>
   </div>
   <div class="actions">
-    <a class="landing-primary" href="/getting-started/quick-start/">Open quick start <PeakIcon name="arrow" size={19} /></a>
-    <a class="landing-secondary" href="/getting-started/why-ethect/"><PeakIcon name="guide" size={18} /> Why ethect?</a>
+    <a class="landing-primary" href="/getting-started/quick-start/">
+      Open quick start <PeakIcon name="arrow" size={19} />
+    </a>
+    <a class="landing-secondary" href="/getting-started/why-ethect/">
+      <PeakIcon name="guide" size={18} /> Why ethect?
+    </a>
     <Install />
   </div>
 </section>

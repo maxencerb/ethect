@@ -2,7 +2,7 @@
 // The three layers of a page in a browser, one over the other: what is installed, which one
 // is connected, and what signs. Each row is a layer with what it holds, and the line between
 // two rows says what takes you from one to the next.
-import DiagramFrame from './DiagramFrame.astro';
+import DiagramFrame from "./DiagramFrame.astro";
 ---
 
 <DiagramFrame name="ThreeLayers">
@@ -11,7 +11,9 @@ import DiagramFrame from './DiagramFrame.astro';
       <span class="ethect-dg-node">Wallets</span>
       <div>
         <p class="ethect-dg-said ethect-dg-title">what is installed</p>
-        <p class="ethect-dg-note">{'[{ id: "io.metamask", name: "MetaMask", icon, provider }, …]'}</p>
+        <p class="ethect-dg-note">
+          {'[{ id: "io.metamask", name: "MetaMask", icon, provider }, …]'}
+        </p>
       </div>
     </div>
     <div class="ethect-tl-step">

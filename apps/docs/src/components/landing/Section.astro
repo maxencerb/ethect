@@ -13,7 +13,11 @@ const [before, after] = title.split(highlight);
 <section {id} aria-labelledby={`${id}-title`} class="chapter not-content">
   <div class="landing-wrap">
     <p class="landing-kicker">{eyebrow}</p>
-    <h2 class="landing-title" id={`${id}-title`}>{before}<span>{highlight}</span>{after}</h2>
+    <h2 class="landing-title" id={`${id}-title`}>
+      {before}
+      <span>{highlight}</span>
+      {after}
+    </h2>
     <slot />
   </div>
 </section>

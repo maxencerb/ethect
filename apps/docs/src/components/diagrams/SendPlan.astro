@@ -1,7 +1,7 @@
 ---
 // The plan of a send: the same two calls, and the steps `Tx.plan` makes of them for each kind
 // of signer. A box drawn around calls is one step, which is one signature.
-import DiagramFrame from './DiagramFrame.astro';
+import DiagramFrame from "./DiagramFrame.astro";
 ---
 
 <DiagramFrame name="SendPlan">
@@ -40,11 +40,17 @@ import DiagramFrame from './DiagramFrame.astro';
       <div class="ethect-dg-region ethect-sp-signer">
         <p class="ethect-dg-said ethect-dg-title">a wallet that does not</p>
         <div class="ethect-sp-steps is-two">
-          <span class="ethect-sp-step"><span class="ethect-dg-node ethect-dg-is-wallet">approve</span></span>
+          <span class="ethect-sp-step">
+            <span class="ethect-dg-node ethect-dg-is-wallet">approve</span>
+          </span>
           <span class="ethect-dg-wire is-down"></span>
-          <span class="ethect-sp-step"><span class="ethect-dg-node ethect-dg-is-wallet">deposit</span></span>
+          <span class="ethect-sp-step">
+            <span class="ethect-dg-node ethect-dg-is-wallet">deposit</span>
+          </span>
         </div>
-        <p class="ethect-dg-note ethect-dg-said">two prompts, the second once the first is in a block</p>
+        <p class="ethect-dg-note ethect-dg-said">
+          two prompts, the second once the first is in a block
+        </p>
       </div>
     </div>
   </div>

@@ -38,7 +38,7 @@ To connect wallets on a phone, or to make a wallet that apps connect to, also in
 
 | Requirement | Version | Notes |
 | --- | --- | --- |
-| `effect` | `^4.2.1` | Required peer dependency. ethect is built on Effect v4. On a version whose `Cache.makeWith` does not end at once, a read that keeps answers dies with a defect that says so: nothing throws. |
+| `effect` | `^4.2.2` | Required peer dependency. ethect is built on Effect v4. On a version whose `Cache.makeWith` does not end at once, a read that keeps answers dies with a defect that says so: nothing throws. |
 | Dependencies | | Two, installed with the package: `@noble/curves` and `@noble/hashes`, for signatures and hashes. |
 | TypeScript | | Types resolve under `moduleResolution` `nodenext` and `bundler`. Set `"strict": true`. |
 | Type checker | | The package and consumer fixtures are checked with TypeScript 7, `bun check` and tsrs. |
@@ -130,7 +130,7 @@ import { AnvilNode, MockProvider } from "@ethect/core/testing";
 
 ## Bundle size
 
-A program ships what it calls: one `eth_getBalance` is 62.8 kB gzipped, 43.6 kB of them Effect.
+A program ships what it calls: one `eth_getBalance` is 62.9 kB gzipped, 43.7 kB of them Effect.
 With esbuild, import each module by its path: see [Bundle size](/getting-started/bundle-size/).
 
 ## Next steps

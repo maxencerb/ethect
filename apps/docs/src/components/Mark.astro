@@ -9,16 +9,32 @@ const { size = 32, class: className, idle } = Astro.props;
 ---
 
 <svg
-  class:list={['mark', className]}
+  class:list={["mark", className]}
   data-peak-header={idle}
-  width={size} height={size} viewBox="0 0 24 24"
-  aria-hidden="true" focusable="false" shape-rendering="crispEdges"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  aria-hidden="true"
+  focusable="false"
+  shape-rendering="crispEdges"
 >
-  <path fill="#211932" d="M10 1h4v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v4h-1v1h-1v1h-2v1h-1v1h-1v1h-1v3h2v1h-3v-3h-1v1h-2v1h-2v-1H9v-1H8v3H5v-1h2v-3H6v-1H5v-1H4v-1H2v-1H1v-1H0v-4h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1V2h1Z" />
-  <path fill="#beb1ff" d="M10 2h4v1h1v1h1v1h1v1h1v1h1v1h1v1H4V8h1V7h1V6h1V5h1V4h1V3h1ZM2 10h20v1h1v4h-1v1H2v-1H1v-4h1Zm3 7h14v1h-1v1h-1v1h-2v1h-2v1h-2v-1H9v-1H7v-1H6v-1H5Z" />
+  <path
+    fill="#211932"
+    d="M10 1h4v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v4h-1v1h-1v1h-2v1h-1v1h-1v1h-1v3h2v1h-3v-3h-1v1h-2v1h-2v-1H9v-1H8v3H5v-1h2v-3H6v-1H5v-1H4v-1H2v-1H1v-1H0v-4h1v-1h1V9h1V8h1V7h1V6h1V5h1V4h1V3h1V2h1Z"
+  />
+  <path
+    fill="#beb1ff"
+    d="M10 2h4v1h1v1h1v1h1v1h1v1h1v1h1v1H4V8h1V7h1V6h1V5h1V4h1V3h1ZM2 10h20v1h1v4h-1v1H2v-1H1v-4h1Zm3 7h14v1h-1v1h-1v1h-2v1h-2v1h-2v-1H9v-1H7v-1H6v-1H5Z"
+  />
   <path fill="#faf5ff" d="M10 2h2v3h-2v1H8v1H6V6h1V5h1V4h1V3h1ZM2 10h1v2H2v1H1v-2h1Z" />
-  <path fill="#9374ff" d="M14 3h1v1h1v1h1v1h1v1h1v1h1v1H8V8h2V7h2V6h2Zm0 7h8v1h1v4h-1v1H2v-1h12Zm-4 7h9v1h-1v1h-1v1h-2v1h-2v1h-2v-1H9v-1H7v-1h1v-1h2Z" />
-  <path fill="#6840dc" d="M18 7h1v1h1v1h-3V8h1Zm3 3h1v1h1v4h-1v1h-4v-1h2v-2h1Zm-5 7h3v1h-1v1h-1v1h-2v1h-2v1h-2v-1h-1v-1h2v-1h2v-1h2Z" />
+  <path
+    fill="#9374ff"
+    d="M14 3h1v1h1v1h1v1h1v1h1v1h1v1H8V8h2V7h2V6h2Zm0 7h8v1h1v4h-1v1H2v-1h12Zm-4 7h9v1h-1v1h-1v1h-2v1h-2v1h-2v-1H9v-1H7v-1h1v-1h2Z"
+  />
+  <path
+    fill="#6840dc"
+    d="M18 7h1v1h1v1h-3V8h1Zm3 3h1v1h1v4h-1v1h-4v-1h2v-2h1Zm-5 7h3v1h-1v1h-1v1h-2v1h-2v1h-2v-1h-1v-1h2v-1h2v-1h2Z"
+  />
   <g class="face">
     <path fill="#ff92aa" d="M2 14h2v1H2zm15 0h2v1h-2z" />
     <path fill="#211932" d="M9 14h4v1H9Z" />
@@ -28,55 +44,124 @@ const { size = 32, class: className, idle } = Astro.props;
 </svg>
 
 <style>
-  .mark { flex: none; overflow: visible; }
-  rect { fill: #211932; transform-box: fill-box; transform-origin: center; }
-  :global([data-theme="dark"]) .mark { filter: drop-shadow(0 1px 0 #b199ff); }
+  .mark {
+    flex: none;
+    overflow: visible;
+  }
+  rect {
+    fill: #211932;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  :global([data-theme="dark"]) .mark {
+    filter: drop-shadow(0 1px 0 #b199ff);
+  }
   @media (prefers-reduced-motion: no-preference) {
     [data-peak-header] {
       transform-origin: 50% 90%;
       animation: peek 8s ease-in-out infinite;
     }
-    [data-peak-header] .face { animation: glance 8s steps(2) infinite; }
-    [data-peak-header] rect { animation: blink 4s steps(2) infinite; }
+    [data-peak-header] .face {
+      animation: glance 8s steps(2) infinite;
+    }
+    [data-peak-header] rect {
+      animation: blink 4s steps(2) infinite;
+    }
     :global(body:has([data-peak-playing])) [data-peak-header],
     :global(body:has([data-peak-playing])) [data-peak-header] :is(.face, rect) {
       animation: none;
     }
     :global(.wordmark:is(:hover, :focus-visible)) [data-peak-header] {
-      animation: greet .64s ease-out;
+      animation: greet 0.64s ease-out;
     }
     :global(.wordmark:is(:hover, :focus-visible)) [data-peak-header] rect:last-child {
-      animation: wink .62s steps(2);
+      animation: wink 0.62s steps(2);
     }
-    :global(peak-transfer) .face { animation: glance 7s steps(2) infinite; }
-    :global(peak-transfer) rect { animation: blink 3.75s steps(2) -1s infinite; }
-    :global(peak-transfer[data-peak-playing]) .face { transform: translate(-1px, .7px); animation: none; }
+    :global(peak-transfer) .face {
+      animation: glance 7s steps(2) infinite;
+    }
+    :global(peak-transfer) rect {
+      animation: blink 3.75s steps(2) -1s infinite;
+    }
+    :global(peak-transfer[data-peak-playing]) .face {
+      transform: translate(-1px, 0.7px);
+      animation: none;
+    }
     :global(peak-transfer[data-landed][data-peak-playing]) rect,
-    :global(peak-transfer .sprite:hover) rect:last-child { animation: wink .7s steps(2); }
+    :global(peak-transfer .sprite:hover) rect:last-child {
+      animation: wink 0.7s steps(2);
+    }
   }
   @keyframes peek {
-    0%, 28%, 48%, 100% { transform: none; }
-    34% { transform: translateY(-2px) rotate(5deg); }
-    43% { transform: rotate(-3deg); }
-    76% { transform: translateY(-1px); }
+    0%,
+    28%,
+    48%,
+    100% {
+      transform: none;
+    }
+    34% {
+      transform: translateY(-2px) rotate(5deg);
+    }
+    43% {
+      transform: rotate(-3deg);
+    }
+    76% {
+      transform: translateY(-1px);
+    }
   }
   @keyframes blink {
-    0%, 62%, 67%, 100% { transform: scaleY(1); }
-    64%, 65% { transform: scaleY(.26); }
+    0%,
+    62%,
+    67%,
+    100% {
+      transform: scaleY(1);
+    }
+    64%,
+    65% {
+      transform: scaleY(0.26);
+    }
   }
   @keyframes glance {
-    0%, 27%, 48%, 75%, 100% { transform: none; }
-    31%, 44% { transform: translateX(1.5px); }
-    79%, 86% { transform: translateX(-.75px); }
+    0%,
+    27%,
+    48%,
+    75%,
+    100% {
+      transform: none;
+    }
+    31%,
+    44% {
+      transform: translateX(1.5px);
+    }
+    79%,
+    86% {
+      transform: translateX(-0.75px);
+    }
   }
   @keyframes greet {
-    18% { transform: scale(1.12,.86); }
-    44% { transform: translateY(-5px) rotate(-12deg); }
-    68% { transform: translateY(-2px) rotate(7deg); }
-    82% { transform: scale(1.05,.94); }
+    18% {
+      transform: scale(1.12, 0.86);
+    }
+    44% {
+      transform: translateY(-5px) rotate(-12deg);
+    }
+    68% {
+      transform: translateY(-2px) rotate(7deg);
+    }
+    82% {
+      transform: scale(1.05, 0.94);
+    }
   }
   @keyframes wink {
-    0%, 32%, 76%, 100% { transform: scaleY(1); }
-    40%, 68% { transform: scaleY(.3); }
+    0%,
+    32%,
+    76%,
+    100% {
+      transform: scaleY(1);
+    }
+    40%,
+    68% {
+      transform: scaleY(0.3);
+    }
   }
 </style>

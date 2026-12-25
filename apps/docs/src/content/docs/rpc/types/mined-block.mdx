@@ -46,7 +46,7 @@ body and `transactions` in full. Each transaction is a
 ## Behavior
 
 - **`output` of a transfer is `"0x"`.** A transaction that ran no code returned nothing.
-- **A revert has both.** For a transaction that reverted with the data `0xdeadbeef`, anvil 1.9
+- **A revert has both.** For a transaction that reverted with the data `0xdeadbeef`, anvil 1.11
   sends `output: "0xdeadbeef"` and `revertReason: "custom error 0xdeadbeef"`.
 - **No `revertReason` on success.** The key is absent, not `null`: test it with
   `transaction.revertReason !== undefined`.

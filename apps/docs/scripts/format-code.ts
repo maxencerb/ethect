@@ -28,7 +28,8 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import ts from "typescript";
+import { ScriptKind, SyntaxKind, type Node } from "typescript/ast";
+import { API } from "typescript/sync";
 import { format } from "vite-plus/fmt";
 
 const WIDTH = 80;
@@ -46,31 +47,29 @@ interface Piece {
   readonly end: number;
 }
 
+using compiler = new API();
+
 /** The tokens and the comments of a module. What is between two tokens is white space and comments. */
 function read(code: string, tsx: boolean): { tokens: Piece[]; comments: Piece[] } {
-  const file = ts.createSourceFile(
-    tsx ? "fence.tsx" : "fence.ts",
-    code,
-    ts.ScriptTarget.Latest,
-    true,
-    tsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  using parsed = compiler.createSourceFile(tsx ? "fence.tsx" : "fence.ts", code, {
+    scriptKind: tsx ? ScriptKind.TSX : ScriptKind.TS,
+  });
+  const file = parsed.sourceFile;
   const tokens: Piece[] = [];
   const comments: Piece[] = [];
   let last = 0;
-  const visit = (node: ts.Node): void => {
-    if (node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode)
-      return;
+  const visit = (node: Node): void => {
+    if (node.kind >= SyntaxKind.FirstJSDocNode && node.kind <= SyntaxKind.LastJSDocNode) return;
     const children = node.getChildren(file);
     if (children.length > 0) return children.forEach(visit);
-    if (node.kind >= ts.SyntaxKind.FirstNode && node.kind !== ts.SyntaxKind.EndOfFileToken) return;
-    const start = node.kind === ts.SyntaxKind.JsxText ? node.pos : node.getStart(file);
+    if (node.kind >= SyntaxKind.FirstNode && node.kind !== SyntaxKind.EndOfFile) return;
+    const start = node.kind === SyntaxKind.JsxText ? node.pos : node.getStart(file);
     for (const comment of code.slice(last, start).matchAll(/\/\/.*|\/\*[^]*?\*\//g)) {
       const at = last + comment.index;
       comments.push({ text: comment[0], start: at, end: at + comment[0].length });
     }
     last = node.end;
-    if (node.kind === ts.SyntaxKind.JsxText) {
+    if (node.kind === SyntaxKind.JsxText) {
       // the formatter moves the words of a text from line to line
       for (const word of code.slice(start, node.end).matchAll(/\S+/g)) {
         const at = start + word.index;

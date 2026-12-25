@@ -92,7 +92,27 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import ts from "typescript";
+import type { Node } from "typescript/ast";
+import {
+  isClassDeclaration,
+  isIdentifier,
+  isMethodSignatureDeclaration,
+  isNamespaceExport,
+  isParameterDeclaration,
+  isPropertyDeclaration,
+  isPropertySignatureDeclaration,
+  isVariableDeclaration,
+} from "typescript/ast/is";
+import {
+  API,
+  ElementFlags,
+  ModuleKind,
+  ModuleResolutionKind,
+  SymbolFlags,
+  TypeFlags,
+  type Symbol as TsSymbol,
+  type Type,
+} from "typescript/sync";
 import { createClient, custom, publicActions, testActions, walletActions } from "viem";
 
 import { sidebar } from "../sidebar.mjs";
@@ -505,22 +525,34 @@ for (const entry of entries) {
 
 // The exports of every module, types included, as the type checker resolves them: through
 // `export *`, renames and re-exported namespaces alike.
-const program = ts.createProgram(
-  entries.map((entry) => entry.declarations),
-  {
-    module: ts.ModuleKind.NodeNext,
-    moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    noEmit: true,
-    skipLibCheck: true,
-    types: [],
-  },
-);
-const checker = program.getTypeChecker();
+using api = new API();
+using snapshot = api.createSnapshot({
+  createPrograms: [
+    {
+      rootFiles: entries.map((entry) => entry.declarations),
+      compilerOptions: {
+        module: ModuleKind.NodeNext,
+        moduleResolution: ModuleResolutionKind.NodeNext,
+        noEmit: true,
+        skipLibCheck: true,
+        types: [],
+      },
+    },
+  ],
+});
+const [project] = snapshot.getProjects();
+if (project === undefined) throw new Error("the compiler made no project of the declarations");
+const { program, checker } = project;
 
 /** The symbol of each export of each module, under `Module.export`. */
-const symbols = new Map<string, ts.Symbol>();
-const resolved = (symbol: ts.Symbol) =>
-  symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+const symbols = new Map<string, TsSymbol>();
+const resolved = (symbol: TsSymbol) =>
+  symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+/** The file that declares a symbol first. */
+const fileDeclaring = (symbol: TsSymbol) =>
+  symbol.declarations[0]?.resolve()?.getSourceFile().fileName ?? "";
+/** The types of a union, or the type itself. */
+const eachOf = (type: Type): ReadonlyArray<Type> => (type.isUnionType() ? type.getTypes() : [type]);
 
 /** The types an entry point exports on its own, by entry point: `_` is the only one. */
 const typesOfEntry = new Map<string, string[]>();
@@ -545,8 +577,8 @@ let contractCount = 0;
  * type, it holds definitions, and its module exports each of them alone. A value that fails any
  * of these is reported, never skipped.
  */
-function contractOf(entry: Entry, name: string, target: ts.Symbol): string[] | undefined {
-  if (target.flags & ts.SymbolFlags.Module || target.flags & ts.SymbolFlags.TypeAlias) {
+function contractOf(entry: Entry, name: string, target: TsSymbol): string[] | undefined {
+  if (target.flags & SymbolFlags.Module || target.flags & SymbolFlags.TypeAlias) {
     return undefined;
   }
   const value = runtime.get(entry.specifier)?.[name] as unknown;
@@ -576,7 +608,7 @@ function contractOf(entry: Entry, name: string, target: ts.Symbol): string[] | u
   }
   pathOfModule.set(path, {
     name,
-    file: `./${relative(entry.root, target.declarations?.[0]?.getSourceFile().fileName ?? "").replace(/\.d\.mts$/, ".mjs")}`,
+    file: `./${relative(entry.root, fileDeclaring(target)).replace(/\.d\.mts$/, ".mjs")}`,
   });
   return [
     ...definitions,
@@ -592,7 +624,7 @@ function modulesOf(entry: Entry): Map<string, string[]> {
   const modules = new Map<string, string[]>();
   for (const exported of checker.getExportsOfModule(symbol)) {
     const target = resolved(exported);
-    if (target.flags & ts.SymbolFlags.TypeAlias) {
+    if (target.flags & SymbolFlags.TypeAlias) {
       typesOfEntry.set(entry.specifier, [
         ...(typesOfEntry.get(entry.specifier) ?? []),
         exported.name,
@@ -604,7 +636,7 @@ function modulesOf(entry: Entry): Map<string, string[]> {
       modules.set(exported.name, contract);
       continue;
     }
-    if (!(target.flags & ts.SymbolFlags.Module)) {
+    if (!(target.flags & SymbolFlags.Module)) {
       if (!holdsValues(entry)) {
         throw new Error(`${entry.specifier} exports "${exported.name}", which is not a module`);
       }
@@ -616,7 +648,7 @@ function modulesOf(entry: Entry): Map<string, string[]> {
     }
     const members = checker.getExportsOfModule(target);
     for (const member of members) symbols.set(`${exported.name}.${member.name}`, member);
-    const declarations = target.declarations?.[0]?.getSourceFile().fileName ?? "";
+    const declarations = fileDeclaring(target);
     pathOfModule.set(`${entry.specifier}/${exported.name}`, {
       name: exported.name,
       file: `./${relative(entry.root, declarations).replace(/\.d\.mts$/, ".mjs")}`,
@@ -638,19 +670,19 @@ interface Param {
 }
 
 /** The params of each call signature of a definition, as its declaration names them. */
-function signaturesOf(symbol: ts.Symbol): Param[][] {
+function signaturesOf(symbol: TsSymbol): Param[][] {
   const signatures = checker.getTypeOfSymbol(resolved(symbol)).getCallSignatures();
   return signatures.map((signature) =>
-    signature.parameters.flatMap((parameter): Param[] => {
+    signature.getParameters().flatMap((parameter): Param[] => {
       // The params of a definition are one rest param, a tuple whose labels are their names.
       const type = checker.getTypeOfSymbol(parameter);
-      if (!checker.isTupleType(type)) return [{ name: undefined, optional: false }];
-      const { elementFlags, labeledElementDeclarations } = (type as ts.TupleTypeReference).target;
+      if (!type.isTupleType()) return [{ name: undefined, optional: false }];
+      const { elementFlags, labeledElementDeclarations } = type.getTarget();
       return elementFlags.map((flags, index) => {
-        const name = labeledElementDeclarations?.[index]?.name;
+        const name = labeledElementDeclarations?.[index]?.resolve()?.name;
         return {
-          name: name !== undefined && ts.isIdentifier(name) ? name.text : undefined,
-          optional: (flags & ts.ElementFlags.Optional) !== 0,
+          name: name !== undefined && isIdentifier(name) ? name.text : undefined,
+          optional: (flags & ElementFlags.Optional) !== 0,
         };
       });
     }),
@@ -668,7 +700,7 @@ function documentedParams(page: Page): string[] {
  * alone, that the page documents them under those names. A param is optional when a variant
  * of the definition can be called without it.
  */
-function checkParams(label: string, symbol: ts.Symbol | undefined, page: Page | undefined) {
+function checkParams(label: string, symbol: TsSymbol | undefined, page: Page | undefined) {
   if (symbol === undefined) return;
   const signatures = signaturesOf(symbol);
   if (signatures.some((params) => params.some((param) => param.name === undefined))) {
@@ -935,45 +967,46 @@ const ELSEWHERE = new Set([
  * params only `options` is one: the name of another is not written by who calls.
  */
 const fieldsOf = new Map<string, Set<string>>();
-const addFields = (name: string, symbols: ReadonlyArray<ts.Symbol>) => {
+const addFields = (name: string, symbols: ReadonlyArray<TsSymbol>) => {
   const fields = fieldsOf.get(name) ?? new Set();
   fieldsOf.set(name, fields);
   for (const symbol of symbols) fields.add(symbol.name);
 };
-const declaresFields = (node: ts.Node): void => {
+const declaresFields = (node: Node): void => {
   if (
-    (ts.isPropertySignature(node) ||
-      ts.isPropertyDeclaration(node) ||
-      ts.isMethodSignature(node) ||
-      ts.isVariableDeclaration(node) ||
-      (ts.isParameter(node) && node.name.getText() === "options")) &&
-    ts.isIdentifier(node.name)
+    (isPropertySignatureDeclaration(node) ||
+      isPropertyDeclaration(node) ||
+      isMethodSignatureDeclaration(node) ||
+      isVariableDeclaration(node) ||
+      (isParameterDeclaration(node) && node.name.getText() === "options")) &&
+    isIdentifier(node.name)
   ) {
     const type = checker.getNonNullableType(checker.getTypeAtLocation(node));
     // of a union, what any of its types has
-    for (const each of type.isUnion() ? type.types : [type]) {
+    for (const each of eachOf(type)) {
       addFields(node.name.text, checker.getPropertiesOfType(each));
     }
   }
   // `error.call`: a field of one of the errors
-  if (ts.isClassDeclaration(node) && node.name !== undefined) {
+  if (isClassDeclaration(node) && node.name !== undefined) {
     const properties = checker.getPropertiesOfType(checker.getTypeAtLocation(node));
     if (properties.some(({ name }) => name === "cause" || name === "stack")) {
       addFields("error", properties);
     }
   }
   // `Eth.subscribe.logs`: a module in a module
-  if (ts.isNamespaceExport(node)) {
+  if (isNamespaceExport(node)) {
     const symbol = checker.getSymbolAtLocation(node.name);
     if (symbol !== undefined) {
       addFields(node.name.text, checker.getExportsOfModule(resolved(symbol)));
     }
   }
-  ts.forEachChild(node, declaresFields);
+  node.forEachChild(declaresFields);
 };
-for (const file of program.getSourceFiles()) {
-  if (entries.some(({ root }) => file.fileName.startsWith(join(root, "dist"))))
-    declaresFields(file);
+for (const name of program.getSourceFileNames()) {
+  if (!entries.some(({ root }) => name.startsWith(join(root, "dist")))) continue;
+  const file = program.getSourceFile(name);
+  if (file !== undefined) declaresFields(file);
 }
 
 /**
@@ -1002,17 +1035,17 @@ const VARIABLES: Record<string, ReadonlyArray<string>> = {
   Erc4626: ["token", "vault"],
 };
 /** The fields of the objects of a type, which a Schema declares with no name of their own. */
-const addNested = (type: ts.Type, depth = 0): void => {
-  if (type.isUnion()) return type.types.forEach((each) => addNested(each, depth));
+const addNested = (type: Type, depth = 0): void => {
+  if (type.isUnionType()) return type.getTypes().forEach((each) => addNested(each, depth));
   for (const property of checker.getPropertiesOfType(type)) {
     const inner = checker.getNonNullableType(checker.getTypeOfSymbol(property));
-    for (const each of inner.isUnion() ? inner.types : [inner]) {
+    for (const each of eachOf(inner)) {
       if (checker.isArrayLikeType(each)) {
         const item = each.getNumberIndexType();
         if (item !== undefined && depth < 2) addNested(item, depth + 1);
         continue;
       }
-      if (!(each.flags & ts.TypeFlags.Object) || each.getCallSignatures().length > 0) continue;
+      if (!(each.flags & TypeFlags.Object) || each.getCallSignatures().length > 0) continue;
       addFields(property.name, checker.getPropertiesOfType(each));
       if (depth < 2) addNested(each, depth + 1);
     }
@@ -1024,15 +1057,15 @@ for (const [path, symbol] of symbols) {
   const name = path.split(".").at(-1)!;
   // the type and the value of one name, and what each type of a union has
   const types = [
-    ...(target.flags & ts.SymbolFlags.Type ? [checker.getDeclaredTypeOfSymbol(target)] : []),
-    ...(target.flags & ts.SymbolFlags.Value ? [checker.getTypeOfSymbol(target)] : []),
-  ].flatMap((type) => (type.isUnion() ? type.types : [type]));
+    ...(target.flags & SymbolFlags.Type ? [checker.getDeclaredTypeOfSymbol(target)] : []),
+    ...(target.flags & SymbolFlags.Value ? [checker.getTypeOfSymbol(target)] : []),
+  ].flatMap(eachOf);
   for (const each of [...calledAs(name), ...(VARIABLES[path] ?? [])]) {
     for (const type of types) addFields(each, checker.getPropertiesOfType(type));
   }
-  if (target.flags & ts.SymbolFlags.Type) addNested(checker.getDeclaredTypeOfSymbol(target));
+  if (target.flags & SymbolFlags.Type) addNested(checker.getDeclaredTypeOfSymbol(target));
   // `Tx.Handle.Status`: a type in the namespace of another
-  if (target.flags & ts.SymbolFlags.Namespace) addFields(name, checker.getExportsOfModule(target));
+  if (target.flags & SymbolFlags.Namespace) addFields(name, checker.getExportsOfModule(target));
   // `Tx.send`, and a contract by the name of its module or as a token is called
   const [module = ""] = path.split(".");
   addFields(module, [symbol]);
@@ -1068,7 +1101,7 @@ const hasField = (name: string, field: string) =>
  */
 function variablesOf(fences: string) {
   const variables = new Map<string, Set<string>>();
-  const add = (name: string, type: ts.Type) => {
+  const add = (name: string, type: Type) => {
     const fields = variables.get(name) ?? new Set();
     variables.set(name, fields);
     for (const property of checker.getPropertiesOfType(type)) fields.add(property.name);
@@ -1081,14 +1114,18 @@ function variablesOf(fences: string) {
     for (const signature of checker.getTypeOfSymbol(resolved(symbol)).getCallSignatures()) {
       const type = checker.getReturnTypeOfSignature(signature);
       // what an Effect succeeds with, or the value itself
-      const isEffect = type.symbol?.name === "Effect";
-      const given = isEffect ? checker.getTypeArguments(type as ts.TypeReference)[0] : type;
+      const isEffect = type.getSymbol()?.name === "Effect";
+      const given = isEffect
+        ? type.isTypeReference()
+          ? checker.getTypeArguments(type)[0]
+          : undefined
+        : type;
       if (given !== undefined) add(name, given);
     }
   }
   for (const [, name = "", path = ""] of fences.matchAll(/\b(\w+): ([A-Z]\w*\.\w+)/g)) {
     const symbol = symbols.get(path);
-    if (symbol !== undefined && resolved(symbol).flags & ts.SymbolFlags.Type) {
+    if (symbol !== undefined && resolved(symbol).flags & SymbolFlags.Type) {
       add(name, checker.getDeclaredTypeOfSymbol(resolved(symbol)));
     }
   }

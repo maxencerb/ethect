@@ -1,10 +1,10 @@
 ---
-import { Code } from 'astro:components';
-import PeakIcon from '../PeakIcon.astro';
-import ExampleArt from './ExampleArt.astro';
-import ExampleScene from './ExampleScene.astro';
-import ExampleText from './ExampleText.astro';
-import { runs } from './examples.ts';
+import { Code } from "astro:components";
+import PeakIcon from "../PeakIcon.astro";
+import ExampleArt from "./ExampleArt.astro";
+import ExampleScene from "./ExampleScene.astro";
+import ExampleText from "./ExampleText.astro";
+import { runs } from "./examples.ts";
 ---
 
 <ethect-examples>
@@ -12,8 +12,12 @@ import { runs } from './examples.ts';
   <div class="choices" role="tablist" aria-label="Interactive examples" data-pagefind-ignore>
     {runs.map((run, index) => (
       <button
-        id={`tab-${run.id}`} type="button" role="tab" aria-selected={index === 0}
-        tabindex={index === 0 ? 0 : -1} aria-controls={`panel-${run.id}`}
+        id={`tab-${run.id}`}
+        type="button"
+        role="tab"
+        aria-selected={index === 0}
+        tabindex={index === 0 ? 0 : -1}
+        aria-controls={`panel-${run.id}`}
       >
         <PeakIcon name={run.icon} size={19} />
         {run.label}
@@ -21,64 +25,91 @@ import { runs } from './examples.ts';
     ))}
   </div>
   <div class="panels">
-  {runs.map((run, index) => (
-    <div
-      id={`panel-${run.id}`} role="tabpanel" aria-labelledby={`tab-${run.id}`}
-      tabindex="0" data-inactive={index === 0 ? undefined : ''} data-duration={run.duration}
-    >
-      <h3>{run.title}</h3>
-      <p class="description"><ExampleText text={run.description} /></p>
-      <div class="pair">
-        <div class="program">
-          <div class="bar" data-pagefind-ignore>
-            <PeakIcon name="code" size={17} />
-            {run.file}
-            <button type="button" data-copy aria-label={`Copy ${run.file} code`}>
-              <PeakIcon name="copy" size={17} />
-              <span class="copy-label" aria-live="polite"></span>
-            </button>
+    {runs.map((run, index) => (
+      <div
+        id={`panel-${run.id}`}
+        role="tabpanel"
+        aria-labelledby={`tab-${run.id}`}
+        tabindex="0"
+        data-inactive={index === 0 ? undefined : ""}
+        data-duration={run.duration}
+      >
+        <h3>{run.title}</h3>
+        <p class="description">
+          <ExampleText text={run.description} />
+        </p>
+        <div class="pair">
+          <div class="program">
+            <div class="bar" data-pagefind-ignore>
+              <PeakIcon name="code" size={17} />
+              {run.file}
+              <button type="button" data-copy aria-label={`Copy ${run.file} code`}>
+                <PeakIcon name="copy" size={17} />
+                <span class="copy-label" aria-live="polite"></span>
+              </button>
+            </div>
+            <Code
+              code={run.code}
+              theme="github-dark-dimmed"
+              lang="ts"
+              wrap={null}
+              tabindex="0"
+              aria-label={`${run.api} in TypeScript`}
+            />
           </div>
-          <Code code={run.code} theme="github-dark-dimmed" lang="ts" wrap={null} tabindex="0" aria-label={`${run.api} in TypeScript`} />
+          <div class="player" data-pagefind-ignore>
+            <div class="stage">
+              <ExampleScene story={run.id} />
+            </div>
+            <div class="controls">
+              <b data-status>
+                {run.cues.map(([at, text, line]) => (
+                  <span data-at={at} data-line={line} aria-hidden={at !== 0}>
+                    <ExampleText text={text} />
+                  </span>
+                ))}
+              </b>
+              <button type="button" data-action="Play" aria-label="Play" title="Play">
+                <PeakIcon name="play" class="play" size={17} />
+                <PeakIcon name="pause" class="pause" size={19} />
+              </button>
+              <button type="button" aria-label="Replay" title="Replay" data-replay>
+                <PeakIcon name="retry" size={18} />
+              </button>
+            </div>
+          </div>
         </div>
-        <div class="player" data-pagefind-ignore>
-          <div class="stage">
-            <ExampleScene story={run.id} />
-          </div>
-          <div class="controls">
-            <b data-status>
-              {run.cues.map(([at, text, line]) => (
-                <span data-at={at} data-line={line} aria-hidden={at !== 0}><ExampleText text={text} /></span>
-              ))}
-            </b>
-            <button type="button" data-action="Play" aria-label="Play" title="Play">
-              <PeakIcon name="play" class="play" size={17} />
-              <PeakIcon name="pause" class="pause" size={19} />
-            </button>
-            <button type="button" aria-label="Replay" title="Replay" data-replay>
-              <PeakIcon name="retry" size={18} />
-            </button>
-          </div>
+        <div class="learn">
+          <a href={run.href}>
+            {run.link} <PeakIcon name="arrow" size={17} />
+          </a>
+          <details>
+            <summary>
+              Read the steps <PeakIcon name="chevron" size={16} />
+            </summary>
+            <div class="transcript">
+              <ol>
+                {run.cues.map(([, text]) => (
+                  <li>
+                    <ExampleText text={text} />
+                  </li>
+                ))}
+              </ol>
+              <p>
+                <ExampleText text={run.done} />
+              </p>
+            </div>
+          </details>
+          <p class="note">Simulated values and timings.</p>
         </div>
       </div>
-      <div class="learn">
-        <a href={run.href}>{run.link} <PeakIcon name="arrow" size={17} /></a>
-        <details>
-          <summary>Read the steps <PeakIcon name="chevron" size={16} /></summary>
-          <div class="transcript">
-            <ol>{run.cues.map(([, text]) => <li><ExampleText text={text} /></li>)}</ol>
-            <p><ExampleText text={run.done} /></p>
-          </div>
-        </details>
-        <p class="note">Simulated values and timings.</p>
-      </div>
-    </div>
-  ))}
+    ))}
   </div>
 </ethect-examples>
 
 <script>
-  import { createTimeline } from '../motion/timeline.ts';
-  import { copy } from './copy.ts';
+  import { createTimeline } from "../motion/timeline.ts";
+  import { copy } from "./copy.ts";
 
   class Examples extends HTMLElement {
     connectedCallback() {
@@ -86,12 +117,12 @@ import { runs } from './examples.ts';
       const options = { signal: life.signal };
       const tabs = [...this.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
       const panels = [...this.querySelectorAll<HTMLElement>('[role="tabpanel"]')];
-      const disclosures = [...this.querySelectorAll('details')];
+      const disclosures = [...this.querySelectorAll("details")];
       const clocks = new Map<number, ReturnType<typeof createTimeline>>();
-      let active = tabs.findIndex((tab) => tab.ariaSelected === 'true');
+      let active = tabs.findIndex((tab) => tab.ariaSelected === "true");
 
       const start = async (index: number) => {
-        const { animateExample } = await import('./example-motion.ts');
+        const { animateExample } = await import("./example-motion.ts");
         if (life.signal.aborted || index !== active) return;
         const existing = clocks.get(index);
         if (existing) {
@@ -101,35 +132,48 @@ import { runs } from './examples.ts';
         }
 
         const panel = panels[index];
-        const player = panel.querySelector<HTMLElement>('.player')!;
-        const draw = animateExample(player.querySelector<SVGSVGElement>('.example-scene')!);
-        const toggle = player.querySelector<HTMLButtonElement>('[data-action]')!;
-        const replay = player.querySelector<HTMLButtonElement>('[data-replay]')!;
+        const player = panel.querySelector<HTMLElement>(".player")!;
+        const draw = animateExample(player.querySelector<SVGSVGElement>(".example-scene")!);
+        const toggle = player.querySelector<HTMLButtonElement>("[data-action]")!;
+        const replay = player.querySelector<HTMLButtonElement>("[data-replay]")!;
         const duration = Number(panel.dataset.duration);
-        const cues = [...player.querySelectorAll<HTMLElement>('[data-at]')];
+        const cues = [...player.querySelectorAll<HTMLElement>("[data-at]")];
         const times = cues.map((item) => Number(item.dataset.at));
-        const lines = panel.querySelectorAll('pre .line');
+        const lines = panel.querySelectorAll("pre .line");
         let current = -1;
 
         const clock = createTimeline(player, duration, (time, playing) => {
           draw(time);
           const cue = times.findLastIndex((at) => time >= at);
           if (current !== cue) {
-            cues.forEach((item, i) => { item.ariaHidden = String(i !== cue); });
+            cues.forEach((item, i) => {
+              item.ariaHidden = String(i !== cue);
+            });
             const activeLine = Number(cues[cue].dataset.line);
-            lines.forEach((line, i) => line.toggleAttribute('data-current', i + 1 === activeLine));
+            lines.forEach((line, i) => line.toggleAttribute("data-current", i + 1 === activeLine));
             current = cue;
           }
-          const action = playing ? 'Pause' : 'Play';
+          const action = playing ? "Pause" : "Play";
           if (toggle.dataset.action !== action) {
             toggle.dataset.action = action;
             toggle.title = action;
-            toggle.setAttribute('aria-label', action);
+            toggle.setAttribute("aria-label", action);
           }
-          player.style.setProperty('--progress', String(time / duration));
+          player.style.setProperty("--progress", String(time / duration));
         });
-        toggle.addEventListener('click', () => clock.playing ? clock.pause() : clock.play(), options);
-        replay.addEventListener('click', () => { clock.seek(0); clock.play(); }, options);
+        toggle.addEventListener(
+          "click",
+          () => (clock.playing ? clock.pause() : clock.play()),
+          options,
+        );
+        replay.addEventListener(
+          "click",
+          () => {
+            clock.seek(0);
+            clock.play();
+          },
+          options,
+        );
         clocks.set(index, clock);
         clock.play();
       };
@@ -141,9 +185,9 @@ import { runs } from './examples.ts';
         active = index;
         tabs.forEach((tab, position) => {
           const selected = position === index;
-          tab.setAttribute('aria-selected', String(selected));
+          tab.setAttribute("aria-selected", String(selected));
           tab.tabIndex = selected ? 0 : -1;
-          panels[position].toggleAttribute('data-inactive', !selected);
+          panels[position].toggleAttribute("data-inactive", !selected);
           panels[position].inert = !selected;
         });
         void start(index);
@@ -151,41 +195,52 @@ import { runs } from './examples.ts';
 
       tabs.forEach((tab, index) => {
         panels[index].inert = index !== active;
-        const code = panels[index].querySelector('pre code')!;
-        const button = panels[index].querySelector<HTMLButtonElement>('[data-copy]')!;
-        button.addEventListener('click', () => void copy(code.textContent ?? '', button), options);
-        disclosures[index].addEventListener('toggle', () => {
-          const expanded = disclosures[index].open;
-          for (const details of disclosures) {
-            if (details.open !== expanded) details.open = expanded;
-          }
-        }, options);
-        tab.addEventListener('click', () => select(index), options);
-        tab.addEventListener('keydown', (event) => {
-          const keys: Record<string, number> = {
-            ArrowLeft: (index + tabs.length - 1) % tabs.length,
-            ArrowRight: (index + 1) % tabs.length,
-            Home: 0,
-            End: tabs.length - 1,
-          };
-          if (tabs[0].offsetTop !== tabs[2].offsetTop) {
-            keys.ArrowUp = index >= 2 ? index - 2 : tabs.length - 1;
-            keys.ArrowDown = index === tabs.length - 1 ? 0 : Math.min(index + 2, tabs.length - 1);
-          }
-          const next = keys[event.key];
-          if (next === undefined) return;
-          event.preventDefault();
-          select(next);
-          tabs[next].focus();
-        }, options);
+        const code = panels[index].querySelector("pre code")!;
+        const button = panels[index].querySelector<HTMLButtonElement>("[data-copy]")!;
+        button.addEventListener("click", () => void copy(code.textContent ?? "", button), options);
+        disclosures[index].addEventListener(
+          "toggle",
+          () => {
+            const expanded = disclosures[index].open;
+            for (const details of disclosures) {
+              if (details.open !== expanded) details.open = expanded;
+            }
+          },
+          options,
+        );
+        tab.addEventListener("click", () => select(index), options);
+        tab.addEventListener(
+          "keydown",
+          (event) => {
+            const keys: Record<string, number> = {
+              ArrowLeft: (index + tabs.length - 1) % tabs.length,
+              ArrowRight: (index + 1) % tabs.length,
+              Home: 0,
+              End: tabs.length - 1,
+            };
+            if (tabs[0].offsetTop !== tabs[2].offsetTop) {
+              keys.ArrowUp = index >= 2 ? index - 2 : tabs.length - 1;
+              keys.ArrowDown = index === tabs.length - 1 ? 0 : Math.min(index + 2, tabs.length - 1);
+            }
+            const next = keys[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            select(next);
+            tabs[next].focus();
+          },
+          options,
+        );
       });
 
-      const observer = new IntersectionObserver(([entry]) => {
-        if (entry.intersectionRatio < .35) return;
-        observer.disconnect();
-        void start(active);
-      }, { threshold: .35 });
-      observer.observe(panels[active].querySelector('.player')!);
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry.intersectionRatio < 0.35) return;
+          observer.disconnect();
+          void start(active);
+        },
+        { threshold: 0.35 },
+      );
+      observer.observe(panels[active].querySelector(".player")!);
       this.cleanup = () => {
         observer.disconnect();
         life.abort();
@@ -200,7 +255,7 @@ import { runs } from './examples.ts';
     }
   }
 
-  if (!customElements.get('ethect-examples')) customElements.define('ethect-examples', Examples);
+  if (!customElements.get("ethect-examples")) customElements.define("ethect-examples", Examples);
 </script>
 
 <style>
@@ -226,9 +281,12 @@ import { runs } from './examples.ts';
     box-shadow: 0 3px 8px #20193806;
   }
 
-  .choices::before, .choices button:first-child { grid-area: 1 / 1; }
+  .choices::before,
+  .choices button:first-child {
+    grid-area: 1 / 1;
+  }
   .choices::before {
-    content: '';
+    content: "";
     pointer-events: none;
     border-radius: calc(var(--peak-radius) - 2px);
     background: var(--peak-action);
@@ -237,13 +295,23 @@ import { runs } from './examples.ts';
     transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  .choices:has(:nth-child(2)[aria-selected='true']) { --column: 1; }
-  .choices:has(:nth-child(3)[aria-selected='true']) { --column: 2; }
-  .choices:has(:nth-child(4)[aria-selected='true']) { --column: 3; }
+  .choices:has(:nth-child(2)[aria-selected="true"]) {
+    --column: 1;
+  }
+  .choices:has(:nth-child(3)[aria-selected="true"]) {
+    --column: 2;
+  }
+  .choices:has(:nth-child(4)[aria-selected="true"]) {
+    --column: 3;
+  }
 
-  .choices:has(:nth-child(5)[aria-selected='true']) { --column: 4; }
+  .choices:has(:nth-child(5)[aria-selected="true"]) {
+    --column: 4;
+  }
 
-  button, .learn a, summary {
+  button,
+  .learn a,
+  summary {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
@@ -258,10 +326,16 @@ import { runs } from './examples.ts';
 
   button {
     justify-content: center;
-    transition: color 150ms, background 150ms, transform 180ms ease;
+    transition:
+      color 150ms,
+      background 150ms,
+      transform 180ms ease;
   }
 
-  button:focus-visible, summary:focus-visible, a:focus-visible, [role='tabpanel']:focus-visible {
+  button:focus-visible,
+  summary:focus-visible,
+  a:focus-visible,
+  [role="tabpanel"]:focus-visible {
     outline: 2px solid var(--peak-action);
     outline-offset: 3px;
   }
@@ -272,10 +346,20 @@ import { runs } from './examples.ts';
     border-radius: calc(var(--peak-radius) - 2px);
   }
 
-  .choices button :global(svg), .learn :global(svg) { transition: transform 200ms ease; }
-  .choices button:nth-child(2) :global(svg) { rotate: -45deg; }
-  .choices button[aria-selected='true'] { background: transparent; color: var(--peak-button-ink); }
-  .choices button:active { transform: scale(0.96); }
+  .choices button :global(svg),
+  .learn :global(svg) {
+    transition: transform 200ms ease;
+  }
+  .choices button:nth-child(2) :global(svg) {
+    rotate: -45deg;
+  }
+  .choices button[aria-selected="true"] {
+    background: transparent;
+    color: var(--peak-button-ink);
+  }
+  .choices button:active {
+    transform: scale(0.96);
+  }
 
   button:hover {
     background: var(--peak-mist);
@@ -294,7 +378,7 @@ import { runs } from './examples.ts';
     padding-top: 1.625rem;
   }
 
-  [role='tabpanel'] {
+  [role="tabpanel"] {
     display: grid;
     grid-area: 1 / 1 / 5 / 2;
     grid-template-columns: minmax(0, 1fr);
@@ -317,7 +401,9 @@ import { runs } from './examples.ts';
     letter-spacing: -0.035em;
   }
 
-  p { margin: 0; }
+  p {
+    margin: 0;
+  }
 
   .description {
     max-width: 52rem;
@@ -361,9 +447,17 @@ import { runs } from './examples.ts';
     gap: 0;
   }
 
-  .bar button:hover { color: white; background: #ffffff12; }
-  .bar button:focus-visible { outline-color: white; outline-offset: -2px; }
-  .bar button[data-copied] :global(svg) { display: none; }
+  .bar button:hover {
+    color: white;
+    background: #ffffff12;
+  }
+  .bar button:focus-visible {
+    outline-color: white;
+    outline-offset: -2px;
+  }
+  .bar button[data-copied] :global(svg) {
+    display: none;
+  }
 
   .program :global(pre) {
     padding: 1.125rem;
@@ -376,17 +470,35 @@ import { runs } from './examples.ts';
     background: transparent !important;
   }
 
-  .program :global(code) { font: inherit; }
-  .program :global(.line) { border-radius: .2em; }
+  .program :global(code) {
+    font: inherit;
+  }
+  .program :global(.line) {
+    border-radius: 0.2em;
+  }
   .program :global(.line[data-current]) {
     background: #a489ff20;
-    box-shadow: .35em 0 #a489ff20, -.35em 0 #a489ff20, -.52em 0 #ac95ff;
+    box-shadow:
+      0.35em 0 #a489ff20,
+      -0.35em 0 #a489ff20,
+      -0.52em 0 #ac95ff;
   }
   @media (prefers-reduced-motion: no-preference) {
-    .program :global(.line) { transition: background-color .18s, box-shadow .18s; }
-    [data-at][aria-hidden='false'] { animation: cue .18s ease-out; }
+    .program :global(.line) {
+      transition:
+        background-color 0.18s,
+        box-shadow 0.18s;
+    }
+    [data-at][aria-hidden="false"] {
+      animation: cue 0.18s ease-out;
+    }
   }
-  @keyframes cue { from { opacity: .4; transform: translateY(3px); } }
+  @keyframes cue {
+    from {
+      opacity: 0.4;
+      transform: translateY(3px);
+    }
+  }
 
   .player {
     container-type: inline-size;
@@ -415,7 +527,7 @@ import { runs } from './examples.ts';
   }
 
   .controls::before {
-    content: '';
+    content: "";
     position: absolute;
     inset: -2px 0 auto;
     height: 3px;
@@ -431,8 +543,12 @@ import { runs } from './examples.ts';
     margin-right: auto;
   }
 
-  [data-at] { grid-area: 1 / 1; }
-  [data-at][aria-hidden='true'] { visibility: hidden; }
+  [data-at] {
+    grid-area: 1 / 1;
+  }
+  [data-at][aria-hidden="true"] {
+    visibility: hidden;
+  }
 
   .controls button {
     flex: none;
@@ -442,9 +558,13 @@ import { runs } from './examples.ts';
     border-radius: 50%;
   }
 
-  button[data-action]:hover { background: color-mix(in srgb, var(--peak-action) 86%, var(--peak-ink)); }
-  [data-action]:not([data-action='Play']) :global(.play),
-  [data-action]:not([data-action='Pause']) :global(.pause) { display: none; }
+  button[data-action]:hover {
+    background: color-mix(in srgb, var(--peak-action) 86%, var(--peak-ink));
+  }
+  [data-action]:not([data-action="Play"]) :global(.play),
+  [data-action]:not([data-action="Pause"]) :global(.pause) {
+    display: none;
+  }
 
   .learn {
     display: grid;
@@ -456,7 +576,8 @@ import { runs } from './examples.ts';
     color: var(--peak-text);
   }
 
-  .learn a, summary {
+  .learn a,
+  summary {
     justify-content: center;
     min-height: 2.75rem;
     border: 1px solid var(--peak-line);
@@ -465,7 +586,10 @@ import { runs } from './examples.ts';
     background: var(--peak-paper);
     box-shadow: 0 2px 3px #20193805;
     text-decoration: none;
-    transition: border-color 150ms, color 150ms, transform 180ms ease;
+    transition:
+      border-color 150ms,
+      color 150ms,
+      transform 180ms ease;
   }
 
   .learn a {
@@ -475,19 +599,45 @@ import { runs } from './examples.ts';
   }
 
   @media (hover: hover) {
-    .choices button:hover :global(svg) { transform: translateY(-2px) scale(1.09); }
-    .learn a:hover, summary:hover { border-color: var(--peak-action); color: var(--peak-action); }
-    .learn a:hover :global(svg) { transform: translateX(3px); }
+    .choices button:hover :global(svg) {
+      transform: translateY(-2px) scale(1.09);
+    }
+    .learn a:hover,
+    summary:hover {
+      border-color: var(--peak-action);
+      color: var(--peak-action);
+    }
+    .learn a:hover :global(svg) {
+      transform: translateX(3px);
+    }
   }
 
-  .learn a:active, summary:active { transform: scale(0.97); }
-  .learn details { display: contents; }
-  .learn details:not([open])::details-content { display: none; }
-  .learn details[open]::details-content { display: contents; }
-  summary { list-style: none; }
-  summary::-webkit-details-marker { display: none; }
-  details[open] summary { color: var(--peak-action); border-color: var(--peak-action); }
-  details[open] summary :global(svg) { transform: rotate(180deg); }
+  .learn a:active,
+  summary:active {
+    transform: scale(0.97);
+  }
+  .learn details {
+    display: contents;
+  }
+  .learn details:not([open])::details-content {
+    display: none;
+  }
+  .learn details[open]::details-content {
+    display: contents;
+  }
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  details[open] summary {
+    color: var(--peak-action);
+    border-color: var(--peak-action);
+  }
+  details[open] summary :global(svg) {
+    transform: rotate(180deg);
+  }
   .transcript {
     order: 1;
     grid-column: 1 / -1;
@@ -533,27 +683,65 @@ import { runs } from './examples.ts';
     color: var(--peak-ink);
   }
 
-  .note { grid-area: 1 / 3; justify-self: end; font-size: 0.8125rem; }
+  .note {
+    grid-area: 1 / 3;
+    justify-self: end;
+    font-size: 0.8125rem;
+  }
 
-  ethect-examples:not(:defined) :is(.controls, .choices, [data-copy]) { visibility: hidden; }
+  ethect-examples:not(:defined) :is(.controls, .choices, [data-copy]) {
+    visibility: hidden;
+  }
   @media (scripting: none) {
-    .panels, [role='tabpanel'] { display: block; }
-    [role='tabpanel'] { margin-bottom: 2rem; }
-    [data-inactive] { visibility: visible; opacity: 1; pointer-events: auto; }
-    .choices, .controls, [data-copy] { display: none; }
+    .panels,
+    [role="tabpanel"] {
+      display: block;
+    }
+    [role="tabpanel"] {
+      margin-bottom: 2rem;
+    }
+    [data-inactive] {
+      visibility: visible;
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .choices,
+    .controls,
+    [data-copy] {
+      display: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .controls button { display: none; }
-    .choices::before, button, .learn a, summary, [role='tabpanel'],
-    .choices button :global(svg), .learn :global(svg) { transition: none; }
-    .choices button:active, .learn a:active, summary:active,
-    .choices button:hover :global(svg), .learn a:hover :global(svg) { transform: none; }
+    .controls button {
+      display: none;
+    }
+    .choices::before,
+    button,
+    .learn a,
+    summary,
+    [role="tabpanel"],
+    .choices button :global(svg),
+    .learn :global(svg) {
+      transition: none;
+    }
+    .choices button:active,
+    .learn a:active,
+    summary:active,
+    .choices button:hover :global(svg),
+    .learn a:hover :global(svg) {
+      transform: none;
+    }
   }
 
   @media (forced-colors: active) {
-    .choices button[aria-selected='true'] { outline: 2px solid Highlight; }
-    .stage, .program { forced-color-adjust: none; }
+    .choices button[aria-selected="true"] {
+      outline: 2px solid Highlight;
+    }
+    .stage,
+    .program {
+      forced-color-adjust: none;
+    }
   }
 
   @media (max-width: 65rem) {
@@ -561,42 +749,108 @@ import { runs } from './examples.ts';
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: max-content minmax(0, 1fr);
     }
-    .player { order: -1; }
-    .program :global(pre) { font-size: 0.8125rem; }
-    .choices button { font-size: .8125rem; gap: .3rem; }
-    .choices button :global(svg) { width: 1rem; }
+    .player {
+      order: -1;
+    }
+    .program :global(pre) {
+      font-size: 0.8125rem;
+    }
+    .choices button {
+      font-size: 0.8125rem;
+      gap: 0.3rem;
+    }
+    .choices button :global(svg) {
+      width: 1rem;
+    }
   }
   @media (max-width: 49rem) {
-    .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .choices:has(:nth-child(3)[aria-selected='true']) { --column: 0; --row: 1; }
-    .choices:has(:nth-child(4)[aria-selected='true']) { --column: 1; --row: 1; }
-    .choices::before { transition-property: none; }
-    .choices button:last-child { grid-column: 1 / -1; }
-    .choices:has(:nth-child(5)[aria-selected='true']) { --column: 0; --row: 2; }
-    .choices:has(:nth-child(5)[aria-selected='true'])::before { width: calc(200% + var(--gap)); }
-    .choices button { font-size: 0.875rem; min-height: 2.75rem; }
-    .transcript ol { grid-template-columns: minmax(0, 1fr); }
+    .choices {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .choices:has(:nth-child(3)[aria-selected="true"]) {
+      --column: 0;
+      --row: 1;
+    }
+    .choices:has(:nth-child(4)[aria-selected="true"]) {
+      --column: 1;
+      --row: 1;
+    }
+    .choices::before {
+      transition-property: none;
+    }
+    .choices button:last-child {
+      grid-column: 1 / -1;
+    }
+    .choices:has(:nth-child(5)[aria-selected="true"]) {
+      --column: 0;
+      --row: 2;
+    }
+    .choices:has(:nth-child(5)[aria-selected="true"])::before {
+      width: calc(200% + var(--gap));
+    }
+    .choices button {
+      font-size: 0.875rem;
+      min-height: 2.75rem;
+    }
+    .transcript ol {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   @media (max-width: 41rem) {
-    .learn { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
-    .learn a, summary { font-size: 0.8125rem; gap: 0.375rem; }
-    .note { grid-area: auto / 1 / auto / -1; justify-self: center; }
-    .transcript { padding: 1rem; }
+    .learn {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+    .learn a,
+    summary {
+      font-size: 0.8125rem;
+      gap: 0.375rem;
+    }
+    .note {
+      grid-area: auto / 1 / auto / -1;
+      justify-self: center;
+    }
+    .transcript {
+      padding: 1rem;
+    }
   }
 
   @media (max-width: 32rem) {
-    .panels { padding-top: 1.25rem; }
-    .choices { --gap: 0.25rem; }
-    .choices button { gap: 0.3125rem; font-size: 0.8125rem; }
-    .description { font-size: 0.9375rem; }
-    .pair { margin-top: 1rem; gap: 0.75rem; }
-    .controls { gap: 0.375rem; padding: 0.5rem 0.625rem; font-size: 0.875rem; }
-    .program :global(pre) { font-size: 0.75rem; padding: 0.875rem; }
+    .panels {
+      padding-top: 1.25rem;
+    }
+    .choices {
+      --gap: 0.25rem;
+    }
+    .choices button {
+      gap: 0.3125rem;
+      font-size: 0.8125rem;
+    }
+    .description {
+      font-size: 0.9375rem;
+    }
+    .pair {
+      margin-top: 1rem;
+      gap: 0.75rem;
+    }
+    .controls {
+      gap: 0.375rem;
+      padding: 0.5rem 0.625rem;
+      font-size: 0.875rem;
+    }
+    .program :global(pre) {
+      font-size: 0.75rem;
+      padding: 0.875rem;
+    }
   }
 
   @media (max-width: 22rem) {
-    .choices :global(svg) { display: none; }
-    .learn { grid-template-columns: minmax(0, 1fr); }
+    .choices :global(svg) {
+      display: none;
+    }
+    .learn {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>
