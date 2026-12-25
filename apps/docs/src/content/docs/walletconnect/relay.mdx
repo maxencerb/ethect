@@ -229,7 +229,7 @@ A message may come twice, and so may one this program published. `receive` tells
   <Phase when="nothing was heard for 30 seconds">
     <Request to="other" label="the relay">a question. With no answer in 10 seconds, a new socket is opened</Request>
   </Phase>
-  <Phase when="the machine slept, or the network is back">
+  <Phase when="the machine slept, its clock was set back, or the network is back">
     <Request to="other" label="the relay">a new socket at once: the old one may be dead</Request>
   </Phase>
   <Phase when="the browser stops the page">
