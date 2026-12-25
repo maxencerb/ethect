@@ -92,6 +92,10 @@ wallet the same store at each start: without it, a request that was done could b
 
 The same on another [`Relay`](/walletconnect/relay/). The app has to be on it as well.
 
+It also lets your page read [`Relay.state`](/walletconnect/relay/#state), with `Layer.provideMerge`: `Wallet.layer` keeps
+its relay to itself. Choose before you publish: the relay takes the two for different clients. In a wallet that
+goes from `Wallet.layer` to `Relay.reown`, the sessions there are hear nothing more, and each app connects again.
+
 To run an app and a wallet in one program over [`Relay.webSocket`](/walletconnect/relay/#websocket), give each
 its own store with `KeyValueStore.prefix`. With one store, the relay takes them for the same client and delivers
 nothing between them. [`Relay.memory`](/walletconnect/relay/#memory) needs only one.
