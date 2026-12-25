@@ -61,8 +61,11 @@ export const stopped = (all: () => ReadonlyArray<Alive>): Effect.Effect<boolean>
     });
   });
 
-/** Does something when its turn comes. */
-export type Turns = <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+/** Does something when its turn comes: once there is a place for it, or as many as it `takes`. */
+export type Turns = <A, E, R>(
+  work: Effect.Effect<A, E, R>,
+  takes?: number,
+) => Effect.Effect<A, E, R>;
 
 /** Turns for so many at a time. One who was stopped gives its turn to who waits. */
 export const turns = (atOnce: number): Turns => {
@@ -80,9 +83,9 @@ export const turns = (atOnce: number): Turns => {
         Effect.sync(() => holders.delete(mine)),
       );
     });
-  return (work) =>
+  return (work, takes = 1) =>
     Effect.suspend(() => {
-      if (holders.size === 0) return semaphore.withPermit(held(work));
+      if (holders.size === 0) return semaphore.withPermits(takes)(held(work));
       let isWaiting = true;
       const mine = Effect.suspend(() => {
         isWaiting = false;
@@ -93,6 +96,6 @@ export const turns = (atOnce: number): Turns => {
         stopped(() => [...holders]),
         { while: () => isWaiting },
       );
-      return Effect.andThen(Effect.forkChild(looking), semaphore.withPermit(mine));
+      return Effect.andThen(Effect.forkChild(looking), semaphore.withPermits(takes)(mine));
     });
 };

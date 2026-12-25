@@ -199,6 +199,8 @@ account loses its code:
 
 - **They take turns.** `Delegation.revoke`, `Delegation.set` and `Tx.delegate` go out after the batches
   before them, and before those after them. So does an authorization of the account in `fields`.
+  A batch whose request [the server stopped](/reference/signer/nonces/#a-send-that-its-server-stopped)
+  gives its turn back.
 - **After a revoke, a batch delegates again**, also when the node has not seen the revoke yet. After
   another contract, it is refused, as when the account runs that contract already.
 - **A change with a nonce you set is refused below a batch that waits**, with `Tx.Unsupported` `Signing`.
