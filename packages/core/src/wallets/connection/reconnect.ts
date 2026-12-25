@@ -305,7 +305,10 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   /** With none, the page waits for nothing: the host is in the list, or it comes later. */
   const anew = Effect.fnUntraced(function* (from: Disconnected) {
     const host = hostIn(yield* wallets.get);
-    return { host: host === undefined ? "none" : yield* enter(from, host) } satisfies Found;
+    const heard: Host = host === undefined ? "none" : yield* enter(from, host);
+    // Missed by an earlier one, it is waited for still.
+    const late = missing?.from === from ? { late: missing.late } : undefined;
+    return { host: heard, ...late } satisfies Found;
   });
 
   /**
@@ -376,8 +379,11 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
 
   /** Waits for what a reconnection has not heard of, for as long as nothing else is connected. */
   const late = yield* FiberHandle.make();
-  const watch = (from: Disconnected, { host, late: remembered }: Found) =>
-    FiberHandle.run(
+  /** The remembered wallet that is waited for, and the state it was missed in. */
+  let missing: { readonly from: Disconnected; readonly late: Wanted } | undefined;
+  const watch = (from: Disconnected, { host, late: remembered }: Found) => {
+    missing = remembered && { from, late: remembered };
+    return FiberHandle.run(
       late,
       Effect.raceFirst(
         Effect.andThen(host === "heard" ? Effect.void : lateHost(from, host), Effect.never),
@@ -389,6 +395,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
             ),
       ),
     );
+  };
 
   /**
    * Asks the wallet the user was picking when the page closed. Gives what is left to do, or

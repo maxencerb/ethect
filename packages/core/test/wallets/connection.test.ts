@@ -1207,6 +1207,52 @@ describe("Connection.reconnect: a remembered wallet that is late", () => {
     }).pipe(node()),
   );
 
+  it.effect("is waited for still when the app reconnects again", () =>
+    Effect.gen(function* () {
+      const { provider, wake } = yield* slow();
+      yield* Effect.gen(function* () {
+        yield* opened;
+        yield* Connection.reconnect;
+        yield* Connection.reconnect;
+        yield* TestClock.adjust("1 hour");
+        yield* wake;
+        assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice]));
+        // Disconnected by its user, it is not.
+        yield* Connection.disconnect;
+        yield* Connection.reconnect;
+        yield* turn;
+        assert.deepStrictEqual(yield* Connection.get, leftTestWallet);
+      }).pipe(app({ initial: stored }, Wallets.of([listed("test.wallet", provider)])));
+    }),
+  );
+
+  it.effect("leaves the prompt of the wallet around the page alone", () =>
+    Effect.gen(function* () {
+      const source = yield* announcing;
+      const { provider, wake } = yield* slow();
+      const approved = yield* Deferred.make<void>();
+      const host = scripted({
+        eth_accounts: gives([]),
+        eth_requestAccounts: () => Effect.as(Deferred.await(approved), [bob]),
+        eth_chainId: gives("0x1"),
+      });
+      yield* Effect.gen(function* () {
+        yield* source.announce(listed("test.wallet", provider));
+        yield* opened;
+        yield* source.announce({ ...listed("host.wallet", host), host: true });
+        yield* turn;
+        const connecting = { _tag: "Connecting", wallet: "host.wallet" } as const;
+        assert.deepStrictEqual(yield* Connection.get, connecting);
+        yield* wake;
+        assert.deepStrictEqual(yield* Connection.get, connecting);
+        yield* Deferred.succeed(approved, undefined);
+        yield* turn;
+        const hosted = { ...connectedTo("host.wallet", [bob]), host: true };
+        assert.deepStrictEqual<unknown>(yield* Connection.get, hosted);
+      }).pipe(app({ initial: stored }, source.layer));
+    }),
+  );
+
   it.effect("does not undo what the user did since", () =>
     Effect.gen(function* () {
       const other = scripted({ eth_requestAccounts: gives([bob]), eth_chainId: gives("0x1") });
