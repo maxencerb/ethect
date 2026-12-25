@@ -18,16 +18,9 @@ const PaymentForm = Validation.make({
 });
 const empty = PaymentForm.init({ to: "", amount: "" });
 
-/** What the page needs of a wallet. The rest of it is functions, which no message holds. */
-const Listed = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  icon: Schema.optionalKey(Schema.String),
-});
-
 /** What happened. The person, the wallets, the chain and the commands below all say it so. */
 export const PayMessage = UiSchema.TaggedEnum({
-  FoundWallets: { wallets: Schema.Array(Listed) },
+  FoundWallets: { wallets: Schema.Array(Wallets.Info) },
   ChangedAccount: { account: Schema.NullOr(Address.schema) },
   ReadBalance: { balance: Schema.BigInt },
   LostNetwork: {},
@@ -60,8 +53,8 @@ export class Connect extends Command.Service<Connect>()("pay/Connect", {
   static readonly layer = this.toLayer(
     using(({ id }) =>
       Effect.gen(function* () {
-        const wallet = (yield* Wallets.get).find((wallet) => wallet.id === id);
-        if (wallet) yield* Connection.connect(wallet);
+        const wallet = yield* Wallets.find(id);
+        if (Option.isSome(wallet)) yield* Connection.connect(wallet.value);
       }).pipe(
         Effect.match({
           onSuccess: () => PayMessage.SucceededConnect(),
@@ -154,7 +147,7 @@ const focusTitle = HtmlCommand.focus(Title, () => Component.noop);
 export const PayNoDeps = Html.component({
   name: "Pay",
   model: Schema.Struct({
-    wallets: Schema.Array(Listed),
+    wallets: Schema.Array(Wallets.Info),
     account: Schema.NullOr(Address.schema),
     /** `null` until the node answered. */
     balance: Schema.NullOr(Schema.BigInt),
@@ -180,7 +173,10 @@ export const PayNoDeps = Html.component({
   subscriptions: ({ model: { account } }) => [
     Subscription.make(
       "wallets",
-      Wallets.changes.pipe(Stream.map((wallets) => PayMessage.FoundWallets({ wallets }))),
+      // A message holds data, and a wallet is functions: `info` is what a page shows of one.
+      Wallets.changes.pipe(
+        Stream.map((wallets) => PayMessage.FoundWallets({ wallets: wallets.map(Wallets.info) })),
+      ),
     ),
     Subscription.make(
       "account",

@@ -36,7 +36,7 @@ const WalletConnectLive = WalletConnect.layer({
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   // The wallets of the browser first, then WalletConnect.
-  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
   Layer.provideMerge(WalletConnectLive),
   Layer.provideMerge(Transport.layer(mainnet)),
 );
@@ -146,14 +146,15 @@ export function Connected({
 wrong project id.
 
 ```ts
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { Connection, type Wallets } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
 
 const connect = (wallet: Wallets.Wallet) =>
   Connection.connect(wallet).pipe(
     Effect.catchTag("SignerError", (error) => {
-      switch (WalletConnect.reasonOf(error)?._tag) {
+      const reason = Option.getOrUndefined(WalletConnect.reasonOf(error));
+      switch (reason?._tag) {
         case "NoAnswer":
           return Effect.succeed("The code is too old: show a new one");
         case "Unreachable":

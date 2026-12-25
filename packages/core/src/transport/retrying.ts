@@ -1,11 +1,11 @@
 /**
  * What `Transport.fallback` and `Transport.weighted` share: a request goes to one member
- * first, then to the others in the order of the list while `when` says that a failure is the
- * node's.
+ * first, then to the others in the order of the list as long as `while` says that a failure is
+ * the node's.
  *
  * ```text
  * a member fails, and      it cools down, and the next one is asked
- * `when` says so
+ * `while` says so
  * it lacks the method      the next one is asked, and it does not cool down: it is there for the rest
  * a member cooling down    is asked after those that are not, and still asked when no
  *                          other answers
@@ -25,7 +25,7 @@
  * `eth_sendUserOperation`. A member that gave no answer may have what it was given, and then what
  * another one refuses says nothing of it: its failure stays the result, unless one after it takes
  * the same. `signer/refusals.ts` tells a refusal from no answer, here and for the signer. What is
- * not known to be a refusal is no answer: the next one is asked, unless a `when` of the program
+ * not known to be a refusal is no answer: the next one is asked, unless a `while` of the program
  * says otherwise. A transaction that was not mined in the time `eth_sendRawTransactionSync` was
  * given is in the pool: nobody else is asked.
  */
@@ -89,7 +89,7 @@ export const retrying = (
         const isLost = given && isSend && !isRefusal(error, request.method);
         const silent = isLost || (!isSend && error.reason._tag === "Timeout") ? error : undefined;
         const last = isLost && !isUnknown(error) ? error : (kept ?? silent);
-        const isNext = options?.when?.(error) ?? (isLost || isNodeFailure(error));
+        const isNext = options?.while?.(error) ?? (isLost || isNodeFailure(error));
         // A member on another chain is a mistake in the list, and no failure of a node.
         if (isMismatch(error) || !isNext) {
           return Effect.fail((isSend ? last : undefined) ?? error);

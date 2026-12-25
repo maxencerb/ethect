@@ -39,7 +39,7 @@ const optional = <A, E, R>(read: Effect.Effect<A, E, R>) =>
 // The account of the cookie, its name and what it holds, or nothing.
 const header = Effect.gen(function* () {
   const state = yield* Connection.get;
-  const account = state.status === "reconnecting" ? state.accounts[0] : undefined;
+  const account = state._tag === "Reconnecting" ? state.accounts[0] : undefined;
   if (account === undefined) return undefined;
   const [name, onMainnet, onBase] = yield* Effect.all(
     [

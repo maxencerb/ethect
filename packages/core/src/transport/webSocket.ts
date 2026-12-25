@@ -6,8 +6,8 @@ import * as Liveness from "./liveness.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
-import { named, reveal, sealing, type Url } from "./url.ts";
-import { constructing } from "./webSocketConstructor.ts";
+import { asked, named, reveal, sealing, type Url } from "./url.ts";
+import { platform, WebSocketConstructor } from "./webSocketConstructor.ts";
 
 /**
  * The same transport, whose failures do not hold its URL: those of a call and
@@ -50,6 +50,37 @@ const sealed =
       }),
     );
   };
+
+type Construct = Socket.WebSocketConstructor["Service"];
+
+/**
+ * A constructor that sends the user and the password of a URL, `wss://user:password@host`. The one of
+ * Node leaves them out with no word. It takes headers in the place of the protocols, as those of Bun
+ * and Deno do, and they are the `Authorization` header there. A browser throws on headers: it is
+ * given the URL as it is. So is the constructor of a program.
+ */
+const authorized =
+  (construct: Construct): Construct =>
+  (at, protocols) => {
+    const { authorization, url } = asked(at);
+    if (authorization === undefined || construct !== platform) return construct(at, protocols);
+    try {
+      return new globalThis.WebSocket(url, { headers: { authorization } } as unknown as string);
+    } catch {
+      return construct(at, protocols);
+    }
+  };
+
+/** Gives the constructor of the reference to what asks Effect's service for one. */
+const constructing = <A, E, R>(
+  sockets: Layer.Layer<A, E, R>,
+): Layer.Layer<A, E, Exclude<R, Socket.WebSocketConstructor>> =>
+  // made at each call: a layer kept in a constant is built once for a whole program, with the
+  // constructor of the first part of it that asks
+  Layer.provide(
+    sockets,
+    Layer.effect(Socket.WebSocketConstructor)(Effect.map(WebSocketConstructor, authorized)),
+  );
 
 /** The layer of the WebSocket transport: the node at `url`, whatever its chain. */
 export const layer = (

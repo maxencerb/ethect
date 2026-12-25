@@ -24,6 +24,7 @@ import { SignOnly } from "@ethect/core";
 | [`SignOnly.make(account)`](/reference/sign-only/make/) | layer | An account that signs messages and typed data itself. |
 | [`SignOnly.wallet(provider, options?)`](/reference/sign-only/wallet/) | layer | An EIP-1193 wallet. |
 | [`SignOnly.connected(options?)`](/reference/sign-only/connected/) | layer | The wallet the app is connected to, whichever it is at the time. |
+| [`SignOnly.page({ wallets })`](/reference/sign-only/page/) | layer | The wallets of a page: the list, the connection and this signer. |
 | [`SignOnly.Account`](/reference/sign-only/make/#signonlyaccount) | type | What `SignOnly.make` takes: an `address`, `signMessage` and `signTypedData`. |
 
 ## Usage
@@ -72,6 +73,7 @@ To send, build the signer with `Signer`: each of its constructors provides what 
 | [`SignOnly.make(account)`](/reference/sign-only/make/) | [`Signer.make(account, options?)`](/reference/signer/make/) | the same, and `signTransaction` of the account |
 | [`SignOnly.wallet(provider, options?)`](/reference/sign-only/wallet/) | [`Signer.wallet(provider, options?)`](/reference/signer/wallet/) | the capabilities, their timeout, and what listens for them |
 | [`SignOnly.connected(options?)`](/reference/sign-only/connected/) | [`Signer.connected(options?)`](/reference/signer/connected/) | the same |
+| [`SignOnly.page({ wallets })`](/reference/sign-only/page/) | [`Connection.page({ wallets })`](/reference/connection/page/) | the same |
 
 There is no `SignOnly.all`: [`Signer.all`](/reference/signer/all/) gathers signers that send,
 and a layer of `SignOnly` given to it does not compile.

@@ -6,7 +6,7 @@ import { Reader } from "../call/Reader.ts";
 import { register, silence } from "../internal/chain.ts";
 import { checked } from "./checked.ts";
 import { closedOf } from "./closed.ts";
-import { type Connected, isConnected, nodeOf, nowhere } from "./connector.ts";
+import { called, type Connected, isConnected, nodeOf, nowhere } from "./connector.ts";
 import { checking, type Here, hereOf } from "./here.ts";
 import * as Http from "./http.ts";
 import { Subscriptions, Transport } from "./service.ts";
@@ -39,7 +39,7 @@ export const publicly = (chain: Chain.Any): Connected => {
   if (url !== undefined) return Http.http(url)(chain);
   return nowhere(
     chain,
-    `Chain ${chain.id} has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))`,
+    `${called(chain)} has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))`,
   );
 };
 
@@ -113,9 +113,11 @@ const onChain = (
   );
 
 /**
- * Layer: one chain, as the `Transport` of an app on that chain alone, with `Subscriptions` when its
- * transport can push, and no reader. A chain that was given no transport is reached over HTTP, at
- * its first public URL. For a program that reads no contract, or one that picks its reader:
+ * Layer: one chain and its node, with no reader. With no URL, `Transport.bare(mainnet)` asks a public
+ * node that somebody else runs, the first of `mainnet.rpc.http`.
+ *
+ * It is the `Transport` of an app on that chain alone, with `Subscriptions` when it can push. For a
+ * program that reads no contract, or one that picks its reader:
  * `Layer.merge(Transport.bare(chain), Call.direct)`.
  *
  * No request is made when the layer is built. The node is asked `eth_chainId` with the first
@@ -131,9 +133,12 @@ export const bare = <const Entry extends Chain.Chain | Connected<any, any>>(
 const reads = Layer.succeed(Reader)(complete(batched));
 
 /**
- * Layer: one chain, as `Transport.bare` gives it, and the reader that batches: a call run as an
- * effect, `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives. What most programs
- * want.
+ * Layer: one chain and its node, `Transport.layer(mainnet.pipe(Transport.http(url)))`. With no URL,
+ * `Transport.layer(mainnet)` asks a public node that somebody else runs, the first of
+ * `mainnet.rpc.http`: it takes few requests, and it is for trying something.
+ *
+ * It is `Transport.bare` and the reader that batches: a call run as an effect,
+ * `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives. What most programs want.
  *
  * No request is made when the layer is built. The node is asked `eth_chainId` with the first
  * request: one on another chain fails every request. The layer fails with
@@ -145,8 +150,8 @@ export const layer = <const Entry extends Chain.Chain | Connected<any, any>>(
   Layer.merge(bare(chain), reads);
 
 /**
- * Layer: every chain of an app, and the reader that batches. A chain that was given no transport is
- * reached over HTTP, at its first public URL. Each transport is built the first time its chain
+ * Layer: every chain of an app, and the reader that batches. A chain given with no URL asks a public
+ * node that somebody else runs, the first of its `rpc.http`. Each transport is built the first time its chain
  * is used, and kept: its node is asked `eth_chainId` with its first request. Of two entries with
  * one id, the last is the chain. `Transport.on(chain)` picks the chain of what it is piped on.
  */
@@ -177,7 +182,7 @@ export const bareChains = <const Entries extends ReadonlyArray<Chain.Chain | Con
       /** The transport of a chain that is used after the layer was released: it says so. */
       const over = (chain: Chain.Any) =>
         Context.make(Transport, { request: () => Effect.fail(closedOf(chain)) });
-      const given = byId.size === 0 ? "no chain" : [...byId.keys()].join(", ");
+      const given = byId.size === 0 ? "no chain" : [...byId.values()].map(called).join(", ");
       return Chains.of({
         get: (chainId) =>
           byId.has(chainId)

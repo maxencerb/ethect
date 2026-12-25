@@ -44,7 +44,7 @@ const Coinbase = CoinbaseWallet.layer({ metadata, chains: [base, mainnet] }).pip
 
 export const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, CoinbaseWallet.wallets])),
   Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
 );

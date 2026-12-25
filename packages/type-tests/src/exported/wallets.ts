@@ -13,3 +13,7 @@ export const named = <const Name extends string>(name: Name) => ({
   read: (cookies: string | null | undefined) => Connection.fromCookie(cookies, { name }),
   write: (state: Connection.State) => Connection.toCookie(state, { name }),
 });
+
+// The wallets of a page, over a source that is given.
+export const page = <E, R>(wallets: Parameters<typeof Connection.page<E, R>>[0]["wallets"]) =>
+  Connection.page({ wallets, remember: { name: "wallet" } });

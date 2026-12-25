@@ -7,7 +7,7 @@ const App = () => {
   const [state, setState] = useState<State>(initial);
   const [said, setSaid] = useState("");
   useEffect(() => follow((part) => setState((last) => ({ ...last, ...part }))), []);
-  if (state.connection.status !== "connected") {
+  if (state.connection._tag !== "Connected") {
     return state.wallets.map((wallet) =>
       h("button", { key: wallet.id, onClick: () => connect(wallet) }, wallet.name),
     );

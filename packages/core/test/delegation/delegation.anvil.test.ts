@@ -6,6 +6,7 @@ import {
   Call,
   Delegation,
   type Hex,
+  RpcError,
   Signature,
   Signer,
   SignOnly,
@@ -13,7 +14,7 @@ import {
   Transport,
   Tx,
 } from "../../src/index.ts";
-import { Anvil, type Authorization, Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import { Failed, Probe } from "../contract/definitions.ts";
 import { ok } from "../crypto/keys.ts";
@@ -315,7 +316,7 @@ const word = (value: bigint): Hex.Hex => `0x${value.toString(16).padStart(64, "0
 /** Bob signs that they take the code of a contract, and hands it to whoever sends it. */
 const signedByBob = (
   delegate: Address.Address,
-  options?: { readonly nonce?: number; readonly everyChain?: boolean },
+  options?: Parameters<typeof Signer.signAuthorization>[1],
 ) =>
   Signer.signAuthorization(delegate, options).pipe(Effect.provide(SignOnly.privateKey(keyOf(bob))));
 
@@ -371,6 +372,7 @@ anvil("an account that delegates in the transaction of another", (it) => {
     "the authorizations of a transaction that was read go with the call it is given to",
     () =>
       Effect.gen(function* () {
+        yield* deployed;
         const authorization = yield* signedByBob(simple7702.address);
         const { transaction } = yield* Effect.flatMap(
           Transaction.serialize({
@@ -397,8 +399,8 @@ anvil("an account that delegates in the transaction of another", (it) => {
   it.effect("what the chain would pass over is said before it is sent", () =>
     Effect.gen(function* () {
       yield* deployed;
-      const skipped = (authorization: Authorization.Authorization) =>
-        Effect.map(Effect.flip(Delegation.check(authorization)), (error) => {
+      const skipped = (...given: Parameters<typeof Delegation.check>) =>
+        Effect.map(Effect.flip(Delegation.check(...given)), (error) => {
           assert.strictEqual(error._tag, "DelegationSkipped");
           return error._tag === "DelegationSkipped"
             ? { reason: error.reason, authority: error.authority, message: error.message }
@@ -426,6 +428,18 @@ anvil("an account that delegates in the transaction of another", (it) => {
       const late = yield* skipped(yield* signedByBob(simple7702.address, { nonce: 4 }));
       assert.strictEqual(late?.reason._tag, "Nonce");
       assert.match(late!.message, /signed for the nonce 4, and 0x[0-9a-f]{40} is at 0/);
+
+      // whoever signs chooses the contract, and the one who pays says which
+      const { address } = simple7702;
+      assert.strictEqual(yield* Delegation.check(good, { delegate: address }), bob.address);
+      const other = yield* skipped(good, { delegate: basic.address }).pipe(counter.provide);
+      assert.deepStrictEqual([other?.reason._tag, other?.authority], ["Delegate", bob.address]);
+      assert.include(other!.message, `for the contract ${address}, and not for ${basic.address}`);
+      assert.deepStrictEqual(counter.requests, []);
+      const revoke = yield* signedByBob(Address.zero);
+      assert.strictEqual((yield* skipped(revoke, { delegate: address }))?.reason._tag, "Delegate");
+      const { zero } = Address;
+      assert.strictEqual(yield* Delegation.check(revoke, { delegate: zero }), bob.address);
 
       // one for every chain is taken here
       const every = yield* signedByBob(simple7702.address, { everyChain: true });
@@ -717,6 +731,7 @@ anvil("what an authorization cannot be sent with", (it) => {
 
   it.effect("is found before the node is asked", () =>
     Effect.gen(function* () {
+      yield* deployed;
       const signed = yield* signedByBob(simple7702.address);
       const list = { authorizationList: [signed] };
       const [creation, noPlace] = yield* refusal(list, { data: "0x6001" });
@@ -738,6 +753,7 @@ anvil("what an authorization cannot be sent with", (it) => {
 
   it.effect("nor what the chain takes once, or never", () =>
     Effect.gen(function* () {
+      yield* deployed;
       const signed = yield* signedByBob(simple7702.address);
       const twice = [signed, yield* signedByBob(basic.address)];
       const [repeated, why] = yield* refusal({ authorizationList: twice });
@@ -772,6 +788,7 @@ anvil("what an authorization cannot be sent with", (it) => {
 
   it.effect("nor a deployment with an account that delegates in it", () =>
     Effect.gen(function* () {
+      yield* deployed;
       const counter = Counting.make();
       const errors = yield* Effect.all([
         Effect.flip(Tx.send({ data: "0x6001" }).pipe(Tx.delegate(simple7702.address))),
@@ -906,6 +923,7 @@ anvil("the gas of a transaction that authorizes", (it) => {
 anvil("a program that signs authorizations", (it) => {
   it.effect("at the next nonce of the account, its waiting transactions counted", () =>
     Effect.gen(function* () {
+      yield* deployed;
       const counter = Counting.make();
       yield* Anvil.setNonce(bob.address, 6);
       const authorization = yield* signedByBob(simple7702.address).pipe(counter.provide);
@@ -915,6 +933,7 @@ anvil("a program that signs authorizations", (it) => {
         [
           ["eth_chainId", undefined],
           ["eth_getTransactionCount", "pending"],
+          ["eth_getCode", "pending"],
         ],
       );
       assert.strictEqual(yield* Signature.recoverAuthorization(authorization), bob.address);
@@ -922,6 +941,42 @@ anvil("a program that signs authorizations", (it) => {
       yield* signedByBob(simple7702.address, { nonce: 0, everyChain: true }).pipe(silent.provide);
       assert.deepStrictEqual(silent.requests, []);
     }),
+  );
+
+  it.effect("signs for no address without a contract, which would take the code away", () =>
+    Effect.gen(function* () {
+      const { address } = simple7702;
+      const refused = yield* Effect.flip(signedByBob(address));
+      assert(refused._tag === "TxNoContract");
+      assert.deepStrictEqual([refused.to, refused.chainId], [address, ANVIL]);
+      assert.include(refused.message, "Nothing was signed");
+      // the zero address is how an account stops, and the others say that they know
+      const counter = Counting.make();
+      yield* signedByBob(Address.zero).pipe(counter.provide);
+      yield* signedByBob(address, { everyChain: true }).pipe(counter.provide);
+      const early = yield* signedByBob(address, { deployedLater: true }).pipe(counter.provide);
+      assert.strictEqual(counter.count("eth_getCode"), 0);
+
+      // whoever sends it deploys the contract first
+      yield* deployed;
+      const fields = { authorizationList: [early] };
+      yield* Tx.send({ to: Address.zero }, { fields }).pipe(Effect.provide(Alice));
+      assert.strictEqual(yield* delegateOf(bob.address), address);
+    }).pipe(quickly),
+  );
+
+  it.effect("signs when the node does not say whether there is a contract", () =>
+    signedByBob(simple7702.address).pipe(
+      Effect.updateService(Transport.Transport, (inner) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            method === "eth_getCode"
+              ? Effect.fail(RpcError.fromWire({ code: -32601, message: "no method eth_getCode" }))
+              : inner.request(method, params),
+        }),
+      ),
+      Effect.map(({ address }) => assert.strictEqual(address, simple7702.address)),
+    ),
   );
 
   it.effect("and its key is in nothing it gives", () =>

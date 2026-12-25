@@ -17,7 +17,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
 );
 // It needs `WalletConnect`: provide `WalletConnect.layer`,
 // which has the chains of the app.
@@ -60,7 +60,7 @@ const withIcon = WalletConnect.wallets.pipe(
 | Action | What happens |
 | --- | --- |
 | `Connection.connect` | The last session, if there is one. Else a code, and the wallet that scans it. |
-| `Connection.reconnect` | The last session, with no code. With none, the state is `disconnected`. |
+| `Connection.reconnect` | The last session, with no code. With none, the state is `Disconnected`. |
 | `Connection.disconnect` | The code is closed, if one is shown. Every session ends, and their wallets are told. |
 | Two clicks | One code: both wait for the same wallet. |
 | A click on another wallet | The code goes away by itself. The sessions stay. |

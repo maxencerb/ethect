@@ -7,7 +7,7 @@ const button = (label: string, onclick: () => void) =>
 let state: State = initial;
 const said = document.createElement("p");
 const render = () => {
-  if (state.connection.status !== "connected") {
+  if (state.connection._tag !== "Connected") {
     document.body.replaceChildren(
       ...state.wallets.map((wallet) => button(wallet.name, () => connect(wallet))),
     );

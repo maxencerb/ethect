@@ -56,10 +56,10 @@ const loaded = (
 
 /** What `Account` shows for a state: the text of its paragraph. */
 const shown = (connection: Connection.State) => {
-  switch (connection.status) {
-    case "connected": // the wallet says so
+  switch (connection._tag) {
+    case "Connected": // the wallet says so
       return connection.accounts[0];
-    case "reconnecting": // the cookie says so, and the wallet has not answered yet
+    case "Reconnecting": // the cookie says so, and the wallet has not answered yet
       return connection.accounts[0] ?? "…";
     default:
       return "Not connected";
@@ -160,7 +160,7 @@ anvil("guide: render on the server", (it) => {
       yield* app.click(Connection.disconnect);
       yield* eventually(() => cookieOf(document) === '{"v":1,"left":"test.wallet"}');
       assert.deepStrictEqual(Connection.fromCookie(document.cookie), {
-        status: "disconnected",
+        _tag: "Disconnected",
         left: "test.wallet",
       });
     }),
@@ -174,7 +174,7 @@ anvil("guide: render on the server", (it) => {
       // `Page`: the first render comes from the cookie alone.
       const initial = initialOf(document.cookie);
       assert.deepStrictEqual(initial, {
-        status: "reconnecting",
+        _tag: "Reconnecting",
         wallet: "test.wallet",
         accounts: [alice],
         chainId: ANVIL,
@@ -206,7 +206,7 @@ anvil("guide: render on the server", (it) => {
       yield* Effect.sleep("20 millis");
       assert.isFalse(built);
       const state = yield* Effect.promise(() => runtime.runPromise(Connection.get));
-      assert.deepStrictEqual(state, { status: "disconnected" });
+      assert.deepStrictEqual(state, { _tag: "Disconnected" });
       assert.isTrue(built);
     }),
   );
@@ -221,12 +221,12 @@ anvil("guide: render on the server", (it) => {
 
       const app = yield* loaded(document, Wallets.of([wallet.wallet]));
       const { connection, texts } = account(app, initialOf(document.cookie));
-      yield* eventually(() => last(connection.renders).status === "connected");
+      yield* eventually(() => last(connection.renders)._tag === "Connected");
       // The server's address first, twice: from `initial`, then from the runtime. Then the wallet's.
       assert.deepStrictEqual(texts(), [alice, alice, bob]);
       assert.deepStrictEqual(
-        connection.renders.map((state) => state.status),
-        ["reconnecting", "reconnecting", "connected"],
+        connection.renders.map((state) => state._tag),
+        ["Reconnecting", "Reconnecting", "Connected"],
       );
       // No prompt: the request that prompts is never sent.
       assert.deepStrictEqual((yield* asked(wallet)).slice(before), ["eth_accounts", "eth_chainId"]);
@@ -251,14 +251,14 @@ anvil("guide: render on the server", (it) => {
         // A reload of a page that only the browser renders: the same file, and no `initial`
         // from a server. The picker of `guides/wallet-selection` starts as it always does.
         const app = yield* loaded(document, Wallets.of([wallet.wallet]));
-        const connection = app.useConnection({ status: "disconnected" });
-        yield* eventually(() => last(connection.renders).status === "connected");
+        const connection = app.useConnection({ _tag: "Disconnected" });
+        yield* eventually(() => last(connection.renders)._tag === "Connected");
         assert.deepStrictEqual(
-          connection.renders.map((state) => state.status),
-          ["disconnected", "reconnecting", "connected"],
+          connection.renders.map((state) => state._tag),
+          ["Disconnected", "Reconnecting", "Connected"],
         );
         assert.deepStrictEqual(last(connection.renders), {
-          status: "connected",
+          _tag: "Connected",
           wallet: "test.wallet",
           accounts: [alice],
           chainId: ANVIL,
@@ -282,11 +282,11 @@ anvil("guide: render on the server", (it) => {
       yield* Effect.sleep("100 millis");
       // Still what the cookie said, and the cookie was written again as it was.
       assert.deepStrictEqual(texts(), [alice, alice]);
-      assert.strictEqual(last(connection.renders).status, "reconnecting");
+      assert.strictEqual(last(connection.renders)._tag, "Reconnecting");
       assert.strictEqual(document.cookie, cookie);
 
       yield* source.announce(wallet.wallet);
-      yield* eventually(() => last(connection.renders).status === "connected");
+      yield* eventually(() => last(connection.renders)._tag === "Connected");
       assert.deepStrictEqual(texts(), [alice, alice, alice]);
     }),
   );
@@ -298,7 +298,7 @@ anvil("guide: render on the server", (it) => {
       const source = yield* announcing;
       const app = yield* loaded(document, source.layer, "100 millis");
       const { connection, texts } = account(app, initialOf(document.cookie));
-      yield* eventually(() => last(connection.renders).status === "disconnected");
+      yield* eventually(() => last(connection.renders)._tag === "Disconnected");
       assert.deepStrictEqual(texts(), [alice, alice, "Not connected"]);
       assert.strictEqual(document.cookie, cookie);
     }),
@@ -312,7 +312,7 @@ anvil("guide: render on the server", (it) => {
       const before = (yield* asked(wallet)).length;
       const app = yield* loaded(document, Wallets.of([wallet.wallet]));
       const connection = app.useConnection(initialOf(document.cookie));
-      yield* eventually(() => last(connection.renders).status === "disconnected");
+      yield* eventually(() => last(connection.renders)._tag === "Disconnected");
       assert.notInclude((yield* asked(wallet)).slice(before), "eth_requestAccounts");
       // It may be locked: it is asked again on the next visit, without a prompt.
       assert.strictEqual(document.cookie, cookie);
@@ -330,7 +330,7 @@ anvil("guide: render on the server", (it) => {
 
       // The server renders with it, and can do nothing in its name.
       const initial = initialOf(document.cookie);
-      assert.strictEqual(initial.status, "reconnecting");
+      assert.strictEqual(initial._tag, "Reconnecting");
       assert.strictEqual(shown(initial), bob);
       const onServer = yield* loaded(undefined, Wallets.browser);
       const none = yield* onServer.click(reasonOf(Signer.signMessage("I am the owner")));
@@ -339,7 +339,7 @@ anvil("guide: render on the server", (it) => {
       // In the browser the wallet says who is there, and the cookie is put right.
       const app = yield* loaded(document, Wallets.of([wallet.wallet]));
       const { connection, texts } = account(app, initial);
-      yield* eventually(() => last(connection.renders).status === "connected");
+      yield* eventually(() => last(connection.renders)._tag === "Connected");
       assert.deepStrictEqual(texts(), [bob, bob, alice]);
       yield* eventually(() => cookieOf(document).includes(Address.checksum(alice)));
       assert.notInclude(cookieOf(document).toLowerCase(), bob);
@@ -349,7 +349,7 @@ anvil("guide: render on the server", (it) => {
   it.effect("the cookie: ours among others, and what is not ours reads as disconnected", () =>
     Effect.sync(() => {
       const stored: Connection.State = {
-        status: "reconnecting",
+        _tag: "Reconnecting",
         wallet: "io.metamask",
         accounts: [],
         chainId: 1,
@@ -374,7 +374,7 @@ anvil("guide: render on the server", (it) => {
         "connection=%E0%A4%A",
         "connection=%7B",
       ]) {
-        assert.deepStrictEqual(Connection.fromCookie(cookies), { status: "disconnected" });
+        assert.deepStrictEqual(Connection.fromCookie(cookies), { _tag: "Disconnected" });
       }
       // What the page writes is the whole cookie, kept for a year, and it reads it back.
       const written = Connection.toCookie(stored);
@@ -395,7 +395,7 @@ anvil("guide: render on the server", (it) => {
       const { load } = yield* server(urls, noting(sent));
       const cookieFor = (account: Address.Address) =>
         Connection.toCookie({
-          status: "reconnecting",
+          _tag: "Reconnecting",
           wallet: "io.metamask",
           accounts: [account],
           chainId: 1,

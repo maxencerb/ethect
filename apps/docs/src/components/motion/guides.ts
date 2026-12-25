@@ -1205,7 +1205,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "The server shows the cookie’s unverified account as `reconnecting`.",
+            "The server shows the cookie’s unverified account as `Reconnecting`.",
             "Cookie hint",
           ],
           [
@@ -1220,7 +1220,7 @@ export const guides = {
           ],
           [
             "Program",
-            "Show `connected` with the wallet’s current account, even if it changed.",
+            "Show `Connected` with the wallet’s current account, even if it changed.",
             "Account confirmed",
           ],
           [
@@ -1245,7 +1245,7 @@ export const guides = {
         steps: [
           [
             "Program",
-            "The cookie names a wallet, so the first render shows `reconnecting`.",
+            "The cookie names a wallet, so the first render shows `Reconnecting`.",
             "Reconnecting",
           ],
           [
@@ -1255,7 +1255,7 @@ export const guides = {
           ],
           [
             "Program",
-            '`reconnect` settles on `disconnected`. The cookie now holds `{"v":1}`.',
+            '`reconnect` settles on `Disconnected`. The cookie now holds `{"v":1}`.',
             "Disconnected",
           ],
         ],
@@ -1834,7 +1834,7 @@ export const guides = {
             "`Wallets.browser` listens for announcements before requesting providers.",
             "Discover wallets",
           ],
-          ["Program", "A click sets `connecting` with the chosen wallet’s ID.", "Connecting"],
+          ["Program", "A click sets `Connecting` with the chosen wallet’s ID.", "Connecting"],
           [
             "Wallet",
             "Only the chosen wallet prompts for `eth_requestAccounts`.",
@@ -1863,7 +1863,7 @@ export const guides = {
             [7.5, "local", "Pick again", "A or B"],
           ],
           slots: [
-            ["App state", [0, "disconnected"], [1, "connecting"], [6, "disconnected"]],
+            ["App state", [0, "Disconnected"], [1, "Connecting"], [6, "Disconnected"]],
             ["Access", [0, "None"], [4.6, "Declined"]],
           ],
         },

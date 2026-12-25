@@ -9,6 +9,7 @@
  * ```
  */
 import { Option, Schema } from "effect";
+import { Count } from "../../internal/json.ts";
 import * as Address from "../../primitives/Address.ts";
 import {
   type Disconnected,
@@ -22,10 +23,7 @@ const Stored = Schema.Struct({
   v: Schema.Literal(1),
   wallet: Schema.String,
   accounts: Schema.Array(Address.wireSchema),
-  chainId: Schema.Number.check(
-    Schema.isInt(),
-    Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
-  ),
+  chainId: Count,
   // Whatever else it is, the connection still reads.
   host: Schema.optional(Schema.Unknown),
   asked: Schema.optional(Schema.String),
@@ -45,7 +43,7 @@ const read = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Union([Stor
  */
 export const toJson = (state: State): string => {
   const connection = restored(state);
-  if (connection.status === "disconnected") {
+  if (connection._tag === "Disconnected") {
     return JSON.stringify({ v: 1, left: connection.left, asked: connection.asked });
   }
   const { accounts, asked, chainId, host, wallet } = connection;
@@ -61,7 +59,7 @@ export const toJson = (state: State): string => {
 
 /**
  * Reads the connection a text holds. Never fails: what is not a state reads as disconnected, a
- * connection as `reconnecting`. The accounts are read in any case, lowercase as stored before as
+ * connection as `Reconnecting`. The accounts are read in any case, lowercase as stored before as
  * well as checksummed.
  */
 export const fromJson = (text: string | undefined): Disconnected | Reconnecting =>
@@ -71,7 +69,7 @@ export const fromJson = (text: string | undefined): Disconnected | Reconnecting 
       const asked = stored.asked === undefined ? {} : { asked: stored.asked };
       return "wallet" in stored
         ? {
-            status: "reconnecting",
+            _tag: "Reconnecting",
             wallet: stored.wallet,
             accounts: stored.accounts,
             chainId: stored.chainId,

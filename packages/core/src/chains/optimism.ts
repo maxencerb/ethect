@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3, opStack } from "./deployments.ts";
 
-/** OP Mainnet, an OP Stack chain that settles on Ethereum. */
+/**
+ * OP Mainnet, an OP Stack chain that settles on Ethereum.
+ *
+ * Given no transport, it is read at a public node: `mainnet.optimism.io`.
+ */
 export const optimism: Chain.OpStack = Chain.make({
   id: 10,
   name: "OP Mainnet",

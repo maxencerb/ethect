@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Redacted, Schedule } from "effect";
+import { Duration, Effect, Exit, Fiber, Layer, Redacted, Schedule } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Address, Transport } from "../../src/index.ts";
@@ -229,7 +229,7 @@ describe("http, to a URL that is a secret", () => {
         Effect.provide(alone(Transport.http(keyed)).pipe(Layer.provide(server))),
       );
       assert.deepStrictEqual(asked, ["http://node.test/v1/a-key"]);
-      assert.strictEqual(error.message, "<redacted:mainnet> answered with HTTP status 503");
+      assert.strictEqual(error.message, "<redacted:mainnet> answered with HTTP status 503: down");
     }),
   );
 });
@@ -352,6 +352,52 @@ describe("http batching", () => {
       );
       assert.strictEqual(server.bodies.length, 1);
       assert.strictEqual(server.bodies[0].length, 2);
+    }),
+  );
+
+  it.effect("a call made after a batch that everybody gave up leaves in one of its own", () =>
+    Effect.gen(function* () {
+      const { server, run } = against(echoMethods, { batch: { window: "10 millis" } });
+      const block = yield* run(
+        Effect.gen(function* () {
+          const left = yield* Effect.forkChild(Eth.gasPrice());
+          yield* TestClock.adjust("5 millis");
+          yield* Fiber.interrupt(left);
+          const asked = yield* Effect.forkChild(Eth.blockNumber());
+          // its own window, from the moment it was made
+          yield* TestClock.adjust("9 millis");
+          assert.strictEqual(server.bodies.length, 0);
+          yield* TestClock.adjust("1 millis");
+          return asked.pollUnsafe();
+        }),
+      );
+      assert.deepStrictEqual(block, Exit.succeed(1n));
+      assert.deepStrictEqual(
+        server.bodies.map((batch) => batch.map((request: any) => request.method)),
+        [["eth_blockNumber"]],
+      );
+    }),
+  );
+
+  it.effect("a call that cannot be written does not keep the request of the others", () =>
+    Effect.gen(function* () {
+      let aborted = false;
+      const { server, run } = against(
+        () => Effect.onInterrupt(Effect.never, () => Effect.sync(() => (aborted = true))),
+        { batch: {} },
+      );
+      yield* run(
+        Effect.gen(function* () {
+          const { request } = yield* Transport.Transport;
+          const unwritable = yield* Effect.forkChild(Effect.flip(request("eth_x", [1n])));
+          const reading = yield* Effect.forkChild(Eth.blockNumber());
+          assert.strictEqual((yield* Fiber.join(unwritable)).reason._tag, "Unserializable");
+          yield* TestClock.adjust("1 millis");
+          assert.strictEqual(server.bodies.length, 1);
+          yield* Fiber.interrupt(reading);
+        }),
+      );
+      assert.isTrue(aborted);
     }),
   );
 
