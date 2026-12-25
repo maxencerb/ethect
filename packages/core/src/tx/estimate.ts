@@ -15,8 +15,9 @@
  * ```
  *
  * With `Tx.delegate`, the account has the code of the delegate as a state override, and the first
- * transaction an authorization that nobody signed. It costs what a signed one does, with the code
- * the account takes added since Glamsterdam: `signer/local/authorizations.ts`.
+ * transaction an authorization that nobody signed. It costs what a signed one does, but for the code
+ * the account takes, since Glamsterdam. Every limit has that. One that has code already pays none of
+ * it, which `eth_getCode` says.
  *
  * The account's own balance comes first: a call may read it, and what it costs depends on it.
  */
@@ -27,12 +28,14 @@ import { Options as Reading } from "../call/read.ts";
 import * as Layouts from "../crypto/transaction/layouts.ts";
 import { delegatedIn } from "../delegation/code.ts";
 import type { AbiError } from "../errors/AbiError.ts";
+import { ask } from "../internal/ask.ts";
 import type { Input } from "../internal/calls.ts";
 import { chainOf } from "../internal/chain.ts";
 import { chargesLimit } from "../internal/chargesLimit.ts";
 import { miscounted, ofEach, shared } from "../internal/fields.ts";
 import { merge } from "../internal/merge.ts";
 import type * as Address from "../primitives/Address.ts";
+import { getCode } from "../rpc/namespaces/eth/state.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type { SignerError } from "../signer/errors.ts";
 import type * as Estimate from "../signer/Estimate.ts";
@@ -170,12 +173,13 @@ export const costs = Effect.fnUntraced(function* <A>(
   );
   // where the limit is what is paid, and it is known: the chain the transport was given for
   const whole = chargesLimit(chain);
-  const each = gas.map(({ used, limit }, index): Costing => {
+  const buys = gas.some(({ code }) => code > 0n) && (yield* ask(getCode(from, "latest"))) === "0x";
+  const each = gas.map(({ used, code, limit }, index): Costing => {
     const { fees, blobs, price, cap } = prices[index]!;
     return {
       call: encoded[index]!,
       fields: { ...fields[index], ...fees, gas: limit },
-      used: whole ? limit : used,
+      used: whole ? limit : buys ? used + code : used,
       price,
       cap,
       blobs,

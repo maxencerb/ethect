@@ -310,7 +310,7 @@ For a signer that signs here. Each line is skipped when `fields` sets what it is
 
 With `Tx.delegate`, the nonce comes first, since the authorization is signed for the one after it.
 Then the gas is asked twice, with the authorization and without it. On a chain that runs the
-Glamsterdam fork, `eth_getCode` of the account follows: with no code, it pays 35,190 for the one it
-takes. The authorization is signed next, and the transaction last.
+Glamsterdam fork, the limit has [35,190 more](/reference/tx/gas-margin/#the-limit) for the code that
+the account takes. The authorization is signed next, and the transaction last.
 
 A wallet is asked `eth_signTransaction`.

@@ -24,7 +24,7 @@ import { room } from "../../tx/simulate/room.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
 import { isWithoutDelegation } from "../refusals.ts";
-import { codeGas, isUnsigned } from "./authorizations.ts";
+import { codeGas } from "./authorizations.ts";
 import type * as Fees from "./fees.ts";
 import { added } from "./gasMargin.ts";
 
@@ -75,16 +75,23 @@ const untaken = <E extends { readonly _tag: string; readonly message: string }>(
  * What `measure` gives for these calls, when the node read their authorizations. One that does
  * not know them says nothing and measures the call alone: too little gas, for code that did not
  * run. An authorization has a cost of its own, so the calls are measured without them too: the
- * same gas `used` in both is that node's. Both are given, the second where there is one.
+ * same gas `used` in both is that node's.
  *
  * A call with much data pays by the byte (EIP-7623), whatever it does and carries. Its gas is the
  * same in both on any node, so the authorizations are then measured with a call that does nothing.
+ *
+ * With what was measured comes what tells the cost of the authorizations: the two that are not the
+ * same, unless the calls fail without them.
  */
 const authorized = <A, E extends { readonly _tag: string; readonly message: string }, R>(
   requests: ReadonlyArray<Request>,
   measure: (requests: ReadonlyArray<Request>) => Effect.Effect<A, E, R>,
   used: (measured: A, index: number) => bigint | undefined,
-): Effect.Effect<readonly [A, A?], E | TxUnsupported, R> => {
+): Effect.Effect<
+  readonly [measured: A, told?: readonly [listed: A, bare: A]],
+  E | TxUnsupported,
+  R
+> => {
   const lists = requests.map(({ authorizationList }) => authorizationList !== undefined);
   if (!lists.includes(true)) return Effect.map(measure(requests), (measured) => [measured]);
   const without = requests.map((request): Request =>
@@ -99,13 +106,12 @@ const authorized = <A, E extends { readonly _tag: string; readonly message: stri
     const same = requests.find(
       (_, index) => lists[index] && used(measured, index) === used(bare.value, index),
     );
-    if (same !== undefined) {
-      const nothing = { from: same.from!, to: zero };
-      const listed = { ...nothing, authorizationList: same.authorizationList! };
-      const [some, none] = yield* both(measure([listed]), [nothing]);
-      if (Option.isNone(none) || used(some, 0) === used(none.value, 0)) return yield* unapplied();
-    }
-    return [measured, bare.value] as const;
+    if (same === undefined) return [measured, [measured, bare.value]] as const;
+    const nothing = { from: same.from!, to: zero };
+    const listed = { ...nothing, authorizationList: same.authorizationList! };
+    const [some, none] = yield* both(measure([listed]), [nothing]);
+    if (Option.isNone(none) || used(some, 0) === used(none.value, 0)) return yield* unapplied();
+    return [measured, [some, none.value]] as const;
   });
 };
 
@@ -154,17 +160,22 @@ export const single = (
 /** What the gas of a call is: what it uses, and the limit it is sent with. */
 export interface Measured {
   readonly used: bigint;
+  /** What it uses beside that when the account has no code yet: `codeGas`. The limit has it. */
+  readonly code: bigint;
   readonly limit: bigint;
 }
 
 /** A limit that was set: nothing says what is used of it. */
-const fixed = (gas: bigint): Measured => ({ used: gas, limit: gas });
+const fixed = (gas: bigint): Measured => ({ used: gas, code: 0n, limit: gas });
 
 /** What bounds the gas of a transaction in the latest block, asked when it is needed. */
 type BlockGas = Fees.Market["blockGas"];
 
-/** What an authorization costs before Glamsterdam. Since then 7,816, and what it writes. */
-const AUTHORIZATION = 25_000n;
+/**
+ * Halfway between the 25,000 that an authorization costs before Glamsterdam, and the 7,816 since. A
+ * node may measure a few more: Geth stops when it is near enough.
+ */
+const HALFWAY = 16_408n;
 
 /**
  * The gas limit of one call: the one its fields set, or what the node
@@ -180,17 +191,14 @@ export const alone: (
 ) => Effect.Effect<Measured, TxUnsupported | Error, Transport> = Effect.fnUntraced(
   function* (from, call, fields, blockGas, under) {
     if (fields.gas !== undefined) return fixed(fields.gas);
-    const [gas, bare] = yield* estimated(from, call, fields, under);
-    let used = gas;
-    if (fields.authorizationList?.some(isUnsigned)) {
-      const block = yield* blockGas;
-      const isGlamsterdam =
-        block?.blockAccessListHash != null ||
-        // the first block of a test node never says it: what the authorization cost does
-        (block?.number === 0n && bare !== undefined && gas - bare < AUTHORIZATION);
-      if (isGlamsterdam) used += yield* codeGas(from, fields.authorizationList);
+    const [used, told] = yield* estimated(from, call, fields, under);
+    let code = codeGas(fields.authorizationList);
+    if (code > 0n && (yield* blockGas)?.blockAccessListHash == null) {
+      // the last block of a test node may be older than its rules. What it measured is not
+      const isGlamsterdam = told !== undefined && told[0] - told[1] < HALFWAY;
+      if (!isGlamsterdam) code = 0n;
     }
-    return { used, limit: yield* added(used, blockGas) };
+    return { used, code, limit: yield* added(used + code, blockGas) };
   },
 );
 
@@ -268,9 +276,13 @@ const several = Effect.fnUntraced(function* (
     ({ calls }, index) => calls[index]?.gasUsed,
   ).pipe(Effect.map(([block]) => block));
   // on the state they were measured on, their authorizations with them
-  const { calls, used, limits } = yield* room(blockOf(requests, under), block);
-  yield* Effect.forEach(calls, (call, index) => usedBy(block, call, index), { discard: true });
-  return limits.map((limit, index): Measured => ({ used: used[index]!, limit }));
+  const { calls, code, limits } = yield* room(blockOf(requests, under), block);
+  const used = yield* Effect.forEach(calls, (call, index) => usedBy(block, call, index));
+  return limits.map((limit, index): Measured => ({
+    used: used[index]!,
+    code: code[index]!,
+    limit,
+  }));
 });
 
 /**

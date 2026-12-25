@@ -5,7 +5,7 @@
  */
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Delegation, type Hash, Signer, Tx } from "../../src/index.ts";
+import { Address, Delegation, type Hash, Signer, Tx } from "../../src/index.ts";
 import { recover } from "../../src/crypto/authorization.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { ok } from "../crypto/keys.ts";
@@ -93,29 +93,36 @@ for (const [when, options, isGlamsterdam] of [
         }
       }
 
-      it.effect("an account that delegates already pays for no code, nor one that stops", () =>
+      it.effect("an account that delegates already has the same limit, one that stops less", () =>
         Effect.gen(function* () {
           yield* deployed;
           yield* set;
           const counter = Counting.make();
           const again = Delegation.set(basic.address).pipe(counter.provide);
-          // what the transaction and one authorization cost, and a fifth more
-          const limit = isGlamsterdam ? 27_379n : 55_200n;
-          assert.strictEqual((yield* Effect.flatMap(again, spent))[0], limit);
-          assert.strictEqual((yield* Effect.flatMap(Delegation.revoke, spent))[0], limit);
+          const [gas, used] = yield* Effect.flatMap(again, spent);
+          // it pays for no code, but its own may be gone by then: a revoke may be on its way
+          assert.strictEqual(gas, isGlamsterdam ? 69_607n : 55_200n);
+          assert.strictEqual(used, isGlamsterdam ? 22_816n : 36_800n);
+          // so nobody looks at what it has now
           const looks = counter.requests.filter(
             ({ method, params }) =>
               method === "eth_getCode" &&
               String((params as ReadonlyArray<unknown>)[0]).toLowerCase() === alice.address,
           );
-          // it is looked at where it changes the price, and nowhere else
-          assert.strictEqual(looks.length, isGlamsterdam ? 1 : 0);
+          assert.deepStrictEqual(looks, []);
+          // what the transaction and one authorization cost, and a fifth more
+          const [stops] = yield* Effect.flatMap(Delegation.revoke, spent);
+          assert.strictEqual(stops, isGlamsterdam ? 27_379n : 55_200n);
         }).pipe(Effect.provide(Alice), quickly),
       );
 
-      it.effect("Tx.estimate and Tx.simulate say what a send then costs", () =>
+      it.effect.each([
+        ["one that has no code", Effect.void],
+        ["one that delegates already", set],
+      ] as const)("Tx.estimate and Tx.simulate say what a send then costs (%s)", ([, start]) =>
         Effect.gen(function* () {
           yield* deployed;
+          yield* start;
           const one = yield* Tx.estimate(pay[0]!).pipe(delegates);
           const two = yield* Tx.estimate(pay).pipe(delegates);
           const { gas } = yield* Tx.simulate(pay, { method: "simulateV1" }).pipe(delegates);
@@ -143,10 +150,35 @@ for (const [when, options, isGlamsterdam] of [
           const stops = yield* deploy(creating("00"));
           // it pays by the byte, and the authorization comes on top
           const call = { to: alice.address, data: `0x${"ff".repeat(4_000)}` } as const;
-          yield* Effect.flatMap(Tx.send(call).pipe(Tx.delegate(stops)), spent);
+          const [gas, used] = yield* Effect.flatMap(Tx.send(call).pipe(Tx.delegate(stops)), spent);
+          // the code it takes is in the limit since the fork, and not before
+          if (isGlamsterdam) assert.isAbove(Number(gas), 1.2 * Number(used));
+          else assert.strictEqual(gas, (used * 6n) / 5n);
         }).pipe(Effect.provide(Alice), quickly),
       );
     },
     options,
   );
 }
+
+anvil(
+  "a test node that starts on the fork, above block 0",
+  (it) => {
+    it.effect("does not say so in its first block: the price of an authorization does", () =>
+      Effect.gen(function* () {
+        yield* deployed;
+        const header = (yield* Eth.getBlockByNumber("latest", false))!;
+        assert.deepStrictEqual(
+          [header.number, header.blockAccessListHash],
+          [25_000_000n, undefined],
+        );
+        const { fee, fields } = yield* Tx.estimate({ to: Address.zero }).pipe(delegates);
+        assert.strictEqual(fields[0].gas, 69_607n);
+        const price = header.baseFeePerGas! + fields[0].maxPriorityFeePerGas!;
+        assert.strictEqual(fee / price, 58_006n);
+        assert.deepStrictEqual(yield* Effect.flatMap(set, spent), [69_607n, 58_006n]);
+      }).pipe(Effect.provide(Alice), quickly),
+    );
+  },
+  { args: [...glamsterdam.args!, "--number", "25000000"] },
+);
