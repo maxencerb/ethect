@@ -140,15 +140,14 @@ export interface Delegate {
   readonly encode: (calls: ReadonlyArray<Execution>) => Effect.Effect<Hex.Hex, AbiError>;
 }
 
-/** A {@link Delegate} whose batch the library writes: it takes what `Call.encode` gives. */
+/**
+ * A {@link Delegate} whose batch the library writes: it takes what `Call.encode` gives. It fails
+ * with `AbiError` for a call the account would not run as it is written: a deployment, and with the
+ * batch function of ERC-7821 a call to the zero address, which stands for the account itself there.
+ */
 export interface Known extends Delegate {
-  readonly encode: (calls: ReadonlyArray<Call.Encoded>) => Effect.Effect<Hex.Hex>;
+  readonly encode: (calls: ReadonlyArray<Call.Encoded>) => Effect.Effect<Hex.Hex, AbiError>;
 }
-
-const written =
-  (write: (calls: ReadonlyArray<Call.Encoded>) => Hex.Hex): Known["encode"] =>
-  (calls) =>
-    Effect.sync(() => write(calls));
 
 /**
  * What {@link simple7702} is. Its address is in its type, for `AnvilNode.placeDelegate`: the code
@@ -164,7 +163,7 @@ export interface Simple7702 extends Known {
  */
 export const simple7702: Simple7702 = {
   address: "0xe6cae83bde06e4c305530e199d7217f42808555b" as Simple7702["address"],
-  encode: written(Batch.executeBatch),
+  encode: Batch.executeBatch,
 };
 
 /**
@@ -178,19 +177,19 @@ export const simple7702: Simple7702 = {
  */
 export const erc7821 = (address: Address.Address): Known => ({
   address,
-  encode: written(Batch.execute),
+  encode: Batch.execute,
 });
 
 /** `EIP7702StatelessDeleGator` of MetaMask, the one its extension upgrades an account to. */
 export const metaMask: Known = {
   address: "0x63c0c19a282a1b52b07dd5a65b58948a07dae32b" as Address.Address,
-  encode: written(Batch.execute),
+  encode: Batch.execute,
 };
 
 /** Calibur 1.1.0 of Uniswap, the one its wallet upgrades an account to. */
 export const calibur: Known = {
   address: "0x000000005c84f8fd50b21cac312528a64437030e" as Address.Address,
-  encode: written(Batch.execute),
+  encode: Batch.execute,
 };
 
 /**

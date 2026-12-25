@@ -154,8 +154,15 @@ const Mine: Delegation.Delegate = {
 
 An `Execution` is what [`Call.encode`](/reference/call/encode/) gives, `{ to, value, data }`, and it
 always has a `to`: an account deploys nothing. Fewer than 4 bytes from `encode` call no function, so the
-send fails with `Signer.Error`. The contracts of the library are of the type
-`Delegation.Known`: they take any encoded call, and never fail.
+send fails with `Signer.Error`.
+
+The contracts of the library are of the type `Delegation.Known`: their `encode` takes what `Call.encode`
+gives. It fails with [`AbiError`](/reference/errors/abi-error/) for a call the account would not run
+as it is written:
+
+- **A deployment**, a call with no `to`: an account that runs a batch creates no contract.
+- **A call to the zero address**, except with `simple7702`: the others read it as a call to the account
+  itself.
 
 ## Returns
 
