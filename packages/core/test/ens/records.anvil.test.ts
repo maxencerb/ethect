@@ -10,7 +10,19 @@ import * as Offchain from "../fixtures/contracts/OffchainResolver.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import { programs } from "../harness/page.ts";
-import { as, ens, packet, permissioned, Registry, relayTo, SET_TEXT, Wrapper } from "./deployed.ts";
+import {
+  as,
+  ens,
+  letWrite,
+  packet,
+  permissioned,
+  Registry,
+  relayTo,
+  SET_ADDRESS,
+  SET_TEXT,
+  withAdmin,
+  Wrapper,
+} from "./deployed.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 
 // Records written on the real contracts of ENS, and the files of `guides/ens-update` run there.
@@ -348,6 +360,22 @@ anvil("the records of a name of ENSv2", (it) => {
       const records = yield* Ens.records("alice.eth").pipe(Effect.provide(names));
       yield* as(bob)([records.setText("url", "b")]);
     }),
+  );
+
+  it.effect(
+    "Ens.canWrite is of every key: an account that writes the address and one key is a no",
+    () =>
+      Effect.gen(function* () {
+        const { alice, bob, names, node, registry } = yield* setup;
+        const resolver = yield* permissioned(alice, withAdmin(SET_ADDRESS | SET_TEXT));
+        yield* as(alice)([Registry(registry).setResolver(node, resolver)]);
+        const records = yield* Ens.records("alice.eth").pipe(Effect.provide(names));
+        const writes = [records.setAddress(bob), records.setText("url", "b")];
+        yield* as(alice)(yield* Effect.forEach(writes, (write) => letWrite(write, bob)));
+        yield* as(bob)(writes);
+        const may = yield* Ens.canWrite("alice.eth", bob).pipe(Effect.provide(names));
+        assert.isFalse(may);
+      }),
   );
 
   it.effect("an account without the role is refused, with the error of the resolver", () =>

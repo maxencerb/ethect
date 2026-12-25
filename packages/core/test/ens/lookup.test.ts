@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
-import { encodeAbiParameters } from "viem";
+import { decodeFunctionData, encodeAbiParameters } from "viem";
 import { Address, Hex, TransportError } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import * as Names from "./names.ts";
@@ -179,6 +179,13 @@ describe("Ens.lookup", () => {
       const onBase = encodeAbiParameters([{ type: "bytes" }], [VITALIK]);
       const name = yield* typing("vitalik.eth", () => Names.resolved(onBase), { chainId: 8453 });
       assert.deepStrictEqual(name.result, found({ address: VITALIK, name: "vitalik.eth" }));
+      // the name of an address on Base may be another than its name on Ethereum
+      const names = Names.make({ answer: () => Names.reversed("vitalik.base.eth") });
+      const known = yield* Effect.provide(Ens.lookup(VITALIK, { chainId: 8453 }), names.layer);
+      assert.deepStrictEqual(known, Option.some({ address: VITALIK, name: "vitalik.base.eth" }));
+      const asked = decodeFunctionData({ abi: Names.universal, data: names.requests[0]!.data });
+      assert.strictEqual(asked.functionName, "reverseWithGateways");
+      assert.strictEqual(asked.args[1], 0x8000_0000n + 8453n);
       for (const typed of ["vitalik.eth", VITALIK]) {
         const { result, reads } = yield* typing(typed, () => Effect.die("nothing is read"), {
           chainId: -1,
