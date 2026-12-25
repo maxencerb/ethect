@@ -109,6 +109,7 @@ own from the other fields.
 | --- | --- | --- | --- |
 | `"Call"` | a call of a function you know | `transfer(0x7099…, 5) on 0xA0b8…` | a [`Safe.Action`](/reference/safe/#safeaction), with `name` and `args` |
 | `"Call"` | ether sent | `1.5 ether to 0x7099…` | a `Safe.Action`. `name` is `undefined` |
+| `"Call"` | an empty call of the Safe to itself, which [`Safe.rejection`](/reference/safe/prepare/#rejection) makes | `Cancels what else has the number 41: an empty call of the Safe to itself` | the same |
 | `"Call"` | any other call | `UNKNOWN call to 0xbad0…, with 1 ether. Its data: 0x…` | the same |
 | `"Delegatecall"` | the code of another contract, run as the Safe itself | `DANGER: the code of 0xbad0… runs as the Safe itself, and can take all it has. Its data: 0x…` | the same |
 | `"Refund"` | what the Safe pays beside its calls | `REFUND: the Safe also pays 0xbad0…, up to 500250000 units of the token 0xA0b8…` | a [`Safe.Refund`](#saferefund) |
