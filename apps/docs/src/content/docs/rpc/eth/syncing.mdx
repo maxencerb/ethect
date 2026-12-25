@@ -7,7 +7,7 @@ Returns `false` when the node is in sync, or how far it has come while it is sti
 
 ## Usage
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -47,7 +47,7 @@ const progress = Eth.syncing().pipe(
 
 A node that is syncing answers from old state. Fail before reading from it.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

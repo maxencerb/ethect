@@ -7,7 +7,7 @@ A method the library does not define is one definition with
 [`Method.make`](/rpc/method/make/): the names of the params, the wire name, the schemas of
 the params, the schema of the result. The definition is the function you call.
 
-```ts {6-10}
+```ts
 import { Schema } from "effect";
 import { Address } from "@ethect/core";
 import { BlockId, Method } from "@ethect/core/rpc";
@@ -75,7 +75,7 @@ ones Ethereum needs.
 | a list | a readonly array | `Schema.Array(item)` |
 | a value or `null` | `T \| null` | `Schema.NullOr(item)` |
 
-```ts {7-14}
+```ts
 import { Schema } from "effect";
 import { Address, Hex, Quantity } from "@ethect/core";
 import { BlockId, Method } from "@ethect/core/rpc";
@@ -113,7 +113,7 @@ const getAccountInfo = Method.make<[address: unknown, block: unknown]>()(
 The wire types are `Schema.Struct`s. Spread the fields of one into a new struct to add what
 your chain adds, then define the standard method with it.
 
-```ts {7-11,13-17}
+```ts
 import { Schema } from "effect";
 import { Hash, Quantity } from "@ethect/core";
 import { Method, Receipt } from "@ethect/core/rpc";
@@ -169,7 +169,7 @@ export const isAllowed = Method.make<[address: unknown]>()(
 );
 ```
 
-```ts {2,5}
+```ts
 import { Effect } from "effect";
 import * as Acme from "./acme";
 
@@ -186,7 +186,7 @@ until a method is called and run.
 [`Subscription.make`](/rpc/subscription/make/) is the same idea for `eth_subscribe`: the
 names of the params, the kind, the schemas of its params, the schema of an item.
 
-```ts {6-10}
+```ts
 import { Schema } from "effect";
 import { Hash, Quantity } from "@ethect/core";
 import { Subscription } from "@ethect/core/rpc";
@@ -205,7 +205,7 @@ const newHeadIds = Subscription.make()(
 A definition of yours is mocked like a built-in one. The handler is typed from your schemas,
 and the mock checks that both sides fit them.
 
-```ts {13-15}
+```ts
 import { Effect, Schema } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { BlockId, Method } from "@ethect/core/rpc";

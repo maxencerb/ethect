@@ -12,7 +12,7 @@ says what a refusal means.
 
 ## Usage
 
-```ts {15-18}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -47,7 +47,7 @@ below leave the transport out.
 
 `image` is the URL of the token's logo, for the wallet to show.
 
-```ts {13}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -71,7 +71,7 @@ const watch = Wallet.watchAsset({
 `type` names the standard the token implements, and decides which options the wallet reads. An
 NFT is named by its `tokenId`.
 
-```ts {12-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -93,7 +93,7 @@ const watch = Effect.gen(function* () {
 
 `chainId` names the chain of the token. Left out, the wallet uses its current chain.
 
-```ts {10}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -131,7 +131,7 @@ The token to watch, as one object.
 | `options.image` | `string` (optional) | the URL of the token's logo |
 | `options.tokenId` | `string` (optional) | the id of an NFT |
 
-```ts {9-12}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 

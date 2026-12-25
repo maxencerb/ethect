@@ -8,7 +8,7 @@ the node does not have the block.
 
 ## Usage
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -33,7 +33,7 @@ transport out.
 Pass `true` and `transactions` holds [`Transaction`](/rpc/types/transaction/) objects
 instead of hashes.
 
-```ts {5,7-10}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -51,7 +51,7 @@ const moved = Effect.gen(function* () {
 
 A number above the head is not an error: the result is `null`.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -68,7 +68,7 @@ const outcome = Eth.getBlockByNumber(1_000_000_000n, false).pipe(
 Pass a `boolean` when the program only learns which form it wants as it runs. The block is
 then a `Block.Any`: one shape or the other.
 
-```ts {8,11-13}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -90,7 +90,7 @@ const hashes = (full: boolean) =>
 
 A tag names a block by its place in the chain, whatever its number is.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -120,7 +120,7 @@ The two shapes are on the [`Block`](/rpc/types/block/) page. They differ only in
 A block number as a `bigint`, or a tag: `"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`.
 
-```ts {5,6}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -139,7 +139,7 @@ To name a block by its hash, use [`Eth.getBlockByHash`](/rpc/eth/get-block-by-ha
 `false` for the hashes of the transactions, `true` for the transactions in full. It is
 required.
 
-```ts {4,6,8}
+```ts
 import { Eth } from "@ethect/core/rpc";
 
 // Effect<Block.Block | null, …>

@@ -9,7 +9,7 @@ Defines a JSON-RPC method whose params are one object sent by name, such as
 
 ## Usage
 
-```ts {5-12}
+```ts
 import { Effect, Schema } from "effect";
 import { Method } from "@ethect/core/rpc";
 
@@ -53,7 +53,7 @@ The name of the one argument: what an editor shows for it. As in
 [`Method.make`](/rpc/method/make/#names), the type in the tuple is not read, and the names
 have a call of their own.
 
-```ts {5}
+```ts
 import { Schema } from "effect";
 import { Address, Quantity } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
@@ -76,7 +76,7 @@ Without it, `Method.makeByName()(…)`, the argument is named `params`.
 
 The name on the wire.
 
-```ts {5}
+```ts
 import { Schema } from "effect";
 import { Method } from "@ethect/core/rpc";
 
@@ -93,7 +93,7 @@ const ping = Method.makeByName()(
 
 The schema of the whole `params` object, usually a `Schema.Struct`.
 
-```ts {7}
+```ts
 import { Schema } from "effect";
 import { Address, Quantity } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
@@ -111,7 +111,7 @@ const getAllowance = Method.makeByName()(
 
 The schema of the response's `result`.
 
-```ts {8}
+```ts
 import { Schema } from "effect";
 import { Address, Quantity } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";

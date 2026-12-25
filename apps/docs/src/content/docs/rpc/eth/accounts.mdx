@@ -7,7 +7,7 @@ Returns the accounts the node or wallet holds keys for: the ones it can sign and
 
 ## Usage
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -33,7 +33,7 @@ transport out.
 
 The addresses are already validated, so they go straight into another call.
 
-```ts {5,8}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -50,7 +50,7 @@ const hash = Effect.gen(function* () {
 Over the [EIP-1193 transport](/reference/transport/eip1193/) the result is the accounts the
 user connected to your app.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -72,7 +72,7 @@ It returns what is already connected. To ask the user to connect accounts, use
 
 The result is lowercase. `Address.checksum` gives the EIP-55 form for display.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

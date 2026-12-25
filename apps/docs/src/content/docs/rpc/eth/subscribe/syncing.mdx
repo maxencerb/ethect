@@ -7,7 +7,7 @@ A stream of the node's sync status, pushed each time the node starts or stops sy
 
 ## Usage
 
-```ts {7-11}
+```ts
 import { Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -40,7 +40,7 @@ examples below leave the transport out.
 An item has one of three shapes. `false` means in sync, and the two others carry the progress,
 directly or under `status`.
 
-```ts {6-9}
+```ts
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -63,7 +63,7 @@ const progress = Eth.subscribe.syncing().pipe(
 
 Take items until one says the node is done.
 
-```ts {5-8}
+```ts
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

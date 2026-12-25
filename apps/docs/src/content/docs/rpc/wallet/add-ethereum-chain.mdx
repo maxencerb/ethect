@@ -7,7 +7,7 @@ Suggests a chain for the wallet to add (EIP-3085). Adding a chain does not switc
 
 ## Usage
 
-```ts {9-15}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -35,7 +35,7 @@ below leave the transport out.
 The wallet stays on its current chain after the chain is added. Ask for the switch with
 [`Wallet.switchEthereumChain`](/rpc/wallet/switch-ethereum-chain/).
 
-```ts {12-13}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -56,7 +56,7 @@ const useBase = Effect.gen(function* () {
 
 The user can refuse the chain in the wallet. Catch the rejection to carry on without it.
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -94,7 +94,7 @@ The chain to add, as one object.
 | `blockExplorerUrls` | `ReadonlyArray<string>` (optional) | block explorers for the chain |
 | `iconUrls` | `ReadonlyArray<string>` (optional) | icons for the chain |
 
-```ts {4-9}
+```ts
 import { Wallet } from "@ethect/core/rpc";
 
 const add = Wallet.addEthereumChain({

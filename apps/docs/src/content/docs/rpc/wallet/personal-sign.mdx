@@ -8,7 +8,7 @@ first and the address second, the reverse of [`Eth.sign`](/rpc/eth/sign/).
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -37,7 +37,7 @@ below leave the transport out.
 Sign with an account the user connected, taken from
 [`Wallet.requestAccounts`](/rpc/wallet/request-accounts/).
 
-```ts {6-12}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -57,7 +57,7 @@ const signIn = Effect.gen(function* () {
 
 The user can refuse to sign in the wallet. Catch the rejection to carry on without a signature.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -77,7 +77,7 @@ const signature = Wallet.personalSign(Hex.fromUtf8("hello"), ADDRESS).pipe(
 
 The message is bytes. Encode a `Uint8Array` with `Hex.fromBytes`.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -106,7 +106,7 @@ The signature, as [hex](/reference/primitives/hex/). anvil answers with 65 bytes
 
 The bytes to sign, as hex. For a text, encode it as UTF-8 with `Hex.fromUtf8`.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -127,7 +127,7 @@ const signature = Effect.gen(function* () {
 
 The account to sign with. The wallet must hold its key.
 
-```ts {8}
+```ts
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 

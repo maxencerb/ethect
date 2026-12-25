@@ -6,7 +6,7 @@ description: A log filter. It says which logs to match by contract and by topics
 A log filter: which logs to match, by contract and by topics, over a range of blocks or in one
 block.
 
-```ts {8-13}
+```ts
 import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth, type Filter } from "@ethect/core/rpc";
@@ -60,7 +60,7 @@ position constrains the topic of the log at that position.
 | an array of hashes | any one of them |
 | `null` | any topic |
 
-```ts {11-15}
+```ts
 import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { type Filter } from "@ethect/core/rpc";

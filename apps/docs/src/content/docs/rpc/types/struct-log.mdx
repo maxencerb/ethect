@@ -6,7 +6,7 @@ description: The result of the struct logger, the tracer a Debug.trace call runs
 The result of the struct logger, the tracer a `Debug.trace*` call runs when its options name
 none: one log per opcode executed, and the settings that say what each log captures.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { TransactionRequest } from "@ethect/core/rpc";
@@ -91,7 +91,7 @@ const sstore: StructLog.StructLog = {
 | `debug` | `boolean` (optional) | have the node print the logs as it runs |
 | `limit` | `number` (optional) | the most logs to return |
 
-```ts {6-10}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 import type { StructLog } from "@ethect/core/rpc";

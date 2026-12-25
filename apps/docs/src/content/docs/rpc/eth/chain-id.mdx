@@ -9,7 +9,7 @@ transport was given for a chain.
 
 ## Usage
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -31,7 +31,7 @@ transport out.
 
 Compare the id with the one your program expects before it does anything else.
 
-```ts {5-10}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -51,7 +51,7 @@ const head = Effect.gen(function* () {
 Over the [EIP-1193 transport](/reference/transport/eip1193/) the answer is the chain the
 wallet is on.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";

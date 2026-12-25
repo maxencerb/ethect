@@ -8,7 +8,7 @@ without sending it.
 
 ## Usage
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -36,7 +36,7 @@ transport out.
 Put the calldata in `data`, as hex. [`Fn.encode`](/reference/fn/encode/) builds it from a
 function and its arguments.
 
-```ts {13-14}
+```ts
 import { Effect } from "effect";
 import { Address, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -58,7 +58,7 @@ const gas = Effect.gen(function* () {
 
 Estimate, then send the same request with the result as its `gas`.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -98,7 +98,7 @@ The transaction to estimate. Every field is optional, and an estimate uses these
 | `data` | `Hex` | the calldata, or the creation code of a contract |
 | `gas` | `bigint` | a ceiling for the estimate |
 
-```ts {7}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -115,7 +115,7 @@ const gas = Eth.estimateGas({ from: FROM, to: TO, value: 1n });
 The block whose state the estimate runs on: a number, a tag, or an object that names the block
 by hash.
 
-```ts {7}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -131,7 +131,7 @@ const gas = Eth.estimateGas({ from: FROM, to: TO, value: 1n }, "pending");
 
 State the estimate pretends is on chain, per account.
 
-```ts {10}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -155,7 +155,7 @@ without it the node rejects the request.
 
 Header fields the estimate pretends its block has.
 
-```ts {11}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

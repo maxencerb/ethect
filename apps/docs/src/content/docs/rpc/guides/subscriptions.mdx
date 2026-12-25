@@ -6,7 +6,7 @@ description: A subscription is a Stream of what the node pushes. It needs a tran
 A subscription is a `Stream` of what the node pushes: new block headers, logs, pending
 transactions. It needs a transport that can push, and it unsubscribes when the stream ends.
 
-```ts {12-16}
+```ts
 import { Effect, Layer, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -37,7 +37,7 @@ and running it is an `Effect`.
 | collect the next `n` items | `Stream.take(n)`, then `Stream.runCollect` |
 | transform or filter items first | `Stream.map`, `Stream.filter`, `Stream.mapEffect` |
 
-```ts {5-7}
+```ts
 import { Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -54,7 +54,7 @@ const nextThreeNumbers = Eth.subscribe.newHeads().pipe(
 A subscription requires `Subscriptions`, which WebSocket, IPC and EIP-1193 provide. HTTP does
 not, so a program that subscribes over HTTP alone does not compile.
 
-```ts {10-12,15-16}
+```ts
 import { Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -88,7 +88,7 @@ Each is a function of `Eth.subscribe`.
 | [`transactionReceipts(filter?)`](/rpc/eth/subscribe/transaction-receipts/) | `ReadonlyArray<Receipt>` | the receipts of each new block, all of them or those of the transactions you name |
 | [`syncing()`](/rpc/eth/subscribe/syncing/) | sync status | the status each time the node starts or stops syncing |
 
-```ts {9-14}
+```ts
 import { Effect, Stream } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -114,7 +114,7 @@ decoding done, and it polls where the transport cannot push.
 There is no unsubscribe function. A subscription ends when its stream does, and
 `eth_unsubscribe` is sent for you.
 
-```ts {6-9,14}
+```ts
 import { Effect, Fiber, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -152,7 +152,7 @@ The transport does: [`opened`](/reference/transport/#opened), on the `Subscripti
 says each time the node takes the subscription, on the first connection and on each one that
 replaces it. Read what you missed when it does, then take what the node pushes.
 
-```ts {12-16}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -193,7 +193,7 @@ A stream fails with the same three errors as a method.
 | `TransportError` | the transport gave up reconnecting, or an EIP-1193 provider has no events to listen to |
 | `CodecError` | an item does not have the shape of the kind |
 
-```ts {8-10}
+```ts
 import { Effect, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -213,7 +213,7 @@ For new blocks, [`Block.watch`](/reference/block/) needs only a `Transport`: it 
 endpoint, and subscribes where the transport can push. For anything else, repeat a call on a
 schedule and keep the changes. It is a stream too.
 
-```ts {5-8}
+```ts
 import { Effect, Schedule, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

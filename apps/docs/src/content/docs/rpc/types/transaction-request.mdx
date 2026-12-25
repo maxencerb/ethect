@@ -6,7 +6,7 @@ description: A transaction as a caller describes it, for the methods that run, e
 A transaction as a caller describes it, for the methods that run, estimate, fill, sign or send
 one. Every field is optional: the node or wallet fills in what is missing.
 
-```ts {9-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, type TransactionRequest } from "@ethect/core/rpc";
@@ -78,7 +78,7 @@ Every field is optional.
 The schema encodes the request: quantities become hex, the type becomes its byte, and
 addresses go out in their EIP-55 form.
 
-```ts {7-14}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -133,7 +133,7 @@ const result = Eth.call({
 A transaction is accepted where a request is: its fields are a request's, with the calldata as
 `input`.
 
-```ts {6-8}
+```ts
 import { Eth, type Transaction } from "@ethect/core/rpc";
 
 /** Runs a mined transaction again, on the latest state. */

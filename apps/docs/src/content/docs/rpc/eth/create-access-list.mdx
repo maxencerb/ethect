@@ -8,7 +8,7 @@ touches, and the gas it uses when sent with that list.
 
 ## Usage
 
-```ts {15-16}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Fn, Transport } from "@ethect/core";
@@ -44,7 +44,7 @@ The examples below leave the transport out.
 Add the list to the request you send. The transaction then declares what it touches
 (EIP-2930).
 
-```ts {15-16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -68,7 +68,7 @@ const sent = Effect.gen(function* () {
 
 The call still succeeds, and the result carries an `error`.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -107,7 +107,7 @@ A transfer of ether to an account without code gives `{ accessList: [], gasUsed:
 The transaction to run. The fields are those of
 [`Eth.estimateGas`](/rpc/eth/estimate-gas/#request).
 
-```ts {7}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -125,7 +125,7 @@ const list = Eth.createAccessList({ from: FROM, to: TO, value: 1n }, "latest");
 The block whose state the transaction runs on: a number, a tag, or an object that names the
 block by hash.
 
-```ts {7}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

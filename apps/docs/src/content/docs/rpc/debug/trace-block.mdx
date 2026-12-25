@@ -23,7 +23,7 @@ transaction of the block, in one of two forms:
 | `{ txHash, result }` | `result` is the trace of the tracer selected | the transaction was traced |
 | `{ txHash, error }` | `error` is a `string` | the node could not trace the transaction |
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 
@@ -44,7 +44,7 @@ Test for `result` before reading it: TypeScript then knows which form the entry 
 
 Traces every transaction of a block named by number or tag.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 
@@ -69,7 +69,7 @@ const selectors = Effect.gen(function* () {
 
 Traces every transaction of a block named by hash.
 
-```ts {6-9}
+```ts
 import { Effect } from "effect";
 import { Debug, Eth } from "@ethect/core/rpc";
 
@@ -94,7 +94,7 @@ const diffs = Effect.gen(function* () {
 Traces every transaction of a block given in its RLP-encoded form, such as the one
 [`Debug.getRawBlock`](/rpc/debug/raw/#getrawblock) returns.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 

@@ -27,7 +27,7 @@ For logs that are already on chain, use [`Eth.getLogs`](/rpc/eth/get-logs/).
 
 Installs a log filter on the node and returns its id.
 
-```ts {6}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -46,7 +46,7 @@ const id = Eth.newFilter({ address: TOKEN });
 
 Installs a filter that collects the hash of each new block, and returns its id.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -66,7 +66,7 @@ const newBlocks = Effect.gen(function* () {
 Installs a filter that collects the hash of each transaction entering the pending pool, and
 returns its id.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -86,7 +86,7 @@ const pending = Effect.gen(function* () {
 Returns what a filter collected since it was last polled: logs for a log filter, hashes for a
 block filter or a pending transaction filter.
 
-```ts {9-17}
+```ts
 import { Effect, Schedule } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -120,7 +120,7 @@ const watch = Effect.gen(function* () {
 
 Returns every log matching a log filter, whatever was polled before.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -143,7 +143,7 @@ const all = Effect.gen(function* () {
 
 Removes a filter from the node.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

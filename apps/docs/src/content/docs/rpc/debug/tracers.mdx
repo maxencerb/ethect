@@ -6,7 +6,7 @@ description: The tracers a Debug.trace call can run. The options of the call sel
 The tracers a `Debug.trace*` call can run. The options of the call select the tracer, and with
 it the type of the result.
 
-```ts {6,9}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -60,7 +60,7 @@ The tracer that runs when the options name none. It logs every opcode executed.
   `debug`, `limit`.
 - **Result:** [`StructLog.Trace`](/rpc/types/struct-log/).
 
-```ts {5-6}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -112,7 +112,7 @@ Returns the execution as the tree of the calls it made.
   emitted.
 - **Result:** [`CallFrame.CallFrame`](/rpc/types/call-frame/).
 
-```ts {6-9}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -161,7 +161,7 @@ Returns the accounts the execution touched, as they were before it.
 - **Result:** [`Prestate.Prestate`](/rpc/types/prestate/), a record of addresses to
   account states.
 
-```ts {6}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -203,7 +203,7 @@ With `diffMode: true` the tracer returns what the execution changed.
 - **Result:** [`Prestate.Diff`](/rpc/types/prestate/): the accounts as they were in
   `pre`, and what became of them in `post`.
 
-```ts {8}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -260,7 +260,7 @@ Counts the calls each function selector got.
 - **Result:** [`Trace.FourByte`](/rpc/types/trace/), a record of counts. A key is the
   selector, a dash, then the size of the calldata that followed it, in bytes.
 
-```ts {6}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -287,7 +287,7 @@ Runs the execution and returns nothing about it.
 - **Config:** none.
 - **Result:** an empty object, typed as a record without values.
 
-```ts {6}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -309,7 +309,7 @@ definition for, or the source of a JavaScript tracer.
 - **Config:** `tracerConfig` (optional), any value.
 - **Result:** `unknown`. Decode it with a schema of what your tracer returns.
 
-```ts {15,17}
+```ts
 import { Effect, Schema } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";

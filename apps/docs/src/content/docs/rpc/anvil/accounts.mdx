@@ -24,7 +24,7 @@ it comes from outside.
 Lets [`Eth.sendTransaction`](/rpc/eth/send-transaction/) send from an account the node
 has no key for.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -54,7 +54,7 @@ const sent = Effect.gen(function* () {
 
 Stops impersonating an account: the node refuses its transactions again.
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
@@ -78,7 +78,7 @@ const scoped = Effect.gen(function* () {
 Impersonates every account with `true`, and goes back to the accounts asked for one by one
 with `false`.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -101,7 +101,7 @@ const sent = Effect.gen(function* () {
 
 Makes the `ecrecover` precompile answer an address for a signature, whatever was signed.
 
-```ts {14}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
@@ -136,7 +136,7 @@ const recovered = Effect.gen(function* () {
 Sends a transaction from any account, without a signature and without impersonating the
 account first.
 
-```ts {10-14}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";

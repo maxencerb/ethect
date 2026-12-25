@@ -7,7 +7,7 @@ The optional features of a wallet (EIP-5792), by name: `atomic`, `paymasterServi
 `flowControl` and so on. The module types what a wallet reports, what an app asks for with a
 request, and the capabilities of a wallet by chain.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -44,7 +44,7 @@ open, because each one is defined by an ERC of its own.
 
 Ask for a capability by adding it to a batch.
 
-```ts {4-6}
+```ts
 import type { WalletCapabilities } from "@ethect/core/rpc";
 
 const capabilities: WalletCapabilities.Request = {

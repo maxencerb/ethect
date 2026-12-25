@@ -6,7 +6,7 @@ description: A block as a node returns it, in three shapes. The header alone, th
 A block as a node returns it, in three shapes: the header alone, the block with the hashes of
 its transactions, and the block with its transactions in full.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -101,7 +101,7 @@ const gasUsedPercent = (block: Block.Header): number =>
 A schema is an Effect `Schema.Struct`: copy its fields into a new one to add the fields of your
 chain, then define a method with it.
 
-```ts {6-9}
+```ts
 import { Schema } from "effect";
 import { Quantity } from "@ethect/core";
 import { Block, BlockId, Method } from "@ethect/core/rpc";

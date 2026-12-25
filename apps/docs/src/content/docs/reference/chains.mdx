@@ -8,7 +8,7 @@ import { Case, Phase, Request, Requests } from '~/components/docs';
 Chains ready to use. Each is a [`Chain`](/reference/chain/): plain data, with its public
 URLs, its block time and where Multicall3 is.
 
-```ts {4,7,10}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
@@ -111,7 +111,7 @@ and of their bridge on the chain they settle on. That is what
 
 Write it with [`Chain.make`](/reference/chain/#make). It is used the same way.
 
-```ts {5-10}
+```ts
 import { Chain, Transport } from "@ethect/core";
 
 // No `contracts`: reads are merged with the
@@ -130,7 +130,7 @@ const Mine = Transport.layer(mine);
 
 A chain is plain data: spread it into `Chain.make`.
 
-```ts {5-8}
+```ts
 import { Chain } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 

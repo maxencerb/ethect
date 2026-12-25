@@ -24,7 +24,7 @@ To connect accounts and nothing else, use
 Connects accounts and, in the same prompt, asks for capabilities such as signing in (ERC-7846,
 a draft).
 
-```ts {5-10}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -59,7 +59,7 @@ It takes one object.
 Disconnects the app's accounts and revokes what [`connect`](#connect) granted (ERC-7846, a
 draft).
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -78,7 +78,7 @@ const signOut = Effect.gen(function* () {
 
 Has the wallet create or track an account that its main account owns (ERC-7895, a draft).
 
-```ts {5-11}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -116,7 +116,7 @@ The `type` of `account` selects its shape.
 
 An account the app created and has not deployed yet goes with what deploys it.
 
-```ts {9-18}
+```ts
 import { type Address, type Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 

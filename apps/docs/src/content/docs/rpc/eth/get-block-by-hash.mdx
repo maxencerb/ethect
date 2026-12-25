@@ -8,7 +8,7 @@ node does not have the block.
 
 ## Usage
 
-```ts {7-10}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -34,7 +34,7 @@ transport out.
 Pass `true` and `transactions` holds [`Transaction`](/rpc/types/transaction/) objects
 instead of hashes.
 
-```ts {8,10}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -52,7 +52,7 @@ const senders = Effect.gen(function* () {
 
 A receipt names its block by hash. Read that block to know when the transaction was mined.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -71,7 +71,7 @@ const minedAt = Effect.gen(function* () {
 
 Every block holds the hash of the one before it.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -101,7 +101,7 @@ The two shapes are on the [`Block`](/rpc/types/block/) page. They differ only in
 The hash of the block: 32 bytes of hex. A string literal works, and so does a hash read from
 another result.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -118,7 +118,7 @@ const block = Eth.getBlockByHash(
 `false` for the hashes of the transactions, `true` for the transactions in full. It is
 required.
 
-```ts {6}
+```ts
 import { type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 

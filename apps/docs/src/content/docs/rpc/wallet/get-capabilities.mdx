@@ -8,7 +8,7 @@ sponsors gas, and so on (EIP-5792).
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -36,7 +36,7 @@ below leave the transport out.
 
 Pass chain ids to ask about those chains only.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -57,7 +57,7 @@ The `atomic` capability of EIP-5792 says whether the wallet runs a batch atomica
 Read it before you set `atomicRequired` in
 [`Wallet.sendCalls`](/rpc/wallet/send-calls/).
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -79,7 +79,7 @@ approval) or `"unsupported"`.
 
 Capabilities listed under chain `0` hold on every chain the wallet supports.
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -126,7 +126,7 @@ The account to ask about. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -144,7 +144,7 @@ const capabilities = Wallet.getCapabilities(ADDRESS);
 The chains to ask about. Left out, the param is not sent and the wallet answers for all the
 chains it supports.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 

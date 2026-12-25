@@ -8,7 +8,7 @@ chain fails with the reason `UnrecognizedChain`.
 
 ## Usage
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -31,7 +31,7 @@ below leave the transport out.
 Catch the reason `UnrecognizedChain`, add the chain with
 [`Wallet.addEthereumChain`](/rpc/wallet/add-ethereum-chain/), then switch again.
 
-```ts {13-17}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -59,7 +59,7 @@ Adding a chain does not switch to it, which is why the switch is asked a second 
 The user can refuse the switch in the wallet. Catch the rejection to stay on the current
 chain.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -75,7 +75,7 @@ const switched = Wallet.switchEthereumChain({ chainId: 10 }).pipe(
 
 `Wallet.chainId` returns the chain the wallet is on, as a `number`.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -99,7 +99,7 @@ Nothing. The effect succeeds when the wallet switched its active chain, and fail
 
 The chain to switch to, by its id. The method takes one object, as the EIP defines it.
 
-```ts {4}
+```ts
 import { Wallet } from "@ethect/core/rpc";
 
 // Base

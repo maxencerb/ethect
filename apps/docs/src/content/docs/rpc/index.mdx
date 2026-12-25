@@ -6,7 +6,7 @@ description: The low-level layer of ethect. One typed definition per JSON-RPC me
 The low-level layer of ethect: one typed definition per JSON-RPC method and per subscription
 kind, in the namespaces nodes and wallets serve. It is the `@ethect/core/rpc` entry point.
 
-```ts {3,10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -75,7 +75,7 @@ A method returns an `Effect` that needs a [transport](/guides/transports/), and 
 of the three [errors](/reference/errors/). Both come from `@ethect/core`, and they are the same
 whichever layer makes the call.
 
-```ts {8-9}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
