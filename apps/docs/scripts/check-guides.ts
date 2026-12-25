@@ -7,6 +7,8 @@
  *   code says what the mark shows, with the word "marked": "The marked line is what sends.";
  * - the exact requests of a function (`<Requests>`) are in the reference. A guide has a picture,
  *   one sentence, and the link;
+ * - no two files of a page, of any page of the site, have names that differ by case or by extension
+ *   alone: `signIn.ts` and `SignIn.tsx` are one file on macOS and on Windows, or one import;
  * - no two pages of the site have the same title, and no other page has the label of a guide;
  * - the label of a guide is three words at most, and a group of guides seven pages at most.
  *
@@ -155,6 +157,35 @@ const readOf = (block: Block): number =>
 const marksOf = (meta: string): string | undefined =>
   /(?:^|\s)(\{[\d,\s-]+\})/.exec(meta.replace(/[\w-]+=(\{[^}]*\}|"[^"]*")/g, " "))?.[1];
 
+/** The files a page shows, by the line of the first fence of each, and those it takes from another. */
+function filesOf(source: string): Map<string, number> {
+  const files = new Map<string, number>();
+  source.split("\n").forEach((text, at) => {
+    const meta = /^\s*`{3,}\S*\s+(.*)$/.exec(text)?.[1] ?? "";
+    const title = /\btitle=(["'])(.*?)\1/.exec(meta)?.[2];
+    const taken = [...meta.matchAll(/\buses=(["'])(.*?)\1/g)].flatMap((use) =>
+      use[2]!.split(/[\s,]+/).map((path) => path.slice(path.lastIndexOf("/") + 1)),
+    );
+    for (const name of [title, ...taken])
+      if (name && /^\S+\.\w+$/.test(name) && !files.has(name)) files.set(name, at + 1);
+  });
+  return files;
+}
+
+/** The files of a page that a reader cannot have beside each other, or cannot import apart. */
+function twinsOf(slug: string, source: string): string[] {
+  const found: string[] = [];
+  const seen = new Map<string, string>();
+  for (const [name, line] of filesOf(source)) {
+    // `./savings` finds a `.ts` or a `.tsx`, and never the `Savings.sol` beside it
+    const key = name.replace(/\.[mc]?[jt]sx?$/, "").toLowerCase();
+    const twin = seen.get(key);
+    if (twin) found.push(`${slug}.mdx:${line}  ${name} is one name with ${twin}. Rename one`);
+    else seen.set(key, name);
+  }
+  return found;
+}
+
 // ── the budgets ──────────────────────────────────────────────────────────────
 
 function broken(slug: string, source: string): string[] {
@@ -301,8 +332,11 @@ if (filters.length === 0) {
     if (!pages.has(slug))
       problems.push(`check-guides.ts  NOT_YET has ${slug}, and no page is there`);
 }
+for (const [slug, source] of pages)
+  if (!isGuide(slug) && (filters.length === 0 || filters.some((f) => slug.includes(f))))
+    problems.push(...twinsOf(slug, source));
 for (const [slug, source] of guides) {
-  const found = broken(slug, source);
+  const found = [...broken(slug, source), ...twinsOf(slug, source)];
   if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);
   else if (found.length === 0)
     problems.push(`${slug}.mdx  keeps every rule now. Take it out of NOT_YET in check-guides.ts`);

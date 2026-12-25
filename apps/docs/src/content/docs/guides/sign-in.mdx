@@ -27,16 +27,28 @@ export const chain = mainnet;
 **In the page.** Your server gives a nonce, a random text that works once. The user signs it, and your server answers
 with their address, or with why it refused:
 
-```ts title="signIn.ts"
-import { Effect } from "effect";
+```ts title="login.ts"
+import { Data, Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
+
+/** Your server said no, and why. */
+class Refused extends Data.TaggedError("Refused")<{ message: string }> {}
 
 /** A request to your server, and the JSON it answers. */
 export const ask = (method: "GET" | "POST", path: string, body?: unknown) =>
   Effect.promise(async (signal) => {
     const sent = { method, body: JSON.stringify(body), signal };
-    return (await fetch(path, sent)).json();
-  }).pipe(Effect.timeout("10 seconds"), Effect.orDie);
+    const answer = await fetch(path, sent);
+    return { isOk: answer.ok, json: await answer.json() };
+  }).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.orDie,
+    Effect.flatMap(({ isOk, json }) =>
+      isOk
+        ? Effect.succeed(json)
+        : Effect.fail(new Refused({ message: json.refused })),
+    ),
+  );
 
 export const signIn = Effect.gen(function* () {
   const { nonce, chainId } = yield* ask("POST", "/api/nonce");
@@ -48,10 +60,7 @@ export const signIn = Effect.gen(function* () {
     chainId,
   });
   return yield* ask("POST", "/api/session", signed);
-}).pipe(
-  // such as a user who says no
-  Effect.catch(({ message }) => Effect.succeed({ refused: message })),
-);
+});
 ```
 
 **On a phone.** The same program, signed by the session of WalletConnect. `connect` shows the QR code, or finds the
@@ -61,7 +70,7 @@ phone of the last visit:
 import { Effect } from "effect";
 // from "Show a QR code for a phone's wallet"
 import { connect } from "./connect";
-import { signIn } from "./signIn";
+import { signIn } from "./login";
 
 export const signInWithPhone = (showCode: (text: string | undefined) => void) =>
   Effect.gen(function* () {
@@ -191,21 +200,26 @@ import { SignOnly, Wallets } from "@ethect/core";
 export const App = SignOnly.page({ wallets: Wallets.browser });
 ```
 ```tsx title="SignIn.tsx" uses="guides/wallet-selection/ethect.tsx"
+"use client";
 import { useEffect, useState } from "react";
-import { type Effect, Exit } from "effect";
+import { Effect, Exit } from "effect";
 import type { Signer } from "@ethect/core";
 import { run } from "./ethect"; // from "Connect a wallet"
-import { ask, signIn } from "./signIn";
+import { ask, signIn } from "./login";
 
 interface User {
   readonly address: string | null; // `null`: nobody is signed in
   readonly refused?: string;
 }
+type Asked = Effect.Effect<User, { readonly message: string }, Signer.Signer>;
 
 export function SignIn() {
   const [user, setUser] = useState<User>();
-  const show = async (asked: Effect.Effect<User, never, Signer.Signer>) => {
-    const exit = await run(asked);
+  const show = async (asked: Asked) => {
+    // the user said no, or your server did
+    const exit = await run(
+      Effect.catch(asked, (no) => Effect.succeed({ refused: no.message })),
+    );
     const answer = Exit.isSuccess(exit)
       ? exit.value
       : { refused: "The server did not answer" };
@@ -215,15 +229,12 @@ export function SignIn() {
   useEffect(() => void show(ask("GET", "/api/account")), []);
 
   if (user === undefined) return null;
+  const next = user.address === null ? signIn : ask("POST", "/api/sign-out");
   return (
     <p>
-      {user.address === null ? (
-        <button onClick={() => void show(signIn)}>Sign in</button>
-      ) : (
-        <button onClick={() => void show(ask("POST", "/api/sign-out"))}>
-          Sign out {user.address}
-        </button>
-      )}{" "}
+      <button onClick={() => void show(next)}>
+        {user.address === null ? "Sign in" : `Sign out ${user.address}`}
+      </button>{" "}
       {user.refused}
     </p>
   );
@@ -233,13 +244,37 @@ export function SignIn() {
 
 ## Run it
 
-`handle` takes a `Request` and gives a `Response`, as Bun, Deno, Hono and Next.js do. In Next.js, it is one file:
+The app of Connect a wallet was made with Vite, which has no server. Make one with Next.js. The files above and those
+of Connect a wallet go at its root, beside `app/`. Leave `phone.ts` out until you have its `connect.ts`:
 
+```sh
+npx create-next-app@latest my-site --yes
+cd my-site
+npm install @ethect/core@alpha effect
+```
+
+Two files join them. Add `"use client"` as the first line of `WalletPicker.tsx` too, since it runs in the browser:
+
+<Files>
+```tsx title="app/page.tsx" nocheck
+import { SignIn } from "../SignIn";
+import { WalletPicker } from "../WalletPicker"; // from "Connect a wallet"
+
+export default function Home() {
+  return (
+    <main>
+      <WalletPicker />
+      <SignIn />
+    </main>
+  );
+}
+```
 ```ts title="app/api/[route]/route.ts" nocheck
 export { handle as GET, handle as POST } from "../../../server";
 ```
+</Files>
 
-Render `<WalletPicker />` and `<SignIn />`, pick a wallet, and sign. After a reload, the page still says:
+Run `npm run dev`, open `http://localhost:3000`, pick a wallet, and sign. After a reload, the page still says:
 
 ```text
 Sign out 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
@@ -281,9 +316,9 @@ const cookie = (id: string, seconds: number) =>
 | --- | --- | --- |
 | `SignerRejected` | the user said no | let them click again |
 | `SignerError`, reason `Disconnected` | no wallet is connected | show the list of wallets first |
-| 401, `SiweRefused` with reason `Nonce` | the user answered after 10 minutes, or the message was sent twice | let them sign in again |
-| 401, any other | the message is for another site or chain, or somebody else signed it | check `SITE_URL`: if it is right, it is an attack |
-| 403 | the page is not on `SITE_URL` | set it for this deployment |
+| `Refused`, 401, for the nonce | the user answered after 10 minutes, or the message was sent twice | let them sign in again |
+| `Refused`, any other 401 | the message is for another site or chain, or somebody else signed it | check `SITE_URL`: if it is right, it is an attack |
+| `Refused`, "Another site asks" | the page is not open at `SITE_URL`: `127.0.0.1` is not `localhost` | open it there, or set it for this deployment |
 | 500 | your node or your store did not answer | let them try again |
 
 ## Under the hood
