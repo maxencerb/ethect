@@ -95,13 +95,12 @@ anvil("a batch that waits", (it) => {
         yield* Chain.automine(false);
         // two sends never reach the node and are given up, and two batches wait above them
         losing = 2;
-        const cut = yield* Effect.all(
-          [submit(1), submit(2)].map((sent) => Effect.timeoutOption(sent, "700 millis")),
-          { concurrency: "unbounded" },
-        ).pipe(Effect.forkChild);
+        const cut = yield* Effect.forkChild(
+          Effect.all([submit(1), submit(2)], { concurrency: "unbounded" }),
+        );
         yield* Effect.repeat(Effect.sleep("10 millis"), { until: () => losing === 0 });
         const waiting = [yield* submit(3), yield* submit(4)];
-        yield* Fiber.join(cut);
+        yield* Fiber.interrupt(cut);
         assert.deepStrictEqual(
           waiting.map(({ nonces }) => nonces),
           [[next + 2], [next + 3]],

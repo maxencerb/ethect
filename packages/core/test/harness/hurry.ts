@@ -8,18 +8,17 @@ import { TestClock } from "effect/testing";
 import { Block } from "../../src/index.ts";
 import { Asked } from "./asked.ts";
 
-/** How many times quicker than the real one a clock goes, while nobody asks the node anything. */
+/** How many times quicker than in real time a pause goes by, while nobody asks the node anything. */
 const SPEED = 10;
 
 /** The longest pause that is made short, in ms. Longer ones are time limits: all of theirs is real. */
 const LONGEST = 5_000;
 
 const quicker = (real: Clock.Clock, { still }: Asked): Clock.Clock => {
-  const start = still();
   /** How much further it is than the real one, in ms. */
-  const ahead = () => (still() - start) * (SPEED - 1);
-  const millis = () => real.currentTimeMillisUnsafe() + Math.round(ahead());
-  const nanos = () => BigInt(Math.round(ahead() * 1e6));
+  let ahead = 0;
+  const millis = () => real.currentTimeMillisUnsafe() + Math.round(ahead);
+  const nanos = () => BigInt(Math.round(ahead)) * 1_000_000n;
   return {
     currentTimeMillisUnsafe: millis,
     currentTimeMillis: Effect.sync(millis),
@@ -31,12 +30,18 @@ const quicker = (real: Clock.Clock, { still }: Asked): Clock.Clock => {
       const all = Duration.toMillis(duration);
       if (all > LONGEST) return real.sleep(duration);
       return Effect.suspend(() => {
-        const end = millis() + all;
+        const begun = performance.now();
+        const before = still();
+        const end = real.currentTimeMillisUnsafe() + ahead + all;
         const rest: Effect.Effect<void> = Effect.suspend(() => {
-          const left = end - millis();
-          return left <= 0
-            ? Effect.void
-            : Effect.andThen(real.sleep(Duration.millis(Math.max(1, left / SPEED))), rest);
+          const gone = performance.now() - begun + (still() - before) * (SPEED - 1);
+          if (gone < all) {
+            const left = Math.max(1, (all - gone) / SPEED);
+            return Effect.andThen(real.sleep(Duration.millis(left)), rest);
+          }
+          // the clock is moved to the end of the pause: several at the same time end together
+          ahead = Math.max(ahead, end - real.currentTimeMillisUnsafe());
+          return Effect.void;
         });
         return rest;
       });
@@ -45,9 +50,9 @@ const quicker = (real: Clock.Clock, { still }: Asked): Clock.Clock => {
 };
 
 /**
- * Runs an effect on a clock that goes ten times quicker than the real one while nobody asks the node
- * anything, and as the real one while somebody does: a pause of five seconds or less takes a tenth
- * of it, and the limit of an answer all of it. What is asked, and in which order, stays as it is.
+ * Runs an effect on a clock where a pause of five seconds or less takes a tenth of it while nobody
+ * asks the node anything, and all of it while somebody does: that is the limit of an answer. The
+ * clock then says that all of it went by. What is asked, and in which order, stays as it is.
  */
 export const hurry = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Asked, (asked) =>
