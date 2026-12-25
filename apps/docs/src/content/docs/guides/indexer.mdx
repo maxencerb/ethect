@@ -5,12 +5,13 @@ description: Save every deposit of a vault in SQLite, from the first block on, t
 
 import { IndexerPages, Trace } from '~/components/docs';
 
-Save every deposit of a vault in a database, from its first block on, then each new one. You need Node 22 or later,
-which has SQLite built in, with `@ethect/core` and `effect`.
+Save every deposit of a vault in a database, from its first block on, then each new one. You need Node 22.18 or
+later, which has SQLite built in, with `@ethect/core` and `effect`.
 
 ## 1. Define
 
-Two tables: the deposits, and where to go on from.
+Two tables: the deposits, and the `ends` of the last pages. An end is the last block of a page, with its hash. A reorg
+can take the last ones away. With several, `after` below finds the last block that is still on the chain.
 
 ```ts title="store.ts"
 import { DatabaseSync } from "node:sqlite";
@@ -133,6 +134,20 @@ const settled = (vault: Address.Address, fromBlock: bigint) =>
 ```
 
 Take it too when one URL hides several nodes that are [far apart](/reference/ev/pages/#several-nodes-behind-one-url).
+
+**The payments to one address.** `args` keeps the transfers of a token to you. Save `log.transactionHash` with each: it
+is what a payer can show you.
+
+```ts
+import { Erc20, Ev, type Address } from "@ethect/core";
+
+const payments = (
+  token: Address.Address,
+  me: Address.Address,
+  fromBlock: bigint,
+) =>
+  Ev.pages(Erc20.Transfer, { address: token, args: { to: [me] }, fromBlock });
+```
 
 **Several events.** Give a list, and `_tag` tells them apart:
 
