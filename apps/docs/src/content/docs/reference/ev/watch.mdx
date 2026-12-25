@@ -256,12 +256,14 @@ reads `Block.Retry` itself, or ends.
 | [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered a request with an error that a narrower range does not avoid |
-| [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
+| [`TransportError`](/reference/errors/transport-error/) | a request failed, or the transport of a socket gave up reconnecting |
 | `TransportError` | the node still does not have a block that was read before after 60 seconds, or no longer gives the logs of one |
 | [`Ev.Replaced`](/reference/ev/pages/#replaced) | the chain is another one, or a reorg went further back than the 256 blocks whose events are remembered. The events given before may be wrong: forget them, and start again |
 | `TransportError` | `confirmations` is `"safe"` or `"finalized"`, and the node gives no such block |
 
-A socket that is reconnecting does not fail the stream: it waits, then reads what it missed.
+While a socket reconnects, the default source waits, then reads what it missed. With `confirmations`,
+or with [`Ev.filter`](/reference/ev/source/#filter), a request made meanwhile fails: give a
+[`retry`](#optionsretry-optional).
 
 ## Under the hood
 

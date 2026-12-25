@@ -357,6 +357,8 @@ const patiently = Schedule.spaced("5 seconds").pipe(
 - **It comes after [`Transport.Retries`](/reference/transport/retries/)**, which sends one request
   again for about two seconds.
 - **[`Block.refresh`](#refresh) does not read it.** It never fails, and has pauses of its own.
+- **A transport of your own that reads one way and pushes another has one case more.** While the
+  socket is open and the reads find no node, they are made again without this schedule.
 
 ## What a reorg looks like
 

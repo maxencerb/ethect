@@ -10,7 +10,7 @@ indexer can stop and start again without missing or repeating an event.
 
 The past is one `eth_getLogs` for each range the node accepts. Then each new block is one more, sent
 when [`Block.watch`](/reference/block/#watch) shows the block: over HTTP, the node is asked for its
-latest block every half block time.
+latest block every half block time, and at least every 4 seconds.
 
 ## Usage
 
@@ -149,7 +149,7 @@ const saved = (
 ```
 
 For a page that does not replace, nothing stored is at or after `fromBlock`: the same line saves
-every page. Read `replaces` to skip that step, or to tell somebody that a reorg came.
+every page. Read `replaces` to tell somebody that a reorg came.
 
 The pages in `after` count too: when a reorg came while the program was stopped, the first page
 `replaces`.
@@ -288,8 +288,12 @@ When to ask again after a node that failed. The pages go on after the last one g
 [`Block.Retry`](/reference/block/#retry) for this stream, which says what is asked again and what is
 not. A range that a node had no time for is asked for in halves.
 
-It does not cover a store that fails: [start again from what was saved](#stop-and-start-again) does
-both.
+- **Give one to an indexer over a socket.** While the socket is away, a request of the pages fails.
+- **A store that fails is not covered**: [start again from what was saved](#stop-and-start-again)
+  does both.
+- **On a chain that got shorter while the pages ran, they stand still and say nothing** until it
+  passes the block they had reached. So it is after `evm_revert`. With no `retry`, they fail after 60
+  seconds.
 
 ## Behavior
 
@@ -337,7 +341,7 @@ both.
 | [`AbiError`](/reference/errors/abi-error/) | a value of `args` is not one its field takes: nothing was sent |
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain, and still did after 60 seconds. At once when it does not have the method, or is over its rate |
-| [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
+| [`TransportError`](/reference/errors/transport-error/) | a request failed. Over a socket too: a request made while it reconnects fails |
 | `TransportError` | the node still does not have the end of the last page after 60 seconds. The message says where both are: the node is behind, or it is another chain |
 | [`Ev.Replaced`](#replaced) | none of the pages that are remembered is on the chain any more, and what was saved before them may be wrong too. Start again from an empty store |
 | `TransportError` | the node does not have a block it was asked for by number |

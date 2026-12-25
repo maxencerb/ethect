@@ -164,6 +164,8 @@ The node collects the logs in a filter, and is asked for them at every interval:
   once it has it, so no block falls between the two.
 - **It is asked with each new block**, or as often as [`Block.Interval`](/reference/block/#interval)
   says when one is set. The `interval` of `Ev.watch` sets it.
+- **A log can come one block late.** A node may show a block before its filters hold the logs of it.
+  They come with the next block. If none follows, they do not come.
 - **A filter the node forgot is replaced.** A node drops a filter that is not asked for a few
   minutes, and loses them all when it restarts. A new one is installed, and what was missed is
   read, as on a new connection of a subscription: a reorg meanwhile is found, and the blocks next
