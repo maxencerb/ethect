@@ -4,7 +4,7 @@
  */
 import { Effect, type Scope } from "effect";
 import { Window } from "happy-dom";
-import type { ReactNode } from "react";
+import { type ComponentType, createElement, type ReactNode, StrictMode } from "react";
 import type { TestWallet } from "../../src/testing.ts";
 import { ANNOUNCE, REQUEST } from "../wallets/page.ts";
 import { eventually } from "./ethect.ts";
@@ -25,6 +25,10 @@ export interface Browser {
     node: ReactNode,
     how?: "render" | "hydrate",
   ) => Effect.Effect<Array<unknown>, never, Scope.Scope>;
+  /** Renders components of the page beside each other, as an app does. */
+  readonly open: (
+    ...components: ReadonlyArray<ComponentType>
+  ) => Effect.Effect<void, never, Scope.Scope>;
 }
 
 export const browser = (options: {
@@ -62,9 +66,15 @@ export const browser = (options: {
     }
     const root = document.getElementById("root")!;
     const text = () => root.textContent ?? "";
-    return {
+    const page: Browser = {
       document,
       text,
+      open: (...components) =>
+        Effect.asVoid(
+          page.render(
+            createElement(StrictMode, null, ...components.map((one) => createElement(one))),
+          ),
+        ),
       shows: (expected) => eventually(() => text().includes(expected)),
       click: (label) =>
         Effect.gen(function* () {
@@ -98,4 +108,5 @@ export const browser = (options: {
           return reported;
         }),
     };
+    return page;
   });
