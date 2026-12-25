@@ -73,7 +73,7 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 const gasLimit = Effect.gen(function* () {
   yield* Anvil.setBlockGasLimit(20_000_000n);
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.gasLimit; // 20000000n
 });
 ```
@@ -116,7 +116,7 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 const baseFee = Effect.gen(function* () {
   yield* Anvil.setNextBlockBaseFeePerGas(2_000_000_000n);
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.baseFeePerGas; // 2000000000n
 });
 ```
@@ -139,7 +139,7 @@ const randao = Effect.gen(function* () {
   const prevRandao = `0x${"01".padStart(64, "0")}` as const;
   yield* Anvil.setNextBlockPrevRandao(prevRandao);
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.mixHash;
   // "0x0000000000000000000000000000000000000000000000000000000000000001"
 });
@@ -161,7 +161,7 @@ const root = Effect.gen(function* () {
   const parentBeaconBlockRoot = `0x${"02".padStart(64, "0")}` as const;
   yield* Anvil.setNextBlockParentBeaconBlockRoot(parentBeaconBlockRoot);
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.parentBeaconBlockRoot;
   // "0x0000000000000000000000000000000000000000000000000000000000000002"
 });

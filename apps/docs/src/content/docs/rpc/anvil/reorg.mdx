@@ -22,7 +22,7 @@ const program = Effect.gen(function* () {
   yield* Anvil.mine(4);
   // replace blocks 3 and 4, with one transfer in the new block 3
   yield* Anvil.reorg(2, [[{ from: FROM, to: TO, value: 1n }, 0]]);
-  const block = yield* Eth.getBlockByNumber(3n, false);
+  const block = yield* Eth.getBlockByNumber(3n);
   return {
     head: yield* Eth.blockNumber(),
     transactions: block?.transactions.length,
@@ -73,9 +73,9 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 const changed = Effect.gen(function* () {
   const [from, to] = yield* Eth.accounts();
   yield* Anvil.mine(2);
-  const before = yield* Eth.getBlockByNumber(2n, false);
+  const before = yield* Eth.getBlockByNumber(2n);
   yield* Anvil.reorg(1, [[{ from, to, value: 1n }, 0]]);
-  const after = yield* Eth.getBlockByNumber(2n, false);
+  const after = yield* Eth.getBlockByNumber(2n);
   return before?.hash !== after?.hash; // true
 });
 ```

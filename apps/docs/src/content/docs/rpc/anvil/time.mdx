@@ -30,7 +30,7 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 
 const age = Effect.gen(function* () {
   const genesis = yield* Anvil.getGenesisTime();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block === null ? 0n : block.timestamp - genesis;
 });
 ```
@@ -65,7 +65,7 @@ Moves the clock forward by a number of seconds.
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const timestamp = Eth.getBlockByNumber("latest", false).pipe(
+const timestamp = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 
@@ -91,7 +91,7 @@ Sets the clock to a timestamp.
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const timestamp = Eth.getBlockByNumber("latest", false).pipe(
+const timestamp = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 
@@ -117,7 +117,7 @@ Sets the timestamp of the next block, in seconds.
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const timestamp = Eth.getBlockByNumber("latest", false).pipe(
+const timestamp = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 
@@ -144,7 +144,7 @@ time between them.
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
-const timestamp = Eth.getBlockByNumber("latest", false).pipe(
+const timestamp = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 

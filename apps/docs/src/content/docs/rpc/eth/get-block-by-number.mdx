@@ -1,10 +1,10 @@
 ---
 title: Eth.getBlockByNumber
-description: Returns a block by number or tag, with its transactions as hashes or in full, or null when the node does not have the block.
+description: Returns a block by number or tag, with the hashes of its transactions or with them in full, or null when the node does not have the block.
 ---
 
-Returns a block by number or tag, with its transactions as hashes or in full, or `null` when
-the node does not have the block.
+Returns a block by number or tag, with the hashes of its transactions, or `null` when the node
+does not have the block. With `true`, it has the transactions in full.
 
 ## Usage
 
@@ -15,7 +15,7 @@ import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const block = await Eth.getBlockByNumber("latest", false).pipe(
+const block = await Eth.getBlockByNumber("latest").pipe(
   Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
@@ -31,7 +31,7 @@ transport out.
 ### With the transactions in full
 
 Pass `true` and `transactions` holds [`Transaction`](/rpc/types/transaction/) objects
-instead of hashes.
+instead of hashes. With no flag, `false` is sent.
 
 ```ts
 import { Effect } from "effect";
@@ -55,7 +55,7 @@ A number above the head is not an error: the result is `null`.
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const outcome = Eth.getBlockByNumber(1_000_000_000n, false).pipe(
+const outcome = Eth.getBlockByNumber(1_000_000_000n).pipe(
   Effect.map((block) =>
     block === null ? "no such block" : `block ${block.number} is ${block.hash}`,
   ),
@@ -95,16 +95,16 @@ import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const heads = Effect.all([
-  Eth.getBlockByNumber("latest", false),
-  Eth.getBlockByNumber("safe", false),
-  Eth.getBlockByNumber("finalized", false),
+  Eth.getBlockByNumber("latest"),
+  Eth.getBlockByNumber("safe"),
+  Eth.getBlockByNumber("finalized"),
 ]).pipe(Effect.map((blocks) => blocks.map((block) => block?.number)));
 ```
 
 ## Returns
 
 [`Effect<Block.Block | null, Method.Error, Transport>`](/rpc/method/#calling-a-method)
-with `false`, and
+without `full` or with `false`, and
 [`Effect<Block.Full | null, Method.Error, Transport>`](/rpc/method/#calling-a-method)
 with `true`. With a value typed `boolean`, the block is a `Block.Any | null`.
 
@@ -125,8 +125,8 @@ import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const blocks = Effect.all([
-  Eth.getBlockByNumber(19_000_000n, false),
-  Eth.getBlockByNumber("finalized", false),
+  Eth.getBlockByNumber(19_000_000n),
+  Eth.getBlockByNumber("finalized"),
 ]);
 ```
 
@@ -135,15 +135,15 @@ To name a block by its hash, use [`Eth.getBlockByHash`](/rpc/eth/get-block-by-ha
 ### full
 
 - **Type:** `boolean`
+- **Default:** `false`
 
-`false` for the hashes of the transactions, `true` for the transactions in full. It is
-required.
+`false` for the hashes of the transactions, `true` for the transactions in full.
 
 ```ts
 import { Eth } from "@ethect/core/rpc";
 
 // Effect<Block.Block | null, …>
-const withHashes = Eth.getBlockByNumber("latest", false);
+const withHashes = Eth.getBlockByNumber("latest");
 // Effect<Block.Full | null, …>
 const inFull = Eth.getBlockByNumber("latest", true);
 // Effect<Block.Any | null, …>

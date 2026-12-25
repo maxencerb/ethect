@@ -122,7 +122,7 @@ const mined = Effect.gen(function* () {
   yield* Evm.mine();
   yield* Evm.mine({ blocks: 2 });
   yield* Evm.mine({ timestamp: 2_000_000_000n });
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return { number: block?.number, timestamp: block?.timestamp };
   // { number: 4n, timestamp: 2000000000n }
 });
@@ -196,7 +196,7 @@ import { Eth, Evm } from "@ethect/core/rpc";
 const gasLimit = Effect.gen(function* () {
   yield* Evm.setBlockGasLimit(20_000_000n);
   yield* Evm.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.gasLimit; // 20000000n
 });
 ```
@@ -217,7 +217,7 @@ import { Eth, Evm } from "@ethect/core/rpc";
 const later = Effect.gen(function* () {
   const ahead = yield* Evm.increaseTime(3600); // 3600
   yield* Evm.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return { ahead, timestamp: block?.timestamp };
 });
 ```
@@ -242,7 +242,7 @@ import { Eth, Evm } from "@ethect/core/rpc";
 const moved = Effect.gen(function* () {
   yield* Evm.setTime(2_000_000_000n);
   yield* Evm.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.timestamp; // 2000000000n
 });
 ```
@@ -264,7 +264,7 @@ import { Eth, Evm } from "@ethect/core/rpc";
 const exact = Effect.gen(function* () {
   yield* Evm.setNextBlockTimestamp(2_000_000_000n);
   yield* Evm.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.timestamp; // 2000000000n
 });
 ```

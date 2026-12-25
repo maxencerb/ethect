@@ -55,7 +55,7 @@ To read the latest block you do not need its number first: name it with the `"la
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-const latest = Eth.getBlockByNumber("latest", false).pipe(
+const latest = Eth.getBlockByNumber("latest").pipe(
   Effect.map((block) => block?.timestamp),
 );
 ```

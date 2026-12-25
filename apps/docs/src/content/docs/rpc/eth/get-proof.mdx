@@ -76,7 +76,7 @@ const ADDRESS = Address.makeUnsafe(
 );
 
 const checked = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("finalized", false);
+  const block = yield* Eth.getBlockByNumber("finalized");
   if (block === null || block.hash === null) return null;
   const proof = yield* Eth.getProof(ADDRESS, [], { blockHash: block.hash });
   return yield* Proof.verify(proof, block.stateRoot);

@@ -50,6 +50,28 @@ describe("what a call sends", () => {
     }),
   );
 
+  it.effect("asks for the hashes of a block's transactions when it is not told", () =>
+    Effect.gen(function* () {
+      const { calls, run } = recording(null);
+      yield* run(Eth.getBlockByNumber("latest"));
+      yield* run(Eth.getBlockByNumber(1n, undefined));
+      yield* run(Eth.getBlockByNumber(1n, true));
+      yield* run(Eth.getBlockByHash(word(1)));
+      yield* run(Eth.getBlockByHash(word(1), true));
+      // a node refuses the call with no flag: it is always sent
+      assert.deepStrictEqual(
+        calls.map(({ params }) => params),
+        [
+          ["latest", false],
+          ["0x1", false],
+          ["0x1", true],
+          [word(1), false],
+          [word(1), true],
+        ],
+      );
+    }),
+  );
+
   it.effect("sends a storage slot as 32 bytes, however short it was written", () =>
     Effect.gen(function* () {
       const { calls, run } = recording();
@@ -273,19 +295,21 @@ describe("the message of params a method refuses", () => {
 
   it.effect("says how many the method takes, and which one is missing, in words", () =>
     Effect.gen(function* () {
-      const block = untyped(Eth.getBlockByNumber);
-      const prefix = "Invalid params for eth_getBlockByNumber";
+      const at = untyped(Eth.getTransactionByBlockNumberAndIndex);
+      const prefix = "Invalid params for eth_getTransactionByBlockNumberAndIndex";
       assert.strictEqual(
-        yield* message(block(1n)),
+        yield* message(at(1n)),
         `${prefix}: it takes 2 parameters, the second is missing`,
       );
       assert.strictEqual(
-        yield* message(block()),
+        yield* message(at()),
         `${prefix}: it takes 2 parameters, the first is missing`,
       );
+      assert.strictEqual(yield* message(at(1n, 0, 3)), `${prefix}: it takes 2 parameters, not 3`);
+      // a flag left out is no param missing, and one too many is still refused
       assert.strictEqual(
-        yield* message(block(1n, true, 3)),
-        `${prefix}: it takes 2 parameters, not 3`,
+        yield* message(untyped(Eth.getBlockByNumber)(1n, undefined, 3)),
+        "Invalid params for eth_getBlockByNumber: it takes 2 parameters, not 3",
       );
       const balance = untyped(Eth.getBalance);
       assert.strictEqual(

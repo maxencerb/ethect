@@ -11,7 +11,7 @@ import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const withdrawn = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   if (block === null) return 0n;
   // block.withdrawals: ReadonlyArray<Withdrawal.Withdrawal> | undefined
   const gwei = (block.withdrawals ?? []).reduce(

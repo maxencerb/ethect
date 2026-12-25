@@ -54,7 +54,7 @@ const batched = Effect.gen(function* () {
   yield* Eth.sendTransaction({ from, to, value: 1n });
   yield* Eth.sendTransaction({ from, to, value: 2n });
   yield* Anvil.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.transactions.length; // 2
 });
 ```

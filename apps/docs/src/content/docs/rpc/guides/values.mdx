@@ -168,7 +168,7 @@ import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const describe = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("pending", false);
+  const block = yield* Eth.getBlockByNumber("pending");
   if (block === null) return "no pending block";
   // number is `bigint | null`, baseFeePerGas is `bigint | undefined`
   const fee = block.baseFeePerGas ?? "no base fee";

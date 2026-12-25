@@ -56,7 +56,7 @@ import { Debug, Eth } from "@ethect/core/rpc";
 
 const sizes = Effect.gen(function* () {
   const raw = yield* Debug.getRawBlock("latest");
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return { bytes: Hex.size(raw), size: block?.size }; // the same number
 });
 ```

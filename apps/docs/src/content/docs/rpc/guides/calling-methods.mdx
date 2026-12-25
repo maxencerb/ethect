@@ -131,7 +131,7 @@ const describe = (hash: `0x${string}`) =>
 ## A result that depends on a param
 
 A few methods return a different type for a different argument. `Eth.getBlockByNumber` returns
-transaction hashes with `false` and whole transactions with `true`.
+transaction hashes, and whole transactions with `true`.
 
 ```ts
 import { Effect } from "effect";
@@ -139,7 +139,7 @@ import { Eth } from "@ethect/core/rpc";
 
 const sizes = Effect.gen(function* () {
   // Block.Block | null
-  const light = yield* Eth.getBlockByNumber("latest", false);
+  const light = yield* Eth.getBlockByNumber("latest");
   const full = yield* Eth.getBlockByNumber("latest", true); // Block.Full | null
   return [light?.transactions[0], full?.transactions[0]?.from];
   // a hash, and the sender of the first transaction

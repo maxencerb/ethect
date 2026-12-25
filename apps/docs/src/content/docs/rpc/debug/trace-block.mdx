@@ -74,7 +74,7 @@ import { Effect } from "effect";
 import { Debug, Eth } from "@ethect/core/rpc";
 
 const diffs = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   if (block === null || block.hash === null) return [];
   return yield* Debug.traceBlockByHash(block.hash, {
     tracer: "prestateTracer",

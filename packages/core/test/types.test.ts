@@ -74,6 +74,13 @@ describe("types", () => {
     expectTypeOf(Eth.getBlockByNumber("latest", false)).toEqualTypeOf<
       Effect.Effect<Block.Block | null, Failure, Transport.Transport>
     >();
+    // hashes when it is not told, and either for a flag that may not be there
+    expectTypeOf(Eth.getBlockByNumber("latest")).toEqualTypeOf<
+      Effect.Effect<Block.Block | null, Failure, Transport.Transport>
+    >();
+    expectTypeOf(Eth.getBlockByNumber("latest", true as boolean | undefined)).toEqualTypeOf<
+      Effect.Effect<Block.Any | null, Failure, Transport.Transport>
+    >();
     expectTypeOf(Eth.getBlockByNumber(1n, true)).toEqualTypeOf<
       Effect.Effect<Block.Full | null, Failure, Transport.Transport>
     >();

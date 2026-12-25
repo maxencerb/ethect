@@ -76,7 +76,7 @@ import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const logs = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.hash ? yield* Eth.getLogs({ blockHash: block.hash }) : [];
 });
 ```

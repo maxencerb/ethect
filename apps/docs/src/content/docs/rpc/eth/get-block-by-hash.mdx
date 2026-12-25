@@ -1,10 +1,10 @@
 ---
 title: Eth.getBlockByHash
-description: Returns a block by its hash, with its transactions as hashes or in full, or null when the node does not have the block.
+description: Returns a block by its hash, with the hashes of its transactions or with them in full, or null when the node does not have the block.
 ---
 
-Returns a block by its hash, with its transactions as hashes or in full, or `null` when the
-node does not have the block.
+Returns a block by its hash, with the hashes of its transactions, or `null` when the node does
+not have the block. With `true`, it has the transactions in full.
 
 ## Usage
 
@@ -17,7 +17,6 @@ import { Eth } from "@ethect/core/rpc";
 
 const block = await Eth.getBlockByHash(
   "0xe5178f52e018186949d9fe9168c6011820f9c6bd449a93dbb07c09dfc0af3dfa",
-  false,
 ).pipe(
   Effect.provide(Transport.layer(anvil)),
   Effect.provide(FetchHttpClient.layer),
@@ -32,7 +31,7 @@ transport out.
 ### With the transactions in full
 
 Pass `true` and `transactions` holds [`Transaction`](/rpc/types/transaction/) objects
-instead of hashes.
+instead of hashes. With no flag, `false` is sent.
 
 ```ts
 import { Effect } from "effect";
@@ -62,7 +61,7 @@ const hash =
 const minedAt = Effect.gen(function* () {
   const receipt = yield* Eth.getTransactionReceipt(hash);
   if (receipt === null) return null;
-  const block = yield* Eth.getBlockByHash(receipt.blockHash, false);
+  const block = yield* Eth.getBlockByHash(receipt.blockHash);
   return block === null ? null : new Date(Number(block.timestamp) * 1000);
 });
 ```
@@ -76,16 +75,16 @@ import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
 const parent = Effect.gen(function* () {
-  const head = yield* Eth.getBlockByNumber("latest", false);
+  const head = yield* Eth.getBlockByNumber("latest");
   if (head === null) return null;
-  return yield* Eth.getBlockByHash(head.parentHash, false);
+  return yield* Eth.getBlockByHash(head.parentHash);
 });
 ```
 
 ## Returns
 
 [`Effect<Block.Block | null, Method.Error, Transport>`](/rpc/method/#calling-a-method)
-with `false`, and
+without `full` or with `false`, and
 [`Effect<Block.Full | null, Method.Error, Transport>`](/rpc/method/#calling-a-method)
 with `true`. With a value typed `boolean`, the block is a `Block.Any | null`.
 
@@ -107,16 +106,15 @@ import { Eth } from "@ethect/core/rpc";
 
 const block = Eth.getBlockByHash(
   "0xe5178f52e018186949d9fe9168c6011820f9c6bd449a93dbb07c09dfc0af3dfa",
-  false,
 );
 ```
 
 ### full
 
 - **Type:** `boolean`
+- **Default:** `false`
 
-`false` for the hashes of the transactions, `true` for the transactions in full. It is
-required.
+`false` for the hashes of the transactions, `true` for the transactions in full.
 
 ```ts
 import { type Hash } from "@ethect/core";
@@ -127,7 +125,7 @@ const read = (blockHash: Hash.Hash, full: boolean) =>
   Eth.getBlockByHash(blockHash, full);
 ```
 
-The result type follows the literal you write: `Block.Block` with `false`, `Block.Full` with
+The result type follows the literal you write: `Block.Block` with `false` or no flag, `Block.Full` with
 `true`. A value typed `boolean` gives `Block.Any`, the union of the two.
 
 ## Behavior

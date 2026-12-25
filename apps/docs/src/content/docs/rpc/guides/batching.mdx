@@ -114,7 +114,7 @@ const Http = Transport.layer(
 // 250 calls: three requests, of 100, 100 and 50 calls
 const blocks = Effect.forEach(
   Array.from({ length: 250 }, (_, index) => BigInt(index)),
-  (number) => Eth.getBlockByNumber(number, false),
+  (number) => Eth.getBlockByNumber(number),
   { concurrency: "unbounded" },
 ).pipe(Effect.provide(Http));
 ```
