@@ -43,6 +43,7 @@ The module also has these:
 | [`SafeQueue.HostedOptions`](#hosted), [`SafeQueue.AtOptions`](#at) | type | What a service is told. |
 | [`SafeQueue.Origin`](#hosted) | type | The `name` and the `url` of an app. |
 | [`SafeQueue.Entry`](#safequeueentry) | type | What a queue holds of a transaction. |
+| [`SafeQueue.Queued`](/reference/safe/propose/#safeproposed) | type | What a queue did with one it was given. |
 
 ## hosted
 
@@ -151,6 +152,7 @@ export const Stored = Layer.effect(SafeQueue.SafeQueue)(
           const key = `${entry.chainId}/${entry.safe}/${entry.safeTxHash}/${one.owner}`;
           yield* store.set(key, Safe.toJson(row));
         }
+        return "Unknown" as const; // it does not look at what was there
       }, Effect.mapError(failed)),
       waiting: ({ chainId, safe }) => under(`${chainId}/${safe}/`),
       get: Effect.fnUntraced(function* ({ chainId, safe, safeTxHash }) {
@@ -201,7 +203,7 @@ yours, as [this one does](#a-queue-of-your-own).
 
 | Field | Type | Does |
 | --- | --- | --- |
-| `put` | `(entry: SafeQueue.Entry) => Effect<void, SafeQueue.Error>` | keeps a transaction, or adds the signatures that are new to the one it has. A failure says that it does not have it. When it may, say it with `mayHaveIt: true` |
+| `put` | `(entry: SafeQueue.Entry) => Effect<SafeQueue.Queued, SafeQueue.Error>` | keeps a transaction, or adds the signatures that are new to the one it has, and answers [which it did](/reference/safe/propose/#safeproposed). A failure says that it does not have it. When it may, say it with `mayHaveIt: true` |
 | `get` | `({ safe, chainId, safeTxHash }) => Effect<SafeQueue.Entry, SafeQueue.Error>` | the transaction of a hash, or `NotFound` |
 | `waiting` | `({ safe, chainId }) => Effect<ReadonlyArray<SafeQueue.Entry>, SafeQueue.Error>` | those that were not executed. It may give more: `Safe.waiting` asks the Safe |
 

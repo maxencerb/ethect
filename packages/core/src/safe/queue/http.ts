@@ -58,7 +58,7 @@ import {
 } from "../../transport/url.ts";
 import { bytesOf, operationOf } from "../hash.ts";
 import type * as Safe from "../Safe.ts";
-import type { AtOptions, Entry, HostedOptions, Origin } from "../SafeQueue.ts";
+import type { AtOptions, Entry, HostedOptions, Origin, Queued } from "../SafeQueue.ts";
 import { byKey, pack, read as readSignature } from "../signatures.ts";
 import { ofEntry } from "../transaction.ts";
 import { SafeQueue } from "./service.ts";
@@ -480,17 +480,20 @@ const layer = (options: Service): Layer.Layer<SafeQueue> =>
         );
       });
 
-      const complete = Effect.fnUntraced(function* (entry: Entry) {
+      /** Adds the signatures it does not have to a transaction it has. */
+      const complete = Effect.fnUntraced(function* (
+        entry: Entry,
+      ): Effect.fn.Return<Queued, SafeQueueError> {
         for (let round = 0; round < ROUNDS; round++) {
           const more = yield* lacking(entry);
-          if (more.length === 0) return;
+          if (more.length === 0) return round === 0 ? "Unchanged" : "Signed";
           const answer = yield* post(`/${entry.safeTxHash}/signatures`, {
             signatures: yield* Effect.forEach(more, signatureOf),
           });
-          if (answer.status !== 409 && keepsAll(answer, more)) return;
+          if (answer.status !== 409 && keepsAll(answer, more)) return "Signed";
         }
         const left = yield* lacking(entry);
-        if (left.length === 0) return;
+        if (left.length === 0) return "Signed";
         return yield* failed(
           { _tag: "Refused" },
           `The queue service of the Safe does not keep the signature of ${left.map(({ owner }) => owner).join(", ")}`,
@@ -507,7 +510,10 @@ const layer = (options: Service): Layer.Layer<SafeQueue> =>
               isLost = true;
             });
             // it has this transaction already, or answered as no queue does
-            if (answer.status === 409 || !keeps(answer, entry.safeTxHash)) yield* complete(entry);
+            const isNew = answer.status !== 409 && keeps(answer, entry.safeTxHash);
+            const queued = isNew ? "Added" : yield* complete(entry);
+            // the post whose answer was lost may be the one that added it
+            return isLost && !isNew ? "Unknown" : queued;
           }).pipe(
             Effect.mapError((error) =>
               isLost ? new SafeQueueError({ ...plainOf(error), mayHaveIt: true }) : error,

@@ -300,14 +300,21 @@ export const sign: (
   Signer.Signer | Call.Reader | Transport.Transport
 > = Sign.sign;
 
+/** The handle of a transaction that was proposed, and what the queue did with it. */
+export type Proposed = Tx.Handle & {
+  /** `"Unchanged"` when the queue had it already, with these signatures: nobody has to be told. */
+  readonly queued: SafeQueue.Queued;
+};
+
 /**
  * Leaves a transaction and its signatures to the other owners. One that the queue has already gets
- * the signatures that are new. It gives what `Tx.wait` and {@link status} take, also when the
- * answer of the queue was lost: a failure says that the queue does not have it.
+ * the signatures that are new: `queued` says which it was. It gives what `Tx.wait` and
+ * {@link status} take, also when the answer of the queue was lost: a failure says that the queue
+ * does not have it.
  */
 export const propose: (
   transaction: Transaction,
-) => Effect.Effect<Tx.Handle, SafeError | SafeQueueError, SafeQueue.SafeQueue> = Propose.propose;
+) => Effect.Effect<Proposed, SafeError | SafeQueueError, SafeQueue.SafeQueue> = Propose.propose;
 
 /**
  * What the owners of a Safe still have to sign or execute, by nonce. Each is hashed again: a queue

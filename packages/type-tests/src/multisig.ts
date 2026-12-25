@@ -64,7 +64,7 @@ export const byHand = Effect.gen(function* () {
   const signed = yield* Safe.sign(prepared);
   return yield* Safe.propose(signed);
 });
-expectType<Same<Effect.Success<typeof byHand>, Tx.Handle>>();
+expectType<Same<Effect.Success<typeof byHand>, Safe.Proposed>>();
 expectType<Same<Effect.Services<typeof byHand>, Signer.Signer | SafeQueue.SafeQueue | Reads>>();
 expectType<Same<Effect.Services<ReturnType<typeof Safe.info>>, Reads>>();
 expectType<Same<Effect.Services<ReturnType<typeof Safe.execute>>, Signer.Sender | Reads>>();

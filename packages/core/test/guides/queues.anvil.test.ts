@@ -55,6 +55,7 @@ const Stored = Layer.effect(SafeQueue.SafeQueue)(
           const key = `${entry.chainId}/${entry.safe}/${entry.safeTxHash}/${one.owner}`;
           yield* store.set(key, Safe.toJson(row));
         }
+        return "Unknown" as const; // it does not look at what was there
       }, Effect.mapError(failed)),
       waiting: ({ chainId, safe }) => under(`${chainId}/${safe}/`),
       get: Effect.fnUntraced(function* ({ chainId, safe, safeTxHash }) {

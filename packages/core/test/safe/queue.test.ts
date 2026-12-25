@@ -152,8 +152,9 @@ describe("The queue of a service", () => {
         ...Array<Safe.Confirmation>,
       ];
       yield* Effect.gen(function* () {
-        yield* Safe.propose({ ...transaction, confirmations: [first] });
-        yield* Safe.propose(transaction);
+        const once = yield* Safe.propose({ ...transaction, confirmations: [first] });
+        expect(once.queued).toBe("Added");
+        expect((yield* Safe.propose(transaction)).queued).toBe("Signed");
         const { safeTxHash } = transaction;
         expect(paths(service).slice(1)).toEqual([
           `POST ${base}`,
@@ -165,7 +166,7 @@ describe("The queue of a service", () => {
         });
         expect((yield* getting(transaction)).confirmations).toEqual(transaction.confirmations);
         const asked = service.received.length;
-        yield* Safe.propose(transaction);
+        expect((yield* Safe.propose(transaction)).queued).toBe("Unchanged");
         expect(paths(service).slice(asked)).toEqual([`POST ${base}`, `GET ${base}/${safeTxHash}`]);
       }).pipe(over(service));
     }),
@@ -310,8 +311,9 @@ describe("The queue of a service", () => {
           index === 1 ? new Response("Bad gateway", { status: 502 }) : undefined,
       });
       yield* Effect.gen(function* () {
-        yield* Safe.propose(transaction);
-        yield* Safe.propose(transaction);
+        expect((yield* Safe.propose(transaction)).queued).toBe("Added");
+        // the queue had it, or the post whose answer was lost added it: nobody can tell
+        expect((yield* Safe.propose(transaction)).queued).toBe("Unknown");
       }).pipe(patiently, over(lost));
       expect(lost.received.map(({ method }) => method)).toEqual(["POST", "POST", "POST", "GET"]);
 
@@ -662,9 +664,9 @@ describe("SafeQueue.memory", () => {
         { ...all, safe: contract },
         { ...all, chainId: 10 },
       ];
-      yield* it.put({ ...all, confirmations: [first] });
-      yield* it.put({ ...all, confirmations: [second] });
-      yield* it.put(all);
+      expect(yield* it.put({ ...all, confirmations: [first] })).toBe("Added");
+      expect(yield* it.put({ ...all, confirmations: [second] })).toBe("Signed");
+      expect(yield* it.put(all)).toBe("Unchanged");
       expect((yield* it.get(all)).confirmations).toEqual([first, second]);
       for (const other of others) {
         expect(yield* it.waiting(other)).toEqual([]);

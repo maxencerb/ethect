@@ -25,16 +25,18 @@ import { handleOf } from "./handle.ts";
 import { bytesOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
 import { SafeQueue } from "./queue/service.ts";
-import type { Entry } from "./SafeQueue.ts";
+import type { Entry, Queued } from "./SafeQueue.ts";
 import { byKey } from "./signatures.ts";
 import { checked, ofEntry, sinceOf } from "./transaction.ts";
 
 /** What a queue is given: what the transaction holds, and nothing read from it. */
 const entryOf = ({ calls: _calls, since: _since, ...entry }: Safe.Transaction): Entry => entry;
 
-/** What follows a transaction that was proposed, and whether the queue said that it has it. */
+/** What follows a transaction that was proposed. */
 interface Left {
   readonly handle: Tx.Handle;
+  readonly queued: Queued;
+  /** Whether the queue said that it has it. */
   readonly isSure: boolean;
 }
 
@@ -61,8 +63,8 @@ export const leave: (
         message: `The signature of ${wrong.owner} is not one of ${safeTxHash}`,
       });
     }
-    const isSure = yield* (yield* SafeQueue).put(entryOf(transaction)).pipe(
-      Effect.as(true),
+    const left = yield* (yield* SafeQueue).put(entryOf(transaction)).pipe(
+      Effect.map((queued) => ({ queued, isSure: true })),
       Effect.catchIf(
         (error) => error.mayHaveIt === true,
         ({ message }) =>
@@ -70,19 +72,19 @@ export const leave: (
             Effect.logWarning(
               `The queue of ${transaction.safe} may have ${safeTxHash} or not, its answer was lost: ${message}. Safe.status says it`,
             ),
-            false,
+            { queued: "Unknown" as const, isSure: false },
           ),
       ),
     );
-    return { handle: handleOf(transaction), isSure };
+    return { handle: handleOf(transaction), ...left };
   },
 );
 
 /** Leaves a transaction to the other owners, and gives what follows it. */
 export const propose = (
   transaction: Safe.Transaction,
-): Effect.Effect<Tx.Handle, SafeError | SafeQueueError, SafeQueue> =>
-  Effect.map(leave(transaction), ({ handle }) => handle);
+): Effect.Effect<Safe.Proposed, SafeError | SafeQueueError, SafeQueue> =>
+  Effect.map(leave(transaction), ({ handle, queued }) => ({ ...handle, queued }));
 
 /** What waits for a Safe that was read, each under its own hash, whoever signed it. */
 const inQueue: (

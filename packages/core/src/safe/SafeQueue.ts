@@ -41,6 +41,17 @@ export interface Entry {
   readonly proposedAt?: DateTime.Utc;
 }
 
+/**
+ * What a queue did with a transaction it was given.
+ *
+ * - `"Added"`: it did not have it.
+ * - `"Signed"`: it had it, and has now the signatures that were new.
+ * - `"Unchanged"`: it had it, with each of these signatures.
+ * - `"Unknown"`: an answer was lost on the way. The queue may have it or not, and may have had it
+ *   before.
+ */
+export type Queued = "Added" | "Signed" | "Unchanged" | "Unknown";
+
 /** What the service of Safe{Wallet} is told: {@link hosted}. */
 export interface HostedOptions {
   /** The key Safe gives an app, at developer.safe.global. It is sent to that service alone. */
