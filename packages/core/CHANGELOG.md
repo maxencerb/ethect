@@ -1,5 +1,41 @@
 # @ethect/core
 
+## 0.1.0-alpha.10
+
+### Minor Changes
+
+- [#177](https://github.com/maxencerb/ethect/pull/177) [`3f19926`](https://github.com/maxencerb/ethect/commit/3f19926e0f1a7cb9012369b0e603a03589e923dd) Thanks [@maxencerb](https://github.com/maxencerb)! - **A send takes a `limit`: the most it pays for a unit of gas. While gas costs more, nothing new is signed.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | [`Tx.speedUp(pending, { fees, limit })`](https://ethect.dev/reference/tx/speed-up/#the-fees), and `Tx.cancel`, paid the `limit` when the `fees` were above it | `Signer.Error`, reason `FeeTooHigh`: nothing is signed. Leave out `fees`, and the raise is held under the `limit` |
+  
+  **New**
+  
+  - **[`Tx.limit(wei)`](https://ethect.dev/reference/tx/options/#limit)**, and the key `limit` of `Tx.send`, `Tx.submit`, `Tx.sendOnce` and `Tx.estimate`. Piped around a program, it holds for `Tx.speedUp`, `Tx.cancel` and `Signer.signTransaction` inside too.
+  
+    ```ts
+    yield* vault.deposit(amount, me).pipe(Tx.send, Tx.limit(30n * Amount.gwei));
+    ```
+  
+  - **[`Signer.Error`](https://ethect.dev/reference/signer/#failures) has the reason `FeeTooHigh`,** with the `fee` and the `limit`. Nothing was signed, and the key of a `Tx.sendOnce` is free. A `Record` of every reason needs it.
+  - **A wallet or a Safe keeps no limit:** the send fails with `Tx.Unsupported` `Signing`, and nobody is asked.
+  - **[`TestSigner`](https://ethect.dev/reference/testing/test-signer/)** keeps one, as a signer with a key does.
+  - **[`Tx.Options`](https://ethect.dev/reference/tx/options/#txoptions)** is what was piped around a send, for a sending verb of your own.
+  - **A [`Signer.Sender`](https://ethect.dev/reference/signer/#a-sender-of-your-own) of your own** that picks its fees says so with `picksFees`, and is given the `limit`.
+
+- [#177](https://github.com/maxencerb/ethect/pull/177) [`3f19926`](https://github.com/maxencerb/ethect/commit/3f19926e0f1a7cb9012369b0e603a03589e923dd) Thanks [@maxencerb](https://github.com/maxencerb)! - **A signature takes a `timeout`: how long a person has to sign.**
+  
+  **New**
+  
+  - **[`Signer.signMessage(text, { timeout: "2 minutes" })`](https://ethect.dev/reference/signer/sign-message/#a-time-limit)** and **[`Signer.signTypedData(data, { timeout })`](https://ethect.dev/reference/signer/sign-typed-data/#optionstimeout-optional)** fail with `Signer.Error`, reason `TimedOut`, when nobody signed. A phone over WalletConnect drops the question. There is no limit by default.
+  
+    ```ts
+    yield* Signer.signMessage("I agree to the terms", { timeout: "2 minutes" });
+    ```
+
 ## 0.1.0-alpha.9
 
 ### Minor Changes
