@@ -164,7 +164,7 @@ it.live("a wallet that takes a paymaster: the person pays the price, and no gas"
     yield* usdc;
     const { address, asked: wallet, Wallet } = yield* Sponsored;
     const { asked, sponsor } = yield* app(address);
-    const { pay, way } = yield* files("payment.ts", "pay.ts", "way.ts");
+    const { pay, way } = yield* files("payment.ts", "pay-wallet.ts", "way.ts");
     yield* paid(address, 100n * USD);
 
     const found = yield* way(address).pipe(Effect.provide(Wallet));
@@ -190,7 +190,7 @@ it.live("a wallet that takes a paymaster: the person pays the price, and no gas"
       (code) => code.replace('import { run } from "./ethect";', ""),
       "guides/no-eth",
       "payment.ts",
-      "pay.ts",
+      "pay-wallet.ts",
       "PayButton.tsx",
     );
     yield* seen.render(createElement(PayButton, { sponsor }));
@@ -247,7 +247,7 @@ it.live("a wallet that takes none: they pay, or nobody can, and what is missing 
   Effect.gen(function* () {
     yield* usdc;
     const me = accounts[2]!.address;
-    const { pay, payment, way } = yield* files("payment.ts", "pay.ts", "way.ts");
+    const { pay, payment, way } = yield* files("payment.ts", "pay-wallet.ts", "way.ts");
     yield* paid(me, 100n * USD);
     const { provider } = yield* TestWallet.make({ accounts: [me] });
     const Wallet = Signer.wallet(provider);
@@ -288,7 +288,7 @@ it.live("somebody with no wallet: an account with a passkey pays, and never has 
     routes["/api/gas"] = POST;
     const { pay } = yield* guide<{
       readonly pay: (passkey: Passkey.Credential) => Effect.Effect<Receipt.Receipt, unknown>;
-    }>("guides/no-eth", "payment.ts", "guides/smart-accounts/smart-account.ts", "passkey.ts");
+    }>("guides/no-eth", "payment.ts", "guides/smart-accounts/smart-account.ts", "pay-passkey.ts");
     yield* paid(address, 100n * USD);
 
     const receipt = yield* pay(passkey);
@@ -314,7 +314,7 @@ it.live("a key with no ether pays from its own address, and is a smart account a
           .replace("Layer.provide([", "Layer.provide([Transport.layer(base)]), Layer.provide(["),
       "guides/no-eth",
       "payment.ts",
-      "key.ts",
+      "pay-key.ts",
     );
     const { address } = accounts[3]!;
     yield* Anvil.setBalance(address, 0n);
