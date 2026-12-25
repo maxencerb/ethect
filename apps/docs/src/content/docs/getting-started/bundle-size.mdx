@@ -6,11 +6,14 @@ description: What ethect adds to a page, measured, and five ways to make it smal
 A bundler keeps the functions a program calls and drops the others. Most of what is left is Effect, which an app that
 uses Effect already has.
 
-| One balance over HTTP | Minified | Gzipped |
-| --- | --- | --- |
-| Effect alone: the same request with `Schema` and `HttpClient` | 131.8 kB | 43.7 kB |
-| ethect, on `Transport.bare` | 152.9 kB | 52.4 kB |
-| ethect, on `Transport.layer` | 199.1 kB | 69.4 kB |
+`Transport.layer` is what the guides use: it also puts reads of contracts in one request. `Transport.bare` leaves that
+out, for a program that reads no contract.
+
+| One balance over HTTP | Minified | Gzipped | ethect adds, minified | ethect adds, gzipped |
+| --- | --- | --- | --- | --- |
+| Effect alone: the same request with `Schema` and `HttpClient` | 131.8 kB | 43.7 kB | | |
+| ethect, on `Transport.bare` | 152.9 kB | 52.4 kB | 21.1 kB | 8.7 kB |
+| ethect, on `Transport.layer` | 199.1 kB | 69.4 kB | 67.3 kB | 25.7 kB |
 
 Every size here is for a browser, minified with rolldown, the bundler of Vite, on `effect` 4.2.2.
 
@@ -31,8 +34,7 @@ raise `build.chunkSizeWarningLimit`, or [load a part later](#load-it-later).
 
 ### Send without reading
 
-`Transport.layer` brings the code that merges reads of contracts into one request. A program that only sends has no
-use for it, and takes `Transport.bare`:
+A program that only sends reads no contract, so it takes `Transport.bare`:
 
 ```ts title="tip.ts"
 import { Effect, Layer } from "effect";
