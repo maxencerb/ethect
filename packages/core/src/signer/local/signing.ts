@@ -92,7 +92,9 @@ const delegating = Effect.fnUntraced(function* (
 });
 
 /**
- * Signs a call as a transaction, and sends nothing. Most browser wallets cannot.
+ * Signs a call as a transaction, and sends nothing. It takes no nonce: two in a row carry the same
+ * one, and only one of them can be mined. Give the second one `fields: { nonce: first.nonce + 1 }`.
+ * Most browser wallets cannot sign without sending.
  *
  * What is piped around it holds, and its argument wins: `Tx.from`, `Tx.fields`, where a list has
  * one set, and `Tx.delegate`. A capability asked with `Tx.capabilities` is refused, unless

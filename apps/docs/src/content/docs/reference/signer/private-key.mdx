@@ -8,9 +8,12 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 A signer over a private key the program holds. The key is always a `Redacted`, and is never
 written anywhere.
 
+**It sends one transaction at a time, also with `concurrency: 20`.** The next one waits until the node
+took the one before it. [More at once](#more-transactions-at-once) is an option.
+
 ## Usage
 
-```ts title="script.ts" {10-14,21}
+```ts title="script.ts"
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
@@ -46,7 +49,7 @@ transport out.
 A key that is a `string` can be logged, serialised, or end up in an error. A
 [`Redacted`](https://effect.website/docs/data-types/redacted/) cannot.
 
-```ts {8-9}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -69,7 +72,7 @@ The signer signs for the chain of the transport it is called with. One key works
 chain of [`Transport.chains`](/reference/transport/chains/), each with a nonce counter of its
 own.
 
-```ts {12,14}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
@@ -88,10 +91,10 @@ const onBase = Signer.capabilities().pipe(Transport.on(base));
 
 ### More transactions at once
 
-By default one transaction of an account is signed and sent at a time. Pass
-[`Signer.Nonces.pipelined`](/reference/signer/nonces/#pipelined) for more.
+Pass [`Signer.Nonces.pipelined`](/reference/signer/nonces/#pipelined) to have up to `inFlight`
+transactions of the account on their way.
 
-```ts {6-8}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -137,7 +140,7 @@ A new private key each time it is run, as `Signer.privateKey` and
 [`Signing.privateKey`](/reference/signing/private-key/) take it. Its random bytes are those of
 Effect's `WebCrypto`: `globalThis.crypto`, unless the program provides another one.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 

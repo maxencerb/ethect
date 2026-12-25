@@ -13,7 +13,7 @@ program.
 A KMS holds the key and signs 32 bytes with it. That is all the signer needs: it builds the
 transaction, the message or the typed data, hashes it, and asks for one signature.
 
-```ts title="treasury.ts" {22-39}
+```ts title="treasury.ts"
 import { Config, Effect, Layer } from "effect";
 import { Address, Hex, Signer } from "@ethect/core";
 
@@ -67,7 +67,7 @@ fees, the gas and the nonce are asked of the `Transport` of whoever calls it.
 [`Signer.all`](/reference/signer/all/) makes one signer of several. The sender of a
 transaction says which key signs it.
 
-```ts {6-10}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { Signer } from "@ethect/core";
 import { Treasury } from "./treasury";

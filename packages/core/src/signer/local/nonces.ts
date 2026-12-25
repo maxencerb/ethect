@@ -173,7 +173,10 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
 };
 
 export const Nonces: {
-  /** One transaction of an account at a time. The default. */
+  /**
+   * One transaction of an account is sent at a time, also with `concurrency: 20`: the next one waits
+   * until the node took the one before it. The default.
+   */
   readonly serial: Nonces;
   /**
    * Up to `inFlight` at a time. A refused one leaves a hole, which the next send takes first.

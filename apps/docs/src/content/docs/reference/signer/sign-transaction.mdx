@@ -8,9 +8,12 @@ import { Request, Requests, Trace } from '~/components/docs';
 Signs a call as a transaction and sends nothing. It gives the signed bytes, their hash and the
 nonce they carry.
 
+**It takes no nonce: two in a row carry the same one, and only one of them can be mined.** Give the
+second one [`fields: { nonce: first.nonce + 1 }`](#several-in-a-row).
+
 ## Usage
 
-```ts {21-22}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
@@ -46,7 +49,7 @@ For a relayer, a bundle, or a machine that signs and never sends. To sign and se
 The bytes are a whole transaction: any node takes them. [`Tx.fromSigned`](/reference/tx/storing/#txfromsigned)
 is what to wait for.
 
-```ts {7,11}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -68,7 +71,7 @@ To read what was signed, use [`Transaction.parse`](/reference/transaction/parse/
 What `fields` sets is used as it is, and nothing is asked for it. With the nonce, the gas
 and the fees set, the node is asked nothing but its chain.
 
-```ts {6-11}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer } from "@ethect/core";
 
@@ -87,7 +90,7 @@ const offline = (call: Call.Call<unknown>, nonce: number) =>
 
 What is piped around it holds, as for a send, and its argument wins.
 
-```ts {5-8}
+```ts
 import { type Address, type Call, Delegation, Signer, Tx } from "@ethect/core";
 
 // the account takes the code of the contract in the transaction that is signed
@@ -108,10 +111,10 @@ const upgrading = (call: Call.Call<unknown>, me: Address.Address) =>
 
 ### Several in a row
 
-Signing takes no nonce: two transactions signed one after the other carry the same one. Set
-the nonce of those that follow.
+Set the nonce of those that follow: one more than the one before. A transaction in which the account
+[delegates](/reference/tx/options/#delegate) takes two.
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer } from "@ethect/core";
 
@@ -204,7 +207,6 @@ Fields to set instead of leaving them to an estimate: `nonce`, `gas`, the fees, 
 <Trace />
 
 For a signer that signs here. Each line is skipped when `fields` sets what it is for.
-
 
 <Requests>
   <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain was asked with its first request</Request>

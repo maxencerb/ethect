@@ -53,6 +53,9 @@ export const signatures = (key: Redacted.Redacted<string>): Effect.Effect<OfDige
  * Layer: a local key. Always a `Redacted`: a plain string does not compile, and the key is never
  * written anywhere. A value that is not a key fails the layer with `SignerError` `InvalidKey`. It
  * uses the `Transport` of whoever calls it: one key works on several chains.
+ *
+ * It sends one transaction at a time, also with `concurrency: 20`: the next one waits until the node
+ * took the one before it. `Signer.Nonces.pipelined`, given as `nonces`, sends several at once.
  */
 export const privateKey = (
   key: Redacted.Redacted<string>,

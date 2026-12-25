@@ -9,7 +9,7 @@ Several signers as one. The sender of a transaction says which of them signs it.
 
 ## Usage
 
-```ts title="team.ts" {15-18,26-29}
+```ts title="team.ts"
 import { Config, Effect, Layer } from "effect";
 import { Address, Signer } from "@ethect/core";
 
@@ -52,7 +52,7 @@ functions that sign, the account of a [`Tx.Step`](/reference/tx/plan/#txstep), t
 Any signer fits, not only those that sign here. What the result needs and can fail with is
 what its signers need and can fail with.
 
-```ts {5-6}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { type Eip1193, Signer } from "@ethect/core";
 
