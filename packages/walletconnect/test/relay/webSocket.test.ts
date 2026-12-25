@@ -877,15 +877,26 @@ describe("the state of the connection", () => {
     }),
   );
 
-  it.effect("ends when the relay is closed", () =>
+  it.effect("ends when the relay is closed, whichever it is, though it was never used", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
-      const page = yield* Scope.make();
-      const relay = yield* Scope.provide(client(live), page);
-      const watched = yield* Effect.forkChild(Stream.runDrain(relay.state));
-      yield* settled;
-      yield* Scope.close(page, Exit.void);
-      yield* Fiber.join(watched);
+      const own = Relay.webSocket({ url: "wss://relay.example.com" }).pipe(
+        Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(yield* store)]),
+      );
+      for (const [layer, first] of [
+        [own, "Idle"],
+        [Relay.acrossTabs(own), "Idle"],
+        [Relay.memory, "Connected"],
+      ] as const) {
+        const page = yield* Scope.make();
+        const { state } = Context.get(yield* Layer.buildWithScope(layer, page), Relay.Relay);
+        const seen = yield* Effect.forkChild(Stream.runCollect(state));
+        yield* settled;
+        yield* Scope.close(page, Exit.void);
+        assert.deepStrictEqual(yield* Fiber.join(seen), [{ _tag: first }]);
+        // and so does one that is asked for later
+        yield* Stream.runDrain(state);
+      }
     }),
   );
 });
