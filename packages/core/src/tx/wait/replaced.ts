@@ -2,8 +2,8 @@
  * What took the nonce of a transaction, once the count of its sender is past it.
  *
  * ```text
- * was it taken long ago?                  the 10th block below the head, or the 100th where ten are
- *                                         made in less than ten seconds: eth_getBlockByNumber, then
+ * was it taken long ago?                  at a head of this minute: the 10th block below it, or the one
+ *                                         of two minutes before it. eth_getBlockByNumber, then
  *                                         eth_getTransactionCount(sender, block)
  *
  * eth_getTransactionBySenderAndNonce      the transaction itself, from a node that has the method: the
@@ -16,11 +16,11 @@
  *                                         with that nonce
  * ```
  */
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import type * as Block from "../../chain/Block.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
-import { smaller } from "../../internal/bigint.ts";
+import { larger, smaller } from "../../internal/bigint.ts";
 import { noBlock } from "../../internal/noBlock.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
@@ -31,30 +31,38 @@ import { isNodeFailure } from "../../transport/nodeFailure.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Sent, sentBy } from "./known.ts";
 import { once } from "./shared.ts";
-import { SETTLED, TAKEN } from "./signs.ts";
+import { isFresh, isLongBefore, LONG, SETTLED } from "./signs.ts";
 
 /** Several waits of an account ask for its count at a block once. */
 const countAt = (from: Sent["from"], block: bigint, head: Block.Head) =>
   once(head, `count:${from}@${block}`, ask(getTransactionCount(from, block)));
 
+/** How many blocks are asked for, to find one that is two minutes before the head. */
+const LOOKS = 3;
+
 /**
  * Whether a nonce was taken already so long ago that no wait is needed to know it: ten blocks below
- * the head, and as many seconds as a wait would count. A node that gave the count of a block and
- * not its receipts yet has them by then. It is asked for once, and one that cannot say proves
- * nothing.
+ * the head and two minutes before it, the head being of this minute. A node that gave the count of a
+ * block and not its receipts yet has them by then. It is asked for once, and one that cannot say
+ * proves nothing.
  */
 export const takenLongAgo: (
   sent: Sent,
   head: Block.Head,
 ) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
   function* ({ from, nonce }, head) {
-    for (const back of [SETTLED, SETTLED * 10n]) {
+    if (!isFresh(head, yield* Clock.currentTimeMillis)) return false;
+    let back = SETTLED;
+    for (let look = 0; look < LOOKS && back <= head.number; look++) {
       const at = head.number - back;
-      if (at < 0n) return false;
       const block = yield* once(head, `block:${at}`, ask(getBlockByNumber(at, false)));
       if (block === null) return false;
-      const seconds = Number(head.timestamp - block.timestamp);
-      if (seconds * 1000 >= TAKEN.lasting) return (yield* countAt(from, at, head)) > nonce;
+      const { timestamp } = block;
+      if (isLongBefore({ number: at, timestamp }, head)) {
+        return (yield* countAt(from, at, head)) > nonce;
+      }
+      // as many blocks as two minutes have, at the pace of these
+      back = (back * LONG) / larger(head.timestamp - timestamp, 1n) + 1n;
     }
     return false;
   },

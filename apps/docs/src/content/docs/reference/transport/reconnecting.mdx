@@ -86,6 +86,28 @@ const WebSocket = Transport.layer(anvil.pipe(node));
 When the schedule ends, the transport gives up for good: every call and every subscription
 fails with `Unreachable` from then on. Build a new transport to try again.
 
+## In the log
+
+A subscription over a node that is away waits, and fails with nothing. So the log says it, once for
+each outage however often the node is tried, and once more when a connection has lasted 5 seconds:
+
+```text
+[07:06:52.201] WARN (#5): rpc.example.com cannot be reached, and the platform does not say why: the node is down, the URL is wrong, or the server refuses it (HTTP 401, 429). It is tried again, and subscriptions wait
+[07:07:34.330] INFO (#59): rpc.example.com is connected, after 37s
+```
+
+The first line comes at the first try that fails: a wrong URL is told as the program starts. It has
+the reason where the platform tells it, as Bun and the `ws` package do. A `Redacted` URL is
+`<redacted>` there too.
+
+| What happens | The log |
+| --- | --- |
+| a try to connect fails, or a connection ends within 5 seconds of opening | a warning, once |
+| a connection has lasted 5 seconds after that | a line of information, with how long the outage was |
+| the `reconnect` schedule ends | a warning: `It is not tried again` |
+| a connection that lasted drops, and the next one opens at once | a line at the level of debug |
+| the layer is released | nothing |
+
 ## What the node sends
 
 | The node sends | The transport |

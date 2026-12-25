@@ -5,6 +5,9 @@ import { keccak256, parseTransaction } from "viem";
 import { Blob, type Hex, RpcError, Transport, TransportError, Tx } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
 import { first, sidecarOf } from "../../fixtures/blobs.ts";
+import { Synced } from "../../../src/internal/synced.ts";
+import { heldFor } from "../../../src/tx/sync.ts";
+import { dateSet, ways } from "../../harness/dateSet.ts";
 import { Alice, alice, bob, pay, sent, submit } from "./kit.ts";
 
 const unreachable = new TransportError.TransportError({
@@ -26,6 +29,8 @@ const node = (script: {
   readonly send: (raw: Hex.Hex) => Effect.Effect<unknown, Transport.Error>;
   readonly count?: () => number;
   readonly knows?: () => boolean | Transport.Error;
+  /** Whether it takes a send that is to be answered with the receipt. */
+  readonly holds?: boolean;
 }) => {
   const sends: Array<{ readonly raw: Hex.Hex; readonly at: number }> = [];
   const asked: Array<string> = [];
@@ -44,7 +49,11 @@ const node = (script: {
             if (typeof knows !== "boolean") return yield* Effect.fail(knows);
             return knows ? { hash: first } : null;
           }
+          case "eth_sendRawTransactionSync":
           case "eth_sendRawTransaction": {
+            if (method === "eth_sendRawTransactionSync" && script.holds !== true) {
+              return yield* RpcError.fromWire({ code: -32601, message: `no method ${method}` });
+            }
             const raw = first as Hex.Hex;
             sends.push({ raw, at: yield* Clock.currentTimeMillis });
             return yield* script.send(raw);
@@ -766,4 +775,50 @@ describe("a node that answers", () => {
       }).pipe(picky.provide);
     }).pipe(Effect.provide(Alice)),
   );
+});
+
+describe("the date of the machine, set while the same bytes are sent again,", () => {
+  for (const [to, skew] of ways) {
+    const synced = Effect.suspend(() =>
+      Effect.provideService(send, Synced, { receipts: new Map(), first: heldFor("5 seconds") }),
+    );
+    for (const [what, sending, first] of [
+      ["a send", send, 1],
+      ["Tx.sync", synced, 2],
+    ] as const) {
+      it.effect(`${to}: ${what} with no answer has its two minutes, and no more`, () =>
+        Effect.gen(function* () {
+          const down = node({ send: () => Effect.fail(unreachable), holds: true });
+          const date = yield* dateSet;
+          const fiber = yield* Effect.forkChild(sending.pipe(down.provide, date.provide));
+          yield* TestClock.adjust("30 seconds");
+          yield* date.by(skew);
+          yield* TestClock.adjust("80 seconds");
+          assert.isUndefined(fiber.pollUnsafe(), "after 110 seconds");
+          assert.isAbove(down.sends.length, 25);
+          yield* TestClock.adjust("20 seconds");
+          assert.isDefined(fiber.pollUnsafe(), "after 130 seconds");
+          const { hashes } = yield* Fiber.join(fiber);
+          assert.deepStrictEqual(hashes, [keccak256(down.sends[0]!.raw)]);
+          assert.strictEqual(down.count("eth_sendRawTransactionSync"), first - 1);
+        }).pipe(Effect.provide(Alice)),
+      );
+    }
+
+    it.effect(`${to}: one the node says it has, and does not show, has its 15 seconds`, () =>
+      Effect.gen(function* () {
+        const relay = node({ send: () => Effect.fail(refusal("already known")) });
+        const date = yield* dateSet;
+        const fiber = yield* Effect.forkChild(send.pipe(relay.provide, date.provide));
+        yield* TestClock.adjust("2 seconds");
+        yield* date.by(skew);
+        yield* TestClock.adjust("12 seconds");
+        assert.isUndefined(fiber.pollUnsafe(), "after 14 seconds");
+        yield* TestClock.adjust("10 seconds");
+        assert.isDefined(fiber.pollUnsafe(), "after 24 seconds");
+        const { hashes } = yield* Fiber.join(fiber);
+        assert.deepStrictEqual(hashes, [keccak256(relay.sends[0]!.raw)]);
+      }).pipe(Effect.provide(Alice)),
+    );
+  }
 });

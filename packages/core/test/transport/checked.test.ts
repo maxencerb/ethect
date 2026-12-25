@@ -15,6 +15,7 @@ import { MockProvider } from "../../src/testing.ts";
 import { reasonOf } from "../harness/reasonOf.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { header, pusher, until, watching } from "../harness/pushers.ts";
 import { alone } from "../harness/transports.ts";
@@ -33,8 +34,11 @@ interface Node {
   readonly connector: Transport.Connector;
 }
 
-/** A node that says its chain as `chainId` does, and answers `0x7` to the rest. */
-const node = (chainId: Effect.Effect<unknown, Transport.Error>) => {
+/** A node that says its chain as `chainId` does, and answers `0x7` to the rest, in its time. */
+const node = (
+  chainId: Effect.Effect<unknown, Transport.Error>,
+  answer: Effect.Effect<unknown> = Effect.succeed("0x7"),
+) => {
   const self: Node = {
     chainId,
     asked: [],
@@ -43,7 +47,7 @@ const node = (chainId: Effect.Effect<unknown, Transport.Error>) => {
         request: (method) =>
           Effect.suspend((): Effect.Effect<unknown, Transport.Error> => {
             self.asked.push(method);
-            return method === "eth_chainId" ? self.chainId : Effect.succeed("0x7");
+            return method === "eth_chainId" ? self.chainId : answer;
           }),
       }),
     ),
@@ -324,6 +328,22 @@ describe("the question, whoever is the first to ask", () => {
       assert.deepStrictEqual(yield* Fiber.join(read!), Result.succeed(7n));
     }),
   );
+
+  for (const [to, skew] of ways) {
+    it.effect(`has all its time, and no more, when the date is set ${to} meanwhile`, () =>
+      Effect.gen(function* () {
+        const a = node(Effect.never, Effect.delay(Effect.succeed("0x7"), "1 second"));
+        const date = yield* dateSet;
+        const [read] = yield* together(a, Eth.blockNumber()).pipe(date.provide);
+        yield* date.by(skew);
+        yield* TestClock.adjust("1 second");
+        yield* TestClock.adjust("28 seconds");
+        assert.isUndefined(failureOf(read!));
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(failureOf(read!), "Timeout");
+      }),
+    );
+  }
 
   it.effect("nor is the time of the request it sends the one of the first who asked", () =>
     Effect.gen(function* () {

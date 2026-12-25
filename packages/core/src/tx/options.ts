@@ -49,8 +49,8 @@ export const confirmations = (depth: number | "safe" | "finalized") =>
 export const sync = (within: Duration.Input = "5 seconds") => said({ sync: within });
 
 /**
- * Option: how long each send, submit and wait inside may take. The key `timeout` of `Tx.send`,
- * `Tx.submit` and `Tx.wait`. Around a program with three sends, it is three limits.
+ * Option: how long each send, submit, wait, `Tx.speedUp` and `Tx.cancel` inside may take: the
+ * key `timeout` of each. Around a program with three sends, it is three limits.
  *
  * Giving up takes nothing back. The failure says what may have left: a `Signer.Error` `TimedOut` when
  * nothing did, else a `Tx.Lost` `TimedOut`, or a `Tx.Partial`. `Tx.cancel` takes the place of what a
