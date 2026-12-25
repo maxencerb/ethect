@@ -218,6 +218,9 @@ anvil("guides/send-errors", (it) => {
     const partial = new Tx.Partial({ sent: pending, receipts: [], failedAt: 1, cause });
     assert.strictEqual(failed(partial)._tag, "Look");
     assert.strictEqual(failed(cause)._tag, "Send");
+    // the node has it
+    const known = new Signer.Error({ reason: { _tag: "AlreadyKnown" }, message: "" });
+    assert.strictEqual(failed(known)._tag, "Look");
     const unreachable = new TransportError.TransportError({
       reason: { _tag: "Unreachable" },
       message: "",

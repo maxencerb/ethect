@@ -119,7 +119,10 @@ const page = (coinbase: TestCoinbase.TestCoinbase) =>
   CoinbaseWallet.onPopup({
     metadata: { name: "Test dapp" },
     chains: [base],
-  }).pipe(Layer.provide([coinbase.layer, KeyValueStore.layerMemory]), Layer.provide(FetchHttpClient.layer));
+  }).pipe(
+    Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),
+    Layer.provide(FetchHttpClient.layer),
+  );
 ```
 
 ## wallets

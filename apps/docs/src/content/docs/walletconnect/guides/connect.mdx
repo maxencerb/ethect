@@ -100,12 +100,10 @@ import type { WalletConnect } from "@ethect/walletconnect";
 
 /** What your server checks. The nonce comes from it. */
 export const signIn = (session: WalletConnect.Session, nonce: string) =>
-  Siwe.signIn({
-    domain: location.host,
-    uri: location.origin,
-    chainId: 1,
-    nonce,
-  }).pipe(Effect.provide(session.signer));
+  Siwe.signIn(
+    { domain: location.host, uri: location.origin, chainId: 1, nonce },
+    { timeout: "2 minutes" },
+  ).pipe(Effect.provide(session.signer));
 
 /** Sends 0.01 ether, and waits until it is in a block. */
 export const tip = (session: WalletConnect.Session, to: Address.Address) =>

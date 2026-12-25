@@ -166,7 +166,6 @@ db.exec(`
   PRAGMA busy_timeout = 5000;
   CREATE TABLE IF NOT EXISTS payments (key TEXT PRIMARY KEY, sent TEXT NOT NULL);
 `);
-const select = db.prepare("SELECT sent FROM payments WHERE key = ?");
 // writes when there is nothing, and gives what is there
 const claim = db.prepare(`
   INSERT INTO payments VALUES (?, ?)
@@ -176,9 +175,6 @@ const update = db.prepare(
   "UPDATE payments SET sent = ? WHERE key = ? AND sent = ?",
 );
 const remove = db.prepare("DELETE FROM payments WHERE key = ? AND sent = ?");
-
-/** What is under a key, or nothing. */
-export const read = (key: string) => select.get(key)?.sent;
 
 export const Payments = Tx.Once.make({
   claim: (key, text) => Effect.try(() => String(claim.get(key, text)?.sent)),
@@ -191,13 +187,12 @@ export const Payments = Tx.Once.make({
 });
 ```
 
-The signed bytes are in the table before they leave. After a crash, the same bytes are sent again: they are one
-transaction. A signed payment holds a nonce, so it goes before any new one:
+The signed bytes are in the table before they leave. After a crash the same bytes are sent again, and they are one
+transaction. So a list is one `Effect.forEach`:
 
 ```ts title="pay-all.ts"
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
-import { read } from "./payments.ts";
 
 export interface Payout {
   readonly id: string;
@@ -207,6 +202,8 @@ export interface Payout {
 
 const payOut = ({ id, to, value }: Payout) =>
   Tx.sendOnce({ to, value }, { key: id }).pipe(
+    // another payment took its nonce: this one was not made
+    Effect.retry({ while: ({ _tag }) => _tag === "TxDropped", times: 1 }),
     Effect.map(({ transactionHash }) => `${id} paid: ${transactionHash}`),
     // a `TxLost` stops the program: run it again, and it goes on
     Effect.catchIf(
@@ -216,21 +213,8 @@ const payOut = ({ id, to, value }: Payout) =>
   );
 
 /** Pays each one once, however often it runs and wherever it was stopped. */
-export const payAll = Effect.fnUntraced(function* (
-  payouts: ReadonlyArray<Payout>,
-) {
-  // what was signed has "Sent" in its text
-  const kept = (payout: Payout) => String(read(payout.id) ?? "");
-  const signed = payouts.filter((one) => kept(one).includes('"Sent"'));
-  const begun = payouts.filter((one) => kept(one) && !signed.includes(one));
-  const others = payouts.filter((one) => !kept(one));
-
-  const lines: Array<string> = [];
-  for (const turn of [signed, begun, others]) {
-    lines.push(...(yield* Effect.forEach(turn, payOut, { concurrency: 20 })));
-  }
-  return lines;
-});
+export const payAll = (payouts: ReadonlyArray<Payout>) =>
+  Effect.forEach(payouts, payOut, { concurrency: 20 });
 ```
 
 ```ts title="main.ts"
@@ -268,6 +252,9 @@ Stop it at any moment and run it again. It ends with the same two lines, and two
 
 ## Variations
 
+**The hash, before it is in a block.** `Tx.sendOnce` takes [`onSent`](/reference/tx/send-once/#show-the-hash). It runs once
+the payment is under its key, and again after a reload.
+
 **Several servers.** They need a table they all reach. The [two steps for
 Postgres](/reference/tx/send-once/#txoncemake) are the same SQL. Give each server a key of its own:
 [One key, one sender](/guides/nonces/#one-key-one-sender).
@@ -287,7 +274,8 @@ next payment. It then costs its gas alone.
 | `TxUnsupported`, reason `OtherCalls` | another payment was sent under this key | give each payment its own key. `sent` is the first one |
 | `TxOnceError` | the store could not be read or written. Nothing was sent | serve the page over https, or look at the database |
 
-After any other failure nothing was paid, and the key is free: [Was it sent?](/guides/send-errors/#when-it-fails)
+After any other failure nothing was paid, and the key is free: [Was it sent?](/guides/send-errors/#when-it-fails) A call
+with the same key never pays twice, so it can be made again after all of them.
 
 ## Under the hood
 

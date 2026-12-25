@@ -52,13 +52,15 @@ export const ask = (method: "GET" | "POST", path: string, body?: unknown) =>
 
 export const signIn = Effect.gen(function* () {
   const { nonce, chainId } = yield* ask("POST", "/api/nonce");
-  const signed = yield* Siwe.signIn({
+  const fields = {
     domain: location.host,
     uri: location.origin,
     statement: "Sign in to Example.",
     nonce,
     chainId,
-  });
+  };
+  // a wallet may never answer
+  const signed = yield* Siwe.signIn(fields, { timeout: "2 minutes" });
   return yield* ask("POST", "/api/session", signed);
 });
 ```

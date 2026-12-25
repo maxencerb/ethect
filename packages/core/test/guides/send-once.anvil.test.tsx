@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assert, vi } from "@effect/vitest";
-import { Effect, type Exit, Layer } from "effect";
+import { assert } from "@effect/vitest";
+import { Deferred, Effect, type Exit, Layer } from "effect";
 import type { ComponentType } from "react";
 import { Address, Call, Erc20, type Signer, Transport, type Tx } from "../../src/index.ts";
 import { anvil } from "../harness/anvil.ts";
@@ -218,7 +218,6 @@ const process = (at: number) => {
 
 /** Starts the server on its table: again after a crash. */
 const start = Effect.fnUntraced(function* (database: string, at = Number.POSITIVE_INFINITY) {
-  vi.stubEnv("DATABASE", database);
   const one = process(at);
   const name = `statement${Math.random().toString(36).slice(2)}`;
   Object.assign(globalThis, { [name]: one.statement });
@@ -227,9 +226,11 @@ const start = Effect.fnUntraced(function* (database: string, at = Number.POSITIV
     ["payments.ts", "pay-all.ts"],
     undefined,
     {},
-    (code) => code.replaceAll("Effect.try(", `(globalThis as any).${name}(`),
+    (code) =>
+      code
+        .replace(`process.env.DATABASE ?? "payments.db"`, JSON.stringify(database))
+        .replaceAll("Effect.try(", `(globalThis as any).${name}(`),
   );
-  vi.unstubAllEnvs();
   // twins: the same person and the same amount, which one transaction could seem to pay
   const run = payAll([
     { id: "payout-1", to: SHOP, value: 7n },
@@ -237,6 +238,76 @@ const start = Effect.fnUntraced(function* (database: string, at = Number.POSITIV
   ]).pipe(quickly, Effect.provide(Layer.merge(Payments, Alice), { local: true }), one.transport);
   return { ...one, run };
 });
+
+/** What was signed before the crash leaves after another transaction took its nonce. */
+const overtaken = Effect.updateService(Transport.Transport, (inner) => {
+  const isTaken = Deferred.makeUnsafe<void>();
+  let sends = 0;
+  return Transport.Transport.of({
+    request: (method, params) => {
+      const answer = inner.request(method, params);
+      if (method !== "eth_sendRawTransaction") return answer;
+      return Effect.suspend(() =>
+        sends++ === 0
+          ? Effect.andThen(Deferred.await(isTaken), answer)
+          : Effect.ensuring(answer, Deferred.succeed(isTaken, undefined)),
+      );
+    },
+  });
+});
+
+const folder = Effect.acquireRelease(
+  Effect.promise(() => mkdtemp(join(tmpdir(), "send-once-"))),
+  (path) => Effect.promise(() => rm(path, { recursive: true })),
+);
+
+/** The next start pays the two once, wherever the one before was stopped. */
+const stopped = Effect.gen(function* () {
+  const tables = yield* folder;
+  const balance = Call.balance(SHOP);
+  const met = new Set<string>();
+  for (let at = 0; ; at++) {
+    const database = join(tables, `${at}.db`);
+    const before = yield* balance;
+    const first = yield* start(database, at);
+    const killed = yield* Effect.forkDetach(first.run);
+    yield* eventually(() => first.isDead() || killed.pollUnsafe() !== undefined);
+    if (!first.isDead()) break;
+    met.add(first.steps.at(-1)!);
+
+    const lines = yield* (yield* start(database)).run;
+    const stopped = `stopped at ${at}, ${first.steps.at(-1)}`;
+    assert.strictEqual((yield* balance) - before, 14n, stopped);
+    assert.strictEqual(new Set(lines.map((line) => line.slice(-66))).size, 2, stopped);
+    // and once more
+    assert.sameMembers([...(yield* (yield* start(database)).run)], [...lines], stopped);
+    assert.strictEqual((yield* balance) - before, 14n, stopped);
+  }
+  assert.sameMembers(
+    [...met],
+    ["before a statement", "after a statement", "before it leaves", "after it left"],
+  );
+}).pipe(Effect.scoped);
+
+/** A new payment takes the nonce of one that was signed before the crash. */
+const crossed = Effect.gen(function* () {
+  const database = join(yield* folder, "payments.db");
+  const balance = Call.balance(SHOP);
+  const before = yield* balance;
+  let at = 0;
+  for (let step = ""; step !== "before it leaves"; at++) {
+    const first = yield* start(`${database}-${at}`, at);
+    const killed = yield* Effect.forkDetach(first.run);
+    yield* eventually(() => first.isDead() || killed.pollUnsafe() !== undefined);
+    step = first.steps.at(-1)!;
+  }
+  const lines = yield* (yield* start(`${database}-${at - 1}`)).run.pipe(overtaken);
+  assert.strictEqual((yield* balance) - before, 14n);
+  assert.isTrue(
+    lines.every((line) => line.includes(" paid: ")),
+    lines.join(),
+  );
+}).pipe(Effect.scoped);
 
 anvil("guides/send-once", (it) => {
   // One after the other: a file runs one page at a time.
@@ -251,35 +322,7 @@ anvil("guides/send-once", (it) => {
     }),
   );
 
-  it.effect("the server, stopped at each of its steps: the next start pays the two once", () =>
-    Effect.gen(function* () {
-      const folder = yield* Effect.acquireRelease(
-        Effect.promise(() => mkdtemp(join(tmpdir(), "send-once-"))),
-        (path) => Effect.promise(() => rm(path, { recursive: true })),
-      );
-      const balance = Call.balance(SHOP);
-      const met = new Set<string>();
-      for (let at = 0; ; at++) {
-        const database = join(folder, `${at}.db`);
-        const before = yield* balance;
-        const first = yield* start(database, at);
-        const killed = yield* Effect.forkDetach(first.run);
-        yield* eventually(() => first.isDead() || killed.pollUnsafe() !== undefined);
-        if (!first.isDead()) break;
-        met.add(first.steps.at(-1)!);
-
-        const lines = yield* (yield* start(database)).run;
-        const stopped = `stopped at ${at}, ${first.steps.at(-1)}`;
-        assert.strictEqual((yield* balance) - before, 14n, stopped);
-        assert.strictEqual(new Set(lines.map((line) => line.slice(-66))).size, 2, stopped);
-        // and once more
-        assert.sameMembers([...(yield* (yield* start(database)).run)], [...lines], stopped);
-        assert.strictEqual((yield* balance) - before, 14n, stopped);
-      }
-      assert.sameMembers(
-        [...met],
-        ["before a statement", "after a statement", "before it leaves", "after it left"],
-      );
-    }).pipe(Effect.scoped),
+  it.effect("the server: stopped at each of its steps, and a payment whose nonce was taken", () =>
+    Effect.andThen(stopped, crossed),
   );
 });

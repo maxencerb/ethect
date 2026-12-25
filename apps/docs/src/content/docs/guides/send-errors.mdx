@@ -41,18 +41,18 @@ export const look = (say: string): Next => ({ _tag: "Look", say });
 
 ## 2. Write the program
 
-Every failure of a send is one of these ends. The words for a wallet or a node that refuses are in a file of their own:
+`Tx.isUnsent(error)` is `true` when nothing left your page. The button can send again, and only needs a sentence:
 
 ```ts title="words.ts"
-import type { Signer } from "@ethect/core";
+import type { Signer, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const { name, nativeCurrency } = mainnet;
 
 type Reason = Signer.Error["reason"]["_tag"];
 
-/** Nothing was sent for any of them. */
-export const words: { readonly [K in Reason]?: string } = {
+/** What a wallet, or the node, refuses. */
+const refusals: { readonly [K in Reason]?: string } = {
   InsufficientFunds: `You do not have enough ${nativeCurrency.symbol} for the network fee`,
   FeeTooLow: "The network fee went up. Try again",
   RequestPending: "Your wallet has a request open. Answer it there first",
@@ -65,10 +65,30 @@ export const words: { readonly [K in Reason]?: string } = {
   Unsupported: "This wallet cannot do this. Try another one",
   TimedOut: "That took too long, and nothing was sent",
 };
+
+/** The sentence for a payment that never left. */
+export const words = (error: Tx.Failure<unknown>): string => {
+  switch (error._tag) {
+    case "SignerRejected":
+      return ""; // they said no themselves
+    case "SignerError":
+      return refusals[error.reason._tag] ?? "Nothing was sent. Try again";
+    case "RpcError":
+    case "TransportError":
+      return "We could not reach the network. Nothing was sent";
+    case "TxReverted":
+      return "The contract refused this. Do you have enough?";
+    default:
+      // a mistake of the page: a wrong address, a call this wallet cannot send
+      return "Something went wrong on our side. Nothing was sent";
+  }
+};
 ```
 
+What did leave is over, on its way, or nobody knows:
+
 ```ts title="failed.ts"
-import type { Tx } from "@ethect/core";
+import { Tx } from "@ethect/core";
 import { look, type Next, send, wait } from "./next";
 import { words } from "./words";
 
@@ -76,16 +96,10 @@ const LOOK =
   "This may be paid. Refuse the request still open in your wallet, then look at its activity";
 
 export const failed = (error: Tx.Failure<unknown>): Next => {
+  if (Tx.isUnsent(error)) return send(words(error));
   switch (error._tag) {
-    case "SignerRejected":
-      return send(""); // they said no themselves
-    case "SignerError":
-      return send(words[error.reason._tag] ?? "Nothing was sent. Try again");
-    case "RpcError":
-    case "TransportError":
-      return send("We could not reach the network. Nothing was sent");
     case "TxReverted":
-      return send("The contract refused this. Do you have enough?");
+      return send("The contract refused this, and only the fee was paid");
     case "TxDropped":
       return send("This was not made. You can try again");
     case "TxLost": {
@@ -98,8 +112,7 @@ export const failed = (error: Tx.Failure<unknown>): Next => {
     case "TxPartial": // of a list of calls
       return look("A part of this was sent. Look in your wallet");
     default:
-      // a mistake of the page: a wrong address, a call this wallet cannot send
-      return send("Something went wrong on our side. Nothing was sent");
+      return look(LOOK);
   }
 };
 ```
