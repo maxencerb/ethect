@@ -108,6 +108,21 @@ const total = (vault: Address.Address) =>
   );
 ```
 
+### For as long as the program lives
+
+A node that is away for longer than a moment ends the stream. With `retry`, the stream asks again,
+and goes on after the last event it gave: none is missed, and none comes twice.
+
+```ts
+import { Schedule } from "effect";
+import { Erc4626, Ev, type Address } from "@ethect/core";
+
+const { Deposit } = Erc4626;
+
+const always = (vault: Address.Address) =>
+  Ev.watch(Deposit, { address: vault, retry: Schedule.spaced("5 seconds") });
+```
+
 ### Several events
 
 Give an array. `_tag` tells the events apart.
@@ -188,6 +203,19 @@ whole number, from 1. Anything else is no limit. See
 
 How often a transport that cannot push is asked. It sets
 [`Block.Interval`](/reference/block/#interval) for this stream.
+
+### options.retry (optional)
+
+- **Type:** `Schedule<unknown, Transport.Error>`
+- **Default:** none: a failure ends the stream
+
+When to ask again after a node that failed. It sets [`Block.Retry`](/reference/block/#retry) for this
+stream, which says what is asked again and what is not. An `Ev.Replaced` or an `AbiError` always ends
+the stream.
+
+`Stream.retry` around the watch is not the same: it starts again from `fromBlock`, or from the
+latest block, and does not know what was given. A [source of your own](/reference/ev/source/#a-source-of-your-own)
+reads `Block.Retry` itself, or ends.
 
 ## Behavior
 

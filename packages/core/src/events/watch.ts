@@ -1,10 +1,11 @@
 import { Effect, Stream } from "effect";
-import * as Block from "../chain/Block.ts";
+import { asked } from "../chain/retry.ts";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Transport from "../transport/service.ts";
 import { numberOf } from "./blocks.ts";
 import { criteriaFor } from "./criteria.ts";
+import { paced } from "./paced.ts";
 import { pages } from "./pages.ts";
 import * as Range from "./range.ts";
 import { Source } from "./Source.ts";
@@ -26,7 +27,7 @@ export const watch: <const E extends Ev.Events>(
       Stream.flattenIterable,
     );
   }
-  const { fromBlock, interval, maxRange } = options;
+  const { fromBlock, maxRange } = options;
   const live = Stream.unwrap(
     Effect.gen(function* () {
       const criteria = yield* criteriaFor(events, options);
@@ -35,7 +36,9 @@ export const watch: <const E extends Ev.Events>(
       const source = yield* Source;
       // without a block to start from: the block after the latest
       const from =
-        fromBlock === undefined ? (yield* numberOf("latest")) + 1n : yield* numberOf(fromBlock);
+        fromBlock === undefined
+          ? (yield* asked(numberOf("latest"))) + 1n
+          : yield* asked(numberOf(fromBlock));
       return source.logs({ ...criteria, fromBlock: from }).pipe(
         Stream.chunks,
         Stream.map((logs) => Ev.decode(events, logs)),
@@ -43,5 +46,5 @@ export const watch: <const E extends Ev.Events>(
       );
     }),
   ).pipe(Stream.provideService(Range.Most, Range.mostOf(maxRange)));
-  return interval === undefined ? live : Stream.provideService(live, Block.Interval, interval);
+  return paced(live, options);
 };

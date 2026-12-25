@@ -46,3 +46,34 @@ export const onChain = (node: MockNode.MockNode, to = Number(node.chain.at().num
       readonly data: string;
     }>
   ).map((log) => `${BigInt(log.blockNumber)} ${log.blockHash} ${BigInt(log.data)}`);
+
+/** Every log of the chain as it is, by its block and what it holds. */
+export const allOf = (node: MockNode.MockNode) =>
+  (
+    node.answer("eth_getLogs", [{ fromBlock: "0x0", toBlock: "latest" }]) as ReadonlyArray<{
+      readonly blockHash: string;
+      readonly data: string;
+    }>
+  ).map(({ blockHash, data }) => `${blockHash} ${BigInt(data)}`);
+
+/**
+ * What is wrong with what a watcher was given, read in order. Nothing, when each log that is
+ * taken back was there, each one that is given was not, and what is left is the chain.
+ */
+export const wrongIn = (
+  events: ReadonlyArray<Ev.Of<typeof Transfer>>,
+  chain: ReadonlyArray<string>,
+) => {
+  const wrong: Array<string> = [];
+  const there = new Set<string>();
+  for (const { log, value } of events) {
+    const key = `${log.blockHash} ${value}`;
+    if (log.removed ? !there.delete(key) : there.has(key)) {
+      wrong.push(`${log.removed ? "took back" : "gave"} ${value}@${log.blockNumber} twice`);
+    }
+    if (!log.removed) there.add(key);
+  }
+  for (const key of chain) if (!there.delete(key)) wrong.push(`missed ${key}`);
+  for (const key of there) wrong.push(`never took back ${key}`);
+  return wrong;
+};

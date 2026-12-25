@@ -6,6 +6,7 @@ import { Cause, Effect, identity, Queue, Stream } from "effect";
 import * as Block from "../chain/Block.ts";
 import { remembered as followed } from "../chain/follow.ts";
 import { byNumber } from "../chain/heads.ts";
+import { again } from "../chain/retry.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
 import { smaller } from "../internal/bigint.ts";
@@ -104,6 +105,8 @@ export interface Options {
    * of them, for a program that saves the ranges.
    */
   readonly floor?: (() => bigint) | undefined;
+  /** What was learned of the node, for a program that reads it more than once. */
+  readonly node?: { pace: Pace.Pace | undefined };
   /** What such an end is called in a failure. */
   readonly names: { readonly last: string; readonly all: string };
 }
@@ -155,35 +158,58 @@ interface Read {
  *   by their hash: up to 16 are one range.
  * - The blocks that come while a range is read, or while the program saves it, are read with
  *   what is left: a program that is late is given wider ranges, and not more.
+ * - With `Block.Retry`, it goes on after a node that failed: after the last range it gave.
  */
 export const reading = (
   criteria: Criteria | undefined,
-  { fromBlock, toBlock, confirmations = 0, most, after, whole = identity, floor, names }: Options,
+  {
+    fromBlock,
+    toBlock,
+    confirmations = 0,
+    most,
+    after,
+    whole = identity,
+    floor,
+    node,
+    names,
+  }: Options,
 ): Stream.Stream<Range, Failure, Transport> =>
-  Stream.unwrap(
-    Effect.gen(function* () {
-      const tag = typeof confirmations === "string" ? confirmations : undefined;
-      const depth = typeof confirmations === "string" ? 0n : depthOf(confirmations);
-      let pace = Pace.starting(most);
+  Stream.suspend(() => {
+    const tag = typeof confirmations === "string" ? confirmations : undefined;
+    const depth = typeof confirmations === "string" ? 0n : depthOf(confirmations);
 
+    // What it goes on from when a node failed, and all of this runs again:
+    let pace = node?.pace ?? Pace.starting(most);
+    /** Where the last pages end. The next one starts after the last of them. */
+    let ends = latestOf(after);
+    /** The last block of what was given: with a page from a block up to it on, that is over. */
+    let covered = ends.at(-1)?.number;
+    /**
+     * Where the next page starts when there is no end to follow, and the first block of all. Asked
+     * for once: a tag, or the latest block, is another one later.
+     */
+    let start = 0n;
+    let first = 0n;
+    let hasBegun = false;
+    /** The block that has the tag. */
+    let tagged: bigint | undefined;
+    /** The number of the head before the last reorg, or after it when that is higher. */
+    let replacedAt: bigint | undefined;
+
+    /** The width that the next range is asked for with. */
+    const paceIs = (next: Pace.Pace) => {
+      pace = next;
+      if (node !== undefined) node.pace = next;
+    };
+
+    const once = Effect.gen(function* () {
       /** None of the ends is on the chain, and nothing says how far back it is another one. */
       const allReplaced = () => new EvReplaced({ message: names.all });
 
       /** The latest blocks, as `Block.watch` gives them: each one follows the one before it. */
       let chain: ReadonlyArray<Block.Head> = [];
-      /** Where the last pages end. The next one starts after the last of them. */
-      let ends = latestOf(after);
-      /** The last block of what was given: with a page from a block up to it on, that is over. */
-      let covered = ends.at(-1)?.number;
-      /** Where the next page starts when there is no end to follow, and the first block of all. */
-      let start = 0n;
-      let first = 0n;
       /** Whether what is known of the chain is not enough to go on: a head says more. */
       let stuck = true;
-      /** The block that has the tag. */
-      let tagged: bigint | undefined;
-      /** The number of the head before the last reorg, or after it when that is higher. */
-      let replacedAt: bigint | undefined;
 
       // what is read here waits for nobody: the program may be saving a page meanwhile
       const heads = yield* Stream.toQueue(Block.watch, { capacity: "unbounded" });
@@ -276,7 +302,9 @@ export const reading = (
        * than it did then.
        */
       const begin = Effect.fnUntraced(function* (head: Block.Head) {
+        if (hasBegun) return;
         const from = fromBlock === undefined ? undefined : yield* numberOf(fromBlock);
+        hasBegun = true;
         const last = ends.at(-1);
         if (last === undefined) first = start = from ?? head.number + 1n;
         else if (from !== undefined && from <= last.number) first = from;
@@ -392,7 +420,12 @@ export const reading = (
           const to = smaller(target(), from + smaller(near, most) - 1n);
           return Effect.map(each(from, to), (value) => ({ value, toBlock: to, pace }));
         }
-        const read = (from: bigint, to: bigint) => (from === to ? each : wide)(from, to);
+        const read = (from: bigint, to: bigint) =>
+          from === to
+            ? each(from, to)
+            : Effect.tapError(wide(from, to), (error) =>
+                Effect.sync(() => paceIs(Pace.afterFailure(pace, to - from + 1n, error))),
+              );
         return Pace.piece(read, from, smaller(target(), far), pace);
       });
 
@@ -414,7 +447,7 @@ export const reading = (
             stuck = cursor() === from;
             continue;
           }
-          pace = then;
+          paceIs(then);
           const { logs, hash, first: block } = value;
           // the first block of all is an end too: what comes after it is read again from there
           const start =
@@ -431,5 +464,6 @@ export const reading = (
       });
 
       return Stream.fromPull(Effect.succeed(pull));
-    }),
-  );
+    });
+    return again(Stream.unwrap(once));
+  });

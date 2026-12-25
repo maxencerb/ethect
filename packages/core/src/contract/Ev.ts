@@ -2,7 +2,7 @@
  * Events: each one a class, decoded from logs, asked for over a range of
  * blocks or watched as they happen.
  */
-import { type Context, Data, type Duration, type Effect, type Stream } from "effect";
+import { type Context, Data, type Duration, type Effect, type Schedule, type Stream } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import { effectOf } from "../abi/codec/parameters.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -130,6 +130,12 @@ export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock
   readonly confirmations?: number | "safe" | "finalized";
   /** How often to ask a transport that cannot push. Default: the block time. */
   readonly interval?: Duration.Input;
+  /**
+   * When to ask again after a node that failed. The stream then goes on after the last thing it
+   * gave: it misses nothing, and gives nothing twice. Default: never, the failure ends the stream.
+   * It sets `Block.Retry`, which says which failures are never asked about again.
+   */
+  readonly retry?: Schedule.Schedule<unknown, Transport.Error>;
 }
 
 /** Which pages to read, and from where. */

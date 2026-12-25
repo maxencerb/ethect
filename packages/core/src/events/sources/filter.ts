@@ -91,10 +91,4 @@ export const installed = (
 };
 
 /** `eth_newFilter`, then `eth_getFilterChanges` at every interval. */
-export const filter: Source = {
-  logs: (asked) =>
-    Stream.suspend(() => {
-      const given = Given.from(asked.fromBlock);
-      return Given.each(installed(asked, given), given);
-    }),
-};
+export const filter: Source = Given.source(installed);

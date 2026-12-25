@@ -1,9 +1,9 @@
 import { Effect, Stream } from "effect";
-import * as Block from "../chain/Block.ts";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type * as Transport from "../transport/service.ts";
 import { criteriaFor } from "./criteria.ts";
+import { paced } from "./paced.ts";
 import * as Pace from "./range.ts";
 import { reading } from "./reading.ts";
 
@@ -22,7 +22,7 @@ export const pages: <const E extends Ev.Events>(
   Transport.Error | Ev.Replaced | AbiError | Ev.FilterError<E>,
   Transport.Transport
 > = (events, options = {}) => {
-  const { interval, maxRange, after = [] } = options;
+  const { maxRange, after = [] } = options;
   const stream = Stream.unwrap(
     Effect.map(criteriaFor(events, options), (criteria) =>
       reading(criteria, {
@@ -42,5 +42,5 @@ export const pages: <const E extends Ev.Events>(
       events: Ev.decode(events, logs),
     })),
   );
-  return interval === undefined ? stream : Stream.provideService(stream, Block.Interval, interval);
+  return paced(stream, options);
 };

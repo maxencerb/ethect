@@ -95,34 +95,28 @@ nothing in `after`.
 
 A read that fails is [asked again](/guides/transports/#when-a-node-fails) for about two
 seconds. A node that is away for longer ends the stream with a `TransportError`. To go on by
-itself, the indexer starts again from what it saved:
+itself, the indexer says when to ask again:
 
-```ts title="patient.ts" {7,11,16}
+```ts title="patient.ts" {11}
 import { Effect, Schedule, Stream } from "effect";
 import { type Address, Ev } from "@ethect/core";
 import { Deposit, store } from "./indexer";
 
 export const patient = (vault: Address.Address) =>
-  // `suspend`: each start reads the store again
-  Stream.suspend(() =>
-    Ev.pages(Deposit, {
-      address: vault,
-      fromBlock: 19_000_000n,
-      after: store.ends,
-      confirmations: 64,
-    }),
-  ).pipe(
-    Stream.tapError((error) => Effect.logWarning(error.message)),
-    Stream.retry(Schedule.spaced("10 seconds")),
-    Stream.runForEach((page) => Effect.sync(() => store.save(page))),
-  );
+  Ev.pages(Deposit, {
+    address: vault,
+    fromBlock: 19_000_000n,
+    after: store.ends,
+    confirmations: 64,
+    retry: Schedule.spaced("10 seconds"),
+  }).pipe(Stream.runForEach((page) => Effect.sync(() => store.save(page))));
 ```
 
-**Keep the `suspend`.** `after` is read when the stream is made. Without it, a retry starts from
-the pages saved when the program started, and saves the later ones again.
+With `retry`, the pages go on after the last one given, for as long as the program lives.
 
-A stop, a crash and a node that was away are the same case: the pages go on after the last one
-saved.
+It still ends with an [`Ev.Replaced`](/reference/ev/pages/#replaced) when the chain is another one, such
+as a node of development that started again. What was saved is then wrong: empty the store, and start
+again.
 
 ## Reorgs, the simple way
 

@@ -10,7 +10,7 @@ import {
   Transport,
 } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
-import { type Context, Effect, Stream } from "effect";
+import { type Context, Effect, Schedule, Stream } from "effect";
 import { expectType, type Same } from "./assert.js";
 
 declare const VAULT: Address.Address;
@@ -84,6 +84,22 @@ const settled = Ev.watch(Deposit, {
 expectType<Same<typeof settled, Stream.Stream<Deposit, Followed, Transport.Transport>>>();
 // @ts-expect-error a watch has no last block
 Ev.watch(Deposit, { toBlock: 1n });
+
+// for as long as the program lives: the schedule reads the failure of the node
+const patiently = Schedule.spaced("5 seconds").pipe(
+  Schedule.setInputType<Transport.Error>(),
+  Schedule.tap(({ input }) => Effect.logWarning(input.message)),
+);
+const always = Ev.watch(Deposit, { address: VAULT, retry: patiently });
+expectType<Same<typeof always, Stream.Stream<Deposit, Followed, Transport.Transport>>>();
+expectType<
+  Same<
+    typeof Block.Retry,
+    Context.Reference<Schedule.Schedule<unknown, Transport.Error> | undefined>
+  >
+>();
+const blocksAlways = Block.watch.pipe(Stream.provideService(Block.Retry, patiently));
+expectType<Same<typeof blocksAlways, typeof Block.watch>>();
 
 // an event knows where it comes from, and whether a reorg took it back
 const removed = Stream.filter(live, (event) => event.log.removed);

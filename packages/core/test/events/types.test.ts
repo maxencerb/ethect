@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { type Context, type Effect, Stream } from "effect";
+import { type Context, type Effect, Schedule, Stream } from "effect";
 import {
   Abi,
   type AbiError,
@@ -73,6 +73,13 @@ describe("types of the events of a chain", () => {
     >();
     expectTypeOf(Ev.watch([Transfer, Approval], { interval: "2 seconds" })).toEqualTypeOf<
       Stream.Stream<Transfer | Approval, Followed, Transport.Transport>
+    >();
+    expectTypeOf(
+      Ev.watch(Transfer, { retry: Schedule.spaced("5 seconds"), confirmations: "safe" }),
+    ).toEqualTypeOf<Stream.Stream<Transfer, Followed, Transport.Transport>>();
+    // it is given the failure of the node, and it cannot fail or need a service
+    expectTypeOf<NonNullable<Ev.WatchOptions<typeof Transfer>["retry"]>>().toEqualTypeOf<
+      Schedule.Schedule<unknown, Transport.Error>
     >();
     const refused = () =>
       // @ts-expect-error a watch has no last block: `Ev.pages` has one

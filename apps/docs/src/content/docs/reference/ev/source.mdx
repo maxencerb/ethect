@@ -117,6 +117,10 @@ const once: Ev.Source = {
 };
 ```
 
+With the `retry` of [`Ev.watch`](/reference/ev/watch/#optionsretry-optional), the three sources
+below go on after a node that failed. Yours finds the schedule in
+[`Block.Retry`](/reference/block/#retry).
+
 ## subscription
 
 - **Type:** `Ev.Source`

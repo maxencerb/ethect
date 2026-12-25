@@ -32,6 +32,7 @@ await watch.pipe(Effect.provide(Http), Effect.runPromise);
 | [`Block.refresh(run)`](#refresh) | function | Runs an effect at each new block, one at a time, and gives what each run ended with. |
 | [`Block.Head`](#head) | type | What a watcher gets of a block: `number`, `hash`, `parentHash`, `timestamp`, `baseFeePerGas`. |
 | [`Block.Interval`](#interval) | reference | How often to ask a transport that cannot push. |
+| [`Block.Retry`](#retry) | reference | When to go on after a node that failed. |
 
 ## watch
 
@@ -132,7 +133,8 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
 - **Its requests are spans with no parent.** The stream outlives the watcher that started it,
   so its `eth_getBlockByNumber` are traced on their own, under no span of your program.
 - **A failure ends the stream for all who watch.** The next watcher starts it again, from the
-  latest block.
+  latest block. A watcher with [`Block.Retry`](#retry) goes on by itself, after the last block it was
+  given.
 - **Blocks are buffered without limit.** A watcher slower than the chain lets its buffer grow.
   To act on the newest block only, use [`Block.refresh`](#refresh).
 
@@ -322,6 +324,54 @@ const watch = Block.watch.pipe(
 
 The poller is shared: its interval is the one of the watcher that started it. Set it once,
 around the whole program.
+
+## Retry
+
+- **Type:** `Context.Reference<Schedule<unknown, Transport.Error> | undefined>`
+- **Default:** `undefined`: a failure ends the stream
+
+When to ask again after a node that failed. The stream then goes on after the last block it gave:
+none is skipped, up to 256 of them, and none is given twice.
+
+```ts
+import { Effect, Schedule, Stream } from "effect";
+import { Block } from "@ethect/core";
+
+// Goes on for as long as the program lives.
+const watch = Block.watch.pipe(
+  Stream.runForEach((head) => Effect.log(`block ${head.number}`)),
+  Effect.provideService(Block.Retry, Schedule.spaced("5 seconds")),
+);
+```
+
+It holds for the events too: the `retry` of [`Ev.watch`](/reference/ev/watch/#optionsretry-optional)
+and of [`Ev.pages`](/reference/ev/pages/#optionsretry-optional) sets it for one stream.
+
+| The failure | The stream |
+| --- | --- |
+| the node was not reached, did not answer in time, is over its rate, or answered with any other error | asks again when the schedule says |
+| the node does not have the method | fails at once |
+| HTTP 401 or 403: the server asks for a key | fails at once |
+| the node is on another chain, or the layer of the transport was released | fails at once |
+| the schedule ended | fails with the last failure |
+
+- **The schedule is given the failure, and starts over with each thing the stream gives.**
+- **Nothing says that the node is away.** To know, log it from the schedule:
+
+```ts
+import { Effect, Schedule } from "effect";
+import type { Transport } from "@ethect/core";
+
+const patiently = Schedule.spaced("5 seconds").pipe(
+  Schedule.setInputType<Transport.Error>(),
+  Schedule.tap(({ input }) => Effect.logWarning(input.message)),
+);
+```
+
+- **It is of one watcher.** The others that watch the same blocks fail, unless they have it too.
+- **It comes after [`Transport.Retries`](/reference/transport/retries/)**, which sends one request
+  again for about two seconds.
+- **[`Block.refresh`](#refresh) does not read it.** It never fails, and has pauses of its own.
 
 ## What a reorg looks like
 

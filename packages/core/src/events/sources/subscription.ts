@@ -38,10 +38,4 @@ const pushed = (
 };
 
 /** `eth_subscribe`: pushed by the node. */
-export const subscription: Source = {
-  logs: (asked) =>
-    Stream.suspend(() => {
-      const given = Given.from(asked.fromBlock);
-      return Given.each(pushed(asked, given), given);
-    }),
-};
+export const subscription: Source = Given.source(pushed);

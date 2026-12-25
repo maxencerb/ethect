@@ -280,6 +280,18 @@ call that block. A chain whose node has no such block fails the stream: give a n
 How often a transport that cannot push is asked for its latest block. It sets
 [`Block.Interval`](/reference/block/#interval) for this stream.
 
+### options.retry (optional)
+
+- **Type:** `Schedule<unknown, Transport.Error>`
+- **Default:** none: a failure ends the stream
+
+When to ask again after a node that failed. The pages go on after the last one given. It sets
+[`Block.Retry`](/reference/block/#retry) for this stream, which says what is asked again and what is
+not. A range that a node had no time for is asked for in halves.
+
+It does not cover a store that fails: [start again from what was saved](#stop-and-start-again) does
+both.
+
 ## Behavior
 
 - **Driven by the blocks.** Each head of [`Block.watch`](/reference/block/#watch) says how far
@@ -346,7 +358,8 @@ How often a transport that cannot push is asked for its latest block. It sets
 A range that a node has no time for ends in the reason `Timeout`, or in HTTP 504 or 524. The
 message then names `maxRange`: fewer blocks take less time.
 
-A failure ends the stream. Start again [after what you saved](#stop-and-start-again).
+A failure ends the stream, unless [`retry`](#optionsretry-optional) says to ask again. Start again
+[after what you saved](#stop-and-start-again).
 
 ## Under the hood
 
