@@ -25,6 +25,9 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Hex`](#hex) | type | A `0x`-prefixed hexadecimal string. |
+| [`make`](#make) | function | Validates a string and gives it in lowercase, as an `Effect`. |
+| [`makeResult`](#makeresult) | function | The same, as a `Result`. |
+| [`makeUnsafe`](#makeunsafe) | function | The same for a constant written in the source. It throws on what is no hex. |
 | [`isHex`](#ishex) | function | Whether a value is a `0x`-prefixed hexadecimal string. |
 | [`schema`](#schema) | schema | Any `0x`-prefixed hexadecimal string. |
 | [`sized`](#sized) | function | A schema for exactly a number of bytes. |
@@ -42,7 +45,7 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`trimStart`, `trimEnd`](#trimstart-and-trimend) | function | Removes the zero bytes of one side. |
 | [`Check`](#check) | reference | How the hex of a node's answers is checked: `"shape"` or `"strict"`. |
 | [`withCheck`](#withcheck) | function | Checks the hex of every answer inside an effect one way. |
-| [`Error`](#error) | error | What `toBytes`, `toUtf8`, `Hash.make` and `Address.fromCreate2` fail with. Its `_tag` is `"HexError"`. |
+| [`Error`](#error) | error | What `make`, `toBytes`, `toUtf8`, `Hash.make` and `Address.fromCreate2` fail with. Its `_tag` is `"HexError"`. |
 
 ## Hex
 
@@ -57,6 +60,42 @@ const selector: Hex.Hex = "0xa9059cbb";
 
 The type only says that the string starts with `0x`. It does not check the characters or the
 length: [`isHex`](#ishex) and the schemas do.
+
+## make
+
+Validates hex that comes from outside, such as the calldata a person pasted.
+
+```ts
+import { Effect } from "effect";
+import { Abi, Hex } from "@ethect/core";
+
+const amountOf = (pasted: string) =>
+  Effect.gen(function* () {
+    const data = yield* Hex.make(pasted.trim());
+    return yield* Abi.decode(Abi.uint256, data);
+  });
+```
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Effect<Hex.Hex, Hex.Error>`, in lowercase. An odd number of digits passes, since a
+  number is hex too. What reads bytes, such as `Abi.decode`, refuses it.
+- **32 bytes** are [`Hash.make`](/reference/primitives/hash/#make), which counts them.
+
+## makeResult
+
+The same validation as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Result<Hex.Hex, Hex.Error>`.
+
+## makeUnsafe
+
+The hex of a constant written in the source, such as a bytecode. **It throws** when the text is no
+hex, as the file loads.
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Hex.Hex`, in lowercase.
+- **Throws:** the [`Hex.Error`](#error) that `make` fails with.
 
 ## isHex
 
@@ -396,7 +435,7 @@ const receipt = (hash: Hex.Hex) =>
 
 ## Error
 
-`Hex.Error` is the error `toBytes`, `toUtf8` and their `Result` forms fail with, and
+`Hex.Error` is the error `make`, `toBytes`, `toUtf8` and their `Result` forms fail with, and
 [`Hash.make`](/reference/primitives/hash/#make).
 
 | Field | Type | Notes |

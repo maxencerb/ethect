@@ -421,9 +421,12 @@ nothing of Schema. Nor are `TransactionError`, for the same reason, and `Mnemoni
 Nor are `NotDeployed` and `ProofInvalid`. `AnvilError` and `TestSafeError` stay in the test
 that has them.
 
-The one function that throws is
-[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
-wrote in your source, when the file loads, so a typo stops the program before it runs anything.
+The functions that throw are those of a constant you wrote in your source, and their names end
+in `Unsafe`: [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe),
+[`Hash.makeUnsafe`](/reference/primitives/hash/#makeunsafe),
+[`Hex.makeUnsafe`](/reference/primitives/hex/#makeunsafe) and
+[`Amount.parseUnsafe`](/reference/primitives/amount/#parseunsafe). They run when the file loads, so
+a typo stops the program before it does anything.
 
 ## The node, not the contract
 

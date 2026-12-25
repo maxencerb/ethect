@@ -42,6 +42,7 @@ in place of `Abi.encode`.
 | [`Hash`](#hash) | type | A 32-byte hash as hex. |
 | [`make`](#make) | function | Validates a string and gives a hash in lowercase, as an `Effect`. |
 | [`makeResult`](#makeresult) | function | The same, as a `Result`. |
+| [`makeUnsafe`](#makeunsafe) | function | The same for a constant written in the source. It throws on what is no hash. |
 | [`isHash`](#ishash) | function | Whether a value is a 32-byte hash. |
 | [`schema`](#schema) | schema | Exactly 32 bytes of hex. |
 | [`keccak256`](#keccak256) | function | Keccak-256 of bytes. |
@@ -90,6 +91,26 @@ The same validation as a `Result`, for code that is not inside an `Effect`.
 
 - **Parameters:** `value` (`string`).
 - **Returns:** `Result<Hash.Hash, Hex.Error>`.
+
+## makeUnsafe
+
+The hash of a constant written in the source: the id of a market, a topic. **It throws** when the
+text is no hash, as the file loads.
+
+```ts
+import { Hash } from "@ethect/core";
+
+// the topic of the ERC-20 Transfer event
+const TRANSFER = Hash.makeUnsafe(
+  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+);
+```
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Hash.Hash`, in lowercase.
+- **Throws:** the [`Hex.Error`](/reference/primitives/hex/#error) that `make` fails with.
+
+A literal is a `Hash.Hash` as it is, and then nothing counts its digits.
 
 ## isHash
 

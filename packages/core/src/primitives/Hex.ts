@@ -70,6 +70,23 @@ const isHexText = (value: string): boolean => {
 /** Whether `u` is a `0x`-prefixed hexadecimal string. */
 export const isHex = (u: unknown): u is Hex => typeof u === "string" && isHexText(u);
 
+/** Pure variant of {@link make}, for callers that compose `Result`s. */
+export const makeResult = (value: string): Result.Result<Hex, HexError> =>
+  isHex(value) ? Result.succeed(value.toLowerCase() as Hex) : invalidHex(value);
+
+/**
+ * Validates hex that comes from outside, such as calldata a person pasted, and gives it in
+ * lowercase. An odd number of digits passes, as in {@link schema}: a number is hex too.
+ */
+export const make = (value: string): Effect.Effect<Hex, HexError> =>
+  Effect.fromResult(makeResult(value));
+
+/**
+ * The hex of a constant written in the source, such as a bytecode: validated as {@link make}
+ * validates it, and in lowercase. What is no hex **throws** the `Hex.Error`, when the module loads.
+ */
+export const makeUnsafe = (value: string): Hex => Result.getOrThrow(makeResult(value));
+
 // Whether `value` starts with `0x`: all that is read of the hex of an answer that is trusted.
 const prefixed = (value: string): boolean =>
   value.charCodeAt(0) === 48 && value.charCodeAt(1) === 120;

@@ -255,7 +255,7 @@ is no second client: a smart account is a signer, so what sends is `Tx.send`. Th
 | viem | ethect | What differs |
 | --- | --- | --- |
 | `parseUnits("1.5", 6)` | [`Amount.parse("1.5", 6)`](/reference/primitives/amount/#parse) | A digit too many or a minus sign fails. viem rounds the first and reads the second |
-| `parseEther("1.5")` | `Amount.parse("1.5", 18)` | The same. In your source: [`3n * Amount.ether / 2n`](/reference/primitives/amount/#ether) |
+| `parseEther("1.5")` | `Amount.parse("1.5", 18)` | The same. In your source: [`Amount.parseUnsafe("1.5", 18)`](/reference/primitives/amount/#parseunsafe) |
 | `parseGwei("2")` | [`2n * Amount.gwei`](/reference/primitives/amount/#gwei) | For text a person typed, `Amount.parse(typed, 9)` |
 | `formatUnits(1500000n, 6)`, `formatEther(wei)` | [`Amount.format(1500000n, 6)`](/reference/primitives/amount/#format), `Amount.format(wei, 18)` | `{ digits: 2 }` keeps two digits, and never rounds up |
 | `maxUint256` | [`Amount.maxUint256`](/reference/primitives/amount/#maxuint256) | |

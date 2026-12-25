@@ -158,7 +158,8 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const code = Eth.getCode(USDC, "latest");
 ```
 
-It is for that one case, and for no other. It is the only function of ethect that throws.
+It is for that one case, and for no other. `Hash.makeUnsafe`, `Hex.makeUnsafe` and
+`Amount.parseUnsafe` are the same for theirs.
 
 | The address is | Use | What is no address is |
 | --- | --- | --- |

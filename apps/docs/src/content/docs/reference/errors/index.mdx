@@ -203,6 +203,9 @@ they are what parsing a person's input fails with, and a program that only parse
 of Schema. `AnvilError` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.
 
-The one function that throws is
-[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
-wrote in your source, when the file loads, so a typo stops the program before it runs anything.
+The functions that throw are those of a constant you wrote in your source, and their names end
+in `Unsafe`: [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe),
+[`Hash.makeUnsafe`](/reference/primitives/hash/#makeunsafe),
+[`Hex.makeUnsafe`](/reference/primitives/hex/#makeunsafe) and
+[`Amount.parseUnsafe`](/reference/primitives/amount/#parseunsafe). They run when the file loads, so
+a typo stops the program before it does anything.

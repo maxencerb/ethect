@@ -38,6 +38,13 @@ export const make = (value: string): Effect.Effect<Hash, Hex.Error> =>
   Effect.fromResult(makeResult(value));
 
 /**
+ * The hash of a constant written in the source, such as the id of a market: validated as
+ * {@link make} validates it, and in lowercase. What is no hash **throws** the `Hex.Error`, when the
+ * module loads. A hash that comes from outside goes through {@link make}.
+ */
+export const makeUnsafe = (value: string): Hash => Result.getOrThrow(makeResult(value));
+
+/**
  * Keccak-256 (the pre-standard SHA-3 variant used by Ethereum) of raw bytes. Those of a hex
  * string are hashed by {@link keccak256Hex}.
  */

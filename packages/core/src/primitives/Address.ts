@@ -190,8 +190,8 @@ export const make = (value: string): Effect.Effect<Address, AddressError> =>
  * {@link AddressError}, so that a typo stops the program when the module
  * loads, before anything is sent to it.
  *
- * It is the one function that throws, and only for that: an address a user
- * typed, a server sent or a file holds goes through {@link make}.
+ * It is for that alone: an address a user typed, a server sent or a file holds
+ * goes through {@link make}.
  */
 export const makeUnsafe = (value: string): Address => Result.getOrThrow(makeResult(value));
 

@@ -22,6 +22,7 @@ const program = Effect.gen(function* () {
 | --- | --- | --- |
 | [`parse`](#parse) | function | The units of an amount written in decimals, as an `Effect`. |
 | [`parseResult`](#parseresult) | function | The same, as a `Result`. |
+| [`parseUnsafe`](#parseunsafe) | function | The same for a constant written in the source. It throws on what is no amount. |
 | [`format`](#format) | function | Units as decimal text. |
 | [`schema`](#schema) | function | The Schema of an amount as text, for a token of these decimals. |
 | [`ether`](#ether) | constant | One ether in wei. |
@@ -83,6 +84,24 @@ const canSend = (typed: string, balance: bigint) => {
 
 - **Parameters:** `text` and `decimals`, as above.
 - **Returns:** `Result<bigint, Amount.Error>`.
+
+## parseUnsafe
+
+The units of an amount written in the source. **It throws** when the text is no amount, as the file
+loads.
+
+```ts
+import { Amount } from "@ethect/core";
+
+const DAILY_LIMIT = Amount.parseUnsafe("2500.50", 6); // 2500500000n
+```
+
+- **Parameters:** `text` and `decimals`, as above.
+- **Returns:** `bigint`.
+- **Throws:** the [`Amount.Error`](#error) that `parse` fails with.
+
+What a person typed goes through [`parse`](#parse). Ether in your source can also be
+[a sum](#ether): `Amount.ether / 100n`.
 
 ## format
 

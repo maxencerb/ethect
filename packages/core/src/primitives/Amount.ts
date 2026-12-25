@@ -92,6 +92,14 @@ export const parse = (text: string, decimals: number): Effect.Effect<bigint, Amo
   Effect.fromResult(parseResult(text, decimals));
 
 /**
+ * The units of an amount written in the source, such as the most a program may spend: read as
+ * {@link parse} reads it. What is no amount **throws** the `Amount.Error`, when the module loads.
+ * Text a person typed goes through {@link parse}.
+ */
+export const parseUnsafe = (text: string, decimals: number): bigint =>
+  Result.getOrThrow(parseResult(text, decimals));
+
+/**
  * Units as decimal text: `1500000n` at 6 decimals is `"1.5"`. There is no exponent, no zero at
  * the end and no separator, so `Intl.NumberFormat` takes it as it is, for the thousands of a
  * language. That one keeps 3 digits after the point and rounds, up as well as down, unless it is
