@@ -519,12 +519,13 @@ anvil("A payment is made once", (it) => {
         // each time the two minutes start again, and in the first of them it is not asked
         assert.strictEqual(asked, 4);
         const looks = [yield* look];
-        for (said of ["not_found", "rejected", "failed", "reverted"]) {
+        for (said of ["not_found", "not_found", "rejected", "failed", "reverted"]) {
           yield* clock.skip(TWO_MINUTES / 4);
           looks.push(yield* look);
         }
-        assert.deepStrictEqual(looks, [...Array(4).fill("pending"), "UnknownBatch"]);
-        assert.strictEqual(asked, 7);
+        const isLost = Array(2).fill("UnknownBatch");
+        assert.deepStrictEqual(looks, [...Array(4).fill("pending"), ...isLost]);
+        assert.strictEqual(asked, 8);
         yield* bundled;
         assert.strictEqual(yield* look, "included");
       }).pipe(Effect.provide(Mine()), alto);
