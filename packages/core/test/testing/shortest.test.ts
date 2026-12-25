@@ -1,7 +1,7 @@
 // The shortest whole test of an app that reads, that sends with a key and that connects a wallet,
 // with no node. `shortest.anvil.test.ts` has the same three with one.
 import { assert, it } from "@effect/vitest";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { Address, Eip1193, Erc20, Signer, Tx } from "../../src/index.ts";
 import { MockProvider, TestSigner, TestWallet } from "../../src/testing.ts";
 
@@ -19,10 +19,7 @@ it.effect("reads", () => {
 
 it.effect("sends with a key", () => {
   const provider = MockProvider.make(MockProvider.node());
-  // the first key of anvil: everybody knows it
-  const Key = Signer.privateKey(
-    Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"),
-  );
+  const Key = Signer.privateKey(TestSigner.keys[0]);
   return Effect.gen(function* () {
     const receipt = yield* Tx.send({ to: bob, value: 1n });
     assert.strictEqual(receipt.status, "success");

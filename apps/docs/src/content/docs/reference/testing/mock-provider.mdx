@@ -62,7 +62,7 @@ const provider = MockProvider.make([
 - **Returns:** [`MockProvider`](#the-provider).
 - **A method without a handler is rejected** with the error object
   `{ code: 4200, message: "Unsupported method …" }`, which a call sees as an `RpcError` with
-  the reason `UnsupportedMethod`.
+  the reason `UnsupportedMethod`. The message names [`MockProvider.node()`](#node), for a send.
 
 ## handler
 
@@ -228,7 +228,7 @@ const token = await Call.all({
 - **Reads made together** reach the mock as one call to Multicall3. Each of them is answered on its own.
 - **An error of the contract** that `respond` fails with is what the call reverts with:
   `Effect.fail(new Paused({}))`. A `MockProvider.Failure` is sent as it is.
-- **A read with no answer** fails with a message that names its selector and its address.
+- **A read with no answer** fails with a message that names its selector, its address and `MockProvider.read`.
 
 The block, the sender and the state overrides of a read are not looked at. Use `handler(Eth.call, …)`
 to answer by those. It then gets the whole call, reads made together included.
@@ -240,7 +240,7 @@ blocks and the receipts. **It runs no contract**: a call succeeds and emits noth
 says otherwise.
 
 ```ts
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { Address, Eip1193, Erc20, Signer, Tx } from "@ethect/core";
 import { MockProvider, TestSigner } from "@ethect/core/testing";
 
@@ -251,12 +251,7 @@ const provider = MockProvider.make([
   MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)),
   ...MockProvider.node(),
 ]);
-// the first key of anvil: everybody knows it
-const Key = Signer.privateKey(
-  Redacted.make(
-    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-  ),
-);
+const Key = Signer.privateKey(TestSigner.keys[0]);
 
 const receipt = await Tx.send(Erc20(USDC).transfer(bob, 7n)).pipe(
   Effect.provide(Layer.merge(Key, Eip1193.layer(provider))),
@@ -299,6 +294,12 @@ const pending = Effect.gen(function* () {
 
 A program that waits asks again at each [`Block.Interval`](/reference/block/).
 
+`outcome` is also the place to check what was sent. When an assertion in it does not hold, the send
+fails with the message of that assertion, and so does every later request to the node.
+
+A `gasUsed` is at most the gas of the transaction. The estimate counts no contract, so a test that says
+more sends with it: `Tx.send(call, { fields: { gas: 60_000n } })`.
+
 ### Unlike a real node
 
 | A real node | This one |
@@ -308,10 +309,20 @@ A program that waits asks again at each [`Block.Interval`](/reference/block/).
 | moves its fees with each block | keeps a base fee of 1 gwei and a tip of 1 gwei |
 | knows the code of every address | knows that accounts have none, and refuses to say for any other address |
 | keeps logs and the state of older blocks, takes blobs and delegations | refuses each of these |
+| signs, and sets the code of an account | does neither: a signature, or a batch of a [`TestWallet`](/reference/testing/test-wallet/), needs anvil |
+| on mainnet, takes at most 16,777,216 gas for a transaction (EIP-7825) | takes the 30,000,000 of a block, as anvil does |
+| takes no transaction without a chain id, unless it is told to | takes a legacy one, as anvil does |
+| has blocks at the time of its chain | has them at the time of the machine, under a `TestClock` too |
 
-A nonce that was used, a fee below the base fee, too little gas or ether, a replacement that does not
-pay more and another chain are refused in the words of a node. The tests of the library compare it with
-anvil on each.
+In the words of a node, it refuses:
+
+- a nonce that was used, another chain, a replacement that does not pay more
+- a fee below the base fee, two styles of fee at once
+- too little gas, more than a block has, code over 49,152 bytes for a new contract
+- more ether than the account has left, once all that it has waiting is paid
+
+The tests of the library send the same to anvil. On two points they follow Geth: anvil takes the second
+of two transactions that cannot both be paid, then drops it, and takes a replacement with the same tip.
 
 ## The provider
 

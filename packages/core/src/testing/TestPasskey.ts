@@ -2,8 +2,8 @@
  * Passkeys for tests: keys of the P-256 curve held in memory, that sign what a browser would have
  * signed. No dialog opens, and the test says what the person answers.
  *
- * Unlike a browser, they are of one layer, they need no HTTPS, and any domain above that of the page
- * is taken, `com` too.
+ * Unlike a browser, they are of one layer, they need no HTTPS, and a domain that many people share is
+ * taken when it has a dot: `co.uk`.
  */
 import { p256 } from "@noble/curves/nist.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -52,7 +52,10 @@ export const layer = ({
       asked: () => Effect.Effect<A, SignerRejected>,
     ): Effect.Effect<A, SignerRejected | SignerError> =>
       Effect.suspend((): Effect.Effect<A, SignerRejected | SignerError> =>
-        rpId === undefined || rpId === hostname || hostname.endsWith(`.${rpId}`)
+        rpId === undefined ||
+        rpId === hostname ||
+        // a domain with no dot is nobody's own, as `com`
+        (rpId.includes(".") && hostname.endsWith(`.${rpId}`))
           ? asked()
           : Effect.fail(
               new SignerError({
@@ -61,7 +64,8 @@ export const layer = ({
               }),
             ),
       );
-    const keys = new Map<string, Uint8Array>();
+    /** The key of each passkey, and the one domain it signs for. */
+    const keys = new Map<string, { readonly secretKey: Uint8Array; readonly domain: string }>();
     const made: Array<Credential> = [];
     return {
       create: ({ rpId }) =>
@@ -70,7 +74,7 @@ export const layer = ({
           const { secretKey, publicKey } = p256.keygen();
           const point = p256.Point.fromBytes(publicKey).toBytes(false);
           const id = Base64Url.encode(sha256(point).subarray(0, 16));
-          keys.set(id, secretKey);
+          keys.set(id, { secretKey, domain: rpId ?? hostname });
           const credential: Credential = {
             id,
             publicKey: Hex.fromBytes(point.subarray(1)),
@@ -91,9 +95,16 @@ export const layer = ({
         }),
       sign: (credential, challenge) =>
         onPage(credential.rpId, () => {
-          const key = keys.get(credential.id);
-          if (key === undefined) {
+          const kept = keys.get(credential.id);
+          if (kept === undefined) {
             return rejected(`This TestPasskey never made the passkey ${credential.id}`);
+          }
+          const domain = credential.rpId ?? hostname;
+          if (domain !== kept.domain) {
+            // a browser finds none, and says it as it says no
+            return rejected(
+              `No passkey was used: the person canceled, or took too long. This one is of ${kept.domain}, and was asked for with the \`rpId\` ${domain}`,
+            );
           }
           if (!approve({ kind: "sign", credential })) {
             return rejected("The person of the test said no");
@@ -105,14 +116,16 @@ export const layer = ({
             crossOrigin: false,
           });
           const authenticatorData = Bytes.concat([
-            sha256(utf8.encode(credential.rpId ?? hostname)),
+            sha256(utf8.encode(domain)),
             // the person was there, and showed who they are; then how many times the key signed
             Uint8Array.of(0b101, 0, 0, 0, 0),
           ]);
           const { r, s } = p256.Signature.fromBytes(
-            p256.sign(Bytes.concat([authenticatorData, sha256(utf8.encode(clientDataJson))]), key, {
-              lowS: false,
-            }),
+            p256.sign(
+              Bytes.concat([authenticatorData, sha256(utf8.encode(clientDataJson))]),
+              kept.secretKey,
+              { lowS: false },
+            ),
           );
           return Effect.succeed({
             authenticatorData: Hex.fromBytes(authenticatorData),

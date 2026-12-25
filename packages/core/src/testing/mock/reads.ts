@@ -34,7 +34,7 @@ const askedOf = (params: unknown): Asked => {
 /** The answer to a read that no handler is for. It says which one, for the test to add it. */
 const unanswered = ({ to, data }: Asked): Failure => ({
   code: 4200,
-  message: `Unsupported read: no handler answers ${data.slice(0, 10)} at ${to ?? "no address"}`,
+  message: `Unsupported read: no handler answers ${data.slice(0, 10)} at ${to ?? "no address"}. Answer the function that has this selector with MockProvider.read`,
 });
 
 /** What a call that reverts with `error` is answered with. */
@@ -102,7 +102,10 @@ export const answered = (handlers: ReadonlyArray<Handler>) => {
     const handler = named.find(({ accepts }) => accepts?.(params) ?? true);
     if (handler !== undefined) return handler.respond(params);
     if (named[0] === undefined) {
-      return Effect.fail<Failure>({ code: 4200, message: `Unsupported method ${method}` });
+      return Effect.fail<Failure>({
+        code: 4200,
+        message: `Unsupported method ${method}: no handler answers it. Those of MockProvider.node() answer what a send asks`,
+      });
     }
     return method === "eth_call" && aggregated.accepts!(params)
       ? aggregated.respond(params)
