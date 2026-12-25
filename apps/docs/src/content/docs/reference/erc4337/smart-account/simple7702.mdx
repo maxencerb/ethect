@@ -10,16 +10,26 @@ The account of a key, as a smart account that keeps its address and what it hold
 
 ## Usage
 
-```ts
-import { Layer, type Redacted } from "effect";
-import { SignOnly } from "@ethect/core";
-import { SmartAccount } from "@ethect/core/erc4337";
+```ts title="pay-key.ts"
+import { Layer } from "effect";
+import { Signer, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
 
-const upgraded = (key: Redacted.Redacted<string>) =>
-  SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
-    Layer.provide(SignOnly.privateKey(key)),
-  );
+const service = base.pipe(Transport.httpFromEnv("SERVICE_URL"));
+
+export const Account = SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
+  Layer.provide([
+    Signer.privateKeyFromEnv("PRIVATE_KEY"), // signs, and holds no ether
+    Paymaster.layer(service), // pays
+    Bundler.layer(service), // sends
+  ]),
+  Layer.provideMerge(Transport.layer(base)),
+);
 ```
+
+Give it to `Tx.send` with `Effect.provide`, as any signer. [`TestPaymaster`](/reference/testing/test-paymaster/#with-a-key)
+runs it on your machine, with no service.
 
 With a paymaster, a key that holds no ETH can act at once: the bundler sends the transaction
 and the paymaster pays for it.
@@ -47,15 +57,34 @@ an app. A program that upgrades with a wallet does not compile.
 The same, for a contract you wrote. It takes the
 [`Delegate`](/reference/delegation/batching/#delegate) that `Delegation.batching` takes.
 
-```ts
-import { Address, Delegation } from "@ethect/core";
-import { EntryPoint, SmartAccount } from "@ethect/core/erc4337";
+```ts title="sponsored.ts"
+import { Layer } from "effect";
+import { Address, Delegation, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import {
+  Bundler,
+  EntryPoint,
+  Paymaster,
+  SmartAccount,
+} from "@ethect/core/erc4337";
 
 const Mine = Delegation.erc7821(
   Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
 );
-const App = SmartAccount.sponsored(
+// it sends and pays, and has to serve the entry point of the contract
+const service = mainnet.pipe(Transport.httpFromEnv("SERVICE_URL"));
+
+export const Sponsored = SmartAccount.sponsored(
   SmartAccount.eip7702(Mine, { entryPoint: EntryPoint.v09 }),
+).pipe(
+  Layer.provide([
+    Signer.privateKeyFromEnv("PRIVATE_KEY"),
+    Paymaster.layer(service),
+    Bundler.layer(service),
+  ]),
+  Layer.provideMerge(
+    Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  ),
 );
 ```
 

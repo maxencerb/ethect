@@ -89,12 +89,12 @@ export const App = Connection.page({
   Layer.provideMerge(Transport.layer(mainnet)),
 );
 ```
-```tsx title="Wallets.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
+```tsx title="WalletList.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
 import { ScanCode } from "./ScanCode";
 import { WalletPicker } from "./WalletPicker";
 
 /** Render it where the picker is today. */
-export function Wallets() {
+export function WalletList() {
   return (
     <>
       <WalletPicker />
@@ -134,7 +134,7 @@ export function Confirm({ of }: { of: Connection.Connected }) {
 }
 ```
 
-**The relay is away.** Say when it cannot be reached, with `<Offline />` under `<ScanCode />` in `Wallets.tsx`:
+**The relay is away.** Say when it cannot be reached, with `<Offline />` under `<ScanCode />` in `WalletList.tsx`:
 
 ```tsx title="Offline.tsx"
 import { Stream } from "effect";

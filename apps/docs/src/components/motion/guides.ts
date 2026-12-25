@@ -1479,7 +1479,7 @@ export const guides = {
         summary:
           "The wallet takes no paymaster and the account has no ETH: the page says it first.",
         demo: {
-          api: "way(me)",
+          api: "Tx.estimate → missing",
           moves: [
             ["Wallet", "Capabilities?", "Paymaster", "None", true],
             ["Node", "Estimate the gas", "Needed", "0.00002 ETH"],
@@ -2060,13 +2060,13 @@ export const guides = {
     question: "What does a contract of your own change in a transaction?",
     paths: [
       {
-        label: "The first deposit",
-        summary: "One transaction: the account runs your contract, approves and deposits.",
+        label: "The first payment",
+        summary: "One transaction: the account runs your contract, and pays two people.",
         demo: {
-          api: "Tx.send([approve, deposit])",
+          api: "Tx.send([ada, bob])",
           moves: [
             ["Node", "code of account", "Account", "0x"],
-            ["pack", ["approve", "deposit"], "Batch", "execute"],
+            ["pack", ["1 to Ada", "1 to Bob"], "Batch", "execute"],
             ["Node", "run both calls", "Batch", "Both pass"],
             ["sign", ["MyAccount", "nonce 8"], "Batch", "Authorized"],
             ["Node", "0x04…, nonce 7", "Account", "0xef0100c18d…"],
@@ -2082,39 +2082,36 @@ export const guides = {
             "Sign the authorization for your contract, then the transaction.",
             "2 signatures",
           ],
-          ["Node", "Delegate, approve and deposit, in one transaction.", "Type eip7702"],
+          ["Node", "Delegate and pay both, in one transaction.", "Type eip7702"],
         ],
       },
       {
-        label: "With a paymaster",
-        summary: "The same two calls, from an account that holds no ether.",
+        label: "The next one",
+        summary: "The account runs the contract already: one signature, and no authorization.",
         demo: {
-          api: "SmartAccount.sponsored → Tx.send",
+          api: "Tx.send([ada, bob])",
           moves: [
-            ["pack", ["approve", "deposit"], "Operation", "execute"],
-            ["Paymaster", "Sign that you pay", "Sponsor", "Signed"],
-            ["sign", ["MyAccount", "operation"], "Operation", "Signed"],
-            ["Bundler", "Send the operation", "Account", "Deposited"],
+            ["Node", "code of account", "Account", "0xef0100c18d…"],
+            ["pack", ["1 to Ada", "1 to Bob"], "Batch", "execute"],
+            ["sign", ["owner", "nonce 9"], "Batch", "Signed"],
+            ["Node", "0x02…", "Batch", "Both paid"],
           ],
         },
-        names: ["Encode", "Sponsor", "Sign", "Send"],
+        names: ["Code", "Encode", "Sign", "Send"],
         steps: [
-          ["Program", "Write both calls with the same `execute`.", "execute"],
-          ["Service", "The paymaster signs that it pays for this one.", "pm_getPaymasterData"],
-          [
-            "Signer",
-            "Sign the operation, and the first time the authorization for your contract.",
-            "PRIVATE_KEY",
-          ],
-          [
-            "Service",
-            "The bundler puts it in a block. `validateUserOp` of your contract checks the key.",
-            "eth_sendUserOperation",
-          ],
+          ["Node", "Say that the account runs your contract.", "eth_getCode"],
+          ["Program", "Write both calls as one call of the account to itself.", "execute"],
+          ["Signer", "Sign the transaction, and nothing else.", "1 signature"],
+          ["Node", "Pay both, or nobody.", "Type eip1559"],
         ],
       },
+    ],
+  },
+  "guides/bot-key": {
+    question: "What can the key of the bot do?",
+    paths: [
       {
-        label: "The bot pays",
+        label: "Under the limit",
         summary: "A transaction of the bot, which moves tokens of the owner up to a limit.",
         demo: {
           api: "BotAccount(owner).spend(USDC, shop, 5 USDC)",
@@ -2135,6 +2132,24 @@ export const guides = {
           ],
           ["Signer", "Sign with the key of the bot. The owner signs nothing.", "1 signature"],
           ["Node", "Move 5 USDC from the owner to the shop, and count them.", "Transfer"],
+        ],
+      },
+      {
+        label: "Over the limit",
+        summary: "The contract refuses while the transaction is tried, so nothing leaves.",
+        demo: {
+          api: "BotAccount(owner).spend(USDC, shop, 5 USDC)",
+          moves: [
+            ["Node", "code of owner", "Owner", "0xef0100…"],
+            ["Node", "spend, as the bot", "Limit", "5 > 2", true],
+            ["decode", "0x…", "Error", "OverTheLimit", true],
+          ],
+        },
+        names: ["Code", "Check", "Fail"],
+        steps: [
+          ["Node", "Say that the owner still runs a contract.", "eth_getCode"],
+          ["Node", "Run `spend` as the bot: it reverts.", "eth_estimateGas"],
+          ["Program", "Fail with the error of the contract, and what is left.", "2 left"],
         ],
       },
     ],

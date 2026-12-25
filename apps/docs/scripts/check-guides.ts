@@ -15,21 +15,19 @@
  * On every page of the site, a program that can run on a real chain pays nobody whose key is public,
  * as those of anvil's accounts are: whoever copies it with money would lose it. It leaves the
  * address to its reader, `Address.makeUnsafe("0x…")`, and says whose it is. So do the READMEs of the
- * repository and of its packages.
+ * repository, of its packages and of its examples.
  *
  * A page a reader looks things up in ({@link LOOKUP}) may be longer, and may have more tables. Its
  * paragraphs and its code have the same budgets as the others.
  *
- * {@link NOT_YET} lists the pages that are older than these rules. A page that is written again
- * leaves the list: the script fails until it does.
- *
  *   bun run check:guides                   # every guide
- *   bun run check:guides guides/errors     # what a page breaks, also when it is in the list
+ *   bun run check:guides guides/errors     # what one page breaks
  *   bun run check:guides --sizes           # the sizes of every guide
  *
  * It needs no build of the packages.
  */
 
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,9 +60,6 @@ const LOOKUP = new Set([
   "guides/what-wallets-do",
   "rpc/guides/values",
 ]);
-
-/** Pages older than these rules. */
-const NOT_YET = new Set<string>([]);
 
 const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
@@ -322,6 +317,16 @@ const pages = new Map<string, string>();
 for (const file of files)
   pages.set(file.replace(/(\/index)?\.mdx$/, ""), await readFile(join(contentDir, file), "utf8"));
 
+/** The READMEs of the repository, of its packages and of its examples. */
+const readmes = async () => {
+  const under = await Promise.all(
+    ["packages", "examples"].map(async (dir) =>
+      (await readdir(join(repoRoot, dir))).map((name) => `${dir}/${name}/README.md`),
+    ),
+  );
+  return ["README.md", ...under.flat().sort()].filter((file) => existsSync(join(repoRoot, file)));
+};
+
 const guides = [...pages].filter(
   ([slug]) => isGuide(slug) && (filters.length === 0 || filters.some((f) => slug.includes(f))),
 );
@@ -349,26 +354,18 @@ if (filters.length === 0) {
       ),
     ),
   );
-  for (const slug of NOT_YET)
-    if (!pages.has(slug))
-      problems.push(`check-guides.ts  NOT_YET has ${slug}, and no page is there`);
 }
 for (const [slug, source] of pages)
   if (filters.length === 0 || filters.some((filter) => slug.includes(filter)))
     problems.push(...givenAway(slug, source));
 if (filters.length === 0)
-  for (const readme of ["README.md", "packages/core/README.md", "packages/walletconnect/README.md"])
+  for (const readme of await readmes())
     problems.push(...givenAway(readme, await readFile(join(repoRoot, readme), "utf8"), readme));
-for (const [slug, source] of guides) {
-  const found = [...broken(slug, source), ...twinsOf(slug, source)];
-  if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);
-  else if (found.length === 0)
-    problems.push(`${slug}.mdx  keeps every rule now. Take it out of NOT_YET in check-guides.ts`);
-}
+for (const [slug, source] of guides)
+  problems.push(...broken(slug, source), ...twinsOf(slug, source));
 
 if (problems.length > 0) {
   console.error(`${problems.join("\n")}\n\n${problems.length} to fix, for the form of the guides.`);
   process.exit(1);
 }
-const waiting = guides.filter(([slug]) => NOT_YET.has(slug)).length;
-console.log(`${guides.length - waiting} guide(s) keep the form, ${waiting} to write again.`);
+console.log(`${guides.length} guide(s) keep the form.`);

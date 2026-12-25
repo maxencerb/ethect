@@ -3,7 +3,7 @@ title: Paymasters (Paymaster)
 description: Who pays for the gas of an operation when the account does not. A service that sponsors it (ERC-7677), or a contract of your own that you sign for.
 ---
 
-import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A paymaster is a contract that pays for the gas of an operation. `Paymaster.layer` asks a service
 that has one to pay for your users ([ERC-7677](https://eips.ethereum.org/EIPS/eip-7677)).
@@ -46,11 +46,103 @@ is what the connector needs.
 
 :::caution[Whoever has the URL spends your money]
 Set limits in the policy of your service. Its URL holds the key you are billed on, so it never
-goes in a page. Send the page to your own server, which checks who is signed in: see
-[`gas.ts` and `policy.ts`](/guides/smart-accounts/#3-wire-it) in the guide.
+goes in a page. Send the page to [your own server](#on-your-server), which checks who is signed
+in.
 :::
 
 In a test, [`TestPaymaster`](/reference/testing/test-paymaster/) pays, or refuses.
+
+## On your server
+
+A page never has the URL of the service. It asks a route of yours, which adds the URL, and pays for the account of who
+is signed in and for no other:
+
+<Files>
+```ts title="gas.ts"
+// On your server, at /api/gas.
+import type { Address } from "@ethect/core";
+import { allowed } from "./policy";
+
+// Yours: the account of who is signed in, if somebody is.
+declare const accountOfSession: (
+  request: Request,
+) => Promise<Address.Address | undefined>;
+
+const refuse = (status: number) => new Response(null, { status });
+
+export const POST = async (request: Request) => {
+  const account = await accountOfSession(request);
+  if (!account) return refuse(401);
+  const body = await request.json().catch(() => null);
+  if (body === null || typeof body !== "object" || Array.isArray(body))
+    return refuse(400);
+
+  const { id, method } = body;
+  const params = allowed(account, method, body.params);
+  if (!params) return refuse(403);
+
+  const answer = await fetch(process.env.SERVICE_URL!, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  });
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: { "content-type": "application/json" },
+  });
+};
+```
+```ts title="policy.ts"
+// On your server: what you pay for, whatever the page says.
+import { Address } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { EntryPoint } from "@ethect/core/erc4337";
+
+const entryPoint = EntryPoint.v06.address;
+const chain = `0x${base.id.toString(16)}`;
+const policy = { sponsorshipPolicyId: "sp_example" }; // of your service
+
+/** What is asked about an operation, and what follows the operation. */
+const operations = new Map<unknown, ReadonlyArray<unknown>>([
+  ["eth_estimateUserOperationGas", [entryPoint]],
+  ["eth_sendUserOperation", [entryPoint]],
+  ["pm_getPaymasterStubData", [entryPoint, chain, policy]],
+  ["pm_getPaymasterData", [entryPoint, chain, policy]],
+]);
+const questions = new Set<unknown>([
+  "eth_chainId",
+  "eth_getUserOperationReceipt",
+  "eth_getUserOperationByHash",
+  "pimlico_getUserOperationStatus",
+  "pimlico_getUserOperationGasPrice",
+  "rundler_getUserOperationGasPrice",
+]);
+
+/** The parameters to send on. Nothing when the request is refused. */
+export const allowed = (
+  account: Address.Address,
+  method: unknown,
+  given: unknown,
+) => {
+  const params = Array.isArray(given) ? given : [];
+  const rest = operations.get(method);
+  if (!rest) return questions.has(method) ? params : undefined;
+  // a page writes every address with its checksum
+  const isTheirs = params[0]?.sender === Address.checksum(account);
+  return isTheirs ? [params[0], ...rest] : undefined;
+};
+```
+</Files>
+
+`accountOfSession` comes from your own sign-in. For a passkey, your server computes the address from the public key it
+keeps: [`SmartAccount.coinbasePasskey`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey) with
+[`Passkey.browser`](/reference/erc4337/passkey/#browser) asks no browser for that.
+
+:::caution[You pay for whatever a signed-in person does]
+The route does not look at how much gas an operation takes, nor at how often they come. Set both limits in the policy of
+your service. The [`gasless`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/server/gas.ts) example also
+checks which calls it pays for.
+:::
 
 ## A paymaster of your own
 

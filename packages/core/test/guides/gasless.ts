@@ -144,13 +144,8 @@ export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
   edited<Guide>((code) => code, page, ...names);
 
 /**
- * The route of `guides/smart-accounts`, on a server that knows its people: `accountOfSession` is a
- * global that the test gives, in place of the cookie of the page.
+ * The route of a real app, in `reference/erc4337/paymaster`, on a server that knows its people:
+ * `accountOfSession` is a global that the test gives.
  */
 export const route = <Guide>() =>
-  edited<Guide>(
-    (code) => code.replace('import { accountOfSession } from "./people";', ""),
-    "guides/smart-accounts",
-    "gas.ts",
-    "policy.ts",
-  );
+  guide<Guide>("reference/erc4337/paymaster", "gas.ts", "policy.ts");

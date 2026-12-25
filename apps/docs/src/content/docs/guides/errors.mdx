@@ -32,7 +32,7 @@ export const moonbirds = Nft(
 
 **A read** fails with the error of the contract. Catch it by its tag:
 
-```ts title="ownerOf.ts"
+```ts title="owner-of.ts"
 import { Effect } from "effect";
 import { moonbirds } from "./nft.ts";
 
@@ -89,7 +89,7 @@ import { Effect, Layer } from "effect";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { give } from "./give.ts";
-import { ownerOf } from "./ownerOf.ts";
+import { ownerOf } from "./owner-of.ts";
 
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),

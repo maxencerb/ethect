@@ -137,7 +137,7 @@ const isAboutTheBatch = (error: { readonly _tag: string }) =>
 The hook holds the state, and the button shows it:
 
 <Files>
-```tsx title="useSteps.tsx" uses="guides/wallet-selection/ethect.tsx"
+```tsx title="use-steps.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useEffect, useState } from "react";
 import { Exit } from "effect";
 import type { Deposit } from "./deposit";
@@ -171,7 +171,7 @@ export function useSteps(deposit: Deposit) {
 import type { Deposit } from "./deposit";
 import { useConnection } from "./ethect";
 import type { State } from "./state";
-import { useSteps } from "./useSteps";
+import { useSteps } from "./use-steps";
 
 export function DepositButton({ id, amount }: Omit<Deposit, "me">) {
   const connection = useConnection();

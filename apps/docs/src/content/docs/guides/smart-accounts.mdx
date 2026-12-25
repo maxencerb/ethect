@@ -6,31 +6,15 @@ description: Give a person an account that a finger or a face opens, with no wal
 import { Files, Trace } from '~/components/docs';
 
 A person makes an account with a finger or a face, and pays from it. They install no wallet and hold no ether: you pay
-for the gas. The account is a contract, a *smart account*, and a passkey owns it.
+for the gas.
 
-For a person who has a wallet, or for a key, start at [Pay the gas of your users](/guides/no-eth/): it helps you choose.
-
-You need:
-
-- **A page in React and a server.** One Next.js app is both.
-- **One URL from a service that sends and pays on Base.** Pimlico, Alchemy and Coinbase sell one. It has to serve entry
-  point 0.6: that is the version of the contract that runs what these accounts sign.
-
-With no account at a service, the app works until "Pay". [A test](#with-no-service) shows the payment then.
+You need React with a server, as Next.js has, and the URL of a service that sends and pays on Base. Pimlico, Alchemy and
+Coinbase sell one. It has to serve entry point 0.6, the contract that runs what these accounts sign.
 
 ## 1. Define
 
-The token, and the account of one passkey: who signs, who pays the gas, and who sends.
-
-```ts title="usdc.ts"
-import { Address, Erc20 } from "@ethect/core";
-
-/** USDC on Base. */
-export const USDC = Address.makeUnsafe(
-  "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-);
-export const usdc = Erc20(USDC);
-```
+A *passkey* is a key that a device keeps. Here it owns a *smart account*, a contract that holds the money. The layer says
+who signs, who pays for the gas, and who sends.
 
 ```ts title="smart-account.ts"
 import { Layer } from "effect";
@@ -43,8 +27,8 @@ import {
   SmartAccount,
 } from "@ethect/core/erc4337";
 
-export const accountOf = (passkey: Passkey.Credential) => {
-  // your own server, which adds the key of the service: see `gas.ts`
+export const passkeyAccount = (passkey: Passkey.Credential) => {
+  // a route of your server, which adds the key of the service
   const service = base.pipe(Transport.http(`${location.origin}/api/gas`));
   return SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
     Layer.provideMerge([
@@ -59,200 +43,98 @@ export const accountOf = (passkey: Passkey.Credential) => {
 
 ## 2. Write the program
 
-**The passkey.** The browser gives its public key once, when it is made. The address of the account comes from it, so your
-server keeps it before anybody sends money there. `people.ts` stands in for that server until you have one:
-
-<Files>
-```ts title="passkey.ts"
-import { Effect, Option, Schema } from "effect";
-import { Passkey } from "@ethect/core/erc4337";
-import { find, save } from "./people";
-
-const Text = Schema.fromJsonString(Passkey.Credential);
-
-/** The passkey this browser used last, when the page opens. */
-export const known = () =>
-  Option.getOrUndefined(
-    Schema.decodeUnknownOption(Text)(localStorage.getItem("passkey")),
-  );
-
-const remember = (passkey: Passkey.Credential) =>
-  Effect.sync(() =>
-    localStorage.setItem("passkey", Schema.encodeSync(Text)(passkey)),
-  );
-
-/** Somebody new. */
-export const signUp = (name: string) =>
-  Passkey.create({ name }).pipe(Effect.tap(save), Effect.tap(remember));
-
-/** Somebody who comes back in another browser: they pick their passkey. */
-export const comeBack = Passkey.pick().pipe(
-  Effect.flatMap(({ id }) => find(id)),
-  Effect.tap(remember),
-);
-```
-```ts title="people.ts"
-// To run the page on your machine. The passkey is in a cookie, and whoever
-// writes one is believed. In its place: a table of passkeys on your server,
-// a route that saves one, a route that finds one, and your own sign-in.
-import { Effect, Option, Schema } from "effect";
-import { Passkey, SmartAccount } from "@ethect/core/erc4337";
-
-const Text = Schema.fromJsonString(Passkey.Credential);
-
-const read = (cookies: string | null) => {
-  const text = /passkey=([^;]*)/.exec(cookies ?? "")?.[1] ?? "";
-  return Schema.decodeUnknownOption(Text)(decodeURIComponent(text));
-};
-
-export const save = (passkey: Passkey.Credential) =>
-  Effect.sync(() => {
-    const text = encodeURIComponent(Schema.encodeSync(Text)(passkey));
-    document.cookie = `passkey=${text}; Path=/; SameSite=Lax`;
-  });
-
-export const find = (id: string) => {
-  const kept = Option.getOrUndefined(read(document.cookie));
-  return kept?.id === id
-    ? Effect.succeed(kept)
-    : Effect.fail({ message: "Nobody saved this passkey" });
-};
-
-/** On the server: the account of who is signed in, if somebody is. */
-export const accountOfSession = async (request: Request) => {
-  const passkey = Option.getOrUndefined(read(request.headers.get("cookie")));
-  if (!passkey) return undefined;
-  const { address } = await SmartAccount.coinbasePasskey(passkey).pipe(
-    Effect.provide(Passkey.browser), // it signs nothing here
-    Effect.runPromise,
-  );
-  return address;
-};
-```
-</Files>
-
-**The payment.** It is the program of [Send a transaction](/guides/transactions/): nothing in it knows about passkeys.
+The browser gives the public key of a passkey once, when it is made, and the address of the account comes from it. So
+`signUp` keeps it. `pay` is the send of [every other signer](/guides/transactions/).
 
 ```ts title="pay.ts"
-import { Effect } from "effect";
-import { Amount, Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { Effect, Schema } from "effect";
+import { Address, Erc20, Signer, Tx } from "@ethect/core";
+import { Passkey } from "@ethect/core/erc4337";
+import { passkeyAccount } from "./smart-account";
 
-/** Sends an amount a person typed, such as "1.5". */
-export const pay = (to: Address.Address, typed: string) =>
-  Effect.gen(function* () {
-    const amount = yield* Amount.parse(typed, yield* usdc.decimals());
-    const receipt = yield* usdc.transfer(to, amount).pipe(Tx.send);
-    return receipt.transactionHash;
-  });
+const Text = Schema.fromJsonString(Passkey.Credential);
+/** USDC on Base. */
+const usdc = Erc20(
+  Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"),
+);
+const SHOP = Address.makeUnsafe("0x…"); // your shop
+
+/** Asks for a finger or a face, and remembers the passkey. */
+export const signUp = Effect.gen(function* () {
+  const passkey = yield* Passkey.create({ name: "My account" });
+  localStorage.setItem("passkey", Schema.encodeSync(Text)(passkey));
+  return passkey;
+}).pipe(Effect.provide(Passkey.browser));
+
+/** The passkey of the last visit, if there was one. */
+export const known = () =>
+  Schema.decodeUnknownOption(Text)(localStorage.getItem("passkey"));
+
+export const addressOf = (passkey: Passkey.Credential) =>
+  Signer.address.pipe(Effect.provide(passkeyAccount(passkey)));
+
+/** 1.5 USDC to the shop. Gives the sentence to show. */
+export const pay = (passkey: Passkey.Credential) =>
+  Tx.send(usdc.transfer(SHOP, 1_500_000n)).pipe(
+    Effect.map(({ transactionHash }) => `Paid: ${transactionHash}`),
+    Effect.catch(({ message }) => Effect.succeed(message)),
+    Effect.provide(passkeyAccount(passkey)),
+  );
 ```
 
 ## 3. Wire it
 
-The page has two states: nobody yet, or the account of a passkey.
+The route adds the URL of the service, which has your key in it.
 
 <Files>
-```tsx title="Welcome.tsx"
-import { useState } from "react";
-import { Effect } from "effect";
-import { Passkey } from "@ethect/core/erc4337";
-import { Home } from "./Home";
-import { comeBack, known, signUp } from "./passkey";
-
-export function Welcome() {
-  const [passkey, setPasskey] = useState(known);
-  const [name, setName] = useState("");
-  const [problem, setProblem] = useState("");
-
-  // from a click: a browser shows no passkey otherwise
-  const open = (opening: typeof comeBack) =>
-    opening.pipe(
-      Effect.provide(Passkey.browser),
-      Effect.match({
-        onSuccess: setPasskey,
-        onFailure: ({ message }) => setProblem(message),
-      }),
-      Effect.runFork,
-    );
-
-  if (passkey) return <Home passkey={passkey} />;
-  return (
-    <>
-      <input
-        placeholder="Your e-mail"
-        onChange={(event) => setName(event.target.value)}
-      />
-      <button onClick={() => open(signUp(name))}>Create my account</button>
-      <button onClick={() => open(comeBack)}>I have one</button>
-      <p>{problem}</p>
-    </>
-  );
-}
-```
-```tsx title="Home.tsx"
+```tsx title="Shop.tsx"
+"use client";
 import { useEffect, useState } from "react";
-import { Effect, ManagedRuntime } from "effect";
-import { Address, Signer } from "@ethect/core";
+import { Effect, Option } from "effect";
 import type { Passkey } from "@ethect/core/erc4337";
-import { accountOf } from "./smart-account";
-import { pay } from "./pay";
+import { addressOf, known, pay, signUp } from "./pay";
 
-const SHOP = Address.makeUnsafe("0x…"); // your shop
-
-export function Home({ passkey }: { passkey: Passkey.Credential }) {
-  // one for all the clicks: it knows what it sent
-  const [app] = useState(() => ManagedRuntime.make(accountOf(passkey)));
+export function Shop() {
+  const [passkey, setPasskey] = useState<Passkey.Credential>();
   const [address, setAddress] = useState("");
   const [text, setText] = useState("");
 
+  useEffect(() => setPasskey(Option.getOrUndefined(known())), []);
   useEffect(() => {
-    void app.runPromise(Signer.address).then((me) => setAddress(me));
-  }, [app]);
+    if (passkey) void Effect.runPromise(addressOf(passkey)).then(setAddress);
+  }, [passkey]);
 
-  const click = pay(SHOP, "1.5").pipe(
+  const create = signUp.pipe(
     Effect.match({
-      onSuccess: (hash) => setText(`Paid: ${hash}`),
+      onSuccess: setPasskey,
       onFailure: ({ message }) => setText(message),
     }),
   );
+  const click = async (passkey: Passkey.Credential) =>
+    setText(await Effect.runPromise(pay(passkey)));
 
-  return (
+  return passkey ? (
     <>
       <p>Send USDC on Base to {address}</p>
-      <button onClick={() => app.runFork(click)}>Pay 1.5 USDC</button>
+      <button onClick={() => click(passkey)}>Pay 1.5 USDC</button>
+      <p>{text}</p>
+    </>
+  ) : (
+    <>
+      <button onClick={() => Effect.runFork(create)}>Create my account</button>
       <p>{text}</p>
     </>
   );
 }
 ```
-</Files>
-
-The URL of the service holds the key you are billed on, so the page asks a route of your server. The route pays for the
-account of who is signed in, and for no other.
-
-<Files>
 ```ts title="gas.ts"
-// On your server, at /api/gas.
-import { accountOfSession } from "./people";
-import { allowed } from "./policy";
-
-const refuse = (status: number) => new Response(null, { status });
-
+// On your server, at /api/gas. For your machine only: it asks nobody who
+// they are.
 export const POST = async (request: Request) => {
-  const account = await accountOfSession(request);
-  if (!account) return refuse(401);
-  const body = await request.json().catch(() => null);
-  if (body === null || typeof body !== "object" || Array.isArray(body))
-    return refuse(400);
-
-  const { id, method } = body;
-  const params = allowed(account, method, body.params);
-  if (!params) return refuse(403);
-
   const answer = await fetch(process.env.SERVICE_URL!, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+    body: await request.text(),
   });
   return new Response(answer.body, {
     status: answer.status,
@@ -260,84 +142,31 @@ export const POST = async (request: Request) => {
   });
 };
 ```
-```ts title="policy.ts"
-// On your server: what you pay for, whatever the page says.
-import { Address } from "@ethect/core";
-import { base } from "@ethect/core/chains";
-import { EntryPoint } from "@ethect/core/erc4337";
-
-const entryPoint = EntryPoint.v06.address;
-const chain = `0x${base.id.toString(16)}`;
-const policy = { sponsorshipPolicyId: "sp_example" }; // of your service
-
-/** What is asked about an operation, and what follows the operation. */
-const operations = new Map<unknown, ReadonlyArray<unknown>>([
-  ["eth_estimateUserOperationGas", [entryPoint]],
-  ["eth_sendUserOperation", [entryPoint]],
-  ["pm_getPaymasterStubData", [entryPoint, chain, policy]],
-  ["pm_getPaymasterData", [entryPoint, chain, policy]],
-]);
-const questions = new Set<unknown>([
-  "eth_chainId",
-  "eth_getUserOperationReceipt",
-  "eth_getUserOperationByHash",
-  "pimlico_getUserOperationStatus",
-  "pimlico_getUserOperationGasPrice",
-  "rundler_getUserOperationGasPrice",
-]);
-
-/** The parameters to send on. Nothing when the request is refused. */
-export const allowed = (
-  account: Address.Address,
-  method: unknown,
-  given: unknown,
-) => {
-  const params = Array.isArray(given) ? given : [];
-  const rest = operations.get(method);
-  if (!rest) return questions.has(method) ? params : undefined;
-  // a page writes every address with its checksum
-  const isTheirs = params[0]?.sender === Address.checksum(account);
-  return isTheirs ? [params[0], ...rest] : undefined;
-};
-```
 </Files>
 
-:::caution[You pay for whatever a signed-in person does]
-The route does not look at how much gas an operation takes, nor at how often they come. Set both limits in the policy of
-your service.
+:::caution[Do not put this route online]
+Whoever finds it spends your money. [The route for a real app](/reference/erc4337/paymaster/#on-your-server) checks who is
+signed in.
 :::
 
 ## Run it
 
-Make an app, and put the files above at its root, beside `app/`:
+Make an app, and put the four files at its root. Two lines join them to the pages of Next.js:
 
 ```sh
-npx create-next-app@latest my-app --yes
-cd my-app
+npx create-next-app@latest my-app --yes && cd my-app
 npm install @ethect/core@alpha effect
 echo 'SERVICE_URL=https://…' > .env.local # the URL of your service
+
+echo 'export { Shop as default } from "../Shop";' > app/page.tsx
+mkdir -p app/api/gas
+echo 'export { POST } from "../../../gas";' > app/api/gas/route.ts
+npm run dev
 ```
 
-Two files join them:
-
-<Files>
-```tsx title="app/page.tsx" nocheck
-"use client";
-import dynamic from "next/dynamic";
-
-// only in the browser: it knows the passkeys, and the server does not
-export default dynamic(
-  () => import("../Welcome").then(({ Welcome }) => Welcome),
-  { ssr: false },
-);
-```
-```ts title="app/api/gas/route.ts" nocheck
-export { POST } from "../../../gas";
-```
-</Files>
-
-Write the address of your shop in `Home.tsx`, and run `npm run dev`. Open `http://localhost:3000`, and not `127.0.0.1`: a
-passkey is for a domain. Create the account, send USDC to its address, and click:
+Write the address of your shop in `pay.ts`, and `"target": "ES2022"` in `tsconfig.json`, for amounts such as `1n`. Open
+`http://localhost:3000`, and not `127.0.0.1`: a passkey is for a domain. Create the account, send USDC to its address,
+and click:
 
 ```text
 Send USDC on Base to 0x15db3ffa5ef9a6b3c7879f8c4152b268a7541e91
@@ -348,153 +177,30 @@ The first payment creates the account too, and you pay for that gas as well.
 
 ### With no service
 
-`TestBundler` and `TestPaymaster` take the place of the service, and `TestPasskey` that of the browser. The chain is a copy
-of Base on your machine, by `anvil` of [Foundry](https://getfoundry.sh). Set `"target": "ES2022"` in `tsconfig.json`: the
-test writes amounts as `1n`.
-
-```sh
-npm install --save-dev vitest @effect/vitest @effect/platform-node @types/node@latest
-npx vitest run pay.test.ts --testTimeout=60000 # a public node is slow
-```
-
-```ts title="pay.test.ts"
-import { NodeServices } from "@effect/platform-node";
-import { assert, layer } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { Address, Call, Signer } from "@ethect/core";
-import { base } from "@ethect/core/chains";
-import { Passkey, SmartAccount } from "@ethect/core/erc4337";
-import { Anvil } from "@ethect/core/rpc";
-import { AnvilNode, TestBundler } from "@ethect/core/testing";
-import { TestPasskey, TestPaymaster } from "@ethect/core/testing";
-import { pay } from "./pay";
-import { USDC, usdc } from "./usdc";
-
-const SHOP = Address.makeUnsafe("0x000000000000000000000000000000000000b0b0");
-
-// Base as it is now, on this machine
-const Node = AnvilNode.layer({
-  args: ["--fork-url", "https://mainnet.base.org"],
-}).pipe(Layer.provide(NodeServices.layer));
-const World = Layer.mergeAll(
-  TestBundler.layer(),
-  TestPaymaster.layer(),
-  TestPasskey.layer(),
-).pipe(Layer.provideMerge(AnvilNode.http(base)), Layer.provideMerge(Node));
-
-layer(World, { excludeTestServices: true })("a passkey", (it) => {
-  it.effect("pays, and holds no ether", () =>
-    Effect.gen(function* () {
-      const passkey = yield* Passkey.create({ name: "Ada" });
-      const App = SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey));
-      yield* Effect.gen(function* () {
-        const me = yield* Signer.address;
-        yield* Anvil.dealERC20(me, USDC, 2_000_000n);
-        yield* pay(SHOP, "1.5");
-        assert.strictEqual(yield* Call.balance(me), 0n);
-      }).pipe(Effect.provide(App));
-      assert.strictEqual(yield* usdc.balanceOf(SHOP), 1_500_000n);
-    }),
-  );
-});
-```
+[`TestBundler`](/reference/testing/test-bundler/#usage) and [`TestPaymaster`](/reference/testing/test-paymaster/) take its
+place in a test, on a copy of Base.
 
 ## When the page is reloaded
 
-A person can close the page between their finger and the block. So sign first, keep what was signed, then send it. The
-next visit sends the same operation again, and the chain runs it once.
+Somebody who reloads while a payment is on its way may click again. Give each payment a key, with
+[`Tx.sendOnce`](/guides/send-once/): the second click signs nothing.
 
-<Files>
-```ts title="send.ts"
-import { Effect, Option } from "effect";
-import { type Call, Tx } from "@ethect/core";
-import { base } from "@ethect/core/chains";
-import {
-  type Passkey,
-  SmartAccount,
-  UserOperation,
-} from "@ethect/core/erc4337";
-import { forget, keep, keptBy, settle } from "./kept";
+## Before people hold real money
 
-/** Ends the payment of the last visit. Run it when the page opens. */
-export const resume = (passkey: Passkey.Credential, pending: Tx.Pending) =>
-  UserOperation.send(pending).pipe(
-    // the service may have it already: the wait tells
-    Effect.catchTag("UserOperationRefused", () => Effect.void),
-    Effect.andThen(settle(passkey, pending)),
-  );
-
-/** In place of `Tx.send`. When a payment is kept, it ends that one instead. */
-export const send = (
-  passkey: Passkey.Credential,
-  call: Call.Call<unknown, unknown>,
-) =>
-  Effect.gen(function* () {
-    const kept = keptBy(passkey);
-    if (Option.isSome(kept)) return yield* resume(passkey, kept.value);
-    const account = yield* SmartAccount.coinbasePasskey(passkey);
-    const operation = yield* UserOperation.prepareSponsored(account, [call]);
-    const signed = yield* UserOperation.sign(account, operation);
-    const { entryPoint } = account;
-    const pending = yield* UserOperation.pending(signed, {
-      entryPoint,
-      chainId: base.id,
-    });
-    keep(passkey, pending); // before it leaves
-    yield* UserOperation.send(pending).pipe(
-      Effect.tapError(() => Effect.sync(() => forget(passkey, pending))),
-    );
-    return yield* settle(passkey, pending);
-  });
-```
-```ts title="kept.ts"
-import { Effect } from "effect";
-import { Tx } from "@ethect/core";
-import type { Passkey } from "@ethect/core/erc4337";
-
-const placeOf = (passkey: Passkey.Credential) => `payment:${passkey.id}`;
-
-export const keep = (passkey: Passkey.Credential, pending: Tx.Pending) =>
-  localStorage.setItem(placeOf(passkey), Tx.toJson(pending));
-
-/** What this person signed, and nobody saw the end of. */
-export const keptBy = (passkey: Passkey.Credential) =>
-  Tx.fromJson(localStorage.getItem(placeOf(passkey)));
-
-/** Unless another tab keeps the next one by now. */
-export const forget = (passkey: Passkey.Credential, pending: Tx.Pending) => {
-  if (localStorage.getItem(placeOf(passkey)) === Tx.toJson(pending))
-    localStorage.removeItem(placeOf(passkey));
-};
-
-/** Waits for its block, and forgets it once it is over. */
-export const settle = (passkey: Passkey.Credential, pending: Tx.Pending) => {
-  const over = Effect.sync(() => forget(passkey, pending));
-  return Tx.wait(pending).pipe(
-    Effect.tap(over),
-    Effect.tapError((error) => (Tx.isOutcome(error) ? over : Effect.void)),
-  );
-};
-```
-</Files>
-
-What is kept is a signed cheque: whoever reads it can send it, so put it where only this person can read it.
-
-:::danger[A lost passkey is a lost account]
-With one passkey, nobody opens the account again once it is deleted. Before people hold real money there, give it
-[a second owner](/reference/erc4337/smart-account/coinbase/#several-owners): another passkey, or a key.
-:::
+- **Keep each public key on your server**, beside the user. Without it, a person cannot
+  [come back in another browser](/reference/erc4337/passkey/#pick).
+- **Give the account [a second owner](/reference/erc4337/smart-account/coinbase/#several-owners).** With one passkey, a
+  passkey that is deleted is an account that is lost.
 
 ## When it fails
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `SignerRejected` | the person closed the dialog, or has no passkey here. Nothing was sent | offer both buttons again |
-| `TxReverted` | a transfer the token refuses, such as too much. It is found before anybody signs | show `message` |
+| `SignerRejected` | the person closed the dialog. Nothing was sent | let them click again |
+| `TxReverted` | the token refuses the transfer, such as one that is too large. Nobody signed | show `message` |
 | `SignerError` | the service refused, or does not pay. Nothing was sent | show `message`: [each reason](/reference/erc4337/user-operation/refused/) |
 | `TransportError`, `RpcError` | the node, your route or the service did not answer. Nothing was sent | let them click again |
-| `TxDropped` | another operation took its nonce | it is over: pay again if it is still wanted |
-| `TxLost` | nobody can say what became of it, and it stays kept | show the balance, then offer `resume` or `forget`. The next payment takes the same nonce: the chain runs one of the two |
+| `TxLost` | nobody can say what became of it | [know what was sent](/guides/send-errors/#when-it-fails) before they pay again |
 
 ## Under the hood
 
@@ -506,8 +212,7 @@ A click on "Pay", then the same when nobody pays for the gas:
 
 ## Next
 
+- [`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless): a whole app, to run on your machine
+- [Pay the gas of your users](/guides/no-eth/): the same for a person who has a wallet
 - [The account pays for its gas](/reference/erc4337/smart-account/signer/), with ether of its own
-- [An owner added later](/reference/erc4337/smart-account/coinbase/#an-owner-added-later): a second device
-- [Say what it costs](/reference/erc4337/user-operation/prepare/) before the person signs
 - [The same from a server](/reference/erc4337/), with a key as the owner
-- [`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless): a whole app, with the gas paid in USDC

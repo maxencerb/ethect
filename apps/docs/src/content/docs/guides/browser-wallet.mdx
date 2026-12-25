@@ -8,7 +8,7 @@ import { Files } from '~/components/docs';
 Playwright will open your page, connect a wallet and pay, on a local chain. No extension is installed: two wallets of
 the test are in the list of the page. The user of one agrees, the user of the other refuses.
 
-`testWallets.ts` works with any page that lists the wallets of the browser (EIP-6963), one on wagmi too. You need
+`test-wallets.ts` works with any page that lists the wallets of the browser (EIP-6963), one on wagmi too. You need
 [Foundry](https://getfoundry.sh) for `anvil`. For the sample page, you need the files of
 [Connect a wallet](/guides/wallet-selection/).
 
@@ -17,7 +17,7 @@ the test are in the list of the page. The user of one agrees, the user of the ot
 The two wallets, which announce themselves to the page as an extension does. This file goes in `src/`, and so do all
 those of the page:
 
-```ts title="testWallets.ts"
+```ts title="test-wallets.ts"
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -99,7 +99,7 @@ In development, the page loads the two wallets and reads the local chain. Vite r
 import { createRoot } from "react-dom/client";
 import { Shop } from "./Shop";
 
-if (import.meta.env.DEV) void import("./testWallets");
+if (import.meta.env.DEV) void import("./test-wallets");
 
 createRoot(document.getElementById("root")!).render(<Shop />);
 ```
@@ -208,7 +208,7 @@ A wallet with `permitted: false` forgets the page at a reload, unless you
 [keep its memory](/reference/testing/test-wallet/#optionsmemory-optional).
 
 **A wallet that people have.** `like` makes it answer as [Ambire, MetaMask, Rabby or Rainbow](/reference/testing/profiles/) does.
-Add it to `testWallets.ts`, beside the two others:
+Add it to `test-wallets.ts`, beside the two others:
 
 ```ts
 import { Effect } from "effect";
@@ -227,7 +227,7 @@ const rabby = Effect.gen(function* () {
 
 | What you see | Why | Do |
 | --- | --- | --- |
-| neither wallet is in the list | `testWallets.ts` is not loaded | with another bundler than Vite, test `process.env.NODE_ENV === "development"` |
+| neither wallet is in the list | `test-wallets.ts` is not loaded | with another bundler than Vite, test `process.env.NODE_ENV === "development"` |
 | "could not say which chain it is on" | no node answers | start `anvil`. In CI, install Foundry first |
 | "does not know chain 1" | the page reads mainnet, and the wallets are on `anvil` | give `Transport.layer` the chain `anvil` in development |
 | a button "Switch to Ethereum" | the picker is made for mainnet | leave it: a build is on mainnet, and does not show it |

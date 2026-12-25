@@ -187,7 +187,7 @@ export const Payments = Tx.Once.make({
 The signed bytes are in the table before they leave. After a crash, the same bytes are sent again: they are one
 transaction. A signed payment holds a nonce, so it goes before any new one:
 
-```ts title="payAll.ts"
+```ts title="pay-all.ts"
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { read } from "./payments.ts";
@@ -229,7 +229,7 @@ export const payAll = Effect.fnUntraced(function* (
 import { Effect, Layer } from "effect";
 import { Address, Amount, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { payAll } from "./payAll.ts";
+import { payAll } from "./pay-all.ts";
 import { Payments } from "./payments.ts";
 
 const Server = Layer.mergeAll(

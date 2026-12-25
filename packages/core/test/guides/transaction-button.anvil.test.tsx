@@ -25,7 +25,7 @@ const FILES = [
   "app.ts",
   "state.ts",
   "next.ts",
-  "useSteps.tsx",
+  "use-steps.tsx",
   "DepositButton.tsx",
   "Page.tsx",
 ];
