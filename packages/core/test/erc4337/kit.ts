@@ -140,36 +140,6 @@ export const silence = Effect.fail(
   }),
 );
 
-/** The shortest time that is a limit on something, and no pause between two tries. */
-const LIMIT = 30_000;
-
-/**
- * A clock on which a pause is over at once: minutes of patience take no time in a test. A limit
- * is over after three seconds, since what it is put on is a real process that has to answer.
- */
-export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Clock.clockWith((real) => {
-    let now = Date.now();
-    const nanos = () => BigInt(now) * 1_000_000n;
-    return Effect.provideService(effect, Clock.Clock, {
-      currentTimeMillisUnsafe: () => now,
-      currentTimeMillis: Effect.sync(() => now),
-      currentTimeNanosUnsafe: nanos,
-      currentTimeNanos: Effect.sync(nanos),
-      monotonicTimeNanosUnsafe: nanos,
-      monotonicTimeNanos: Effect.sync(nanos),
-      sleep: (duration) => {
-        const until = now + Duration.toMillis(duration);
-        const over = Effect.sync(() => {
-          now = Math.max(now, until);
-        });
-        return until - now < LIMIT
-          ? Effect.andThen(over, Effect.yieldNow)
-          : Effect.andThen(real.sleep(Duration.seconds(3)), over);
-      },
-    } as Clock.Clock);
-  });
-
 /**
  * A clock on which the `timeout` of a send, an hour, is over as soon as something happened. The
  * rest of the time is the real one: however slow the machine is, the send gets that far.

@@ -17,6 +17,7 @@ import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { hurriedAnvil as anvil } from "../harness/anvil.ts";
+import { jump } from "../harness/hurry.ts";
 import { eventually, quickly } from "../tx/kit.ts";
 import { chain } from "./delegated.ts";
 import {
@@ -26,7 +27,6 @@ import {
   deployed,
   funded,
   giving,
-  hurried,
   key,
   Mine,
   recorded,
@@ -288,7 +288,7 @@ anvil("The first operation of an account", (it) => {
         const me = yield* funded;
         const first = yield* Tx.submit(giving(token, me));
         assert(first._tag === "Handle");
-        const error = yield* Effect.flip(hurried(Tx.submit(Token(token).mint(me, 1n))));
+        const error = yield* Effect.flip(jump(Tx.submit(Token(token).mint(me, 1n))));
         assert(error._tag === "SignerError");
         assert.strictEqual(
           Option.getOrThrow(UserOperation.reasonOf(error)).reason._tag,
@@ -353,7 +353,7 @@ anvil("The first operation of an account", (it) => {
         assert(first._tag === "Handle");
         const next = Tx.submit(Token(token).transfer(bob, 1n));
         for (const times of [2, 3]) {
-          const error = yield* Effect.flip(hurried(next));
+          const error = yield* Effect.flip(jump(next));
           assert.strictEqual(
             error.message,
             `The account ${me} is not there yet, and nobody can say whether its first operation, ${first.id}, is on its way. This one waited two minutes for it, and was not sent`,
@@ -407,7 +407,7 @@ anvil("The first operation of an account", (it) => {
       const { operations, provide } = recorded();
       const pay = (amount: bigint) =>
         Effect.flatMap(funded, (me) => Tx.submit(giving(token, me, amount)));
-      const lost = yield* hurried(pay(4n)).pipe(
+      const lost = yield* jump(pay(4n)).pipe(
         Effect.provide(Mine()),
         provide,
         between(

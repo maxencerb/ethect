@@ -1,8 +1,10 @@
 import { NodeSocket } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
+import type * as Chain from "../../src/chain/Chain.ts";
 import { anvil } from "../../src/chains.ts";
 import { RpcError, Transport } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import { counted } from "./asked.ts";
 import * as Leased from "./leased.ts";
 import * as WalletProvider from "./walletProvider.ts";
 
@@ -37,9 +39,12 @@ export const push = {
   ).pipe(Layer.provide(webSocket)),
 };
 
+/** The `AnvilNode` in context over HTTP, with the count of what it is asked. */
+export const http = (chain?: Chain.Chain) => counted(AnvilNode.http(chain));
+
 /** Every transport, each reaching the `AnvilNode` in context. */
 export const all = {
-  http: AnvilNode.http(),
+  http: http(),
   ...push,
 };
 

@@ -1,19 +1,25 @@
 /**
- * A clock on which short pauses are short. A test against a node cannot have the test clock, since
- * a node takes its time, and one that waits for a next look or a next block waits for real.
+ * Clocks on which a pause is short. A test against a node cannot have the test clock, since a node
+ * takes its time, and one that waits for a next look or a next block waits for real. On these, no
+ * time limit is over while the node answers, however slow the machine is.
  */
 import { Clock, Duration, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { Block } from "../../src/index.ts";
+import { Asked } from "./asked.ts";
 
-/**
- * The longest pause that is made short, in ms. Longer ones are time limits: a node has all of
- * theirs.
- */
+/** How many times quicker than the real one a clock goes, while nobody asks the node anything. */
+const SPEED = 10;
+
+/** The longest pause that is made short, in ms. Longer ones are time limits: all of theirs is real. */
 const LONGEST = 5_000;
 
-const ahead = (real: Clock.Clock, longest = LONGEST): Clock.Clock => {
-  let ahead = 0;
-  const millis = () => real.currentTimeMillisUnsafe() + Math.round(ahead);
-  const nanos = () => BigInt(Math.round(ahead)) * 1_000_000n;
+const quicker = (real: Clock.Clock, { still }: Asked): Clock.Clock => {
+  const start = still();
+  /** How much further it is than the real one, in ms. */
+  const ahead = () => (still() - start) * (SPEED - 1);
+  const millis = () => real.currentTimeMillisUnsafe() + Math.round(ahead());
+  const nanos = () => BigInt(Math.round(ahead() * 1e6));
   return {
     currentTimeMillisUnsafe: millis,
     currentTimeMillis: Effect.sync(millis),
@@ -23,32 +29,58 @@ const ahead = (real: Clock.Clock, longest = LONGEST): Clock.Clock => {
     monotonicTimeNanos: Effect.sync(() => real.monotonicTimeNanosUnsafe() + nanos()),
     sleep: (duration) => {
       const all = Duration.toMillis(duration);
-      if (all > longest) return real.sleep(duration);
-      // the clock is moved to the end of the pause: several at the same time end together
+      if (all > LONGEST) return real.sleep(duration);
       return Effect.suspend(() => {
-        const end = real.currentTimeMillisUnsafe() + ahead + all;
-        return Effect.tap(real.sleep(Duration.millis(all / 10)), () =>
-          Effect.sync(() => {
-            ahead = Math.max(ahead, end - real.currentTimeMillisUnsafe());
-          }),
-        );
+        const end = millis() + all;
+        const rest: Effect.Effect<void> = Effect.suspend(() => {
+          const left = end - millis();
+          return left <= 0
+            ? Effect.void
+            : Effect.andThen(real.sleep(Duration.millis(Math.max(1, left / SPEED))), rest);
+        });
+        return rest;
       });
     },
   };
 };
 
 /**
- * Runs an effect on a clock where a pause of five seconds or less takes a tenth of it, and the
- * clock then says that all of it went by. The node is a real one, and its answers take their time:
- * what is asked, and in which order, stays as it is. A time limit of five seconds or less is one of
- * those pauses: a test that has one says its own `longest`.
+ * Runs an effect on a clock that goes ten times quicker than the real one while nobody asks the node
+ * anything, and as the real one while somebody does: a pause of five seconds or less takes a tenth
+ * of it, and the limit of an answer all of it. What is asked, and in which order, stays as it is.
  */
 export const hurry = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Clock.clockWith((real) => Effect.provideService(effect, Clock.Clock, ahead(real)));
+  Effect.flatMap(Asked, (asked) =>
+    Clock.clockWith((real) => Effect.provideService(effect, Clock.Clock, quicker(real, asked))),
+  );
+
+/** {@link hurry}, for every test of a suite: each has a clock of its own. */
+export const hurried = Layer.effect(Clock.Clock)(
+  Effect.flatMap(Asked, (asked) =>
+    Clock.clockWith((real) => Effect.sync(() => quicker(real, asked))),
+  ),
+);
 
 /**
- * {@link hurry}, for every test of a suite: each has a clock of its own. `longest` is the longest
- * pause that is made short, in ms.
+ * Runs an effect on a clock that moves while nobody asks the node anything, to the end of the next
+ * pause: minutes of patience go by at once, and no request takes too long. One that hangs in the
+ * test, and never reached the node, takes all of its time at once too. A block is looked for every
+ * twelve seconds of it.
  */
-export const hurried = (longest?: number) =>
-  Layer.effect(Clock.Clock)(Clock.clockWith((real) => Effect.sync(() => ahead(real, longest))));
+export const jump = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const { quiet } = yield* Asked;
+    const clock = yield* TestClock.make();
+    yield* clock.setTime(Date.now());
+    const next = Effect.suspend(() => {
+      const [first] = clock.stateUnsafe().sleeps;
+      return first === undefined ? Effect.void : clock.setTime(first[0]);
+    });
+    return yield* Effect.raceFirst(
+      effect.pipe(
+        Effect.provideService(Block.Interval, "12 seconds"),
+        Effect.provideService(Clock.Clock, clock),
+      ),
+      Effect.forever(Effect.andThen(quiet, next)),
+    );
+  }).pipe(Effect.scoped);
