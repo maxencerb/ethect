@@ -56,8 +56,9 @@ range follows the one before it by its hash: where it does not, a reorg replaced
 reading goes back to the last one that still stands. A range that lacks an event that was given is
 read again while the block of that event stands.
 
-The logs given in the last 256 blocks are remembered, and up to 320. A reorg deeper than that is
-not followed: what it replaced further down is not taken back.
+The logs given in the last 256 blocks are remembered, and up to 320. When a new connection, a new
+filter or a head finds that a reorg went further down, the stream fails: what was given there
+cannot be taken back.
 
 Forcing a source chooses where that chain starts. `Ev.filter` never subscribes, and
 `Ev.polling` neither subscribes nor installs a filter.

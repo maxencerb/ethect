@@ -10,7 +10,7 @@ import { reading } from "./reading.ts";
 /** The words a failure of the pages has for where they end. */
 const names = {
   last: "the last page saved ends at block",
-  all: "pages saved is on this chain any more: it is another chain, or a reorg deeper than the pages follow. What was saved before them may be wrong too",
+  all: "None of the pages saved is on this chain any more: it is another chain, or a reorg deeper than the pages follow. What was saved before them may be wrong too: start again from an empty store",
 };
 
 /** The events of each range that is read, past then live. An empty range is still a page. */
@@ -32,6 +32,14 @@ export const pages: <const E extends Ev.Events>(
         names,
       }),
     ),
-  ).pipe(Stream.map(({ logs, ...range }) => ({ ...range, events: Ev.decode(events, logs) })));
+  ).pipe(
+    Stream.map(({ fromBlock, toBlock, hash, head, logs }) => ({
+      fromBlock,
+      toBlock,
+      hash,
+      head,
+      events: Ev.decode(events, logs),
+    })),
+  );
   return interval === undefined ? stream : Stream.provideService(stream, Block.Interval, interval);
 };

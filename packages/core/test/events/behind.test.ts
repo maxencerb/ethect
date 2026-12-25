@@ -209,6 +209,50 @@ describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
       }),
   );
 
+  /** Watches a chain of so many blocks, each with an event, whose node starts again as another chain. */
+  const restarted = (blocks: number, source: Ev.Source) =>
+    Effect.gen(function* () {
+      const [node, again] = [MockNode.make({ length: 1 }), MockNode.make({ length: 3 })];
+      for (let block = 0; block < blocks; block++) node.emit();
+      again.reorg(3);
+      again.emit();
+      let answers = node;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => answers.transport.request(method, params)),
+      });
+      return yield* Effect.gen(function* () {
+        const { seen, has, fiber } = yield* noting(
+          Ev.watch(Transfer, { address: MockNode.token, fromBlock: 0n }).pipe(
+            Stream.provideService(Ev.Source, source),
+          ),
+        );
+        yield* has(blocks);
+        yield* poll;
+        answers = again;
+        yield* poll;
+        yield* poll;
+        const ended = fiber.pollUnsafe();
+        yield* Fiber.interrupt(fiber);
+        return { wrong: wrongIn(seen, onChain(again)), ended };
+      }).pipe(over({ transport } as never));
+    });
+
+  it.effect.each([
+    { name: "Ev.polling", source: Ev.polling },
+    { name: "Ev.filter", source: Ev.filter },
+  ])(
+    "$name: takes all back when the node starts again as another chain, or says it cannot",
+    ({ source }) =>
+      Effect.gen(function* () {
+        const { wrong, ended } = yield* restarted(30, source);
+        assert.deepStrictEqual([wrong, ended], [[], undefined]);
+        // the first events of these are forgotten: none can be taken back
+        const long = yield* restarted(400, source);
+        assert.match(String(long.ended), /None of the last blocks read is on this chain any more/);
+      }),
+  );
+
   it.effect("gives an event again when its block comes back, however far below the head", () =>
     Effect.gen(function* () {
       const [node, other] = [MockNode.make({ length: 30 }), MockNode.make({ length: 31 })];

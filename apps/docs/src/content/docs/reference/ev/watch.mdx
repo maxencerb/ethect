@@ -216,6 +216,8 @@ How often a transport that cannot push is asked. It sets
 - **No event waits for the next one.** Over a transport that pushes, the past is read once
   the node has the subscription: an event of that instant is read or pushed, and given at
   once.
+- **A chain that is replaced from its first block is given again.** A node of development that
+  started again, for example: each event comes back with `log.removed`, then the new ones come.
 - **An event lost while there was no connection is taken back.** On a new connection the
   reading goes on from the last block that is still on the chain: an event that a reorg replaced
   meanwhile comes again with `log.removed`, then the events of the new blocks.
@@ -235,7 +237,8 @@ How often a transport that cannot push is asked. It sets
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | a value of `args` is refused by a [type of your own](/reference/abi/#abimaporfail) of its field, with its error: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | the node answered a request with an error that a narrower range does not avoid |
 | [`TransportError`](/reference/errors/transport-error/) | over HTTP, a request failed. Over a socket, the transport gave up reconnecting. |
-| `TransportError` | the node still does not have a block that was read before after 60 seconds, no longer gives the logs of one, or none of the last 64 that were read is on its chain. A node of development that started again does that: start the program again |
+| `TransportError` | the node still does not have a block that was read before after 60 seconds, or no longer gives the logs of one |
+| `TransportError` | the blocks that were read are not on the chain any more, further back than the 256 blocks whose events are remembered. A node of development that started again does that. The events given before may be wrong: start again |
 | `TransportError` | `confirmations` is `"safe"` or `"finalized"`, and the node gives no such block |
 
 A socket transport that is reconnecting does not fail a stream of pushed events: the stream

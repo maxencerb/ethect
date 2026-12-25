@@ -212,14 +212,14 @@ describe("Ev.pages", () => {
           const { seen, has } = yield* noting(pages());
           yield* has(1);
           assert.deepStrictEqual(seen.map(shown), ["0..4 +1@3 +2@4"]);
-          // The past was one range: only its last block is remembered. Blocks 3 and 4 are
-          // replaced, and nothing says that block 3 was.
+          // The past was one range: only its ends are remembered. Blocks 3 and 4 are replaced, and
+          // nothing says that block 3 was.
           node.reorg(2);
           node.emit();
           yield* poll;
           yield* has(2);
-          // the page goes back as far as a reorg is followed: here, to the first block
-          assert.deepStrictEqual(shown(seen[1]!), "0..5 +3@5");
+          // block 0 still stands: all after it is read again
+          assert.deepStrictEqual(shown(seen[1]!), "1..5 +3@5");
         }).pipe(over(node));
       }),
   );

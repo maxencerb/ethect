@@ -50,6 +50,8 @@ export interface Given {
   readonly lacked: (range: Logs) => Known | undefined;
   /** The lowest block with a log that the reading under way took back. */
   readonly lowest: () => bigint | undefined;
+  /** The logs of the blocks before this one were given, and are forgotten: none is taken back. */
+  readonly floor: () => bigint;
 }
 
 /** A log that was given, with the block it is in. */
@@ -66,7 +68,7 @@ export const from = (fromBlock: bigint): Given => {
   let floor = fromBlock;
   /** Every log up to this block was given. */
   let done = fromBlock - 1n;
-  /** The ends of the last ranges that were read. */
+  /** The ends a reading that is over goes on from: those of the last ranges. */
   let read: Blocks = [];
   /**
    * Where the reading under way started, and the logs it took back: a node may tell of them only
@@ -121,8 +123,7 @@ export const from = (fromBlock: bigint): Given => {
     const fresh = [...now].filter(([key, { block }]) => block.number >= floor && !held.has(key));
     for (const [key, item] of fresh) held.set(key, item);
     if (!("over" in range)) {
-      const end = { number: range.toBlock, hash: range.hash };
-      read = [...read.filter(({ number }) => number < range.fromBlock), end].slice(-remembered);
+      read = range.ends;
     } else if (range.over === under) {
       under = undefined;
       gone.clear();
@@ -153,6 +154,7 @@ export const from = (fromBlock: bigint): Given => {
           (lowest, block) => (lowest && lowest.number <= block.number ? lowest : block),
           undefined,
         ),
+    floor: () => floor,
     lowest: () => [...gone.values()].reduce<bigint | undefined>((a, b) => smaller(b, a), undefined),
   };
 };
@@ -160,7 +162,7 @@ export const from = (fromBlock: bigint): Given => {
 /** The words a failure of a watcher has for the blocks it read. */
 const names = {
   last: "the last block read is",
-  all: "blocks read is on this chain any more: it is another chain, or a reorg deeper than is followed. The events given before them may be wrong too",
+  all: "None of the last blocks read is on this chain any more: it is another chain, or a reorg deeper than is followed. The events given before them may be wrong too",
 };
 
 /** Reads the logs a source is asked for, in ranges. */
@@ -199,7 +201,9 @@ const whole =
 
 /** The ranges after what was given, past then live. */
 export const read = (asked: Asked, given: Given): Stream.Stream<Told, Error, Transport> =>
-  Stream.suspend(() => ranges(asked, { after: given.ends(), whole: whole(given) }));
+  Stream.suspend(() =>
+    ranges(asked, { after: given.ends(), whole: whole(given), floor: given.floor }),
+  );
 
 /**
  * What a node tells from now on, after what it did not tell: the ranges up to the head are read
@@ -240,7 +244,7 @@ export const readThen = <E, R>(
         return { ...(yield* whole(given)(read)), over: after };
       });
       return Stream.concat(
-        ranges(asked, { after, toBlock: head, whole: whole(given) }),
+        ranges(asked, { after, toBlock: head, whole: whole(given), floor: given.floor }),
         Stream.merge(Stream.fromEffect(again), node),
       );
     }),

@@ -33,6 +33,7 @@ const range = (
   hash: hashOf(to, fork),
   head: BigInt(head),
   logs,
+  ends: [{ number: BigInt(to), hash: hashOf(to, fork) }],
 });
 
 /** What a source gives, as `+block/index` or `-block/index`, with the fork when it is not the first. */
@@ -157,19 +158,6 @@ describe("what a source remembers of the logs it gave", () => {
       given.ends().map(({ number }) => number),
       [90n, 120n],
     );
-  });
-
-  it("goes on from no end that a later range replaced", () => {
-    const given = Given.from(0n);
-    given.take(range(0, 85, []));
-    given.take(range(86, 90, []));
-    given.take(range(86, 88, [], { fork: 1 }));
-    given.take(range(89, 95, [], { fork: 1 }));
-    assert.deepStrictEqual(given.ends(), [
-      { number: 85n, hash: hashOf(85) },
-      { number: 88n, hash: hashOf(88, 1) },
-      { number: 95n, hash: hashOf(95, 1) },
-    ]);
   });
 
   it("does not give again a log it forgot when a node that is far behind tells of it", () => {
