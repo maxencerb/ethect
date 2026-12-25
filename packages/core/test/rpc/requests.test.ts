@@ -337,7 +337,7 @@ describe("the message of params a method refuses", () => {
       );
       assert.strictEqual(
         yield* message(Eth.call({ to: "0x12" as Address.Address }, "latest")),
-        'Invalid params for eth_call: Expected a 0x-prefixed 20-byte hex address\n  at ["to"] in the first of 4 parameters',
+        'Invalid params for eth_call: Expected an address of 0x and 40 hex digits, in lowercase as Address.make gives it\n  at ["to"] in the first of 4 parameters',
       );
       // with one param, there is no place to say
       assert.strictEqual(

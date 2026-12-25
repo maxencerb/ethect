@@ -314,7 +314,7 @@ export const wireSchema: wireSchema = Schema.String.pipe(
         Plain.trusting(
           hasAddressShape,
           Plain.tested(isLowerAddress, {
-            expected: "a 0x-prefixed 20-byte hex address",
+            expected: "an address of 0x and 40 hex digits, in lowercase as Address.make gives it",
             arbitraryConstraint: { patterns: [{ source: "^0x[0-9a-f]{40}$", flags: "" }] },
           }),
         ),
