@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Effect, Layer, ManagedRuntime, Scope } from "effect";
 import { KeyValueStore } from "effect/persistence";
@@ -9,7 +10,7 @@ import { AnvilNode } from "@ethect/core/testing";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 import { Devnet } from "@ethect/examples-devnet";
-import { expect, newContext, pageTest, serve } from "@ethect/examples-devnet/browser";
+import { expect, faster, newContext, pageTest, serve } from "@ethect/examples-devnet/browser";
 import { relay, shop } from "../dev.ts";
 
 export { expect };
@@ -21,6 +22,9 @@ const NODE = "http://127.0.0.1:8545/";
 const RELAY = "ws://localhost:8787";
 
 export const PASSWORD = "correct horse battery";
+
+/** The key of a wallet that was made before. This file opens at once: a real one takes a second. */
+const KEY = readFileSync(new URL("key.json", import.meta.url), "utf8");
 
 const services = Devnet.layer();
 
@@ -34,7 +38,7 @@ export interface TestApp {
 }
 
 export interface World {
-  /** The wallet, as it is after the first visit: with a key, and open. */
+  /** The wallet of a person who has a key, open. */
   readonly wallet: Page;
   readonly address: string;
   /** Another tab of the wallet, or the same one after a restart: it asks for the password. */
@@ -48,6 +52,8 @@ export interface World {
   /** From now on: for the node, for what is sent to it, for the relay. */
   readonly node: (state: "up" | "silent" | "loses") => void;
   readonly relay: (state: "up" | "down") => void;
+  /** From now on, time goes this many times faster in the wallet. */
+  readonly faster: (times: number) => Promise<void>;
 }
 
 /** Opens a wallet that has a key already. */
@@ -58,8 +64,8 @@ export const unlock = async (page: Page, password = PASSWORD) => {
 
 export const test = pageTest(WALLET)
   // oxlint-disable-next-line no-empty-pattern
-  .extend("shopUrl", { scope: "file" }, ({}, { onCleanup }) => serve(shop, onCleanup))
-  .extend("world", async ({ page, browser, shopUrl }, { onCleanup }): Promise<World> => {
+  .extend("shopUrl", { scope: "file" }, ({}) => serve(shop))
+  .extend("world", async ({ page, server, browser, shopUrl }, { onCleanup }): Promise<World> => {
     const runtime = ManagedRuntime.make(services);
     const opened: Array<() => Promise<void>> = [() => runtime.dispose()];
     onCleanup(async () => {
@@ -72,6 +78,7 @@ export const test = pageTest(WALLET)
 
     let node: Parameters<World["node"]>[0] = "up";
     let carrier: Parameters<World["relay"]>[0] = "up";
+    const carried = new Set<() => Promise<void>>();
     const reach = async (context: BrowserContext) => {
       await context.route(`${NODE}**`, async (route) => {
         if (node === "silent") return; // until the page goes
@@ -81,6 +88,7 @@ export const test = pageTest(WALLET)
       });
       await context.routeWebSocket(`${RELAY}/**`, (socket) => {
         if (carrier === "down") return void socket.close();
+        carried.add(() => socket.close());
         const real = new WebSocket(socket.url().replace(RELAY, relayUrl));
         const early: Array<string> = [];
         socket.onMessage((message) =>
@@ -96,10 +104,11 @@ export const test = pageTest(WALLET)
     };
 
     await reach(page.context());
+    const localStorage = [{ name: "wallet.key", value: KEY }];
+    const origin = new URL(server).origin;
+    await page.context().setStorageState({ cookies: [], origins: [{ origin, localStorage }] });
     await page.goto("/");
-    await page.getByLabel("Password").fill(PASSWORD);
-    await page.getByLabel("The same again").fill(PASSWORD);
-    await page.getByRole("button", { name: "Make it" }).click();
+    await unlock(page);
     const address = await page.getByLabel("Account").locator("code").innerText();
 
     return {
@@ -107,7 +116,13 @@ export const test = pageTest(WALLET)
       address,
       run: (effect) => runtime.runPromise(effect),
       node: (next) => void (node = next),
-      relay: (next) => void (carrier = next),
+      relay: (next) => {
+        carrier = next;
+        if (next === "up") return;
+        for (const close of carried) void close();
+        carried.clear();
+      },
+      faster: (times) => faster(page.context(), times),
       tab: async () => {
         const tab = await page.context().newPage();
         await tab.goto("/");
@@ -131,7 +146,7 @@ export const test = pageTest(WALLET)
         };
         const program = ManagedRuntime.make(
           WalletConnect.onRelay({ metadata: { ...metadata, ...of }, chains }).pipe(
-            Layer.provide(Relay.webSocket({ url: RELAY })),
+            Layer.provide(Relay.webSocket(RELAY)),
             Layer.provide(KeyValueStore.layerMemory),
             Layer.provide(
               Layer.succeed(Socket.WebSocketConstructor)(

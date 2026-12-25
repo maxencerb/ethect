@@ -1,11 +1,9 @@
 ---
 title: Quick start
-description: From an empty folder to a value read from Ethereum, then to a transaction that wraps ether on a local copy of it. Each file is run with one command.
+description: Read a balance from Ethereum in two minutes, then send a transaction on a test node of your own. You do not need to know Effect.
 ---
 
-From an empty folder to a value read from Ethereum, then to a transaction that costs nothing
-real. You need [Node.js](https://nodejs.org) 22.18 or later, which runs TypeScript files as they
-are, and [Foundry](https://getfoundry.sh) for the local node. You do not need to know Effect.
+You need [Node.js](https://nodejs.org) 22.18 or later. The last step also needs a test node, and says how to get it.
 
 ## 1. Make a project
 
@@ -13,227 +11,141 @@ are, and [Foundry](https://getfoundry.sh) for the local node. You do not need to
 mkdir quick-start && cd quick-start
 npm init -y && npm pkg set type=module
 npm install @ethect/core@alpha effect
+npm install --save-dev typescript @types/node
 ```
 
-`type=module` is needed: the files below use `import`. For another package manager, see
-[Installation](/getting-started/installation/).
-
-## 2. Start a node
-
-In a second terminal, and leave it running:
-
-```sh
-anvil --fork-url https://ethereum.reth.rs/rpc --chain-id 31337
+```json title="tsconfig.json"
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "preserve",
+    "allowImportingTsExtensions": true,
+    "types": ["node"]
+  }
+}
 ```
 
-It is a copy of Ethereum on your machine, at `http://127.0.0.1:8545`. The contracts are the real
-ones, and what you send stays in the copy. anvil adds ten accounts of its own, each with 10,000
-ether, and prints their private keys. Keep `--chain-id 31337`: it is the chain that `anvil` names in
-the files below. Any URL of an Ethereum node does after `--fork-url`.
+## 2. Read a balance
 
-## 3. Read a value
-
-```ts title="read.ts" {11-16}
+```ts title="balance.ts"
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Call, Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+import { Address, Amount, Call, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
-// anvil's first account
-const ACCOUNT = Address.makeUnsafe(
-  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-);
+// vitalik.eth
+const owner = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
-const balance = await Call.balance(ACCOUNT).pipe(
-  Effect.provide(Transport.layer(anvil)), // the node to ask
-  // how to send it requests: with `fetch`
+const program = Effect.gen(function* () {
+  const wei = yield* Call.balance(owner); // a bigint
+  return `${Amount.format(wei, 18)} ETH`; // 1 ETH is 10^18 wei
+});
+
+const balance = await program.pipe(
+  Effect.provide(Transport.layer(mainnet)),
   Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise, // runs it, and gives a promise
+  Effect.runPromise,
 );
 
 console.log(balance);
 ```
 
 ```sh
-node read.ts
+node balance.ts
 ```
 
-```txt
-10000000000000000000000n
+```text
+5.992277369643463469 ETH
 ```
 
-It is the balance in wei: 10,000 ether, as a `bigint`.
+| In the program | What it is |
+| --- | --- |
+| `Address.makeUnsafe("0x…")` | checks an address you wrote yourself, and throws on a typing mistake |
+| `Effect.gen(function* () { … })` | an `async` function that has not started |
+| `yield*` | its `await` |
+| `Transport.layer(mainnet)` | the node to ask |
+| `FetchHttpClient.layer` | how it is asked: over HTTP, with `fetch` |
+| `Effect.provide(…)` | gives the program what it needs: the node, then what the node needs |
+| `Effect.runPromise` | starts the program, and gives a promise |
+| `a.pipe(f, g)` | `g(f(a))`, in the order you read it |
 
-- **`Call.balance(ACCOUNT)` is a description.** It asks nothing until `Effect.runPromise` runs
-  it, and it does not say which node to ask.
-- **`await` alone does nothing.** An effect is no promise: `await weth.deposit().pipe(Tx.send)`
-  sends nothing and reports no error. End with `Effect.runPromise`, or use `yield*` inside
-  `Effect.gen`.
-- **`Effect.provide` gives it what it needs.** [`Transport.layer(anvil)`](/reference/transport/layer/)
-  is the node: `anvil` is the [chain](/reference/chains/) of a local one. That node is reached
-  over HTTP, and `FetchHttpClient.layer` is how. Leave one out, and your editor shows an error at
-  `Effect.runPromise`. `node` checks no types: it stops with
-  `Service not found: effect/HttpClient`.
-  [This table](/guides/effect-essentials/#the-compiler-names-what-is-missing) says what to add for
-  each name.
+You gave no URL, so a public node answered: `https://ethereum.reth.rs/rpc`. It is free, and it limits how much you ask.
+[Choose a node](/guides/transports/) puts yours in its place.
 
-## 4. Read several at once
+## 3. Check the types
 
-[`Call.all`](/reference/call/all/) reads several things in one request. Change what is read, and
-the rest of the file stays:
-
-```ts title="reads.ts" {11-15}
-import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Address, Call, Erc20, Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-
-const ACCOUNT = Address.makeUnsafe(
-  "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-);
-const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-
-const read = Call.all({
-  block: Call.blockNumber,
-  ether: Call.balance(ACCOUNT),
-  wrapped: Erc20(WETH).balanceOf(ACCOUNT), // a function of a contract
-});
-
-const result = await read.pipe(
-  Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
-
-console.log(result);
-```
+Node runs a TypeScript file without reading its types. The compiler reads them:
 
 ```sh
-node reads.ts
+npx tsc
 ```
 
-```txt wrap
-{ block: 26696762n, ether: 10000000000000000000000n, wrapped: 0n }
+It prints nothing when all is well. Take the `yield*` out of `balance.ts`: Node prints `NaN ETH`, and `tsc` says
+where the mistake is.
+
+```text
+balance.ts(10,27): error TS2345: Argument of type 'Read<bigint, never, never>' is not assignable to parameter of type 'bigint'.
 ```
 
-The three values are of one block. `Erc20(WETH)` is a token at its address, here wrapped ether.
+## 4. Send a transaction
 
-There are two ways to make an address:
+You need a node that is yours. [Foundry](https://getfoundry.sh) has one, `anvil`: an empty chain on your machine, with
+ten accounts of 10,000 ETH. Start it in a second terminal, and leave it open:
 
-| The address is | Use | If it is wrong |
-| --- | --- | --- |
-| written in your source, as here | [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe) | it throws when the file loads |
-| typed by a user, carried by a request, held in a file | [`Address.make`](/reference/primitives/address/#make) | the effect fails with `InvalidAddressError` |
+```sh
+anvil
+```
 
-## 5. Send a transaction
-
-This one wraps one ether: `deposit` takes the ether and gives the same amount of WETH.
-
-```ts title="send.ts" {25-31,33-37}
-import { Config, Effect } from "effect";
+```ts title="send.ts"
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import {
-  Address,
-  Amount,
-  Contract,
-  Erc20,
-  Fn,
-  Signer,
-  Transport,
-  Tx,
-} from "@ethect/core";
+import { Address, Amount, Call, Signer, Transport, Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
-// Wrapped ether is an ERC-20 token with one more function: `deposit() payable`.
-const Weth = Contract.extend(Erc20, {
-  // the first `()` is for the names of the parameters: `deposit` has none
-  deposit: Fn.payable()("deposit", { inputs: [] }),
-});
-const weth = Weth(
-  Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"),
-);
-
-// `Effect.gen` is an `async` function, and `yield*` is its `await`.
-const wrap = Effect.gen(function* () {
-  // One ether goes with the call.
-  // It is signed, sent, and waited for until it is in a block.
-  const receipt = yield* weth.deposit().pipe(Tx.value(Amount.ether), Tx.send);
-  const wrapped = yield* weth.balanceOf(yield* Signer.address);
-  return { block: receipt.blockNumber, wrapped };
-});
+// the second account of anvil
+const friend = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const program = Effect.gen(function* () {
-  // Read from the environment as a secret: it cannot end up in a log.
-  const key = yield* Config.Redacted("PRIVATE_KEY");
-  return yield* wrap.pipe(Effect.provide(Signer.privateKey(key)));
+  const receipt = yield* Tx.send({ to: friend, value: Amount.ether });
+  const wei = yield* Call.balance(friend);
+  return `Block ${receipt.blockNumber}: they have ${Amount.format(wei, 18)} ETH`;
 });
 
-const result = await program.pipe(
-  Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
+const Local = Layer.merge(
+  Transport.layer(anvil), // http://127.0.0.1:8545
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-console.log(result);
+console.log(await program.pipe(Effect.provide(Local), Effect.runPromise));
 ```
 
-The key goes in the environment, and never in the file. This is the first one anvil prints. It
-is the same on every machine, so anyone can use it: send it nothing real.
+`Tx.send` signs one ether, sends it, and waits until it is in a block. A send needs two things, a node and somebody
+who signs: `Layer.merge` gives both. The HTTP client is for the node, as before.
 
 ```sh
 PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 node send.ts
 ```
 
-```txt wrap
-{ block: 26696763n, wrapped: 1000000000000000000n }
+```text
+Block 1: they have 10001 ETH
 ```
 
-It takes a few seconds: a send ends when the transaction is in a block. Run `node reads.ts` again,
-and `wrapped` is no longer `0n`.
-
-- **A read is run, a write is sent.** `yield*` runs `weth.balanceOf(…)`. `weth.deposit()` is a
-  call that changes the chain, and goes through [`Tx.send`](/reference/tx/send/).
-- **`Tx.value` is the ether of a call.** Only a payable function takes some. To send ether alone,
-  with no function: `Tx.send({ to, value })`.
-- **A send needs a [signer](/reference/signer/)** beside the node. In a page, it is the
-  [wallet of the user](/guides/wallet-selection/) in place of a key.
+This is the first key that `anvil` prints. Everybody has it: never send it real money.
 
 ## When it fails
 
-A failure is a value with a tag, and TypeScript knows which ones are possible. One you do not
-handle rejects the promise of `Effect.runPromise`. Here the program handles a node that does not
-answer:
+| You read | What happened | What to do |
+| --- | --- | --- |
+| `Service not found: @ethect/core/…`, or `effect/HttpClient` | the program needs something that nobody gave | run `npx tsc`, and look its last line up in [this table](/guides/effect-essentials/#the-compiler-names-what-is-missing) |
+| `TransportError: … ECONNREFUSED 127.0.0.1:8545` | `anvil` is not running | start it |
+| `SignerError: There is no private key` | `PRIVATE_KEY` is not set | put it before `node`, on the same line |
+| `Cannot find module '…/pay'`, with a program of another guide | Node wants the whole name of a file | import `"./pay.ts"` |
+| an object in place of a value | `await` was put before a read. An effect is no promise | `yield*` inside the program, `Effect.runPromise` at the end |
 
-```ts title="careful.ts" {11-13}
-import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Call, Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+## Next
 
-const message = await Call.blockNumber.pipe(
-  Effect.map((block) => `block ${block}`),
-  Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
-  // the node is not running, or the URL is wrong
-  Effect.catchReason("TransportError", "Unreachable", () =>
-    Effect.succeed("no node at this URL"),
-  ),
-  Effect.runPromise,
-);
-
-console.log(message);
-```
-
-Stop anvil and run `node careful.ts`: it prints `no node at this URL`.
-
-## Next steps
-
-- [Effect essentials](/guides/effect-essentials/): the five ideas behind this page.
-- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/):
-  contracts of your own, and what a user pays.
-- [Read many things at once](/guides/reading/) and [Send transactions](/guides/transactions/):
-  what each does, and what it sends.
-- [Choose a transport](/guides/transports/): a real node in place of the local one.
-- [Select a wallet](/guides/wallet-selection/): the same send in a page, signed by its user.
-- [Coming from viem](/getting-started/coming-from-viem/): each function you know, and its
-  counterpart.
+- [Effect basics](/guides/effect-essentials/): the five ideas behind these two programs
+- [Read contracts](/guides/contracts/): tokens, and many reads in one request
+- [Send a transaction](/guides/transactions/): tokens, and several calls at once
+- [Connect a wallet](/guides/wallet-selection/): in a page, the user signs in place of a key
+- [From viem](/getting-started/coming-from-viem/): the name of each function you know

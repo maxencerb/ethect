@@ -46,6 +46,33 @@ describe.concurrent("sign-in", () => {
     await expect(button(page, "Plain Wallet")).toBeVisible();
   });
 
+  test("is not signed in by an answer that comes after Cancel", async ({ app }) => {
+    const { page } = app;
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const asked = page.waitForRequest(
+      (request) => request.postData()?.includes("signature") ?? false,
+    );
+    await page.route("**/api/session", async (route) => {
+      if (route.request().method() === "POST") await waiting;
+      await route.continue().catch(() => {}); // the page has given it up
+    });
+    await button(page, "Plain Wallet").click();
+    await app.approve();
+    await app.approve();
+    await asked;
+    const dropped = page.waitForEvent("requestfailed");
+    await button(page, "Cancel").click();
+    await dropped;
+    answer();
+    await expect(button(page, "Sign in as 0x7099…79C8")).toBeEnabled();
+    await page.waitForTimeout(500);
+    await page.reload();
+    await expect(button(page, "Sign in as 0x7099…79C8")).toBeVisible();
+  });
+});
+
+describe.runIf(process.env["NIGHT"]).concurrent("sign-in, at night", () => {
   test("asks once in a wallet that connects and signs in one prompt", async ({ app }) => {
     const { page, wallets } = app;
     await button(page, "Batching Wallet").click();
@@ -122,7 +149,7 @@ describe.concurrent("sign-in", () => {
     // The next visit remembers another account, and its wallet is slow to say anything.
     const [, , carol] = await app.run(Eth.accounts());
     const remembered = Connection.toCookie({
-      status: "connected",
+      _tag: "Connected",
       wallet: "test.plain",
       accounts: [carol!],
       chainId: 31337,
@@ -165,31 +192,6 @@ describe.concurrent("sign-in", () => {
     await button(page, "Follow").click();
     await expect(status(app)).toHaveText("You are signed out. Sign in again");
     await expect(button(page, "Sign out")).toBeHidden();
-  });
-
-  test("is not signed in by an answer that comes after Cancel", async ({ app }) => {
-    const { page } = app;
-    let answer = () => {};
-    const waiting = new Promise<void>((resolve) => (answer = resolve));
-    const asked = page.waitForRequest(
-      (request) => request.postData()?.includes("signature") ?? false,
-    );
-    await page.route("**/api/session", async (route) => {
-      if (route.request().method() === "POST") await waiting;
-      await route.continue().catch(() => {}); // the page has given it up
-    });
-    await button(page, "Plain Wallet").click();
-    await app.approve();
-    await app.approve();
-    await asked;
-    const dropped = page.waitForEvent("requestfailed");
-    await button(page, "Cancel").click();
-    await dropped;
-    answer();
-    await expect(button(page, "Sign in as 0x7099…79C8")).toBeEnabled();
-    await page.waitForTimeout(500);
-    await page.reload();
-    await expect(button(page, "Sign in as 0x7099…79C8")).toBeVisible();
   });
 
   test("gives the page back when the server says nothing", async ({ app }) => {

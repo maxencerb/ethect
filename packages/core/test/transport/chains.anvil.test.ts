@@ -17,7 +17,7 @@ const Chains = Layer.unwrap(
       mainnet.pipe(Transport.webSocket(node.wsUrl)),
     ]),
   ),
-).pipe(Layer.provide([FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal]));
+).pipe(Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]));
 
 anvil("Transport.chains", (it) => {
   it.effect("puts a program on the node of its chain", () =>
@@ -35,7 +35,7 @@ anvil("Transport.chains", (it) => {
     Effect.gen(function* () {
       const error = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 31337 });
-      assert.include(error.message, "given for chain 1 is on chain 31337");
+      assert.include(error.message, "given for Ethereum (chain 1) is on chain 31337");
     }).pipe(Effect.provide(Chains)),
   );
 });

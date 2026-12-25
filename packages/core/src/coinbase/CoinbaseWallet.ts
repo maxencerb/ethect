@@ -8,11 +8,11 @@
  * ```text
  * connecting, signing, sending   the popup: a request sealed with keys of this page and of the wallet
  * the account, its chain         the page, from the store: a reload opens nothing
- * reads, the status of a batch   the node the wallet named for the chain
+ * reads, the status of a batch   the node the wallet named for the chain, with the `HttpClient`
  * ```
  */
-import { Context, type Duration, Effect, Layer, Stream } from "effect";
-import type { HttpClient } from "effect/http/HttpClient";
+import { Context, type Duration, Effect, Layer, type Option, Stream } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "../chain/Chain.ts";
 import { inApp } from "../internal/coinbaseApp.ts";
@@ -48,6 +48,11 @@ export interface Options {
 export interface Blocked {
   /** The method that waits: `"eth_requestAccounts"`, `"wallet_sendCalls"`. */
   readonly method: string;
+  /**
+   * Why no popup opened, for the person who reads the page. It changes when `open` is refused in a
+   * click too: the browser blocks the popups of the page, or the frame the page is in does.
+   */
+  readonly message: string;
   /** Opens the popup. Run it from a click, and the request goes on. */
   readonly open: Effect.Effect<void>;
   /** Gives the request up: whoever waits for it gets `Signer.Rejected`. */
@@ -59,8 +64,8 @@ export class CoinbaseWallet extends Context.Service<
   CoinbaseWallet,
   {
     readonly provider: Eip1193.Provider;
-    /** The request that waits for a click now, `undefined` when none does. */
-    readonly blocked: Stream.Stream<Blocked | undefined>;
+    /** The request that waits for a click now, and none when no request does. */
+    readonly blocked: Stream.Stream<Option.Option<Blocked>>;
     /** Drops the keys and the account. The wallet is not told: it has no message for it. */
     readonly disconnect: Effect.Effect<void>;
     /**
@@ -88,7 +93,7 @@ export class CoinbaseWallet extends Context.Service<
  */
 export const onPopup = (
   options: Options,
-): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore | HttpClient> =>
+): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore | HttpClient.HttpClient> =>
   Layer.effect(CoinbaseWallet)(
     Effect.gen(function* () {
       const { chains, loadTimeout = "30 seconds", metadata } = options;
@@ -125,7 +130,7 @@ export const onPopup = (
  */
 export const layer = (
   options: Options,
-): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient> =>
+): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient.HttpClient> =>
   Layer.provide(onPopup(options), Popup.browser);
 
 /**
@@ -160,11 +165,11 @@ export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Laye
 );
 
 /**
- * The request that waits for a click now, `undefined` when none does. A browser refuses a popup
+ * The request that waits for a click now, and none when no request does. A browser refuses a popup
  * that is not opened in a click: while somebody runs this stream, such a request waits for
  * `open` or `cancel`. With nobody after a second, it fails.
  */
-export const blocked: Stream.Stream<Blocked | undefined, never, CoinbaseWallet> = Stream.unwrap(
+export const blocked: Stream.Stream<Option.Option<Blocked>, never, CoinbaseWallet> = Stream.unwrap(
   CoinbaseWallet.useSync((wallet) => wallet.blocked),
 );
 

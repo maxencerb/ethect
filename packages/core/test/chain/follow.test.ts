@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { type Block, Transport, TransportError } from "../../src/index.ts";
 import { advance, type Chain } from "../../src/chain/follow.ts";
 import * as MockChain from "../harness/mockChain.ts";
@@ -170,6 +171,87 @@ describe("bringing the blocks seen up to a new head", () => {
     }),
   );
 
+  /** A node that does not have some blocks yet, for as many requests: one behind the one of the head. */
+  const without = (
+    node: MockChain.MockChain,
+    blocks: ReadonlyArray<number>,
+    requests = Number.POSITIVE_INFINITY,
+  ) => {
+    const names = new Set<unknown>(
+      blocks.flatMap((block) => [`0x${block.toString(16)}`, node.at(block).hash]),
+    );
+    let left = requests;
+    return Transport.Transport.of({
+      request: (method, params) =>
+        names.has((params as ReadonlyArray<unknown>)[0]) && left-- > 0
+          ? Effect.succeed(null)
+          : node.transport.request(method, params),
+    });
+  };
+
+  it.effect("a parent that the node does not have yet is asked for again: no block is missed", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 8 });
+      const step = yield* advance(seen(node, 0, 4), node.at(7)).pipe(
+        Effect.provideService(Transport.Transport, without(node, [5, 6], 5)),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("2 seconds");
+      const [chain, fresh] = yield* Fiber.join(step);
+      assert.deepStrictEqual(numbers(fresh), [5, 6, 7]);
+      assertFollows(fresh, node.at(4));
+      assert.deepStrictEqual(chain, seen(node, 0, 7));
+    }),
+  );
+
+  it.effect("a head whose parent nobody gives is nothing new, until it is a stretch ahead", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 30 });
+      const upTo = (tip: number) =>
+        Effect.gen(function* () {
+          const step = yield* advance(seen(node, 0, 4), node.at(tip)).pipe(
+            Effect.provideService(Transport.Transport, without(node, [tip - 1])),
+            Effect.forkChild,
+          );
+          yield* TestClock.adjust("2 seconds");
+          return yield* Fiber.join(step);
+        });
+      assert.deepStrictEqual(yield* upTo(20), [seen(node, 0, 4), []]);
+      assert.deepStrictEqual(yield* upTo(21), [[node.at(21)], [node.at(21)]]);
+    }),
+  );
+
+  it.effect("a head that what was seen follows is nothing new, on a node that is behind", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 8 });
+      const from = (tip: number) =>
+        advance(seen(node, 6, 6), node.at(tip)).pipe(
+          Effect.provideService(Transport.Transport, without(node, [6])),
+        );
+      assert.deepStrictEqual(yield* from(5), [seen(node, 6, 6), []]);
+      assert.deepStrictEqual(yield* from(3), [seen(node, 6, 6), []]);
+    }),
+  );
+
+  it.effect("a parent that the node gives by its number alone is taken when it is the one", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 8 });
+      const before = seen(node, 0, 7);
+      node.reorg(2);
+      const byNumberAlone = Transport.Transport.of({
+        request: (method, params) =>
+          method === "eth_getBlockByHash"
+            ? Effect.succeed(null)
+            : node.transport.request(method, params),
+      });
+      const [, fresh] = yield* advance(before, node.at()).pipe(
+        Effect.provideService(Transport.Transport, byNumberAlone),
+      );
+      assertFollows(fresh, node.at(5));
+      assert.deepStrictEqual(fresh.at(-1), node.at());
+    }),
+  );
+
   it.effect("a head as far ahead as what is remembered is still walked up to, block by block", () =>
     Effect.gen(function* () {
       // 256 blocks after the one that was seen
@@ -240,12 +322,17 @@ describe("bringing the blocks seen up to a new head", () => {
     Effect.gen(function* () {
       const node = MockChain.make({ length: 23 });
       const before = seen(node, 22, 22);
+      const parent = node.at(21).hash;
       // the chain now ends two blocks lower, on another block
       node.reorg(3, 1);
       const { chain, steps } = yield* upToHead(node, before);
       assert.deepStrictEqual(steps, [[node.at(20)]]);
       assert.deepStrictEqual(chain, [node.at(20)]);
-      assert.deepStrictEqual(node.calls, [["eth_getBlockByNumber", "0x16", false]]);
+      // it has no block 22: the parent of the one that was seen says whether it follows this head
+      assert.deepStrictEqual(node.calls, [
+        ["eth_getBlockByNumber", "0x16", false],
+        ["eth_getBlockByHash", parent, false],
+      ]);
     }),
   );
 

@@ -58,7 +58,7 @@ const items = <Kind extends Abi[number]["type"]>(abi: Abi, kind: Kind) => {
 describe.each(fixtures)("the definitions of %s", (_, defined, abi) => {
   it("has every function of the compiled ABI, with its signature and its selector", () => {
     const compiled = items(abi, "function") as ReadonlyArray<AbiFunction>;
-    const functions = ofKind(defined, Fn.is);
+    const functions = ofKind(defined, Fn.isFn);
     assert.sameMembers(
       Object.keys(functions),
       compiled.map((item) => item.name),
@@ -75,7 +75,7 @@ describe.each(fixtures)("the definitions of %s", (_, defined, abi) => {
 
   it("has every event, with the topic viem hashes from its signature", () => {
     const compiled = items(abi, "event") as ReadonlyArray<AbiEvent>;
-    const events = ofKind(defined, Ev.is);
+    const events = ofKind(defined, Ev.isEv);
     assert.sameMembers(
       Object.keys(events),
       compiled.map((item) => item.name),
@@ -94,7 +94,7 @@ describe.each(fixtures)("the definitions of %s", (_, defined, abi) => {
 
   it("has every error, with the selector viem hashes from its signature", () => {
     const compiled = items(abi, "error");
-    const errors = Object.values(ofKind(defined, Err.is));
+    const errors = Object.values(ofKind(defined, Err.isErr));
     assert.sameMembers(
       errors.map((error) => errorOf(error)?.name),
       compiled.map((item) => item.name),

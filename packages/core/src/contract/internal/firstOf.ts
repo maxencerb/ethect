@@ -42,7 +42,7 @@ const isFatal = (outcome: Outcome): boolean =>
  * Makes a function of functions: its name, selector and arguments are the first's. Its read
  * asks each function as itself, and gives its outputs the bytes of the one it ended on, marked
  * with its place: `<bytes>:<place>`, a form no node answers. Bytes a node answered, as
- * `Fn.decode` is given, are decoded with the first of the functions they fit. See `Fn.firstOf`.
+ * `Fn.decodeOutput` is given, are decoded with the first of the functions they fit. See `Fn.firstOf`.
  */
 export const firstOf = (
   functions: ReadonlyArray<Fn.Any>,
@@ -199,6 +199,7 @@ export const firstOf = (
   };
 
   return define("view", first.name, {
+    known: first[TypeId].known,
     inputs,
     outputs: { ...first[TypeId].outputs, decode, encode },
     errors,

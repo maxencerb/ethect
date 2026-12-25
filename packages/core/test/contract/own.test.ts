@@ -7,7 +7,6 @@ import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Cause, Data, Effect, Exit, Result } from "effect";
 import {
   Abi,
-  type AbiError,
   type Address,
   Call,
   Err,
@@ -35,9 +34,9 @@ const Percent = Abi.uint8.pipe(
   }),
 );
 
-const quote = Fn.view<[fee: _]>()("quote", { inputs: [Percent], output: Percent });
+const quote = Fn.view<[fee: _]>()("quote", { inputs: [Percent], outputs: Percent });
 const setFee = Fn.nonpayable<[fee: _]>()("setFee", { inputs: [Percent] });
-const owner = Fn.view()("owner", { inputs: [], output: Abi.address });
+const owner = Fn.view("owner", { outputs: Abi.address });
 
 const POOL = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
 const word = (digits: string) => `0x${digits.padStart(64, "0")}` as Hex.Hex;
@@ -45,31 +44,31 @@ const word = (digits: string) => `0x${digits.padStart(64, "0")}` as Hex.Hex;
 describe("a function of a type of one's own", () => {
   it.effect("fails to encode with the type's error, caught by its tag", () =>
     Effect.gen(function* () {
-      expectTypeOf(Fn.encode(quote(1.2))).toEqualTypeOf<
-        Effect.Effect<Hex.Hex, AbiError.AbiError | OverHundred>
+      expectTypeOf(Fn.encodeCall(quote(1.2))).toEqualTypeOf<
+        Effect.Effect<Hex.Hex, Abi.Error | OverHundred>
       >();
       assert.deepStrictEqual(
-        yield* Effect.flip(Fn.encode(quote(1.2))),
+        yield* Effect.flip(Fn.encodeCall(quote(1.2))),
         new OverHundred({ value: 120 }),
       );
-      const caught = yield* Fn.encode(quote(2)).pipe(
+      const caught = yield* Fn.encodeCall(quote(2)).pipe(
         Effect.catchTag("OverHundred", (error) => Effect.succeed(error.value)),
       );
       assert.strictEqual(caught, 200);
-      assert.strictEqual((yield* Fn.encode(quote(0.3))).slice(-2), "1e");
+      assert.strictEqual((yield* Fn.encodeCall(quote(0.3))).slice(-2), "1e");
       // a function of the types of Abi fails with nothing more
-      expectTypeOf(Fn.encode(owner())).toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
+      expectTypeOf(Fn.encodeCall(owner())).toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
     }),
   );
 
   it.effect("fails to decode with it", () =>
     Effect.gen(function* () {
-      expectTypeOf(Fn.decode(quote, "0x")).toEqualTypeOf<
-        Effect.Effect<number, AbiError.AbiError | OverHundred>
+      expectTypeOf(Fn.decodeOutput(quote, "0x")).toEqualTypeOf<
+        Effect.Effect<number, Abi.Error | OverHundred>
       >();
-      assert.strictEqual(yield* Fn.decode(quote, word("32")), 0.5);
+      assert.strictEqual(yield* Fn.decodeOutput(quote, word("32")), 0.5);
       assert.deepStrictEqual(
-        yield* Effect.flip(Fn.decode(quote, word("c8"))),
+        yield* Effect.flip(Fn.decodeOutput(quote, word("c8"))),
         new OverHundred({ value: 200 }),
       );
     }),
@@ -116,7 +115,7 @@ describe("a function of a type of one's own", () => {
       assert.deepStrictEqual(failure, new OverHundred({ value: 150 }));
       const [quoted, owned] = yield* reader.provide(Call.all(reads, { mode: "result" }));
       expectTypeOf(quoted).toEqualTypeOf<
-        Result.Result<number, OverHundred | Revert.Revert | AbiError.AbiError>
+        Result.Result<number, OverHundred | Revert.Revert | Abi.Error>
       >();
       assert.deepStrictEqual(quoted, Result.fail(new OverHundred({ value: 150 })));
       assert.isTrue(Result.isSuccess(owned));
@@ -150,7 +149,7 @@ describe("a function of a type of one's own", () => {
         }),
       );
       const fn = Fn.view<[amount: _]>()("take", { inputs: [Throwing] });
-      const exit = yield* Effect.exit(Fn.encode(fn(1n)));
+      const exit = yield* Effect.exit(Fn.encodeCall(fn(1n)));
       assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
     }),
   );
@@ -193,7 +192,7 @@ describe("an error or an event of a type of one's own", () => {
       expectTypeOf(Ev.logs(FeeSet, { args: { fee: 2 } })).toEqualTypeOf<
         Effect.Effect<
           ReadonlyArray<FeeSet>,
-          Transport.Error | AbiError.AbiError | OverHundred,
+          Transport.Error | Abi.Error | OverHundred,
           Transport.Transport
         >
       >();

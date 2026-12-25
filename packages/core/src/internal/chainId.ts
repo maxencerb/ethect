@@ -19,7 +19,8 @@ const questionOf = perTransport((transport) =>
  * Reads the chain id of the transport in context. A transport given for a chain, by
  * `Transport.layer` or `Transport.chains`, is on that chain once its node was
  * checked: whoever asks waits for the check, and nothing is sent after it. A
- * node on another chain fails with `WrongChain`.
+ * node on another chain fails with `WrongChain`. A wallet given for a chain is
+ * not asked: a signer moves it there, and each request checks where it is.
  *
  * Any other is asked once (`eth_chainId`) and the answer is kept for as long
  * as the transport lives. A failure is not kept: the next caller asks again.

@@ -2,7 +2,7 @@
  * One read: a call encoded, asked of a reader, and its answer decoded. The same for every
  * reader: `Call.batching`, `Call.direct` and `Call.reader` are given it (`complete.ts`).
  */
-import { Cache, Context, Effect, Equal, type Fiber, Predicate, Result } from "effect";
+import { Context, Effect, type Fiber, Predicate, Result } from "effect";
 import { type Failed, unwrap } from "../abi/codec/parameters.ts";
 import * as Internal from "../contract/internal/call.ts";
 import { about, read as revertOf } from "../contract/internal/error.ts";
@@ -11,10 +11,21 @@ import type * as Revert from "../contract/Revert.ts";
 import { asked, functionOf, TypeId } from "../contract/internal/function.ts";
 import * as Transport from "../transport/service.ts";
 import type { Reader, ReadOptions, Request } from "./Call.ts";
+import { moving } from "../internal/chain.ts";
 import { merge } from "../internal/merge.ts";
 import { Caching, type Configuration, type Note } from "./cache/configuration.ts";
-import { cached, isOfNode, keyOf, memoryOf, Pending, type Sink, under } from "./cache/memory.ts";
-import { patienceOf } from "./patience.ts";
+import {
+  answerOf,
+  cached,
+  isOfNode,
+  isSettled,
+  keyOf,
+  memoryOf,
+  Pending,
+  type Sink,
+  under,
+} from "./cache/memory.ts";
+import { alike, patienceOf } from "./patience.ts";
 
 export { resultOf } from "../contract/internal/call.ts";
 
@@ -81,9 +92,7 @@ const requestFrom = (call: Internal.Any, options: ReadOptions) =>
     const { from, gas, stateOverride, blockOverride } = options;
     const alone = changed(options);
     // what the function says one call takes: a weight the batching reader counts, never sent.
-    // Raw bytes have no function: the `fn` of a string is nothing. Every read has its data: a
-    // `Call.all` given to a `Call.all`, which the types refuse, has none and dies here, before
-    // anything is asked
+    // Raw bytes have no function: the `fn` of a string is nothing
     const weight = (call.data as Fn.Data<unknown>).fn?.[TypeId].rules.gas;
     return {
       ...(weight !== undefined && { weight }),
@@ -193,8 +202,8 @@ export const aroundOf = (fiber: Fiber.Fiber<unknown, unknown>): Around => ({
  * ```text
  * past the cache   raw bytes, a read of the state, `cache: false`, `gas`, an override, a
  *                  function the program keeps nothing for (`Call.caching(false)`,
- *                  `Call.rule(fn, false)`), and a function with no rule, unless at a
- *                  block hash
+ *                  `Call.rule(fn, false)`), and unless at a block hash, a function with no
+ *                  rule, or a wallet given for no chain
  * the memory       Cache.get, or Cache.refresh when fresh, on the memory of the function
  * ```
  */
@@ -209,14 +218,16 @@ export const plan = (
   const request = requestFrom(call, options);
   if (Result.isFailure(request)) return fromCall(Result.fail(request.failure), call);
   const data = call.data;
-  const { block } = options;
+  const settled = isSettled(options.block);
   if (
     typeof data !== "object" ||
     isOfState(call) ||
     options.cache === false ||
     changed(options) ||
     // the one condition: off, or no rule and not at a block hash
-    !cached(around.caching, data.fn, typeof block === "object" && "blockHash" in block)
+    !cached(around.caching, data.fn, settled) ||
+    // a wallet given for no chain: the same read on its way can be of the chain it was on before
+    (!settled && moving(around.transport))
   )
     return past(call, request.success, sink);
   const memory = memoryOf(around.caching, around.transport, data.fn);
@@ -243,23 +254,19 @@ export const run = (
   call: Internal.Any,
 ): Effect.Effect<any, any, Transport.Transport> =>
   Effect.provideService(
-    Effect.catch(
-      pending.fresh
-        ? Cache.refresh(pending.memory.cache, pending.key)
-        : Cache.get(pending.memory.cache, pending.key),
-      (error) =>
-        Effect.withFiber((fiber) => {
-          if ((error as Revert.Unknown)?._tag === "RevertUnknown") {
-            return Effect.fail(failureOf(call, error as Revert.Unknown));
-          }
-          // The failure of a node is not kept, so the next read of the key is a new one. Readers
-          // with the same patience share it: each asking in its turn would make the last one wait
-          // as many times as there are readers.
-          return isOfNode(error) &&
-            !Equal.equals(under.get(error as object), patienceOf(fiber.context))
-            ? run(pending, call)
-            : Effect.fail(ofCall(error, call));
-        }),
+    Effect.catch(answerOf(pending), (error) =>
+      Effect.withFiber((fiber) => {
+        if ((error as Revert.Unknown)?._tag === "RevertUnknown") {
+          return Effect.fail(failureOf(call, error as Revert.Unknown));
+        }
+        // The failure of a node is not kept, so the next read of the key is a new one. Readers
+        // with the same patience share it: each asking in its turn would make the last one wait
+        // as many times as there are readers.
+        const asked = isOfNode(error) ? under.get(error as object) : undefined;
+        return asked !== undefined && !alike(asked, patienceOf(fiber.context))
+          ? run(pending, call)
+          : Effect.fail(ofCall(error, call));
+      }),
     ),
     Pending,
     pending,

@@ -24,7 +24,7 @@ const refusal = (token: Address.Address) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(Tx.send(giving(token, yield* Signer.address)));
     if (error._tag !== "SignerError") return assert.fail(error._tag);
-    const { reason, code, message } = Option.getOrThrow(UserOperation.refused(error));
+    const { reason, code, message } = Option.getOrThrow(UserOperation.reasonOf(error));
     return [reason._tag, code, message];
   });
 
@@ -55,7 +55,7 @@ anvil("An operation somebody else pays for", (it) => {
       const context = { sponsorshipPolicyId: "sp_example" };
       const asked: Array<ReadonlyArray<unknown>> = [];
       const joined = ({ paymaster, paymasterData }: Paymaster.Sponsorship) => ({
-        paymasterAndData: Hex.concat(paymaster, paymasterData),
+        paymasterAndData: Hex.concat([paymaster, paymasterData]),
       });
       const service = MockProvider.make([
         MockProvider.handler(Eth.chainId, () => Effect.succeed(anvilChain.id)),

@@ -7,7 +7,7 @@ A chain as plain data: what is true of it whichever node answers. A transport re
 which chain it is given for, and a wallet is offered it by
 [`Connection.switchChain`](/reference/connection/switch-chain/).
 
-```ts {4-13}
+```ts
 import { Duration } from "effect";
 import { Address, Chain } from "@ethect/core";
 
@@ -49,7 +49,7 @@ shows when a transport is [checked against it](/reference/transport/layer/#behav
 
 A chain has `pipe`, and that is how it gets a transport:
 
-```ts {5}
+```ts
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -76,7 +76,7 @@ A chain, alone or with a transport. The two are told apart by their types:
 A function of your own that reads the fields of a chain, whichever way it is reached, takes a
 `Chain.Any`:
 
-```ts {4}
+```ts
 import { Chain } from "@ethect/core";
 
 /** Where a transaction of the chain is shown. */
@@ -181,7 +181,7 @@ Multicall3 placed for the length of each call. See
 A chain of the OP Stack, such as Base: what [`@ethect/core/op-stack`](/reference/op-stack/)
 takes. `Chain.make` gives one when the fields have both `sourceId` and `opStack`.
 
-```ts {10-15}
+```ts
 import { Address, Chain } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 

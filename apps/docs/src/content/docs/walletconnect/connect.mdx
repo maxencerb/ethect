@@ -5,12 +5,18 @@ description: Makes a code for a wallet to scan. It gives the text of the code, a
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Makes a code for a wallet to scan. It gives the text of the code, `uri`, and `approval`, an effect that
-waits for the wallet's answer.
+Makes a code for a wallet to scan. It gives two things: `uri`, the text you draw as a QR code, and
+`approval`, an effect that waits until the user approves on the phone.
+
+The code is good for five minutes, or less with [`timeout`](#give-up-a-code). It is kept in your store meanwhile, for a page that closes. Interrupt
+`approval`, and the code is over.
+
+On a phone, the browser may close your page while the user is in the wallet. They come back to a new page,
+and may still approve the code of the old one: `approval` then gives that session.
 
 ## Usage
 
-```ts {8,12}
+```ts
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -36,7 +42,7 @@ The wallet is asked for the `chains` and the `methods` of
 
 What you give to `connect` takes the place of what the layer says, this once.
 
-```ts {5}
+```ts
 import { optimism } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -47,27 +53,57 @@ const onOptimism = WalletConnect.connect({
 
 ### Give up a code
 
-Interrupt `approval`, and the code is over. A wallet that approves it later is told that nobody waits
-any more. If several fibers wait for `approval`, the last one to leave gives the code up.
+Interrupt `approval`, and the code is over. A wallet that shows your proposal is told at once, and can
+take it off the screen. If the user approves all the same, the wallet is told that its session is over.
+If several fibers wait for `approval`, the last one to leave gives the code up. A session that is already in
+[`WalletConnect.sessions`](/walletconnect/session/#sessions) stays there.
 
-```ts {9}
+To give the user less than five minutes, say it in `timeout`. The wallet reads it in the code and refuses
+it later, and `approval` fails with [`NoAnswer`](#errors):
+
+```ts
+import { WalletConnect } from "@ethect/walletconnect";
+
+const quick = WalletConnect.connect({ timeout: "1 minute" });
+```
+
+### One code, one phone
+
+The relay gives your proposal to the first wallet that scans the code. A second phone that scans the same
+one sees nothing: show it a new code.
+
+### When the page closes meanwhile
+
+The code is in the store, and the next page that builds the layer goes on with it. Read
+[`WalletConnect.sessions`](/walletconnect/session/#sessions) first, then connect:
+
+```ts
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
 declare const showQrCode: (text: string) => void;
 
-const program = Effect.gen(function* () {
+const connect = Effect.gen(function* () {
+  const [last] = yield* WalletConnect.sessions;
+  if (last !== undefined) return last;
   const { uri, approval } = yield* WalletConnect.connect();
   showQrCode(uri);
-  return yield* approval.pipe(Effect.timeoutOption("1 minute"));
+  return yield* approval;
 });
 ```
 
-### When the page closes meanwhile
+| The user approved the old code | The new page |
+| --- | --- |
+| before it opened | `sessions` has the session. No code is shown |
+| after it showed its own code | `approval` gives the session, and the new code is given up |
+| on none of the `chains` that `connect` asked for | `approval` goes on waiting. The session is in `sessions` |
 
-On a phone, the browser may close your page while the user is in the wallet. The code is kept in the
-store for its five minutes. The next page that builds the layer goes on with it: once the wallet
-approves, the session is in [`WalletConnect.sessions`](/walletconnect/session/#sessions).
+An approval is found for five minutes after the code ran out. A second tab leaves the code to the tab that
+shows it.
+
+A code that the user [closed](/walletconnect/wallets/#code), or that your program stopped waiting for,
+is over: no session comes of it. The wallet is told at once, or by the next page when this one closes
+before it could.
 
 ### Tell the wallet more
 
@@ -75,7 +111,7 @@ approves, the session is in [`WalletConnect.sessions`](/walletconnect/session/#s
 [CAIP-25](https://chainagnostic.org/CAIPs/caip-25) defines them. A wallet ignores what it does not
 know.
 
-```ts {4-7}
+```ts
 import { WalletConnect } from "@ethect/walletconnect";
 
 const connected = WalletConnect.connect({
@@ -96,7 +132,7 @@ than 10 seconds it fails with `Unreachable`, and there is no code to show.
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `uri` | `string` | The text of the code, `wc:…`. It is good for five minutes, and for one wallet. It holds a key: show it, and keep it nowhere. |
+| `uri` | `string` | The text of the code, `wc:…`. It is good for the `timeout`, and for one wallet. It holds a key: show it, and keep it nowhere. |
 | `approval` | `Effect<Session, SignerRejected \| WalletConnect.Error \| Relay.Error>` | The [session](/walletconnect/session/), once the wallet approves. |
 
 ## Parameters
@@ -111,6 +147,7 @@ Each field that is left out is the one of the [layer](/walletconnect/#layer).
 | --- | --- | --- |
 | `chains` | at least one [chain](/reference/chains/) | The session starts on the first one the wallet approves. |
 | `methods` | `ReadonlyArray<string>` | The methods your app calls. |
+| `timeout` | `Duration.Input` | How long the code is good for. Five minutes is the default and the most: `"1 hour"` is five minutes too. |
 | `sessionProperties` | `Record<string, string>` | Told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>` | The same, by chain. |
 
@@ -133,8 +170,9 @@ What a wallet is asked for when neither the layer nor `connect` says `methods`.
 | Error | Reason | When |
 | --- | --- | --- |
 | `SignerRejected` | | the user refused on the phone |
-| `WalletConnectError` | `NoAnswer` | no wallet approved in five minutes, or a wallet approved, and never sent its accounts |
+| `WalletConnectError` | `NoAnswer` | no wallet approved before the `timeout`, or a wallet approved, and never sent its accounts |
 | `WalletConnectError` | `Unsupported` | no account on a chain that was asked, a session that is over already, or the wallet refused for a reason of its own |
+| `WalletConnectError` | `InvalidOption` | the `timeout` is no duration, or none above zero. `"120"` is none: `"120 seconds"` is. Nobody was asked |
 | `WalletConnectError` | `Closed` | the layer was closed first. The code goes on at the next start |
 | `WalletConnectError` | `Storage` | the session could not be kept |
 | `RelayError` | [any](/walletconnect/relay/#errors) | the relay cannot be reached, or refuses |
@@ -155,14 +193,22 @@ A code that is [closed](/walletconnect/wallets/#code) is no failure: `approval` 
   <Phase when="`approval`, once the wallet scanned the code">
     <Request to="wallet" method="wc_sessionPropose">its answer holds its public key. With yours, it gives the key and the mailbox of the session</Request>
     <Case when="it refuses" fails="`SignerRejected`" />
+    <Request to="program">writes that key to the store, for a page that closes before the accounts come</Request>
     <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the session</Request>
     <Request to="wallet" method="wc_sessionSettle">the accounts, chains, methods and events it approved</Request>
     <Case when="no account on a chain that was asked" fails="`Unsupported`">the wallet is told so</Case>
     <Request to="program">writes the session to the store</Request>
     <Request to="other" label="the relay" method="irn_publish" gives="the session">`true`: the wallet knows it is connected</Request>
   </Phase>
+  <Phase when="the next page, when this one is closed with its code on screen">
+    <Request to="other" label="the relay" method="irn_subscribe">listens to the mailbox of the code again</Request>
+    <Request to="other" label="the relay" method="irn_subscribe">asks what waits there, for the first `sessions`</Request>
+    <Case when="a wallet approved">the session is made as above, and `sessions` has it</Case>
+    <Case when="it is approved later" gives="the session">to an `approval` that waits on this page. Its own code is given up</Case>
+  </Phase>
   <Phase when="`approval` is interrupted, or the code is closed">
-    <Request to="program">hides the code, and forgets it</Request>
+    <Request to="program">hides the code, and notes in the store that nobody wants it any more</Request>
+    <Request to="other" label="the relay" method="irn_publish">`wc_pairingDelete`: a wallet that shows the proposal can take it off the screen</Request>
     <Case when="a wallet approves it later">
       <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, with the reason: no session is left in the wallet</Request>
     </Case>

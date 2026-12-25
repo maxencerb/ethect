@@ -6,7 +6,7 @@ description: How a call names the block it is about. A block number, a tag such 
 How a call names the block it is about: a block number, a tag such as `"latest"`, or an object
 that names the block by number or by hash (EIP-1898).
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -77,5 +77,5 @@ What you write, and what the node receives for it.
 - **`…ByNumber` methods take no object.** A method typed with `BlockId.NumberOrTag` refuses
   `{ blockHash }` at compile time. Its sibling named `…ByHash` takes the hash.
 - **A block the node does not have.** What happens depends on the method. A block lookup
-  returns `null`. On anvil 1.9 a state method fails with an `RpcError`: reason `InvalidParams`
+  returns `null`. On anvil 1.11 a state method fails with an `RpcError`: reason `InvalidParams`
   for a number above the head, `ResourceNotFound` for an unknown `blockHash`.

@@ -3,9 +3,20 @@
  * them. `reown` is the one every wallet is on, `webSocket` any other, and `memory` one in this
  * process.
  */
-import { type Duration, Effect, Layer, Option, type Redacted, Scope } from "effect";
+import {
+  type DateTime,
+  Deferred,
+  type Duration,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Scope,
+  Stream,
+} from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketConstructor } from "effect/socket/Socket";
+import type { RelayError } from "./errors.ts";
 import { make as inMemory } from "./memory.ts";
 import { reown as onReown } from "./reown.ts";
 import { Relay } from "./service.ts";
@@ -23,6 +34,11 @@ export interface Outgoing {
   readonly tag: number;
   /** How long the relay keeps it for a side that is away, in seconds. */
   readonly ttl: number;
+  /**
+   * When it is of no use any more, in milliseconds since 1970: it is not sent after that. Default:
+   * once its `ttl` is over.
+   */
+  readonly until?: number;
   /** Whether the person should be told: the push notification of a wallet. */
   readonly prompt?: boolean;
 }
@@ -36,9 +52,38 @@ export interface Incoming {
   readonly publishedAt: number;
 }
 
+/**
+ * Where the connection to the relay stands:
+ *
+ * - `Idle`: nothing to listen to, and nothing to send. No socket is open.
+ * - `Connecting`: a socket is being opened, for the first time or in the place of one that was lost.
+ * - `Connected`: the relay answers. One that went silent is found out within a minute, and at once
+ *   when the browser says that the network is gone.
+ * - `Away`: the last attempt failed, and the next ones go on. What is published waits here. `since`
+ *   is when the connection was lost, and `error` says why.
+ */
+export type State =
+  | { readonly _tag: "Idle" }
+  | { readonly _tag: "Connecting" }
+  | { readonly _tag: "Connected" }
+  | {
+      readonly _tag: "Away";
+      /** When the connection was lost. */
+      readonly since: DateTime.Utc;
+      /** Why the last attempt failed. */
+      readonly error: RelayError;
+    };
+
+/**
+ * Where the connection to the relay stands: the state there is, and then each one that follows. For
+ * a page that says "offline", and that does not call sent what waits for the relay to be back.
+ */
+export const changes: Stream.Stream<State, never, Relay> = Stream.unwrap(
+  Effect.map(Relay, (relay) => relay.changes),
+);
+
+/** What a relay is told of the app, and how long a call waits for it. */
 export interface Options {
-  /** `wss://relay.example.com`. `Redacted` when it holds a key: then no failure shows it. */
-  readonly url: string | Redacted.Redacted<string>;
   /** Sent when the socket opens, for a relay that asks for one. */
   readonly projectId?: string;
   /**
@@ -49,19 +94,30 @@ export interface Options {
 }
 
 /**
- * A relay over a WebSocket. The socket opens for the first topic and closes with the last one,
- * and is opened again when it is lost. The identity this program has at the relay is drawn once,
- * and kept in the `KeyValueStore`.
+ * The relay at `url`, as `wss://relay.example.com`. Give one that holds a key as a `Redacted`: then no
+ * failure shows it.
+ *
+ * It opens with the `WebSocketConstructor` in context: `Socket.layerWebSocketConstructorGlobal`
+ * where there is a global `WebSocket`, or the one of your platform. The socket opens for the first
+ * topic and closes with the last one, and is opened again when it is lost. The identity this program
+ * has at the relay is drawn once, and kept in the `KeyValueStore`.
  */
 export const webSocket = (
-  options: Options,
-): Layer.Layer<Relay, never, WebSocketConstructor | KeyValueStore> =>
-  Layer.effect(Relay)(overSocket({ ...options, keptAs: "walletconnect/relay" }));
+  url: string | URL | Redacted.Redacted<string>,
+  options: Options = {},
+): Layer.Layer<Relay, never, KeyValueStore | WebSocketConstructor> =>
+  Layer.effect(Relay)(
+    overSocket({
+      ...options,
+      url: Redacted.isRedacted(url) ? url : String(url),
+      keptAs: "walletconnect/relay",
+    }),
+  );
 
 /** The relay every existing wallet is on: Reown's. It asks for the id of a project. */
 export const reown = (options: {
   readonly projectId: string;
-}): Layer.Layer<Relay, never, WebSocketConstructor | KeyValueStore> =>
+}): Layer.Layer<Relay, never, KeyValueStore | WebSocketConstructor> =>
   onReown({ projectId: options.projectId, keptAs: "walletconnect/relay" });
 
 /** A relay in this process: for tests, and for two sides in one program. */
@@ -90,13 +146,28 @@ export const acrossTabs = <E, R>(relay: Layer.Layer<Relay, E, R>): Layer.Layer<R
         // The number is of what the tabs say to each other: those of another version of this page
         // are left alone.
         const name = `walletconnect/relay/1/${id.value}`;
-        return yield* overTabs(own, { locks, name, channel: new BroadcastChannel(name) });
+        const channel = yield* Effect.option(Effect.try(() => new BroadcastChannel(name)));
+        return Option.isNone(channel)
+          ? own
+          : yield* overTabs(own, { locks, name, channel: channel.value });
       });
+      /** The states of the relay between the tabs, once there is one. None once this one is closed. */
+      const there = yield* Effect.acquireRelease(Deferred.make<Stream.Stream<State>>(), (there) =>
+        Deferred.succeed(there, Stream.empty),
+      );
       // At the first call: a visit that connects nothing draws no identity, and joins no tab.
       const all = yield* Effect.cached(
-        Effect.uninterruptible(Effect.provideService(joined, Scope.Scope, scope)),
+        Effect.uninterruptible(Effect.provideService(joined, Scope.Scope, scope)).pipe(
+          Effect.tap(({ changes }) => Deferred.succeed(there, changes)),
+        ),
       );
+      const later = Stream.unwrap(Deferred.await(there));
       return {
+        changes: Stream.suspend(() =>
+          Deferred.isDoneUnsafe(there)
+            ? later
+            : Stream.changes(Stream.concat(Stream.succeed<State>({ _tag: "Idle" }), later)),
+        ),
         id: own.id,
         publish: (message) => Effect.flatMap(all, ({ publish }) => publish(message)),
         subscribe: (topic, receive) =>

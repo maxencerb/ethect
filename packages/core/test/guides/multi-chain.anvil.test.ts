@@ -1,64 +1,64 @@
-import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
-import { Data, Effect, Layer } from "effect";
+import { Data, Effect, Layer, type Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
-  type Address,
+  Address,
   Block,
   Call,
   type Eip1193,
   Erc20,
   Signer,
   Transport,
-  Tx,
+  type Tx,
 } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
-import { AnvilNode, TestWallet } from "../../src/testing.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { type AnvilNode, TestWallet } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { deploy } from "../harness/deploy.ts";
+import * as Leased from "../harness/leased.ts";
+import { programs } from "../harness/page.ts";
 import { alone } from "../harness/transports.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { sendNow } from "../tx/kit.ts";
 
-// The program of `guides/multi-chain`, run as the page has it. Only the nodes, the token and
-// the wallet differ: two anvils stand for mainnet and Base, each with the fixture token, and
-// the wallet is a `TestWallet` over both.
+// The files of `guides/multi-chain`, taken from the page. Two anvils stand for mainnet and Base, each
+// with a token at the address of USDC there, and the wallet is a `TestWallet` over both.
 
-/** Where the token is on each chain. */
-interface Tokens {
-  readonly mainnet: Address.Address;
-  readonly base: Address.Address;
+type Network = "ethereum" | "base";
+type On<A, R = never> = Effect.Effect<A, Tx.Failure<never>, Transport.Chains | R>;
+
+interface Guide {
+  readonly balance: (network: Network, owner: Address.Address) => On<bigint>;
+  readonly pay: (
+    network: Network,
+    to: Address.Address,
+    typed: string,
+  ) => On<string, Signer.Signer | Signer.Sender>;
+  readonly payOnBase: (wallet: Eip1193.Provider, to: Address.Address) => On<string>;
+  readonly height: (chainId: number) => On<bigint | string>;
 }
 
-/**
- * The program of the page: a balance on each chain, and a send on one. The page writes the
- * two addresses and the recipient as constants: here they are what the anvils were given.
- */
-const program = (usdc: Tokens, TO: Address.Address) => {
-  // A token has one address per chain.
-  const USDC_MAINNET = usdc.mainnet;
-  const USDC_BASE = usdc.base;
-  return Effect.gen(function* () {
-    const me = yield* Signer.address;
-    // A balance on each chain: each read says which chain it is on.
-    const balances = yield* Effect.all(
-      {
-        mainnet: Erc20(USDC_MAINNET).balanceOf(me).pipe(Transport.on(mainnet)),
-        base: Erc20(USDC_BASE).balanceOf(me).pipe(Transport.on(base)),
-      },
-      { concurrency: "unbounded" },
-    );
-    // A send on one: a transaction for Base, whatever chain the wallet is on.
-    const receipt = yield* Erc20(USDC_BASE)
-      .transfer(TO, 1_000_000n)
-      .pipe(Tx.send, Transport.on(base));
-    return { ...balances, receipt };
-  });
+const guide = programs<Guide>("guides/multi-chain", [
+  "networks.ts",
+  "balance.ts",
+  "pay.ts",
+  "strict.ts",
+  "height.ts",
+]);
+
+/** The addresses of USDC on each chain, as the page has them. */
+const USDC = {
+  ethereum: Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+  base: Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"),
 };
 
-// `only-on.ts`: a contract carries no chain, so a program that must be on one checks it.
+/** The fixture token counts in 18 decimals. */
+const UNIT = 10n ** 18n;
+
+// The program of `reference/contract`: a contract carries no chain, so a program that must be on one
+// checks it.
 
 class WrongChain extends Data.TaggedError("WrongChain")<{ expected: number; actual: number }> {}
 
@@ -86,32 +86,22 @@ const counted = (url: string, methods: Array<string>) =>
     ).pipe(Layer.provide(alone(Transport.http(url))), Layer.provide(FetchHttpClient.layer)),
   );
 
-const Chains = (urls: { readonly mainnet: string; readonly base: string }) =>
+const Chains = (urls: Record<Network, string>) =>
   Transport.chains([
-    mainnet.pipe(Transport.http(urls.mainnet)),
+    mainnet.pipe(Transport.http(urls.ethereum)),
     base.pipe(Transport.http(urls.base)),
   ]).pipe(Layer.provide(FetchHttpClient.layer));
-
-/** The layers of the page: one node per chain, and the wallet that signs. */
-const App = (
-  urls: { readonly mainnet: string; readonly base: string },
-  provider: Eip1193.Provider,
-  options?: { readonly onWrongChain: "switch" | "fail" },
-) => Layer.merge(Chains(urls), Signer.wallet(provider, options));
 
 /** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */
 const quickly = Effect.provideService(Block.Interval, "10 millis");
 
 /**
- * Two anvils, one that says it is mainnet and one that says it is Base, each with the token
- * and some of it for the first account: 5 units on mainnet, 7 on Base.
+ * Two anvils, one that says it is mainnet and one that says it is Base, each with the token at the
+ * address of USDC there, and some of it for the first account: 5 on mainnet, 7 on Base.
  */
 const setup = Effect.gen(function* () {
   const [one, two] = yield* Effect.all(
-    [
-      AnvilNode.make({ args: ["--chain-id", "1"] }),
-      AnvilNode.make({ args: ["--chain-id", "8453"] }),
-    ],
+    [Leased.make({ args: ["--chain-id", "1"] }), Leased.make({ args: ["--chain-id", "8453"] })],
     { concurrency: "unbounded" },
   );
   // the transport of each node, and the reader that batches, as a transport's layer gives it
@@ -121,50 +111,60 @@ const setup = Effect.gen(function* () {
         Layer.provide(FetchHttpClient.layer),
       ),
     );
-  const transports = { mainnet: yield* over(one), base: yield* over(two) };
-  const stage = (held: bigint) =>
+  const transports = { ethereum: yield* over(one), base: yield* over(two) };
+  const stage = (network: Network, held: bigint) =>
     Effect.gen(function* () {
       const [alice, bob] = yield* Eth.accounts();
-      const token = yield* deploy(TokenCode);
-      yield* sendNow(alice!, Token(token).mint(alice!, held));
-      return { alice: alice!, bob: bob!, token };
-    });
-  const onMainnet = yield* stage(5_000_000n).pipe(Effect.provide(transports.mainnet));
-  const onBase = yield* stage(7_000_000n).pipe(Effect.provide(transports.base));
+      yield* Anvil.setCode(USDC[network], yield* Eth.getCode(yield* deploy(TokenCode)));
+      yield* sendNow(alice!, Token(USDC[network]).mint(alice!, held));
+      return { alice: alice!, bob: bob! };
+    }).pipe(Effect.provide(transports[network]));
+  yield* stage("ethereum", 5n * UNIT);
+  const { alice, bob } = yield* stage("base", 7n * UNIT);
+  /** What the one who is paid holds on each chain, and what the payer sent there. */
+  const seen = (network: Network) =>
+    Effect.all({
+      held: Erc20(USDC[network]).balanceOf(bob),
+      sent: Eth.getTransactionCount(alice, "pending"),
+    }).pipe(Effect.provide(transports[network]));
   return {
-    urls: { mainnet: one.httpUrl, base: two.httpUrl },
+    urls: { ethereum: one.httpUrl, base: two.httpUrl },
     transports,
-    usdc: { mainnet: onMainnet.token, base: onBase.token },
-    alice: onBase.alice,
-    bob: onBase.bob,
+    before: { ethereum: yield* seen("ethereum"), base: yield* seen("base") },
+    after: Effect.all({ ethereum: seen("ethereum"), base: seen("base") }),
+    alice,
+    bob,
   };
 });
 
-const live = <A, E>(
-  name: string,
-  test: Effect.Effect<A, E, NodeServices.NodeServices | import("effect").Scope.Scope>,
-) => it.live(name, () => test.pipe(Effect.scoped, Effect.provide(NodeServices.layer), quickly));
+const live = <A, E>(name: string, test: Effect.Effect<A, E, Scope.Scope>) =>
+  it.live(name, () => test.pipe(Effect.scoped, quickly));
 
 live(
   "guides/multi-chain: a balance on each chain and a send on one, with a wallet that switches",
   Effect.gen(function* () {
-    const { urls, transports, usdc, alice, bob } = yield* setup;
+    const { balance, pay } = yield* guide;
+    const { urls, before, after, alice, bob } = yield* setup;
+    const Nodes = Chains(urls);
     // The wallet knows both chains, and is on mainnet. It sends to the anvil of the chain it is on.
     const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [1, 8453] }).pipe(
-      Effect.provide(yield* Layer.build(Chains(urls))),
+      Effect.provide(yield* Layer.build(Nodes)),
     );
-    const { receipt, ...held } = yield* program(usdc, bob).pipe(
-      Effect.provide(App(urls, wallet.provider)),
+    const held = yield* Effect.all(
+      { ethereum: balance("ethereum", alice), base: balance("base", alice) },
+      { concurrency: "unbounded" },
+    ).pipe(Effect.provide(Nodes));
+    assert.deepStrictEqual(held, { ethereum: 5n * UNIT, base: 7n * UNIT });
+
+    const line = yield* pay("base", bob, "1.5").pipe(
+      Effect.provide(Layer.merge(Nodes, Signer.wallet(wallet.provider))),
     );
-    assert.deepStrictEqual(held, { mainnet: 5_000_000n, base: 7_000_000n });
-    assert.strictEqual(receipt.status, "success");
+    assert.match(line, /^Base: 0x[0-9a-f]{64}$/);
     // the transfer is on Base, and nothing was sent on mainnet
-    const balanceOf = (token: Address.Address) => Erc20(token).balanceOf(bob);
-    assert.strictEqual(
-      yield* balanceOf(usdc.base).pipe(Effect.provide(transports.base)),
-      1_000_000n,
-    );
-    assert.strictEqual(yield* balanceOf(usdc.mainnet).pipe(Effect.provide(transports.mainnet)), 0n);
+    assert.deepStrictEqual(yield* after, {
+      ethereum: before.ethereum,
+      base: { held: (3n * UNIT) / 2n, sent: before.base.sent + 1 },
+    });
     // the wallet was on mainnet: it was asked to switch before it signed
     const requests = (yield* wallet.requests).map((request) => request.method);
     assert.include(requests, "wallet_switchEthereumChain");
@@ -172,97 +172,78 @@ live(
       requests.indexOf("wallet_switchEthereumChain"),
       requests.indexOf("eth_sendTransaction"),
     );
-    // Transport.chainId is the id of the chain the transport was given for
-    assert.strictEqual(
-      yield* Transport.chainId.pipe(Transport.on(base), Effect.provide(App(urls, wallet.provider))),
-      8453,
-    );
   }),
 );
 
 live(
-  'guides/multi-chain: with onWrongChain: "fail", a wallet on another chain is not asked to switch',
+  "guides/multi-chain: strict.ts leaves a wallet where it is, and says so",
   Effect.gen(function* () {
-    const { urls, transports, usdc, alice, bob } = yield* setup;
-    const wallet = yield* TestWallet.make({ accounts: [alice], chains: [1, 8453] }).pipe(
-      Effect.provide(transports.base),
+    const { payOnBase } = yield* guide;
+    const { urls, before, after, alice, bob } = yield* setup;
+    const Nodes = Chains(urls);
+    const wallet = yield* TestWallet.onChains({ accounts: [alice], chains: [1, 8453] }).pipe(
+      Effect.provide(yield* Layer.build(Nodes)),
     );
-    const error = yield* program(usdc, bob).pipe(
-      Effect.provide(App(urls, wallet.provider, { onWrongChain: "fail" })),
-      Effect.flip,
-    );
-    assert.strictEqual(error._tag, "SignerError");
-    assert.strictEqual((error as Signer.Error).reason._tag, "ChainMismatch");
+    const paying = payOnBase(wallet.provider, bob).pipe(Effect.provide(Nodes));
+    assert.strictEqual(yield* paying, "Switch your wallet to Base");
     const requests = (yield* wallet.requests).map((request) => request.method);
     assert.notInclude(requests, "wallet_switchEthereumChain");
     assert.notInclude(requests, "eth_sendTransaction");
+    assert.deepStrictEqual(yield* after, { ethereum: before.ethereum, base: before.base });
 
-    // the function of the page: the same refusal, as a message to show
-    const Strict = Signer.wallet(wallet.provider, { onWrongChain: "fail" });
-    const send = (call: Call.Call<unknown, unknown>) =>
-      Tx.send(call).pipe(
-        Effect.catchIf(
-          (error) => error._tag === "SignerError" && error.reason._tag === "ChainMismatch",
-          () => Effect.succeed("Switch your wallet to Base" as const),
-        ),
-        Transport.on(8453),
-        Effect.provide(Strict),
-      );
-    assert.strictEqual(
-      yield* send(Erc20(usdc.base).transfer(bob, 1n)).pipe(
-        Effect.provide(App(urls, wallet.provider)),
-      ),
-      "Switch your wallet to Base",
-    );
-
-    // the user switches in the wallet: the same send goes through
+    // the user switches in the wallet: the same payment goes through
     yield* wallet.setChain(8453);
-    const { receipt } = yield* program(usdc, bob).pipe(
-      Effect.provide(App(urls, wallet.provider, { onWrongChain: "fail" })),
-    );
-    assert.strictEqual(receipt.status, "success");
+    assert.match(yield* paying, /^Base: 0x/);
+    assert.strictEqual((yield* after).base.held, (3n * UNIT) / 2n);
   }),
 );
 
 live(
-  "guides/multi-chain: a chain the app has no node for is UnknownChain, and a key signs on every chain",
+  "guides/multi-chain: two URLs that were swapped read nothing and send nothing",
   Effect.gen(function* () {
-    const { urls, transports, usdc, bob } = yield* setup;
-    const Chains = Transport.chains([
-      mainnet.pipe(Transport.http(urls.mainnet)),
-      base.pipe(Transport.http(urls.base)),
-    ]).pipe(Layer.provide(FetchHttpClient.layer));
+    const { balance, pay } = yield* guide;
+    const { urls, before, after, alice, bob } = yield* setup;
+    const Script = Layer.merge(Chains({ ethereum: urls.base, base: urls.ethereum }), Alice);
+    const failures = yield* Effect.all([
+      Effect.flip(balance("ethereum", alice)),
+      Effect.flip(pay("base", bob, "1.5")),
+    ]).pipe(Effect.provide(Script));
+    for (const error of failures) {
+      assert(error._tag === "TransportError", error._tag);
+      assert.strictEqual(error.reason._tag, "WrongChain");
+    }
+    assert.deepStrictEqual(yield* after, { ethereum: before.ethereum, base: before.base });
+  }),
+);
 
-    /** The height of the chain a wallet is on, or a message where the app has no node. */
-    const heightOf = (chainId: number) =>
-      Eth.blockNumber().pipe(
-        Transport.on(chainId),
-        Effect.map((height) => `block ${height}`),
-        Effect.catchTag("TransportUnknownChain", (error) => Effect.succeed(error.message)),
-      );
-    assert.match(yield* heightOf(8453).pipe(Effect.provide(Chains)), /^block \d+$/);
+live(
+  "guides/multi-chain: height.ts on a chain the app has no node for, and a key that signs on each chain",
+  Effect.gen(function* () {
+    const { height, pay } = yield* guide;
+    const { urls, transports, before, bob } = yield* setup;
+    const Script = Layer.merge(Chains(urls), Alice);
+    const blockOnBase = yield* Eth.blockNumber().pipe(Effect.provide(transports.base));
+    assert.strictEqual(yield* height(8453).pipe(Effect.provide(Script)), blockOnBase);
     assert.strictEqual(
-      yield* heightOf(10).pipe(Effect.provide(Chains)),
-      "No transport was given for chain 10: Transport.chains has 1, 8453",
+      yield* height(10).pipe(Effect.provide(Script)),
+      "This app is not on that chain",
     );
 
-    // In a script: one key signs for the chain of each part of the program.
-    const Script = Layer.merge(Chains, Alice);
-    const pay = (token: Address.Address) => Erc20(token).transfer(bob, 1n).pipe(Tx.send);
-    const [onMainnet, onBase] = yield* Effect.all(
-      [pay(usdc.mainnet).pipe(Transport.on(1)), pay(usdc.base).pipe(Transport.on(8453))],
-      { concurrency: "unbounded" },
-    ).pipe(Effect.provide(Script));
+    const lines = yield* Effect.all([pay("ethereum", bob, "1"), pay("base", bob, "1")], {
+      concurrency: "unbounded",
+    }).pipe(Effect.provide(Script));
+    assert.match(lines[0], /^Ethereum: 0x/);
     // A transaction as the node has it: its nonce, and the chain it was signed for.
-    const sent = (hash: `0x${string}`) =>
+    const sent = (line: string) =>
       Effect.map(
-        Eth.getTransactionByHash(hash),
+        Eth.getTransactionByHash(line.slice(line.indexOf("0x")) as `0x${string}`),
         (transaction) => transaction as unknown as { nonce: number; chainId: number },
       );
-    const one = yield* sent(onMainnet.transactionHash).pipe(Effect.provide(transports.mainnet));
-    const two = yield* sent(onBase.transactionHash).pipe(Effect.provide(transports.base));
+    const one = yield* sent(lines[0]).pipe(Effect.provide(transports.ethereum));
+    const two = yield* sent(lines[1]).pipe(Effect.provide(transports.base));
     // a counter per chain: the same nonce on both, and each transaction is for its chain
-    assert.deepStrictEqual([one.nonce, two.nonce], [2, 2]);
+    assert.deepStrictEqual([one.nonce, two.nonce], [before.ethereum.sent, before.base.sent]);
+    assert.strictEqual(one.nonce, two.nonce);
     assert.deepStrictEqual([one.chainId, two.chainId], [1, 8453]);
   }),
 );
@@ -270,8 +251,8 @@ live(
 live(
   "guides/multi-chain: a contract carries no chain, and a program checks the one it is on",
   Effect.gen(function* () {
-    const { urls, usdc, alice } = yield* setup;
-    const balance = Erc20(usdc.base).balanceOf(alice);
+    const { urls, alice } = yield* setup;
+    const balance = Erc20(USDC.base).balanceOf(alice);
 
     // An app on one chain: its node is asked its chain with the first request.
     const sent: Array<string> = [];
@@ -283,7 +264,7 @@ live(
       const refused = yield* onlyOn(1).pipe(Effect.andThen(balance), Effect.flip);
       return { held, refused };
     }).pipe(Effect.provide(Transport.layer(base.pipe(counted(urls.base, sent)))));
-    assert.strictEqual(outcome.held, 7_000_000n);
+    assert.strictEqual(outcome.held, 7n * UNIT);
     assert.deepStrictEqual(outcome.refused, new WrongChain({ expected: 1, actual: 8453 }));
     // the node was asked its chain once, with the read: neither check asked anything
     assert.deepStrictEqual(sent, ["eth_chainId", "eth_call"]);
@@ -300,10 +281,10 @@ live(
 
     // A node given for a chain it is not on gives no answer: what it said is not passed on.
     const wrong: Array<string> = [];
-    const Wrong = Transport.chains([base.pipe(counted(urls.mainnet, wrong))]);
+    const Wrong = Transport.chains([base.pipe(counted(urls.ethereum, wrong))]);
     const error = yield* balance.pipe(Transport.on(8453), Effect.provide(Wrong), Effect.flip);
     assert.strictEqual(error._tag, "TransportError");
-    assert.include(error.message, "given for chain 8453 is on chain 1");
+    assert.include(error.message, "given for Base (chain 8453) is on chain 1");
     assert.deepStrictEqual(wrong, ["eth_chainId", "eth_call"]);
   }),
 );

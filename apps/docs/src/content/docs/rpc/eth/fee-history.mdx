@@ -8,7 +8,7 @@ at a block you name.
 
 ## Usage
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -40,7 +40,7 @@ The examples below leave the transport out.
 The last entry of `baseFeePerGas` is the base fee of the next block, and `reward` holds what
 transactions paid on top of it.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -61,7 +61,7 @@ among many: the numbers are yours to choose.
 
 Pass an empty array when you only want base fees and gas usage.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -85,7 +85,7 @@ and one array per figure.
 
 How many blocks to return, counting back from `newestBlock`.
 
-```ts {3}
+```ts
 import { Eth } from "@ethect/core/rpc";
 
 const history = Eth.feeHistory(100, "latest", []);
@@ -97,7 +97,7 @@ const history = Eth.feeHistory(100, "latest", []);
 
 The last block of the range: a number or a tag. A block hash is not accepted here.
 
-```ts {3}
+```ts
 import { Eth } from "@ethect/core/rpc";
 
 const history = Eth.feeHistory(100, 19_000_000n, []);
@@ -110,7 +110,7 @@ const history = Eth.feeHistory(100, 19_000_000n, []);
 The percentiles of each block's priority fees to return, between 0 and 100, in increasing
 order. `[25, 50, 75]` gives three figures per block: a low, a median and a high one.
 
-```ts {3}
+```ts
 import { Eth } from "@ethect/core/rpc";
 
 const history = Eth.feeHistory(100, "latest", [25, 50, 75]);
@@ -131,13 +131,13 @@ The param is required: pass `[]` for none.
 - **`reward` can be absent.** The field is optional in the type. With `[]`, anvil answers with
   an empty array.
 - **No block, empty arrays.** With a `blockCount` of `0`, `baseFeePerGas` and `gasUsedRatio`
-  are `[]`: anvil 1.9 leaves them out of its answer, and a node that sends `null` reads the
+  are `[]`: anvil 1.11 leaves them out of its answer, and a node that sends `null` reads the
   same.
 
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

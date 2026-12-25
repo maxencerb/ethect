@@ -10,7 +10,7 @@ cannot hold, before anyone is asked to sign.
 
 ## Usage
 
-```ts {7-13}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -33,28 +33,37 @@ it signed.
 
 ### Every field
 
-```ts {14-18}
-import { DateTime, Effect } from "effect";
+```ts
+import { DateTime } from "effect";
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
-const program = (address: Address.Address, nonce: string) =>
-  Effect.gen(function* () {
-    const now = yield* DateTime.now;
-    return yield* Siwe.make({
-      domain: "app.example.com",
-      address,
-      uri: "https://app.example.com/login",
-      chainId: 1,
-      nonce,
-      scheme: "https",
-      statement: "I accept the Terms of Service: https://app.example.com/tos",
-      issuedAt: now,
-      expirationTime: DateTime.add(now, { minutes: 10 }),
-      resources: ["https://app.example.com/tos"],
-    });
+// What your server gives before the user signs.
+interface Given {
+  readonly nonce: string;
+  readonly now: DateTime.Utc;
+}
+
+const program = (address: Address.Address, { nonce, now }: Given) =>
+  Siwe.make({
+    domain: "app.example.com",
+    address,
+    uri: "https://app.example.com/login",
+    chainId: 1,
+    nonce,
+    scheme: "https",
+    statement: "I accept the Terms of Service: https://app.example.com/tos",
+    issuedAt: now,
+    expirationTime: DateTime.add(now, { minutes: 10 }),
+    notBefore: now,
+    requestId: "login-42",
+    resources: ["https://app.example.com/tos"],
   });
 ```
+
+**Take `expirationTime` and `notBefore` from your server's time.** The server holds the message to its
+own clock. With the time of a device whose clock is wrong, it refuses a user who did nothing wrong. Most apps leave
+both out: the nonce already has a lifetime.
 
 ## Returns
 
@@ -87,7 +96,10 @@ The [message](/reference/siwe/parse/#message): the fields, and the `text` a wall
   URL. An accent, a `"`, a `%` or a line break is refused: EIP-4361 allows nothing else.
 - **`domain` has no scheme.** `https://app.example.com` is refused: write `app.example.com`, and
   the scheme in `scheme`.
-- **The address is written with its checksum**, and every time in UTC, to the millisecond.
+- **The address is written with its EIP-55 checksum**, whichever way you give it, and every time in UTC, to
+  the millisecond.
+- **A field that never came is refused**, as is one of another type. `const { nonce } = await answer.json()`
+  gives `undefined` when the server refused, and no prompt opens for it.
 - **A field cannot forge another line.** The text is read back before it is given to you.
 - **A message has 65,536 characters at most**, a [ReCap](/reference/siwe/recap/) included.
 - **An empty `statement` or `requestId` is left out**, as if it were not given.
@@ -97,7 +109,7 @@ The [message](/reference/siwe/parse/#message): the fields, and the `text` a wall
 `Siwe.Malformed` is a tagged error: its `_tag` is `"SiweMalformed"`. It has the `field` that is
 wrong, and a `message` that says what the field is made of.
 
-```ts {15-17}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -125,6 +137,7 @@ const textOf = (address: Address.Address, nonce: string, statement: string) =>
 | `"version"` | the text is of another version |
 | `"message"` | the lines are not those of a sign-in message, or the text is too long |
 | `"signature"` | from [`Siwe.verify`](/reference/siwe/verify/): what came with the text is no signature |
+| `"timeout"` | from [`Siwe.signIn`](/reference/siwe/sign-in/#options): its `timeout` is no duration. Nobody was asked |
 
 ## Under the hood
 

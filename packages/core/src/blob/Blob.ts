@@ -11,7 +11,7 @@
  * somewhere else.
  */
 import { Effect, type Layer, Result, type Scope } from "effect";
-import type { HttpClient } from "effect/http";
+import type * as HttpClient from "effect/http/HttpClient";
 import { ask } from "../internal/ask.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";

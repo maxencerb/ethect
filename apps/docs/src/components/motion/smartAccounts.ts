@@ -3,7 +3,7 @@ import type { Trace } from "./trace.ts";
 // The bundler and the paymaster are the services of these scenes, and the owner signs.
 export const smartAccounts = {
   "guides/smart-accounts": {
-    question: "What happens when the person clicks Deposit?",
+    question: "What happens when the person clicks Pay?",
     paths: [
       {
         label: "You pay",
@@ -11,7 +11,7 @@ export const smartAccounts = {
         demo: {
           api: "Tx.send → sponsored",
           moves: [
-            ["pack", ["approve", "deposit"], "Operation", "2 calls"],
+            ["pack", ["transfer"], "Operation", "1 call"],
             ["Paymaster", "Would you pay?", "Paymaster", "0x7777…b2c5"],
             ["Bundler", "Estimate the gas", "Operation", "Gas known"],
             ["Paymaster", "Sign that you pay", "Paymaster", "Signed"],
@@ -21,7 +21,7 @@ export const smartAccounts = {
         },
         names: ["Calls", "Offer", "Gas", "Sponsor", "Owner", "Send"],
         steps: [
-          ["Program", "Encode the two calls. The account may hold no ETH.", "Calls"],
+          ["Program", "Encode the transfer as a call of the account, which holds no ETH.", "Calls"],
           [
             "Service",
             "The paymaster gives fields as long as the real ones.",
@@ -39,11 +39,11 @@ export const smartAccounts = {
       },
       {
         label: "The account pays",
-        summary: "Two calls go out as one operation, and a bundler puts it in a block.",
+        summary: "The transfer goes out as an operation, and a bundler puts it in a block.",
         demo: {
           api: "Tx.send → a smart account",
           moves: [
-            ["pack", ["approve", "deposit"], "Operation", "2 calls"],
+            ["pack", ["transfer"], "Operation", "1 call"],
             ["Bundler", "Estimate the gas", "Operation", "Gas known"],
             ["sign", "0x4c1e…a90b", "Signature", "0x91…1b"],
             ["Bundler", "Send the operation", "Operation", "0x4c1e…a90b"],
@@ -52,7 +52,7 @@ export const smartAccounts = {
         },
         names: ["Calls", "Gas", "Owner", "Send", "Receipt"],
         steps: [
-          ["Program", "Encode the approval and the deposit as one call of the account.", "Calls"],
+          ["Program", "Encode the transfer as a call of the account.", "Calls"],
           [
             "Service",
             "The bundler runs the operation and says how much gas it needs.",
@@ -77,7 +77,7 @@ export const smartAccounts = {
         demo: {
           api: "Tx.send → SignerError",
           moves: [
-            ["pack", ["approve", "deposit"], "Operation", "2 calls"],
+            ["pack", ["transfer"], "Operation", "1 call"],
             ["Bundler", "Estimate the gas", "Operation", "AA21", true],
             ["test", ["0 ETH held", "0.000616 needed"], "Error", "CannotPay", true],
           ],
@@ -341,8 +341,24 @@ export const smartAccounts = {
         names: ["Create", "Store", "Address"],
         steps: [
           ["Signer", "The person agrees, and the device makes a key.", "credentials.create"],
-          ["Program", "Keep the id and the public key. Neither is secret.", "credentialSchema"],
+          ["Program", "Keep the id and the public key. Neither is secret.", "Credential"],
           ["Program", "Find the address of the account from the public key.", "coinbasePasskey"],
+        ],
+      },
+      {
+        label: "Come back",
+        summary: "The browser says which passkey it is. Your server has the rest.",
+        demo: {
+          api: "Passkey.pick → id",
+          moves: [
+            ["Device", "Which passkey?", "Passkey", "tWqL…"],
+            ["Server", "find tWqL…", "Credential", "0x8b3d…41aa"],
+          ],
+        },
+        names: ["Pick", "Find"],
+        steps: [
+          ["Signer", "The person picks one of their passkeys.", "credentials.get"],
+          ["Program", "Ask your server for its public key, by its id.", "Credential"],
         ],
       },
       {
@@ -406,6 +422,49 @@ export const smartAccounts = {
           ["Node", "Give the next nonce of the account.", "getNonce"],
           ["Service", "Run the calls: one reverts.", "Estimate the gas"],
           ["Program", "Fail with the data the contract gave.", "Estimate.Reverted"],
+        ],
+      },
+    ],
+  },
+  "reference/testing/test-paymaster": {
+    question: "Who pays for the gas in a test?",
+    paths: [
+      {
+        label: "It pays",
+        summary: "A contract on the anvil of the test pays for the operation.",
+        demo: {
+          api: "TestPaymaster.layer()",
+          moves: [
+            ["Anvil", "anvil_setCode", "Paymaster", "0x7e57…ba5e"],
+            ["Anvil", "depositTo", "Paymaster", "10 ETH"],
+            ["Paymaster", "approve", "Operation", "Paid for"],
+          ],
+        },
+        names: ["Contract", "Deposit", "Pay"],
+        steps: [
+          ["Node", "Put the contract on the chain, for the first operation.", "anvil_setCode"],
+          ["Node", "Leave ether for it in the entry point.", "eth_sendTransactionSync"],
+          ["Service", "`approve` says yes: the operation names the contract.", "Pay"],
+        ],
+      },
+      {
+        label: "It refuses",
+        summary: "The test says no, as a service would. Nobody signs.",
+        demo: {
+          api: "TestPaymaster.layer({ approve: () => false })",
+          moves: [
+            ["Paymaster", "approve", "Operation", "Refused", true],
+            ["test", "The answer", "Error", "Paymaster", true],
+          ],
+        },
+        names: ["Refuse", "Fail"],
+        steps: [
+          ["Service", "`approve` says no.", "Refuse"],
+          [
+            "Program",
+            "The send fails: nobody signed, and nothing was sent.",
+            "UserOperation.Refused",
+          ],
         ],
       },
     ],

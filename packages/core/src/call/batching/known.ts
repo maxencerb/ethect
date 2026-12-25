@@ -11,20 +11,21 @@
  *                                gas }, "latest"), which answers the chain id on ArbOS
  * does a call that offers a fee  eth_call of aggregate3([getBasefee()]), with a fee and the
  * see the true base fee?         override that pays for it
- *                                the fee it offered, or an error: no. Anything else: yes
+ *                                the fee it offered, or an error: no. Anything else: yes.
+ *                                After an error, a plain eth_call at that block: a node that
+ *                                refuses it too said nothing of the fee, and is asked again
  * ```
  */
 import { Effect, Exit } from "effect";
 import { ask } from "../../internal/ask.ts";
 import { chainId } from "../../internal/chainId.ts";
-import type * as Address from "../../primitives/Address.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import type * as Transport from "../../transport/service.ts";
 import type { Request } from "../Reader.ts";
-import { aggregateOf, FEE_CAP, unreached } from "./aggregate.ts";
+import type { Node } from "../stateReads.ts";
+import { FEE_CAP, unreached } from "./aggregate.ts";
 import { ARB_CHAIN_ID, ARBSYS } from "./inside.ts";
-import type * as Memory from "./memory.ts";
 
 type Asked<E = never> = Effect.Effect<boolean, E, Transport.Transport>;
 
@@ -65,16 +66,15 @@ const arbosOf = (id: Id): Asked<Transport.Error> =>
   );
 
 /**
- * What is known of the node whose Multicall3 is at `address`, kept in `memory`. `id` asks the id
- * of its chain, beside ArbSys: as the transport gives it, unless the caller asks it otherwise.
+ * What is known of a node, kept in its `memory`. The id of its chain is asked beside ArbSys: as the
+ * transport gives it, unless the node says otherwise.
  */
-export const knownOf = (
-  address: Address.Address,
-  memory: Memory.Memory,
-  id: Id = chainId,
-): Known => {
-  const aggregate = aggregateOf(address);
-
+export const knownOf = ({
+  memory,
+  id = chainId,
+  aggregate,
+  refusalAt,
+}: Pick<Node, "memory" | "id" | "aggregate" | "refusalAt">): Known => {
   /** An answer is kept. A failure is none: the node is asked again. */
   const learnt = <E>(key: "arbos" | "paid", asked: Asked<E>): Asked<E> =>
     Effect.suspend(() => {
@@ -104,10 +104,14 @@ export const knownOf = (
                 );
               }),
         ).pipe(
-          // a node that refuses the request cannot be paid: that is an answer, and is kept
+          // a node that refuses the request cannot be paid: that is an answer, and is kept. One
+          // that runs no call at that block did not say it
           Effect.catchIf(
             (error) => !unreached(error),
-            () => Effect.succeed(false),
+            () =>
+              Effect.flatMap(refusalAt(fee.block), (refusal) =>
+                refusal === undefined ? Effect.succeed(false) : Effect.fail(refusal),
+              ),
           ),
         ),
       ).pipe(Effect.orElseSucceed(() => false)),

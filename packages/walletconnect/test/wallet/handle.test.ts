@@ -1,6 +1,6 @@
 /** What a request asks, done with the signer of the program, and what the app is told of it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Logger, Stream } from "effect";
+import { Clock, Effect, Exit, Layer, Logger, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { RpcError } from "@ethect/core/RpcError";
@@ -8,9 +8,11 @@ import * as Signer from "@ethect/core/Signer";
 import { TransportError } from "@ethect/core/TransportError";
 import * as Tx from "@ethect/core/Tx";
 import { optimism } from "@ethect/core/chains";
+import { alone } from "../../src/relay/locks.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
 import { memory } from "../harness/ask.ts";
+import { settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 import { block, hash, receipt, scripted } from "../harness/signing.ts";
@@ -44,6 +46,53 @@ const sent = (...hashes: ReadonlyArray<string>) =>
 
 const handle: Tx.Handle = { _tag: "Handle", kind: "erc4337", id: "0x01", from: alice, chainId: 1 };
 
+describe("a payment that waits for another tab to send", () => {
+  /** A wallet whose other tab sends for this account. */
+  const behind = Effect.gen(function* () {
+    const there = yield* Effect.flatMap(Effect.scope, Scope.fork);
+    yield* Scope.provide(alone(`walletconnect/wallet/send/1/${alice.toLowerCase()}`), there);
+    const { app, submitted } = yield* answering({ submit: () => sent("1") });
+    /** The app waits a minute for the answer. */
+    const ask = Effect.fnUntraced(function* (method: string, params: unknown) {
+      const expiry = Math.floor((yield* Clock.currentTimeMillis) / 1000) + 60;
+      return yield* app.ask(method, params, { expiry });
+    });
+    return { ask, submitted, release: Scope.close(there, Exit.void) };
+  });
+  const pay = { from: alice, to: bob, value: "0x5" };
+  const both = { version: "2.0.0", from: alice, calls: [pay], id: "0x01", atomicRequired: false };
+
+  it.effect("is sent once the other one was", () =>
+    Effect.gen(function* () {
+      const { ask, release, submitted } = yield* behind;
+      const asking = yield* ask("eth_sendTransaction", [pay]);
+      yield* settled;
+      assert.lengthOf(submitted, 0);
+      yield* release;
+      assert.strictEqual(yield* asking, hash("1"));
+    }),
+  );
+
+  it.effect("is not sent once its app stopped waiting, and the app hears so", () =>
+    Effect.gen(function* () {
+      const { ask, release, submitted } = yield* behind;
+      for (const [method, params] of [
+        ["eth_sendTransaction", pay],
+        ["wallet_sendCalls", both],
+      ] as const) {
+        const asking = yield* ask(method, [params]);
+        yield* settled;
+        yield* TestClock.adjust("1 minute");
+        const { code, data } = yield* Effect.flip(asking);
+        assert.deepStrictEqual([code, data], [-32603, { sent: false }]);
+      }
+      yield* release;
+      yield* settled;
+      assert.lengthOf(submitted, 0);
+    }),
+  );
+});
+
 describe("what an app asks", () => {
   it.effect("of the session is answered from it", () =>
     Effect.gen(function* () {
@@ -65,6 +114,8 @@ describe("what an app asks", () => {
         {
           signMessage: (account, message) =>
             Effect.sync(() => (signed.push([account, message]), "0x51" as const)),
+          signTypedData: (account, { primaryType }) =>
+            Effect.sync(() => (signed.push([account, primaryType]), "0x5162" as const)),
           signTransaction: (account, call, fields) =>
             Effect.sync(() => {
               signed.push([account, call, fields]);
@@ -81,6 +132,7 @@ describe("what an app asks", () => {
       const call = { to: alice, data: "0x", value: 0n };
       assert.deepStrictEqual(signed, [
         [bob, "0x00"],
+        [bob, "A"],
         [bob, call, { gas: 1n }],
       ]);
       assert.deepStrictEqual(submitted, []);
@@ -129,9 +181,9 @@ describe("a signer that gives a handle", () => {
   it.effect("is waited for: the app is told the hash of the transaction", () =>
     Effect.gen(function* () {
       for (const [_tag, status] of [
-        ["included", "0x1"],
+        ["Included", "0x1"],
         // one that failed has a hash as well, and a receipt that says so
-        ["reverted", "0x0"],
+        ["Reverted", "0x0"],
       ] as const) {
         const { ask } = yield* answering({
           submit: () => Effect.succeed(handle),
@@ -151,7 +203,7 @@ describe("a signer that gives a handle", () => {
     Effect.gen(function* () {
       const { ask } = yield* answering({
         submit: () => Effect.succeed(handle),
-        status: () => Effect.succeed({ _tag: "reverted", hashes: [hash("7")] }),
+        status: () => Effect.succeed({ _tag: "Reverted", hashes: [hash("7")] }),
         node: (method, [asked]) => (method === "eth_getTransactionReceipt" ? receipt(asked) : null),
       });
       const { code, message } = yield* Effect.flip(ask("eth_sendTransaction", [{ to: bob }]));
@@ -164,7 +216,7 @@ describe("a signer that gives a handle", () => {
     Effect.gen(function* () {
       const { ask } = yield* answering({
         submit: () => Effect.succeed(handle),
-        status: () => Effect.succeed({ _tag: "dropped" }),
+        status: () => Effect.succeed({ _tag: "Dropped" }),
       });
       const { code, message } = yield* Effect.flip(ask("eth_sendTransaction", [{ to: bob }]));
       assert.strictEqual(code, -32603);
@@ -371,7 +423,7 @@ describe("several calls", () => {
 
   it.effect("go as one when the signer can, and are followed by their id", () =>
     Effect.gen(function* () {
-      let state: Tx.Handle.Status = { _tag: "pending" };
+      let state: Tx.Handle.Status = { _tag: "Pending" };
       const { ask, submitted } = yield* answering({
         atomic: "ready",
         submit: () => Effect.succeed(handle),
@@ -396,7 +448,7 @@ describe("several calls", () => {
         atomic: true,
         receipts: [],
       });
-      state = { _tag: "included", hashes: [hash("7")] };
+      state = { _tag: "Included", hashes: [hash("7")] };
       const done: any = yield* status;
       assert.strictEqual(done.status, 200);
       assert.deepStrictEqual(done.receipts, [
@@ -415,10 +467,66 @@ describe("several calls", () => {
           transactionHash: hash("7"),
         },
       ]);
-      state = { _tag: "reverted", hashes: [hash("7")] };
+      state = { _tag: "Reverted", hashes: [hash("7")] };
       assert.propertyVal(yield* status, "status", 500);
-      state = { _tag: "dropped" };
+      state = { _tag: "Dropped" };
       assert.propertyVal(yield* status, "status", 400);
+    }),
+  );
+
+  /** What an app is told of calls whose place was taken in block 16, by a transaction in it. */
+  const replaced = Effect.fnUntraced(function* () {
+    const mined: Record<string, string> = {};
+    const chain = { head: 0x10, seconds: 12, hash: hash("b") };
+    const at = (number: number) => ({
+      ...block,
+      number: `0x${number.toString(16)}`,
+      timestamp: `0x${(number * chain.seconds).toString(16)}`,
+      hash: chain.hash,
+    });
+    const { ask } = yield* answering({
+      atomic: "ready",
+      submit: () => Effect.succeed(handle),
+      status: () => Effect.succeed({ _tag: "Dropped", replacedBy: hash("8") }),
+      node: (method, params) =>
+        method === "eth_getBlockByNumber"
+          ? at(params[0] === "latest" ? chain.head : Number(params[0]))
+          : node(mined)(method, params),
+    });
+    yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+    const status = Effect.map(
+      ask("wallet_getCallsStatus", ["mine"]),
+      (answer: any) => [answer.status, answer.receipts] as const,
+    );
+    return { mined, chain, status };
+  });
+
+  it.effect("are over once what took their place is 10 blocks deep: a reorg may undo it", () =>
+    Effect.gen(function* () {
+      const { mined, chain, status } = yield* replaced();
+      // the node of the wallet has not heard of it yet
+      chain.head += 10;
+      assert.deepStrictEqual(yield* status, [100, []]);
+      mined[hash("8")] = "0x1";
+      chain.head -= 1;
+      assert.deepStrictEqual(yield* status, [100, []]);
+      chain.head += 1;
+      assert.deepStrictEqual(yield* status, [400, []]);
+      // the receipt is of a block that the chain does not have any more
+      chain.hash = hash("c");
+      assert.deepStrictEqual(yield* status, [100, []]);
+    }),
+  );
+
+  it.effect("and for 15 seconds: ten blocks may be less than that", () =>
+    Effect.gen(function* () {
+      const { mined, chain, status } = yield* replaced();
+      mined[hash("8")] = "0x1";
+      chain.seconds = 1;
+      chain.head += 14;
+      assert.deepStrictEqual(yield* status, [100, []]);
+      chain.head += 1;
+      assert.deepStrictEqual(yield* status, [400, []]);
     }),
   );
 

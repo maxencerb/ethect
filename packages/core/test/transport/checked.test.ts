@@ -15,6 +15,7 @@ import { MockProvider } from "../../src/testing.ts";
 import { reasonOf } from "../harness/reasonOf.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { header, pusher, until, watching } from "../harness/pushers.ts";
 import { alone } from "../harness/transports.ts";
@@ -33,8 +34,11 @@ interface Node {
   readonly connector: Transport.Connector;
 }
 
-/** A node that says its chain as `chainId` does, and answers `0x7` to the rest. */
-const node = (chainId: Effect.Effect<unknown, Transport.Error>) => {
+/** A node that says its chain as `chainId` does, and answers `0x7` to the rest, in its time. */
+const node = (
+  chainId: Effect.Effect<unknown, Transport.Error>,
+  answer: Effect.Effect<unknown> = Effect.succeed("0x7"),
+) => {
   const self: Node = {
     chainId,
     asked: [],
@@ -43,7 +47,7 @@ const node = (chainId: Effect.Effect<unknown, Transport.Error>) => {
         request: (method) =>
           Effect.suspend((): Effect.Effect<unknown, Transport.Error> => {
             self.asked.push(method);
-            return method === "eth_chainId" ? self.chainId : Effect.succeed("0x7");
+            return method === "eth_chainId" ? self.chainId : answer;
           }),
       }),
     ),
@@ -112,6 +116,28 @@ describe("the chain of a transport, asked with its first request", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("the node is asked again when the one who asked was cut, and never hears it", () =>
+    Effect.gen(function* () {
+      // a server that runs each request apart, as Workers do, stops what a request asked with it
+      let isCut = true;
+      const a = node(Effect.suspend(() => (isCut ? Effect.never : Effect.succeed("0x1"))));
+      yield* Effect.gen(function* () {
+        yield* Effect.forkChild(send, { startImmediately: true });
+        yield* until(() => a.asked.length === 1);
+        isCut = false;
+        yield* TestClock.adjust("4 seconds");
+        const early = yield* Effect.forkChild(Effect.exit(send), { startImmediately: true });
+        yield* TestClock.adjust("1 second");
+        assert.deepStrictEqual(a.asked, ["eth_chainId"]);
+        assert.isUndefined(early.pollUnsafe());
+        assert.strictEqual(yield* send, "0x7");
+        assert.deepStrictEqual(a.asked, ["eth_chainId", "eth_chainId", "eth_sendRawTransaction"]);
+        yield* send;
+        assert.lengthOf(a.asked, 4);
+      }).pipe(over(a.connector));
+    }),
+  );
+
   it.effect("a read leaves with the question, and its answer waits for the one of it", () =>
     Effect.gen(function* () {
       const said = yield* Deferred.make<string>();
@@ -174,7 +200,7 @@ describe("the chain of a transport, asked with its first request", () => {
           });
           assert.strictEqual(
             error.message,
-            "The transport custom given for chain 1 is on chain 8453",
+            "The transport custom given for Chain 1 (chain 1) is on chain 8453",
           );
         }
         assert.strictEqual(yield* Eth.chainId(), 8453);
@@ -325,6 +351,22 @@ describe("the question, whoever is the first to ask", () => {
     }),
   );
 
+  for (const [to, skew] of ways) {
+    it.effect(`has all its time, and no more, when the date is set ${to} meanwhile`, () =>
+      Effect.gen(function* () {
+        const a = node(Effect.never, Effect.delay(Effect.succeed("0x7"), "1 second"));
+        const date = yield* dateSet;
+        const [read] = yield* together(a, Eth.blockNumber()).pipe(date.provide);
+        yield* date.by(skew);
+        yield* TestClock.adjust("1 second");
+        yield* TestClock.adjust("28 seconds");
+        assert.isUndefined(failureOf(read!));
+        yield* TestClock.adjust("1 second");
+        assert.strictEqual(failureOf(read!), "Timeout");
+      }),
+    );
+  }
+
   it.effect("nor is the time of the request it sends the one of the first who asked", () =>
     Effect.gen(function* () {
       const a = node(Effect.never);
@@ -461,7 +503,10 @@ describe("the chain of a transport that pushes", () => {
       const error = yield* Eth.subscribe
         .newHeads()
         .pipe(Stream.runDrain, Effect.flip, over(a.connector, 10));
-      assert.strictEqual(error.message, "The transport custom given for chain 10 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 10 (chain 10) is on chain 1",
+      );
       assert.strictEqual(a.subscribed(), 0);
     }),
   );
@@ -476,7 +521,10 @@ describe("the chain of a transport that pushes", () => {
           Effect.flip,
           over(Transport.fallback([a.connector, b.connector]), 10),
         );
-      assert.strictEqual(error.message, "The transport custom given for chain 10 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 10 (chain 10) is on chain 1",
+      );
       assert.strictEqual(b.subscribed(), 0);
     }),
   );
@@ -498,7 +546,10 @@ describe("the chain of a transport that pushes", () => {
       );
       const blocks = yield* Stream.runDrain(Block.watch).pipe(Effect.flip, over(byHand, 10));
       for (const { message } of [heads, blocks]) {
-        assert.strictEqual(message, "The transport custom given for chain 10 is on chain 1");
+        assert.strictEqual(
+          message,
+          "The transport custom given for Chain 10 (chain 10) is on chain 1",
+        );
       }
     }),
   );

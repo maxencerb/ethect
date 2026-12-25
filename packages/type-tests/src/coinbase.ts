@@ -11,9 +11,9 @@ import {
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
 import { TestCoinbase, type TestWallet } from "@ethect/core/testing";
-import { Effect, Layer, type Scope, type Stream } from "effect";
-import { FetchHttpClient, type HttpClient } from "effect/http";
+import { Effect, Layer, type Option, type Scope, type Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 const metadata = { name: "Test dapp", icons: ["https://example.com/icon.png"] };
@@ -45,7 +45,7 @@ const Coinbase = CoinbaseWallet.layer({ metadata, chains: [base, mainnet] }).pip
 
 export const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, CoinbaseWallet.wallets])),
   Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
   Layer.provide(FetchHttpClient.layer),
@@ -59,7 +59,7 @@ export const everything = CoinbaseWallet.layer({
   chains: [base],
   url: "https://keys.example.com/connect",
   loadTimeout: "10 seconds",
-});
+}).pipe(Layer.provide(FetchHttpClient.layer));
 
 export const renamed = CoinbaseWallet.wallets.pipe(
   Wallets.map((wallet) => ({ ...wallet, name: "Passkey wallet" })),
@@ -74,10 +74,11 @@ CoinbaseWallet.layer({ chains: [base] });
 expectType<
   Same<
     typeof CoinbaseWallet.blocked,
-    Stream.Stream<CoinbaseWallet.Blocked | undefined, never, CoinbaseWallet.CoinbaseWallet>
+    Stream.Stream<Option.Option<CoinbaseWallet.Blocked>, never, CoinbaseWallet.CoinbaseWallet>
   >
 >();
 expectType<Same<CoinbaseWallet.Blocked["open"], Effect.Effect<void>>>();
+expectType<Same<CoinbaseWallet.Blocked["message"], string>>();
 expectType<
   Same<
     typeof CoinbaseWallet.provider,

@@ -1,115 +1,195 @@
 import { assert } from "@effect/vitest";
-import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Schedule } from "effect";
-import { Socket } from "effect/socket";
+import { ConfigProvider, Effect, Fiber, Layer, type ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
-import { anvil as local } from "../../src/chains.ts";
-import { type Address, Call, Erc20, Transport, TransportError } from "../../src/index.ts";
+import { anvil as local, base } from "../../src/chains.ts";
+import { Address, Call, Transport, TransportError, Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { anvil, everyTransport } from "../harness/anvil.ts";
-import * as Counting from "../harness/counting.ts";
-import { setup } from "../tx/kit.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
+import { programs } from "../harness/page.ts";
+import { Alice } from "../signer/local/kit.ts";
+import { quickly } from "../tx/kit.ts";
 
-// The read of `guides/transports`, run as the page has it. Only what surrounds it differs:
-// the node is the one of the harness, and the token is the fixture, of which a thousand
-// were minted.
+// The files of `guides/transports`, taken from the page, and the lines of its table of failures. The
+// page names mainnet: here it is the chain of the node of the test.
 
-// --- the page ---------------------------------------------------------------------------------
+const chains = `export * from "../../../src/chains.ts";
+export { anvil as mainnet } from "../../../src/chains.ts";`;
 
-/**
- * `supply.ts`: a read of a contract. It names no node: it runs over any transport. The page
- * writes the token as a constant: here it is the one the test deployed.
- */
-const supplyOf = (USDC: Address.Address) => Erc20(USDC).totalSupply();
+const environment = (variables: Record<string, string>) =>
+  Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(variables)));
 
-/** "What a transport does by default": two seconds for a call, and no second try. */
-const quick = <A, E, R>(supply: Effect.Effect<A, E, R>) =>
-  supply.pipe(
-    Effect.provideService(Transport.Timeout, "2 seconds"),
-    Effect.provideService(Transport.Retries, { when: () => false }),
+type Node = Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain>;
+
+const node = Effect.map(
+  programs<{ readonly Node: Node }>("guides/transports", ["node.ts"], chains),
+  ({ Node }) => Node,
+);
+
+const FIRST = "https://first.example";
+const SECOND = "https://second.example";
+const both = environment({ RPC_URL: FIRST, BACKUP_RPC_URL: SECOND });
+
+/** Two nodes at the URLs of the page, in front of the one of the test. `how` says what each does. */
+const gateways = (how: (url: string, body: string) => "answers" | "away" | "loses its answer") =>
+  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
+    Effect.provide(
+      MockFetch.make(({ url, body }) =>
+        Effect.gen(function* () {
+          const does = how(url, body);
+          if (does === "away") return yield* Effect.fail("no connection");
+          const headers = { "content-type": "application/json" };
+          const answer = yield* Effect.promise(() =>
+            fetch(httpUrl, { method: "POST", headers, body }),
+          );
+          return does === "answers" ? answer : new Response("Bad Gateway", { status: 502 });
+        }),
+      ),
+    ),
   );
 
-/** The same section: up to 8 tries more, for a job that runs at night. */
-const Stubborn = Layer.succeed(Transport.Retries, {
-  schedule: Schedule.max([Schedule.exponential("500 millis"), Schedule.recurs(8)]),
-});
-
-// --- what surrounds it ------------------------------------------------------------------------
-
-/** The token of the test, with its supply. */
-const deployed = Effect.map(setup, ({ token }) => token);
-
 everyTransport("guides/transports: the program does not change", (it) => {
-  it.effect("supply.ts gives the same answer, whatever carries it", () =>
+  it.effect("the number of the block, whatever carries it", () =>
     Effect.gen(function* () {
-      const supply = supplyOf(yield* deployed);
-      assert.strictEqual(yield* supply, 1000n);
+      assert.strictEqual(yield* Call.blockNumber, yield* Eth.blockNumber());
     }),
   );
 });
 
 anvil("guides/transports", (it) => {
-  it.effect("provide it once: one runtime runs every effect, over one WebSocket", () =>
+  it.effect("height.ts: a node that is down is said, and the program goes on", () =>
     Effect.gen(function* () {
-      const supply = supplyOf(yield* deployed);
-      const node = yield* AnvilNode.AnvilNode;
-      const WebSocket = Transport.layer(local.pipe(Transport.webSocket(node.wsUrl))).pipe(
-        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+      const { height } = yield* programs<{ readonly height: typeof Call.blockNumber }>(
+        "guides/transports",
+        ["height.ts"],
       );
-      // One runtime, one connection, for as long as the app lives.
-      const runtime = ManagedRuntime.make(WebSocket);
-      const total = yield* Effect.promise(() => runtime.runPromise(supply));
-      const block = yield* Effect.promise(() => runtime.runPromise(Call.blockNumber));
-      assert.strictEqual(total, 1000n);
-      assert.strictEqual(block, yield* Eth.blockNumber());
-      // when the app shuts down: closes the connection
+      assert.strictEqual(yield* height, yield* Eth.blockNumber());
+      const down = Transport.layer(local.pipe(Transport.http(FIRST)));
+      const said = yield* height.pipe(Effect.provide(down), yield* gateways(() => "away"));
+      assert.strictEqual<unknown>(said, "The node is away");
+    }),
+  );
+
+  it.effect("node.ts: the second node answers when the first is away", () =>
+    Effect.gen(function* () {
+      const Node = yield* node;
+      const asked: Array<string> = [];
+      const height = yield* Call.blockNumber.pipe(
+        Effect.provide(Node),
+        both,
+        yield* gateways((url) => {
+          asked.push(url);
+          return url.startsWith(FIRST) ? "away" : "answers";
+        }),
+      );
+      assert.strictEqual(height, yield* Eth.blockNumber());
+      assert.isTrue(asked[0]!.startsWith(FIRST));
+      assert.isTrue(asked.some((url) => url.startsWith(SECOND)));
+    }),
+  );
+
+  it.effect("node.ts: a payment that reached both nodes is paid once", () =>
+    Effect.gen(function* () {
+      const Node = yield* node;
+      const sentTo: Array<string> = [];
+      const nobody = Address.makeUnsafe("0x00000000000000000000000000000000000b0b00");
+      const receipt = yield* Tx.send({ to: nobody, value: 7n }).pipe(
+        Effect.provide(Alice),
+        Effect.provide(Node),
+        both,
+        // the first node takes the payment, and its answer is lost
+        yield* gateways((url, body) => {
+          if (!body.includes("eth_sendRawTransaction")) return "answers";
+          sentTo.push(new URL(url).origin);
+          return url.startsWith(FIRST) ? "loses its answer" : "answers";
+        }),
+      );
+      assert.strictEqual(receipt.status, "success");
+      assert.deepStrictEqual(sentTo.slice(0, 2), [FIRST, SECOND]);
+      assert.strictEqual(yield* Eth.getBalance(nobody, "latest"), 7n);
+    }).pipe(quickly),
+  );
+
+  it.effect("node.ts: a variable that is not set stops the program, and is named", () =>
+    Effect.gen(function* () {
+      const Node = yield* node;
+      const { httpUrl } = yield* AnvilNode.AnvilNode;
+      const error = yield* Call.blockNumber.pipe(
+        Effect.provide(Node),
+        environment({ RPC_URL: httpUrl }),
+        Effect.flip,
+      );
+      assert.strictEqual(error._tag, "TransportUnknownChain");
+      assert.include(error.message, "BACKUP_RPC_URL");
+    }),
+  );
+
+  it.effect("a node of another chain gives no answer, and its URL is in no failure", () =>
+    Effect.gen(function* () {
+      const { httpUrl } = yield* AnvilNode.AnvilNode;
+      const error = yield* Call.blockNumber.pipe(
+        Effect.provide(Transport.layer(base.pipe(Transport.httpFromEnv("RPC_URL")))),
+        Effect.provide(FetchHttpClient.layer),
+        environment({ RPC_URL: httpUrl }),
+        Effect.flip,
+      );
+      assert(error._tag === "TransportError", error._tag);
+      assert.strictEqual(error.reason._tag, "WrongChain");
+      assert.include(error.message, "<redacted:RPC_URL>");
+      assert.notInclude(error.message, httpUrl);
+    }),
+  );
+
+  it.effect("runtime.ts: one runtime runs every effect, over one WebSocket", () =>
+    Effect.gen(function* () {
+      const { wsUrl } = yield* AnvilNode.AnvilNode;
+      // the runtime reads its variable from the environment of the process, as in an app
+      const { runtime } = yield* programs<{
+        readonly runtime: ManagedRuntime.ManagedRuntime<Transport.Transport | Call.Reader, unknown>;
+      }>("guides/transports", ["runtime.ts"], chains, {}, (code) =>
+        code.replace(`webSocketFromEnv("WS_URL")`, `webSocket("${wsUrl}")`),
+      );
+      const height = yield* Eth.blockNumber();
+      const read = Effect.promise(() => runtime.runPromise(Call.blockNumber));
+      assert.deepStrictEqual([yield* read, yield* read], [height, height]);
       yield* Effect.promise(() => runtime.dispose());
     }),
   );
 
-  it.effect("the settings of one call: a node that answers is asked once", () =>
+  it.effect.each([
+    { reason: "Unreachable", times: 4 },
+    { reason: "Timeout", times: 1 },
+  ] as const)("a read that ends in $reason is asked $times times", ({ reason, times }) =>
     Effect.gen(function* () {
-      const supply = supplyOf(yield* deployed);
-      const counting = Counting.make();
-      assert.strictEqual(yield* quick(supply).pipe(counting.provide), 1000n);
-      assert.strictEqual(counting.count("eth_call"), 1);
-    }),
-  );
-
-  it.effect(
-    "a node that is not there is asked four times by default, once or nine if one says",
-    () =>
-      Effect.gen(function* () {
-        const supply = supplyOf(yield* deployed);
-        /** How many times a node that is away is asked the read. */
-        const asked = <R>(of: Effect.Effect<unknown, unknown, R>, waited: Duration.Input) =>
-          Effect.gen(function* () {
-            const down = new TransportError.TransportError({
-              reason: { _tag: "Unreachable" },
-              message: "The node is away",
-            });
-            let calls = 0;
-            const Away = Transport.layer(
-              local.pipe(
-                Transport.fromLayer(
-                  Layer.succeed(Transport.Transport)({
-                    request: (method) =>
-                      Effect.suspend(() => {
-                        if (method === "eth_call") calls++;
-                        return Effect.fail(down);
-                      }),
-                  }),
-                ),
-              ),
-            );
-            const reading = yield* of.pipe(Effect.provide(Away), Effect.flip, Effect.forkChild);
-            yield* TestClock.adjust(waited);
-            assert.strictEqual(yield* Fiber.join(reading), down);
-            return calls;
-          }).pipe(Effect.provide(TestClock.layer()));
-        assert.strictEqual(yield* asked(supply, "3 seconds"), 4);
-        assert.strictEqual(yield* asked(quick(supply), 0), 1);
-        assert.strictEqual(yield* asked(supply.pipe(Effect.provide(Stubborn)), "3 minutes"), 9);
-      }),
+      const down = new TransportError.TransportError({
+        reason: { _tag: reason },
+        message: "The node is away",
+      });
+      let calls = 0;
+      const Away = Transport.layer(
+        local.pipe(
+          Transport.fromLayer(
+            Layer.succeed(Transport.Transport)({
+              request: (method) =>
+                Effect.suspend(() => {
+                  if (method === "eth_blockNumber") calls++;
+                  return Effect.fail(down);
+                }),
+            }),
+          ),
+        ),
+      );
+      const reading = yield* Eth.blockNumber().pipe(
+        Effect.provide(Away),
+        Effect.flip,
+        Effect.forkChild,
+      );
+      // 250 ms, 500 ms and 1 s, each a fifth longer at the most
+      yield* TestClock.adjust("2100 millis");
+      assert.strictEqual(yield* Fiber.join(reading), down);
+      assert.strictEqual(calls, times);
+    }).pipe(Effect.provide(TestClock.layer())),
   );
 });

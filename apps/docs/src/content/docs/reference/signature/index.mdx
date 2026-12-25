@@ -5,7 +5,7 @@ description: Checks a signature. Signature.recover gives the address whose key s
 
 Checks a signature: who signed a message, typed data or a digest, and whether an account did.
 
-```ts {21-25}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Hex, Signature, Transport } from "@ethect/core";
@@ -73,10 +73,11 @@ that signature is its own.
 | [`Signature.toHex(signature)`](/reference/signature/from-hex/#tohex) | function | Writes `r`, `s` and `yParity` as 65 bytes. |
 | [`Signature.toCompact(signature)`](/reference/signature/to-compact/) | function | Writes them as 64 bytes (EIP-2098). |
 | [`Signature.fromCompact(compact)`](/reference/signature/to-compact/#fromcompact), [`Signature.fromCompactResult`](/reference/signature/to-compact/#fromcompactresult) | function | Reads those 64 bytes, as an `Effect` or as a `Result`. |
+| [`Signature.fromDer(der)`](/reference/signature/from-der/), [`Signature.fromDerResult`](/reference/signature/from-der/#fromderresult) | function | Reads a signature in DER, as a KMS writes it, and gives its 64 bytes. |
 | [`Signature.hashMessage(message)`](/reference/signature/hash-message/) | function | The digest a signer signs for a message (EIP-191). |
 | [`Signature.hashTypedData(data)`](/reference/signature/hash-message/#hashtypeddata) | function | The digest a signer signs for typed data (EIP-712). |
 | [`Signature.Signature`](/reference/signature/from-hex/#signature) | type | `r`, `s` and `yParity`. |
-| [`Signature.Error`](#failures) | error | What `recover*`, `hash*`, `fromHex` and `fromCompact` fail with. Its `_tag` is `"SignatureError"`. |
+| [`Signature.Error`](#failures) | error | What `recover*`, `hash*` and `from*` fail with. Its `_tag` is `"SignatureError"`. |
 
 ## A signature
 
@@ -98,7 +99,8 @@ Every function takes a signature in either form:
 
 ### 64 bytes
 
-A signature of 64 bytes is `r ‖ s`: what a KMS or an HSM gives, and what
+A signature of 64 bytes is `r ‖ s`: what an HSM gives, what
+[`Signature.fromDer`](/reference/signature/from-der/) reads in the answer of a KMS, and what
 [`Signer.fromSign`](/reference/signer/from-sign/) takes. It does not say which of two keys
 signed.
 
@@ -112,10 +114,10 @@ no failure. Read a compact signature with
 
 ## Failures
 
-`recover*`, `hash*`, `fromHex` and `fromCompact` fail with `Signature.Error`. It has a
+`recover*`, `hash*` and `from*` fail with `Signature.Error`. It has a
 `message`, which says what was wrong: the bytes are no signature, no key gave them, or what was signed cannot be hashed.
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Signature, type Hex } from "@ethect/core";
 

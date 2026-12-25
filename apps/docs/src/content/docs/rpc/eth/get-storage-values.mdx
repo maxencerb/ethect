@@ -8,7 +8,7 @@ asked.
 
 ## Usage
 
-```ts {18}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -49,7 +49,7 @@ transport out.
 
 Give one entry per contract. The result has the same keys.
 
-```ts {14-17}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -74,7 +74,7 @@ const values = Eth.getStorageValues(
 An `Address` is lowercase, and so are the keys of the result: index with the address you
 asked with.
 
-```ts {14-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -109,7 +109,7 @@ For each address asked, the values of its slots as 32-byte
 The slots to read, by contract. A slot may be written short: `"0x1"` is sent as the 32-byte
 word of slot 1.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -127,7 +127,7 @@ const values = Eth.getStorageValues({ [CONTRACT]: ["0x0", "0x1"] }, "latest");
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {11}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -157,7 +157,7 @@ const before = Eth.getStorageValues({ [CONTRACT]: [slot0] }, 1n);
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

@@ -16,6 +16,7 @@ import {
 } from "viem";
 import { verifyHash } from "viem/actions";
 import * as Message from "../../src/crypto/Message.ts";
+import * as Account1271 from "../../src/crypto/signature/account.ts";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import {
   Address,
@@ -31,7 +32,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as Account from "../fixtures/contracts/SmartAccount.ts";
 import * as Factory from "../fixtures/contracts/SmartAccountFactory.ts";
-import { anvil } from "../harness/anvil.ts";
+import { oneAnvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Refusing from "../harness/refusing.ts";
@@ -126,7 +127,7 @@ const calls = (counting: ReturnType<typeof Counting.make>) =>
     .filter(({ method }) => method === "eth_call")
     .map(({ params }) => (params as ReadonlyArray<{ readonly to?: string }>)[0]?.to);
 
-anvil("Signature.verify on a node", (it) => {
+oneAnvil("Signature.verify on a node", (it) => {
   it.effect("says yes to the signature of a key, without asking the node", () =>
     Effect.gen(function* () {
       const { ofAlice } = yield* world;
@@ -214,6 +215,86 @@ anvil("Signature.verify on a node", (it) => {
         signature: ofAlice,
       });
       assert.isFalse(yield* Signature.verifyMessage({ ...claim, signature: broken }));
+    }),
+  );
+
+  it.effect("asks a deployed account as it is, whatever call comes with the signature", () =>
+    Effect.gen(function* () {
+      const { deployed, wrapped, ofAlice, ofBob } = yield* world;
+      const calling = (data: Hex.Hex, signature: Hex.Hex) =>
+        serializeErc6492Signature({ address: deployed, data, signature });
+      const toBob = encodeFunctionData({
+        abi: Account.abi,
+        functionName: "setOwner",
+        args: [bob.address],
+      });
+      // bob signs for an account he does not own, with a call that would give it to him first
+      const theirs = calling(toBob, ofBob);
+      const data = permit;
+      const typed = calling(toBob, yield* Signer.signTypedData(data).pipe(as(bob)));
+      const claim = { address: deployed, message };
+      for (const signature of [theirs, calling(toBob, theirs), calling("0x", theirs)]) {
+        assert.isFalse(yield* Signature.verifyMessage({ ...claim, signature }));
+        assert.isFalse(yield* Signature.verify({ address: deployed, digest, signature }));
+      }
+      assert.isFalse(yield* Signature.verifyTypedData({ ...claim, data, signature: typed }));
+
+      // a wallet can go on saying how to deploy an account that is there, and it is asked once
+      for (const signature of [wrapped(ofAlice), calling("0xdeadbeef", ofAlice)]) {
+        const counting = Counting.make();
+        assert.isTrue(
+          yield* Signature.verifyMessage({ ...claim, signature }).pipe(counting.provide),
+        );
+        const asked = counting.requests.map(({ method }) => method);
+        assert.deepStrictEqual(asked, ["eth_getCode", "eth_call"]);
+        assert.deepStrictEqual(
+          calls(counting).map((to) => to?.toLowerCase()),
+          [deployed],
+        );
+      }
+    }),
+  );
+
+  it.effect("looks for the account at the block piped with Call.block", () =>
+    Effect.gen(function* () {
+      const { factory, notDeployed, wrapped, ofAlice, ofBob } = yield* world;
+      const before = yield* Eth.blockNumber();
+      const signature = wrapped(ofAlice);
+      yield* send(
+        factory,
+        encodeFunctionData({
+          abi: Factory.abi,
+          functionName: "deploy",
+          args: [alice.address, salt],
+        }),
+      );
+      yield* send(
+        notDeployed,
+        encodeFunctionData({ abi: Account.abi, functionName: "setOwner", args: [bob.address] }),
+      );
+      const claim = { address: notDeployed, message };
+      const signed = Signature.verifyMessage({ ...claim, signature });
+      // it was not there, and would have been alice's
+      const counting = Counting.make();
+      assert.isTrue(yield* signed.pipe(Call.block(before), counting.provide));
+      assert.deepStrictEqual(calls(counting), [undefined]);
+      // it is there, and is bob's
+      assert.isFalse(yield* signed);
+      assert.isTrue(yield* Signature.verifyMessage({ ...claim, signature: wrapped(ofBob) }));
+    }),
+  );
+
+  it.effect("says no to bytes that end as a signature with a call and hold none", () =>
+    Effect.gen(function* () {
+      const { deployed, notDeployed } = yield* world;
+      const word = (digits: string) => digits.padStart(64, "0");
+      const far = word("1") + word("f".repeat(64)) + word("f".repeat(64));
+      for (const address of [deployed, notDeployed]) {
+        for (const body of ["", "ab", word("40"), far]) {
+          const signature: Hex.Hex = `0x${body}${"6492".repeat(16)}`;
+          assert.isFalse(yield* Signature.verifyMessage({ address, message, signature }), body);
+        }
+      }
     }),
   );
 
@@ -326,6 +407,66 @@ anvil("Signature.verify on a node", (it) => {
     }),
   );
 
+  it.effect("says no for an account that crashes, and asks the node once more", () =>
+    Effect.gen(function* () {
+      const { deployed, wrapped, ofAlice } = yield* world;
+      const crashes = {
+        "an opcode that does not exist": "0xfe",
+        "a loop with no end": "0x5b600056",
+        "nothing on the stack": "0x01",
+        "a jump to nowhere": "0x600056",
+      } as const;
+      for (const [name, code] of Object.entries(crashes)) {
+        yield* Anvil.setCode(deployed, code);
+        for (const signature of [ofAlice, "0x", wrapped(ofAlice)] as const) {
+          const counting = Counting.make();
+          const claim = { address: deployed, message, signature };
+          assert.isFalse(
+            yield* Signature.verifyMessage(claim).pipe(counting.provide),
+            `${name}: ${signature}`,
+          );
+          const asked = signature === ofAlice ? [undefined] : [deployed, undefined];
+          assert.deepStrictEqual(
+            calls(counting).map((to) => to?.toLowerCase()),
+            asked,
+          );
+        }
+      }
+    }),
+  );
+
+  it.effect("tells a call that ends well from one that reverts or crashes", () =>
+    Effect.gen(function* () {
+      const { deployed } = yield* world;
+      const ended = (code: Hex.Hex, data: Hex.Hex = "0x") =>
+        Effect.andThen(
+          Anvil.setCode(deployed, code),
+          Eth.call({ data: Account1271.attempt(deployed, data) }, "latest"),
+        );
+      assert.strictEqual(yield* ended("0x00"), "0x01");
+      assert.strictEqual(yield* ended("0x"), "0x01");
+      assert.strictEqual(yield* ended("0x60006000fd"), "0x00");
+      assert.strictEqual(yield* ended("0xfe"), "0x00");
+      // ends well for the 32 bytes `5c…5c` alone, and crashes when it is sent anything else
+      const picky = `0x7f${"5c".repeat(32)}5f3514602857fe5b36602014603157fe5b00` as const;
+      assert.strictEqual(yield* ended(picky, `0x${"5c".repeat(32)}`), "0x01");
+      assert.strictEqual(yield* ended(picky, `0x${"5c".repeat(33)}`), "0x00");
+      assert.strictEqual(yield* ended(picky), "0x00");
+    }),
+  );
+
+  it.effect("fails when the node does not say whether the account is there", () =>
+    Effect.gen(function* () {
+      const { deployed, wrapped, ofAlice } = yield* world;
+      const claim = { address: deployed, message, signature: wrapped(ofAlice) };
+      const failure = yield* Signature.verifyMessage(claim).pipe(
+        Refusing.over({ methods: ["eth_getCode"] }),
+        Effect.flip,
+      );
+      assert.strictEqual(failure._tag, "RpcError");
+    }),
+  );
+
   it.effect("answers as viem does, and its validator as viem's: a key, ERC-1271 and ERC-6492", () =>
     Effect.gen(function* () {
       const { factory, deployed, notDeployed, wrapped, ofAlice, ofBob } = yield* world;
@@ -359,7 +500,6 @@ anvil("Signature.verify on a node", (it) => {
         ["not deployed, the signature of another", notDeployed, wrapped(ofBob), false],
         ["not deployed, and nothing says how", notDeployed, ofAlice, false],
         ["deployed, with a wrapper all the same", deployed, wrapped(ofAlice), true],
-        ["deployed and not ready, with what makes it ready", ofSomeoneElse, prepared, true],
         ["deployed and not ready, alone", ofSomeoneElse, ofAlice, false],
       ];
       for (const [name, address, signature, expected] of cases) {
@@ -372,6 +512,13 @@ anvil("Signature.verify on a node", (it) => {
         assert.strictEqual(yield* ours(address, digest, signature), onChain, `our code: ${name}`);
         assert.strictEqual(yield* viems(address, digest, signature), onChain, `its code: ${name}`);
       }
+      // An account that is there is asked as it is. The validators, and viem, make the call that
+      // comes with the signature first, and it hands them the account.
+      const claim = { address: ofSomeoneElse, digest, signature: prepared };
+      assert.isFalse(yield* Signature.verify(claim));
+      assert.isTrue(yield* viemSays(ofSomeoneElse, digest, prepared));
+      assert.isTrue(yield* ours(ofSomeoneElse, digest, prepared));
+      assert.isTrue(yield* viems(ofSomeoneElse, digest, prepared));
       // none of it changed the chain
       assert.strictEqual(yield* Eth.getCode(notDeployed, "latest"), "0x");
     }),
@@ -409,11 +556,10 @@ anvil("Signature.verify on a node", (it) => {
       );
       for (const signature of [...short, ...whole]) {
         for (const address of [...precompiles, half]) {
-          const signed = yield* Signature.verifyMessage({ address, message, signature }).pipe(
-            // a precompile given what it does not take: the node fails, and says yes to nothing
-            Effect.catchTag("RpcError", () => Effect.succeed(false)),
+          assert.isFalse(
+            yield* Signature.verifyMessage({ address, message, signature }),
+            `${address} ${signature}`,
           );
-          assert.isFalse(signed, `${address} ${signature}`);
         }
         assert.isTrue(yield* Signature.verifyMessage({ address: yes, message, signature }));
       }

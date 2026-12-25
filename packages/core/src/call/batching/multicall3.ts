@@ -12,6 +12,7 @@ import { array } from "../../abi/types/array.ts";
 import { bool } from "../../abi/types/elementary.ts";
 import { address as target, bytes } from "../../abi/types/hex.ts";
 import { tuple } from "../../abi/types/tuple.ts";
+import { amongCalls } from "../../contract/internal/asked.ts";
 import { unknown } from "../../contract/internal/revert.ts";
 import { selectorOf, signatureOf } from "../../contract/internal/signature.ts";
 import type * as Revert from "../../contract/Revert.ts";
@@ -44,7 +45,7 @@ export const aggregate = (
       Uint8Array,
       AbiError
     >,
-    (encoded) => Hex.concat(aggregate3, Hex.fromBytes(encoded)),
+    (encoded) => Hex.concat([aggregate3, Hex.fromBytes(encoded)]),
   );
 
 /**
@@ -65,7 +66,7 @@ export const outcomesOf = (
       return outcomes.length === count
         ? Result.succeed(
             outcomes.map(([success, bytes]) =>
-              success ? Exit.succeed(bytes) : Exit.fail(unknown(bytes)),
+              success ? Exit.succeed(bytes) : Exit.fail(amongCalls(unknown(bytes), count)),
             ),
           )
         : Result.fail(

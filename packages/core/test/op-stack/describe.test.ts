@@ -57,7 +57,9 @@ describe("Deposit.describe", () => {
   });
 
   it("takes each word of the bridge for the deposit after it, and for that one alone", () => {
-    const logs = [message, ofBridge(l1StandardBridge, 7n), message, message];
+    const logs = [message, ofBridge(l1StandardBridge, 7n), message, message].map(
+      (log, logIndex) => ({ ...log, logIndex }),
+    );
     const moved = Deposit.describe(base, { logs });
     assert.deepStrictEqual(
       moved.map(({ _tag }) => _tag),
@@ -116,8 +118,8 @@ describe("Withdrawal.describe", () => {
   });
   /** A message of the L2 to the L1, by the messenger. */
   const relayed = (sender: Address.Address, value: bigint, message: Hex.Hex) =>
-    Fn.encode(Messages.relayMessage(1n, sender, here, value, 0n, message));
-  const released = Fn.encode(Messages.finalizeBridgeERC20(there, here, alice, bob, 5n, "0x"));
+    Fn.encodeCall(Messages.relayMessage(1n, sender, here, value, 0n, message));
+  const released = Fn.encodeCall(Messages.finalizeBridgeERC20(there, here, alice, bob, 5n, "0x"));
 
   it.effect("tells a token: the one of the L2 leaves, the one of the L1 arrives", () =>
     Effect.gen(function* () {
@@ -141,7 +143,7 @@ describe("Withdrawal.describe", () => {
         to: there,
         amount: 5n,
       });
-      const given = yield* Fn.encode(Messages.finalizeBridgeETH(alice, bob, 5n, "0x"));
+      const given = yield* Fn.encodeCall(Messages.finalizeBridgeETH(alice, bob, 5n, "0x"));
       const data = yield* relayed(bridge, 5n, given);
       assert.deepStrictEqual(Withdrawal.describe(withdrawal(messenger, data, 5n)), {
         _tag: "Ether",

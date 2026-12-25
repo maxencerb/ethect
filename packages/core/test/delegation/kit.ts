@@ -66,7 +66,7 @@ export const found = (pending: Tx.Transactions) =>
 
 /** What an account delegates to, or `undefined`. */
 export const delegateOf = (account: Address.Address) =>
-  Effect.map(Delegation.of(account), (delegate: Option.Option<Address.Address>) =>
+  Effect.map(Delegation.get(account), (delegate: Option.Option<Address.Address>) =>
     delegate._tag === "Some" ? delegate.value : undefined,
   );
 

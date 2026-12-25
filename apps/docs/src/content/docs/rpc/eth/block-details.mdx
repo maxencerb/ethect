@@ -29,7 +29,7 @@ an [`Effect`](/rpc/method/#calling-a-method) of the type in the table, which fai
 Returns the header of a block by number or tag: the block without its transactions, uncles and
 withdrawals.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -49,7 +49,7 @@ const baseFee = Effect.gen(function* () {
 
 Returns the header of a block by its hash.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -68,7 +68,7 @@ const parent = Effect.gen(function* () {
 
 Returns how many transactions a block has, by number or tag.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -88,7 +88,7 @@ const count = Eth.getBlockTransactionCountByNumber("latest").pipe(
 
 Returns how many transactions a block has, by block hash.
 
-```ts {4-6}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -106,7 +106,7 @@ const count = Eth.getBlockTransactionCountByHash(
 Returns how many uncles a block has, by number or tag. It is always `0` for a block mined
 since the merge.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -116,14 +116,14 @@ const uncles = Eth.getUncleCountByBlockNumber(15_000_000n);
 - **JSON-RPC:** `eth_getUncleCountByBlockNumber`
 - **Parameters:** `block` ([`BlockId.NumberOrTag`](/rpc/types/block-id/)).
 - **Returns:** `number`, or `null`.
-- For a block it does not have, anvil 1.9 does not answer `null`: the call fails with an
+- For a block it does not have, anvil 1.11 does not answer `null`: the call fails with an
   `RpcError` whose reason is `ResourceNotFound`.
 
 ## getUncleCountByBlockHash
 
 Returns how many uncles a block has, by block hash.
 
-```ts {4-6}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -135,14 +135,14 @@ const uncles = Eth.getUncleCountByBlockHash(
 - **JSON-RPC:** `eth_getUncleCountByBlockHash`
 - **Parameters:** `blockHash` ([`Hash`](/reference/primitives/hash/)).
 - **Returns:** `number`, or `null`.
-- For a hash no block has, anvil 1.9 does not answer `null`: the call fails with an `RpcError`
+- For a hash no block has, anvil 1.11 does not answer `null`: the call fails with an `RpcError`
   whose reason is `ResourceNotFound`.
 
 ## getUncleByBlockNumberAndIndex
 
 Returns one uncle of a block, by the number or tag of the block and the position of the uncle.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -161,7 +161,7 @@ const uncle = Eth.getUncleByBlockNumberAndIndex(15_000_000n, 0).pipe(
 
 Returns one uncle of a block, by the hash of the block and the position of the uncle.
 
-```ts {4-7}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -181,7 +181,7 @@ const uncle = Eth.getUncleByBlockHashAndIndex(
 
 Returns what a block read and wrote, account by account, as defined by EIP-7928.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -201,9 +201,9 @@ const touched = Effect.gen(function* () {
   for an error, `-32001`: an `RpcError` with the reason `ResourceNotFound`. anvil gives `null`.
 - A node may keep the lists of recent blocks only. For an older one it fails with
   `PrunedHistoryUnavailable`, `4444`.
-- For a block above its head, anvil 1.9 fails with an `RpcError` whose reason is
+- For a block above its head, anvil 1.11 fails with an `RpcError` whose reason is
   `InvalidParams`.
-- anvil 1.9 started with `--hardfork amsterdam` sends storage slots and values in a short form
+- anvil 1.11 started with `--hardfork amsterdam` sends storage slots and values in a short form
   (`"0x7"`). They are read as 32-byte words.
 
 ## Behavior

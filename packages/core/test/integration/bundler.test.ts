@@ -8,7 +8,7 @@ import { Delegation, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, BundlerRpc, Eth } from "../../src/rpc.ts";
 import { TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
-import { bob, ether, key, setup } from "../erc4337/kit.ts";
+import { bob, ether, key, sentTo, setup } from "../erc4337/kit.ts";
 import { deploySimple, simple } from "../erc4337/simple.ts";
 import { initCode } from "../harness/entryPoints.ts";
 import { deploy } from "../harness/deploy.ts";
@@ -28,13 +28,12 @@ const bundlerUrl = process.env["ETHECT_BUNDLER_URL"];
 const versions = (process.env["ETHECT_BUNDLER_VERSIONS"] ?? "0.6,0.7,0.8").split(",");
 
 const Node = Transport.layer(anvil.pipe(Transport.http(url)));
-const Http = FetchHttpClient.layer;
 
 /** An answer of the bundler, once it listens. */
 const up = Effect.retry(BundlerRpc.supportedEntryPoints(), Schedule.spaced("1 second")).pipe(
   Effect.timeout("45 seconds"),
   Effect.provide(Transport.layer(anvil.pipe(Transport.http(bundlerUrl ?? "")))),
-  Effect.provide(Http),
+  Effect.provide(FetchHttpClient.layer),
 );
 
 /** The entry points, the contracts of the accounts and a token, once for every test. */
@@ -52,7 +51,7 @@ const contracts = Effect.gen(function* () {
 
 const Live = Bundler.layer(anvil.pipe(Transport.http(bundlerUrl ?? ""))).pipe(
   Layer.provideMerge(Node),
-  Layer.provideMerge(Http),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const said: Array<string> = [];
@@ -63,7 +62,7 @@ const refusal = <A, E, R>(name: string, sending: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(sending);
     assert.instanceOf(error, Signer.Error);
-    const refused = Option.getOrThrow(UserOperation.refused(error));
+    const refused = Option.getOrThrow(UserOperation.reasonOf(error));
     yield* note(`${name}: ${refused.reason._tag} ${refused.code ?? "-"} ${refused.message}`);
     return refused;
   });
@@ -150,7 +149,7 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
         return Effect.gen(function* () {
           const me = yield* Effect.provide(twice, Mine);
           assert.deepStrictEqual(
-            yield* Delegation.of(me),
+            yield* Delegation.get(me),
             Option.some(Delegation.simple7702.address),
           );
         });
@@ -211,7 +210,7 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
       const operation = yield* UserOperation.prepare(account, [mint]);
       const again = { ...operation, nonce: operation.nonce - 1n };
       const spent = yield* UserOperation.sign(account, again).pipe(
-        Effect.flatMap((signed) => UserOperation.send(EntryPoint.v06, signed)),
+        Effect.flatMap((signed) => sentTo(EntryPoint.v06, signed)),
         Effect.flip,
       );
       assert(spent._tag === "UserOperationRefused");
@@ -221,8 +220,8 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
       assert.strictEqual(spent.reason._tag, "Nonce");
       // and given twice before a block: known already
       const signed = yield* UserOperation.sign(account, operation);
-      const hash = yield* UserOperation.send(EntryPoint.v06, signed);
-      assert.strictEqual(yield* UserOperation.send(EntryPoint.v06, signed), hash);
+      const hash = yield* sentTo(EntryPoint.v06, signed);
+      assert.strictEqual(yield* sentTo(EntryPoint.v06, signed), hash);
     }).pipe(Effect.provide(Live)),
   );
 

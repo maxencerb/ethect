@@ -11,7 +11,7 @@ import { address, bytes } from "../../abi/types/hex.ts";
 import { uint32, uint64, uint8, uint256 } from "../../abi/types/integers.ts";
 import { struct } from "../../abi/types/struct.ts";
 import { all } from "../../call/all.ts";
-import type { Reader } from "../../call/Call.ts";
+import type * as Call from "../../call/Call.ts";
 import * as Contract from "../../contract/Contract.ts";
 import * as Fn from "../../contract/Fn.ts";
 import type { _ } from "../../internal/names.ts";
@@ -29,23 +29,24 @@ const found = struct({
   extraData: bytes,
 });
 
+/** The list of the games. */
 export const Factory = Contract.make({
-  gameCount: Fn.view()("gameCount", { inputs: [], output: uint256 }),
+  gameCount: Fn.view("gameCount", { outputs: uint256 }),
   gameAtIndex: Fn.view<[index: _]>()("gameAtIndex", {
     inputs: [uint256],
     outputs: { gameType: uint32, timestamp: uint64, proxy: address },
   }),
   findLatestGames: Fn.view<[gameType: _, start: _, count: _]>()("findLatestGames", {
     inputs: [uint32, uint256, uint256],
-    output: array(found),
+    outputs: array(found),
   }),
 });
 
 const trust = <const Name extends string>(name: Name) =>
-  Fn.view<[game: _]>()(name, { inputs: [address], output: bool });
+  Fn.view<[game: _]>()(name, { inputs: [address], outputs: bool });
 
 export const Registry = Contract.make({
-  respectedGameType: Fn.view()("respectedGameType", { inputs: [], output: uint32 }),
+  respectedGameType: Fn.view("respectedGameType", { outputs: uint32 }),
   isGameRegistered: trust("isGameRegistered"),
   isGameBlacklisted: trust("isGameBlacklisted"),
   isGameRetired: trust("isGameRetired"),
@@ -54,26 +55,27 @@ export const Registry = Contract.make({
 
 /** A function some kinds of game have, and others do not. */
 const sometimes = <const Name extends string>(name: Name) =>
-  Fn.optional(Fn.view()(name, { inputs: [], output: uint64 }));
+  Fn.optional(Fn.view(name, { outputs: uint64 }));
 
 const Contracts = Contract.make({
-  l2SequenceNumber: Fn.view()("l2SequenceNumber", { inputs: [], output: uint256 }),
+  l2SequenceNumber: Fn.view("l2SequenceNumber", { outputs: uint256 }),
+  rootClaim: Fn.view("rootClaim", { outputs: bytes32 }),
   rootClaimByChainId: Fn.view<[chainId: _]>()("rootClaimByChainId", {
     inputs: [uint256],
-    output: bytes32,
+    outputs: bytes32,
   }),
-  createdAt: Fn.view()("createdAt", { inputs: [], output: uint64 }),
-  resolvedAt: Fn.view()("resolvedAt", { inputs: [], output: uint64 }),
-  status: Fn.view()("status", { inputs: [], output: uint8 }),
+  createdAt: Fn.view("createdAt", { outputs: uint64 }),
+  resolvedAt: Fn.view("resolvedAt", { outputs: uint64 }),
+  status: Fn.view("status", { outputs: uint8 }),
   // the games of Base say when they end
   expectedResolution: sometimes("expectedResolution"),
   // the others end once this has passed with nobody against the claim
   maxClockDuration: sometimes("maxClockDuration"),
   // what is said against a claim: the moves of a dispute, the first being the claim itself, or
   // the place a game of Base was challenged at, 0 when it was not
-  claimDataLen: Fn.optional(Fn.view()("claimDataLen", { inputs: [], output: uint256 })),
+  claimDataLen: Fn.optional(Fn.view("claimDataLen", { outputs: uint256 })),
   counteredByIntermediateRootIndexPlusOne: Fn.optional(
-    Fn.view()("counteredByIntermediateRootIndexPlusOne", { inputs: [], output: uint256 }),
+    Fn.view("counteredByIntermediateRootIndexPlusOne", { outputs: uint256 }),
   ),
 });
 
@@ -91,9 +93,56 @@ const SUPER = new Set([4, 5, 7, 9, 10]);
 /** Whether a game of this type is about a time, and not about a block. */
 export const isSuper = (gameType: number): boolean => SUPER.has(gameType);
 
-/** The address of a game, the last 20 bytes of what the factory packs. */
-export const addressOf = (metadata: string): Address.Address =>
-  `0x${metadata.slice(-40)}` as Address.Address;
+/** A game of the list of the factory. */
+export interface Listed {
+  readonly index: bigint;
+  readonly address: Address.Address;
+  readonly type: number;
+  /** When it was made, in Unix seconds. The list is in this order. */
+  readonly createdAt: bigint;
+}
+
+/** The games of the list from `start` down, whatever their type: `count` of them at most. */
+export const listed = (
+  factory: Address.Address,
+  start: bigint,
+  count: number,
+): Effect.Effect<ReadonlyArray<Listed>, Call.Error, Call.Reader | Transport> =>
+  Effect.forEach(
+    Array.from({ length: Math.min(count, Number(start) + 1) }, (_, back) => start - BigInt(back)),
+    (index) =>
+      Effect.map(
+        Factory(factory).gameAtIndex(index),
+        ({ gameType: type, timestamp: createdAt, proxy: address }) => ({
+          index,
+          address,
+          type,
+          createdAt,
+        }),
+      ),
+    { concurrency: "unbounded" },
+  );
+
+/**
+ * The games of one type from `start` down, `count` of them at most. The factory goes through its
+ * list to find them, which takes more gas than a node gives when they are far: only for a list
+ * whose end has none.
+ */
+export const latestOf = (
+  factory: Address.Address,
+  type: number,
+  start: bigint,
+  count: number,
+): Effect.Effect<ReadonlyArray<Listed>, Call.Error, Call.Reader | Transport> =>
+  Effect.map(Factory(factory).findLatestGames(type, start, BigInt(count)), (games) =>
+    games.map(({ index, metadata, timestamp: createdAt }) => ({
+      index,
+      // the last 20 bytes of what is packed
+      address: `0x${metadata.slice(-40)}` as Address.Address,
+      type,
+      createdAt,
+    })),
+  );
 
 /** How a game goes. */
 export interface Course {
@@ -178,7 +227,7 @@ export const course = Effect.fnUntraced(function* (
 export const rootOf = (
   proxy: Address.Address,
   chainId: number,
-): Effect.Effect<Hash.Hash | undefined, Error, Reader | Transport> =>
+): Effect.Effect<Hash.Hash | undefined, Error, Call.Reader | Transport> =>
   Effect.map(
     all([Contracts(proxy).rootClaimByChainId(BigInt(chainId))], { mode: "result" }),
     ([root]) => Result.getOrUndefined(root),

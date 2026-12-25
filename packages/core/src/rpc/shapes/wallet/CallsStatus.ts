@@ -21,27 +21,34 @@ import * as Log from "../chain/Log.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 import * as TransactionReceipt from "../chain/Receipt.ts";
 import { attached } from "../../../internal/attached.ts";
-import { bigintFromNumber, emptyIfAbsent, unread } from "../../../internal/schema.ts";
+import { bigCount, emptyIfAbsent, unread } from "../../../internal/schema.ts";
 
-// A number of a receipt: in hex, as EIP-5792 writes it, or a JSON number, as Ambire writes a
-// block number. Encoded in hex.
-const quantity = Schema.Union([Quantity.schema, bigintFromNumber]);
-
-/**
- * The receipt of a transaction that carried calls of the batch: a subset of a
- * transaction receipt, with only the logs of the batch's own calls.
- */
-export const receiptSchema = Schema.Struct({
+const receiptFields = {
   logs: Schema.Array(
     Log.schema.mapFields(({ address, data, topics }) => ({ address, data, topics })),
   ),
   status: TransactionReceipt.statusSchema,
   blockHash: Hash.schema,
-  blockNumber: quantity,
-  gasUsed: quantity,
+  // Ambire writes a block number as a JSON number
+  blockNumber: bigCount,
+  gasUsed: bigCount,
   transactionHash: Hash.schema,
-});
-export type Receipt = typeof receiptSchema.Type;
+};
+/** The type of {@link receiptSchema}, under a name: what is built on it stays short. */
+export interface receiptSchema extends Schema.Struct<typeof receiptFields> {
+  readonly Type: Receipt;
+}
+
+/**
+ * The receipt of a transaction that carried calls of the batch: a subset of a
+ * transaction receipt, with only the logs of the batch's own calls.
+ */
+export const receiptSchema: receiptSchema = Schema.Struct(receiptFields);
+/**
+ * The receipt of a transaction that carried calls of the batch: a subset of a transaction receipt,
+ * with only the logs of the batch's own calls.
+ */
+export interface Receipt extends Schema.Struct.Type<typeof receiptFields> {}
 
 // EIP-5792 v1 said where a batch stands in words. They read as the codes that replaced them.
 const named = { PENDING: 100, CONFIRMED: 200 } as const;
@@ -54,6 +61,21 @@ const statusSchema = Schema.Union([Schema.Number, Schema.Literals(["PENDING", "C
     encode: SchemaGetter.passthroughSubtype(),
   }),
 );
+
+const fields = {
+  version: unread(Schema.String),
+  // Ambire's is an object
+  id: unread(Schema.String),
+  chainId: unread(Quantity.numberSchema),
+  status: statusSchema,
+  atomic: unread(Schema.Boolean),
+  receipts: emptyIfAbsent(receiptSchema),
+  capabilities: attached,
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: CallsStatus;
+}
 
 /**
  * Where a batch stands.
@@ -71,14 +93,6 @@ const statusSchema = Schema.Union([Schema.Number, Schema.Literals(["PENDING", "C
  * What a wallet leaves out, or sends in another shape, is an absent key: it
  * still says where its batch stands.
  */
-export const schema = Schema.Struct({
-  version: unread(Schema.String),
-  // Ambire's is an object
-  id: unread(Schema.String),
-  chainId: unread(Quantity.numberSchema),
-  status: statusSchema,
-  atomic: unread(Schema.Boolean),
-  receipts: emptyIfAbsent(receiptSchema),
-  capabilities: attached,
-});
-export type CallsStatus = typeof schema.Type;
+export const schema: schema = Schema.Struct(fields);
+/** Where a batch stands. */
+export interface CallsStatus extends Schema.Struct.Type<typeof fields> {}

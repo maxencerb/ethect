@@ -4,13 +4,8 @@ import type { Effect } from "effect";
 import { expectType, type Same } from "./assert.js";
 
 const made = Address.make("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-expectType<Same<typeof made, Effect.Effect<Address.Address, Address.InvalidAddressError>>>();
-expectType<
-  Same<
-    Address.InvalidAddressError["reason"]["_tag"],
-    "Length" | "Characters" | "Checksum" | "Nonce"
-  >
->();
+expectType<Same<typeof made, Effect.Effect<Address.Address, Address.Error>>>();
+expectType<Same<Address.Error["reason"]["_tag"], "Length" | "Characters" | "Checksum" | "Nonce">>();
 
 // A constant at the top of a file: an address at once, with no effect to run.
 export const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -38,14 +33,12 @@ expectType<Same<typeof Quantity.numberSchema.Type, number>>();
 expectType<Same<typeof Quantity.schema.Encoded, string>>();
 
 const bytes = Hex.toBytes("0x1234");
-expectType<Same<typeof bytes, Effect.Effect<Uint8Array, Hex.InvalidHexError>>>();
+expectType<Same<typeof bytes, Effect.Effect<Uint8Array, Hex.Error>>>();
 expectType<Same<ReturnType<typeof Hash.keccak256Utf8>, Hex.Hex>>();
-expectType<Same<ReturnType<typeof Hash.make>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>>();
+expectType<Same<ReturnType<typeof Hash.make>, Effect.Effect<Hash.Hash, Hex.Error>>>();
 export const pasted = (text: string): Hash.Hash | undefined =>
   Hash.isHash(text) ? text : undefined;
-expectType<
-  Same<ReturnType<typeof Hash.keccak256Hex>, Effect.Effect<Hash.Hash, Hex.InvalidHexError>>
->();
+expectType<Same<ReturnType<typeof Hash.keccak256Hex>, Effect.Effect<Hash.Hash, Hex.Error>>>();
 
 // an amount is a bigint, and so are the units: a value is one times the other
 expectType<Same<typeof Amount.ether, bigint>>();
@@ -70,7 +63,7 @@ expectType<Same<ReturnType<typeof Hex.slice>, Hex.Hex>>();
 expectType<Same<ReturnType<typeof Hex.padStart>, Hex.Hex>>();
 
 const created = Address.fromCreate({ from: USDC, nonce: 1 });
-expectType<Same<typeof created, Effect.Effect<Address.Address, Address.InvalidAddressError>>>();
+expectType<Same<typeof created, Effect.Effect<Address.Address, Address.Error>>>();
 // @ts-expect-error the hash of the init code is asked for by its name
 Address.fromCreate2({ from: USDC, salt: "0x", bytecode: "0x" });
 

@@ -6,10 +6,10 @@ import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
 import * as Entry from "@ethect/walletconnect";
 import * as RelayEntry from "@ethect/walletconnect/relay";
-import { type DateTime, Effect, Layer, Redacted, type Scope, type Stream } from "effect";
-import type { HttpClient } from "effect/http";
+import { type DateTime, Effect, Layer, type Option, Redacted, type Scope, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
-import type { WebSocketConstructor } from "effect/socket/Socket";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { expectType, type Same } from "./assert.js";
 
 expectType<Same<keyof typeof Entry, "WalletConnect">>();
@@ -26,30 +26,32 @@ const metadata: WalletConnect.Metadata = {
 // --- the layers ----------------------------------------------------------------
 
 const chains = [mainnet, base] as const;
-export const Live = WalletConnect.layer({ projectId: "abc", metadata, chains });
+export const Live = WalletConnect.layer({ projectId: "abc", metadata, chains }).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
+// with its relay, for a page that shows whether the network is there
 expectType<
-  Same<
-    typeof Live,
-    Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore | WebSocketConstructor>
-  >
+  Same<typeof Live, Layer.Layer<WalletConnect.WalletConnect | Relay.Relay, never, KeyValueStore>>
 >();
 // @ts-expect-error a wallet shows who asks: an app has to say it
-WalletConnect.layer({ projectId: "abc", chains });
+WalletConnect.layer({ projectId: "abc", chains }).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 // @ts-expect-error a wallet is asked for the chains of the app
-WalletConnect.layer({ projectId: "abc", metadata });
+WalletConnect.layer({ projectId: "abc", metadata }).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 // @ts-expect-error a session is for one chain at least
-WalletConnect.layer({ projectId: "abc", metadata, chains: [] });
+WalletConnect.layer({ projectId: "abc", metadata, chains: [] }).pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 
 // Another relay, whose URL may be a secret, with the same socket for every tab.
 export const Own = WalletConnect.onRelay({ metadata, chains }).pipe(
-  Layer.provide(Relay.acrossTabs(Relay.webSocket({ url: Redacted.make("wss://relay.example") }))),
+  Layer.provide(Relay.acrossTabs(Relay.webSocket(Redacted.make("wss://relay.example")))),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
-expectType<
-  Same<
-    typeof Own,
-    Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore | WebSocketConstructor>
-  >
->();
+expectType<Same<typeof Own, Layer.Layer<WalletConnect.WalletConnect, never, KeyValueStore>>>();
 expectType<Same<typeof Relay.memory, Layer.Layer<Relay.Relay>>>();
 export const Tested = WalletConnect.onRelay({ metadata, chains, methods: ["personal_sign"] }).pipe(
   Layer.provide(Relay.memory),
@@ -83,7 +85,7 @@ WalletConnect.connect({ chains: [] });
 expectType<
   Same<
     typeof WalletConnect.code,
-    Stream.Stream<WalletConnect.Code | undefined, never, WalletConnect.WalletConnect>
+    Stream.Stream<Option.Option<WalletConnect.Code>, never, WalletConnect.WalletConnect>
   >
 >();
 
@@ -108,7 +110,7 @@ declare const failed: Signer.Error;
 expectType<
   Same<
     ReturnType<typeof WalletConnect.reasonOf>,
-    WalletConnect.Error["reason"] | Relay.Error["reason"] | undefined
+    Option.Option<WalletConnect.Error["reason"] | Relay.Error["reason"]>
   >
 >();
 export const reason = WalletConnect.reasonOf(failed);
@@ -124,7 +126,7 @@ expectType<
 >();
 export const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
   Layer.provideMerge(Live),
   Layer.provideMerge(
     Transport.chains([
@@ -132,6 +134,7 @@ export const App = Signer.connected().pipe(
       base.pipe(Transport.http("https://base.example")),
     ]),
   ),
+  Layer.provide(FetchHttpClient.layer),
 );
 expectType<
   Same<
@@ -142,10 +145,11 @@ expectType<
       | Connection.Connection
       | Wallets.Wallets
       | WalletConnect.WalletConnect
+      | Relay.Relay
       | Transport.Chains
       | Call.Reader,
       never,
-      KeyValueStore | WebSocketConstructor | HttpClient.HttpClient
+      KeyValueStore
     >
   >
 >();
@@ -157,7 +161,9 @@ export const silent = Layer.succeed(Relay.Relay)({
   publish: () => Effect.void,
   subscribe: () => Effect.void,
   refresh: () => Effect.void,
+  changes: Stream.never,
 });
+expectType<Same<typeof Relay.changes, Stream.Stream<Relay.State, never, Relay.Relay>>>();
 expectType<
   Same<
     ReturnType<Relay.Relay["Service"]["subscribe"]>,

@@ -10,7 +10,7 @@ browser wallet, and `signer` makes it sign for every function of ethect.
 
 ## Usage
 
-```ts {13-15}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
 import type { WalletConnect } from "@ethect/walletconnect";
@@ -65,9 +65,13 @@ chain.
 | `wallet_switchEthereumChain` | the session, for a chain that was approved |
 | `wallet_getCapabilities` | the session, when the wallet said it there. Else the wallet, once |
 | `wallet_getCallsStatus` | the wallet, once in 5 seconds for each batch |
-| a method the wallet approved | the wallet, in 15 minutes at most |
+| a method the wallet approved | the wallet, in 15 minutes at most, or before the [deadline](#give-the-phone-less-time) |
 
 The two that only read ask for no notification, and wait for 5 minutes at most.
+
+A request is for the chain your app is on when it asks. If the wallet moved to another one while your page
+was closed or offline, that is for the next request. If it no longer approves the first one, nothing is
+sent.
 
 A read such as `eth_call` is not among them: it goes to your node, through a
 [transport](/reference/transport/).
@@ -86,13 +90,61 @@ Any other error of the wallet is given as it is. In the last two rows,
 
 :::caution[Who may have paid]
 - **The request never went out:** the session is over, the relay was not reached, or it refused. `Tx.send`
-  fails with a `SignerError`. Nothing was sent, so the user can try again.
+  fails with a `SignerError`. Nothing was sent, so the user can try again. A session the wallet ended while
+  your page was closed always fails so: the page reads its mailbox before it asks.
 - **The request went out, and no answer came:** `Tx.send` fails with
   [`Tx.Lost`](/reference/tx/failures/), and the message says to look in the wallet first. It may have
   signed and sent. Do not send again before the user has looked.
 - **The app was asleep or offline:** when it is back, it reads what waits at the relay before it says that
   no answer came.
+- **The page was closed or loaded again while the phone was asked:** the answer has nobody to come to, and it may be
+  signed and sent. Ask the user to keep the page open.
 :::
+
+### Give the phone less time
+
+Set [`Eip1193.Deadline`](/reference/eip1193/#deadline) to the time your program gives up. It travels with
+the request, and the wallet drops a request whose time is over.
+
+```ts
+import { Clock, Effect } from "effect";
+import { Eip1193, Signer } from "@ethect/core";
+import type { WalletConnect } from "@ethect/walletconnect";
+
+const confirm = (session: WalletConnect.Session) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    return yield* Signer.signMessage("Confirm the order").pipe(
+      Effect.provideService(Eip1193.Deadline, now + 60_000),
+      Effect.provide(session.signer),
+    );
+  });
+```
+
+The phone has one minute to answer. `Effect.timeout` alone stops the wait in your program: the request
+stays on the phone, and can be signed for 15 minutes.
+
+The `timeout` of [`Siwe.signIn`](/reference/siwe/sign-in/#a-time-limit) and of
+[`Tx.send`](/reference/tx/send/#a-time-limit) does both: it stops the wait, and tells the phone.
+
+### When the phone does not answer
+
+A phone that is off, or has its wallet closed, says nothing: a session with it looks like any other until
+it answers. Show "Open your wallet" while a request waits, and beside it a button to use another
+phone. The button ends the sessions, then shows a new code:
+
+```ts
+import { Effect } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const useAnotherPhone = Effect.gen(function* () {
+  const sessions = yield* WalletConnect.sessions;
+  yield* Effect.forEach(sessions, ({ disconnect }) => disconnect);
+  const { uri, approval } = yield* WalletConnect.connect();
+  yield* Effect.log("draw this as a QR code", uri);
+  return yield* approval;
+});
+```
 
 ## sessions
 
@@ -102,7 +154,11 @@ The sessions there are, the latest first. The store is read each time, so those 
 in it, and those another tab made since. The wallets are asked nothing. A session is the same object
 each time.
 
-```ts {5}
+When your last page was [closed with its code on screen](/walletconnect/connect/#when-the-page-closes-meanwhile),
+the first call waits until the relay said whether a wallet approved that code. That is a round trip or two,
+and 5 seconds at most. With no such code it waits for nothing.
+
+```ts
 import { Effect } from "effect";
 import { WalletConnect } from "@ethect/walletconnect";
 
@@ -114,12 +170,30 @@ const signOut = Effect.gen(function* () {
 });
 ```
 
+### A wallet that left while the page was closed
+
+`sessions` does not ask the relay about each session, so the first list may have one that the wallet ended.
+The page hears of it a moment later.
+
+| Your program | Sees |
+| --- | --- |
+| reads `sessions` or `session.get` at once | the session and its accounts, as they were |
+| signs or sends with it | `SignerError`, reason `Disconnected`. The relay is asked first, so nothing is sent |
+| follows [`changes`](#changes) | the list without it, as soon as the relay said so |
+
+Follow `changes` in a page that shows who is connected.
+
 ## changes
 
 - **Type:** `Stream<ReadonlyArray<Session>, never, WalletConnect>`
 
-The same list now, and again each time a session is made, changed or ended. If the store cannot be read,
+The same list now, and again each time a session is made, changed or ended. It waits for no code of an
+earlier page: a session that comes of one is in the next list. If the store cannot be read,
 that is logged, and the stream goes on with the sessions this program knows.
+
+Two tabs share their sessions through the store. A change or an end that the wallet says reaches both, and so does a
+`disconnect` in one of them. A session made in one is in the other the next time it reads `sessions`. A switch of chain
+made by the app stays in its tab, and a page that opens starts on the last one.
 
 ## How it ends
 
@@ -143,6 +217,8 @@ finds another identity fails with `Ended`, and its message says what to do.
 
 <Requests>
   <Phase when="a method the wallet approved">
+    <Request to="other" label="the relay" method="irn_subscribe">reads what waits in the mailbox: an end the wallet said while your page was away</Request>
+    <Case when="the wallet ended the session" fails="4900">nothing is sent</Case>
     <Request to="other" label="the relay" method="irn_publish">`wc_sessionRequest`, sealed: the method, its params, the chain. The relay asks for a notification</Request>
     <Case when="the connection is lost before the relay says that it has it">
       <Request to="other" label="the relay" method="irn_publish">the same message, on the next connection. The wallet reads it once</Request>

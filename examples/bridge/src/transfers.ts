@@ -13,13 +13,13 @@ const Transfer = Schema.Struct({
   /** What moves, as the page shows it: `1.5 ETH`. */
   what: Schema.String,
   /** What the wallet answered. Without it, nobody knows whether something was sent. */
-  first: Schema.optionalKey(Tx.pendingSchema),
+  first: Schema.optionalKey(Tx.Pending),
   /** The transaction on Ethereum that is on its way, for one of its withdrawals. */
   next: Schema.optionalKey(
     Schema.Struct({
       withdrawal: Hash.schema,
       step: Schema.Literals(["prove", "finish"]),
-      pending: Tx.pendingSchema,
+      pending: Tx.Pending,
     }),
   ),
 });

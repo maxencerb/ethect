@@ -38,6 +38,8 @@ const ofEachType = ({ accessList, fee, ...call }: typeof Fields.Type) =>
     { ...call, type: "eip1559", maxFeePerGas: fee, accessList },
     {
       ...call,
+      // it cannot create a contract
+      to: call.to ?? accounts[2]!.address,
       type: "eip7702",
       maxFeePerGas: fee,
       accessList,

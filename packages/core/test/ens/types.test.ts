@@ -20,6 +20,9 @@ describe("the types of Ens", () => {
     expectTypeOf(Ens.address("vitalik.eth")).toEqualTypeOf<
       Effect.Effect<Option.Option<Address.Address>, Failure, Ens.Ens>
     >();
+    expectTypeOf(Ens.lookup("vitalik.eth")).toEqualTypeOf<
+      Effect.Effect<Option.Option<Ens.Account>, Failure, Ens.Ens>
+    >();
     expectTypeOf(Ens.name(user)).toEqualTypeOf<
       Effect.Effect<Option.Option<string>, Failure, Ens.Ens>
     >();
@@ -34,6 +37,9 @@ describe("the types of Ens", () => {
     >();
     expectTypeOf(Ens.records("vitalik.eth")).toEqualTypeOf<
       Effect.Effect<Ens.Records, Failure, Ens.Ens>
+    >();
+    expectTypeOf(Ens.canWrite("vitalik.eth", user)).toEqualTypeOf<
+      Effect.Effect<boolean, Failure, Ens.Ens>
     >();
   });
 
@@ -55,7 +61,7 @@ describe("the types of Ens", () => {
 
   it("the layer needs a transport of its own, a reader and an HTTP client, and cannot fail to be built", () => {
     expectTypeOf(Ens.layer()).toEqualTypeOf<
-      Layer.Layer<Ens.Ens, never, Transport.Transport | HttpClient.HttpClient | Call.Reader>
+      Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader | HttpClient.HttpClient>
     >();
     expectTypeOf(Ens.layer).toBeCallableWith({
       resolver: user,

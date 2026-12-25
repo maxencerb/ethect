@@ -5,7 +5,7 @@ import {
   Delegation,
   type Hex,
   Signer,
-  Signing,
+  SignOnly,
   Transport,
   Tx,
   type TypedData,
@@ -25,8 +25,8 @@ expectType<Same<TypedData.TypedData, Signer.TypedData>>();
 
 // --- a key from the environment --------------------------------------------------------------
 // a key is read as a secret and given as it is: the layer fails on a value that is no key
-const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
-expectType<Same<Layer.Error<typeof Script>, Signer.Error | Config.ConfigError>>();
+const Script = Signer.privateKeyFromEnv("PRIVATE_KEY");
+expectType<Same<Layer.Error<typeof Script>, Signer.Error>>();
 // it signs messages, it sends, it signs authorizations, and any 32 bytes
 type Local = Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests;
 expectType<Same<Layer.Success<typeof Script>, Local>>();
@@ -62,10 +62,10 @@ expectType<Same<ReturnType<typeof Signer.make>, Layer.Layer<Signer.Signer | Sign
 const upgraded = Signer.make({ ...device, signAuthorization: () => Effect.succeed("0x") });
 expectType<Same<typeof upgraded, Layer.Layer<Exclude<Local, Signer.Digests>>>>();
 
-const Team = Signer.all(Signer.privateKey(key), Kms, Signer.make(device));
+const Team = Signer.all([Signer.privateKey(key), Kms, Signer.make(device)]);
 expectType<Same<typeof Team, Layer.Layer<Local, Signer.Error>>>();
 // of accounts that sign none, together, there is none
-const Devices = Signer.all(Signer.make(device), Signer.make(device));
+const Devices = Signer.all([Signer.make(device), Signer.make(device)]);
 expectType<Same<typeof Devices, Layer.Layer<Signer.Signer | Signer.Sender>>>();
 
 // --- authorizations ---------------------------------------------------------------------------
@@ -80,9 +80,13 @@ expectType<Same<typeof batched, Layer.Layer<Local>>>();
 Signer.make(device).pipe(Delegation.batching(Delegation.simple7702));
 
 // --- nonces -----------------------------------------------------------------------------------
-const Fast = Signer.privateKey(key, { nonces: Signer.Nonces.pipelined({ inFlight: 16 }) });
+const Fast = Signer.privateKey(key, {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 expectType<Same<typeof Fast, Layer.Layer<Local, Signer.Error>>>();
 Signer.Nonces.pipelined({ inFlight: 16, gap: "leave" });
+// @ts-expect-error to fill a hole is paid for: it is said, or left out by saying so
+Signer.Nonces.pipelined({ inFlight: 16 });
 // @ts-expect-error a hole is filled or left
 Signer.Nonces.pipelined({ inFlight: 16, gap: "retry" });
 
@@ -117,27 +121,28 @@ expectType<
 // @ts-expect-error raw bytes are hex
 Signer.signMessage({ raw: "hello" });
 
-// --- signing alone: a signer of `Signing` ---------------------------------------------------
+// --- signing alone: a signer of `SignOnly` ---------------------------------------------------
 // a login signed in a backend: nothing that sends is in the program
-const login = Signer.signMessage("Sign in").pipe(Effect.provide(Signing.privateKey(key)));
+const login = Signer.signMessage("Sign in").pipe(Effect.provide(SignOnly.privateKey(key)));
 expectType<Same<typeof login, Effect.Effect<Hex.Hex, Signer.Rejected | Signer.Error, never>>>();
 type Alone = Signer.Signer | Signer.Authorizer | Signer.Digests;
-expectType<Same<ReturnType<typeof Signing.privateKey>, Layer.Layer<Alone, Signer.Error>>>();
-const signsAlone: Signing.Account = {
+expectType<Same<ReturnType<typeof SignOnly.privateKey>, Layer.Layer<Alone, Signer.Error>>>();
+expectType<Same<ReturnType<typeof SignOnly.privateKeyFromEnv>, Layer.Layer<Alone, Signer.Error>>>();
+const signsAlone: SignOnly.Account = {
   address: treasury,
   signMessage: kmsSign,
   signTypedData: () => Effect.fail(new Signer.Rejected({ message: "The device said no" })),
 };
-expectType<Same<ReturnType<typeof Signing.make>, Layer.Layer<Signer.Signer>>>();
-void Signing.make(signsAlone);
-expectType<Same<ReturnType<typeof Signing.fromSign>, Layer.Layer<Alone>>>();
+expectType<Same<ReturnType<typeof SignOnly.make>, Layer.Layer<Signer.Signer>>>();
+void SignOnly.make(signsAlone);
+expectType<Same<ReturnType<typeof SignOnly.fromSign>, Layer.Layer<Alone>>>();
 // a signer that only signs does not send: the program says what is missing
 const unsent = Tx.send(call).pipe(
-  Effect.provide(Signing.fromSign({ address: treasury, sign: kmsSign })),
+  Effect.provide(SignOnly.fromSign({ address: treasury, sign: kmsSign })),
 );
 expectType<Same<Effect.Services<typeof unsent>, Signer.Sender | Transport.Transport>>();
 // @ts-expect-error nonces are for a signer that sends
-Signing.privateKey(key, { nonces: Signer.Nonces.serial });
+SignOnly.privateKey(key, { nonces: Signer.Nonces.serial });
 
 // --- what a signer can do, for a chain --------------------------------------------------------
 type Answer<R> = Effect.Effect<Signer.Capabilities, Signer.Error, R>;
@@ -169,9 +174,9 @@ const toBoth = (other: Layer.Layer<Transport.Transport>): Tx.Broadcast => ({
 });
 void toBoth(
   Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))).pipe(
-    Layer.provide(FetchHttpClient.layer),
     // a node on another chain is a mistake of the program
     Layer.orDie,
+    Layer.provide(FetchHttpClient.layer),
   ),
 );
 // @ts-expect-error a broadcast gives the hash of what it sent

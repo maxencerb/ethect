@@ -1,5 +1,5 @@
 /** The wallet signer, as an application puts it beside its transport. */
-import { type Call, Eip1193, Signer, Signing, Transport, type Tx } from "@ethect/core";
+import { type Call, Eip1193, Signer, SignOnly, Transport, type Tx } from "@ethect/core";
 import { Effect, Layer } from "effect";
 import { expectType, type Same } from "./assert.js";
 
@@ -53,7 +53,7 @@ expectType<Same<Extract<Failure, { readonly _tag: "SignerError" }>, Signer.Error
 expectType<Same<Extract<Failure, { readonly _tag: "TxUnsupported" }>, Tx.Unsupported>>();
 
 // A wallet that only signs: a login in the browser, with nothing that sends in the program.
-export const login = Signing.wallet(provider, { onWrongChain: "fail" });
+export const login = SignOnly.wallet(provider, { onWrongChain: "fail" });
 expectType<Same<typeof login, Layer.Layer<Signer.Signer>>>();
 // @ts-expect-error capabilities are asked by a signer that sends
-Signing.wallet(provider, { capabilitiesRequestTimeout: "1 second" });
+SignOnly.wallet(provider, { capabilitiesTimeout: "1 second" });

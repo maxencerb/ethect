@@ -3,11 +3,18 @@ import { Schema } from "effect";
 import * as Address from "../../../primitives/Address.ts";
 import * as Quantity from "../../../primitives/Quantity.ts";
 
-/** A withdrawal. `amount` is in gwei. */
-export const schema = Schema.Struct({
+const fields = {
   index: Quantity.schema,
   validatorIndex: Quantity.schema,
   address: Address.wireSchema,
   amount: Quantity.schema,
-});
-export type Withdrawal = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: Withdrawal;
+}
+
+/** A withdrawal. `amount` is in gwei. */
+export const schema: schema = Schema.Struct(fields);
+/** A withdrawal of a validator. `amount` is in gwei. */
+export interface Withdrawal extends Schema.Struct.Type<typeof fields> {}

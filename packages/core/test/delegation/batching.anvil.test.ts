@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
-import { Address, Call, Delegation, Signer, Signing, Transport, Tx } from "../../src/index.ts";
+import { Deferred, Effect, Fiber, Layer, Logger, Redacted, References } from "effect";
+import { Address, Call, Delegation, Signer, SignOnly, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { ExceededMaxDeposit, Probe, Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
@@ -12,7 +12,17 @@ import { deploy } from "../harness/deploy.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, fees, more, quickly, setup } from "../tx/kit.ts";
-import { Basic, Batching, chain, delegateOf, deposit, found, oneByOne, paramsOf } from "./kit.ts";
+import {
+  Basic,
+  Batching,
+  chain,
+  delegateOf,
+  deployed,
+  deposit,
+  found,
+  oneByOne,
+  paramsOf,
+} from "./kit.ts";
 
 /** What a submit gives when it gives hashes: a signer with a key gives nothing else. */
 const submitted = <E, R>(submit: Effect.Effect<Tx.Pending, E, R>) =>
@@ -76,7 +86,8 @@ anvil("a signer that batches", (it) => {
       assert.isTrue(raised.atomic);
       assert.deepStrictEqual(raised.others, [pending.hashes]);
       yield* Anvil.mine();
-      const [receipt] = yield* Tx.wait(pending);
+      // the wait for what was replaced looks for 15 seconds: see test/tx/follow.test.ts
+      const [receipt] = yield* Tx.wait(raised);
       assert.strictEqual(receipt!.transactionHash, raised.hashes[0]);
       assert.strictEqual(yield* Token(kit.vault).balanceOf(kit.alice), 40n);
       assert.strictEqual(yield* delegateOf(kit.alice), simple7702.address);
@@ -174,7 +185,7 @@ anvil("a signer that batches", (it) => {
 
   it.effect("sends the ether of each call", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const [dave, erin] = [`0x${"d1".repeat(20)}`, `0x${"e1".repeat(20)}`] as [
         Address.Address,
         Address.Address,
@@ -364,7 +375,7 @@ anvil("a batch that is refused once something was sent", (it) => {
       const kit = yield* chain;
       const code = yield* deploy(ProbeCode);
       const authorization = yield* Signer.signAuthorization(code).pipe(
-        Effect.provide(Signing.privateKey(keyOf(bob))),
+        Effect.provide(SignOnly.privateKey(keyOf(bob))),
       );
       const before = yield* Eth.getBalance(carol.address, "latest");
       // the account of bob has the code of the probe from the second transaction on
@@ -496,7 +507,8 @@ anvil("what a signer that batches refuses", (it) => {
         yield* Anvil.setCode(kit.alice, Delegation.toCode(basic.address));
         const { reason, message, methods } = yield* refusal([pay, pay]);
         assert.strictEqual(reason, "Atomic");
-        assert.deepStrictEqual(methods, ["eth_getCode"]);
+        // the contract is looked for beside it, the first time on a chain
+        assert.deepStrictEqual(methods, ["eth_getCode", "eth_getCode"]);
         assert.match(message!, new RegExp(`delegates to ${basic.address} already`));
         const receipts = yield* Tx.send(deposit(kit, 10n));
         assert.deepStrictEqual(
@@ -517,7 +529,7 @@ anvil("what a signer that batches refuses", (it) => {
 
   it.effect("a contract is no account that delegates", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       yield* Anvil.setCode(alice.address, "0x6001");
       const { reason, message } = yield* refusal([pay, pay]);
       assert.strictEqual(reason, "Atomic");
@@ -531,21 +543,69 @@ anvil("what a signer that batches refuses", (it) => {
       const { reason, message, methods } = yield* refusal([pay, pay]);
       assert.strictEqual(reason, "Atomic");
       assert.match(message!, new RegExp(`no contract at ${simple7702.address} on chain ${ANVIL}`));
-      assert.deepStrictEqual(methods, ["eth_getCode", "eth_getCode"]);
-      // Tx.send goes on, a transaction per call
-      assert.strictEqual((yield* Tx.send(deposit(kit, 10n))).length, 2);
+      // the account once, and the contract three times: a node may be behind
+      assert.deepStrictEqual(methods, Array(4).fill("eth_getCode"));
+      // Tx.send goes on, a transaction per call, and says why at the level of debug
+      const logs: Array<string> = [];
+      const counter = Counting.make();
+      const receipts = yield* Tx.send(deposit(kit, 10n)).pipe(
+        counter.provide,
+        Effect.provide(
+          Logger.layer([Logger.map(Logger.formatLogFmt, (line) => void logs.push(line))]),
+        ),
+        Effect.provideService(References.MinimumLogLevel, "Debug"),
+      );
+      assert.strictEqual(receipts.length, 2);
+      const said = logs.filter((line) => line.includes("go one by one"));
+      assert.lengthOf(said, 1);
+      assert.include(said[0], `There is no contract at ${simple7702.address}`);
+      // it is not waited for again
+      const asked = paramsOf(counter.requests, "eth_getCode").filter(
+        ([address]) => (address as string).toLowerCase() === simple7702.address,
+      );
+      assert.lengthOf(asked, 1);
+      // what the account runs is said first: the owner can do something about it
+      yield* Anvil.setCode(kit.alice, Delegation.toCode(basic.address));
+      assert.include((yield* refusal([pay, pay])).message, `delegates to ${basic.address} already`);
     }).pipe(Effect.provide(Batching), quickly),
   );
 
   it.effect("another delegate asked for the same transaction", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const { reason, message } = yield* refusal([pay, pay]).pipe(Tx.delegate(basic.address));
       assert.strictEqual(reason, "Atomic");
       assert.match(message!, new RegExp(`asked to delegate to ${basic.address}$`));
     }).pipe(Effect.provide(Batching), quickly),
   );
 });
+
+anvil(
+  "a chain without EIP-7702",
+  (it) => {
+    it.effect("takes the calls one by one, and no batch: whether the gas is measured or set", () =>
+      Effect.gen(function* () {
+        const kit = yield* chain;
+        const receipts = yield* Tx.send(deposit(kit, 10n));
+        assert.deepStrictEqual(
+          receipts.map(({ to }) => to),
+          [kit.token, kit.vault],
+        );
+        const nonce = yield* Eth.getTransactionCount(kit.alice, "latest");
+        for (const fields of [{}, { gas: 500_000n }]) {
+          const none = Tx.send(deposit(kit, 10n), { batch: "atomic", fields });
+          const error = yield* Effect.flip(none);
+          assert.strictEqual(error._tag === "TxUnsupported" && error.reason._tag, "Atomic");
+        }
+        const alone = yield* Effect.flip(Delegation.set(simple7702.address));
+        assert.strictEqual(alone._tag === "TxUnsupported" && alone.reason._tag, "Gas");
+        assert.include(alone.message, "no account delegates on this chain (EIP-7702)");
+        assert.strictEqual(yield* Eth.getTransactionCount(kit.alice, "latest"), nonce);
+      }).pipe(Effect.provide(Batching), quickly),
+    );
+  },
+  { args: ["--hardfork", "cancun"] },
+);
 
 anvil("a batch and the nonces of its account", (it) => {
   it.effect("goes out behind the transactions the account has waiting", () =>
@@ -612,7 +672,7 @@ anvil("a batch and the nonces of its account", (it) => {
 anvil("batching, over other signers", (it) => {
   it.effect("several keys: each account delegates for itself", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const pay = [
         { to: carol.address, value: 1n },
         { to: carol.address, value: 2n },
@@ -624,7 +684,7 @@ anvil("batching, over other signers", (it) => {
       }
     }).pipe(
       Effect.provide(
-        Signer.all(Signer.privateKey(keyOf(alice)), Signer.privateKey(keyOf(bob))).pipe(
+        Signer.all([Signer.privateKey(keyOf(alice)), Signer.privateKey(keyOf(bob))]).pipe(
           Delegation.batching(Delegation.simple7702),
         ),
       ),
@@ -634,7 +694,7 @@ anvil("batching, over other signers", (it) => {
 
   it.effect("an account whose signer signs no authorization is sent for as it was", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const pay = [
         { to: carol.address, value: 1n },
         { to: carol.address, value: 2n },
@@ -654,7 +714,7 @@ anvil("batching, over other signers", (it) => {
           Alice,
           Layer.effect(
             Signer.Authorizer,
-            Signer.Authorizer.pipe(Effect.provide(Signing.privateKey(keyOf(bob)))),
+            Signer.Authorizer.pipe(Effect.provide(SignOnly.privateKey(keyOf(bob)))),
           ),
         ).pipe(Delegation.batching(Delegation.simple7702)),
       ),
@@ -666,7 +726,7 @@ anvil("batching, over other signers", (it) => {
 anvil("a wallet beside a key", (it) => {
   it.effect("batches as it did: only the account whose key is held runs the delegate", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const pay = [
         { to: carol.address, value: 1n },
         { to: carol.address, value: 2n },
@@ -684,10 +744,10 @@ anvil("a wallet beside a key", (it) => {
       assert.strictEqual(yield* delegateOf(alice.address), simple7702.address);
     }).pipe(
       Effect.provide(
-        Signer.all(
+        Signer.all([
           Signer.privateKey(keyOf(alice)),
           TestSigner.layer({ accounts: [bob.address], atomic: "supported" }),
-        ).pipe(Delegation.batching(Delegation.simple7702)),
+        ]).pipe(Delegation.batching(Delegation.simple7702)),
       ),
       quickly,
     ),
@@ -778,7 +838,7 @@ anvil("a batch behind a delegation that is on its way", (it) => {
 
   it.effect("and behind the first batch", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const before = yield* paid;
       yield* Chain.automine(false);
       const first = yield* submitted(Tx.submit(stepOf(pay)));
@@ -807,7 +867,7 @@ anvil("a contract that would ignore the batch", (it) => {
 
   it.effect("is not delegated to, nor sent one: it has to say that it runs it", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       for (const code of ["0x", Delegation.toCode(simple7702.address)] as const) {
         // whether the account runs its code already or not
         yield* Anvil.setCode(alice.address, code);
@@ -839,9 +899,38 @@ anvil("a contract that would ignore the batch", (it) => {
     }).pipe(quickly),
   );
 
+  it.effect.each([
+    ["that says so itself", Basic],
+    ["of any other kind", Delegation.simple7702],
+  ] as const)("is asked again when a node does not have it yet: one %s", ([, delegate]) =>
+    Effect.gen(function* () {
+      yield* deployed;
+      let isLate = true;
+      const receipts = yield* Tx.send(pay).pipe(
+        Effect.provide(Alice.pipe(Delegation.batching(delegate))),
+        Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) => {
+              const [first] = params as ReadonlyArray<string | { readonly to: string }>;
+              const to = typeof first === "object" ? first.to : first;
+              if (!isLate || !/^eth_(call|getCode)$/.test(method)) {
+                return inner.request(method, params);
+              }
+              if (to?.toLowerCase() !== delegate.address) return inner.request(method, params);
+              isLate = false;
+              return Effect.succeed("0x");
+            },
+          }),
+        ),
+      );
+      assert.strictEqual(receipts.length, 1);
+      assert.strictEqual(yield* delegateOf(alice.address), delegate.address);
+    }).pipe(quickly),
+  );
+
   it.effect("is asked once on a chain, whatever the account runs", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       const counter = Counting.make();
       yield* Effect.gen(function* () {
         for (let sends = 0; sends < 3; sends++) yield* Tx.send(pay, { batch: "atomic" });
@@ -857,7 +946,7 @@ anvil("a contract that would ignore the batch", (it) => {
 
   it.effect("nor an account that delegates itself: its code is no contract", () =>
     Effect.gen(function* () {
-      yield* chain;
+      yield* deployed;
       yield* Anvil.setCode(bob.address, Delegation.toCode(simple7702.address));
       const { encode } = Delegation.simple7702;
       const error = yield* Effect.flip(submit).pipe(

@@ -9,13 +9,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Equal, Hash, Schema } from "effect";
 import {
   Abi,
-  AbiError,
   Address,
   Call,
   CodecError,
   Blob,
   Delegation,
   Err,
+  Ev,
   Fn,
   type Hex,
   Revert,
@@ -71,9 +71,14 @@ type Crossing = Err.Schemable & (new (...args: Array<any>) => Error);
 /** A class, an instance of it, and the data that instance is written as. */
 const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: string }, unknown]> = [
   [
-    AbiError.AbiError,
-    new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
+    Abi.Error,
+    new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
     { _tag: "AbiError", message: "uint8 takes 0 to 255, got 256" },
+  ],
+  [
+    Ev.Replaced,
+    new Ev.Replaced({ message: "Another chain" }),
+    { _tag: "EvReplaced", message: "Another chain" },
   ],
   [
     Revert.Reason,
@@ -95,6 +100,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Signer.Rejected,
     new Signer.Rejected({ message: "The user refused to sign" }),
     { _tag: "SignerRejected", message: "The user refused to sign" },
+  ],
+  [
+    Signer.Rejected,
+    new Signer.Rejected({ chainId: 10, message: "The user refused to switch to chain 10" }),
+    { _tag: "SignerRejected", chainId: 10, message: "The user refused to switch to chain 10" },
   ],
   [
     Delegation.Skipped,
@@ -119,6 +129,11 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     Delegation.Skipped,
     new Delegation.Skipped({ reason: { _tag: "Signature" }, message: "Nobody signed it" }),
     { _tag: "DelegationSkipped", reason: { _tag: "Signature" }, message: "Nobody signed it" },
+  ],
+  [
+    Delegation.Skipped,
+    new Delegation.Skipped({ reason: { _tag: "Delegate" }, message: "For another contract" }),
+    { _tag: "DelegationSkipped", reason: { _tag: "Delegate" }, message: "For another contract" },
   ],
   [
     Tx.Dropped,
@@ -226,6 +241,24 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     },
   ],
   [
+    Signer.Error,
+    new Signer.Error({
+      reason: { _tag: "Unknown" },
+      message: "`onSigned` failed",
+      cause: new Cause.UnknownError(new Error("disk full"), "What `onSigned` failed with"),
+    }),
+    {
+      _tag: "SignerError",
+      reason: { _tag: "Unknown" },
+      message: "`onSigned` failed",
+      cause: {
+        _tag: "UnknownError",
+        message: "What `onSigned` failed with",
+        cause: { name: "Error", message: "disk full" },
+      },
+    },
+  ],
+  [
     Transport.UnknownChain,
     new Transport.UnknownChain({ chainId: 10, message: "No transport was given for chain 10" }),
     {
@@ -275,12 +308,12 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     TransportError.TransportError,
     new TransportError.TransportError({
       reason: { _tag: "WrongChain", expected: 1, actual: 10 },
-      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+      message: "The transport rpc.example.com given for Ethereum (chain 1) is on chain 10",
     }),
     {
       _tag: "TransportError",
       reason: { _tag: "WrongChain", expected: 1, actual: 10 },
-      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+      message: "The transport rpc.example.com given for Ethereum (chain 1) is on chain 10",
     },
   ],
   [
@@ -487,10 +520,7 @@ describe("errors and their Schemas", () => {
       Equal.equals(new Revert.Panic({ code: 0x11 }), new Revert.Panic({ code: 0x12 })),
     );
     assert.isFalse(
-      Equal.equals(
-        new Signer.Rejected({ message: "No" }),
-        new AbiError.AbiError({ message: "No" }),
-      ),
+      Equal.equals(new Signer.Rejected({ message: "No" }), new Abi.Error({ message: "No" })),
     );
   });
 
@@ -689,6 +719,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       UnknownChain: { _tag: "UnknownChain" },
       Disconnected: { _tag: "Disconnected" },
       InvalidKey: { _tag: "InvalidKey" },
+      MissingKey: { _tag: "MissingKey", variable: "PRIVATE_KEY" },
       UnknownBatch: { _tag: "UnknownBatch" },
       MissingNonce: { _tag: "MissingNonce", nonce: 0 },
       Unknown: { _tag: "Unknown" },
@@ -699,6 +730,7 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
       ReplacementUnderpriced: { _tag: "ReplacementUnderpriced" },
       RequestPending: { _tag: "RequestPending" },
       Unsupported: { _tag: "Unsupported" },
+      TimedOut: { _tag: "TimedOut" },
     };
     for (const reason of Object.values(reasons)) {
       const error = new Signer.Error({ reason, message: "No" });
@@ -721,13 +753,13 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
   it("Transport.Error and Call.Error read each of their errors as its class, and no other", () => {
     const [revert, abi, rpc, transport] = [
       new Revert.Panic({ code: 0x11 }),
-      new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
+      new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
       RpcError.fromWire({ code: -32005, message: "Too many requests" }),
       new TransportError.TransportError({ reason: { _tag: "ConnectionLost" }, message: "Lost" }),
     ];
     const pairs: ReadonlyArray<readonly [unknown, new (...args: Array<any>) => unknown]> = [
       [revert, Revert.Panic],
-      [abi, AbiError.AbiError],
+      [abi, Abi.Error],
       [rpc, RpcError.RpcError],
       [transport, TransportError.TransportError],
     ];
@@ -781,7 +813,7 @@ class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   assets: Abi.uint256,
   max: Abi.uint256,
 }) {}
-class EnforcedPause extends Err.make("EnforcedPause", {}) {}
+class EnforcedPause extends Err.make("EnforcedPause") {}
 class Blocked extends Err.make("Blocked", {
   accounts: Abi.array(Abi.address),
   rule: Abi.struct({ owner: Abi.address, until: Abi.uint48 }),
@@ -794,7 +826,7 @@ const exceeded = new ExceededMaxDeposit({
 });
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit, EnforcedPause],
 });
 
@@ -1023,7 +1055,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.instanceOf((back as Tx.Reverted).reason, EnforcedPause);
   });
 
-  it("what a partial send sent is written as Tx.pendingSchema writes it", () => {
+  it("what a partial send sent is written as Tx.Pending writes it", () => {
     const sent: Tx.Transactions = {
       _tag: "Transactions",
       hashes: [hash],
@@ -1042,7 +1074,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.deepStrictEqual(encoded.sent, JSON.parse(Tx.toJson(sent)));
     assert.deepStrictEqual(encodedBy(Tx.Partial, partial), {
       _tag: "TxPartial",
-      sent: Schema.encodeSync(Tx.pendingSchema)(sent),
+      sent: Schema.encodeSync(Tx.Pending)(sent),
       receipts: [],
       failedAt: 1,
       cause: { _tag: "SignerRejected", message: "The user said no" },
@@ -1104,7 +1136,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       new Signer.Rejected({ message: "No" }),
       new Tx.Unsupported({ reason: { _tag: "Gas" }, message: "No estimate" }),
       new Tx.Reverted({ reason: new Revert.Reason({ message: "no" }), receipts: [] }),
-      new AbiError.AbiError({ message: "No number" }),
+      new Abi.Error({ message: "No number" }),
     ].map((cause) => new Tx.Partial({ sent, receipts: [], failedAt: 1, cause }));
     for (const failure of [...lost, ...partial]) {
       const Class = failure.constructor as typeof Tx.Lost | typeof Tx.Partial;
@@ -1142,7 +1174,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       Err.schema(Tx.Partial),
       Err.schema(Signer.Rejected),
       Err.schema(Signer.Error),
-      Err.schema(AbiError.AbiError),
+      Err.schema(Abi.Error),
       Transport.Error,
       Err.schema(Transport.UnknownChain),
     ]);

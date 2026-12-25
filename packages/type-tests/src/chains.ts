@@ -34,14 +34,15 @@ const Chains = Transport.chains([
   mainnet.pipe(Transport.http(keyed)),
   // a chain alone is asked over HTTP at its first public URL
   base,
-]).pipe(Layer.provide(FetchHttpClient.layer));
+]);
 // the chains, and the reader that batches
-expectType<Same<typeof Chains, Layer.Layer<Transport.Chains | Call.Reader>>>();
+// and the HTTP client the program gives, once for all of them
+expectType<
+  Same<typeof Chains, Layer.Layer<Transport.Chains | Call.Reader, never, HttpClient.HttpClient>>
+>();
 // the chains alone, for a program that reads no contract
-const BareChains = Transport.bareChains([mainnet.pipe(Transport.http(keyed)), base]).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
-expectType<Same<typeof BareChains, Layer.Layer<Transport.Chains>>>();
+const BareChains = Transport.bareChains([mainnet.pipe(Transport.http(keyed)), base]);
+expectType<Same<typeof BareChains, Layer.Layer<Transport.Chains, never, HttpClient.HttpClient>>>();
 // what the transports of the list need is what the layer needs
 const Pushed = Transport.chains([mainnet.pipe(Transport.webSocket("wss://mainnet.example")), base]);
 expectType<
@@ -50,7 +51,7 @@ expectType<
     Layer.Layer<
       Transport.Chains | Call.Reader,
       never,
-      Socket.WebSocketConstructor | HttpClient.HttpClient
+      HttpClient.HttpClient | Socket.WebSocketConstructor
     >
   >
 >();
@@ -64,8 +65,9 @@ const fromEnvironment = Effect.map(Config.Redacted("RPC_URL"), Transport.http);
 expectType<Same<Effect.Success<typeof fromEnvironment>, ReturnType<typeof Transport.http>>>();
 
 const read = Eth.blockNumber();
+const Served = Layer.provide(Chains, FetchHttpClient.layer);
 // @ts-expect-error against several chains, a program that does not say its chain does not compile
-void Effect.runPromise(Effect.provide(read, Chains));
+void Effect.runPromise(Effect.provide(read, Served));
 
 const onBase = read.pipe(Transport.on(base));
 // by its id as well: the chain a wallet is on is a number
@@ -75,7 +77,7 @@ type Read = Effect.Error<typeof read>;
 expectType<
   Same<typeof onBase, Effect.Effect<bigint, Read | Transport.UnknownChain, Transport.Chains>>
 >();
-void Effect.runPromise(Effect.provide(onBase, Chains));
+void Effect.runPromise(Effect.provide(onBase, Served));
 
 // a stream is put on a chain the same way
 const heads = Block.watch.pipe(Transport.on(8453));
@@ -128,6 +130,8 @@ expectType<Same<ReturnType<typeof Transport.bare<Chain.Chain>>, typeof Lean>>();
 void Effect.runPromise(
   read.pipe(Effect.provide(Transport.layer(anvil)), Effect.provide(FetchHttpClient.layer)),
 );
+// @ts-expect-error a node over HTTP is asked with the client the program gives
+void Effect.runPromise(read.pipe(Effect.provide(Transport.layer(anvil))));
 // a transport that pushes still does
 const Live = Transport.layer(base.pipe(Transport.webSocket("wss://base.example")));
 expectType<
@@ -184,12 +188,20 @@ expectType<
 >();
 const Measured = Transport.chains(list.map(Transport.measured));
 expectType<Same<typeof Measured, typeof Listed>>();
-// the wrong service is a compile error: an HTTP client alone leaves the WebSocket wanted
-const Half = Layer.provide(Listed, FetchHttpClient.layer);
+// a service that is missing is a compile error: an HTTP client alone leaves the socket wanted
+const Asking = Transport.chains([
+  mine.pipe(Transport.http("https://rpc.mine.example")),
+  base.pipe(Transport.ipc()),
+]);
 expectType<
-  Same<typeof Half, Layer.Layer<Transport.Chains | Call.Reader, never, Socket.WebSocketConstructor>>
+  Same<
+    typeof Asking,
+    Layer.Layer<Transport.Chains | Call.Reader, never, HttpClient.HttpClient | Socket.Socket>
+  >
 >();
-// @ts-expect-error nothing gives the WebSocket of the list
+const Half = Layer.provide(Asking, FetchHttpClient.layer);
+expectType<Same<typeof Half, Layer.Layer<Transport.Chains | Call.Reader, never, Socket.Socket>>>();
+// @ts-expect-error nothing gives the socket of the list
 void Effect.runPromise(read.pipe(Transport.on(base), Effect.provide(Half)));
 // @ts-expect-error a list said to hold chains alone holds no chain with a transport
 const alone: Array<Chain.Chain> = [mine, connected];

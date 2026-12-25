@@ -132,7 +132,11 @@ describe("a secret URL stays secret, over HTTP", () => {
       const refused = yield* observed(Eth.chainId()).pipe(
         overHttp(keyed, httpFailures["nobody listening"]),
       );
-      assert.strictEqual(refused.error.message, "The HTTP request to <redacted:mainnet> failed");
+      // why it failed is what the system said, under the "fetch failed" of the platform
+      assert.strictEqual(
+        refused.error.message,
+        "The HTTP request to <redacted:mainnet> failed: getaddrinfo ENOTFOUND <redacted:mainnet>",
+      );
       // the cause is a plain error: the tag of the client's, and its message without the URL
       const cause = (refused.error as { readonly cause: Error & { readonly _tag: string } }).cause;
       assert.strictEqual(cause._tag, "HttpClientError");
@@ -156,7 +160,10 @@ describe("a secret URL stays secret, over HTTP", () => {
       assert.include(written(refused.error), "getaddrinfo ENOTFOUND <redacted:mainnet>");
 
       const status = yield* observed(Eth.chainId()).pipe(overHttp(keyed, httpFailures["a 500"]));
-      assert.strictEqual(status.error.message, "<redacted:mainnet> answered with HTTP status 500");
+      assert.strictEqual(
+        status.error.message,
+        "<redacted:mainnet> answered with HTTP status 500: Cannot POST <redacted:mainnet>",
+      );
       assert.deepStrictEqual(status.error._tag === "TransportError" && status.error.reason, {
         _tag: "HttpStatus",
         status: 500,
@@ -201,6 +208,31 @@ describe("a secret URL stays secret, over HTTP", () => {
     }),
   );
 
+  // JSON is read at any depth, and what goes through it by recursion is not: 14 kB were enough
+  it.effect.each([
+    { of: "lists", open: "[", close: "]" },
+    { of: "objects", open: '{"by":', close: "}" },
+    { of: "errors", open: '{"code":-32603,"message":"inner","data":', close: "}" },
+  ])("the data of a node's error is a hundred levels deep at most: $of", ({ close, open }) =>
+    Effect.gen(function* () {
+      const deep = `${open.repeat(20_000)}"${path}"${close.repeat(20_000)}`;
+      const { error } = yield* observed(Eth.chainId()).pipe(
+        overHttp(Redacted.make(httpUrl), ({ id }: any) =>
+          Effect.succeed(
+            new Response(
+              `{"jsonrpc":"2.0","id":${id},"error":{"code":-32603,"message":"no","data":${deep}}}`,
+            ),
+          ),
+        ),
+      );
+      if (error._tag !== "RpcError") return assert.fail(String(error));
+      assert.deepStrictEqual([error.code, error.message], [-32603, "no"]);
+      const said = JSON.stringify(error.data);
+      assert.lengthOf(said.split(open), 101);
+      assert.include(said, `"<deeper than 100 levels>"`);
+    }),
+  );
+
   it.effect("its requests have a span, which says nothing of it", () =>
     Effect.gen(function* () {
       const seen = yield* observed(Eth.chainId()).pipe(
@@ -228,7 +260,10 @@ describe("a secret URL stays secret, over HTTP", () => {
       const refused = yield* observed(Eth.chainId()).pipe(
         overHttp(plainHttpUrl, () => Effect.fail(new TypeError(`Failed to fetch ${plainHttpUrl}`))),
       );
-      assert.strictEqual(refused.error.message, "The HTTP request to node.test:8545 failed");
+      assert.strictEqual(
+        refused.error.message,
+        "The HTTP request to node.test:8545 failed: Failed to fetch node.test:8545 (a page is told no more: the console of the browser says whether the node was out of reach, or CORS keeps this site from it)",
+      );
       assert.deepStrictEqual(JSON.parse(JSON.stringify(refused.error)).cause, {
         _tag: "HttpClientError",
         message: "Transport error (POST node.test:8545)",
@@ -238,7 +273,10 @@ describe("a secret URL stays secret, over HTTP", () => {
       const status = yield* observed(Eth.chainId()).pipe(
         overHttp(plainHttpUrl, httpFailures["a 500"]),
       );
-      assert.strictEqual(status.error.message, "node.test:8545 answered with HTTP status 500");
+      assert.strictEqual(
+        status.error.message,
+        "node.test:8545 answered with HTTP status 500: Cannot POST node.test:8545",
+      );
       assert.deepStrictEqual(status.error._tag === "TransportError" && status.error.reason, {
         _tag: "HttpStatus",
         status: 500,
@@ -278,13 +316,16 @@ describe("a secret URL stays secret, over HTTP", () => {
     Effect.gen(function* () {
       const port = yield* closedPort;
       const { error } = yield* observed(Eth.chainId()).pipe(
-        Effect.provide(
-          alone(Transport.http(`http://localhost:${port}`)).pipe(
-            Layer.provide(FetchHttpClient.layer),
-          ),
-        ),
+        Effect.provide(alone(Transport.http(`http://localhost:${port}`))),
+        Effect.provide(FetchHttpClient.layer),
       );
-      assert.strictEqual(error.message, `The HTTP request to localhost:${port} failed`);
+      // one reason for each address that was tried
+      const [said, ...reasons] = error.message.split(/failed: |, /);
+      assert.strictEqual(said, `The HTTP request to localhost:${port} `);
+      assert.isNotEmpty(reasons);
+      for (const reason of reasons) {
+        assert.match(reason, new RegExp(`^connect ECONNREFUSED .+:${port}$`));
+      }
       const causes: Array<any> = [];
       for (let at: any = error; at !== undefined; at = at.cause) causes.push(at);
       assert.strictEqual(causes.at(-1).code, "ECONNREFUSED");
@@ -296,9 +337,8 @@ describe("a secret URL stays secret, over HTTP", () => {
     Effect.gen(function* () {
       const url = `http://127.0.0.1:1/${marker}?apikey=${marker}`;
       const seen = yield* observed(Eth.chainId()).pipe(
-        Effect.provide(
-          alone(Transport.http(Redacted.make(url))).pipe(Layer.provide(FetchHttpClient.layer)),
-        ),
+        Effect.provide(alone(Transport.http(Redacted.make(url)))),
+        Effect.provide(FetchHttpClient.layer),
       );
       assertSealed(seen);
       assert.isTrue(
@@ -439,16 +479,18 @@ describe("a secret URL stays secret, in a failure that crosses a wire", () => {
   it.effect("the cause of a transport failure is never written", () =>
     Effect.gen(function* () {
       const { error } = yield* observed(Eth.chainId()).pipe(
-        overHttp(plainHttpUrl, httpFailures["nobody listening"]),
+        overHttp(plainHttpUrl, () =>
+          Effect.fail(new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") })),
+        ),
       );
       assert.isTrue(error._tag === "TransportError");
-      // the cause says the host the system looked for, and is left out
-      assert.include(written((error as TransportError.TransportError).cause), "ENOTFOUND");
+      // the message says why, and the cause itself is left out
+      assert.include(written((error as TransportError.TransportError).cause), "fetch failed");
       const encoded: unknown = Schema.encodeUnknownSync(Transport.Error)(error);
       assert.deepStrictEqual(encoded, {
         _tag: "TransportError",
         reason: { _tag: "Unreachable" },
-        message: "The HTTP request to node.test:8545 failed",
+        message: "The HTTP request to node.test:8545 failed: connect ECONNREFUSED",
       });
 
       // a cause that holds a secret, under a message that does not
@@ -593,11 +635,8 @@ describe("a secret URL stays secret, over WebSocket", () => {
     Effect.gen(function* () {
       const url = `ws://127.0.0.1:1/${marker}?apikey=${marker}`;
       const seen = yield* observed(Eth.chainId()).pipe(
-        Effect.provide(
-          alone(Transport.webSocket(Redacted.make(url))).pipe(
-            Layer.provide(Socket.layerWebSocketConstructorGlobal),
-          ),
-        ),
+        Effect.provide(alone(Transport.webSocket(Redacted.make(url)))),
+        Effect.provide(Socket.layerWebSocketConstructorGlobal),
       );
       assertSealed(seen);
       assert.isTrue(

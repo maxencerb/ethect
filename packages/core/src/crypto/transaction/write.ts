@@ -115,7 +115,11 @@ export const item = (
     case "to":
       return transaction.to === undefined ? Result.succeed(empty) : sized("to", transaction.to, 20);
     case "data":
-      return Result.orElse(Hex.toBytesResult(transaction.data), () => invalid("data is not hex"));
+      return Result.orElse(Bytes.wholeResult(transaction.data), () =>
+        invalid(
+          `data is not 0x-prefixed hex with two digits for each byte: ${quoted(transaction.data)}`,
+        ),
+      );
     case "accessList":
       return each(field, transaction.accessList ?? [], access);
     case "authorizationList":

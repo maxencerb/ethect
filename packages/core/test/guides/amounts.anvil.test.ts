@@ -1,130 +1,159 @@
-import { assert, describe, it } from "@effect/vitest";
-import {
-  BigDecimal,
-  Effect,
-  Option,
-  Result,
-  Schema,
-  SchemaIssue,
-  SchemaTransformation,
-} from "effect";
-import { type Address, Amount, Call, Erc20, Signer, Tx } from "../../src/index.ts";
+import { assert } from "@effect/vitest";
+import { BigDecimal, Effect } from "effect";
+import { encodeAbiParameters } from "viem";
+import { Address, type Call, Hex, type Signer, type Transport } from "../../src/index.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
+import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
+import { deploy } from "../harness/deploy.ts";
+import { programs } from "../harness/page.ts";
+import * as Refusing from "../harness/refusing.ts";
 import { Alice } from "../signer/local/kit.ts";
-import { quickly, sendNow, setup } from "../tx/kit.ts";
+import { quickly, sendNow } from "../tx/kit.ts";
 
-// The program of `guides/amounts`, run as the page has it. Only what surrounds it differs: the
-// node is the one of the harness with Multicall3 put where a real chain has it, the key is
-// anvil's first, and the token is the fixture, which has 18 decimals where USDC has 6.
+// The files of `guides/amounts`, taken from the page. What surrounds them is what the page finds on
+// mainnet: Multicall3, three tokens and their prices, at the addresses it names. The tokens are the
+// fixture, each of 18 decimals.
 
-// --- the page ---------------------------------------------------------------------------------
+type Failure = { readonly _tag: string; readonly message: string };
 
-const pay = (token: Address.Address, to: Address.Address, typed: string) =>
-  Effect.gen(function* () {
-    const me = yield* Signer.address;
-    // One request: how many decimals the token has, and what you hold.
-    const { decimals, balance } = yield* Call.all({
-      decimals: Erc20(token).decimals(),
-      balance: Erc20(token).balanceOf(me),
-    });
-    // "1.5" at 6 decimals is 1500000n
-    const amount = yield* Amount.parse(typed, decimals);
-    if (amount > balance) {
-      return `You only hold ${Amount.format(balance, decimals, { digits: 4 })}`;
-    }
-    const { blockNumber } = yield* Erc20(token).transfer(to, amount).pipe(Tx.send);
-    return `Sent ${Amount.format(amount, decimals)} in block ${blockNumber}`;
-  });
+interface Guide {
+  readonly pay: (
+    to: Address.Address,
+    typed: string,
+  ) => Effect.Effect<
+    string,
+    Failure,
+    Call.Reader | Transport.Transport | Signer.Signer | Signer.Sender
+  >;
+  readonly worth: (
+    owner: Address.Address,
+  ) => Effect.Effect<BigDecimal.BigDecimal, Failure, Call.Reader | Transport.Transport>;
+  readonly rough: (
+    owner: Address.Address,
+  ) => Effect.Effect<
+    { readonly dollars: BigDecimal.BigDecimal; readonly missing: number },
+    Failure,
+    Call.Reader | Transport.Transport
+  >;
+  readonly sendAll: (
+    to: Address.Address,
+  ) => Effect.Effect<
+    string,
+    Failure,
+    Call.Reader | Transport.Transport | Signer.Signer | Signer.Sender
+  >;
+}
 
-const Usdc = Schema.String.pipe(
-  Schema.decodeTo(
-    Schema.BigInt,
-    SchemaTransformation.transformEffect({
-      decode: (text: string) =>
-        Effect.mapError(
-          Amount.parse(text, 6),
-          ({ message }) => new SchemaIssue.InvalidValue({ message }, text),
-        ),
-      encode: (units: bigint) => Effect.succeed(Amount.format(units, 6)),
-    }),
-  ),
-);
+const guide = programs<Guide>("guides/amounts", [
+  "tokens.ts",
+  "pay.ts",
+  "worth.ts",
+  "rough.ts",
+  "max.ts",
+]);
 
-// --- what surrounds it ------------------------------------------------------------------------
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const WBTC = Address.makeUnsafe("0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599");
+const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+const USDC_FEED = Address.makeUnsafe("0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6");
+const BTC_FEED = Address.makeUnsafe("0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c");
+const ETH_FEED = Address.makeUnsafe("0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419");
+const BOB = Address.makeUnsafe("0x0000000000000000000000000000000000001000");
 
-describe("guides/amounts", () => {
-  it("the table of what a person types", () => {
-    const answer = (typed: string) =>
-      Result.match(Amount.parseResult(typed, 6), {
-        onSuccess: (units) => units,
-        onFailure: ({ reason }) => reason._tag,
-      });
-    for (const typed of ["1.5", " 1.5 ", "1.50"]) assert.strictEqual(answer(typed), 1_500_000n);
-    assert.strictEqual(answer("1."), 1_000_000n);
-    assert.strictEqual(answer(".5"), 500_000n);
-    for (const typed of ["", "  "]) assert.strictEqual(answer(typed), "Empty");
-    for (const typed of ["abc", "1,5", "1e6", "0x10"]) {
-      assert.strictEqual(answer(typed), "NotANumber");
-    }
-    assert.strictEqual(answer("-1"), "Negative");
-    assert.strictEqual(answer("1.1234567"), "TooManyDecimals");
-  });
-
-  it.effect("the Schema reads and writes the amount, and fails with the message of the field", () =>
-    Effect.gen(function* () {
-      assert.strictEqual(yield* Schema.decodeEffect(Usdc)("1.5"), 1_500_000n);
-      assert.strictEqual(yield* Schema.encodeEffect(Usdc)(1_500_000n), "1.5");
-      const error = yield* Effect.flip(Schema.decodeEffect(Usdc)("1.1234567"));
-      assert.include(error.message, "Expected 6 decimals at most, got 1.1234567");
-    }),
+/**
+ * Code that answers every call with the same words: 8, a price, and when it was given. The first is
+ * `decimals()`, and all five are `latestRoundData()`.
+ */
+const feed = (price: bigint, updatedAt: bigint) => {
+  const uint = { type: "uint256" } as const;
+  const words = encodeAbiParameters(
+    [uint, uint, uint, uint, uint],
+    [8n, price, updatedAt, updatedAt, 8n],
   );
+  // copies the 160 bytes that follow these ten, and returns them
+  return Hex.concat(["0x60a0600a5f3960a05ff3", words]);
+};
 
-  it("the numbers of the page", () => {
-    assert.strictEqual(Amount.format(1_239_000n, 6), "1.239");
-    assert.strictEqual(Amount.format(1_239_000n, 6, { digits: 2 }), "1.23");
-    assert.strictEqual(Amount.format(1n, 18), "0.000000000000000001");
-    const english = new Intl.NumberFormat("en", {
-      maximumFractionDigits: 4,
-      roundingMode: "trunc",
-    });
-    assert.strictEqual(english.format(Amount.format(1_234_567_891_000n, 6)), "1,234,567.891");
-    assert.strictEqual(english.format(Amount.format(1_999_999n, 6)), "1.9999");
-    const german = new Intl.NumberFormat("de", { maximumFractionDigits: 18 });
-    const read = Result.getOrThrow(Amount.parseResult("1.234", 6));
-    assert.strictEqual(german.format(Amount.format(read, 6)), "1,234");
-    const inDollars = (wei: bigint, price: bigint) =>
-      Amount.format(wei * price, 18 + 8, { digits: 2 });
-    assert.strictEqual(inDollars(1_500_000_000_000_000_000n, 251_234_000_000n), "3768.51");
-    const price = (usdc: bigint, weth: bigint) =>
-      BigDecimal.divide(BigDecimal.make(usdc, 6), BigDecimal.make(weth, 18)).pipe(
-        Option.map((price) => BigDecimal.round(price, { scale: 2, mode: "floor" })),
-        Option.map(BigDecimal.format),
-      );
-    assert.deepStrictEqual(price(5_024_680_000n, 2n * Amount.ether), Option.some("2512.34"));
-    assert.deepStrictEqual(price(1n, 0n), Option.none());
-    assert.strictEqual(BigDecimal.format(BigDecimal.make(1n, 18)), "1e-18");
-  });
+const market = Effect.gen(function* () {
+  yield* AnvilNode.placeMulticall3();
+  const [alice] = yield* Eth.accounts();
+  const code = yield* Eth.getCode(yield* deploy(TokenCode));
+  for (const token of [USDC, WBTC, WETH]) yield* Anvil.setCode(token, code);
+  const { timestamp } = (yield* Eth.getBlockByNumber("latest", false))!;
+  yield* Anvil.setCode(USDC_FEED, feed(10n ** 8n, timestamp));
+  yield* Anvil.setCode(BTC_FEED, feed(50_000n * 10n ** 8n, timestamp));
+  yield* Anvil.setCode(ETH_FEED, feed(4_000n * 10n ** 8n, timestamp));
+  return { alice: alice!, now: timestamp };
 });
 
 anvil("guides/amounts", (it) => {
-  it.effect('"1.5" typed by a person sent as units, and shown back', () =>
+  it.effect("pay.ts: what was typed is sent as units, and never more than is held", () =>
     Effect.gen(function* () {
-      yield* AnvilNode.placeMulticall3();
-      const { alice, bob, token } = yield* setup;
-      // the fixture has 18 decimals: one and a half token, less the thousand units of the setup
-      yield* sendNow(alice, Token(token).mint(alice, 15n * 10n ** 17n - 1000n));
-      const counting = Counting.make();
-      const text = yield* pay(token, bob, "1.5").pipe(counting.provide);
-      assert.match(text, /^Sent 1\.5 in block \d+$/);
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 15n * 10n ** 17n);
-      // the two reads are one request
-      assert.strictEqual(counting.count("eth_call"), 1);
-      assert.strictEqual(yield* pay(token, bob, "1.5"), "You only hold 0");
-      const refused = yield* Effect.flip(pay(token, bob, "0.0000000000000000001"));
+      const { pay } = yield* guide;
+      const { alice } = yield* market;
+      yield* sendNow(alice, Token(USDC).mint(alice, 2n * 10n ** 18n));
+      assert.strictEqual(yield* pay(BOB, "1.5"), "Sent 1.5 USDC");
+      assert.strictEqual(yield* Token(USDC).balanceOf(BOB), 15n * 10n ** 17n);
+      assert.strictEqual(yield* pay(BOB, "1.5"), "You hold 0.5 USDC");
+      const refused = yield* Effect.flip(pay(BOB, "0.0000000000000000001"));
       assert.strictEqual(refused._tag, "AmountError");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("worth.ts: three tokens at their prices, in one eth_call, and no late price", () =>
+    Effect.gen(function* () {
+      const { worth } = yield* guide;
+      const { alice, now } = yield* market;
+      yield* sendNow(alice, Token(USDC).mint(BOB, 15n * 10n ** 17n));
+      yield* sendNow(alice, Token(WBTC).mint(BOB, 10n ** 16n));
+      yield* sendNow(alice, Token(WETH).mint(BOB, 5n * 10n ** 17n));
+      const counting = Counting.make();
+      const dollars = yield* worth(BOB).pipe(counting.provide);
+      assert.strictEqual(BigDecimal.format(dollars), "2501.5");
+      assert.strictEqual(counting.count("eth_call"), 1);
+
+      yield* Anvil.setCode(ETH_FEED, feed(4_000n * 10n ** 8n, now - 5_000n));
+      assert.strictEqual((yield* Effect.flip(worth(BOB)))._tag, "OldPrice");
+    }),
+  );
+
+  it.effect("rough.ts: the tokens that have a price, and how many have none", () =>
+    Effect.gen(function* () {
+      const { rough } = yield* guide;
+      const { alice, now } = yield* market;
+      yield* sendNow(alice, Token(USDC).mint(BOB, 15n * 10n ** 17n));
+      yield* sendNow(alice, Token(WBTC).mint(BOB, 10n ** 16n));
+      yield* sendNow(alice, Token(WETH).mint(BOB, 5n * 10n ** 17n));
+      const total = Effect.map(rough(BOB), ({ dollars, missing }) => [
+        BigDecimal.format(dollars),
+        missing,
+      ]);
+      assert.deepStrictEqual(yield* total, ["2501.5", 0]);
+      // one price is late, and the contract of another is not there any more
+      yield* Anvil.setCode(ETH_FEED, feed(4_000n * 10n ** 8n, now - 5_000n));
+      yield* Anvil.setCode(BTC_FEED, "0x");
+      assert.deepStrictEqual(yield* total, ["1.5", 2]);
+      // a node that does not serve the read is a failure, and no total of zero
+      const refused = rough(BOB).pipe(Refusing.over({ methods: ["eth_call"] }));
+      assert.strictEqual((yield* Effect.flip(refused))._tag, "RpcError");
+    }),
+  );
+
+  it.effect("max.ts: all the ether but the fee, and nothing when the fee is more", () =>
+    Effect.gen(function* () {
+      const { sendAll } = yield* guide;
+      const { alice } = yield* market;
+      const held = yield* Eth.getBalance(alice);
+      assert.match(yield* sendAll(BOB), /^Sent [\d.]+ ETH$/);
+      const left = yield* Eth.getBalance(alice);
+      assert.isTrue(left < held / 1_000n);
+      yield* Anvil.setBalance(alice, 1_000n);
+      assert.strictEqual(yield* sendAll(BOB), "There is not enough for the network fee");
+      assert.strictEqual(yield* Eth.getBalance(alice), 1_000n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

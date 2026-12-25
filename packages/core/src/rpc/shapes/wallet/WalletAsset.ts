@@ -10,12 +10,7 @@ import { optional, record } from "../../../internal/schema.ts";
 
 const AddressOrNative = Schema.Union([Schema.Literal("native"), Address.wireSchema]);
 
-/**
- * Which of an account's assets to report: of some types, on some chains, or
- * the very assets named per chain in `assetFilter`, which makes the wallet
- * ignore the two other filters.
- */
-export const filterSchema = Schema.Struct({
+const filterFields = {
   account: Address.wireSchema,
   assetFilter: optional(
     record(
@@ -25,18 +20,41 @@ export const filterSchema = Schema.Struct({
   ),
   assetTypeFilter: optional(Schema.Array(Schema.String)),
   chainFilter: optional(Schema.Array(Quantity.numberSchema)),
-});
-export type Filter = typeof filterSchema.Type;
+};
+/** The type of {@link filterSchema}, under a name: what is built on it stays short. */
+export interface filterSchema extends Schema.Struct<typeof filterFields> {
+  readonly Type: Filter;
+}
 
-/** An asset and the account's balance of it. */
-export const schema = Schema.Struct({
+/**
+ * Which of an account's assets to report: of some types, on some chains, or
+ * the very assets named per chain in `assetFilter`, which makes the wallet
+ * ignore the two other filters.
+ */
+export const filterSchema: filterSchema = Schema.Struct(filterFields);
+/**
+ * Which of an account's assets to report: of some types, on some chains, or the very assets named
+ * per chain in `assetFilter`, which makes the wallet ignore the two other filters.
+ */
+export interface Filter extends Schema.Struct.Type<typeof filterFields> {}
+
+const fields = {
   address: AddressOrNative,
   balance: Quantity.schema,
   type: Schema.String,
   metadata: optional(Schema.Unknown),
-});
-export type WalletAsset = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: WalletAsset;
+}
+
+/** An asset and the account's balance of it. */
+export const schema: schema = Schema.Struct(fields);
+/** An asset and the account's balance of it. */
+export interface WalletAsset extends Schema.Struct.Type<typeof fields> {}
 
 /** Assets by chain id. */
 export const byChainSchema = record(Quantity.numberSchema, Schema.Array(schema));
+/** Assets by chain id. */
 export type ByChain = typeof byChainSchema.Type;

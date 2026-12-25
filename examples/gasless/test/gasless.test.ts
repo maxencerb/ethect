@@ -67,7 +67,9 @@ describe.concurrent("gasless", () => {
     expect(left).toBeLessThan(60);
     expect(left).toBeGreaterThanOrEqual(60 - most);
   });
+});
 
+describe.runIf(process.env["NIGHT"]).concurrent("gasless, at night", () => {
   test("says that it was the gas, when the USDC for it left meanwhile", async ({ person }) => {
     const { app, laptop, fund } = person;
     const { page } = laptop;
@@ -160,6 +162,7 @@ describe.concurrent("gasless", () => {
     await expect(agreement(page)).toBeVisible();
     const down = (route: Route) => route.abort("connectionrefused");
     await context.route("**/api/gas", down);
+    await laptop.faster(5);
     const tab = await context.newPage(); // it shows what the first one does
     await tab.goto(page.url());
     await agree(page);

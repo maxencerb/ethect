@@ -27,7 +27,7 @@ import { ether } from "./kit.ts";
 const getHash = (version: EntryPoint.Version) =>
   Fn.view<[operation: _, validUntil: _, validAfter: _]>()("getHash", {
     inputs: [version === "0.6" ? v06Struct : packedStruct, Abi.uint48, Abi.uint48],
-    output: Abi.bytes32,
+    outputs: Abi.bytes32,
   });
 
 /** Until when the signature is good, and from when: never ending, and since ever. */
@@ -54,7 +54,7 @@ export const sponsor = Effect.fnUntraced(function* (
   );
   const fields = (signature: Hex.Hex): Paymaster.Sponsorship => ({
     paymaster,
-    paymasterData: Hex.concat(ALWAYS, signature),
+    paymasterData: Hex.concat([ALWAYS, signature]),
   });
   const stub = fields(
     "0xfffffffffffffffffffffffffffffff0000000000000000000000000000000007aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1c",

@@ -23,6 +23,8 @@ export interface Simulated {
   readonly blockOverride: BlockOverride.BlockOverride | undefined;
   /** What the first transaction carries: the accounts that take code before the calls run. */
   readonly authorizationList?: Authorization.List | undefined;
+  /** Whether ether that moves is logged, as a token's `Transfer` is. */
+  readonly traceTransfers?: boolean;
 }
 
 /** What one call did. */

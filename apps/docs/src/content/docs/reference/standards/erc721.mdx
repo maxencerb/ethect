@@ -12,12 +12,12 @@ functions bound to the address of a collection: `Erc721(NFT).ownerOf(tokenId)` i
 `Erc721(NFT).safeTransferFrom(from, to, tokenId)` a call to send. `Erc721.ownerOf` is the
 function itself, and `Erc721.Transfer` an event.
 
-```ts {10,12-14,16}
+```ts
 import { Effect } from "effect";
 import { Address, Erc721, Ev, Tx } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who gets it
 
 // An operator the owner approved delivers the token to `TO`.
 const deliver = (tokenId: bigint) =>
@@ -108,7 +108,7 @@ collection: a call of a `view` is a [read](/reference/call/read/), an effect tha
 and a call of a `payable` or `nonpayable` function is a call to give to
 [`Tx.send`](/reference/tx/send/).
 
-```ts {8,10,12,14-19}
+```ts
 import { Address, Erc721, Tx } from "@ethect/core";
 
 const NFT = Address.makeUnsafe("0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D");
@@ -145,7 +145,7 @@ one function that takes the arguments of either. Each is also exported under its
 
 The events are the classes [`Ev.make`](/reference/ev/make/) gives.
 
-```ts {6-7}
+```ts
 import { Erc721, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
@@ -160,7 +160,7 @@ const moved = (logs: ReadonlyArray<Log.Log>) =>
 [`Contract.extend(Erc721, more)`](/reference/contract/extend/) gives ERC-721 and what a token
 adds to it, in one contract: a contract too, called with an address as `Erc721` is.
 
-```ts {4-11,14-19}
+```ts
 import { Effect } from "effect";
 import { Abi, Contract, Erc721, type Address } from "@ethect/core";
 
@@ -220,7 +220,7 @@ The field is the key a decoded event holds: `approval.approved`.
 | Error | When |
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a `safeTransferFrom` whose arguments are those of neither function |
+| [`AbiError`](/reference/abi/error/) | encoding a `safeTransferFrom` whose arguments are those of neither function |
 | `AbiError` | using a function of a contract given to `Contract.extend`, when its signature did not parse |
 
 ## Under the hood

@@ -3,6 +3,7 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
 
+import { oldAddresses } from "./redirects.mjs";
 import { sidebar } from "./sidebar.mjs";
 import { NPM_URL, REPO_URL, SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "./site.mjs";
 import { tables } from "./tables.mjs";
@@ -11,6 +12,9 @@ import { tables } from "./tables.mjs";
 export default defineConfig({
   // The site URL lives in site.mjs, with the repository and package links.
   site: SITE_URL,
+  // `:where(.astro-…)`: a component's own style weighs nothing, and the sheets of `src/styles`
+  // win over it. Astro's default weighs as much as a class.
+  scopedStyleStrategy: "where",
   vite: {
     build: {
       rollupOptions: {
@@ -62,5 +66,6 @@ export default defineConfig({
       plugins: [starlightLinksValidator()],
       sidebar,
     }),
+    oldAddresses(),
   ],
 });

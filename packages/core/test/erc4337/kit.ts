@@ -1,9 +1,16 @@
 /** An anvil with what smart accounts need: an entry point, the contracts of an account, a bundler. */
 import { Clock, Duration, Effect, Layer, Redacted, Schedule } from "effect";
-import { Bundler, SmartAccount } from "../../src/erc4337.ts";
-import { type Address, Signer, Transport, TransportError, type Tx } from "../../src/index.ts";
+import { Bundler, type EntryPoint, SmartAccount, UserOperation } from "../../src/erc4337.ts";
+import {
+  type Address,
+  type Hash,
+  Signer,
+  Transport,
+  TransportError,
+  type Tx,
+} from "../../src/index.ts";
 import { chainOf, register } from "../../src/internal/chain.ts";
-import { Anvil } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestBundler } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
 import { Token } from "../contract/definitions.ts";
@@ -51,6 +58,22 @@ export const Mine = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
 /** The same, with a bundler that sends each operation at once. */
 export const Owned = (index = 0, options?: SmartAccount.CoinbaseOptions) =>
   Mine(index, options).pipe(Layer.provide(TestBundler.layer()));
+
+/** Gives a signed operation to the bundler, and has its hash. */
+export const sentTo = (entryPoint: EntryPoint.EntryPoint, operation: UserOperation.UserOperation) =>
+  Bundler.Bundler.pipe(
+    Effect.flatMap(({ chainId }) => UserOperation.pending(operation, { entryPoint, chainId })),
+    Effect.flatMap(UserOperation.send),
+    Effect.map(({ id }) => id as Hash.Hash),
+  );
+
+/** Deploys the Coinbase account of a key with no operation: anybody can call its factory. */
+export const deployed = (index = 0) =>
+  Effect.gen(function* () {
+    const { deployment } = yield* SmartAccount.coinbase();
+    const { factory, factoryData } = deployment!;
+    yield* Eth.sendTransactionSync({ from: bob, to: factory, data: factoryData });
+  }).pipe(Effect.provide(Signer.privateKey(key(index))));
 
 type Request = Transport.Transport["Service"]["request"];
 
@@ -117,32 +140,42 @@ export const silence = Effect.fail(
   }),
 );
 
-/** The shortest time that is a limit on something, and no pause between two tries. */
-const LIMIT = 30_000;
-
 /**
- * A clock on which a pause is over at once: minutes of patience take no time in a test. A limit
- * is over after a second, since what it is put on is a real process that has to answer.
+ * A clock on which the `timeout` of a send, an hour, is over as soon as something happened. The
+ * rest of the time is the real one: however slow the machine is, the send gets that far.
  */
-export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Clock.clockWith((real) => {
-    let now = Date.now();
-    const nanos = () => BigInt(now) * 1_000_000n;
-    return Effect.provideService(effect, Clock.Clock, {
-      currentTimeMillisUnsafe: () => now,
-      currentTimeMillis: Effect.sync(() => now),
-      currentTimeNanosUnsafe: nanos,
-      currentTimeNanos: Effect.sync(nanos),
-      monotonicTimeNanosUnsafe: nanos,
-      monotonicTimeNanos: Effect.sync(nanos),
-      sleep: (duration) => {
-        const until = now + Duration.toMillis(duration);
-        const over = Effect.sync(() => {
-          now = Math.max(now, until);
-        });
-        return until - now < LIMIT
-          ? Effect.andThen(over, Effect.yieldNow)
-          : Effect.andThen(real.sleep(Duration.seconds(1)), over);
-      },
-    } as Clock.Clock);
-  });
+export const overOnce =
+  (happened: () => boolean) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Clock.clockWith((real) =>
+      Effect.provideService(effect, Clock.Clock, {
+        currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe(),
+        currentTimeMillis: real.currentTimeMillis,
+        currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe(),
+        currentTimeNanos: real.currentTimeNanos,
+        monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: real.monotonicTimeNanos,
+        sleep: (duration) =>
+          Duration.toMillis(duration) === Duration.toMillis("1 hour")
+            ? Effect.asVoid(Effect.provideService(eventually(happened), Clock.Clock, real))
+            : real.sleep(duration),
+      } as Clock.Clock),
+    );
+
+/** The clock of a machine whose date somebody moved: the time that goes by is the same. */
+export const dated =
+  (millis: number) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Clock.clockWith((real) => {
+      const now = () => real.currentTimeMillisUnsafe() + millis;
+      const nanos = () => real.currentTimeNanosUnsafe() + BigInt(millis) * 1_000_000n;
+      return Effect.provideService(effect, Clock.Clock, {
+        currentTimeMillisUnsafe: now,
+        currentTimeMillis: Effect.sync(now),
+        currentTimeNanosUnsafe: nanos,
+        currentTimeNanos: Effect.sync(nanos),
+        monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: real.monotonicTimeNanos,
+        sleep: (duration) => real.sleep(duration),
+      } as Clock.Clock);
+    });

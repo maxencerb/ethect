@@ -8,7 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 Post data to Ethereum in blobs (EIP-4844), and read it back. A blob holds 127 kB beside a
 transaction: the chain keeps its name, nodes keep the data for 18 days, and no contract reads it.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { type Address, Blob, Tx } from "@ethect/core";
 
@@ -70,7 +70,7 @@ Every function of the module that can fail does so with `Blob.Error`. It has a `
 | `NotFound` | the source does not have the blob, or not any more |
 | `Unreachable` | the source gave no answer that can be read |
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 

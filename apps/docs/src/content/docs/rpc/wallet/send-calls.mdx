@@ -7,7 +7,7 @@ Asks the wallet to send a batch of calls, and returns the id of the batch (EIP-5
 
 ## Usage
 
-```ts {13-24}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -18,7 +18,7 @@ declare const provider: Eip1193.Provider;
 
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-const FRIEND = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const FRIEND = Address.makeUnsafe("0x…"); // a friend's
 
 const program = Wallet.sendCalls({
   version: "2.0.0",
@@ -46,12 +46,12 @@ below leave the transport out.
 
 The id is what [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) takes.
 
-```ts {14-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const status = Effect.gen(function* () {
   const { id } = yield* Wallet.sendCalls({
@@ -70,12 +70,12 @@ const status = Effect.gen(function* () {
 `atomicRequired: true` asks the wallet to run every call or none. A wallet that cannot fails
 with the reason `AtomicityNotSupported`.
 
-```ts {17-24}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const sent = Effect.gen(function* () {
   const calls = [
@@ -105,11 +105,11 @@ const sent = Effect.gen(function* () {
 `capabilities` asks the wallet for optional features by name, such as a paymaster service. Mark
 one `optional` so that a wallet without it still sends the batch.
 
-```ts {11-13}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const sponsored = Wallet.sendCalls({
   version: "2.0.0",
@@ -127,12 +127,12 @@ const sponsored = Wallet.sendCalls({
 The user can refuse the batch in the wallet. By the EIP, the wallet then sends none of the
 calls.
 
-```ts {14-16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const id = Effect.gen(function* () {
   const sent = yield* Wallet.sendCalls({
@@ -183,11 +183,11 @@ Each call has four optional fields.
 | `value` | `bigint` (optional) | the wei to send with the call |
 | `capabilities` | [`WalletCapabilities.Request`](/rpc/types/wallet-capabilities/) (optional) | capabilities asked for this call only |
 
-```ts {7-12}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const sent = Wallet.sendCalls({
   version: "2.0.0",

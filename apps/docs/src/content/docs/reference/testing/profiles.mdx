@@ -10,7 +10,7 @@ given one of these profiles answers as that wallet does, read in its source.
 
 ## Usage
 
-```ts {8-11,13-16}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { TestWallet } from "@ethect/core/testing";
@@ -33,16 +33,91 @@ const wallets = (alice: Address.Address) =>
 
 Only what a profile names differs from
 [what `TestWallet` answers](/reference/testing/test-wallet/#what-it-answers) as EIP-5792 writes it.
-`atomic` keeps its meaning, and `atomic: "none"` is still a wallet with no EIP-5792. A test that runs
-once for each: [Wallets as they are](/guides/testing/#wallets-as-they-are).
+`atomic` keeps its meaning, and `atomic: "none"` is still a wallet with no EIP-5792. A test
+that runs once for each: [A test for each](#a-test-for-each).
 
 Under each wallet are the files it was read in, at the commit of its release. A weekly check fetches them
 at the latest release, and fails when one has changed: the profile is then read again.
 
+## A test for each
+
+A button that splits an amount between friends, with every wallet, then with an Ambire that is locked:
+
+```ts title="split.test.ts"
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { type Address, Signer, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
+
+const Node = AnvilNode.http().pipe(
+  Layer.provideMerge(AnvilNode.layer({ reuse: true })),
+  Layer.provide(NodeServices.layer),
+);
+
+// What the button does: plan, then a signature and a wait for each step.
+const split = (friends: ReadonlyArray<Address.Address>) =>
+  Effect.gen(function* () {
+    const calls = friends.map((to) => ({ to, value: 1n }));
+    for (const step of yield* Tx.plan(calls)) {
+      // the wallet prompts at the submit
+      yield* Tx.wait(yield* Tx.submit(step));
+    }
+  });
+
+layer(Node, { buildPerTest: true, excludeTestServices: true })(
+  "the split button",
+  (it) => {
+    it.effect("works with each wallet", () =>
+      Effect.gen(function* () {
+        for (const like of Object.values(TestWallet.profiles)) {
+          const [alice, bob, carol] = TestSigner.accounts;
+          const wallet = yield* TestWallet.make({ accounts: [alice], like });
+          const before = yield* Eth.getBalance(carol, "latest");
+          yield* split([bob, carol]).pipe(
+            Effect.provide(Signer.wallet(wallet.provider)),
+          );
+          assert.strictEqual(
+            yield* Eth.getBalance(carol, "latest"),
+            before + 1n,
+          );
+        }
+      }),
+    );
+
+    it.effect("works with an Ambire that is locked", () =>
+      Effect.gen(function* () {
+        const [alice, bob, carol] = TestSigner.accounts;
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          like: TestWallet.profiles.ambire,
+          // it waits for a password nobody types
+          silent: ["wallet_getCapabilities"],
+        });
+        const signer = Signer.wallet(wallet.provider, {
+          capabilitiesTimeout: "1 second",
+        });
+        // no answer within 1 s: one signature per payment
+        yield* split([bob, carol]).pipe(Effect.provide(signer));
+        assert.strictEqual(
+          yield* Eth.getBalance(carol, "latest"),
+          10n ** 22n + 1n,
+        );
+      }),
+    );
+  },
+);
+```
+
+`Tx.plan` asks the wallet what it can do: one signature for a wallet that batches, one per payment for any
+other. It waits `capabilitiesTimeout` for the answer, then goes on without it. Once the user typed
+their password, `wallet.unlock` in a test, the late answer serves the next plan.
+
 ## Play its user
 
 Each profile is also compared with the wallet's extension, over the same scenarios. For what your
-user sees with each, read [What each wallet does](/guides/what-wallets-do/).
+user sees with each, read [When a wallet does something else](/guides/what-wallets-do/).
 To play that user:
 
 - **Give `atomic: "ready"` with `metamask` and `rainbow`.** Both ask their user to upgrade the
@@ -127,6 +202,7 @@ delegation, and has EIP-5792 behind a remote flag.
 | `wallet_sendCalls`, when the user refuses the upgrade | `4001`, and not `5750`. |
 | `wallet_getPermissions`, `wallet_requestPermissions` | `-32004`. |
 | `wallet_revokePermissions` | Takes the accounts back, then answers the error `-32603` "next". |
+| `eth_sendTransaction`, and the chain changes before its user answers | It is sent on the chain the wallet is on then. |
 | a second request to connect, while the window of the first is open | It waits. Once the first is answered, its user is asked again, even after a yes. |
 
 Read in [`handleProviderRequest.ts`](https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9/src/handleProviderRequest.ts#L612-L637) and
@@ -137,7 +213,7 @@ and [`featureStatus.ts`](https://github.com/rainbow-me/browser-extension/blob/5c
 
 ## rabby
 
-Rabby v0.94.21. It has no EIP-5792. Brave and Frame have none either, and answer the same.
+Rabby v0.94.22. It has no EIP-5792. Brave and Frame have none either, and answer the same.
 
 | Request | It answers |
 | --- | --- |
@@ -149,8 +225,8 @@ Rabby v0.94.21. It has no EIP-5792. Brave and Frame have none either, and answer
 | `wallet_requestPermissions` | From a page that reads the accounts already, the answer without a prompt. |
 | a second request to connect, while the window of the first is open | `-32001`, "Already processing connect. Please wait." |
 
-Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/d36d50822499290717d8b483f03a97e78ce81707/src/background/controller/provider/rpcFlow.ts#L99-L211)
-and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/d36d50822499290717d8b483f03a97e78ce81707/src/background/controller/provider/controller.ts#L1640-L1846).
+Read in [`rpcFlow.ts`](https://github.com/RabbyHub/Rabby/blob/69645d1262d60eb423ab24fc0701c5da60255177/src/background/controller/provider/rpcFlow.ts#L109-L221)
+and [`controller.ts`](https://github.com/RabbyHub/Rabby/blob/69645d1262d60eb423ab24fc0701c5da60255177/src/background/controller/provider/controller.ts#L1666-L1872).
 
 ## safe
 

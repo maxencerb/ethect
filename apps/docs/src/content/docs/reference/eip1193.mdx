@@ -6,7 +6,7 @@ description: The EIP-1193 provider type, the layers that send calls through a pr
 The EIP-1193 provider type, the layers that send calls through a provider, and the provider's
 events as streams: account changes, chain changes, connect and disconnect.
 
-```ts {8-10}
+```ts
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
@@ -30,6 +30,7 @@ const watchChain = Eip1193.chainChanged(provider).pipe(
 | [`connect(provider)`](#connect) | `Stream<number, Eip1193.Error>` | The chain id, each time the provider becomes able to reach a chain. |
 | [`disconnect(provider)`](#disconnect) | `Stream<RpcError, Eip1193.Error>` | The reason, each time the provider loses every chain. |
 | [`listen(provider, event)`](#listen) | `Stream<unknown, TransportError>` | The raw payloads of any event. |
+| [`Deadline`](#deadline) | `Reference<number \| undefined>` | When the program that asks a wallet gives up. |
 | [`Error`](#error) | a type | What an event stream can fail with. |
 
 The streams need no transport and no layer: they listen on the provider you pass.
@@ -54,9 +55,14 @@ const provider: Eip1193.Provider = {
 | `request` | `(args: { method: string; params?: unknown }) => Promise<unknown>` |
 | `on` | `(event: string, listener: (payload: any) => void) => unknown` |
 | `removeListener` | `(event: string, listener: (payload: any) => void) => unknown` |
+| `namesChain` | `true`, or left out |
+
+`namesChain` is for a provider whose wallet is told the chain of each request, and answers it there
+wherever the provider went since: WalletConnect, Coinbase Wallet. Left out, a signer moves no wallet
+[while it shows a payment](/reference/signer/wallet/#one-signature-at-a-time).
 
 TypeScript's DOM types do not declare `window.ethereum`. The
-[Wallets guide](/guides/wallets/#getting-the-provider) shows how to type it.
+page [Ask a wallet](/rpc/guides/wallets/#1-define) shows how to type it.
 
 ## layer
 
@@ -66,7 +72,7 @@ The transport over a provider, as a layer, and the [reader](/reference/call/read
 batches: a dapp reads contracts through the wallet with this layer alone. Calls go to its
 `request` function, and subscription items come from its `message` events.
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Eip1193, Erc20, type Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -100,7 +106,7 @@ the rule of a definition nor one of [`Call.rule`](/reference/call/caching/#rule)
 so, and the key of an answer holds no chain: an answer kept on one chain would be given on the
 next, at the same address. Give the wallet its chain to keep answers:
 
-```ts {9,14-15}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -124,7 +130,7 @@ const fromMainnet = decimals.pipe(Effect.provide(OnMainnet));
 | whether the chain is ArbOS, and how its base fee is read, for a [`Call.blockNumber`](/reference/call/state/#blocknumber) or a [`Call.baseFee`](/reference/call/state/#basefee) beside other reads, or alone under an override | `eth_chainId` at each such group, and asked once per chain id. With `Eip1193.bare` and `Call.batching`, asked at each such group | asked once |
 | where Multicall3 is, and whether the node takes an override | for the groups of the row above, as that row. Asked at each other group that needs it | asked once |
 | an answer by a rule | not kept: asked at each read | kept as on any transport of that chain, under `shared: false` too |
-| a read on its way, for a function with a rule | shared | shared |
+| a read on its way, for a function with a rule | not shared: it can be of the chain the wallet left | shared |
 | an answer at a [block hash](/reference/call/caching/#at-a-block-hash) | kept for good: a hash is of one chain | kept for good |
 | `Cache.set` on [`Call.cacheOf`](/reference/call/cache/) | keeps nothing | keeps |
 | the [store](/reference/call/caching/#the-store) | never asked | asked as the rule says |
@@ -141,8 +147,8 @@ of one group is not noticed.
 
 Given to a chain, by `Transport.layer` or in [`Transport.chains`](/reference/transport/chains/),
 the wallet keeps whatever wraps it: `Transport.wrap`, `measured`, `fallback`, `weighted` and
-`custom` are of the chain. Its chain is checked once, with the first request: a user who moves
-the wallet afterwards is [not noticed](/reference/transport/eip1193/#as-the-transport-of-a-chain).
+`custom` are of the chain. The wallet is asked its chain with every request, and one its user
+moved [fails each of them](/reference/transport/eip1193/#as-the-transport-of-a-chain).
 
 ## bare
 
@@ -152,7 +158,7 @@ The wallet as the transport alone, without the reader. For a program that only t
 wallet, connects, signs, sends, adds a token, and reads no contract: it ships none of the code
 that reads.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -168,7 +174,7 @@ const accounts = Wallet.requestAccounts().pipe(Effect.provide(Injected));
 Emits the accounts the wallet exposes to the app, each time they change. The list is empty
 when the wallet locks or the user disconnects the app.
 
-```ts {8-12}
+```ts
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
@@ -191,7 +197,7 @@ const watchAccount = Eip1193.accountsChanged(provider).pipe(
 
 Emits the id of the chain the wallet is on, each time it changes.
 
-```ts {8-10}
+```ts
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
@@ -212,7 +218,7 @@ const nextChain = Eip1193.chainChanged(provider).pipe(
 
 Emits the chain id each time the provider becomes able to reach a chain.
 
-```ts {8-10}
+```ts
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
@@ -233,7 +239,7 @@ const online = Eip1193.connect(provider).pipe(
 
 Emits the reason each time the provider loses every chain.
 
-```ts {8-12}
+```ts
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
@@ -258,7 +264,7 @@ const offline = Eip1193.disconnect(provider).pipe(
 Emits the raw payloads of any event of the provider, undecoded. The four streams above are
 built on it.
 
-```ts {8}
+```ts
 import { Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 
@@ -273,6 +279,37 @@ const messages = Eip1193.listen(provider, "message").pipe(Stream.take(1));
 - **Emits:** `unknown`. It does not decode, so it only fails when the provider cannot be
   listened to.
 
+## Deadline
+
+- **Type:** `Context.Reference<number | undefined>`
+
+When the program that asks a wallet gives up, in milliseconds since 1970. The default is `undefined`:
+the program waits for as long as the wallet takes.
+
+```ts
+import { Clock, Effect } from "effect";
+import { Eip1193, Signer } from "@ethect/core";
+
+const confirm = Effect.gen(function* () {
+  const now = yield* Clock.currentTimeMillis;
+  return yield* Signer.signMessage("Confirm the order").pipe(
+    Effect.provideService(Eip1193.Deadline, now + 60_000),
+  );
+});
+```
+
+Which wallets hear of it:
+
+| The wallet | What it does with it |
+| --- | --- |
+| a phone, over [WalletConnect](/walletconnect/session/#give-the-phone-less-time) | The request carries it. The phone drops the request once the time is over. |
+| one made with [`Eip1193.make`](/reference/eip1193/make/) | Its effects read it: `yield* Eip1193.Deadline`. |
+| a browser wallet | Nothing: EIP-1193 has no place for it. The prompt stays open. |
+
+It ends no wait by itself: add `Effect.timeout` to stop your program at the same time. The `timeout` of
+[`Tx.send`](/reference/tx/send/#a-time-limit) and of
+[`Siwe.signIn`](/reference/siwe/sign-in/#a-time-limit) does both.
+
 ## Error
 
 `Eip1193.Error` is what an event stream can fail with: `TransportError | CodecError`.
@@ -282,7 +319,7 @@ const messages = Eip1193.listen(provider, "message").pipe(Stream.take(1));
 | [`TransportError`](/reference/errors/transport-error/), reason `Unreachable` | the provider cannot be listened to: its `on` is missing or throws |
 | [`CodecError`](/reference/errors/codec-error/) | the provider emitted a payload of another shape |
 
-```ts {9-13}
+```ts
 import { Effect, Stream } from "effect";
 import { Eip1193 } from "@ethect/core";
 

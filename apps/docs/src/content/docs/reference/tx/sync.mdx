@@ -11,25 +11,19 @@ script or a bot with a key of its own, on a chain with fast blocks.
 
 ## Usage
 
-```ts title="pay.ts" {28}
-import { Config, Effect, Layer } from "effect";
+```ts title="pay.ts"
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-const Payer = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(base.pipe(Transport.http(url))),
-    );
-  }),
+const Payer = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(base.pipe(Transport.httpFromEnv("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  const to = yield* Address.make("0x…"); // who is paid
   const receipt = yield* Tx.send({ to, value: Amount.ether / 1_000n });
   yield* Effect.log(`paid in block ${receipt.blockNumber}`);
 
@@ -50,7 +44,7 @@ send goes the usual way, and only the debug log says so.
 
 For one send, pipe it after the verb, or give the key:
 
-```ts {5,8}
+```ts
 import { type Address, Tx } from "@ethect/core";
 
 const pay = (to: Address.Address, value: bigint) =>
@@ -145,7 +139,7 @@ one send of a program.
   batch.
 - **An `Effect.timeout` around the send does not take the payment back,** as without `Tx.sync`. It may
   be paid, and your program has no hash of it. Do not send it again: on most nodes both are paid.
-  Put the limit [on the wait](#stop-waiting).
+  [`Tx.timeout`](/reference/tx/options/#timeout) gives you its `pending`.
 - **On some chains the receipt may come before its block is sealed.** The OP Stack can answer from a
   preconfirmation. Where it matters, ask for
   [`Tx.confirmations(2)`](/reference/tx/options/#confirmations).
@@ -158,7 +152,7 @@ one send of a program.
 Submit first, then limit the wait. Your program has the `pending` whatever happens, and can wait for it
 again:
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -166,12 +160,12 @@ const pay = <A, E>(call: Call.Call<A, E>) =>
   Effect.gen(function* () {
     const pending = yield* Tx.submit(call);
     // the limit is on the wait: the send is not cut
-    return yield* Tx.wait(pending).pipe(Effect.timeout("10 seconds"));
+    return yield* Tx.wait(pending, { timeout: "10 seconds" });
   });
 ```
 
-[Send once, never twice](/guides/send-once/) says what to keep, and when it is safe to ask for a
-signature again. What the signer does with a send that was cut is in
+[Never pay twice](/guides/send-once/) gives each payment a key, so that asking again signs nothing.
+What the signer does with a send that was cut is in
 [its nonces](/reference/signer/nonces/#a-send-that-is-cut).
 
 ## Returns

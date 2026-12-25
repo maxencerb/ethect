@@ -6,12 +6,12 @@ description: The error a node or wallet answers a call with. It keeps the JSON-R
 The error a node or wallet answers a call with. It keeps the JSON-RPC `code`, `message` and
 `data`, and classifies them into a `reason`.
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const sent = Eth.sendTransaction({ to: TO, value: 1n }).pipe(
   Effect.catchReason("RpcError", "UserRejectedRequest", () =>
@@ -32,7 +32,7 @@ const sent = Eth.sendTransaction({ to: TO, value: 1n }).pipe(
 | `reason` | `RpcError.Reason` | the classification of the three above |
 | `http` | `RpcError.Http` (optional) | only with an HTTP error status: the `status`, and `retryAfter`, the wait the server asks for |
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -63,7 +63,8 @@ side.
   with `reason.data` `undefined`.
 - **`http.retryAfter` is written in milliseconds**, and read back as a `Duration`.
 - **`message` and `data` are what the node said.** The package adds nothing to them. Over a
-  [secret URL](/reference/transport/http/#url), both are written without it.
+  [secret URL](/reference/transport/http/#url), both are written without it. `data` has a hundred
+  levels at most over HTTP and a WebSocket: what is deeper is the text `<deeper than 100 levels>`.
 - **`new` checks nothing.** With fields of their types, it never throws.
 
 [`Transport.Error`](/reference/transport/#types) is the Schema of an `RpcError` or a
@@ -136,7 +137,7 @@ for [`Eth.simulateV1`](/rpc/eth/simulate-v1/). The EIP-7966 ones are answered by
 
 Several reasons are caught at once:
 
-```ts {6-9}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -153,7 +154,7 @@ const head = Eth.blockNumber().pipe(
 `BaseFeeTooLow` and `IntrinsicGasTooLow` come from `eth_simulateV1` and from requests you make
 yourself. A send never fails with them.
 
-```ts {8-10,15-17}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -175,7 +176,7 @@ const runs = Tx.send(call).pipe(
 ```
 
 The `cause` of the [`Signer.Error`](/reference/signer/#failures) is the `RpcError` of the node.
-[When a send fails](/guides/send-errors/) has a sentence to show for each reason.
+[When a send fails](/guides/send-errors/) has the sentences to show.
 
 ## Rate limits
 
@@ -214,7 +215,7 @@ reads all of these as `ExecutionReverted`:
 found as `data` itself, with or without the `Reverted ` prefix, or one level down as
 `data.data`.
 
-```ts {8-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -267,7 +268,7 @@ error.code; // 4001
   `data`. `http` (optional), the HTTP error status it came with: `{ status, retryAfter? }`.
 - **Returns:** `RpcError.RpcError`
 
-A [custom transport](/guides/custom-transports/) calls it to turn the error of a response into
+A [transport of your own](/reference/transport/from-layer/) calls it to turn the error of a response into
 the failure of the call.
 
 - **A relayed error is looked into one level.** When the code is `-32603` and `data` is itself

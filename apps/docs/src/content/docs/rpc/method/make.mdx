@@ -8,7 +8,7 @@ name, the schemas of its params and the schema of its result.
 
 ## Usage
 
-```ts {8-12}
+```ts
 import { Effect, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Quantity, Transport } from "@ethect/core";
@@ -50,7 +50,7 @@ with the definition.
 Wrap the schema of a trailing param in `Schema.optionalKey` to let the caller leave it out,
 and write its name with a `?`.
 
-```ts {6,8}
+```ts
 import { Schema } from "effect";
 import { Address, Quantity } from "@ethect/core";
 import { BlockId, Method } from "@ethect/core/rpc";
@@ -68,7 +68,7 @@ getNonce(Address.zero, "pending"); // sends two
 
 Optional params come last. A required param after an optional one does not compile.
 
-```ts {8-9}
+```ts
 import { Schema } from "effect";
 import { Quantity } from "@ethect/core";
 import { BlockId, Method } from "@ethect/core/rpc";
@@ -87,7 +87,7 @@ const misordered = Method.make()(
 Leave the type argument out to define a method without naming its params. It takes the same
 arguments, which an editor then shows as `args_0`, `args_1`.
 
-```ts {6-10}
+```ts
 import { Schema } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
@@ -107,7 +107,7 @@ setCode(Address.zero, "0x00");
 
 Any schema works as a result. Reuse the fields of a wire type to add what your chain adds.
 
-```ts {6-9}
+```ts
 import { Schema } from "effect";
 import { Hash, Quantity } from "@ethect/core";
 import { Method, Receipt } from "@ethect/core/rpc";
@@ -142,7 +142,7 @@ A method: call it with the params in order to get an
 The names of the params, in order. They are what an editor shows for the arguments of the
 method, in place of `args_0` and `args_1`.
 
-```ts {5}
+```ts
 import { Schema } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
@@ -160,7 +160,7 @@ const setCode = Method.make<[address: unknown, code: unknown]>()(
 - **The names are checked against the params.** One name per param, optional where the param
   is. Anything else does not compile.
 
-```ts {7-8}
+```ts
 import { Schema } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
@@ -187,7 +187,7 @@ const setCode = Method.make<[address: unknown]>()(
 
 The name on the wire. It is kept as a literal type.
 
-```ts {4}
+```ts
 import { Schema } from "effect";
 import { Method } from "@ethect/core/rpc";
 
@@ -202,7 +202,7 @@ getAutomine.method; // "anvil_getAutomine"
 
 One schema per positional param, in order. An empty array defines a method without params.
 
-```ts {7}
+```ts
 import { Schema } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";
@@ -222,7 +222,7 @@ The schemas decide the argument types of the function: here `(address: Address, 
 
 The schema of the response's `result`. Its decoded type is the success type of the call.
 
-```ts {5}
+```ts
 import { Schema } from "effect";
 import { Quantity } from "@ethect/core";
 import { Method } from "@ethect/core/rpc";

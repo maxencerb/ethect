@@ -14,11 +14,11 @@ import { initCode } from "../harness/entryPoints.ts";
 const Factory = Contract.make({
   createAccount: Fn.nonpayable<[owner: _, salt: _]>()("createAccount", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.address,
+    outputs: Abi.address,
   }),
   getAddress: Fn.view<[owner: _, salt: _]>()("getAddress", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.address,
+    outputs: Abi.address,
   }),
 });
 
@@ -62,10 +62,10 @@ export const simple = Effect.fnUntraced(function* (
     entryPoint,
     deployment: {
       factory,
-      factoryData: yield* Fn.encode(Factory.createAccount(owner, salt)),
+      factoryData: yield* Fn.encodeCall(Factory.createAccount(owner, salt)),
     },
     encodeCalls: (calls) =>
-      Fn.encode(
+      Fn.encodeCall(
         old
           ? Columns(
               calls.map(({ to }) => to),

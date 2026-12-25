@@ -1,211 +1,113 @@
 ---
 title: How it works
-description: Two services do the work. Transport is the node and Signer is the wallet. Who is asked what, and how a function of a contract becomes a JSON-RPC request.
+description: The two services every program asks, then one read followed from the line of code to the bytes and back, and what changes when something is signed.
 ---
 
-import { Phase, Request, Requests, TwoServices } from '~/components/docs';
+import { TwoServices } from '~/components/docs';
 
-ethect has two services. `Transport` is the node: it reads, simulates, and says what is in a
-block. `Signer` is the wallet: it holds accounts and makes them sign. Every function of the
-library asks one of them or both, and its type says which.
+A balance of USDC, from one line of code to the bytes a node receives, and back to a number.
+
+## Two services
 
 <TwoServices />
 
-```ts {7,9}
-import { Erc20, Tx, type Address } from "@ethect/core";
-
-declare const USDC: Address.Address, me: Address.Address, to: Address.Address;
-
-// Effect<bigint, …, Call.Reader | Transport>:
-//   a read asks the node, through the reader
-const balance = Erc20(USDC).balanceOf(me);
-// Effect<Receipt, …, Sender | Transport>: a send asks the wallet, then the node
-const sent = Erc20(USDC).transfer(to, 1_000_000n).pipe(Tx.send);
-```
-
-The third type of an `Effect` is what it needs. A program runs once everything it needs is
-provided, and does not compile before.
-
-## The two services
-
-Each service is provided by a `Layer`, once, where the program runs.
-
-| Service | Is | Provided by |
-| --- | --- | --- |
-| [`Transport`](/reference/transport/) | a node | `Transport.layer` with `Transport.http`, `Transport.webSocket`, `Transport.ipc` or `Transport.eip1193`. Several chains: [`Transport.chains`](/reference/transport/chains/). The same layer gives the [`Call.Reader`](/reference/call/reader/) that sends reads |
-| [`Signer`](/reference/signer/) | what signs | `Signer.privateKey` and `Signer.fromSign` for a key, `Signer.wallet` and `Signer.connected` for a wallet |
-
-```ts {7,10,22}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-// Reads only: a program that sends does not compile against it.
-const ReadOnly = Transport.layer(mainnet);
-
-// A script: a key and a node, both read from the environment as secrets.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
-
-// A page in a browser, read from the bottom up.
-const App = Signer.connected().pipe(
-  // 4. signs with the connected wallet
-  Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
-  Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
-  Layer.provideMerge(Transport.layer(mainnet)), // 1. the node
-  Layer.provide(FetchHttpClient.layer),
-);
-```
-
-- **The chain is the transport's.** A read goes to the node of its transport, and a
-  transaction is for the chain of that node. Nothing else names a chain.
-- **A program never names a node or a wallet.** The same program runs with a key in a script,
-  with a wallet in a browser, and with [`TestSigner`](/reference/testing/test-signer/) in a
-  test.
-- **A wallet is not where you read from.** In a browser, reads go to your node, and the wallet
-  is asked only for what a wallet alone can do.
-
-## Who is asked what
-
-No function chooses between the node and the wallet. Each need has one home.
-
-| Need | Asked to | With |
-| --- | --- | --- |
-| Reads, simulations, logs, blocks | `Transport` | `eth_call`, `eth_getLogs`, `eth_subscribe` |
-| Accounts, and what the wallet can batch | `Signer` | `eth_accounts`, `wallet_getCapabilities` |
-| Signing and sending, with a wallet | `Signer` | `eth_sendTransaction`, or `wallet_sendCalls` for several calls and for a smart account |
-| Signing, with a key | `Signer`, in the process | no request |
-| Nonce, fees and gas for a key | `Transport` | `eth_getTransactionCount`, `eth_maxPriorityFeePerGas`, `eth_estimateGas` |
-| Sending what a key signed | [`Tx.Broadcast`](/reference/tx/broadcast/) | `eth_sendRawTransaction` on the `Transport`, unless you replace it |
-| Where a transaction hash stands | `Transport` | `eth_getTransactionReceipt`: once, then at each new block while it is in no block |
-| Where a wallet batch stands | `Signer` | `wallet_getCallsStatus` |
-| The same chain on both | both | `eth_chainId`, compared before a signature: the wallet each time, a transport given for a chain never, any other transport once |
-
-What [`Tx.submit`](/reference/tx/submit/) returns decides where [`Tx.wait`](/reference/tx/wait/)
-asks. Transaction hashes are known to any node, so your node is asked. The id of a wallet
-batch is known to that wallet only, so the wallet is asked.
-
-A key has no node of its own. `Signer.privateKey` uses the `Transport` of whoever calls it:
-the nonce is read and the receipt awaited on the same node, and one key works on several
-chains.
+Each function says in its type which of the two it needs, and does not compile without it. The program names no node
+and no key, so the same one runs in a script, in a page, and [in a test](/guides/testing/).
 
 ## From a function to a request
 
-Three layers sit on top of each other, and each is usable alone.
+```ts title="main.ts"
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Erc20, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
-| Layer | You write | It is |
-| --- | --- | --- |
-| The main APIs | `Erc20(token).balanceOf(user)`, `Tx.send(call)`, `Ev.watch(Deposit)` | contracts, calls, transactions, events, wallets. From `@ethect/core` |
-| The [JSON-RPC layer](/rpc/) | `Eth.call({ to, data }, "latest")` | one typed function per method. From `@ethect/core/rpc` |
-| The transport | `transport.request("eth_call", […])` | one function that sends, and returns what the node answered |
+const usdc = Erc20(
+  Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+);
+const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 
-A read goes down through all three:
-
-<Requests>
-  <Phase when="`yield* Erc20(token).balanceOf(user)`">
-    <Request to="program" label="encode">the selector of `balanceOf`, then the address. No request</Request>
-    <Request to="program" label="Call.Reader">merges the reads issued together into one multicall</Request>
-    <Request to="program" label="Eth.call">params through a schema: a block number becomes hex. No request</Request>
-    <Request to="node" label="Transport" method='{ "jsonrpc": "2.0", "id": 0, "method": "eth_call", "params": [ … ] }' />
-    <Request to="program" label="Eth.call">the result through a schema: it is hex, or the call fails</Request>
-    <Request to="program" label="decode">the bytes as a `uint256`, or the revert as a typed error. No request</Request>
-  </Phase>
-</Requests>
-
-### Where an answer comes from
-
-Before a read goes down, a read of a function with a rule looks for its answer in the memory of
-its function. A definition says how long its answer holds: `Erc20.decimals` says for good.
-`Erc20.balanceOf` says nothing: it has no rule, and its read goes down at once, as if there were
-no memory. The memory is in the read every reader shares, in front of how a request leaves.
-
-<Requests>
-  <Phase when="`yield* Erc20(token).decimals()`">
-    <Request to="program" label="the call">run, or given to `Call.all`: it asks the reader of its fiber</Request>
-    <Request to="program" label="the key">`<block>:<address>:<calldata>`, and `:<from>` with a sender. A function kept for `"Infinity"` has no block in its key</Request>
-    <Request to="program" label="the memory">`Cache.get` on the memory of the function for the chain, made at its first read. Kept: answered here. On its way: waits for it</Request>
-    <Request to="program" label="the store">only if the program gave one, and the rule can keep: asked on a miss, before the node</Request>
-    <Request to="node" label="the node">how the reader sends it: batched with its wave into one `aggregate3`, or alone on `Call.direct`</Request>
-    <Request to="program" label="how long">the rule, given the answer. A failure of the node: not kept. A read at a block hash: for good, in memory only</Request>
-  </Phase>
-  <Phase when="`yield* Erc20(token).balanceOf(me)`">
-    <Request to="node" label="the node">no rule: past the memory and the store, straight to the reader. At a block hash it takes the path above</Request>
-  </Phase>
-</Requests>
-
-A definition holds its rule as plain data: a program that only encodes ships no `Cache`. These
-go past the memory: a function with no rule, a function that is off, a read with
-`Call.uncached`, reads with `gas`, a state override or a block override, raw bytes and the reads
-of the state. `Call.all` takes what is kept, and its other calls leave with the other reads of
-the wave.
-See [Cache reads](/guides/caching/), and every rule in [Cache rules in depth](/guides/cache-rules/).
-
-What travels is plain JSON-RPC 2.0, with nothing added. A method of the JSON-RPC layer is a
-value: a wire name and two schemas.
-
-```ts
-import { Eth } from "@ethect/core/rpc";
-
-Eth.getBalance.method; // "eth_getBalance"
-Eth.getBalance.params; // schema: [address, block?]
-Eth.getBalance.result; // schema: a hex quantity, decoded to bigint
+const units = await usdc.balanceOf(OWNER).pipe(
+  Effect.provide(Transport.layer(mainnet)), // which node
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise, // now it runs
+);
+console.log(units); // 55400364n, which is 55.400364 USDC
 ```
 
-The same schema runs both ways, so a test can answer in place of a node with typed values: see
-[`MockProvider`](/reference/testing/mock-provider/). A definition is a pure value, so a
-bundler drops the ones a program does not call: see
-[bundle size](/getting-started/bundle-size/).
+**1. A value.** `usdc.balanceOf(OWNER)` asks nothing. It is data: a contract, a function and its arguments. That is
+why you can keep it, put it in a list, simulate it or send it.
 
-## The parts you can replace
+**2. Bytes.** When it runs, the function becomes four bytes, the start of the hash of `balanceOf(address)`. The
+argument follows, in 32 bytes:
 
-Seven decisions have a default and one place to change it. The reader comes with the layer of
-the transport. The other six have a default value: a program provides one only to replace it.
+```text
+0x70a08231                                                         balanceOf(address)
+  000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa96045 the owner
+```
 
-| Part | Decides | Default |
+**3. A request.** Reads that start together are put in [one `eth_call`](/reference/call/batching/). This one is
+alone, so it leaves as it is, in plain JSON-RPC:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "eth_call",
+  "params": [
+    {
+      "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "data": "0x70a08231000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa96045"
+    },
+    "latest"
+  ]
+}
+```
+
+**4. An answer.** The node runs the contract, and gives back 32 bytes:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": "0x00000000000000000000000000000000000000000000000000000000034d57ac"
+}
+```
+
+**5. A value again.** The definition of `balanceOf` says that these bytes are a `uint256`, so they are read as
+`55400364n`. Bytes of another shape are a failure.
+
+The `id` is 1 because there was a request 0: the first time, the node is asked `eth_chainId`, to be sure it is one of
+Ethereum.
+
+## When it asks nothing
+
+Some answers never change. `usdc.decimals()` is asked once, then answered from memory, because its definition says so.
+`balanceOf` says nothing, so it always asks. [Cache reads](/guides/caching/) shows how to give a rule to yours.
+
+## When something is signed
+
+`usdc.transfer(to, amount)` is the same kind of value. `Tx.send` gives it to the signer, then waits for the node to
+have it in a block.
+
+| | With a key | With a wallet |
 | --- | --- | --- |
-| [`Call.Reader`](/reference/call/reader/) | how reads reach the node | merged into multicalls, by the reader `Transport.layer` gives. `Transport.bare` gives none |
-| [`Call.caching`](/reference/call/caching/) | how long answers are kept, and where | what each definition says, one memory per chain for the process, no store |
-| [`Tx.Broadcast`](/reference/tx/broadcast/) | how signed bytes go out | `eth_sendRawTransaction` on the transport |
-| [`Tx.GasMargin`](/reference/tx/gas-margin/) | how much more gas than measured a key asks for | a fifth |
-| [`Signer.Nonces`](/reference/signer/nonces/) | how a key hands out nonces | one transaction signed and sent at a time |
-| [`Ev.Source`](/reference/ev/source/) | how events arrive | pushed when the transport can, polled otherwise |
-| [`Block.Interval`](/reference/block/#interval) | how often a transport that cannot push is asked | the pace of the blocks |
+| Nonce, gas, fees | your node says them | the wallet decides |
+| The signature | made in your program | the wallet asks its user |
+| The transaction leaves | through your node | through the node of the wallet |
+| The receipt | from your node | from your node. For a batch, the wallet is asked |
 
-## Errors are part of the result
+Reads go to your node, also in a page with a wallet. [`Tx.send`](/reference/tx/send/#under-the-hood)
+has every request.
 
-Each step fails with a value, never an exception. A contract that reverts, a user who
-refuses, a node that does not answer: each has its own tag, and the type of a program lists
-the ones it has not handled. See [Errors](/guides/errors/).
+## When a step fails
 
-## Why its own JSON-RPC layer
+Nothing is thrown. A node that is away, a contract that refuses, a user who says no: each is a value with a name, in
+the type of the program. [Handle errors](/guides/errors/) starts there.
 
-Effect has an RPC module, and ethect does not use it at run time. Three behaviours of its
-client, observed with `effect` 4.1.7 against anvil 1.9.0, do not fit Ethereum nodes:
+## Next
 
-- **Tracing fields in the request.** The default client adds `traceId`, `spanId` and `sampled`
-  to the request, and anvil answers `-32600` to any field it does not know.
-- **A schema mismatch is a defect.** A result of another shape kills the fiber instead of
-  failing the call, which leaves nothing to catch.
-- **Its own keep-alive.** Over a socket it sends a ping method nodes do not answer, and the
-  connection closes.
-
-ethect keeps what Effect does well underneath: `HttpClient` for requests, `Socket` for
-connections, `Schema` for the boundary, `Stream` for subscriptions, `Layer` for wiring.
-
-## Next steps
-
-- [Read from a contract](/guides/contracts/) and [Write to a contract](/guides/write-contract/) show the services in use.
-- [Send transactions](/guides/transactions/): every request of a send, in order.
-- [The JSON-RPC layer](/rpc/): the definitions, by namespace.
-- [Connection lifecycle](/concepts/connection-lifecycle/): what a socket transport does over
-  time.
-- [`Transport`](/reference/transport/) and [`Signer`](/reference/signer/): the two services.
+- [Read contracts](/guides/contracts/): many values in one request
+- [Send a transaction](/guides/transactions/): the program of the table above
+- [Effect basics](/guides/effect-essentials/): what `Effect`, `pipe` and a layer are
+- [Call a method](/rpc/guides/calling-methods/): the layer below, one function for each method

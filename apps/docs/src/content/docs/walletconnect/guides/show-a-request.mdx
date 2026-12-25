@@ -1,0 +1,278 @@
+---
+title: Show what an app asks
+description: The screen of a wallet, before its user says yes. What a payment gives away, who may take more later, the most it can cost, who asks, and what an app gets when it connects.
+---
+
+import { Files } from '~/components/docs';
+
+For who builds a wallet: a user says yes to what they read, so say in words what they sign. What your wallet found out
+comes first. What the app says of itself comes after, in quotes.
+
+This replaces the `answers.ts` of [Answer an app](/walletconnect/guides/wallet/). Its other files stay. No project id, or
+no app to try it with? Run [your own relay](/walletconnect/guides/relay/), the server between an app and your wallet.
+
+## 1. Write the program
+
+[`Tx.preview`](/reference/tx/preview/) runs the calls on your node and sends nothing. It says what the account would
+lose, and who could take more from it later:
+
+<Files>
+```ts title="moves.ts"
+import { Effect } from "effect";
+import { Address, Amount, type Call, Tx } from "@ethect/core";
+import { allowed, named } from "./names.ts";
+
+/** What the calls give, and who may take more later: a line for each. */
+export const moves = Effect.fnUntraced(function* (
+  calls: ReadonlyArray<Call.Encoded>,
+  from: Address.Address,
+) {
+  const lines: Array<string> = [];
+  const sent = calls.reduce((sum, { value }) => sum + value, 0n);
+  const { approvals, changes, unread } = yield* Tx.preview(calls, {
+    from,
+    metadata: true,
+  });
+  for (const change of changes) {
+    if (change._tag === "Ether") {
+      // the ether of the calls has a line already
+      const more = -change.diff - sent;
+      if (more > 0n) lines.push(`Give ${Amount.format(more, 18)} ETH more`);
+    } else if (change.diff < 0n) {
+      const decimals = change._tag === "Token" ? (change.decimals ?? 0) : 0;
+      const units = Amount.format(-change.diff, decimals);
+      lines.push(`Give ${units} ${named(change)}`);
+    }
+  }
+  for (const approval of approvals) {
+    const spender = Address.checksum(approval.spender);
+    lines.push(`Let ${spender} take ${allowed(approval)}`);
+  }
+  if (unread.length > 0) lines.push("It may take more than we can see");
+  return lines;
+});
+```
+```ts title="names.ts"
+import { Address, Amount, type Tx } from "@ethect/core";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+/** What an app or a token calls itself: one short line, nothing hidden. */
+export const quoted = (text = "") =>
+  `"${Wallet.visible(text)
+    .replace(/[\s"]+/g, " ")
+    .slice(0, 40)}"`;
+
+/** Any token can say that it is USDC, so its address is there too. */
+export const named = (is: {
+  readonly symbol: string | undefined;
+  readonly token: Address.Address;
+}) => `${quoted(is.symbol)} (${Address.checksum(is.token)})`;
+
+/** What somebody else may take. */
+export const allowed = (approval: Tx.Approval.Described) => {
+  if (approval._tag === "Nft") return `your ${named(approval)} ${approval.id}`;
+  const isLimited = approval._tag === "Token" && approval.amount < 2n ** 95n;
+  return isLimited
+    ? `${Amount.format(approval.amount, approval.decimals ?? 0)} ${named(approval)}`
+    : `all your ${named(approval)}`;
+};
+```
+</Files>
+
+[`Wallet.estimate`](/walletconnect/wallet/request/#estimate) finds the fee. It also gives the request to
+answer. For a payment of one call, what the user read is then the most they pay:
+
+```ts title="payment.ts"
+import { Effect } from "effect";
+import { Address, Amount, Transport } from "@ethect/core";
+import { Wallet } from "@ethect/walletconnect/wallet";
+import { moves } from "./moves.ts";
+
+type Paid = Extract<Wallet.Ask, { _tag: "Transaction" | "Calls" }>;
+
+/** A payment in words, and the request to answer. */
+export const payment = (asked: Wallet.Request, ask: Paid) => {
+  const calls = ask._tag === "Calls" ? ask.calls : [ask.call];
+  const wei = calls.reduce((sum, { value }) => sum + value, 0n);
+  const ether = wei > 0n ? [`Give ${Amount.format(wei, 18)} ETH`] : [];
+  // the signer finds the fee of several calls later
+  const most = ask._tag === "Calls" ? "about" : "at most";
+  const wrote = calls
+    .map(
+      ({ data, to }) =>
+        `To ${to ? Address.checksum(to) : "a new contract"}: ${data}`,
+    )
+    .join("\n");
+  return Effect.gen(function* () {
+    const others = yield* moves(calls, ask.from);
+    const found = [...ether, ...others];
+    if (found.length === 0)
+      found.push("Nothing we can see leaves your account");
+    const { maxFee, request } = yield* Wallet.estimate(asked);
+    found.push(`Gas: ${most} ${Amount.format(maxFee, 18)} ETH`);
+    return { found, request, wrote };
+  }).pipe(
+    Transport.on(asked.chainId),
+    Effect.timeout("10 seconds"),
+    Effect.catch(({ _tag }) => {
+      const why =
+        _tag === "TxReverted"
+          ? "This would fail"
+          : "Nobody can say what this does";
+      return Effect.succeed({ found: [why, ...ether], request: asked, wrote });
+    }),
+  );
+};
+```
+
+A text and typed data need no node. Under each question, say who asks, on which chain, and what the app wrote:
+
+```ts title="question.ts" uses="walletconnect/guides/wallet/wallet.ts"
+import { Effect } from "effect";
+import { Address } from "@ethect/core";
+import { Wallet } from "@ethect/walletconnect/wallet";
+import { quoted } from "./names.ts";
+import { payment } from "./payment.ts";
+import { chains } from "./wallet.ts";
+
+const signing = (request: Wallet.Request) => {
+  const { ask, method } = request;
+  if (ask._tag === "TypedData") {
+    const wrote = Wallet.visible(JSON.stringify(ask.data, null, 2));
+    return { found: ["Sign terms that may give your tokens away"], wrote };
+  }
+  if (ask._tag !== "Message") return { found: [`Do ${method}`], wrote: "" };
+  return ask.text === undefined
+    ? { found: ["Sign bytes that nobody can read"], wrote: ask.message }
+    : { found: ["Sign a text"], wrote: ask.text };
+};
+
+/** The text to show, and the request to answer. */
+export const question = Effect.fnUntraced(function* (asked: Wallet.Request) {
+  const { ask, chainId, session } = asked;
+  const { found, request, wrote } =
+    ask._tag === "Transaction" || ask._tag === "Calls"
+      ? yield* payment(asked, ask)
+      : { ...signing(asked), request: asked };
+  const chain = chains.find(({ id }) => id === chainId)?.name;
+  const account = "from" in ask ? `, from ${Address.checksum(ask.from)}` : "";
+  const who = `Asked by ${quoted(session.app.name)} on ${chain}${account}`;
+  return { request, text: [...found, who, "It wrote:", wrote].join("\n") };
+});
+```
+
+## 2. Wire it
+
+[`proposal.preview`](/walletconnect/wallet/proposal/#preview) says what an app would get. It is part of the question too:
+
+```ts title="answers.ts" uses="walletconnect/guides/wallet/confirm.ts"
+import { Console, Effect } from "effect";
+import { Address, Signer } from "@ethect/core";
+import { Wallet } from "@ethect/walletconnect/wallet";
+import { confirm } from "./confirm.ts";
+import { quoted } from "./names.ts";
+import { question } from "./question.ts";
+import { chains } from "./wallet.ts";
+
+export const onProposal = Effect.fnUntraced(function* (
+  proposal: Wallet.Proposal,
+) {
+  const { app, approve, preview, reject } = proposal;
+  const offer = { chains, accounts: yield* Signer.accounts };
+  const yes = yield* preview(offer).pipe(
+    Effect.map(({ accounts }) => [
+      "Connect an app to your wallet",
+      `It calls itself ${quoted(app.name)}, at ${quoted(app.url)}: nobody checked`,
+      "It sees these accounts, and can ask them to sign and to pay:",
+      ...accounts.map(({ address, chainId }) => {
+        const chain = chains.find(({ id }) => id === chainId)?.name;
+        return `${Address.checksum(address)} on ${chain}`;
+      }),
+    ]),
+    Effect.flatMap((lines) => confirm(lines.join("\n"))),
+    // the app needs what this wallet does not have: nothing to ask
+    Effect.catch(({ message }) => Effect.as(Console.log(message), false)),
+  );
+  if (!yes) return yield* reject;
+  yield* approve(offer);
+  yield* Console.log("Connected");
+});
+
+export const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
+  yield* Console.log("Reading a request…");
+  const { request, text } = yield* question(asked);
+  const yes = yield* confirm(text);
+  if (!yes) return yield* request.reject;
+  const isAnswered = yield* Wallet.answer(request);
+  yield* Console.log(isAnswered ? "Answered" : "Too late: nothing was done");
+});
+```
+
+## Run it
+
+Start it as before. An app asks its user to let Permit2 take all their USDC, with the `session` of its user:
+
+```ts
+import { Effect } from "effect";
+import { Address, Erc20, Tx } from "@ethect/core";
+import type { WalletConnect } from "@ethect/walletconnect";
+
+const usdc = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const permit2 = Address.makeUnsafe(
+  "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+);
+
+export const approve = (session: WalletConnect.Session) =>
+  Erc20(usdc)
+    .approve(permit2, 2n ** 256n - 1n)
+    .pipe(Tx.send, Effect.provide(session.signer));
+```
+
+The terminal shows:
+
+```txt
+Let 0x000000000022D473030F116dDEE9F6B43aC78BA3 take all your "USDC" (0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48)
+Gas: at most 0.00001030621775568 ETH
+Asked by "Example" on Ethereum, from 0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A
+It wrote:
+To 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48: 0x095ea7b3000000000000000000000000000000000022d473…
+Yes? [y/N]
+```
+
+:::caution[A signature alone can give tokens away]
+A permit is typed data: once it is signed, somebody can take the tokens, with no transaction and no fee. Say it like an
+approval. [`typedData.ts`](https://github.com/maxencerb/ethect/blob/main/examples/wallet/src/typedData.ts) of the example
+wallet does. This page shows permits as they came.
+:::
+
+## Variations
+
+**Say what came of it.** `Wallet.answer` gives `true` once the app has its answer, also when that answer is a failure.
+[Listen to the work](/walletconnect/wallet/request/#true-or-false) to show "Done".
+
+**A question with a time limit.** An app may wait for days, and the next questions wait behind this one.
+[Close it after two minutes](/walletconnect/wallet/#run).
+
+**A sign-in.** A text can open an account on a site. [`Siwe.parse`](/reference/siwe/) gives the site it is for: warn when
+the app says that it is another one.
+
+## When it fails
+
+| The user reads | Because |
+| --- | --- |
+| This would fail | the contract refuses the call now: a yes would pay the gas for nothing |
+| Nobody can say what this does | your node gave no answer in 10 seconds, or the account cannot pay |
+| It may take more than we can see | a token did not say what it holds or allows |
+| nothing, and the question closes | the app stopped waiting |
+
+- **A run is not a promise.** A contract can tell that it is tried out, and do something else later. So the ether of the
+  calls, the address and the data stay on the screen.
+- **On Base, the fee to publish the data comes on top.** [`Fee.estimate`](/reference/op-stack/fee/) counts it.
+- **Some requests never reach your screen.** [The list](/walletconnect/wallet/request/#what-an-app-cannot-do) has what
+  ethect refuses for you.
+
+## Next
+
+- [`Wallet.Request`](/walletconnect/wallet/request/): each kind of question, and what the app is told
+- [Your own relay](/walletconnect/guides/relay/): send your wallet what you like, with no network
+- [The example wallet](https://github.com/maxencerb/ethect/tree/main/examples/wallet): these screens in React

@@ -1,0 +1,169 @@
+---
+title: Update an ENS name
+description: Change the url, the description, the avatar or the address of an ENS name, in one transaction. Ask first whether the account may.
+---
+
+Change what an ENS name says: its website, its avatar, the address it points to. You need the account that manages
+the name, with some ether on Ethereum: a change is a transaction.
+
+## 1. Define
+
+Names are kept on Ethereum, so one node reads and writes them. Its URL and the key come from the
+environment:
+
+```ts title="app.ts"
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+export const App = Layer.merge(
+  Ens.layer(),
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+).pipe(
+  Layer.provideMerge(
+    Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+## 2. Write the program
+
+`Ens.canWrite` asks whether the account may change the name, and sends nothing. `records.set` writes all the changes
+in one transaction:
+
+```ts title="update.ts"
+import { Effect } from "effect";
+import { Signer, Tx } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+export const update = (name: string, text: Record<string, string>) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    if (!(yield* Ens.canWrite(name, me))) return `${me} cannot change ${name}`;
+    const records = yield* Ens.records(name);
+    yield* Tx.send(records.set({ text }));
+    return `${name} is updated`;
+  });
+```
+
+What you leave out stays as it is, and an empty text removes the record. A few names still have a resolver from before
+2020: it takes one transaction per record.
+
+## 3. Wire it
+
+```ts title="main.ts"
+import { Config, Effect } from "effect";
+import { App } from "./app.ts";
+import { update } from "./update.ts";
+
+const program = Effect.gen(function* () {
+  return yield* update(yield* Config.String("NAME"), {
+    url: "https://alice.example",
+    description: "Alice builds bridges",
+    "com.github": "alice",
+  });
+});
+
+console.log(await program.pipe(Effect.provide(App), Effect.runPromise));
+```
+
+In a page, the signer is the wallet of the user: [Connect a wallet](/guides/wallet-selection/).
+
+## Run it
+
+```sh
+NAME=alice.eth RPC_URL=https://… PRIVATE_KEY=0x… node main.ts
+```
+
+```text
+alice.eth is updated
+```
+
+**To try it with no name and no money**, take a copy of Ethereum: with [Foundry](https://getfoundry.sh), run
+`anvil --fork-url https://ethereum.reth.rs/rpc` in another terminal. There, `cast` can act for the owner of any name, and
+give it to the test key of anvil:
+
+```sh
+export NAME=vitalik.eth RPC_URL=http://127.0.0.1:8545
+export ETH_RPC_URL=$RPC_URL # where `cast` asks
+export PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+REGISTRY=0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e # of ENS: who manages each name
+OWNER=$(cast call $REGISTRY 'owner(bytes32)(address)' $(cast namehash $NAME))
+cast rpc anvil_impersonateAccount $OWNER
+cast send $REGISTRY 'setOwner(bytes32,address)' $(cast namehash $NAME) \
+  $(cast wallet address $PRIVATE_KEY) --from $OWNER --unlocked
+node main.ts # vitalik.eth is updated
+```
+
+## Variations
+
+**Show the button to who may.** Ask when the page opens, before anybody types:
+
+```ts
+import { Effect, Option } from "effect";
+import { Signer } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+const myName = Effect.gen(function* () {
+  const me = yield* Signer.address;
+  const name = yield* Ens.name(me);
+  if (Option.isNone(name)) return undefined;
+  return { name: name.value, canEdit: yield* Ens.canWrite(name.value, me) };
+});
+```
+
+**Where the name points.** Whoever sends to the name sends to this address:
+
+```ts
+import { Effect } from "effect";
+import { Tx, type Address } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+const pointTo = (name: string, address: Address.Address) =>
+  Effect.gen(function* () {
+    const records = yield* Ens.records(name);
+    yield* Tx.send(records.setAddress(address));
+  });
+```
+
+**An app on another chain.** `Tx.send` uses the chain of your app, and names are not kept there: it fails with
+`TxNoContract` and sends nothing. Say Ethereum, with [a node for each chain](/guides/multi-chain/) in the app:
+
+```ts
+import { Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import type { Ens } from "@ethect/core/ens";
+
+const send = (records: Ens.Records, url: string) =>
+  Tx.send(records.setText("url", url)).pipe(Transport.on(mainnet));
+```
+
+## Who may change a name
+
+| The name | Who |
+| --- | --- |
+| most names | its manager in the ENS app, or an account the manager approved |
+| a wrapped name | its owner, or an account the owner approved |
+| a name with no resolver, or one too old to write to | nobody, until it is given a new one in the ENS app |
+| a name kept outside Ethereum, such as `jesse.base.eth` | nobody from here: it is changed where it is kept |
+
+The owner of a name is not always its manager. An owner takes that role back in the ENS app.
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `TxReverted` | the name changed hands since you asked. With a key, nothing was sent | ask `Ens.canWrite` again |
+| `EnsError`, reason `Resolver` | nothing here can write this name | show `message`: it says why |
+| `EnsError`, reason `InvalidName` | the name has a character no name can have | show `message` |
+
+The failures of any send are in [Send a transaction](/guides/transactions/#when-it-fails).
+
+## Next
+
+- [ENS lookup](/guides/ens-lookup/): show the name and the picture of an account
+- [Text records](/reference/ens/text/#key): the keys people use
+- [`Ens.records`](/reference/ens/records/): every record it can write

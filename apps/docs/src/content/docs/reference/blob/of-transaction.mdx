@@ -9,8 +9,9 @@ Reads the blobs of a mined transaction back, in their order, from a beacon node 
 
 ## Usage
 
-```ts {6-7,11}
+```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Blob, type Hash } from "@ethect/core";
 
 const read = (hash: Hash.Hash) =>
@@ -20,7 +21,10 @@ const read = (hash: Hash.Hash) =>
   });
 
 const program = (hash: Hash.Hash) =>
-  read(hash).pipe(Effect.provide(Blob.beacon("https://beacon.example")));
+  read(hash).pipe(
+    Effect.provide(Blob.beacon("https://beacon.example")),
+    Effect.provide(FetchHttpClient.layer),
+  );
 ```
 
 It asks two places: your node for the transaction, and a [`Blob.Source`](#source) for the blobs. An
@@ -31,14 +35,16 @@ Ethereum node does not keep blobs, and a beacon node keeps them for 18 days.
 The source is trusted for what is in the blobs. `Blob.checked(source)` compares each one with its
 name on chain, and fails with `InvalidBlob` when it is another blob.
 
-```ts {6-8}
+```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Blob } from "@ethect/core";
 
 declare const Kzg: Layer.Layer<Blob.Kzg>;
 
 const Beacon = Blob.checked(Blob.beacon("https://beacon.example")).pipe(
   Layer.provide(Kzg),
+  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -52,7 +58,7 @@ computes no proof, which is the slow part.
 
 Ask an archive when the beacon node does not have them any more.
 
-```ts {10-12}
+```ts
 import { Effect, type Layer } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 
@@ -87,7 +93,7 @@ The hash of a transaction in a block.
 
 `Blob.beacon(url)` is a beacon node, as the source of blobs.
 
-```ts {9}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Blob } from "@ethect/core";
@@ -109,12 +115,16 @@ answer that they do not have it. Ask your provider for a node that serves whole 
 
 Each request has 30 seconds to be answered. After that, the read fails with `Unreachable`.
 
+When the chain began and how long a slot lasts are asked with the first read, and kept. The reads
+that are made meanwhile wait for that answer, five seconds after it was asked at most: then the next
+one asks again.
+
 ## Source
 
 The service that has the blobs of mined transactions. Provide your own for an archive, or for a
 test. Here it is over [anvil](/rpc/anvil/blobs/), which keeps the blobs it was sent:
 
-```ts {8-17}
+```ts
 import { Effect, Layer } from "effect";
 import { Blob, Transport } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
@@ -153,7 +163,7 @@ It gives one blob for each of `hashes`, in the same order.
 | --- | --- | --- |
 | [`Blob.Error`](/reference/blob/#failures) | `NotFound` | the node knows no such transaction, it is in no block yet, or it carries no blobs |
 | `Blob.Error` | `NotFound` | the beacon node does not have a blob: it is too old, or the node keeps a part of it. Or the node is of another chain |
-| `Blob.Error` | `Unreachable` | the beacon node did not answer in 30 seconds, or its answer cannot be read |
+| `Blob.Error` | `Unreachable` | the beacon node did not answer in 30 seconds, it redirects, which is not followed, or its answer cannot be read |
 | `Blob.Error` | `InvalidBlob` | with [`Blob.checked`](#check-them): the source gave another blob |
 | `Blob.Error` | `Kzg` | with `Blob.checked`: the KZG library failed |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | your node refused, or did not answer |

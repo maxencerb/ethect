@@ -110,6 +110,27 @@ export const heard =
     return record;
   };
 
+/**
+ * A session from what another tab wrote of it, and what this one knows: of each kind of message, the
+ * latest one counts. The chain is this tab's, for as long as the wallet approves it.
+ */
+export const joined = (there: Record, here: Record): Record => {
+  const isNews = (kind: string) => !Sessions.isLate(here, kind, there.applied[kind] ?? 0);
+  if (!["update", "extend", "accountsChanged"].some(isNews)) return here;
+  const { grants } = isNews("update") ? there : here;
+  const kinds = Object.keys({ ...there.applied, ...here.applied });
+  return {
+    ...here,
+    grants,
+    selected: isNews("accountsChanged") ? there.selected : here.selected,
+    chainId: Namespaces.chainsOf(grants).includes(here.chainId) ? here.chainId : there.chainId,
+    expiry: Math.max(there.expiry, here.expiry),
+    applied: Object.fromEntries(
+      kinds.map((kind) => [kind, Math.max(there.applied[kind] ?? 0, here.applied[kind] ?? 0)]),
+    ),
+  };
+};
+
 /** What the wallet says it can do on a chain: an object, or the text of one. */
 const capability = (value: unknown): unknown =>
   typeof value === "string" ? Read.json(value) : value;

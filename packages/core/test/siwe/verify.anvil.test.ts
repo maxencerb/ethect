@@ -7,13 +7,14 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { encodeFunctionData, serializeErc6492Signature } from "viem";
 import { anvil as local, mainnet } from "../../src/chains.ts";
-import { type Address, Signer, Signing, Transport } from "../../src/index.ts";
+import { type Address, Call, type Hex, Signer, SignOnly, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import * as Account from "../fixtures/contracts/SmartAccount.ts";
 import * as Factory from "../fixtures/contracts/SmartAccountFactory.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { alice, bob, keyOf } from "../signer/local/kit.ts";
 
@@ -32,7 +33,7 @@ const signedBy = (owner: typeof alice, address: Address.Address, chainId = ANVIL
       nonce: yield* Siwe.nonce,
     });
     const signature = yield* Signer.signMessage(message.text).pipe(
-      Effect.provide(Signing.privateKey(keyOf(owner))),
+      Effect.provide(SignOnly.privateKey(keyOf(owner))),
     );
     return { message: message.text, signature };
   });
@@ -53,13 +54,18 @@ anvil("Siwe.verify on a node", (it) => {
       assert.strictEqual((yield* Siwe.verify(signed, expected)).address, account);
       assert.strictEqual(yield* reasonOf(Siwe.verify(signed, expected)), "Nonce");
       const another = yield* signedBy(bob, account);
-      assert.strictEqual(yield* reasonOf(Siwe.verify(another, expected)), "Signature");
+      const refused = yield* Effect.flip(Siwe.verify(another, expected));
+      assert.strictEqual(refused._tag === "SiweRefused" && refused.reason._tag, "Signature");
+      assert.strictEqual(
+        refused.message,
+        `The signature of this message is not of the key of ${account}, and no contract there, on chain ${ANVIL}, says it is its own`,
+      );
       const elsewhere = yield* signedBy(alice, account, 1);
       assert.strictEqual(
         yield* reasonOf(Siwe.verify(elsewhere, { domain: "app.example.com" })),
         "Chain",
       );
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("asks an account that is not deployed yet", () =>
@@ -79,7 +85,105 @@ anvil("Siwe.verify on a node", (it) => {
       const verified = yield* Siwe.verify({ message, signature: wrapped }, expected);
       assert.strictEqual(verified.address, account);
       assert.strictEqual(yield* Eth.getCode(account, "latest"), "0x");
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
+  );
+
+  it.effect("asks a deployed account as it is, whatever call comes with the signature", () =>
+    Effect.gen(function* () {
+      const account = yield* deploy(Account, alice.address);
+      const to = (owner: typeof alice) =>
+        encodeFunctionData({ abi: Account.abi, functionName: "setOwner", args: [owner.address] });
+      const calling = (address: Address.Address, data: Hex.Hex, signature: Hex.Hex) =>
+        serializeErc6492Signature({ address, data, signature });
+
+      // Bob signs for an account he does not own, with a call that would give it to him first.
+      const theirs = yield* signedBy(bob, account);
+      const once = calling(account, to(bob), theirs.signature);
+      for (const signature of [
+        once,
+        calling(account, to(bob), once),
+        calling(account, "0x", once),
+      ]) {
+        const verified = Siwe.verify({ message: theirs.message, signature }, expected);
+        assert.strictEqual(yield* reasonOf(verified), "Signature");
+      }
+
+      // A wallet can go on saying how to deploy an account that is there.
+      const { message, signature } = yield* signedBy(alice, account);
+      const counting = Counting.make();
+      const wrapped = calling(account, "0xdeadbeef", signature);
+      const verified = yield* Siwe.verify({ message, signature: wrapped }, expected).pipe(
+        counting.provide,
+      );
+      assert.strictEqual(verified.address, account);
+      const asked = counting.requests.map(({ method }) => method);
+      assert.deepStrictEqual(asked, ["eth_chainId", "eth_getCode", "eth_call"]);
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
+  );
+
+  it.effect("looks for the account at the block piped with Call.block, where it asks it", () =>
+    Effect.gen(function* () {
+      const toBob = encodeFunctionData({
+        abi: Account.abi,
+        functionName: "setOwner",
+        args: [bob.address],
+      });
+      // Alice's key ran the code of an account that anyone can take (EIP-7702), and does no more.
+      const code = yield* deploy(Account, bob.address);
+      yield* Anvil.setCode(alice.address, `0xef0100${code.slice(2)}`);
+      yield* Anvil.mine();
+      const delegated = yield* Eth.blockNumber();
+      yield* Anvil.setCode(alice.address, "0x");
+      yield* Anvil.mine();
+      const theirs = yield* signedBy(bob, alice.address);
+      const signature = serializeErc6492Signature({
+        address: alice.address,
+        data: toBob,
+        signature: theirs.signature,
+      });
+      const stranger = Siwe.verify({ message: theirs.message, signature }, expected);
+      assert.strictEqual(yield* reasonOf(stranger.pipe(Call.block(delegated))), "Signature");
+
+      // Alice's account is younger than the block: she signs in with how to deploy it.
+      const factory = yield* deploy(Factory);
+      const args = [alice.address, salt] as const;
+      const call = (functionName: "addressOf" | "deploy") => ({
+        to: factory,
+        data: encodeFunctionData({ abi: Factory.abi, functionName, args }),
+      });
+      const word = yield* Eth.call(call("addressOf"), "latest");
+      const account = `0x${word.slice(-40)}` as Address.Address;
+      const before = yield* Eth.blockNumber();
+      const [from] = yield* Eth.accounts();
+      yield* Eth.sendTransactionSync({ from: from!, ...call("deploy") });
+      const hers = yield* signedBy(alice, account);
+      const wrapped = serializeErc6492Signature({
+        address: factory,
+        data: call("deploy").data,
+        signature: hers.signature,
+      });
+      const owner = Siwe.verify({ message: hers.message, signature: wrapped }, expected);
+      assert.strictEqual((yield* owner.pipe(Call.block(before))).address, account);
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
+  );
+
+  it.effect("refuses bytes that end as a signature with a call and hold none", () =>
+    Effect.gen(function* () {
+      const account = yield* deploy(Account, alice.address);
+      const { message } = yield* signedBy(alice, account);
+      const end = "6492".repeat(16);
+      const word = (digits: string) => digits.padStart(64, "0");
+      const bodies = [
+        "",
+        "ab",
+        word("40"),
+        word("1") + word("f".repeat(64)) + word("f".repeat(64)),
+      ];
+      for (const body of bodies) {
+        const verified = Siwe.verify({ message, signature: `0x${body}${end}` }, expected);
+        assert.strictEqual(yield* reasonOf(verified), "Signature", body);
+      }
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect(
@@ -94,6 +198,7 @@ anvil("Siwe.verify on a node", (it) => {
           "no code": "0x",
           "code that answers nothing": "0x00",
           "code that reverts": "0x60006000fd",
+          "code that crashes": "0xfe",
           // `true`, which is not the answer of ERC-1271
           "code that answers another word": "0x600160005260206000f3",
           // its answer starts with the four bytes of a yes: they are those of the question
@@ -106,7 +211,7 @@ anvil("Siwe.verify on a node", (it) => {
         // as an account does whose owners approved the message beforehand: it answers 0x1626ba7e
         yield* Anvil.setCode(account, "0x631626ba7e60e01b60005260206000f3");
         assert.strictEqual((yield* Siwe.verify(empty, expected)).address, account);
-      }).pipe(Effect.provide(Siwe.noncesInMemory())),
+      }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("goes to the node of the message's chain, on a server that has several", () =>
@@ -124,6 +229,6 @@ anvil("Siwe.verify on a node", (it) => {
         Effect.provide(Nodes),
       );
       assert.strictEqual(verified.address, account);
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 });

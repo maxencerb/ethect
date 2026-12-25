@@ -37,6 +37,12 @@ describe("a name as the contracts take it", () => {
     assert.strictEqual(dnsEncoded("vitalik.eth"), "0x07766974616c696b0365746800");
   });
 
+  // a book pasted in the field of a name: it is a name of many labels, and has no address
+  it("a name of a hundred thousand labels is written, as any other", () => {
+    const encoded = dnsEncoded(`${"a.".repeat(100_000)}eth`);
+    assert.strictEqual(encoded, `0x${"0161".repeat(100_000)}0365746800`);
+  });
+
   it("a label too long for DNS is its hash, in brackets", () => {
     const encoded = dnsEncoded(`${"a".repeat(256)}.eth`);
     // 66 bytes: a bracket, 64 hex digits, a bracket

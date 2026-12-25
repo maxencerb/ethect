@@ -10,9 +10,9 @@ what each one does and pays, for the owner who is about to sign it.
 
 ## Usage
 
-Give the contracts your program knows, each at its address.
+Give the contracts your program knows, each at its address, and the tokens it lists.
 
-```ts {10,12-15}
+```ts
 import { Effect } from "effect";
 import { Address, Erc20, Erc4626 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -20,33 +20,51 @@ import { Safe } from "@ethect/core/safe";
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const VAULT = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
+const tokens = [{ address: USDC, symbol: "USDC", decimals: 6 }];
+
 const review = Effect.fnUntraced(function* (safe: Address.Address) {
   // on the queue and the node in context
   for (const transaction of yield* Safe.waiting(safe)) {
     yield* Effect.log(`#${transaction.fields.nonce}`);
-    for (const { text } of Safe.describe(transaction, [
-      Erc20(USDC),
-      Erc4626(VAULT),
-    ])) {
+    for (const { text } of Safe.describe(
+      transaction,
+      [Erc20(USDC), Erc4626(VAULT)],
+      { tokens },
+    )) {
       yield* Effect.log(text); // every line: one of them may be a refund
     }
   }
 });
 // #42
-// approve(0x5FbD…, 5000000) on 0xA0b8…
+// approve(0x5FbD…, 5000000 = 5 USDC) on 0xA0b8…
 // deposit(5000000, 0x7099…) on 0x5FbD…
 ```
 
 An owner who agrees goes on with [`Safe.sign`](/reference/safe/sign/).
-[Sign what somebody else proposed](/guides/send-from-a-safe/#sign-what-somebody-else-proposed) has the
-whole of it, from a link to the execution.
+[Send from a Safe](/guides/send-from-a-safe/#2-write-the-programs) has the whole of it, from the proposal to the
+execution.
 
 ## Returns
 
 `Effect<ReadonlyArray<Safe.Transaction>, Safe.Error | SafeQueue.Error | Transport.Error, SafeQueue | Call.Reader | Transport>`
 
 Each is a [`Safe.Transaction`](/reference/safe/#safetransaction), with the signatures of its owners.
-Two of them with one nonce ask for the same place: only one will run.
+
+**Two of them with one nonce are rivals: only one will run.** They are next to each other in the list. Say
+it to the owner who reads the first of them:
+
+```ts
+import type { Safe } from "@ethect/core/safe";
+
+const rivalsOf = (
+  { fields, safeTxHash }: Safe.Transaction,
+  waiting: ReadonlyArray<Safe.Transaction>,
+) =>
+  waiting.filter(
+    (other) =>
+      other.fields.nonce === fields.nonce && other.safeTxHash !== safeTxHash,
+  );
+```
 
 ## Parameters
 
@@ -58,7 +76,7 @@ The Safe, on the chain of the `Transport`.
 
 ## describe
 
-- **Type:** `(transaction: Safe.Transaction, contracts?: ReadonlyArray<object>) => ReadonlyArray<Safe.Described>`
+- **Type:** `(transaction: Safe.Transaction, contracts?: ReadonlyArray<object>, options?: { tokens?: ReadonlyArray<Safe.Token> }) => ReadonlyArray<Safe.Described>`
 
 What a transaction does and pays. It asks nothing, and never fails. The calls come first, in the order
 they run: a batch gives the calls inside it. A refund, when somebody asked for one, is the last entry.
@@ -66,6 +84,21 @@ they run: a batch gives the calls inside it. A refund, when somebody asked for o
 `contracts` are contracts at an address: `Erc20(USDC)`, or one of your own made with
 [`Contract.make`](/reference/contract/#make). The functions of the Safe itself are always known, such
 as `addOwnerWithThreshold` and `changeThreshold`.
+
+### Safe.Token
+
+What makes the units of a token an amount a person reads.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `address` | `Address.Address` | the token |
+| `symbol` | `string` | what follows the amount: `5000000 = 5 USDC` |
+| `decimals` | `number` | `6` for USDC |
+
+The amounts are those of `transfer`, `transferFrom`, `approve` and of a refund. An `approve` of the most
+there is says `unlimited`. The units stay in the line: they are what the owners sign.
+
+**Take the tokens from a list of your own.** A contract says any symbol and any decimals of itself.
 
 ### Safe.Described
 
@@ -76,13 +109,17 @@ own from the other fields.
 | --- | --- | --- | --- |
 | `"Call"` | a call of a function you know | `transfer(0x7099…, 5) on 0xA0b8…` | a [`Safe.Action`](/reference/safe/#safeaction), with `name` and `args` |
 | `"Call"` | ether sent | `1.5 ether to 0x7099…` | a `Safe.Action`. `name` is `undefined` |
+| `"Call"` | an empty call of the Safe to itself, which [`Safe.rejection`](/reference/safe/prepare/#rejection) makes | `Cancels what else has the number 41: an empty call of the Safe to itself` | the same |
 | `"Call"` | any other call | `UNKNOWN call to 0xbad0…, with 1 ether. Its data: 0x…` | the same |
 | `"Delegatecall"` | the code of another contract, run as the Safe itself | `DANGER: the code of 0xbad0… runs as the Safe itself, and can take all it has. Its data: 0x…` | the same |
 | `"Refund"` | what the Safe pays beside its calls | `REFUND: the Safe also pays 0xbad0…, up to 500250000 units of the token 0xA0b8…` | a [`Safe.Refund`](#saferefund) |
 
+Three kinds of line deserve a second look before anybody signs: `UNKNOWN`, `DANGER`, and a call to the Safe itself. The
+last one changes who controls it: `addOwnerWithThreshold`, `changeThreshold`, `enableModule`, `setGuard`.
+
 The arguments are typed by the name:
 
-```ts {11-13}
+```ts
 import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 

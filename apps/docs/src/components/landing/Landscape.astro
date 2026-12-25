@@ -2,13 +2,15 @@
 const width = 414;
 const height = 220;
 let seed = 53;
-const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const pixel = (left: number, top: number) => `M${left} ${top}h1v1h-1Z`;
 
 const stars = Array.from({ length: 85 }, (_, index) => {
   const left = Math.floor(random() * width);
   const top = Math.floor(random() * height * 0.86);
-  return index % 9 === 0 ? `M${left - 1} ${top}h3v1h-3ZM${left} ${top - 1}h1v3h-1Z` : pixel(left, top);
+  return index % 9 === 0
+    ? `M${left - 1} ${top}h3v1h-3ZM${left} ${top - 1}h1v3h-1Z`
+    : pixel(left, top);
 });
 
 function ridge(levels: number[], base: number) {
@@ -20,20 +22,29 @@ function ridge(levels: number[], base: number) {
   return `${path}H${levels.length}V${base}Z`;
 }
 
-const cloud = ridge(Array.from({ length: 33 }, (_, column) =>
-  -Math.max(0, 8 - Math.abs(column - 13), 5 - Math.abs(column - 22), 3 - Math.abs(column - 5))
-), 1);
+const cloud = ridge(
+  Array.from(
+    { length: 33 },
+    (_, column) =>
+      -Math.max(0, 8 - Math.abs(column - 13), 5 - Math.abs(column - 22), 3 - Math.abs(column - 5)),
+  ),
+  1,
+);
 
 const layers = Array.from({ length: 7 }, (_, depth) => {
   let drift = 0;
-  let lights = '';
-  let stones = '';
+  let lights = "";
+  let stones = "";
   const pines: { left: number; top: number; size: number }[] = [];
   const levels = Array.from({ length: width }, (_, column) => {
     const progress = column / width;
     drift = drift * 0.93 + (random() - 0.5) * 1.6;
-    const slope = 0.72 + depth * 0.049 + 0.055 * Math.sin(13 * progress + depth * 0.8)
-      + 0.035 * Math.cos(23 * progress + depth) - progress ** 6 * 0.17;
+    const slope =
+      0.72 +
+      depth * 0.049 +
+      0.055 * Math.sin(13 * progress + depth * 0.8) +
+      0.035 * Math.cos(23 * progress + depth) -
+      progress ** 6 * 0.17;
     const top = Math.floor(height * slope + drift);
     if (depth >= 2 && random() < 0.061) {
       const size = 5 + random() * (depth * 3 + progress ** 8 * 28);
@@ -50,42 +61,86 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
 ---
 
 <div class="landscape" aria-hidden="true">
-  <svg class="sky" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" shape-rendering="crispEdges" focusable="false">
+  <svg
+    class="sky"
+    viewBox={`0 0 ${width} ${height}`}
+    preserveAspectRatio="none"
+    shape-rendering="crispEdges"
+    focusable="false"
+  >
     <defs>
       <path id="peak-cloud" d={cloud} />
-      <path id="peak-pine" d="M0 0h1v2h1v2h-1v1h2v2h-1v1h1v2h1v2H3v1H2v1h2v1h1v2H3v1H1v2H0v-2h-2v-1h-2v-2h1v-1h2v-1h-1v-1h-1v-2h1V8h1V7h-1V5h2V4h-1V2h1Z" />
+      <path
+        id="peak-pine"
+        d="M0 0h1v2h1v2h-1v1h2v2h-1v1h1v2h1v2H3v1H2v1h2v1h1v2H3v1H1v2H0v-2h-2v-1h-2v-2h1v-1h2v-1h-1v-1h-1v-2h1V8h1V7h-1V5h2V4h-1V2h1Z"
+      />
     </defs>
     {Array.from({ length: 4 }, (_, i) => (
-      <path d={stars.filter((_, n) => n % 4 === i).join('')} class="stars"
-        style={`animation-delay:-${i * 1.77}s; animation-duration:${4.8 + i * .65}s`} />
+      <path
+        d={stars.filter((_, n) => n % 4 === i).join("")}
+        class="stars"
+        style={`animation-delay:-${i * 1.77}s; animation-duration:${4.8 + i * 0.65}s`}
+      />
     ))}
     <g class="meteor">
       <path d="M0 0h2v2H0Z" fill="#ffda80" />
-      {[1, 2, 3, 4, 5, 6].map(i => (
-        <path d={pixel(i * 2, -i)} fill="var(--glint)" opacity={1 - i * .13} />
+      {[1, 2, 3, 4, 5, 6].map((i) => (
+        <path d={pixel(i * 2, -i)} fill="var(--glint)" opacity={1 - i * 0.13} />
       ))}
     </g>
     <g class="clouds">
-      <g><use href="#peak-cloud" transform="translate(177 40) scale(1.3)" /></g>
-      <g><use href="#peak-cloud" transform="translate(373 53) scale(1.8)" /></g>
-      <g><use href="#peak-cloud" transform="translate(143 134) scale(.9)" /></g>
-      <g><use href="#peak-cloud" transform="translate(246 18) scale(.7)" /></g>
+      <g>
+        <use href="#peak-cloud" transform="translate(177 40) scale(1.3)" />
+      </g>
+      <g>
+        <use href="#peak-cloud" transform="translate(373 53) scale(1.8)" />
+      </g>
+      <g>
+        <use href="#peak-cloud" transform="translate(143 134) scale(.9)" />
+      </g>
+      <g>
+        <use href="#peak-cloud" transform="translate(246 18) scale(.7)" />
+      </g>
     </g>
   </svg>
-  <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" shape-rendering="crispEdges" focusable="false">
+  <svg
+    viewBox={`0 0 ${width} ${height}`}
+    preserveAspectRatio="none"
+    shape-rendering="crispEdges"
+    focusable="false"
+  >
     {layers.map(({ path, pines, lights, stones }, index) => (
       <g fill={`var(--ridge-${index})`}>
         <path d={path} />
         {pines.map(({ left, top, size }) => (
-          <use href="#peak-pine" transform={`translate(${left} ${top - size}) scale(${size / 20})`} />
+          <use
+            href="#peak-pine"
+            transform={`translate(${left} ${top - size}) scale(${size / 20})`}
+          />
         ))}
         {stones && <path d={stones} fill={`var(--ridge-${index - 1})`} />}
         {lights && <path class="lights" d={lights} fill="#ffda78" />}
       </g>
     ))}
-    {[[198, 208], [224, 194], [263, 205], [305, 186], [334, 205], [356, 194], [372, 179], [394, 170], [405, 159]].map(([x, y], i) => (
-      <rect x={x} y={y} width="1" height="1" class="firefly"
-        style={`animation-delay:-${i * 2.67}s; animation-duration:${5 + i % 4}s`} />
+    {[
+      [198, 208],
+      [224, 194],
+      [263, 205],
+      [305, 186],
+      [334, 205],
+      [356, 194],
+      [372, 179],
+      [394, 170],
+      [405, 159],
+    ].map(([x, y], i) => (
+      <rect
+        x={x}
+        y={y}
+        width="1"
+        height="1"
+        class="firefly"
+        style={`animation-delay:-${i * 2.67}s; animation-duration:${5 + (i % 4)}s`}
+      />
     ))}
   </svg>
 </div>
@@ -109,7 +164,7 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
     pointer-events: none;
   }
 
-  :global([data-theme='dark']) .landscape {
+  :global([data-theme="dark"]) .landscape {
     --ridge-0: #3c337a;
     --ridge-1: #534496;
     --ridge-2: #6651aa;
@@ -131,12 +186,16 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
   }
 
   .landscape::after {
-    content: '';
+    content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(to right, var(--peak-paper),
+    background: linear-gradient(
+      to right,
+      var(--peak-paper),
       color-mix(in srgb, var(--peak-paper) 96%, transparent) 22%,
-      color-mix(in srgb, var(--peak-paper) 68%, transparent) 42%, transparent 68%);
+      color-mix(in srgb, var(--peak-paper) 68%, transparent) 42%,
+      transparent 68%
+    );
   }
 
   .clouds {
@@ -148,38 +207,99 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
     fill: var(--stars);
   }
 
-  .meteor, .firefly { opacity: 0; }
-  .firefly { fill: #ffdf97; }
+  .meteor,
+  .firefly {
+    opacity: 0;
+  }
+  .firefly {
+    fill: #ffdf97;
+  }
   @media (prefers-reduced-motion: no-preference) {
-    .stars, .lights { animation: twinkle 6s ease-in-out infinite; }
-    .lights { animation-delay: -2s; }
-    .clouds g { animation: drift 22s ease-in-out infinite alternate; }
-    .clouds g:nth-child(2) { animation-duration: 36s; animation-delay: -17s; }
-    .clouds g:nth-child(3) { animation-duration: 27s; animation-delay: -13s; }
-    .clouds g:nth-child(4) { animation-duration: 32s; animation-delay: -26s; }
-    .meteor { animation: streak 17s linear infinite 2s; }
-    .firefly { animation: glow 6s ease-in-out infinite; }
+    .stars,
+    .lights {
+      animation: twinkle 6s ease-in-out infinite;
+    }
+    .lights {
+      animation-delay: -2s;
+    }
+    .clouds g {
+      animation: drift 22s ease-in-out infinite alternate;
+    }
+    .clouds g:nth-child(2) {
+      animation-duration: 36s;
+      animation-delay: -17s;
+    }
+    .clouds g:nth-child(3) {
+      animation-duration: 27s;
+      animation-delay: -13s;
+    }
+    .clouds g:nth-child(4) {
+      animation-duration: 32s;
+      animation-delay: -26s;
+    }
+    .meteor {
+      animation: streak 17s linear infinite 2s;
+    }
+    .firefly {
+      animation: glow 6s ease-in-out infinite;
+    }
   }
   @keyframes twinkle {
-    0%, 100% { opacity: .38; }
-    38% { opacity: .95; }
-    65% { opacity: .52; }
-    78% { opacity: 1; }
+    0%,
+    100% {
+      opacity: 0.38;
+    }
+    38% {
+      opacity: 0.95;
+    }
+    65% {
+      opacity: 0.52;
+    }
+    78% {
+      opacity: 1;
+    }
   }
   @keyframes drift {
-    from { transform: translateX(-8px); }
-    to { transform: translateX(13px); }
+    from {
+      transform: translateX(-8px);
+    }
+    to {
+      transform: translateX(13px);
+    }
   }
   @keyframes streak {
-    0% { opacity: 0; transform: translate(366px, 6px); }
-    1.25%, 4% { opacity: .95; }
-    6%, 100% { opacity: 0; transform: translate(286px, 46px); }
+    0% {
+      opacity: 0;
+      transform: translate(366px, 6px);
+    }
+    1.25%,
+    4% {
+      opacity: 0.95;
+    }
+    6%,
+    100% {
+      opacity: 0;
+      transform: translate(286px, 46px);
+    }
   }
   @keyframes glow {
-    0%, 75%, 100% { opacity: 0; }
-    15%, 50% { opacity: 1; }
-    30% { opacity: .55; transform: translate(2px, -4px); }
-    75%, 100% { transform: translate(-2px, -8px); }
+    0%,
+    75%,
+    100% {
+      opacity: 0;
+    }
+    15%,
+    50% {
+      opacity: 1;
+    }
+    30% {
+      opacity: 0.55;
+      transform: translate(2px, -4px);
+    }
+    75%,
+    100% {
+      transform: translate(-2px, -8px);
+    }
   }
   @media (max-width: 900px) {
     svg {
@@ -198,11 +318,18 @@ const layers = Array.from({ length: 7 }, (_, depth) => {
     }
 
     .landscape::after {
-      background: linear-gradient(to bottom, var(--peak-paper), color-mix(in srgb, var(--peak-paper) 78%, transparent) 55%, transparent 78%);
+      background: linear-gradient(
+        to bottom,
+        var(--peak-paper),
+        color-mix(in srgb, var(--peak-paper) 78%, transparent) 55%,
+        transparent 78%
+      );
     }
   }
 
   @media (forced-colors: active) {
-    .landscape { display: none; }
+    .landscape {
+      display: none;
+    }
   }
 </style>

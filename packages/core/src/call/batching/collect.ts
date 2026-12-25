@@ -1,25 +1,31 @@
 /**
- * The reads of a node issued together, with no window: those issued before the
+ * The reads of a node issued together. With no window: those issued before the
  * code that issued them gives the thread back. They leave in one microtask.
  *
  * ```text
- * the first read        opens a batch, and queues the microtask that sends it
+ * the first read        opens a batch, and queues the microtask that sends it. With a window,
+ *                       the batch leaves once its clock says so
  * a read before then    joins it: those of fibers started together, and of programs run together
  * one with another      opens a batch of its own: it does not wait as long as the others, or is
  * `Timeout`, `Retries`  not asked again as they are
- * a read that gives up  leaves it; a batch that every read left sends nothing
+ * a read after then     the window is over, and its timer went with a request that was cut, as on
+ *                       Cloudflare Workers: this read sends the batch, and opens another one
+ * a read that gives up  leaves it; a batch that every read left is over: it sends nothing, and what
+ *                       it asked is given up, or it would hold a program that ended for the node
  * the batch             is asked in the context of its first read, in the span of its readers
  *                       when they share one, else in none with a link to each (`spans.ts`)
  * ```
  *
- * No clock is read, and no turn of the scheduler is waited for: a read alone
- * waits only for the end of the code that issued it.
+ * With no window no clock is read, and no turn of the scheduler is waited for: a read alone
+ * waits only for the end of the code that issued it, under a test clock too.
  */
-import { Context, Effect, Equal, Exit } from "effect";
+import { Context, Duration, Effect, Exit } from "effect";
 import type * as Revert from "../../contract/Revert.ts";
 import type * as Hex from "../../primitives/Hex.ts";
+import { nowIn } from "../../internal/now.ts";
+import { type Kept, Keeping } from "../../transport/keeping.ts";
 import type { Error, Transport } from "../../transport/service.ts";
-import { patienceOf } from "../patience.ts";
+import { alike, patienceOf } from "../patience.ts";
 import type { Request as Read } from "../Reader.ts";
 import type { Outcome } from "./outcome.ts";
 import { ofReaders } from "./spans.ts";
@@ -42,40 +48,58 @@ interface Batch {
   readonly context: Context.Context<Transport>;
   readonly patience: ReturnType<typeof patienceOf>;
   readonly waiting: Set<Waiting>;
-  /** Interrupts what answers it, once it has left. */
+  /** When its window is over, in milliseconds. */
+  readonly end: number;
+  /** Interrupts its window, then what answers it once it has left. */
   stop?: () => void;
 }
 
 /**
- * Reads that wait for the others issued with them, then leave as `answer` says. `stops`:
- * whether an answer that every read gave up on is interrupted, as that of a `Call.all` is.
+ * Reads that wait for the others issued with them, then leave as `answer` says. `window`: how
+ * long they wait, from the first of them.
  */
-export const collector = (answer: Answer, stops = false) => {
+export const collector = (answer: Answer, window: Duration.Duration = Duration.zero) => {
   let open: ReadonlyArray<Batch> = [];
 
   const send = (batch: Batch) => {
+    // it has left
+    if (!open.includes(batch)) return;
     open = open.filter((other) => other !== batch);
     const waiting = Array.from(batch.waiting);
     if (waiting.length === 0) return;
     const answered = answer(waiting.map(({ read }) => read)).pipe(
       ofReaders(waiting.map(({ context }) => context)),
     );
-    batch.stop = Effect.runCallbackWith(batch.context)(answered, {
+    // those whose answer is to be kept: they share what is learnt of the answer
+    const keeping = waiting.flatMap(({ context }) => Context.get(context, Keeping) ?? []);
+    const kept: Kept | undefined = keeping.length === 0 ? undefined : { doubted: false };
+    const context = Context.add(batch.context, Keeping, kept);
+    batch.stop = Effect.runCallbackWith(context)(answered, {
       // a defect is everyone's
-      onExit: (exit) =>
+      onExit: (exit) => {
+        if (kept?.doubted) for (const one of keeping) one.doubted = true;
         waiting.forEach(({ resume }, index) =>
           resume(Exit.isSuccess(exit) ? exit.value[index]! : Exit.failCause(exit.cause)),
-        ),
+        );
+      },
     });
   };
 
   const batchOf = (context: Context.Context<Transport>): Batch => {
     const patience = patienceOf(context);
-    const joined = open.find((batch) => Equal.equals(batch.patience, patience));
-    if (joined !== undefined) return joined;
-    const batch: Batch = { context, patience, waiting: new Set() };
+    const joined = open.find((batch) => alike(batch.patience, patience));
+    const now = Duration.isZero(window) ? 0 : nowIn(context);
+    if (joined !== undefined) {
+      if (now <= joined.end) return joined;
+      send(joined);
+    }
+    const end = now + Duration.toMillis(window);
+    const batch: Batch = { context, patience, waiting: new Set(), end };
     open = [...open, batch];
-    queueMicrotask(() => send(batch));
+    const leave = () => send(batch);
+    if (Duration.isZero(window)) queueMicrotask(leave);
+    // on the clock of the first read, and in no fiber of a read: any of them can give up
+    else batch.stop = Effect.runCallbackWith(context)(Effect.sleep(window), { onExit: leave });
     return batch;
   };
 
@@ -91,7 +115,9 @@ export const collector = (answer: Answer, stops = false) => {
       waiting.add(entry);
       return Effect.sync(() => {
         waiting.delete(entry);
-        if (stops && waiting.size === 0) batch.stop?.();
+        if (waiting.size > 0) return;
+        open = open.filter((other) => other !== batch);
+        batch.stop?.();
       });
     });
 };

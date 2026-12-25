@@ -13,7 +13,8 @@ import {
 import { base } from "@ethect/core/chains";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 import { Effect, Layer, type Option, type Redacted, Stream } from "effect";
-import type * as HttpClient from "effect/http/HttpClient";
+import type { KeyValueStore } from "effect/persistence";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const safe: Address.Address;
@@ -45,21 +46,38 @@ expectType<
 >();
 const Bot = Safe.signer(safe).pipe(
   Layer.provide(Signer.privateKey(key)),
-  Layer.provideMerge(SafeQueue.layer({ apiKey: key })),
+  Layer.provideMerge(SafeQueue.hosted({ apiKey: key })),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
+  Layer.provide(FetchHttpClient.layer),
 );
 expectType<Same<Extract<Layer.Success<typeof Bot>, Signer.Sender>, Signer.Sender>>();
 
 // --- the queue ---
 expectType<
   Same<
-    ReturnType<typeof SafeQueue.layer>,
+    ReturnType<typeof SafeQueue.hosted>,
     Layer.Layer<SafeQueue.SafeQueue, never, HttpClient.HttpClient>
+  >
+>();
+expectType<
+  Same<
+    ReturnType<typeof SafeQueue.at>,
+    Layer.Layer<SafeQueue.SafeQueue, never, HttpClient.HttpClient>
+  >
+>();
+expectType<
+  Same<
+    typeof SafeQueue.stored,
+    Layer.Layer<SafeQueue.SafeQueue, never, KeyValueStore.KeyValueStore>
   >
 >();
 expectType<Same<typeof SafeQueue.memory, Layer.Layer<SafeQueue.SafeQueue>>>();
 // @ts-expect-error a key is a secret, and is given as one
-SafeQueue.layer({ apiKey: "a key" });
+SafeQueue.hosted({ apiKey: "a key" }).pipe(Layer.provide(FetchHttpClient.layer));
+// @ts-expect-error the key of Safe{Wallet} goes to no other service
+SafeQueue.at("https://queue.example.com", { apiKey: key }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // --- one step at a time, each with what it needs in its type ---
 export const byHand = Effect.gen(function* () {
@@ -67,7 +85,7 @@ export const byHand = Effect.gen(function* () {
   const signed = yield* Safe.sign(prepared);
   return yield* Safe.propose(signed);
 });
-expectType<Same<Effect.Success<typeof byHand>, Tx.Handle>>();
+expectType<Same<Effect.Success<typeof byHand>, Safe.Proposed>>();
 expectType<Same<Effect.Services<typeof byHand>, Signer.Signer | SafeQueue.SafeQueue | Reads>>();
 expectType<Same<Effect.Services<ReturnType<typeof Safe.info>>, Reads>>();
 expectType<Same<Effect.Services<ReturnType<typeof Safe.execute>>, Signer.Sender | Reads>>();
@@ -104,6 +122,14 @@ for (const call of Safe.describe(transaction, [Erc20(token)])) {
   // @ts-expect-error a contract that was not given has no name here
   if (call.name === "deposit") continue;
 }
+
+// the tokens a program lists, for their amounts
+expectType<
+  Same<
+    NonNullable<Parameters<typeof Safe.describe>[2]>["tokens"],
+    ReadonlyArray<Safe.Token> | undefined
+  >
+>();
 
 // --- where it stands: of what was submitted, or of the transaction ---
 expectType<Same<Effect.Success<ReturnType<typeof Safe.status>>, Safe.Status | Safe.Missing>>();

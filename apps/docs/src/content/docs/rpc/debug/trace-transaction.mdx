@@ -8,7 +8,7 @@ decides the type of the result.
 
 ## Usage
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -42,7 +42,7 @@ and take the hash of a transaction that called a contract.
 
 `callTracer` returns the transaction as a tree of calls.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
@@ -68,7 +68,7 @@ The result is a [`CallFrame.CallFrame`](/rpc/types/call-frame/).
 
 `prestateTracer` returns the accounts the transaction touched, as they were before it.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
@@ -87,7 +87,7 @@ account states.
 
 In diff mode the same tracer returns the accounts the transaction changed, before and after.
 
-```ts {12-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Debug } from "@ethect/core/rpc";
@@ -114,21 +114,21 @@ The result is a [`Prestate.Diff`](/rpc/types/prestate/).
 
 The struct logger takes its settings at the top level of the options, with no `tracer` key.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
 const opcodes = (hash: Hash.Hash) =>
-  Debug.traceTransaction(hash, { enableMemory: true, limit: 100 }).pipe(
+  Debug.traceTransaction(hash, { enableMemory: true }).pipe(
     Effect.map((trace) => trace.structLogs.map((log) => log.op)),
     // ["CALLDATASIZE", "PUSH1", "JUMPI", …]
   );
 ```
 
 :::caution
-anvil keeps the struct logs of the transactions it mines only when it is started with
-`anvil --steps-tracing`. Without the flag, `structLogs` is an empty array for a mined
+An anvil before 1.11 keeps the struct logs of the transactions it mines only when it is started
+with `anvil --steps-tracing`. Without the flag, `structLogs` is an empty array for a mined
 transaction, while `gas`, `failed` and `returnValue` are still right. In a test, pass the flag
 in the `args` option of [`AnvilNode`](/reference/testing/anvil-node/).
 [`Debug.traceCall`](/rpc/debug/trace-call/) is not affected.
@@ -161,7 +161,7 @@ matched.
 
 The hash of a mined transaction.
 
-```ts {4}
+```ts
 import { Debug } from "@ethect/core/rpc";
 
 const trace = Debug.traceTransaction(
@@ -184,7 +184,7 @@ Which tracer to run and how. Left out, the struct logger runs with its defaults.
 | `reexec` | `number` (optional) | how many blocks the node may run again to rebuild a state it no longer has |
 | `enableMemory`, `disableStack`, `disableStorage`, `enableReturnData`, `debug`, `limit` | | the settings of the struct logger, accepted only without `tracer`: see [`StructLog.Config`](/rpc/types/struct-log/) |
 
-```ts {6-10}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -215,12 +215,12 @@ const top = (hash: Hash.Hash) =>
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |
 | `RpcError` | `ResourceNotFound` | no mined transaction has the hash. The message is `transaction not found`. |
-| `RpcError` | `InternalError` | `tracer` is a name anvil does not know: it reads it as JavaScript, which does not evaluate |
+| `RpcError` | `InvalidParams` | `tracer` is a name anvil does not know: it reads it as JavaScript, which does not evaluate |
 | `CodecError` | `on: "params"` | the hash is not 32 bytes of hex: nothing is sent |
 
 ## JSON-RPC method

@@ -2,7 +2,6 @@ import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
   Abi,
-  type AbiError,
   type Address,
   type Call,
   Deploy,
@@ -22,7 +21,7 @@ declare const salt: Hex.Hex;
 const loaded: ReadonlyArray<unknown> = [];
 declare const texts: ReadonlyArray<string>;
 
-class CapIsZero extends Err.make("CapIsZero", {}) {}
+class CapIsZero extends Err.make("CapIsZero") {}
 
 type Failure<T> = T extends Effect.Effect<any, infer E, any> ? E : never;
 type Tags<T> =
@@ -48,6 +47,7 @@ describe("Deploy: the types", () => {
       [name: string, owner: Address.Address, cap: bigint, most: Address.Address]
     >();
     expectTypeOf(written).parameters.toEqualTypeOf<[owner: Address.Address, cap: bigint]>();
+    expectTypeOf(Deploy.make("0x6001")).toEqualTypeOf<Deploy.Deploy<readonly [], never>>();
     expectTypeOf(Deploy.make<[cap: _]>()("0x6001", { inputs: [Abi.uint256] }))
       .parameters //
       .toEqualTypeOf<[cap: bigint]>();
@@ -75,6 +75,10 @@ describe("Deploy: the types", () => {
       Deploy.parse(["constructor() returns (uint256)"], "0x6001"),
       // @ts-expect-error a contract by hand names as many arguments as it has
       Deploy.make<[a: _, b: _]>()("0x6001", { inputs: [Abi.uint256] }),
+      // @ts-expect-error Property 'inputs' is missing: names are those of inputs
+      Deploy.make<[a: _]>()("0x6001", { payable: true }),
+      // @ts-expect-error Expected 2 arguments
+      Deploy.make<[a: _]>()("0x6001"),
       // @ts-expect-error the address is known before only of a deterministic one
       Deploy.address(written(owner, 1n)),
       // @ts-expect-error a call to a contract deploys nothing
@@ -97,12 +101,12 @@ describe("Deploy: the types", () => {
       // simulated: the code of the contract, or where it goes
       expectTypeOf(Tx.simulate(plain)).toExtend<Effect.Effect<Tx.Simulation<any>, unknown, any>>();
       expectTypeOf(Deploy.address(there)).toEqualTypeOf<
-        Effect.Effect<Address.Address, AbiError.AbiError>
+        Effect.Effect<Address.Address, Abi.Error>
       >();
       expectTypeOf(Deploy.find(there)).toEqualTypeOf<
         Effect.Effect<
           Address.Address,
-          Deploy.NotDeployed | AbiError.AbiError | Transport.Error,
+          Deploy.NotDeployed | Abi.Error | Transport.Error,
           Transport.Transport
         >
       >();

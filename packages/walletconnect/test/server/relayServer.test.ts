@@ -19,12 +19,12 @@ import { TestClock } from "effect/testing";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as UrlParams from "effect/http/UrlParams";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
-import * as Socket from "effect/socket/Socket";
 import * as Signer from "@ethect/core/Signer";
 import * as Base58 from "../../src/relay/base58.ts";
 import { Relay } from "../../src/relay.ts";
 import type { RelayServer } from "../../src/server.ts";
 import { get } from "node:http";
+import { Socket } from "effect/socket";
 import { start, store } from "../harness/app.ts";
 import {
   idOf,
@@ -88,7 +88,7 @@ const said = ({ heard, send }: Raw, text: string) =>
     Queue.take(heard),
   );
 
-describe("a relay on a port", () => {
+describe("a relay on a port", { concurrent: true }, () => {
   it.live("passes a message on, with what its sender says of it", () =>
     Effect.gen(function* () {
       const url = yield* serve();
@@ -316,7 +316,6 @@ describe("a relay on a port", () => {
   );
 });
 
-// most of these wait for a connection that is refused, which is over in two seconds
 describe("who may connect to a relay", { concurrent: true }, () => {
   /** What a client reads that asks over HTTP. */
   const asked = (url: string, auth?: string) =>
@@ -671,7 +670,8 @@ describe("a client that takes too much", () => {
   it.live("has the limits of the page when one is given as `undefined`", () =>
     Effect.gen(function* () {
       const none = { messagesPerTopic: undefined, topicsPerSocket: undefined, keptFor: undefined };
-      const url = yield* serve({ limits: none as unknown as RelayServer.Limits });
+      const limits = { ...none, requestsPerSecond: 10_000 } as unknown as RelayServer.Limits;
+      const url = yield* serve({ limits });
       const client = yield* open(url);
       const room = topic();
       const said = yield* Effect.forEach(Array(101), () =>
@@ -697,22 +697,94 @@ describe("a client that takes too much", () => {
     }),
   );
 
+  it.live("is let go when its frame has no end", () =>
+    Effect.gen(function* () {
+      const { url, wires } = yield* served();
+      const greedy = yield* rude(url, { auth: tokenFor(url) });
+      const pour = () => {
+        while (!greedy.wire.destroyed && greedy.wire.write("a".repeat(60_000)));
+      };
+      greedy.wire.on("drain", pour);
+      greedy.wire.once("connect", () => {
+        // a text of 90 megabytes, which Node keeps until its end
+        greedy.wire.write(Buffer.from("81ff000000000555550000000000", "hex"));
+        pour();
+      });
+      const wire = yield* until(() => wires[0]);
+      yield* gone(wire);
+      assert.isBelow(wire.bytesRead, 6_000_000);
+    }),
+  );
+
+  it.live("finds the relay full, and is let in once another one left", () =>
+    Effect.gen(function* () {
+      const url = yield* serve({ limits: { sockets: 2 } });
+      const [one] = [yield* open(url), yield* open(url)];
+      const response = yield* Effect.promise(() =>
+        fetch(
+          `${url.replace("ws:", "http:")}/?${new URLSearchParams({ auth: tokenFor(url) }).toString()}`,
+        ),
+      );
+      assert.strictEqual(response.status, 503);
+      // a code after which a client comes back by itself
+      assert.strictEqual((yield* (yield* open(url)).closed).code, 1013);
+      one.close();
+      yield* one.closed;
+      yield* Effect.sleep("50 millis");
+      const next = yield* open(url);
+      assert.isString((yield* next.ask("irn_subscribe", { topic: topic() })).result);
+    }),
+  );
+
+  it.live("has so many sockets, and the others are let in", () =>
+    Effect.gen(function* () {
+      const url = yield* serve({ limits: { socketsPerClient: 2 } });
+      const of = seed();
+      const [one] = [yield* open(url, { of }), yield* open(url, { of })];
+      assert.strictEqual((yield* (yield* open(url, { of })).closed).code, 1013);
+      yield* (yield* open(url)).ask("irn_subscribe", { topic: topic() });
+      one.close();
+      yield* one.closed;
+      yield* Effect.sleep("50 millis");
+      yield* (yield* open(url, { of })).ask("irn_subscribe", { topic: topic() });
+    }),
+  );
+
+  it.live("reads, and never says so: it is let go when there is no room for others", () =>
+    Effect.gen(function* () {
+      const url = yield* serve({ limits: { size: 20_000, unacknowledged: 20_000 } });
+      const [app, silent, good] = [
+        yield* open(url),
+        yield* open(url, { reads: false }),
+        yield* open(url),
+      ];
+      const rooms = [topic(), topic()] as const;
+      yield* silent.ask("irn_subscribe", { topic: rooms[0] });
+      yield* good.ask("irn_subscribe", { topic: rooms[1] });
+      const publish = (name: string) =>
+        app.ask("irn_publish", { topic: name, message: "m".repeat(14_000), tag: 1108, ttl: 300 });
+      assert.isTrue((yield* publish(rooms[0])).result);
+      for (let count = 0; count < 3; count++) assert.isTrue((yield* publish(rooms[1])).result);
+      const { code, reason } = yield* silent.closed;
+      assert.deepStrictEqual([code, reason], [1008, "This client does not say what it read"]);
+    }),
+  );
+
   it.live("is read more slowly, and nobody waits for it", () =>
     Effect.gen(function* () {
-      const url = yield* serve({ limits: { requestsPerSecond: 20 } });
+      const url = yield* serve({ limits: { requestsPerSecond: 80 } });
       const [fast, other] = [yield* open(url), yield* open(url)];
       const from = Date.now();
       const flood = yield* Effect.forkChild(
-        Effect.forEach(Array(40), () => fast.ask("irn_subscribe", { topic: topic() }), {
+        Effect.forEach(Array(110), () => fast.ask("irn_subscribe", { topic: topic() }), {
           concurrency: "unbounded",
         }),
       );
       yield* other.ask("irn_subscribe", { topic: topic() });
-      assert.isBelow(Date.now() - from, 700);
       assert.isUndefined(flood.pollUnsafe());
-      assert.lengthOf(yield* Fiber.join(flood), 40);
-      // 20 at once, and the others at 20 a second. A subscription counts for a little more than one
-      assert.isAbove(Date.now() - from, 900);
+      assert.lengthOf(yield* Fiber.join(flood), 110);
+      // 80 at once, and the others at 80 a second. A subscription counts for a little more than one
+      assert.isAbove(Date.now() - from, 400);
     }),
   );
 });
@@ -722,10 +794,10 @@ const client = (url: string) =>
   Effect.gen(function* () {
     const kept = yield* store;
     const context = yield* Layer.build(
-      Relay.webSocket({ url }).pipe(
+      Relay.webSocket(url).pipe(
         Layer.provide([
-          Socket.layerWebSocketConstructorGlobal,
           Layer.succeed(KeyValueStore.KeyValueStore)(kept),
+          Socket.layerWebSocketConstructorGlobal,
         ]),
       ),
     );

@@ -8,21 +8,22 @@ import { Case, Phase, Request, Requests } from '~/components/docs';
 Chains ready to use. Each is a [`Chain`](/reference/chain/): plain data, with its public
 URLs, its block time and where Multicall3 is.
 
-```ts {4,7,10}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 // Base, at its first public URL
-const Public = Transport.layer(base);
+const Public = Transport.layer(base).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Base, at your node
-const Mine = Transport.layer(base.pipe(Transport.http("https://base.example")));
+const Mine = Transport.layer(
+  base.pipe(Transport.http("https://base.example")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const block = await Call.blockNumber.pipe(
   Effect.provide(Mine),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```
@@ -111,7 +112,9 @@ and of their bridge on the chain they settle on. That is what
 
 Write it with [`Chain.make`](/reference/chain/#make). It is used the same way.
 
-```ts {5-10}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Chain, Transport } from "@ethect/core";
 
 // No `contracts`: reads are merged with the
@@ -123,14 +126,14 @@ const mine = Chain.make({
   rpc: { http: ["https://rpc.my-chain.example"] },
 });
 
-const Mine = Transport.layer(mine);
+const Mine = Transport.layer(mine).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ### Change a field
 
 A chain is plain data: spread it into `Chain.make`.
 
-```ts {5-8}
+```ts
 import { Chain } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 

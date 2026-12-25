@@ -8,7 +8,7 @@ overrides, and returns the blocks with the outcome of every call.
 
 ## Usage
 
-```ts {12-24}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -54,7 +54,7 @@ The examples below leave the transport out.
 Each simulated block has a `calls` array, one entry per call, in order. A call that reverts
 does not fail the simulation: its entry has the status `"failure"` and an `error`.
 
-```ts {17-20}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -84,7 +84,7 @@ const outcomes = Effect.gen(function* () {
 
 A block takes `stateOverrides` and `blockOverrides`, applied before its calls run.
 
-```ts {13-14}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -114,7 +114,7 @@ const later = Effect.gen(function* () {
 With `returnFullTransactions: true`, each block carries its transactions as objects, not as
 hashes.
 
-```ts {12,16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -139,7 +139,7 @@ const senders = Effect.gen(function* () {
 With `traceTransfers: true`, a transfer of ether shows up in the `logs` of its call as an
 ERC-20 `Transfer` event.
 
-```ts {12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -194,7 +194,7 @@ What to simulate.
 A call is a [`TransactionRequest`](/rpc/types/transaction-request/), as for
 [`Eth.call`](/rpc/eth/call/).
 
-```ts {9-12}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -221,7 +221,7 @@ Two entries give two blocks, the second built on the first.
 The block the simulated blocks are built on: a number, a tag, or an object that names the block
 by hash.
 
-```ts {9}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -249,7 +249,7 @@ const blocks = Eth.simulateV1(
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

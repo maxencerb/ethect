@@ -15,6 +15,7 @@
 import { Effect, Layer, type Scope } from "effect";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type { Frame } from "../safe/app/frame.ts";
 import { make as speaking } from "../safe/app/messages.ts";
 import type { SafeQueue } from "../safe/queue/service.ts";
 import type * as Safe from "../safe/Safe.ts";
@@ -61,8 +62,21 @@ export interface TestSafe {
   readonly fail: (id: Hash.Hash) => Effect.Effect<Hash.Hash, TestSafeError>;
   /**
    * The owners execute an empty transaction in the place of this one, and it is in a block by then.
+   * It is `"Replaced"` ten blocks later, which `Anvil.mine(10)` makes.
    */
   readonly reject: (id: Hash.Hash) => Effect.Effect<void, TestSafeError>;
+  /**
+   * The user goes to another Safe, and the app is not loaded again: Safe{Wallet} does so with a Safe it
+   * has shown a moment ago. The app has to be opened again to be in that one. `goTo(page)` is back.
+   */
+  readonly goTo: (other: TestSafe) => Effect.Effect<void>;
+  /**
+   * Safe's service is late from now on, until `catchUp`: it says of what runs meanwhile that it was
+   * cancelled, as the real one does until it has seen it.
+   */
+  readonly lag: Effect.Effect<void>;
+  /** Safe's service has seen all that ran. */
+  readonly catchUp: Effect.Effect<void>;
   /** The user closes the next prompt. */
   readonly refuseNext: Effect.Effect<void>;
   /** The user leaves the next prompt open, until `sign` or `close`. */
@@ -78,6 +92,9 @@ export interface TestSafe {
   readonly close: Effect.Effect<void>;
 }
 
+/** The frame of each page, for the user who goes to it. */
+const frames = new WeakMap<TestSafe, Frame>();
+
 /**
  * Opens a Safe{Wallet} page over the node of the transport in context, which has to be anvil. The
  * code of the Safe is taken off its address when the scope closes.
@@ -86,10 +103,15 @@ export const make = (
   options?: Options,
 ): Effect.Effect<TestSafe, TestSafeError, Transport | Scope.Scope> =>
   Effect.map(open(options), ({ as, ...first }) => {
-    const seen = ({ frame, hands }: ReturnType<typeof as>): TestSafe => ({
-      ...hands,
-      layer: Layer.effect(SafeApp.SafeApp)(speaking(frame)),
-      as: (user) => seen(as(user)),
-    });
+    const seen = ({ frame, goTo, hands }: ReturnType<typeof as>): TestSafe => {
+      const page: TestSafe = {
+        ...hands,
+        layer: Layer.effect(SafeApp.SafeApp)(speaking(frame)),
+        as: (user) => seen(as(user)),
+        goTo: (other) => goTo(frames.get(other) ?? frame),
+      };
+      frames.set(page, frame);
+      return page;
+    };
     return seen(first);
   });

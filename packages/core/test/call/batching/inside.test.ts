@@ -59,7 +59,7 @@ describe("a value of the chain, asked inside a call", () => {
         [ARBSYS, toFunctionSelector("arbBlockNumber()")],
       ]);
       // it still says which state it reads: sent alone, it is the plain method
-      assert.deepStrictEqual(onArbos.entries[0]?.state, { _tag: "blockNumber" });
+      assert.strictEqual(onArbos.entries[0]?.state, request.state);
       assert.deepStrictEqual(onArbos.answer([Exit.succeed(word(9n))]), Exit.succeed(word(9n)));
     }),
   );

@@ -1,41 +1,66 @@
 ---
-import Device from './Device.astro';
-import type { Exchange } from './trace';
+import Device from "./Device.astro";
+import type { Exchange } from "./trace";
 
-interface Props { stories: (Exchange | undefined)[] }
+interface Props {
+  stories: (Exchange | undefined)[];
+}
 const { stories } = Astro.props;
-const first = stories.find(story => story !== undefined)!;
-const wallet = first.peer === 'Wallet';
+const first = stories.find((story) => story !== undefined)!;
+const wallet = first.peer === "Wallet";
 const [, action, label, value] = first.moves[0];
 ---
 
-<div class="exchange" data-exchange={JSON.stringify(stories)} data-action={action} hidden={!stories[0]}>
+<div
+  class="exchange"
+  data-exchange={JSON.stringify(stories)}
+  data-action={action}
+  hidden={!stories[0]}
+>
   <div class="link">
-    <i></i><i></i><i></i>
+    <i></i>
+    <i></i>
+    <i></i>
   </div>
   <div class="endpoint client">
-    <div><Device actor="Program" /></div>
-    <span>{wallet ? 'App' : 'Program'}</span>
+    <div>
+      <Device actor="Program" />
+    </div>
+    <span>{wallet ? "App" : "Program"}</span>
   </div>
-  <div class:list={['endpoint', 'peer', { wallet }]}>
-    <div><Device actor={first.peer ?? 'Node'} /></div>
-    <span>{first.peer ?? 'Node'}</span>
+  <div class:list={["endpoint", "peer", { wallet }]}>
+    <div>
+      <Device actor={first.peer ?? "Node"} />
+    </div>
+    <span>{first.peer ?? "Node"}</span>
   </div>
-  {stories.some(story => story?.moves.some(([, action]) => action === 'encode')) &&
+  {stories.some((story) => story?.moves.some(([, action]) => action === "encode")) &&
     Array.from({ length: 4 }, () => <div class="byte" hidden></div>)}
   <div class="cargo">
     <div class="tag">{label}</div>
     <div class="data">{value}</div>
     <svg class="seal" viewBox="0 0 24 24">
-      <path d="M12 1h9v2h2v10h-2v2h-9v-2L5 20v3H1v-6L10 8V3h2Z" fill="var(--gold)" stroke="var(--edge)" stroke-width="2" />
+      <path
+        d="M12 1h9v2h2v10h-2v2h-9v-2L5 20v3H1v-6L10 8V3h2Z"
+        fill="var(--gold)"
+        stroke="var(--edge)"
+        stroke-width="2"
+      />
       <path d="M15 5h4v4h-4Z" fill="var(--edge)" />
     </svg>
   </div>
-  <svg class="courier" viewBox="-12 -12 24 24"><use href="#run-peak" /></svg>
-  <svg class="burst" viewBox="-90 -90 180 180" stroke="var(--edge)"><use href="#run-sparks" /></svg>
+  <svg class="courier" viewBox="-12 -12 24 24">
+    <use href="#run-peak" />
+  </svg>
+  <svg class="burst" viewBox="-90 -90 180 180" stroke="var(--edge)">
+    <use href="#run-sparks" />
+  </svg>
   <div class="output">
     {first.slots.map(([name, update]) => (
-      <div><small>{name}</small><span>{update?.[0] === 0 ? update[1] : '—'}</span></div>
+      <div>
+        <small>{name}</small>
+        <span>{update?.[0] === 0 ? update[1] : "—"}</span>
+      </div>
     ))}
   </div>
 </div>
@@ -48,12 +73,25 @@ const [, action, label, value] = first.moves[0];
     --left: 36%;
     text-align: center;
     white-space: nowrap;
-    font: 400 clamp(.625rem, 2.45cqw, 1.5rem)/1.25 var(--peak-mono);
+    font: 400 clamp(0.625rem, 2.45cqw, 1.5rem)/1.25 var(--peak-mono);
   }
-  .exchange[hidden] { display: none; }
-  [data-action='send'], [data-action='sign'], [data-action='remote'] { --ink: var(--gold); }
-  [data-action='receive'], [data-action='decode'], [data-action='push'] { --ink: var(--mint); }
-  [data-action='reject'], [data-action='skip'] { --ink: var(--rose); }
+  .exchange[hidden] {
+    display: none;
+  }
+  [data-action="send"],
+  [data-action="sign"],
+  [data-action="remote"] {
+    --ink: var(--gold);
+  }
+  [data-action="receive"],
+  [data-action="decode"],
+  [data-action="push"] {
+    --ink: var(--mint);
+  }
+  [data-action="reject"],
+  [data-action="skip"] {
+    --ink: var(--rose);
+  }
   .link {
     position: absolute;
     left: 10%;
@@ -61,13 +99,17 @@ const [, action, label, value] = first.moves[0];
     top: 52%;
     border-top: 2px dashed #9782cb;
   }
-  [data-action='encode'] .link, [data-action='sign'] .link, [data-action='decode'] .link,
-  [data-action='local'] .link { visibility: hidden; }
+  [data-action="encode"] .link,
+  [data-action="sign"] .link,
+  [data-action="decode"] .link,
+  [data-action="local"] .link {
+    visibility: hidden;
+  }
   .link i {
     position: absolute;
-    top: -.32em;
-    width: .56em;
-    height: .56em;
+    top: -0.32em;
+    width: 0.56em;
+    height: 0.56em;
     background: var(--ink);
     box-shadow: 0 0 0 1px var(--edge);
     opacity: 0;
@@ -78,28 +120,50 @@ const [, action, label, value] = first.moves[0];
     width: 21%;
     --case: #beaaff;
   }
-  .peer { right: 0; --case: var(--mint); }
-  .wallet { --case: var(--gold); }
-  .endpoint div { width: 70%; aspect-ratio: 40/36; margin: auto; transform-origin: center bottom; }
-  .endpoint span, .cargo {
+  .peer {
+    right: 0;
+    --case: var(--mint);
+  }
+  .wallet {
+    --case: var(--gold);
+  }
+  .endpoint div {
+    width: 70%;
+    aspect-ratio: 40/36;
+    margin: auto;
+    transform-origin: center bottom;
+  }
+  .endpoint span,
+  .cargo {
     background: var(--white);
     border: 2px solid var(--edge);
-    border-radius: .4em;
-    box-shadow: 0 .18em var(--edge);
+    border-radius: 0.4em;
+    box-shadow: 0 0.18em var(--edge);
   }
-  .endpoint span { display: inline-block; font-size: .88em; margin-top: .35em; padding: .18em .42em; }
-  .endpoint[data-busy] span { background: var(--case); }
-  .endpoint[data-busy] div { filter: drop-shadow(0 0 .5em var(--case)); }
+  .endpoint span {
+    display: inline-block;
+    font-size: 0.88em;
+    margin-top: 0.35em;
+    padding: 0.18em 0.42em;
+  }
+  .endpoint[data-busy] span {
+    background: var(--case);
+  }
+  .endpoint[data-busy] div {
+    filter: drop-shadow(0 0 0.5em var(--case));
+  }
   .byte {
     position: absolute;
     translate: -50% -50%;
-    padding: .18em .32em;
-    border-radius: .24em;
+    padding: 0.18em 0.32em;
+    border-radius: 0.24em;
     background: var(--gold);
     border: 2px solid var(--edge);
-    box-shadow: 0 .14em var(--edge);
+    box-shadow: 0 0.14em var(--edge);
   }
-  .cargo, .courier, .burst {
+  .cargo,
+  .courier,
+  .burst {
     position: absolute;
     left: var(--left);
     top: 53%;
@@ -110,41 +174,94 @@ const [, action, label, value] = first.moves[0];
     height: 24%;
     display: grid;
     grid-template-rows: 1fr 1.1fr;
-    font-size: .95em;
+    font-size: 0.95em;
   }
-  .tag, .data { display: grid; place-items: center; }
+  .tag,
+  .data {
+    display: grid;
+    place-items: center;
+  }
   .tag {
     background: var(--ink);
     border-bottom: 2px solid var(--edge);
-    border-radius: .28em .28em 0 0;
-    font-size: .93em;
+    border-radius: 0.28em 0.28em 0 0;
+    font-size: 0.93em;
   }
-  .seal { display: none; position: absolute; right: -9%; top: -25%; width: 24%; }
-  [data-action='sign'] .seal { display: block; }
-  [data-action='push'] .cargo { box-shadow: .24em .24em var(--mint), .34em .34em var(--edge); }
-  .courier { top: 30%; width: 10%; transform-origin: center bottom; }
-  .burst { top: 31%; width: 15%; opacity: 0; }
+  .seal {
+    display: none;
+    position: absolute;
+    right: -9%;
+    top: -25%;
+    width: 24%;
+  }
+  [data-action="sign"] .seal {
+    display: block;
+  }
+  [data-action="push"] .cargo {
+    box-shadow:
+      0.24em 0.24em var(--mint),
+      0.34em 0.34em var(--edge);
+  }
+  .courier {
+    top: 30%;
+    width: 10%;
+    transform-origin: center bottom;
+  }
+  .burst {
+    top: 31%;
+    width: 15%;
+    opacity: 0;
+  }
   .output {
     display: flex;
     position: absolute;
     inset: 76% 3% 4%;
     border: 2px solid var(--edge);
-    border-radius: .52em;
+    border-radius: 0.52em;
     background: #201939;
     align-items: center;
-    box-shadow: 0 .18em #120e25;
+    box-shadow: 0 0.18em #120e25;
   }
-  .output div { flex: 1; min-width: 0; }
-  .output div + div { border-left: 1px solid #554770; }
-  .output small { display: block; color: #d3c7f7; font-size: .8em; margin-bottom: .12em; }
-  .output span { display: block; color: var(--mint); }
+  .output div {
+    flex: 1;
+    min-width: 0;
+  }
+  .output div + div {
+    border-left: 1px solid #554770;
+  }
+  .output small {
+    display: block;
+    color: #d3c7f7;
+    font-size: 0.8em;
+    margin-bottom: 0.12em;
+  }
+  .output span {
+    display: block;
+    color: var(--mint);
+  }
   @container (max-width: 25rem) {
-    .byte { padding: .12em .2em; font-size: .9em; border-width: 1px; }
-    .endpoint { top: 36%; }
-    .endpoint div { width: 80%; }
-    .courier { width: 12%; }
-    .cargo { font-size: clamp(.625rem, 3.2cqw, .75rem); }
-    .output { font-size: clamp(.625rem, 3.2cqw, .75rem); }
-    .output small { font-size: .9em; }
+    .byte {
+      padding: 0.12em 0.2em;
+      font-size: 0.9em;
+      border-width: 1px;
+    }
+    .endpoint {
+      top: 36%;
+    }
+    .endpoint div {
+      width: 80%;
+    }
+    .courier {
+      width: 12%;
+    }
+    .cargo {
+      font-size: clamp(0.625rem, 3.2cqw, 0.75rem);
+    }
+    .output {
+      font-size: clamp(0.625rem, 3.2cqw, 0.75rem);
+    }
+    .output small {
+      font-size: 0.9em;
+    }
   }
 </style>

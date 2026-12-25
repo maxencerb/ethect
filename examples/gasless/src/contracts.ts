@@ -25,3 +25,4 @@ export const Account = Abi.parse([
 
 /** What a call of the page may revert with, besides words. */
 export const errors = [Vault.AllCapsReached, Vault.NotEnoughLiquidity] as const;
+export type ContractError = InstanceType<(typeof errors)[number]>;

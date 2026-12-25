@@ -6,7 +6,7 @@ description: The result of the struct logger, the tracer a Debug.trace call runs
 The result of the struct logger, the tracer a `Debug.trace*` call runs when its options name
 none: one log per opcode executed, and the settings that say what each log captures.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { TransactionRequest } from "@ethect/core/rpc";
@@ -89,9 +89,9 @@ const sstore: StructLog.StructLog = {
 | `disableStorage` | `boolean` (optional) | leave the storage out |
 | `enableReturnData` | `boolean` (optional) | add the return data to each log |
 | `debug` | `boolean` (optional) | have the node print the logs as it runs |
-| `limit` | `number` (optional) | the most logs to return |
+| `limit` | `number` (optional) | the most bytes of logs to return. `0` is no limit |
 
-```ts {6-10}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 import type { StructLog } from "@ethect/core/rpc";
@@ -99,7 +99,7 @@ import type { StructLog } from "@ethect/core/rpc";
 const config: StructLog.Config = {
   enableMemory: true,
   disableStack: true,
-  limit: 100,
+  limit: 100_000,
 };
 const trace = (hash: Hash.Hash) => Debug.traceTransaction(hash, config);
 ```
@@ -113,7 +113,9 @@ const trace = (hash: Hash.Hash) => Debug.traceTransaction(hash, config);
   quantities, so they are not `bigint`. The stack values are quantities and are `bigint`.
 - **Calls are flattened.** The logs of an inner call are in the same array, with a `depth` one
   higher. For the calls as a tree, use [`callTracer`](/rpc/debug/tracers/#calltracer).
-- **Empty for a mined transaction on a default anvil.** anvil records the struct logs of the
+- **`limit` is a size.** geth and anvil 1.11 stop after the log that goes past that many bytes
+  of answer, so a limit of `1` gives one log. reth, and anvil before 1.11, count logs.
+- **Empty for a mined transaction on an anvil before 1.11.** It records the struct logs of the
   transactions it mines only when started with `anvil --steps-tracing`. Without it,
   `structLogs` is `[]` and the three other fields are still right. A traced call is not
   affected.

@@ -7,7 +7,7 @@ Returns the value of one storage slot of a contract, as a 32-byte word.
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -38,7 +38,7 @@ transport out.
 
 The result is hex. `BigInt` reads a word that holds an unsigned integer.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -57,7 +57,7 @@ const stored = Effect.gen(function* () {
 
 Pass a block number to read the value the slot had at that block.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -88,7 +88,7 @@ The contract. A plain string is not accepted: build it with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
 comes from outside.
 
-```ts {8}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -106,7 +106,7 @@ const word = Eth.getStorageAt(ADDRESS, "0x0", "latest");
 The position of the slot, as hex. The short form and the 32-byte form name the same slot:
 either way it is sent as 32 bytes.
 
-```ts {10,13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -132,7 +132,7 @@ const words = Effect.all([
 The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
 `"finalized"`), or an object that names the block by hash.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -164,7 +164,7 @@ const words = Effect.all([
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

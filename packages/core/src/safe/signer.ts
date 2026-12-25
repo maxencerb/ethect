@@ -22,14 +22,18 @@
  * What is submitted is prepared, signed and proposed one at a time: two transactions at once would
  * take the same nonce, and one of them would never run.
  */
-import { Clock, Context, Effect, type Layer, Option, Result, Semaphore } from "effect";
+import { Context, Effect, type Layer, Option, Predicate, Result } from "effect";
 import * as Call from "../call/Call.ts";
 import * as Message from "../crypto/Message.ts";
 import * as TypedData from "../crypto/TypedData.ts";
+import { turns } from "../internal/alive.ts";
+import * as Now from "../internal/now.ts";
 import { required } from "../internal/capability.ts";
 import { chainId as transportChainId } from "../internal/chainId.ts";
 import { ask } from "../internal/ask.ts";
 import { setIn } from "../internal/fields.ts";
+import { leaves, own, relaying } from "../internal/limit.ts";
+import { Runs } from "../internal/runs.ts";
 import type { SafeError, SafeQueueError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -42,7 +46,7 @@ import { type Both, both, Sender, Signer } from "../signer/service.ts";
 import { unanswered } from "../signer/unanswered.ts";
 import * as Transport from "../transport/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
-import { changed, TxLost, TxUnsupported } from "../tx/errors.ts";
+import { changed, type TxLost, TxUnsupported } from "../tx/errors.ts";
 import type * as Tx from "../tx/Tx.ts";
 import { type Reads, standing } from "./account.ts";
 import { send } from "./execute.ts";
@@ -145,14 +149,14 @@ const build = Effect.fnUntraced(function* (
   const queue = yield* SafeQueue;
   const reader = yield* Call.Reader;
   const transport = yield* Transport.Transport;
-  const turn = yield* Semaphore.make(1);
+  const inTurn = turns(1);
   /** What reads a Safe and its queue, on the transport of whoever asks. */
   const around = Context.add(Context.make(Call.Reader, reader), SafeQueue, queue);
 
   /** By the id of a handle that is open: when what it needs is asked about next. */
   const asked = new Map<string, { readonly at: number; readonly missing: number }>();
   const sureOf = (id: string) =>
-    Effect.map(Clock.currentTimeMillis, (now) => {
+    Effect.map(Now.now, (now) => {
       asked.set(id, { at: now + LATER, missing: 0 });
     });
 
@@ -164,7 +168,7 @@ const build = Effect.fnUntraced(function* (
     { first, times }: Patience,
     isThere: Effect.Effect<boolean, E, R>,
   ) {
-    const now = yield* Clock.currentTimeMillis;
+    const now = yield* Now.now;
     const before = asked.get(id) ?? { at: now + first, missing: 0 };
     asked.set(id, before);
     if (now < before.at) return false;
@@ -186,19 +190,21 @@ const build = Effect.fnUntraced(function* (
   // --- what is sent ----------------------------------------------------------------
 
   /**
-   * The handle of what a sender was given to execute. One that does not say whether it sent it
+   * The handle of what `pays` was given to execute. One that does not say whether it sent it
    * leaves the handle in the failure: the node says later whether the Safe ran this transaction.
    */
   const sent = <E, R>(
     transaction: Safe.Transaction,
+    pays: Address.Address,
     sending: Effect.Effect<Tx.Pending, E | TxLost, R>,
     signedBy?: Address.Address,
   ) =>
     sending.pipe(
+      relaying((left) => handleOf(transaction, left === "unnamed" ? pays : left, signedBy)),
       Effect.map((execution) => handleOf(transaction, execution, signedBy)),
       Effect.mapError((error) =>
-        error instanceof TxLost
-          ? changed(error, { pending: handleOf(transaction, error.pending, signedBy) })
+        Predicate.isTagged(error, "TxLost")
+          ? changed(error, { pending: handleOf(transaction, error.pending ?? pays, signedBy) })
           : error,
       ),
     );
@@ -244,7 +250,10 @@ const build = Effect.fnUntraced(function* (
           : error,
     );
     if (sender === undefined || now.threshold > 1 || nonce !== now.nonce) {
-      const { handle, isSure } = yield* leave(yield* signedAs(signer, transaction, now, owner));
+      const signed = yield* signedAs(signer, transaction, now, owner);
+      // the queue may have it before it answers
+      yield* leaves(handleOf(signed));
+      const { handle, isSure } = yield* leave(signed);
       if (isSure) yield* sureOf(handle.id);
       return handle;
     }
@@ -254,12 +263,13 @@ const build = Effect.fnUntraced(function* (
     const pays = payer ?? (yield* senderOf(sender, undefined));
     if (given === undefined && payer !== undefined) {
       const approval = yield* Effect.fromResult(pack([{ owner: payer, approved: true }]));
-      return yield* sent(transaction, send(sender, transaction, approval, pays));
+      return yield* sent(transaction, pays, send(sender, transaction, approval, pays));
     }
     const { confirmations } = yield* signedAs(signer, transaction, now, owner);
     const signatures = yield* Effect.fromResult(pack(confirmations));
     return yield* sent(
       transaction,
+      pays,
       send(sender, transaction, signatures, pays),
       confirmations[0]?.owner,
     );
@@ -269,9 +279,22 @@ const build = Effect.fnUntraced(function* (
   const waiting = Effect.fnUntraced(function* (
     { id }: Tx.Handle,
     of: Sent,
+    isUsed: boolean,
   ): Effect.fn.Return<Tx.Handle.Status, SignerError | Transport.Error, Transport.Transport> {
-    const { execution, safeTxHash } = of;
-    const pending = { _tag: "pending" } as const;
+    const { asked, execution, safeTxHash } = of;
+    const pending = { _tag: "Pending" } as const;
+    if (asked !== undefined) {
+      // its prompt may be open, and what it sent may be anywhere
+      if (!(yield* isGone(id, NODE, Effect.succeed(false)))) return pending;
+      const again =
+        of.signedBy === undefined || isUsed
+          ? `It may have run at another nonce, or still may: look at what the Safe did, and at the wallet of ${asked}, before you pay again`
+          : `Its owner signed it: submit the same calls with Tx.fields({ nonce: ${of.nonce} }), and only one of the two can run`;
+      return yield* new SignerError({
+        reason: { _tag: "UnknownBatch" },
+        message: `${asked} was asked to execute ${safeTxHash}, and did not say whether it sent it. ${again}`,
+      });
+    }
     if (execution === undefined) {
       const isThere = queue.get({ ...of }).pipe(
         Effect.as(true),
@@ -279,6 +302,12 @@ const build = Effect.fnUntraced(function* (
         Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
       );
       if (!(yield* isGone(id, QUEUE, isThere))) return pending;
+      if (isUsed) {
+        return yield* new SignerError({
+          reason: { _tag: "UnknownBatch" },
+          message: `The queue does not have the transaction ${safeTxHash} of ${safe}, and the Safe has used its nonce ${of.nonce}. The node does not say yet whether it was with this one: look at the Safe before you pay again`,
+        });
+      }
       return yield* new SignerError({
         reason: { _tag: "UnknownBatch" },
         message: `The queue does not have the transaction ${safeTxHash} of ${safe}, and the Safe did not run it. Submit the same calls with Tx.fields({ nonce: ${of.nonce} }): it is the same transaction, which can run once`,
@@ -288,7 +317,7 @@ const build = Effect.fnUntraced(function* (
       if (sender === undefined) return pending;
       const told = yield* sender.status(execution);
       // who was to send it did something else: the signature that is in it can still be used
-      return told._tag === "dropped" && of.signedBy !== undefined
+      return told._tag === "Dropped" && of.signedBy !== undefined
         ? yield* new SignerError({
             reason: { _tag: "UnknownBatch" },
             message: `What was to execute ${safeTxHash} was dropped. Its owner signed it: submit the same calls with Tx.fields({ nonce: ${of.nonce} }), and only one of the two can run`,
@@ -318,19 +347,22 @@ const build = Effect.fnUntraced(function* (
     const found = yield* outcome(sent.value);
     // what was sent did come to nothing, also when someone can execute it again
     const ended = found._tag === "Open" ? found.sent : found;
-    if (ended === undefined) return yield* waiting(handle, sent.value);
+    const isUsed = found._tag === "Open" && found.isUsed === true;
+    if (ended === undefined) return yield* waiting(handle, sent.value, isUsed);
     asked.delete(handle.id);
+    const runs = isUsed ? "used" : found._tag === "Open" ? sent.value.nonce : "never";
+    (yield* Runs)?.(handle.id, runs);
     switch (ended._tag) {
       case "Executed":
-        return { _tag: "included", hashes: [ended.hash] };
+        return { _tag: "Included", hashes: [ended.hash] };
       case "Replaced":
-        return { _tag: "dropped" };
+        return { _tag: "Dropped", replacedBy: ended.by };
       case "Reverted":
-        return { _tag: "reverted", hashes: [ended.hash] };
+        return { _tag: "Reverted", hashes: [ended.hash] };
       case "Failed":
         // its transaction is a success, which says nothing of the calls: this does. The Safe does
         // not say what they reverted with
-        return { _tag: "reverted", hashes: [ended.hash], data: "0x" };
+        return { _tag: "Reverted", hashes: [ended.hash], data: "0x" };
     }
   });
 
@@ -383,15 +415,16 @@ const build = Effect.fnUntraced(function* (
           all: {},
         } as const),
       replace: irreplaceable("its owners reject it on the page of the Safe"),
-      submit: (request) =>
+      submit: own((request) =>
         submit(request).pipe(
-          Semaphore.withPermit(turn),
+          inTurn,
           Effect.catchTag("AbiError", ({ message }) =>
             Effect.fail(new SignerError({ reason: { _tag: "Unknown" }, message })),
           ),
           ofSafe,
           Effect.provide(around),
         ),
+      ),
       status: (handle) => Effect.provide(ofSigner(status(handle)), around),
       signTransaction: () =>
         Effect.fail(

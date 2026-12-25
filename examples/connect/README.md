@@ -35,9 +35,8 @@ Then sign, pay, pick another wallet, and reload the page.
 | [`src/localKey.ts`](src/localKey.ts) | a wallet of your own, from a function that answers requests                          |
 
 The page has one line for each of these: what a browser may refuse to store (`Wallets.storage`), the
-wallet of the last visit (`Connection.remembered`), a way back (`Connection.cancel`), the account to
-go on showing (`replaces`), and the name of the wallet on the phone. A first version did it by hand,
-in 21 more lines.
+wallet of the last visit (`Connection.page`), a way back (`Connection.cancel`), the account to go on
+showing (`replaces`), and the name of the wallet on the phone.
 
 ## What it weighs
 
@@ -45,12 +44,12 @@ The JavaScript of a build, minified and gzipped. React is in it.
 
 | The page                           | Gzipped  |
 | ---------------------------------- | -------- |
-| with extensions alone              | 185.9 kB |
-| with every wallet                  | 243.3 kB |
-| of which the Safe                  | 4.3 kB   |
-| of which Coinbase Wallet (passkey) | 5.8 kB   |
-| of which WalletConnect             | 39.6 kB  |
-| of which drawing its code          | 6.2 kB   |
+| with extensions alone              | 200.9 kB |
+| with every wallet                  | 260.1 kB |
+| of which the Safe                  | 5.7 kB   |
+| of which Coinbase Wallet (passkey) | 6.3 kB   |
+| of which WalletConnect             | 39.5 kB  |
+| of which drawing its code          | 6.3 kB   |
 
 Remove the lines of a wallet from `src/ethect.ts` and `src/Asking.tsx`, and it is no longer in the build.
 

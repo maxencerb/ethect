@@ -8,7 +8,7 @@ sending it. Returns the signed transaction, encoded.
 
 ## Usage
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -42,7 +42,7 @@ The examples below leave the transport out.
 
 Keep the signed bytes and send them when you choose, through any node.
 
-```ts {9-14}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -64,7 +64,7 @@ const hash = Effect.gen(function* () {
 
 Set the nonce, the gas and the fees yourself to know exactly what is signed.
 
-```ts {9-17}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -101,7 +101,7 @@ of its fields, signature included.
 The transaction to sign. The fields are those of
 [`Eth.sendTransaction`](/rpc/eth/send-transaction/#request).
 
-```ts {7}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -124,7 +124,7 @@ const transaction = Eth.signTransaction({ from: FROM, to: TO, value: 1n });
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

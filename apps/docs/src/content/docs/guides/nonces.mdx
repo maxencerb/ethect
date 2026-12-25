@@ -1,265 +1,208 @@
 ---
-title: How nonces are managed
-description: Send twenty transactions at once from one key. The signer keeps one counter per account, knows what to do with each answer of the node, and sends again what the node forgot.
+title: Send many at once
+description: Pay a list of people at the same time from one key, and know how each payment ended. Who pays for a hole in the nonces, and why one key needs one sender.
 ---
 
-import { NonceLock, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-Send many transactions at once from one key. You write no nonce code: the signer counts.
+Pay a list of people at the same time, from one key. You write no nonce: the signer counts them. You need
+`@ethect/core` and `effect`, a node, and a key that holds the ether.
 
-```ts title="pay.ts" {37-39}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Address, Signer, Transport, Tx } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+:::caution[This sends real money]
+To try it for free, run `anvil --chain-id 1`. Give its URL, `http://127.0.0.1:8545`, and its first key, and pay three of
+the other accounts it prints. Never pay those on a real chain: everybody has their keys.
+:::
 
-// The key and the URL of the node are secrets:
-// both are read from the environment.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+## 1. Define
 
-// Who is paid, and how much in wei.
-const payouts = [
-  {
-    to: Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"),
-    value: 10n ** 16n,
-  },
-  {
-    to: Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"),
-    value: 2n * 10n ** 16n,
-  },
-  {
-    to: Address.makeUnsafe("0x90F79bf6EB2c4f870365E785982E1f101E93b906"),
-    value: 5n * 10n ** 15n,
-  },
+```ts title="payouts.ts"
+import { Address, Amount } from "@ethect/core";
+
+export interface Payout {
+  readonly to: Address.Address;
+  readonly value: bigint; // in wei
+}
+
+// Whom you pay. The program stops as it starts until each one is an address.
+export const payouts: ReadonlyArray<Payout> = [
+  { to: Address.makeUnsafe("0x…"), value: Amount.ether / 10n }, // 0.1 ether
+  { to: Address.makeUnsafe("0x…"), value: Amount.ether / 4n },
+  { to: Address.makeUnsafe("0x…"), value: Amount.ether / 100n },
 ];
-
-const program = Effect.gen(function* () {
-  // All at once, twenty at most.
-  const receipts = yield* Effect.forEach(payouts, (payout) => Tx.send(payout), {
-    concurrency: 20,
-  });
-  return receipts.map((receipt) => receipt.transactionHash);
-});
-
-const hashes = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-- **`Effect.forEach` with `concurrency: 20`** is `Promise.all` over a list, twenty at a time at
-  most. `yield*` is `await`.
-- **`Tx.send`** signs a transfer, sends it and waits for its receipt.
-- **`Script`** is what the program runs with: a signer over your key, and a node.
+## 2. Write the program
 
-Twenty transfers get the nonces `n` to `n + 19`, and are pending together. With viem,
-twenty `sendTransaction` at once each read the account's pending count and get the same nonce,
-unless the account was given a `nonceManager`. Here the counter is the default.
+Twenty are under way at most, and each payment ends in a line of its own. Without `Effect.match`, the first failure
+would stop the others. Without `timeout`, one that hangs would never end.
 
-## One counter, one lock
-
-The signer keeps one counter per account, on each chain and each node it sends through. It
-starts where the node says the account stands, with
-`eth_getTransactionCount(account, "pending")`. Then it counts by itself.
-
-A lock is held while one transaction is signed and handed to the node. It is not held while
-the transaction is mined.
-
-<NonceLock />
-
-- **Fees and gas are estimated before the lock.** Only the signature and the send are inside.
-- **Why a lock.** A node mines the transactions of an account in the order of their nonces.
-  If B left before A was accepted, and A was then refused, B would wait behind a nonce nobody
-  used: a hole. With the lock, a refused nonce is the next one handed out.
-- **The cost.** One transaction per round trip to the node: about twenty a second when a
-  round trip takes 50 ms.
-
-## What the node answers
-
-What the node answers to a send decides what becomes of its nonce.
-
-| The node | The nonce | Your send |
-| --- | --- | --- |
-| accepts the transaction | is used: the counter moves on | goes on to wait for its receipt |
-| refuses it: no funds, a fee too low | is given back: the next send takes it | fails with a [`Signer.Error`](/guides/send-errors/), whose `reason` says why |
-| says "nonce too low" | was used elsewhere | is tried once more, after the count is read again |
-| answers HTTP 401 or 403 | is given back | fails at once with a `TransportError`: nothing was sent |
-| does not answer | is kept | sends the same bytes again, for two minutes. Then it goes on to wait for its receipt |
-
-- **A nonce is never used again on a guess.** A send that got no answer may have arrived. The
-  same bytes sent twice are safe. Another transaction at that nonce would not be.
-- **A refusal in words that nobody knows is heard again**, for three seconds, before your send fails.
-  [Which words are known](/reference/signer/nonces/#a-refusal-or-no-answer).
-- **After a lost answer, a refusal is not believed.** A transaction already mined has spent the
-  funds, and some nodes then answer "insufficient funds". Your send goes on to wait for it.
-- **When it never arrived, the signer sends the same bytes again:** while a `Tx.wait` runs, and
-  before the next send. If the node still refuses them after two minutes, the wait fails with
-  `TxLost`.
-- **When nobody answers any more, `Tx.send` fails with `TxLost`.** Its `pending` is what to wait
-  for once the node is back.
-
-One refusal is worth trying again by itself: a fee that went up between the estimate and the
-send.
-
-```ts {8-11}
+```ts title="pay-all.ts"
 import { Effect } from "effect";
-import { type Call, Tx } from "@ethect/core";
+import { Tx } from "@ethect/core";
+import type { Payout } from "./payouts.ts";
 
-const send = (call: Call.Call<unknown, unknown>) =>
-  Tx.send(call).pipe(
-    Effect.retry({
-      // The fees are read again at each try.
-      while: (error) =>
-        error._tag === "SignerError" && error.reason._tag === "FeeTooLow",
-      times: 2,
-    }),
+export const payAll = (payouts: ReadonlyArray<Payout>) =>
+  Effect.forEach(
+    payouts,
+    ({ to, value }) =>
+      Tx.send({ to, value }, { timeout: "5 minutes" }).pipe(
+        Effect.match({
+          onSuccess: ({ transactionHash }) => `${to} paid: ${transactionHash}`,
+          onFailure: ({ _tag, message }) => `${to} ${_tag}: ${message}`,
+        }),
+      ),
+    { concurrency: 20 },
   );
 ```
 
-A cap that is too low may not fail. Geth, Erigon and Nethermind take a transaction whose cap is
-below the base fee, and keep it waiting.
+## 3. Wire it
+
+```ts title="main.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { payAll } from "./pay-all.ts";
+import { payouts } from "./payouts.ts";
+
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const lines = await payAll(payouts).pipe(
+  Effect.provide(Script),
+  Effect.runPromise,
+);
+console.log(lines.join("\n"));
+```
+
+:::danger[Run it twice, and it pays twice]
+This program remembers nothing. For real payouts, give each one a name that is kept:
+[Never pay twice](/guides/send-once/).
+:::
+
+## Run it
+
+```sh
+RPC_URL=https://… PRIVATE_KEY=0x… node main.ts
+```
+
+```text
+0x70997970c51812dc3a010c7d01b50e0d17dc79c8 paid: 0x1e38cb6d4aad59f5b682fbc1cab9a04d5e1a6dafe352472f0f2a3705dd09738a
+0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc paid: 0x68b9a35fb4c73a2beb2a6d526608f88121b772824376b4be2024dc5efe130148
+0x90f79bf6eb2c4f870365e785982e1f101e93b906 paid: 0x7bc7919035596b468a02ee03981512e661a000f858d1683cbae4b66bbe7fc13b
+```
+
+## A payment that hangs
+
+A fee that is too low holds a payment, and all the later ones behind it. After five minutes each has a line with
+`TxLost`. **Do not run the list again: they may still be paid.**
+
+To raise them, add `Effect.catchTag("TxLost", raise)` in front of `Effect.match` before you pay. The `pending` it needs
+is gone when the program ends:
+
+```ts title="raise.ts"
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+
+/** Sends what hangs again, for more. Only one of the two can be paid. */
+export const raise = (lost: Tx.Lost) => {
+  const { pending } = lost;
+  if (pending === undefined) return Effect.fail(lost);
+  return Tx.speedUp(pending).pipe(
+    Effect.orElseSucceed(() => pending), // refused: the first one still stands
+    Effect.flatMap((sent) => Tx.wait(sent, { timeout: "5 minutes" })),
+    Effect.map(([receipt]) => receipt!),
+  );
+};
+```
+
+## One key, one sender
+
+A bot and a payout script on one key are at risk. Each process counts nonces on its own, and so does each transport.
+Two that send at once take the same nonce, and **only one payment is made**.
+
+| The payments | What each program is told |
+| --- | --- |
+| the same person and amount | **both succeed**, with the same hash |
+| different | one is not made: `SignerError`, reason `ReplacementUnderpriced`, or `TxDropped` |
+
+Give each process a key, and build [one transport](/guides/transports/#provide-it-once). With two in one process:
+
+```ts title="one-count.ts"
+import { Effect, Semaphore } from "effect";
+import type { Signer } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const lock = Semaphore.makeUnsafe(1);
+const nextNonces = new Map<string, number>();
+
+/** One count for a key on a chain, whichever transport sends. */
+export const oneCount: Signer.Nonces = {
+  use: (account, chainId, send, count = 1) =>
+    Effect.gen(function* () {
+      const key = `${chainId}:${account}`;
+      const onNode = yield* Eth.getTransactionCount(account, "pending").pipe(
+        Effect.catchTag("CodecError", Effect.die), // no number: a broken node
+      );
+      const nonce = Math.max(nextNonces.get(key) ?? 0, onNode);
+      const sent = yield* send(nonce); // when it fails, the nonce is still free
+      nextNonces.set(key, nonce + count);
+      return sent;
+    }).pipe(Semaphore.withPermit(lock)),
+};
+```
+
+```ts
+import { Signer } from "@ethect/core";
+import { oneCount } from "./one-count.ts";
+
+const Key = Signer.privateKeyFromEnv("PRIVATE_KEY", { nonces: oneCount });
+```
+
+For two processes on one key, the lock and the number are [a row of a database](/reference/signer/nonces/#use).
 
 ## More at once
 
-With the default, a transaction leaves when the one before it was accepted.
-`Signer.Nonces.pipelined` lets several be on their way at once.
+By default a transaction leaves once the node took the one before it: about twenty a second when the node answers in
+50 ms. This sends sixteen together:
 
-```ts {6-8}
-import { Config, Effect, Layer } from "effect";
+```ts
 import { Signer } from "@ethect/core";
 
-const Bot = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Signer.privateKey(key, {
-      nonces: Signer.Nonces.pipelined({ inFlight: 16 }),
-    }),
-  ),
-);
+const Key = Signer.privateKeyFromEnv("PRIVATE_KEY", {
+  nonces: Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" }),
+});
 ```
 
-The lock now covers only taking the number. Sixteen transactions are signed and sent
-together, and the program above does not change.
+A chain takes the nonces of an account in order. When the node refuses one of the sixteen, its nonce is free, and the
+payments with a higher nonce wait for it. The next payment takes it. When there is no next payment, `gap` decides:
 
-| Transactions | `Signer.Nonces.serial`, the default | `Signer.Nonces.pipelined({ inFlight })` |
+- **`"fill"`** sends an empty transaction to yourself with that nonce. You pay the gas of a transfer, and a warning is
+  logged.
+- **`"leave"`** sends nothing. The payments that wait are made once you send again.
+
+## When it fails
+
+| What you see | What happened | What to do |
 | --- | --- | --- |
-| On their way to the node at once | one | up to `inFlight` |
-| A refused transaction | leaves nothing behind | leaves a hole: the transactions above it wait |
-| The hole | cannot happen | is taken by the next send. With no send left, an empty transaction to yourself fills it |
-
-Filling a hole costs the gas of a transfer, and logs a warning. `gap: "leave"` turns it off.
-
-## An account that delegates
-
-An account that [batches from a key](/guides/batch-from-a-key/) runs the code of a contract. Two
-things change for its nonces.
-
-- **One pending transaction at a time.** Most nodes take no second one from such an account until
-  the first is mined. The signer waits, for up to two minutes. Do not use this account to send
-  many at once: keep another key for that, and leave this one on the default, `serial`.
-- **Two nonces for the transaction that delegates**: one for itself, one for its authorization.
-  The signer counts both.
-
-An authorization that went out stays good until the account sends again, also when you cancelled
-the transaction that carried it. Send one more transaction to end it.
-
-## An account that sends blobs
-
-Nodes hold transactions with [blobs](/guides/blobs/) and transactions without for the same account
-one kind at a time. The other kind waits until the first is mined. Use a key for blobs alone.
-
-**Keep the default, `serial`, for that key.** With `pipelined`, a node that refuses one of them for
-good may hold the later ones. They then wait: the empty transaction that fills the hole has no
-blobs, so the node does not take it.
-
-## When it goes wrong
-
-**A transaction the node forgot.** A reorg takes its block back, or the pool drops it. Every
-transaction after it then waits, for good. The signer reads the node's count beside the fees of
-each send, and sees that the nonce is free again. It sends the same bytes once more, and goes on
-with yours. A `Tx.wait` does the same while it waits. When the node refuses those bytes now, as
-with an account that has no funds left, your send fails with that refusal, and nothing is sent
-behind them.
-
-**A payment that is lost.** A wait can end in a `Tx.Lost`: the node forgot the transaction, and may
-still get it from another one. Send it again
-[at its nonce](/reference/tx/failures/#sent-again-at-its-nonce), and only one of the two can be paid.
-
-**A nonce is missing.** Sometimes the signer has nothing to send again: another program sent the
-transaction, or you set a nonce too high. When something it sent waits above, your send
-fails with a `Signer.Error` whose `reason` is `MissingNonce`, and nothing is sent behind the
-hole. The reason has the `nonce` to fill.
-
-```ts title="fill.ts" {10-15}
-import { Effect } from "effect";
-import { type Address, type Call, Tx } from "@ethect/core";
-
-/**
- * Sends a call. A nonce that is missing below it
- * is taken first, by nothing sent to yourself.
- */
-export const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
-  Tx.submit(call).pipe(
-    Effect.catchReason("SignerError", "MissingNonce", ({ nonce }) =>
-      Effect.andThen(
-        Tx.submit({ to: me }, { fields: { nonce } }),
-        Tx.submit(call),
-      ),
-    ),
-  );
-```
-
-[What the node forgets](/reference/signer/nonces/#what-the-node-forgets) has every case.
-
-**Two processes on one key.** Each has its own counter. A send sees what the other process sent
-before, and goes on after it. Two sends at the same moment take the same nonce, and so do sends
-with [every field set](/guides/fast-sending/#set-every-field), which ask nothing.
-
-What a [relay](/guides/fast-sending/#a-relay) has not shown to your node is not in its count: two
-processes that send through one still take the same nonce.
-
-| The other transaction at that nonce is | The node | What happens |
-| --- | --- | --- |
-| in a block | says "nonce too low" | the count is read again and the send is tried once more: it works |
-| pending, with the same fees | refuses yours as an underpriced replacement | your send fails with a `Signer.Error`, `ReplacementUnderpriced` |
-| pending, and yours pays a tenth more | takes yours in its place | the other process's transaction is gone |
-
-Use one key per process. Or share the counter: a strategy is one function, and a row lock in
-a database implements it. See [`Signer.Nonces`](/reference/signer/nonces/#use).
-
-**A stuck transaction.** A transaction whose fees are too low stays pending, and every later
-nonce waits behind it. [`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) send another one at
-its nonce, with more fees.
+| `SignerError`, reason `InsufficientFunds` | this one was not sent. The next one takes its nonce | add ether, and pay this one again |
+| `SignerError`, reason `MissingNonce` | not sent. The nonce before this one was never used, so the chain would not take it. Often another program sends with this key | [send something there](/reference/signer/nonces/#a-missing-nonce) |
+| `TxReverted` | this one was not paid: a contract refused the ether | look at who you pay |
+| `TxLost`: "The time limit was over" | in no block after five minutes, and **it may still be paid** | do not run the list again. [Raise it](#a-payment-that-hangs), or [send it at the nonce](/reference/tx/failures/#sent-again-at-its-nonce) of the hash in its line |
+| any other `TxLost` | **it may still be paid** | do not pay it anew: [its reason](/reference/tx/failures/#txlost) says what to do |
 
 ## Under the hood
 
+Twenty transfers, one count, twenty nonces in a row:
+
 <Trace />
 
-Only the node of your `Transport` is asked. A wallet manages its own nonces: all of this is
-for a signer that signs in your program, such as
-[`Signer.privateKey`](/reference/signer/private-key/).
+[`Signer.Nonces`](/reference/signer/nonces/#what-the-node-answered) says what each answer of a node does to a nonce.
 
-<Requests>
-  <Phase when="the first send of an account">
-    <Request to="node" method='eth_getTransactionCount(account, "pending")'>where the counter starts</Request>
-  </Phase>
-  <Phase when="every send that asks for its fees or its gas">
-    <Request to="node" method='eth_getTransactionCount(account, "pending")'>beside them: is an earlier nonce missing? Sends at the same time share it</Request>
-  </Phase>
-  <Phase when="every send">
-    <Request to="node" method="eth_sendRawTransaction(signed)" repeat="one per transaction, under the lock" />
-  </Phase>
-  <Phase when='after "nonce too low"'>
-    <Request to="node" method="eth_getTransactionByHash(hash)">is it our own, mined? Then it succeeded</Request>
-    <Request to="node" method='eth_getTransactionCount(account, "pending")'>the count again, and one more try</Request>
-  </Phase>
-</Requests>
+## Next
 
-The fees, the gas and the receipt are other requests: see
-[`Tx.send`](/reference/tx/send/#under-the-hood). Every answer of every node client, and the
-strategy as a function of your own, are on [`Signer.Nonces`](/reference/signer/nonces/).
+- [Never pay twice](/guides/send-once/): a crash in the middle of the list
+- [Send fast](/guides/fast-sending/): one request per transaction
+- [Batch calls](/guides/batch-from-a-key/): many calls in one transaction, all or nothing

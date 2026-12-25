@@ -2,6 +2,7 @@ import { layer, type Vitest } from "@effect/vitest";
 import { Layer } from "effect";
 import type { Call, Transport } from "../../src/index.ts";
 import type { AnvilNode } from "../../src/testing.ts";
+import { hurried } from "./hurry.ts";
 import * as Transports from "./transports.ts";
 
 type Suite<R> = (it: Vitest.MethodsNonLive<R | AnvilNode.AnvilNode>) => void;
@@ -31,6 +32,13 @@ export const anvil = (
   options?: AnvilNode.Options,
 ) => suites(name, { http: Transports.all.http }, suite, options);
 
+/** {@link anvil}, on the clock of `hurry.ts`: for tests that wait for a next look or a next block. */
+export const hurriedAnvil = (
+  name: string,
+  suite: Suite<Transport.Transport | Call.Reader>,
+  options?: AnvilNode.Options,
+) => suites(name, { http: Layer.provideMerge(hurried, Transports.all.http) }, suite, options);
+
 /**
  * Runs a suite against one anvil for all its tests, over HTTP: for tests that change nothing on
  * the chain. A generated test needs it, since each of its runs would start an anvil of its own.
@@ -50,3 +58,9 @@ export const everyPushTransport = (
   name: string,
   suite: Suite<Transport.Transport | Transport.Subscriptions | Call.Reader>,
 ) => suites(name, Transports.push, suite);
+
+/** Runs a suite over WebSocket alone: for what a node pushes, whichever transport carries it. */
+export const overWebSocket = (
+  name: string,
+  suite: Suite<Transport.Transport | Transport.Subscriptions | Call.Reader>,
+) => suites(name, { webSocket: Transports.push.webSocket }, suite);

@@ -63,12 +63,12 @@ its bridge. Ten chains of [`@ethect/core/chains`](/reference/chains/#the-op-stac
 `base`, `optimism`, `unichain` and their test networks, `worldchain`, `ink`, `soneium` and
 `zora`. Any other chain is refused when the program is compiled.
 
-```ts {10,15-20}
+```ts
 import { Address, Chain } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Deposit } from "@ethect/core/op-stack";
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // your account there
 
 // a chain that is not in the registry
 const lisk = Chain.make({

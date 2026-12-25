@@ -14,7 +14,6 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { flow } from "effect/Function";
-import { HttpClient, HttpClientResponse } from "effect/http";
 import { Address, Call, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { callsOf } from "../call/aggregates.ts";
@@ -23,6 +22,7 @@ import { reads } from "../call/reads.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain, multicall3 } from "../harness/chains.ts";
 import { marker, written } from "../harness/leaks.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { canPush, pusher, repeating, until, watching } from "../harness/pushers.ts";
 
@@ -66,22 +66,16 @@ const methods = (of: { readonly calls: ReadonlyArray<Transport.Request> }) =>
 const web = (answer: (host: string, method: string) => string | { readonly status: number }) => {
   /** Who was asked what, in order. */
   const asked: Array<string> = [];
-  const decoder = new TextDecoder();
-  const layer = Layer.succeed(HttpClient.HttpClient)(
-    HttpClient.make((request) =>
-      Effect.sync(() => {
-        const body = JSON.parse(decoder.decode((request.body as { body: Uint8Array }).body));
-        const { host } = new URL(request.url);
-        asked.push(`${host} ${body.method}`);
-        const answered = answer(host, body.method);
-        return HttpClientResponse.fromWeb(
-          request,
-          typeof answered === "string"
-            ? MockHttp.json(MockHttp.result(body, body.method === "eth_chainId" ? "0x1" : answered))
-            : new Response("", answered),
-        );
-      }),
-    ),
+  const layer = MockFetch.make((request) =>
+    Effect.sync(() => {
+      const body = JSON.parse(request.body);
+      const { host } = new URL(request.url);
+      asked.push(`${host} ${body.method}`);
+      const answered = answer(host, body.method);
+      return typeof answered === "string"
+        ? MockHttp.json(MockHttp.result(body, body.method === "eth_chainId" ? "0x1" : answered))
+        : new Response("", answered);
+    }),
   );
   return { asked, layer };
 };
@@ -342,7 +336,10 @@ describe("Transport.wrap", () => {
         Effect.flip,
       );
       assert.strictEqual(error._tag, "TransportError");
-      assert.strictEqual(error.message, "The transport custom given for chain 10 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 10 (chain 10) is on chain 1",
+      );
       const asked = ["wrap eth_chainId", "wrap eth_chainId", "wrap eth_blockNumber"];
       assert.deepStrictEqual(seen, asked);
     }),

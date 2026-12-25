@@ -88,6 +88,23 @@ describe("what a node means by refusing a transaction", () => {
     }
   });
 
+  it("an answer says that the chain has no EIP-7702, in one of the texts or in none", () => {
+    const { isWithoutDelegation, withoutDelegation } = Refusals;
+    const names = answers.filter(({ error }) => isWithoutDelegation(error)).map(({ name }) => name);
+    assert.deepStrictEqual(
+      names.filter((name) => !name.includes("unnamed-no-delegation")),
+      // the words for a type the chain does not have, whichever it is
+      ["hedera/unnamed-type.io", "monad/unnamed-type.io"],
+    );
+    assert.lengthOf(names, 9);
+    for (const text of withoutDelegation) {
+      assert.isTrue(
+        answers.some(({ error }) => error.message.toLowerCase().includes(text)),
+        `no answer holds "${text}"`,
+      );
+    }
+  });
+
   it("every text has an answer that holds it, and every answer a text", () => {
     const { unnamed } = Refusals;
     for (const { refusal } of answers) {
@@ -308,6 +325,41 @@ describe("whether an answer says that the transaction was not taken", () => {
     assert.isFalse(isRefusal(error));
     assert.isFalse(Refusals.isUnknown(error));
   });
+
+  const method = "pimlico_getUserOperationStatus";
+
+  it.each([
+    ["there is no such method", said(-32601, "no")],
+    ["the method is not supported", said(-32004, "no")],
+    ["a wallet", said(4200, "no")],
+    ["Candide and Alchemy", said(-32600, "no")],
+    ["it takes other params", said(-32602, "no")],
+    ["Geth, in words", said(-32000, `the method ${method} does not exist/is not available`)],
+    ["an internal error, in words", said(-32603, "Method not found")],
+    ["the server of an app, in words", said(-32501, `Not served: ${method}`)],
+    ["the same words, in the error of the node", said(-32603, "x", { message: "Unknown method" })],
+    ["HTTP 401", http(401)],
+    ["HTTP 403", http(403)],
+    ["HTTP 404", http(404)],
+    ["HTTP 501", http(501)],
+  ])("a question is not taken: %s", (_, error) => {
+    assert.isTrue(Refusals.isUnasked(error, method));
+  });
+
+  it.each([
+    ["too many requests", http(429)],
+    ["the same, by its code", said(-32005, "rate limited")],
+    ["it took too long to ask", http(408)],
+    ["HTTP 500", http(500)],
+    ["HTTP 503", http(503)],
+    ["an internal error", said(-32603, "Internal error")],
+    ["a method that failed", said(-32603, "The method failed: its store is not available")],
+    ["a sentence nobody knows", said(-32000, "no")],
+    ["the server was not reached", lost("Unreachable")],
+    ["the connection went", lost("ConnectionLost")],
+  ])("nobody knows what the answer would have been: %s", (_, error) => {
+    assert.isFalse(Refusals.isUnasked(error, method));
+  });
 });
 
 describe("what a wallet wraps", () => {
@@ -379,7 +431,7 @@ describe("what a wallet means by its answer", () => {
         [method]: () => Effect.fail(error),
       });
       const signer = yield* over(provider);
-      const failure: { readonly _tag: string; readonly message: string } =
+      const failure: { readonly _tag: string; readonly message: string; readonly cause?: unknown } =
         method === "eth_sendTransaction"
           ? yield* Effect.flip(signer.submit(submission))
           : method === "eth_signTransaction"
@@ -392,8 +444,10 @@ describe("what a wallet means by its answer", () => {
       // what may have been sent, and what the network has already: never "nothing was sent"
       const isLost = method === "eth_sendTransaction" && /^(unknown|already-known)/.test(file);
       assert.strictEqual(tagged(failure), isLost ? "TxLost Unanswered" : named(file, outcomes));
-      // the words of the wallet stay, but for a refusal: that is the user's
-      if (failure._tag !== "SignerRejected") assert.include(failure.message, error.message);
+      // the words of the wallet stay, but for a refusal: that is the user's. When nobody knows what
+      // was sent, the message says what to do, and the words are those of its cause
+      const said = isLost ? failure.cause : failure;
+      if (failure._tag !== "SignerRejected") assert.include(String(said), error.message);
     }).pipe(node()),
   );
 

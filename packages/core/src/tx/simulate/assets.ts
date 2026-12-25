@@ -14,7 +14,6 @@
  * | `OperatorSet` of an ERC-6909 | `isOperator(account, operator)` |
  */
 import { Result } from "effect";
-import { ether } from "../../contract/Ev.ts";
 import { decodeOutput } from "../../contract/internal/function.ts";
 import type { Encoded } from "../../call/Call.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -132,9 +131,24 @@ const idsOf = (words: ReadonlyArray<string>): ReadonlyArray<string> => {
 };
 
 /**
+ * Where the logs of ether come from: a node that was asked for them, with `traceTransfers`, and a
+ * chain that writes them itself (EIP-7708).
+ */
+const ether: ReadonlySet<string> = new Set([`0x${"e".repeat(40)}`, `0x${"f".repeat(39)}e`]);
+
+/** What a log says that an account got of ether, less what it gave. */
+export const paid =
+  (account: string) =>
+  ({ address, topics: [, from, to], data }: Log.Log): bigint => {
+    if (!ether.has(address) || data === "0x") return 0n;
+    const amount = BigInt(data);
+    return (to?.slice(2) === account ? amount : 0n) - (from?.slice(2) === account ? amount : 0n);
+  };
+
+/**
  * What a log says may have changed for an account. An id that is a topic makes a `Transfer` or an
  * `Approval` one of ERC-721. The others are read as ERC-20's, also when no field is a topic, as in
- * old tokens. The logs of ether (EIP-7708) name nothing: ether is always read.
+ * old tokens. The logs of ether name nothing: ether is always read.
  */
 export const namedBy =
   (account: string) =>
@@ -142,7 +156,7 @@ export const namedBy =
     const words = data.slice(2).match(/.{64}/g) ?? [];
     // the fields in their order, where those that are topics come first
     const fields = [...topics.slice(1).map((topic) => topic.slice(2)), ...words];
-    if (token === ether || !fields.includes(account)) return [];
+    if (ether.has(token) || !fields.includes(account)) return [];
     const allowed = (kind: Item["kind"], id?: string, [owner, spender] = fields) =>
       owner === account && isOther(account, spender) ? [item(kind, token, id, spender)] : [];
     const isNft = topics.length === 4;

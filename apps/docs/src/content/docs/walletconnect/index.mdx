@@ -7,9 +7,16 @@ import { Case, Phase, Request, Requests, SealedRelay, Trace } from '~/components
 
 Connects an app to the wallet on a phone. Your page shows a code, the wallet scans it, and you get a
 wallet that works like any other in ethect. It is the package `@ethect/walletconnect`. The guide is
-[Connect with WalletConnect](/guides/walletconnect/).
+[Show a QR code](/walletconnect/guides/connect/).
 
-```ts {12,14,17-26}
+**No wallet on a real phone has been tried yet.** It was run on Reown's relay against Reown's own wallet kit:
+[what it was tried with](#what-it-was-tried-with).
+
+The layer keeps the sessions and their keys in your store, and finds them again at the next visit. The relay is the
+server that carries the messages between your page and the phone. The layer opens a socket to the one of Reown only when
+there is a session or a code to listen to, and the tabs of a browser share it.
+
+```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { Socket } from "effect/socket";
 import { Wallets } from "@ethect/core";
@@ -45,6 +52,8 @@ const runtime = ManagedRuntime.make(WalletConnectLive);
 const session = await runtime.runPromise(connect);
 ```
 
+No project id and no phone yet? [Run your own relay](/walletconnect/guides/relay/), and try both sides on your machine.
+
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`WalletConnect.layer(options)`](#layer) | layer | WalletConnect on Reown's relay, the one every wallet is on. |
@@ -71,7 +80,7 @@ const session = await runtime.runPromise(connect);
 
 WalletConnect on Reown's relay. Existing wallets are all on that one.
 
-- **Type:** `Layer<WalletConnect, never, KeyValueStore | WebSocketConstructor>`
+- **Type:** `Layer<WalletConnect | Relay, never, KeyValueStore | WebSocketConstructor>`
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -79,19 +88,68 @@ WalletConnect on Reown's relay. Existing wallets are all on that one.
 | `metadata` | [`WalletConnect.Metadata`](#metadata) | | What the wallet shows of your app. |
 | `chains` | at least one [chain](/reference/chains/) | | The chains your app works on. A session starts on the first one the wallet approves. |
 | `methods` | `ReadonlyArray<string>` | [what ethect sends to a wallet](/walletconnect/connect/#the-default-methods) | The methods your app calls. |
+| `timeout` | `Duration.Input` | five minutes, the longest | [How long a code is good for](/walletconnect/connect/#give-up-a-code). |
 | `sessionProperties` | `Record<string, string>`, optional | | [Extra facts](/walletconnect/connect/#tell-the-wallet-more), told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
 
 It needs two services:
 
-| Service | In a browser | On Node |
-| --- | --- | --- |
-| `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage), of `@ethect/core` | `KeyValueStore.layerFileSystem(directory)` |
-| `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal` | the same |
+| Service | What gives it |
+| --- | --- |
+| `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage) in a browser, [`KeyValueStore.layerFileSystem(directory)`](#on-node) on Node |
+| `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, in both |
+
+It gives its relay beside `WalletConnect`. Your page can then say that the network is away with
+[`Relay.changes`](/walletconnect/relay/#changes), and has nothing more to wire.
+
+### On Node
+
+The sessions go to a directory. It needs the file system of the platform, from `@effect/platform-node`:
+
+```bash
+npm install @effect/platform-node
+```
+
+```ts
+import { NodeServices } from "@effect/platform-node";
+import { Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Socket } from "effect/socket";
+import { mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const Sessions = KeyValueStore.layerFileSystem("./sessions").pipe(
+  // a file system that cannot be used stops the program as it starts
+  Layer.orDie,
+  Layer.provide(NodeServices.layer),
+);
+
+const WalletConnectLive = WalletConnect.layer({
+  projectId: "…",
+  metadata: {
+    name: "Example",
+    description: "",
+    url: "https://example.com",
+    icons: [],
+  },
+  chains: [mainnet],
+}).pipe(
+  Layer.provide(Sessions),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
+```
+
+Whoever reads that directory can use the sessions: keep it out of your repository.
+
+The tabs of a browser share one store, and write to it one at a time. Two programs on Node have nothing
+that keeps them apart: give each one a store of its own.
+
+A record that this version of the package cannot read is left as it is. A tab with another version of
+your app may use it. The log says so, at debug level.
 
 :::caution[The store holds keys]
 The keys of the sessions are in the store as text. In memory they are `Redacted`, and no failure, log
-or span shows one. [What others can read](/guides/walletconnect/#what-others-can-read) says who can do
+or span shows one. [What others can read](/walletconnect/guides/sessions/#what-others-can-read) says who can do
 what with them.
 :::
 
@@ -103,8 +161,9 @@ The same on another relay: the [`Relay`](/walletconnect/relay/) in context. Both
 
 It takes the options of [`layer`](#layer), and no `projectId`.
 
-```ts {13-15}
+```ts
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -117,9 +176,8 @@ const metadata = {
 };
 
 const App = WalletConnect.onRelay({ metadata, chains: [mainnet] }).pipe(
-  Layer.provide(
-    Relay.acrossTabs(Relay.webSocket({ url: "wss://relay.example.com" })),
-  ),
+  Layer.provide(Relay.acrossTabs(Relay.webSocket("wss://relay.example.com"))),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 ```
 
@@ -148,9 +206,10 @@ removed, so the address is safe to use in a link.
 
 | Reason | When |
 | --- | --- |
-| `NoAnswer` | For a code: no wallet approved within its five minutes. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
+| `NoAnswer` | For a code: no wallet approved before its `timeout`. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
 | `Unsupported` | The wallet approved no account on a chain that was asked, or cannot do what was asked. |
-| `InvalidUri` | A text is no WalletConnect code, or its five minutes are over. |
+| `InvalidUri` | A text is no WalletConnect code, or its time is over. |
+| `InvalidOption` | A `timeout` is no duration, such as `"120"`, or none above zero. No code was made. |
 | `Ended` | The session is over. Or its identity at the relay was lost: the message says which. |
 | `Closed` | The layer the session comes from is closed. Keep it open with a `ManagedRuntime`, or use the session inside the program. |
 | `Storage` | The `KeyValueStore` could not be read or written. Its error is the `cause`. |
@@ -161,23 +220,44 @@ What goes wrong between your app and the relay is a
 
 ### reasonOf
 
-- **Type:** `(error: Signer.Error) => WalletConnect.Error["reason"] | Relay.Error["reason"] | undefined`
+- **Type:** `(error: Signer.Error) => Option<WalletConnect.Error["reason"] | Relay.Error["reason"]>`
 
 `Connection`, `Signer` and `Tx` fail with a `SignerError`, whatever the wallet is. `reasonOf` reads the
 reason of WalletConnect or of the relay out of it: `NoAnswer`, `Unreachable`, `ProjectId`. It
-gives `undefined` for a failure of the wallet itself, or of another wallet.
+gives none for a failure of the wallet itself, or of another wallet.
 
-```ts {6-7}
-import { Effect } from "effect";
+```ts
+import { Effect, Option } from "effect";
 import { Signer } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
 
 const sign = Signer.signMessage("Hello").pipe(
   Effect.tapErrorTag("SignerError", (error) =>
-    Effect.log(WalletConnect.reasonOf(error)?._tag),
+    Option.match(WalletConnect.reasonOf(error), {
+      onNone: () => Effect.log("the wallet failed", error.message),
+      onSome: ({ _tag }) => Effect.log("WalletConnect failed", _tag),
+    }),
   ),
 );
 ```
+
+## What the wallet says of your site
+
+The wallet shows the `name`, `url` and icon of your `metadata`. Write the true address of your site:
+it is what the user checks.
+
+A wallet may also show a mark from **Verify**, a service of Reown that says which site a request came
+from. ethect does not use it, so such a wallet says that it could not verify your site. Connections,
+signatures and transactions work all the same.
+
+- **It takes a hidden frame of another site in your page**, for each request.
+- **It is a hint.** A program that is not a browser can get the mark of any site.
+
+## What it was tried with
+
+An app on ethect was run on Reown's relay against Reown's own wallet kit (`@reown/walletkit` 1.2.10). No
+wallet on a real phone has been tried yet, nor the current version of the kit. If one misbehaves,
+[open an issue](https://github.com/maxencerb/ethect/issues).
 
 ## Under the hood
 
@@ -191,8 +271,11 @@ const sign = Signer.signMessage("Hello").pipe(
     <Case when="it holds sessions">
       <Request to="other" label="the relay" method="irn_subscribe, or irn_batchSubscribe">listens to each of them. What the wallet said meanwhile comes first</Request>
     </Case>
-    <Case when="it holds a code of a page that closed, less than five minutes old">
+    <Case when="it holds a code of a page that closed, which is still good">
       <Request to="other" label="the relay" method="irn_subscribe">listens for the wallet that approves it</Request>
+      <Case when="that page gave it up">
+        <Request to="other" label="the relay" method="irn_publish">`wc_pairingDelete`: the wallet is told now</Request>
+      </Case>
     </Case>
     <Case when="a session ended while the relay was away">
       <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`: the wallet is told now</Request>

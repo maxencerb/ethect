@@ -21,7 +21,7 @@ const OTHER = "0x00000000000000000000000000000000000000aa" as Address.Address;
 
 /** A view that takes a number and gives it back, as every function of the fake node does. */
 const view = (name: string) =>
-  Fn.view<[value: bigint]>()(name, { inputs: [Abi.uint256], output: Abi.uint256 });
+  Fn.view<[value: bigint]>()(name, { inputs: [Abi.uint256], outputs: Abi.uint256 });
 
 /** The names a JS function has of its own, or inherits: a contract is a function. */
 const colliding = [
@@ -157,7 +157,7 @@ describe("a contract at an address", () => {
         for (const [index, name] of colliding.entries()) {
           // on the contract: the definition
           const definition = (contract as unknown as Record<string, Fn.Any>)[name]!;
-          assert.isTrue(Fn.is(definition), `${name} is no definition`);
+          assert.isTrue(Fn.isFn(definition), `${name} is no definition`);
           assert.strictEqual(definition.signature, `${name}(uint256)`);
           // at an address: its call, read
           const read = at[name]!(BigInt(index));
@@ -295,8 +295,8 @@ describe("the standards are contracts", () => {
     for (const standard of [Erc20, Erc721, Erc1155, Erc4626]) {
       assert.strictEqual(typeof standard, "function");
     }
-    assert.isTrue(Fn.is(Erc20.balanceOf));
-    assert.isTrue(Fn.is(Erc4626.deposit));
+    assert.isTrue(Fn.isFn(Erc20.balanceOf));
+    assert.isTrue(Fn.isFn(Erc4626.deposit));
     // the vault is its share token: the functions of ERC-20 are on it
     assert.strictEqual(Erc4626.transfer, Erc20.transfer);
     assert.strictEqual(Erc4626(TOKEN).transfer(OTHER, 1n).data.fn, Erc20.transfer);
@@ -333,7 +333,7 @@ describe("the standards are contracts", () => {
 
 describe("Tx.value", () => {
   const Weth = Contract.make({
-    deposit: Fn.payable()("deposit", { inputs: [] }),
+    deposit: Fn.payable("deposit"),
     withdraw: Fn.nonpayable<[wad: bigint]>()("withdraw", { inputs: [Abi.uint256] }),
   });
 

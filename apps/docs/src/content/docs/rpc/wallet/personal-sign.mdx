@@ -8,7 +8,7 @@ first and the address second, the reverse of [`Eth.sign`](/rpc/eth/sign/).
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -37,7 +37,7 @@ below leave the transport out.
 Sign with an account the user connected, taken from
 [`Wallet.requestAccounts`](/rpc/wallet/request-accounts/).
 
-```ts {6-12}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -57,7 +57,7 @@ const signIn = Effect.gen(function* () {
 
 The user can refuse to sign in the wallet. Catch the rejection to carry on without a signature.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -77,7 +77,7 @@ const signature = Wallet.personalSign(Hex.fromUtf8("hello"), ADDRESS).pipe(
 
 The message is bytes. Encode a `Uint8Array` with `Hex.fromBytes`.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -106,7 +106,7 @@ The signature, as [hex](/reference/primitives/hex/). anvil answers with 65 bytes
 
 The bytes to sign, as hex. For a text, encode it as UTF-8 with `Hex.fromUtf8`.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -127,7 +127,7 @@ const signature = Effect.gen(function* () {
 
 The account to sign with. The wallet must hold its key.
 
-```ts {8}
+```ts
 import { Address, Hex } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -145,7 +145,7 @@ const signature = Wallet.personalSign(Hex.fromUtf8("hello"), ADDRESS);
 - **The brand catches a swap.** `Wallet.personalSign(address, "0x68656c6c6f")` is a type
   error: the second param must be an `Address`, and a plain hex string is not one.
 - **Same signature as `Eth.sign`.** Both sign the message under the EIP-191 prefix
-  `"\x19Ethereum Signed Message:\n"` followed by its length. Against anvil 1.9, the two return
+  `"\x19Ethereum Signed Message:\n"` followed by its length. Against anvil 1.11, the two return
   the same signature for the same account and message.
 - **Pass the bytes, not their hash.** The signer adds the prefix and hashes the result itself.
 - **EIP-55 address.** The address is sent in its EIP-55 form, whatever case you wrote it in:
@@ -164,7 +164,7 @@ The request of the first example, as the provider receives it:
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them and, for the two wallet codes, from EIP-1193:
+method, as anvil 1.11 reports them and, for the two wallet codes, from EIP-1193:
 
 | Error | Reason | When |
 | --- | --- | --- |

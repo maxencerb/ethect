@@ -1,19 +1,19 @@
 ---
-import { Code } from 'astro:components';
-import Mark from '../Mark.astro';
-import PeakIcon from '../PeakIcon.astro';
-import { transfers, transferGuide } from './content.ts';
+import { Code } from "astro:components";
+import Mark from "../Mark.astro";
+import PeakIcon from "../PeakIcon.astro";
+import { transfers, transferGuide } from "./content.ts";
 
 const steps = [
-  { name: 'Prepare', status: 'Building the call…', at: 0 },
-  { name: 'Sign', status: 'Signing transaction…', at: 1.15 },
-  { name: 'Send', status: 'Sending signed bytes…', at: 2.2 },
-  { name: 'Receipt', status: 'Waiting for a block…', at: 3.25 },
+  { name: "Prepare", status: "Building the call…", at: 0 },
+  { name: "Sign", status: "Signing transaction…", at: 1.15 },
+  { name: "Send", status: "Sending signed bytes…", at: 2.2 },
+  { name: "Receipt", status: "Waiting for a block…", at: 3.25 },
 ];
 
 const examples = transfers.map(({ file, code, highlights, ...form }) => {
   for (const { name } of steps) {
-    if (highlights.filter(({ phases }) => phases.split(' ').includes(name)).length !== 1) {
+    if (highlights.filter(({ phases }) => phases.split(" ").includes(name)).length !== 1) {
       throw new Error(`Expected one highlight for ${name} in ${file}`);
     }
   }
@@ -23,26 +23,30 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     if (start < 0 || start !== code.lastIndexOf(text)) {
       throw new Error(`Expected exactly one ${text} in ${file}`);
     }
-    return { start, end: start + text.length, properties: { 'data-phases': phases } };
+    return { start, end: start + text.length, properties: { "data-phases": phases } };
   });
   // Keep the pipe together when the editor wraps after the call.
-  const start = code.indexOf('.pipe(');
-  const end = code.indexOf(';', start) + 1;
+  const start = code.indexOf(".pipe(");
+  const end = code.indexOf(";", start) + 1;
   if (start < 0 || !end) throw new Error(`Expected a piped transfer in ${file}`);
   return {
-    ...form, code,
-    decorations: [
-      ...decorations,
-      { start, end, properties: { 'data-pipe': '' } },
-    ],
+    ...form,
+    code,
+    decorations: [...decorations, { start, end, properties: { "data-pipe": "" } }],
   };
 });
 ---
 
 <peak-transfer>
-  <div class="sprite" aria-hidden="true"><Mark size={96} /></div>
-  <span class="spark"><PeakIcon name="star" size={21} /></span>
-  <span class="spark"><PeakIcon name="star" size={13} /></span>
+  <div class="sprite" aria-hidden="true">
+    <Mark size={96} />
+  </div>
+  <span class="spark">
+    <PeakIcon name="star" size={21} />
+  </span>
+  <span class="spark">
+    <PeakIcon name="star" size={13} />
+  </span>
   <div class="editor">
     <div class="bar">
       <span class="lights" aria-hidden="true"></span>
@@ -56,32 +60,41 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     </div>
     <div class="examples">
       {examples.map(({ code, decorations, title, result }, index) => (
-        <div class="example" data-current={index === 0 ? '' : undefined}>
+        <div class="example" data-current={index === 0 ? "" : undefined}>
           <div class="caption">{title}</div>
-          <Code code={code} lang="ts" wrap={null} aria-label={`USDC transfer in TypeScript. Returns ${result}.`}
-            transformers={[{
-              preprocess(_, options) {
-                options.decorations = decorations;
+          <Code
+            code={code}
+            lang="ts"
+            wrap={null}
+            aria-label={`USDC transfer in TypeScript. Returns ${result}.`}
+            transformers={[
+              {
+                preprocess(_, options) {
+                  options.decorations = decorations;
+                },
+                pre(node) {
+                  // Lines wrap, so neither example needs a tab stop for horizontal scrolling.
+                  delete node.properties.tabindex;
+                },
+                line(node, number) {
+                  if (number === 1 || number === this.tokens.length) return;
+                  node.properties["data-body"] = "";
+                  node.properties.style = `--offset: ${(this.tokens.length + 1) / 2 - number}lh`;
+                },
               },
-              pre(node) {
-                // Lines wrap, so neither example needs a tab stop for horizontal scrolling.
-                delete node.properties.tabindex;
-              },
-              line(node, number) {
-                if (number === 1 || number === this.tokens.length) return;
-                node.properties['data-body'] = '';
-                node.properties.style = `--offset: ${(this.tokens.length + 1) / 2 - number}lh`;
-              },
-            }]}
+            ]}
             theme={{
-              name: 'peak-transfer',
-              type: 'dark',
-              fg: '#eeeefe',
-              bg: '#181827',
+              name: "peak-transfer",
+              type: "dark",
+              fg: "#eeeefe",
+              bg: "#181827",
               settings: [
-                { scope: ['keyword', 'storage.type'], settings: { foreground: '#c3a2ff' } },
-                { scope: ['variable.other.object', 'support.class'], settings: { foreground: '#85e6ce' } },
-                { scope: 'entity.name.function', settings: { foreground: '#ffc58c' } },
+                { scope: ["keyword", "storage.type"], settings: { foreground: "#c3a2ff" } },
+                {
+                  scope: ["variable.other.object", "support.class"],
+                  settings: { foreground: "#85e6ce" },
+                },
+                { scope: "entity.name.function", settings: { foreground: "#ffc58c" } },
               ],
             }}
           />
@@ -90,12 +103,16 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     </div>
     <ol aria-label="Simulated transfer" data-pagefind-ignore>
       {steps.map(({ name, status, at }) => (
-        <li data-status={status} data-at={at}>{name}</li>
+        <li data-status={status} data-at={at}>
+          {name}
+        </li>
       ))}
     </ol>
     <div class="result" data-pagefind-ignore>
       <span data-result>✓ Receipt returned</span>
-      <button type="button" class="pause" hidden>Pause</button>
+      <button type="button" class="pause" hidden>
+        Pause
+      </button>
       <button type="button" class="replay" hidden>
         <PeakIcon name="retry" size={14} /> Replay
       </button>
@@ -104,23 +121,25 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
 </peak-transfer>
 
 <script>
-  import { createTimeline } from '../motion/timeline.ts';
-  import { copy } from './copy.ts';
+  import { createTimeline } from "../motion/timeline.ts";
+  import { copy } from "./copy.ts";
 
   class PeakTransfer extends HTMLElement {
     private cleanup?: () => void;
 
     connectedCallback() {
-      const examples = [...this.querySelectorAll<HTMLElement>('.example')];
-      const pause = this.querySelector<HTMLButtonElement>('.pause')!;
-      const copyButton = this.querySelector<HTMLButtonElement>('.copy')!;
-      const replay = this.querySelector<HTMLButtonElement>('.replay')!;
-      const result = this.querySelector<HTMLElement>('[data-result]')!;
-      const steps = [...this.querySelectorAll('li')].map((item) => ({
-        item, status: item.dataset.status!, at: Number(item.dataset.at),
+      const examples = [...this.querySelectorAll<HTMLElement>(".example")];
+      const pause = this.querySelector<HTMLButtonElement>(".pause")!;
+      const copyButton = this.querySelector<HTMLButtonElement>(".copy")!;
+      const replay = this.querySelector<HTMLButtonElement>(".replay")!;
+      const result = this.querySelector<HTMLElement>("[data-result]")!;
+      const steps = [...this.querySelectorAll("li")].map((item) => ({
+        item,
+        status: item.dataset.status!,
+        at: Number(item.dataset.at),
       }));
       const finished = result.textContent;
-      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
       const controller = new AbortController();
       const { signal } = controller;
       const receiptAt = 4.95;
@@ -136,65 +155,82 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
         const example = examples[short ? 1 : 0];
         if (current !== example) {
           current = example;
-          examples.forEach((form) => form.toggleAttribute('data-current', form === current));
+          examples.forEach((form) => form.toggleAttribute("data-current", form === current));
           phase = -1;
         }
         if (!short && (time > receiptAt + hold || time === 0)) {
           const progress = Math.max(0, (time - receiptAt - hold) / fold);
-          current.style.setProperty('--fold', String(progress * progress));
+          current.style.setProperty("--fold", String(progress * progress));
         }
         const done = elapsed >= duration;
         if (done && document.activeElement === pause) {
           (reduced.matches ? copyButton : replay).focus({ preventScroll: true });
         }
         if (pause.hidden !== done) pause.hidden = done;
-        const next = time >= receiptAt ? steps.length : steps.findLastIndex((step) => time >= step.at);
+        const next =
+          time >= receiptAt ? steps.length : steps.findLastIndex((step) => time >= step.at);
         if (next < steps.length) {
           const { item, at } = steps[next];
           const end = steps[next + 1]?.at ?? receiptAt;
-          item.style.setProperty('--fill', `${100 * (time - at) / (end - at)}%`);
+          item.style.setProperty("--fill", `${(100 * (time - at)) / (end - at)}%`);
         }
         if (phase === next) return;
         phase = next;
-        this.dataset.phase = steps[phase]?.item.textContent ?? 'Done';
-        this.toggleAttribute('data-landed', phase === steps.length);
-        current.querySelectorAll('[data-phases]').forEach((part) => {
-          part.toggleAttribute('data-lit', part.matches(`[data-phases~="${this.dataset.phase}"]`));
+        this.dataset.phase = steps[phase]?.item.textContent ?? "Done";
+        this.toggleAttribute("data-landed", phase === steps.length);
+        current.querySelectorAll("[data-phases]").forEach((part) => {
+          part.toggleAttribute("data-lit", part.matches(`[data-phases~="${this.dataset.phase}"]`));
         });
-        result.textContent = steps[phase]?.status ?? (short ? finished : '✓ Receipts returned');
+        result.textContent = steps[phase]?.status ?? (short ? finished : "✓ Receipts returned");
         steps.forEach(({ item }, index) => {
-          if (index === phase) item.setAttribute('aria-current', 'step');
-          else item.removeAttribute('aria-current');
-          if (index !== phase) item.style.setProperty('--fill', index < phase ? '100%' : '0%');
+          if (index === phase) item.setAttribute("aria-current", "step");
+          else item.removeAttribute("aria-current");
+          if (index !== phase) item.style.setProperty("--fill", index < phase ? "100%" : "0%");
         });
       });
 
       const configure = () => {
-        if (reduced.matches && document.activeElement === replay) copyButton.focus({ preventScroll: true });
+        if (reduced.matches && document.activeElement === replay)
+          copyButton.focus({ preventScroll: true });
         replay.hidden = reduced.matches;
-        copyButton.setAttribute('aria-label', reduced.matches ? 'Copy both transfer examples' : 'Copy transfer code');
+        copyButton.setAttribute(
+          "aria-label",
+          reduced.matches ? "Copy both transfer examples" : "Copy transfer code",
+        );
       };
       configure();
-      reduced.addEventListener('change', configure, { signal });
-      pause.addEventListener('click', () => {
-        if (timeline.playing) timeline.pause();
-        else timeline.play();
-        pause.textContent = timeline.playing ? 'Pause' : 'Resume';
-      }, { signal });
-      replay.addEventListener('click', () => {
-        pause.textContent = 'Pause';
-        timeline.seek(steps[0].at);
-        timeline.play();
-      }, { signal });
+      reduced.addEventListener("change", configure, { signal });
+      pause.addEventListener(
+        "click",
+        () => {
+          if (timeline.playing) timeline.pause();
+          else timeline.play();
+          pause.textContent = timeline.playing ? "Pause" : "Resume";
+        },
+        { signal },
+      );
+      replay.addEventListener(
+        "click",
+        () => {
+          pause.textContent = "Pause";
+          timeline.seek(steps[0].at);
+          timeline.play();
+        },
+        { signal },
+      );
       copyButton.hidden = false;
-      copyButton.addEventListener('click', () => {
-        const code = (form: HTMLElement) => form.querySelector('code')!.textContent!;
-        // Both snippets declare transfer. Give each its own scope when copying the pair.
-        const text = reduced.matches
-          ? examples.map((form) => `{\n${code(form).replace(/^/gm, '  ')}\n}`).join('\n\n')
-          : code(current);
-        void copy(text, copyButton);
-      }, { signal });
+      copyButton.addEventListener(
+        "click",
+        () => {
+          const code = (form: HTMLElement) => form.querySelector("code")!.textContent!;
+          // Both snippets declare transfer. Give each its own scope when copying the pair.
+          const text = reduced.matches
+            ? examples.map((form) => `{\n${code(form).replace(/^/gm, "  ")}\n}`).join("\n\n")
+            : code(current);
+          void copy(text, copyButton);
+        },
+        { signal },
+      );
       timeline.play();
       this.cleanup = () => {
         controller.abort();
@@ -207,7 +243,7 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     }
   }
 
-  if (!customElements.get('peak-transfer')) customElements.define('peak-transfer', PeakTransfer);
+  if (!customElements.get("peak-transfer")) customElements.define("peak-transfer", PeakTransfer);
 </script>
 
 <style>
@@ -259,7 +295,9 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     border: 1px solid #ffffff24;
     border-radius: 1.125rem;
     overflow: hidden;
-    box-shadow: 0 22px 40px -15px #26205855, 0 4px 8px #1111;
+    box-shadow:
+      0 22px 40px -15px #26205855,
+      0 4px 8px #1111;
     font: 0.8125rem/1.35 var(--peak-mono);
   }
 
@@ -276,7 +314,9 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
 
   .lights {
     background: #ffbf4a;
-    box-shadow: -18px 0 #ff786b, 18px 0 #53cf91;
+    box-shadow:
+      -18px 0 #ff786b,
+      18px 0 #53cf91;
     width: 11px;
     height: 11px;
     border-radius: 50%;
@@ -284,7 +324,8 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     margin-left: 18px;
   }
 
-  a, button:not([hidden]) {
+  a,
+  button:not([hidden]) {
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
@@ -364,7 +405,8 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     text-indent: -4ch;
   }
 
-  .editor :global([data-phases]), .editor :global([data-pipe]) {
+  .editor :global([data-phases]),
+  .editor :global([data-pipe]) {
     display: inline-block;
     max-width: 100%;
     text-indent: 0;
@@ -385,7 +427,7 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
   }
 
   li::before {
-    content: '';
+    content: "";
     display: block;
     height: 4px;
     background: linear-gradient(to right, #96efd5 var(--fill, 100%), #38364c 0);
@@ -393,13 +435,20 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     margin-bottom: 0.5rem;
   }
 
-  [aria-current] { color: #96efd5; }
-  [aria-current] ~ li { color: #aba7c7; }
+  [aria-current] {
+    color: #96efd5;
+  }
+  [aria-current] ~ li {
+    color: #aba7c7;
+  }
 
   .editor :global([data-lit]) {
-    border-radius: .2em;
+    border-radius: 0.2em;
     background: #a489ff20;
-    box-shadow: .35em 0 #a489ff20, -.35em 0 #a489ff20, -.52em 0 #ac95ff;
+    box-shadow:
+      0.35em 0 #a489ff20,
+      -0.35em 0 #a489ff20,
+      -0.52em 0 #ac95ff;
   }
 
   .result {
@@ -437,31 +486,57 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     }
 
     /* Pin the generator frame to the same edges in both examples. */
-    .editor :global(.line:first-child) { margin-bottom: auto; }
-    .editor :global(.line:last-child) { margin-top: auto; }
+    .editor :global(.line:first-child) {
+      margin-bottom: auto;
+    }
+    .editor :global(.line:last-child) {
+      margin-top: auto;
+    }
     .editor :global([data-body]) {
       opacity: calc(1 - var(--fold, 0));
       transform: translateY(calc(var(--offset) * var(--fold, 0)));
     }
     .editor :global([data-phases]) {
-      transition: background-color .24s, box-shadow .24s;
+      transition:
+        background-color 0.24s,
+        box-shadow 0.24s;
     }
-    [data-phase='Prepare'] .example[data-current]:last-child :global([data-body]) {
-      animation: reveal .4s ease-out;
+    [data-phase="Prepare"] .example[data-current]:last-child :global([data-body]) {
+      animation: reveal 0.4s ease-out;
     }
     peak-transfer:not([data-peak-playing], [data-landed]) :is(.sprite, .spark :global(svg)) {
       animation-play-state: paused;
     }
-    .sprite { animation: idle 5.5s ease-in-out infinite; }
-    .sprite:hover { animation: bounce .65s ease-out; }
-    .spark :global(svg) { animation: glitter 3.6s ease-in-out infinite; }
-    .spark + .spark :global(svg) { animation-delay: -1.6s; }
-    [data-phase='Prepare'] .sprite { animation: inspect 1.15s ease-in-out; }
-    [data-phase='Sign'] .sprite { animation: stamp 1.05s ease-in-out; }
-    [data-phase='Send'] .sprite { animation: bounce 1.05s ease-in-out; }
-    [data-phase='Receipt'] .sprite { animation: wait 1.7s ease-in-out; }
-    .replay :global(svg) { transition: transform .35s ease; }
-    .replay:hover :global(svg) { transform: rotate(-90deg); }
+    .sprite {
+      animation: idle 5.5s ease-in-out infinite;
+    }
+    .sprite:hover {
+      animation: bounce 0.65s ease-out;
+    }
+    .spark :global(svg) {
+      animation: glitter 3.6s ease-in-out infinite;
+    }
+    .spark + .spark :global(svg) {
+      animation-delay: -1.6s;
+    }
+    [data-phase="Prepare"] .sprite {
+      animation: inspect 1.15s ease-in-out;
+    }
+    [data-phase="Sign"] .sprite {
+      animation: stamp 1.05s ease-in-out;
+    }
+    [data-phase="Send"] .sprite {
+      animation: bounce 1.05s ease-in-out;
+    }
+    [data-phase="Receipt"] .sprite {
+      animation: wait 1.7s ease-in-out;
+    }
+    .replay :global(svg) {
+      transition: transform 0.35s ease;
+    }
+    .replay:hover :global(svg) {
+      transform: rotate(-90deg);
+    }
     [data-peak-playing] [aria-current] {
       animation: hop 500ms ease-out;
     }
@@ -476,50 +551,103 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
   }
 
   @keyframes reveal {
-    from { opacity: 0; transform: translateY(.35rem); }
+    from {
+      opacity: 0;
+      transform: translateY(0.35rem);
+    }
   }
 
   @keyframes idle {
-    0%, 55%, 100% { transform: translateY(0); }
-    22% { transform: translateY(-5px) rotate(2deg); }
-    70% { transform: translateY(-2px) rotate(-4deg); }
-    78% { transform: translateY(-2px) rotate(-4deg); }
+    0%,
+    55%,
+    100% {
+      transform: translateY(0);
+    }
+    22% {
+      transform: translateY(-5px) rotate(2deg);
+    }
+    70% {
+      transform: translateY(-2px) rotate(-4deg);
+    }
+    78% {
+      transform: translateY(-2px) rotate(-4deg);
+    }
   }
   @keyframes inspect {
-    35%, 72% { transform: translateX(-8px) rotate(-10deg); }
+    35%,
+    72% {
+      transform: translateX(-8px) rotate(-10deg);
+    }
   }
   @keyframes stamp {
-    30% { transform: translateY(-9px); }
-    45% { transform: scale(1.13,.85); }
-    62% { transform: scale(.97,1.05); }
+    30% {
+      transform: translateY(-9px);
+    }
+    45% {
+      transform: scale(1.13, 0.85);
+    }
+    62% {
+      transform: scale(0.97, 1.05);
+    }
   }
   @keyframes bounce {
-    18% { transform: scale(1.1,.9); }
-    48% { transform: translate(10px,-16px) rotate(9deg); }
-    76% { transform: scale(1.06,.92); }
+    18% {
+      transform: scale(1.1, 0.9);
+    }
+    48% {
+      transform: translate(10px, -16px) rotate(9deg);
+    }
+    76% {
+      transform: scale(1.06, 0.92);
+    }
   }
   @keyframes wait {
-    27% { transform: rotate(-6deg); }
-    73% { transform: rotate(6deg); }
+    27% {
+      transform: rotate(-6deg);
+    }
+    73% {
+      transform: rotate(6deg);
+    }
   }
   @keyframes glitter {
-    0%, 100% { transform: scale(.75) rotate(-10deg); opacity: .6; }
-    48% { transform: scale(1.12) rotate(10deg); opacity: 1; }
+    0%,
+    100% {
+      transform: scale(0.75) rotate(-10deg);
+      opacity: 0.6;
+    }
+    48% {
+      transform: scale(1.12) rotate(10deg);
+      opacity: 1;
+    }
   }
   @keyframes hop {
-    35% { transform: translateY(-6px) rotate(3deg); }
+    35% {
+      transform: translateY(-6px) rotate(3deg);
+    }
   }
 
   @keyframes celebrate {
-    20% { transform: scale(1.13, 0.85); }
-    40% { transform: translateY(-22px) rotate(-9deg); }
-    60% { transform: translateY(-16px) rotate(7deg); }
-    80% { transform: scale(1.1, 0.92); }
+    20% {
+      transform: scale(1.13, 0.85);
+    }
+    40% {
+      transform: translateY(-22px) rotate(-9deg);
+    }
+    60% {
+      transform: translateY(-16px) rotate(7deg);
+    }
+    80% {
+      transform: scale(1.1, 0.92);
+    }
   }
 
   @keyframes shine {
-    40% { transform: scale(1.4) rotate(45deg); }
-    70% { transform: scale(0.7) rotate(90deg); }
+    40% {
+      transform: scale(1.4) rotate(45deg);
+    }
+    70% {
+      transform: scale(0.7) rotate(90deg);
+    }
   }
 
   @media (max-width: 900px) {
@@ -552,7 +680,9 @@ const examples = transfers.map(({ file, code, highlights, ...form }) => {
     }
 
     .lights {
-      box-shadow: -13px 0 #ff786b, 13px 0 #53cf91;
+      box-shadow:
+        -13px 0 #ff786b,
+        13px 0 #53cf91;
       width: 8px;
       height: 8px;
       margin-left: 13px;

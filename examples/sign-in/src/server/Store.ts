@@ -59,7 +59,7 @@ export const NoncesInSql = Layer.effect(Siwe.Nonces)(
     yield* sql`CREATE TABLE IF NOT EXISTS nonces (
       nonce TEXT PRIMARY KEY, until BIGINT NOT NULL
     )`;
-    const lifetime = Duration.toMillis("10 minutes");
+    const timeToLive = Duration.toMillis("10 minutes");
     const failed = Effect.mapError(
       (cause: Error) => new Siwe.NoncesError({ message: "The database did not answer", cause }),
     );
@@ -68,7 +68,7 @@ export const NoncesInSql = Layer.effect(Siwe.Nonces)(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           yield* sql`DELETE FROM nonces WHERE until <= ${now}`; // those nobody used
-          yield* sql`INSERT INTO nonces ${sql.insert({ nonce, until: now + lifetime })}`;
+          yield* sql`INSERT INTO nonces ${sql.insert({ nonce, until: now + timeToLive })}`;
         }).pipe(failed),
       take: (nonce) =>
         Effect.gen(function* () {

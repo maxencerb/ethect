@@ -119,18 +119,18 @@ const structOf = (wire: Wire.Any) => (isV06(wire) ? v06Struct : packedStruct);
 const validateUserOp = (wire: Wire.Any) =>
   Fn.nonpayable<[operation: _, hash: _, missingFunds: _]>()("validateUserOp", {
     inputs: [structOf(wire), bytes32, uint256],
-    output: uint256,
+    outputs: uint256,
   });
 /** What deploys the accounts, for the factories that serve nobody else. */
-const senderCreator = Fn.view()("senderCreator", { inputs: [], output: addressType });
+const senderCreator = Fn.view("senderCreator", { outputs: addressType });
 const getUserOpHash = (wire: Wire.Any) =>
-  Fn.view<[operation: _]>()("getUserOpHash", { inputs: [structOf(wire)], output: bytes32 });
+  Fn.view<[operation: _]>()("getUserOpHash", { inputs: [structOf(wire)], outputs: bytes32 });
 
 /**
  * The state an operation that delegates its sender runs on: the code of a delegation (EIP-7702).
  */
 const delegated = ({ sender, eip7702Auth }: UserOperation): StateOverride.StateOverride =>
-  eip7702Auth ? { [sender]: { code: Hex.concat("0xef0100", eip7702Auth.address) } } : {};
+  eip7702Auth ? { [sender]: { code: Hex.concat(["0xef0100", eip7702Auth.address]) } } : {};
 
 /** `FailedOp(uint256 index, string reason)`, and `FailedOpWithRevert`, which has the data after. */
 const failedOp = (data: unknown): { readonly index: number; readonly reason: string } | undefined =>
@@ -193,7 +193,7 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
     operation: UserOperation,
     entryPoint: Address.Address,
   ) {
-    const data = yield* Fn.encode(getUserOpHash(wire)(operation));
+    const data = yield* Fn.encodeCall(getUserOpHash(wire)(operation));
     return (yield* ask(
       call({ to: entryPoint, data }, "latest", delegated(operation)),
     )) as Hash.Hash;
@@ -201,9 +201,9 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
 
   /** Who calls the factories: the entry point itself for those of 0.6 and 0.7, that do not look. */
   const creatorOf = Effect.fnUntraced(function* (entryPoint: Address.Address) {
-    const word = yield* ask(call({ to: entryPoint, data: yield* Fn.encode(senderCreator()) })).pipe(
-      Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed("0x")),
-    );
+    const word = yield* ask(
+      call({ to: entryPoint, data: yield* Fn.encodeCall(senderCreator()) }),
+    ).pipe(Effect.catchReason("RpcError", "ExecutionReverted", () => Effect.succeed("0x")));
     return word === "0x" ? entryPoint : (`0x${word.slice(-40)}` as Address.Address);
   });
 
@@ -248,7 +248,7 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
     const { sender, factory, factoryData = "0x" } = operation;
     const deploys = factory !== undefined && factory !== "0x7702";
     const hash = yield* hashOf(wire, operation, entryPoint);
-    const check = yield* Fn.encode(validateUserOp(wire)(operation, hash, 0n));
+    const check = yield* Fn.encodeCall(validateUserOp(wire)(operation, hash, 0n));
     // each sees what the one before it left
     const [block] = yield* ask(
       simulateV1({
@@ -524,7 +524,7 @@ export const deployEntryPoint = (
         sendTransactionSync({
           from: from!,
           to: DEPLOYER,
-          data: Hex.concat(SALT[version], initCode),
+          data: Hex.concat([SALT[version], initCode]),
         }),
       );
     }

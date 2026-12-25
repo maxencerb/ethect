@@ -17,17 +17,18 @@ import { Option, Result, Schema } from "effect";
 import * as Address from "@ethect/core/Address";
 import * as Read from "./read.ts";
 
+/** An account of a session, on one of its chains. */
 export interface Account {
   readonly address: Address.Address;
   readonly chainId: number;
 }
 
 /** One namespace as it was approved: these accounts, for these methods, with these events. */
-export interface Grant {
+export type Grant = {
   readonly accounts: ReadonlyArray<Account>;
   readonly methods: ReadonlyArray<string>;
   readonly events: ReadonlyArray<string>;
-}
+};
 
 /** As it is kept in a store. */
 export const Grant: Schema.Codec<Grant, unknown> = Schema.Struct({
@@ -293,7 +294,9 @@ export const agreed = (
   }
   return Result.succeed({
     accounts: across(shared, has.accounts),
-    methods: anything ? has.methods : methods.filter((name) => has.methods.includes(name)),
+    methods: anything
+      ? [...new Set(has.methods)]
+      : methods.filter((name) => has.methods.includes(name)),
     events: anything ? ["chainChanged", "accountsChanged"] : events,
   });
 };

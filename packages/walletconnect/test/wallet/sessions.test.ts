@@ -1,10 +1,13 @@
 /** A session, on the side that decides what is in it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { approving } from "../harness/wallet.ts";
+import { RelayError } from "../../src/relay/errors.ts";
+import type { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
 import { requested, until } from "../harness/ask.ts";
+import { settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 
@@ -112,6 +115,51 @@ describe("a session of a wallet", () => {
     }),
   );
 
+  it.effect("says who ended it: the app, the wallet, or its time", () =>
+    Effect.gen(function* () {
+      const { close, relay, store, session, app, wallet } = yield* Phone.reached();
+      const endOf = (of: Wallet.Wallet["Service"]) =>
+        Effect.map(Phone.next(of.ended), ({ _tag, session }) => [_tag, session.app.name]);
+      // an app that left while the wallet was closed
+      yield* close;
+      yield* app.say("wc_sessionDelete", { code: 6000, message: "User disconnected." });
+      const again = yield* Phone.open(relay, store);
+      assert.deepStrictEqual(yield* endOf(again), ["App", "Test dapp"]);
+      assert.deepStrictEqual((yield* session.get).accounts.length, 2);
+      assert.isDefined(wallet);
+
+      const mine = yield* Phone.reached();
+      const tab = yield* Phone.open(mine.relay, mine.store);
+      assert.lengthOf(yield* tab.sessions, 1);
+      yield* settled; // it reads its store no more, and hears of the end from the relay
+      yield* mine.session.disconnect;
+      const { _tag, session: over } = yield* Phone.next(mine.wallet.ended);
+      assert.strictEqual(_tag, "Wallet");
+      assert.strictEqual(over, mine.session);
+      // the message to the app comes to the other tab as well
+      assert.deepStrictEqual(yield* endOf(tab), ["Wallet", "Test dapp"]);
+
+      const left = yield* Phone.reached();
+      const other = yield* Phone.open(left.relay, left.store);
+      assert.lengthOf(yield* other.sessions, 1);
+      // disconnected with no network, and told at the next start
+      const offline = new RelayError({ reason: { _tag: "Unreachable" }, message: "away" });
+      const gone = { ...left.relay, publish: () => Effect.fail(offline) };
+      const phone = yield* Scope.make();
+      const away = yield* Scope.provide(Phone.open(gone, left.store), phone);
+      const [last] = yield* away.sessions;
+      yield* settled;
+      yield* last!.disconnect;
+      yield* Scope.close(phone, Exit.void);
+      yield* Phone.open(left.relay, left.store);
+      assert.deepStrictEqual(yield* endOf(other), ["Wallet", "Test dapp"]);
+
+      const old = yield* Phone.reached();
+      yield* TestClock.adjust("7 days");
+      assert.deepStrictEqual(yield* endOf(old.wallet), ["Expired", "Test dapp"]);
+    }),
+  );
+
   it.effect("is not for the app to change, which is told so", () =>
     Effect.gen(function* () {
       const { app, session } = yield* Phone.reached({ chains: [App.mainnet] });
@@ -132,7 +180,6 @@ describe("a session of a wallet", () => {
         Stream.runForEach(() => Effect.sync(() => void changes++)),
         Effect.forkScoped,
       );
-      const settled = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
       yield* settled;
       assert.strictEqual(changes, 1);
       yield* app.say("wc_sessionUpdate", { namespaces: approving([1, 10]) }, 1);
@@ -238,11 +285,11 @@ describe("two tabs of a wallet", () => {
       const tab = yield* Phone.open(relay, store);
       const waiting = yield* Effect.forkChild(Phone.next(tab.proposals));
       yield* TestClock.adjust("1 second");
-      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      yield* settled;
       assert.isUndefined(waiting.pollUnsafe());
       yield* close;
       const proposal = yield* Fiber.join(waiting);
-      assert.deepStrictEqual(proposal.chainIds, [1, 8453]);
+      assert.deepStrictEqual(proposal.optional.chainIds, [1, 8453]);
     }),
   );
 });

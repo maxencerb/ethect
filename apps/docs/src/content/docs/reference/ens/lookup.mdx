@@ -1,0 +1,140 @@
+---
+title: Ens.lookup
+description: The account a person typed, by its name or by its address. For a field that takes either.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The account a person typed, by its name or by its address. For a field that takes either.
+
+It makes one lookup: the address of a name, or the name of an address.
+
+## Usage
+
+```ts
+import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const Names = Ens.layer().pipe(
+  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const found = await Ens.lookup("Vitalik.eth").pipe(
+  Effect.provide(Names),
+  Effect.runPromise,
+);
+// Option.some({ address:
+// "0xd8da6bf26964af9d7eed9e03e53415d37aa96045", name: "vitalik.eth" })
+```
+
+### A recipient field
+
+Every text ends as an account, or as a message for the person who typed it.
+
+```ts
+import { Effect, Option } from "effect";
+import { Ens } from "@ethect/core/ens";
+
+const recipient = (typed: string) =>
+  Ens.lookup(typed).pipe(
+    Effect.map(
+      Option.match({
+        onSome: (account) => ({ account }),
+        onNone: () => ({ problem: "This name has no address" }),
+      }),
+    ),
+    Effect.catchReason(
+      "EnsError",
+      "InvalidName",
+      (_, { message }) => Effect.succeed({ problem: message }),
+      () => Effect.succeed({ problem: "This name cannot be read now" }),
+    ),
+  );
+```
+
+### An app on another chain
+
+A name can point to another address on each chain, so ask for the one on the chain you send on.
+
+```ts
+import { base } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const onBase = (typed: string) => Ens.lookup(typed, { chainId: base.id });
+```
+
+`Option.none` then says that the name has no address on Base. Do not send to its address on Ethereum
+instead: that one may be a contract, such as a Safe, which nobody holds on Base.
+
+## Returns
+
+`Effect<Option<Ens.Account>, Ens.Error | Transport.Error, Ens.Ens>`
+
+| Typed | Gives |
+| --- | --- |
+| a name | its address, and the name, normalised |
+| a name with no address | `Option.none` |
+| an address | the address, and its primary name when it has one that points back |
+
+| `Ens.Account` | Type | Is |
+| --- | --- | --- |
+| `address` | `Address.Address` | the account, in lowercase |
+| `name` | `string`, optional | a name that points to `address` |
+
+## Parameters
+
+### typed
+
+- **Type:** `string`
+
+What the person wrote. Spaces around it are left out.
+
+### options.chainId (optional)
+
+- **Type:** `number`
+- **Default:** none: the address and the name on Ethereum
+
+The id of an EVM chain, as [`Ens.address`](/reference/ens/address/#optionschainid-optional) and
+[`Ens.name`](/reference/ens/name/#optionschainid-optional) take it.
+
+## Behavior
+
+- **An address is always found.** When its primary name cannot be read, because the resolver or the
+  gateway its owner chose fails, the account has no `name`. [`Ens.name`](/reference/ens/name/) says why.
+- **A name typed is not always the primary name.** An account can have several: `name` is the one that
+  was typed.
+- **An address with `.eth` after it is refused**, unless the name leads to that very address. Strangers
+  hold such names, and would be paid in place of the account that was meant.
+- **A word with no dot is refused.** It is no name people use, and it may be a password typed in the
+  wrong field: nothing is sent.
+
+## Errors
+
+| Error | Reason | When |
+| --- | --- | --- |
+| `EnsError` | `InvalidName` | it is neither: a mistyped address, a name that does not normalise, a word with no dot. The message is for the person who typed it, and nothing was sent |
+| `EnsError` | `InvalidName` | an address with `.eth` after it was typed, and the name does not lead to that address. The message says where it leads |
+| `EnsError` | `Gateway` | a name was typed, and a gateway it is kept on did not answer |
+| `EnsError` | `Resolver` | a name was typed, and its record is not an address, or the Universal Resolver reverted |
+| `EnsError` | `Resolver` | `chainId` is no chain id: nothing was sent |
+| [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
+| [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
+
+## Under the hood
+
+<Trace />
+
+The `Transport` of [the layer](/reference/ens/layer/) is asked, through
+[`Call.Reader`](/reference/call/reader/).
+
+<Requests>
+  <Phase when="`Ens.lookup(typed)`">
+    <Request to="program" label="read the text">an address, a name, or neither. No request</Request>
+    <Case when="a name">what [`Ens.address`](/reference/ens/address/#under-the-hood) asks</Case>
+    <Case when="an address">what [`Ens.name`](/reference/ens/name/#under-the-hood) asks</Case>
+  </Phase>
+</Requests>

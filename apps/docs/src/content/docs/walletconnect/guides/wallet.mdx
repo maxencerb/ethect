@@ -1,0 +1,263 @@
+---
+title: Make a wallet for WalletConnect apps
+description: The user gives your wallet the code of an app, says yes, and your wallet signs and sends what the app asks. One question at a time, and nothing is done twice.
+---
+
+import { Trace } from '~/components/docs';
+
+For who builds a wallet: any app with a WalletConnect button can use it. This one runs in a terminal, and asks its user
+before it connects, signs or sends.
+
+App and wallet speak through a server, the relay. You need a project id for Reown's, free on
+[dashboard.reown.com](https://dashboard.reown.com), or [your own relay](/walletconnect/guides/relay/): no project id, and
+no phone.
+
+You also need a private key that holds nothing, and these packages:
+
+```sh
+npm install @ethect/walletconnect@alpha @ethect/core@alpha effect @effect/platform-node
+```
+
+## 1. Define
+
+What apps show of your wallet, the folder that keeps its connections, the key that signs, and the chains:
+
+```ts title="wallet.ts"
+import { NodeServices } from "@effect/platform-node";
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { KeyValueStore } from "effect/persistence";
+import { Socket } from "effect/socket";
+import { Signer, Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+export const chains = [mainnet, base] as const;
+
+const Folder = KeyValueStore.layerFileSystem("./sessions").pipe(
+  Layer.orDie,
+  Layer.provide(NodeServices.layer),
+);
+
+const Apps = Wallet.layer({
+  projectId: "…",
+  metadata: {
+    name: "Example Wallet",
+    description: "An example",
+    url: "https://wallet.example",
+    icons: ["https://wallet.example/icon.png"],
+  },
+}).pipe(Layer.provide(Folder));
+
+export const WalletLive = Layer.mergeAll(
+  Apps,
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.chains(chains),
+).pipe(
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal, // for the relay
+    FetchHttpClient.layer, // for the nodes
+  ]),
+);
+```
+
+Whoever reads `./sessions` can speak to the apps in your place: keep it out of your repository.
+
+## 2. Write the program
+
+First the screen, which is a question and a `y`:
+
+```ts title="confirm.ts"
+import { createInterface } from "node:readline/promises";
+import { Console, Effect } from "effect";
+
+// It reads from the start: a line typed
+// before a question does not answer it.
+const terminal = createInterface({
+  input: process.stdin,
+  output: process.stdout,
+  terminal: false,
+});
+
+export const confirm = (text: string) =>
+  Effect.promise((signal) =>
+    terminal.question(`\n${text}\nYes? [y/N] `, { signal }),
+  ).pipe(
+    Effect.map((line) => line.trim().toLowerCase() === "y"),
+    // the app is gone, its time is over, or you stop the wallet
+    Effect.onInterrupt(() => Console.log("\nThis question is closed")),
+  );
+```
+
+Then what the wallet does with an app that wants to connect, and with what a connected app asks:
+
+```ts title="answers.ts"
+import { Console, Effect, Formatter } from "effect";
+import { Signer } from "@ethect/core";
+import { Wallet } from "@ethect/walletconnect/wallet";
+import { confirm } from "./confirm.ts";
+import { chains } from "./wallet.ts";
+
+export const onProposal = Effect.fnUntraced(function* (
+  proposal: Wallet.Proposal,
+) {
+  const { app, approve, preview, reject } = proposal;
+  const offer = { chains, accounts: yield* Signer.accounts };
+  const text = `Connect to "${app.name}", ${Wallet.visible(app.url)}?`;
+  const yes = yield* preview(offer).pipe(
+    Effect.andThen(confirm(text)),
+    // the app needs what this wallet does not have: nothing to ask
+    Effect.catch(({ message }) => Effect.as(Console.log(message), false)),
+  );
+  if (!yes) return yield* reject;
+  yield* approve(offer);
+  yield* Console.log("Connected");
+});
+
+export const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
+  const { ask, chainId, session } = request;
+  const asked = Wallet.visible(Formatter.format(ask, { space: 2 }));
+  const yes = yield* confirm(
+    `"${session.app.name}" asks, on chain ${chainId}:\n${asked}`,
+  );
+  if (!yes) return yield* request.reject;
+  // signs or sends, once, and tells the app
+  const isAnswered = yield* Wallet.answer(request);
+  yield* Console.log(isAnswered ? "Answered" : "Too late: nothing was done");
+});
+```
+
+- **Show `request.ask`.** It is what gets signed. `request.params` is what the app wrote, and can hold more.
+- **Reject a request only when the user said no.** An app that reads "refused" may ask to be paid again.
+
+## 3. Wire it
+
+`Wallet.run` asks one question at a time, and closes it when nobody waits for the answer. `Wallet.pair` reads the code:
+
+```ts title="main.ts"
+import { NodeRuntime } from "@effect/platform-node";
+import { Console, Effect } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+import { onProposal, onRequest } from "./answers.ts";
+import { WalletLive } from "./wallet.ts";
+
+const [, , code] = process.argv;
+const pair =
+  code === undefined
+    ? Console.log('To connect an app: node main.ts "wc:…"')
+    : Wallet.pair(code).pipe(
+        Effect.catch(({ message }) => Console.log(message)),
+      );
+
+Effect.all([pair, Wallet.run({ onProposal, onRequest })], {
+  concurrency: "unbounded",
+}).pipe(Effect.provide(WalletLive), NodeRuntime.runMain);
+```
+
+## Run it
+
+Copy the code of an app, which most show under the QR code. The key is for a try, and holds nothing:
+
+```sh
+PRIVATE_KEY=0x… node main.ts "wc:…"
+```
+
+```txt
+Connect to "Example", https://example.com?
+Yes? [y/N] y
+Connected
+
+"Example" asks, on chain 1:
+{
+  "_tag": "Message",
+  "from": "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a",
+  "message": "0x492061636365707420746865207465726d73206f66204578616d706c65",
+  "text": "I accept the terms of Example"
+}
+Yes? [y/N] y
+Answered
+```
+
+Start it again with no code: it says how to give one, the apps are still connected, and a question you left open comes
+back.
+
+A payment is printed as raw data. [Put it in words](/walletconnect/guides/show-a-request/) before real money.
+
+## Variations
+
+**A wallet in a page.** `answers.ts` stays. Keep the sessions in [`Wallets.storage`](/reference/wallets/#storage), and
+give `confirm` two buttons:
+
+```ts
+import { Deferred, Effect, SubscriptionRef } from "effect";
+
+interface Question {
+  readonly text: string;
+  readonly say: (yes: boolean) => void;
+}
+const open = Effect.runSync(
+  SubscriptionRef.make<Question | undefined>(undefined),
+);
+/** What the page draws, with a button for each answer. */
+export const question = SubscriptionRef.changes(open);
+
+export const confirm = Effect.fnUntraced(
+  function* (text: string) {
+    const answer = yield* Deferred.make<boolean>();
+    const say = (yes: boolean) =>
+      void Deferred.doneUnsafe(answer, Effect.succeed(yes));
+    yield* SubscriptionRef.set(open, { text, say });
+    return yield* Deferred.await(answer);
+  },
+  Effect.ensuring(SubscriptionRef.set(open, undefined)),
+);
+```
+
+The [example wallet](https://github.com/maxencerb/ethect/tree/main/examples/wallet) is one in React, with its key under a
+password.
+
+**Apps that stay connected.** A session ends after seven days. Run this beside `Wallet.run` to have seven more at each
+start:
+
+```ts
+import { Effect } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+export const stayConnected = Wallet.sessions.pipe(
+  Effect.flatMap(Effect.forEach(({ extend }) => Effect.ignore(extend))),
+  Effect.ignore,
+);
+```
+
+To leave an app, find its session in [`Wallet.sessions`](/walletconnect/wallet/#sessions), and run its `disconnect`.
+
+**Another account.** [`session.update`](/walletconnect/wallet/session/) tells each app.
+
+**Another signer.** Any [`Signer`](/reference/signer/) does, such as a [smart account](/reference/erc4337/). The accounts you offer must
+be its own.
+
+**A list of what was done.** [Write each hash before it leaves](/walletconnect/wallet/request/#keep-a-list-of-what-was-done),
+so that your user can find a payment.
+
+## When it fails
+
+| What happened | Your wallet |
+| --- | --- |
+| the code is too old, or was used | `Wallet.pair` fails: show a new code in the app |
+| the network is away | `Wallet.pair` fails: the same code can be given again |
+| the app needs a chain you do not have | says why, refuses, and asks you nothing |
+| you stop it before you answer | asks again at the next start, while the app waits |
+| it stops while it signs or sends | never does it again, and tells the app to look in the wallet first |
+| your node says nothing while a payment is sent | tells the app that it may have been sent |
+
+`Wallet` was tried with the app side of the official SDK, `@walletconnect/universal-provider` 2.21.8, on Reown's relay.
+
+## Under the hood
+
+<Trace />
+
+## Next
+
+- [Show a request](/walletconnect/guides/show-a-request/): what a payment moves and costs, in words
+- [Your own relay](/walletconnect/guides/relay/): try it with no network and no project id
+- [`Wallet`](/walletconnect/wallet/): each function

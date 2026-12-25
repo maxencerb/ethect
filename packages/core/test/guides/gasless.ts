@@ -5,32 +5,28 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer, Result } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { base } from "../../src/chains.ts";
 import { fromV06 } from "../../src/erc4337/operation/forms.ts";
 import { Bundler, EntryPoint, type Paymaster } from "../../src/erc4337.ts";
-import { Address, Hex, Transport } from "../../src/index.ts";
+import { Address, Hex } from "../../src/index.ts";
 import { Anvil, Eth, PaymasterRpc } from "../../src/rpc.ts";
 import type { V06 } from "../../src/rpc/shapes/bundler/UserOperation.ts";
 import { AnvilNode, MockProvider, TestBundler, TestPasskey } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { setup } from "../erc4337/kit.ts";
 import { sponsor } from "../erc4337/sponsor.ts";
+import * as Leased from "../harness/leased.ts";
+import * as Transports from "../harness/transports.ts";
 import { programs } from "../harness/page.ts";
 import { sendNow } from "../tx/kit.ts";
 
 export const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+/** Who is paid. The pages leave the address to their reader. */
+export const SHOP = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const Node = AnvilNode.layer({ args: ["--chain-id", String(base.id)] }).pipe(
-  Layer.provide(NodeServices.layer),
-);
-const Base = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
-    Transport.layer(base.pipe(Transport.http(httpUrl))),
-  ),
-).pipe(Layer.provideMerge(Node), Layer.provide(FetchHttpClient.layer));
+const Node = Leased.layer({ args: ["--chain-id", String(base.id)] });
+const Base = Transports.http(base).pipe(Layer.provideMerge(Node));
 /** An anvil that is Base, a bundler that sends at once, and the passkeys of a person. */
 export const World = Layer.merge(TestBundler.layer(), TestPasskey.layer()).pipe(
   Layer.provideMerge(Base),
@@ -53,7 +49,7 @@ const service = Effect.gen(function* () {
   const { stub, pay } = yield* sponsor({ ...EntryPoint.v06, version: "0.6" });
   const bundler = yield* Bundler.Bundler;
   const joined = ({ paymaster, paymasterData }: Paymaster.Sponsorship) => ({
-    paymasterAndData: Hex.concat(paymaster, paymasterData),
+    paymasterAndData: Hex.concat([paymaster, paymasterData]),
   });
   const payer = MockProvider.make([
     MockProvider.handler(PaymasterRpc.getPaymasterStubData, () => Effect.succeed(joined(stub))),
@@ -125,8 +121,12 @@ export const served = Effect.gen(function* () {
   return { origin, asked, routes };
 });
 
-/** Files of a page, whose `base` is read from the anvil of the test. */
-export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
+/** Files of a page, whose `base` is read from the anvil of the test, and what a test changes in them. */
+export const edited = <Guide>(
+  edit: (code: string) => string,
+  page: string,
+  ...names: ReadonlyArray<string>
+) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
     return yield* programs<Guide>(
@@ -135,5 +135,18 @@ export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
       `import * as Chain from "../../../src/chain/Chain.ts";
      import { base as real } from "../../../src/chains.ts";
      export const base = Chain.make({ ...real, rpc: { http: [${JSON.stringify(httpUrl)}] } });`,
+      {},
+      (code) => edit(code.replace(`"0x…"`, `"${SHOP}"`)),
     );
   });
+
+/** The same, as they are. */
+export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
+  edited<Guide>((code) => code, page, ...names);
+
+/**
+ * The route of a real app, in `reference/erc4337/paymaster`, on a server that knows its people:
+ * `accountOfSession` is a global that the test gives.
+ */
+export const route = <Guide>() =>
+  guide<Guide>("reference/erc4337/paymaster", "gas.ts", "policy.ts");

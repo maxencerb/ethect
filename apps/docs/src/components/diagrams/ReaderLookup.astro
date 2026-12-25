@@ -3,7 +3,7 @@
 // fiber, and the layer put it there. The definition it was made from imports no reader. A tree
 // in the shape of `TwoServices`, whose lane rules it shares: the read on top, one lane for what
 // it finds when it runs, one for what its module imports.
-import DiagramFrame from './DiagramFrame.astro';
+import DiagramFrame from "./DiagramFrame.astro";
 ---
 
 <DiagramFrame name="ReaderLookup">
@@ -16,11 +16,16 @@ import DiagramFrame from './DiagramFrame.astro';
         <span class="ethect-dg-node ethect-ts-service">Transport</span>
         <span class="ethect-dg-wire"></span>
         <span class="ethect-dg-node ethect-dg-is-node">your node</span>
-        <span class="ethect-dg-note ethect-dg-said">run: found by its key in the context of the fiber. The layer gave it, with the code that reads</span>
+        <span class="ethect-dg-note ethect-dg-said">
+          run: found by its key in the context of the fiber. The layer gave it, with the code that
+          reads
+        </span>
       </div>
       <div class="ethect-ts-lane">
         <span class="ethect-dg-node ethect-ts-service">Fn, Abi</span>
-        <span class="ethect-dg-note ethect-dg-said ethect-rl-said">imported: the definition and its types. No reader, no multicall</span>
+        <span class="ethect-dg-note ethect-dg-said ethect-rl-said">
+          imported: the definition and its types. No reader, no multicall
+        </span>
       </div>
     </div>
   </div>

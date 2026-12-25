@@ -59,6 +59,7 @@
 import { Effect, Predicate } from "effect";
 import { randomBytes } from "../../crypto/random.ts";
 import { ofEach, setIn } from "../../internal/fields.ts";
+import { answered, leaves, own } from "../../internal/limit.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -71,9 +72,8 @@ import { Reverted } from "../Estimate.ts";
 import * as Refusals from "../refusals.ts";
 import type { Sender } from "../service.ts";
 import type { IsContract } from "./account.ts";
-import type { Chain } from "./chain.ts";
 import { type Code, failure, refusedToSend } from "./failures.ts";
-import type { Link } from "./link.ts";
+import type { Link, Prompt } from "./link.ts";
 import { named } from "./named.ts";
 import * as Request from "./request.ts";
 
@@ -161,6 +161,9 @@ const isUnsent = (error: Method.Error): boolean => {
   }
 };
 
+/** What a wallet could not do, when nothing it answered says that it sent nothing. */
+const SAY = "say whether it sent this";
+
 const maybeSent = (cause: SignerError) =>
   new TxLost({ reason: { _tag: "Unanswered" }, receipts: [], cause });
 
@@ -178,8 +181,7 @@ const afterAsking =
       const words = revert.data === undefined && error._tag === "RpcError" && { cause: error };
       return new Reverted({ ...revert, ...words });
     }
-    const said = failure(what)(error);
-    return isUnsent(error) ? said : maybeSent(said);
+    return isUnsent(error) ? failure(what)(error) : maybeSent(failure(SAY)(error));
   };
 
 /** The same for a batch, which has rows of its own, and a handle to ask the wallet about. */
@@ -234,7 +236,7 @@ const isPlain = ({ calls, capabilities = {} }: Submission) => {
 
 export const make = (
   wallet: Link,
-  chain: Chain,
+  prompt: Prompt,
   isContract: IsContract,
   capabilitiesOf: CapabilitiesOf,
 ): Submit => {
@@ -250,12 +252,16 @@ export const make = (
   const one = (request: Submission): Effect.Effect<Tx.Transactions, Failure> => {
     const { calls, chainId, from } = request;
     const transaction = Request.transaction(from, chainId, calls[0]!, fieldsOf(request)[0]);
-    return chain
-      .on(
+    const sent = wallet(Wallet.sendTransaction(transaction)).pipe(
+      Effect.mapError(refusedAlone(request)),
+      Effect.map((hash): Tx.Transactions => ({
+        _tag: "Transactions",
+        hashes: [hash],
+        from,
         chainId,
-        wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(refusedAlone(request))),
-      )
-      .pipe(Effect.map((hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId })));
+      })),
+    );
+    return prompt(from, chainId, Effect.andThen(leaves("unnamed"), answered(sent)));
   };
 
   /** The calls as one batch: a handle. Nothing is asked of a wallet that could not take them. */
@@ -300,10 +306,12 @@ export const make = (
       // the wallet has this batch already: asked again, it is the same one
       Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed({ id })),
       Effect.mapError(afterAskingBatch(handle)),
+      Effect.map((answer): Tx.Handle => {
+        const hashes = named(answer, chainId);
+        return { ...handle, id: answer.id, ...(hashes !== undefined && { hashes }) };
+      }),
     );
-    const answer = yield* chain.on(chainId, sent);
-    const hashes = named(answer, chainId);
-    return { ...handle, id: answer.id, ...(hashes !== undefined && { hashes }) };
+    return yield* prompt(from, chainId, Effect.andThen(leaves(handle), answered(sent)));
   });
 
   /** Whether the account is a contract, whose wallet takes each of its calls as a batch. */
@@ -324,10 +332,10 @@ export const make = (
     return (yield* isSmart(request)) ? yield* batch(request) : yield* one(request);
   });
 
-  return (request) => {
+  return own((request) => {
     if (request.delegate !== undefined) return Effect.fail(Request.unauthorized());
     const refused = fieldsOf(request).map(Request.refused).find(Predicate.isNotUndefined);
     if (refused !== undefined) return Effect.fail(refused);
     return isPlain(request) ? single(request) : batch(request);
-  };
+  });
 };

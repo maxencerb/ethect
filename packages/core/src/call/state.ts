@@ -24,6 +24,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import { address as multicall3 } from "./batching/multicall3.ts";
 import type { Read, View } from "./Call.ts";
 import type { OfState } from "./read.ts";
+import { reads } from "./stateReads.ts";
 
 /** The call of a getter of Multicall3, with the state it reads. */
 const reading = <A>(data: View<A>["data"], state: OfState["state"]): Read<A> & OfState =>
@@ -32,51 +33,49 @@ const reading = <A>(data: View<A>["data"], state: OfState["state"]): Read<A> & O
 /** A chain id as a transport gives it: a `number`. */
 const id = uint256.pipe(map({ decode: Number, encode: BigInt }));
 
-const getBlockNumber = Fn.view()("getBlockNumber", { inputs: [], output: uint256 });
-const getCurrentBlockTimestamp = Fn.view()("getCurrentBlockTimestamp", {
-  inputs: [],
-  output: uint256,
+const getBlockNumber = Fn.view("getBlockNumber", { outputs: uint256 });
+const getCurrentBlockTimestamp = Fn.view("getCurrentBlockTimestamp", {
+  outputs: uint256,
 });
-const getChainId = Fn.view()("getChainId", { inputs: [], output: id });
-const getBasefee = Fn.view()("getBasefee", { inputs: [], output: uint256 });
-const getCurrentBlockGasLimit = Fn.view()("getCurrentBlockGasLimit", {
-  inputs: [],
-  output: uint256,
+const getChainId = Fn.view("getChainId", { outputs: id });
+const getBasefee = Fn.view("getBasefee", { outputs: uint256 });
+const getCurrentBlockGasLimit = Fn.view("getCurrentBlockGasLimit", {
+  outputs: uint256,
 });
 const getEthBalance = Fn.view<[addr: _]>()("getEthBalance", {
   inputs: [address],
-  output: uint256,
+  outputs: uint256,
 });
 const getBlockHash = Fn.view<[blockNumber: _]>()("getBlockHash", {
   inputs: [uint256],
-  output: bytes32,
+  outputs: bytes32,
 });
 
 /** Reads the number of the block the read is at. */
-export const blockNumber: Read<bigint> = reading(getBlockNumber(), {
-  _tag: "blockNumber",
-});
+export const blockNumber: Read<bigint> = reading(getBlockNumber(), { _tag: "BlockNumber", reads });
 
 /** Reads the time of that block, in seconds. */
 export const timestamp: Read<bigint> = reading(getCurrentBlockTimestamp(), {
-  _tag: "timestamp",
+  _tag: "Timestamp",
+  reads,
 });
 
 /** Reads the id of the chain. */
-export const chainId: Read<number> = reading(getChainId(), { _tag: "chainId" });
+export const chainId: Read<number> = reading(getChainId(), { _tag: "ChainId", reads });
 
 /** Reads the base fee of that block, in wei per gas. It reverts on a chain that has none. */
-export const baseFee: Read<bigint> = reading(getBasefee(), { _tag: "baseFee" });
+export const baseFee: Read<bigint> = reading(getBasefee(), { _tag: "BaseFee", reads });
 
 /** Reads the gas limit of that block. */
 export const gasLimit: Read<bigint> = reading(getCurrentBlockGasLimit(), {
-  _tag: "gasLimit",
+  _tag: "GasLimit",
+  reads,
 });
 
 /** Reads the ether an account holds, in wei. */
 export const balance = (account: Address.Address): Read<bigint> =>
-  reading(getEthBalance(account), { _tag: "balance", account });
+  reading(getEthBalance(account), { _tag: "Balance", account, reads });
 
 /** Reads the hash of a block, by its number. */
 export const blockHash = (block: bigint): Read<Hash.Hash> =>
-  reading(getBlockHash(block), { _tag: "blockHash", block });
+  reading(getBlockHash(block), { _tag: "BlockHash", block, reads });

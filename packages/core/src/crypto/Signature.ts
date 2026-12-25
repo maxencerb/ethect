@@ -24,6 +24,7 @@ import * as Bytes from "./bytes.ts";
 import { SignatureError } from "./errors.ts";
 import * as Message from "./Message.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
+import * as Der from "./signature/der.ts";
 import * as Written from "./signature/hex.ts";
 import { recoverable } from "./signature/recoverable.ts";
 import * as Validator from "./signature/validator.ts";
@@ -74,6 +75,18 @@ export const fromCompactResult = (compact: Hex.Hex): Result.Result<Signature, Si
  */
 export const fromCompact = (compact: Hex.Hex): Effect.Effect<Signature, SignatureError> =>
   Effect.fromResult(fromCompactResult(compact));
+
+/** {@link fromDer} as a `Result`, for code that is not inside an `Effect`. */
+export const fromDerResult = (der: Hex.Hex | Uint8Array): Result.Result<Hex.Hex, SignatureError> =>
+  Der.fromDer(der);
+
+/**
+ * Reads a signature in DER, the form a KMS answers in, and gives the 64 bytes `r ‖ s` that
+ * `Signer.fromSign` takes. DER has no parity: `Signer.fromSign` and `verify*` find it, and
+ * `recover*` cannot. An `s` in the upper half of the order stays as it is.
+ */
+export const fromDer = (der: Hex.Hex | Uint8Array): Effect.Effect<Hex.Hex, SignatureError> =>
+  Effect.suspend(() => Effect.fromResult(fromDerResult(der)));
 
 const messageDigest = (message: string | { readonly raw: Hex.Hex }) =>
   Result.mapError(Message.digest(message), unsigned);
@@ -196,11 +209,15 @@ const signedBy = (
  * - The signature recovers to the address: `true`, and no request.
  * - Otherwise one `eth_call` with no `to`, which runs the validator of
  *   ERC-6492 on the account, the digest and the signature.
+ * - A signature that says how to deploy its account (ERC-6492) holds a call its
+ *   sender chose. It is made only when there is no code at the address: a
+ *   deployed account is asked as it is, with the signature alone.
  * - A signature of less than 32 bytes is asked of the account itself. An empty
  *   one is what a Safe has for a message its owners signed on chain.
  *
  * A signature that is malformed, or that the account refuses, is `false`: it
- * is the answer. Only a node that does not answer is a failure.
+ * is the answer. So is an account that crashes. Only a node that does not
+ * answer is a failure.
  *
  * It needs the transport alone, and asks the node itself: its `eth_call` goes
  * out on its own, and no reader is used, so `Transport.bare` is enough. It is
@@ -209,8 +226,11 @@ const signedBy = (
  * ```text
  * service   Transport
  * RPC       none when the signature recovers to the address, else one eth_call
- *           with no `to` (to the account for less than 32 bytes), at the block
- *           piped with Call.block or "latest"
+ *           with no `to`, at the block piped with Call.block or "latest". It is to
+ *           the account for less than 32 bytes. When the signature says how to deploy
+ *           the account, eth_getCode comes first, and the call is to an account that is there.
+ *           A call to the account that ends in an error that is no revert: one eth_call more,
+ *           which says whether the account crashed
  * ```
  */
 export const verify = (claim: {
@@ -222,8 +242,8 @@ export const verify = (claim: {
 
 /**
  * Whether an account signed a message, as `Signer.signMessage` signs it. As
- * {@link verify}, it needs the transport alone and asks the node itself (one
- * `eth_call`, no reader), at the block piped with `Call.block`.
+ * {@link verify}, it needs the transport alone and asks the node itself, with
+ * no reader, at the block piped with `Call.block`.
  */
 export const verifyMessage = (claim: {
   readonly address: Address.Address;
@@ -234,8 +254,8 @@ export const verifyMessage = (claim: {
 
 /**
  * Whether an account signed typed data, as `Signer.signTypedData` signs it. As
- * {@link verify}, it needs the transport alone and asks the node itself (one
- * `eth_call`, no reader), at the block piped with `Call.block`.
+ * {@link verify}, it needs the transport alone and asks the node itself, with
+ * no reader, at the block piped with `Call.block`.
  */
 export const verifyTypedData = (claim: {
   readonly address: Address.Address;

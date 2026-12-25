@@ -9,9 +9,8 @@ import { ran, wire } from "./machines.ts";
 const AT = "0x00000000000000000000000000000000000000a1" as Address.Address;
 
 /** Kept for good, as `Erc20.decimals` is. */
-const decimals = Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+const decimals = Fn.view("decimals", {
+  outputs: Abi.uint8,
   cache: { timeToLive: "Infinity" },
 });
 const read = decimals().at(AT);
@@ -92,7 +91,7 @@ describe("a local chain, as anvil", () => {
   it.effect("takes no entry of Call.hydrate: its node is asked", () =>
     Effect.gen(function* () {
       // an entry under the chain id and the key, as a server of a chain that is not local sends
-      const key = yield* Call.keyOf(read);
+      const key = yield* Call.cacheKey(read);
       const entry = { [`${anvil.id}:${key}`]: { answer: FakeNode.word(6) } };
       const browser = started(anvil, 18);
       const value = yield* Effect.andThen(Call.hydrate(wire(entry)), read).pipe(

@@ -3,6 +3,7 @@
  * written from the integers a transaction holds.
  */
 import { Result } from "effect";
+import { typed } from "../internal/quoted.ts";
 import * as Hex from "../primitives/Hex.ts";
 
 /** No byte at all. */
@@ -46,11 +47,25 @@ export const sized = (hex: unknown, size: number): Uint8Array | undefined =>
   Hex.isHex(hex) && hex.length === 2 + size * 2 ? fromDigits(hex, 2) : undefined;
 
 /**
- * The bytes of hex with two digits for each of them, or `undefined` for anything else. Half a
- * byte would be read as if a zero stood before it, and not be what was given.
+ * The bytes of hex with two digits for each of them. Half a byte would be read as if a zero stood
+ * before it, and what is signed or hashed would not be what was given.
  */
+export const wholeResult = (hex: Hex.Hex): Result.Result<Uint8Array, Hex.Error> =>
+  Result.flatMap(Hex.toBytesResult(hex), (bytes) =>
+    hex.length % 2 === 0
+      ? Result.succeed(bytes)
+      : Result.fail(
+          new Hex.Error({
+            reason: { _tag: "Length" },
+            value: hex,
+            message: `Expected two hex digits for each byte, got ${typed(hex)}`,
+          }),
+        ),
+  );
+
+/** {@link wholeResult}, or `undefined` for what it refuses. */
 export const whole = (hex: Hex.Hex): Uint8Array | undefined =>
-  hex.length % 2 === 0 ? Result.getOrUndefined(Hex.toBytesResult(hex)) : undefined;
+  Result.getOrUndefined(wholeResult(hex));
 
 /**
  * A non-negative integer as big-endian bytes with no leading zero, which makes

@@ -6,6 +6,7 @@
 import { Predicate, Schema } from "effect";
 import { BlobError } from "../../blob/errors.ts";
 import { DelegationSkipped } from "../../delegation/errors.ts";
+import { EvReplaced } from "../../events/errors.ts";
 import { EnsError } from "../../internal/ensError.ts";
 import { AbiError } from "../../errors/AbiError.ts";
 import { CodecError } from "../../errors/CodecError.ts";
@@ -32,6 +33,7 @@ import * as Revert from "../Revert.ts";
 import { definitionOf } from "./error.ts";
 import * as Known from "./known.ts";
 import { written } from "./written.ts";
+import type { Reverted } from "../../tx/Tx.ts";
 
 /**
  * An error class `Err.schema` gives the Schema of: one `Err.make` built, or one of the package's.
@@ -39,6 +41,7 @@ import { written } from "./written.ts";
 export type Schemable =
   | Err.Declared<any>
   | typeof AbiError
+  | typeof EvReplaced
   | typeof Revert.Reason
   | typeof Revert.Panic
   | typeof Revert.Unknown
@@ -49,7 +52,7 @@ export type Schemable =
   | typeof RpcError
   | typeof TransportError
   | typeof CodecError
-  | typeof TxReverted
+  | typeof Reverted
   | typeof TxUnexplained
   | typeof TxDropped
   | typeof TxLost
@@ -69,6 +72,7 @@ export type Schemable =
 const knownOf = (): Map<Function, () => Schema.Top> =>
   new Map<Function, () => Schema.Top>([
     [AbiError, Known.abiError],
+    [EvReplaced, Known.evReplaced],
     [Revert.Reason, Known.revertReason],
     [Revert.Panic, Known.revertPanic],
     [Revert.Unknown, Known.revertUnknown],
@@ -116,7 +120,7 @@ const build = (error: Function): Schema.Top => {
  * error is an instance of its class.
  *
  * ```ts
- * error: Schema.Union([Err.schema(EnforcedPause), Err.schema(AbiError.AbiError), Call.Error]),
+ * error: Schema.Union([Err.schema(EnforcedPause), Err.schema(Abi.Error), Call.Error]),
  * ```
  */
 export const schema = <C extends Schemable>(

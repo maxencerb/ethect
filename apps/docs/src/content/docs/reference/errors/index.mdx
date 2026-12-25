@@ -7,7 +7,7 @@ A call fails with one of three tagged errors: `RpcError` when the node answered 
 `TransportError` when no answer came back, `CodecError` when a value does not match its schema.
 They are values in the error channel of the `Effect`. No effect throws.
 
-```ts {6-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -40,7 +40,7 @@ back as an instance of its class. What a node sent is
 written as JSON. The `cause` of a `TransportError` is never written, and the `cause` of a
 `CodecError` is written as its name and its message.
 [`Transport.Error`](/reference/transport/#types) is the Schema of the first two. See
-[Errors across a boundary](/guides/errors-across/) for a query and a command that declare them.
+[`Err.schema`](/reference/err/schema/) for the errors of a contract.
 
 ## Which one, and what to do
 
@@ -63,7 +63,7 @@ Each situation has an example on the page it belongs to.
 | Situation | Its example |
 | --- | --- |
 | a revert | [`RpcError`, Reverts](/reference/errors/rpc-error/#reverts) |
-| a refusal | [Talk to a wallet directly](/guides/wallets/) |
+| a refusal | [Talk to a wallet directly](/rpc/guides/wallets/) |
 | a method that is not served | [`RpcError`, Reasons](/reference/errors/rpc-error/#reasons) |
 | a rate limit | [`RpcError`, Rate limits](/reference/errors/rpc-error/#rate-limits) |
 | a node on another chain | [`TransportError`, A wrong URL](/reference/errors/transport-error/#a-wrong-url) |
@@ -71,9 +71,8 @@ Each situation has an example on the page it belongs to.
 | an argument out of range | [`CodecError`](/reference/errors/codec-error/) |
 | a chain that answers in another shape | [Custom methods](/rpc/guides/custom-methods/) |
 
-The [Errors guide](/guides/errors/) is about the failures of the main APIs: a contract that
-reverts, a user who refuses, and [every failure of the library](/guides/errors/#every-failure)
-in one table.
+[Handle errors](/guides/errors/) is the guide: a contract that reverts, and a user who refuses. The
+failures of the main APIs are [in one table](#every-failure) below.
 
 ## Catching
 
@@ -87,7 +86,7 @@ type.
 | `Effect.catchReason("RpcError", "ExecutionReverted", handler)` | one reason of an error. The handler receives the reason. |
 | `Effect.catchReasons("RpcError", { MethodNotFound, RateLimited })` | several reasons of an error |
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -108,7 +107,7 @@ A failure has a tag. Many also have a `reason`, which says why, and the reason h
 `Effect.catchTag` handles a failure whatever its reason. `Effect.catchReason` handles one reason, and
 lets the others through.
 
-```ts {7-15}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -140,13 +139,14 @@ These failures have one:
 | [`TxLost`](/reference/tx/failures/#txlost) | `Unanswered`, `UnknownTransaction` | `nonce` of `UnknownTransaction`, `replacedBy` and `sameCalls` of `NonceTaken` |
 | [`TxUnsupported`](/reference/tx/failures/#txunsupported) | `Atomic`, `Capability`, `Creation` | |
 | [`DelegationSkipped`](/reference/delegation/check/#skipped) | `Chain`, `Nonce`, `Code` | |
-| [`UserOperationRefused`](/reference/erc4337/user-operation/refused/#reasons) | `CannotPay`, `Signature`, `Paymaster` | |
+| [`UserOperationRefused`](/reference/erc4337/user-operation/reason-of/#reasons) | `CannotPay`, `Signature`, `Paymaster` | |
 | [`BlobError`](/reference/blob/#failures) | `InvalidBlob`, `Kzg`, `NotFound` | |
 | [`EnsError`](/reference/ens/#failures) | `InvalidName`, `Gateway`, `Resolver` | |
 | [`TransactionError`](/reference/transaction/#failures) | `UnsupportedType`, `InvalidField`, `InvalidBytes` | |
 | [`MnemonicError`](/reference/mnemonic/#failures) | `WordCount`, `UnknownWord`, `Checksum` | |
 | [`KeystoreError`](/reference/keystore/#errors) | `WrongPassword`, `InvalidFile` | |
-| [`InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | `Length`, `Characters`, `Checksum` | |
+| [`AddressError`](/reference/primitives/address/#error) | `Length`, `Characters`, `Checksum` | |
+| [`HexError`](/reference/primitives/hex/#error) | `Characters`, `Length`, `NotText`, `OutOfRange` | |
 | [`AmountError`](/reference/primitives/amount/#error) | `Empty`, `NotANumber`, `TooManyDecimals` | |
 | [`SiweRefused`](/reference/siwe/verify/#refused) | `Domain`, `Expired`, `Nonce` | |
 | [`SafeError`](/reference/safe/#failures) | `NotAnOwner`, `NotEnough`, `Nonce` | |
@@ -167,7 +167,7 @@ These failures have one:
 A helper of yours may take an effect that also fails with errors the caller chooses, `E` here.
 `Effect.catchReason` does not compile in a `pipe` then. Give it the effect first:
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import type { Signer } from "@ethect/core";
 
@@ -180,28 +180,150 @@ const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
 `Effect.catchReasons` works in a `pipe` there too. In a condition, such as the `while` of
 `Effect.retry`, test `error instanceof Signer.Error` before you read `error.reason._tag`.
 
+## Every failure
+
+| `_tag` | From | Means |
+| --- | --- | --- |
+| the name of a custom error | a read | The contract reverted with an [error you declared](/reference/err/) |
+| `RevertReason` | a read | It reverted with a message: `require(…, "paused")` |
+| `RevertPanic` | a read | An assertion, an overflow, a division by zero. `code` says [which](/reference/revert/#panic-codes) |
+| `RevertUnknown` | a read | It reverted with data no declared error matches |
+| `TxReverted` | a send | A call reverted. `reason` is one of the four above, or the next |
+| `TxUnexplained` | the `reason` of a `TxReverted` | The transaction reverted in its block, and [it is not sure why](/reference/tx/failures/#txunexplained). `likely` holds what it most likely was |
+| `TxDropped` | a send | It will never be mined: another transaction took its nonce |
+| `TxLost` | a send | Nobody knows how it ended. It may still be mined: wait for its `pending` again, or look in the wallet before you sign again |
+| `TxUnsupported` | a send | The signer or the node cannot do what was asked. `reason` says what |
+| `TxNoContract` | a send, a plan, `Signer.signAuthorization` | There is no contract at the address, on the chain of the transport. Nothing was sent or signed for it |
+| `TxPartial` | a send | A list stopped half way. `sent` has what went out, and `cause` says why it stopped |
+| `SignerRejected` | a send, a signature, a connection | The user refused in the wallet |
+| `SignerError` | the same | The signer cannot: wrong chain, unknown account, no wallet. Or the network refused the transaction: not enough ether, a fee too low. `reason` says which |
+| `TransportUnknownChain` | [`Transport.on`](/reference/transport/chains/), a wait | The program has no node for that chain |
+| `EvReplaced` | [`Ev.pages`, `Ev.watch`](/reference/ev/pages/#replaced) | It is another chain, or a very deep reorg came. What was saved is wrong: start again from an empty store |
+| `AbiError` | a read, a send, `Abi.encode` | A value is not what its Solidity type takes, or bytes are not its encoding |
+| `RpcError` | anything that asks a node or a wallet | It answered with an error. `reason` is one [per code](/reference/errors/rpc-error/#reasons) |
+| `TransportError` | the same | No answer came back. `reason`: `Unreachable`, `Timeout`, `WrongChain`… |
+| `CodecError` | a method of the [JSON-RPC layer](/rpc/) | An answer does not have the shape the method promises. `value` holds it as it came |
+| `EnsError` | [`Ens`](/reference/ens/#failures) | A name that cannot be asked about, or a resolver that misbehaves |
+| `SafeAppError` | [`SafeApp`](/reference/safe/app/#failures) | The page is in no Safe, or Safe\{Wallet} did not answer |
+| `SafeError` | [`Safe`](/reference/safe/#failures) | A Safe cannot do what was asked, or a transaction is not what it says. `reason` says which |
+| `SafeQueueError` | [`Safe`, `SafeQueue`](/reference/safe/queue/#failures) | The service that keeps the transactions of a Safe refused, or did not answer |
+| `DepositMissing` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The receipt holds no deposit to the chain |
+| `DepositUndelivered` | [`Deposit.wait`](/reference/op-stack/deposit/#wait) | The bridge of the L2 did not give the token. It is held on Ethereum, and [`Deposit.retry`](/reference/op-stack/deposit/#retry) asks for it again |
+| `WithdrawalNoGame` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | No claim on Ethereum agrees with your node of the L2 yet |
+| `WithdrawalUndone` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) | The L2 took the withdrawal back. Start it again |
+| `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
+| `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization, or it is for another contract. `reason` says why |
+| `BlobError` | [`Blob`](/reference/blob/#failures) | A blob that cannot be written, proven or found. `reason` says which |
+| `AddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none. `reason` says which |
+| `HexError` | [`Hex`](/reference/primitives/hex/#error), `Hash.make`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, a hash or a salt is not 32 bytes, or a number does not fit its size. `reason` says which |
+| `AmountError` | [`Amount.parse`](/reference/primitives/amount/#parse) | The text is no amount of the token, or the decimals are none. `reason` says why |
+| `SignatureError` | [`Signature`](/reference/signature/#failures) | The bytes are no signature, or what was signed cannot be hashed |
+| `TransactionError` | [`Transaction`](/reference/transaction/#failures) | The bytes are no transaction, or a field cannot be written. `reason` says which |
+| `MnemonicError` | [`Mnemonic.make`](/reference/mnemonic/make/#errors), and what derives a key | The words are no seed phrase, or a path or a seed gives no key. `reason` says why |
+| `KeystoreError` | [`Keystore.decrypt`, `Keystore.encrypt`](/reference/keystore/#errors) | The password is wrong, the file is no keystore, or it holds no key. `reason` says which |
+| `TxOnceError` | [`Tx.sendOnce`, `Tx.forget`](/reference/tx/send-once/#txonceerror) | A key could not be read or written. Nothing was sent |
+| `SiweMalformed` | [`Siwe.make`](/reference/siwe/make/#malformed), and what reads a sign-in | The text is no sign-in message, or a field cannot be in one. `field` says which |
+| `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
+| `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |
+| `RecapError` | [`Recap`](/reference/siwe/recap/#failures) | What a sign-in grants cannot be read, or its statement does not say it |
+| `NotDeployed` | [`Deploy.deployed`, `Deploy.find`](/reference/deploy/#notdeployed) | There is no contract to give the address of |
+| `ProofInvalid` | [`Proof.verify`](/rpc/types/proof/#verify) | The proof does not hold, or is of another block. `part` says where |
+| `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
+| `TestSafeError` | [`TestSafe`](/reference/testing/test-safe/#errors) | The test asked for something the Safe cannot do, or its node did not answer |
+
+### Which one to catch
+
+| You want to handle | Catch |
+| --- | --- |
+| the person said no | `SignerRejected` |
+| the wallet or the network did not take the transaction | `SignerError`, or one [`reason`](#a-reason-has-a-tag-too) of it |
+| the contract said no | `TxReverted`. In a read, the error of the contract itself |
+| it was sent, and will never be mined | `TxDropped` |
+| the address or the chain is wrong | `TxNoContract` |
+| it may have been sent | `TxLost`, and `TxPartial` for a list |
+| the node did not answer, or answered something else | `TransportError`, `RpcError` |
+
+A send that is short of ether is a `SignerError`, never an `RpcError`.
+[When a send fails](/guides/send-errors/) has the sentences to show.
+
+What a function can fail with is in its type, and in the **Errors** table of its reference
+page. [Failures](/reference/tx/failures/) has every field of the six failures of a send.
+
+### As data
+
+Every failure in the table is a plain class. Those above `AddressError` have a Schema,
+which [`Err.schema(C)`](/reference/err/schema/) gives: a custom error, the three reverts,
+`TxUnexplained`, the five failures of a send, `SignerRejected`, `SignerError`,
+`TransportUnknownChain`, `EvReplaced`, `EnsError`, `SafeAppError`, `SafeError`, `SafeQueueError`,
+`DelegationSkipped`, `BlobError`, `AbiError`, `RpcError`, `TransportError` and `CodecError`.
+Declared in the failure of a query or of a command, each crosses a wire as its tag and its fields,
+and is read back as an instance of its class. Its message no longer says the read. A program that
+writes no failure ships no Schema for them.
+`Call.Error` and `Transport.Error` are Schemas, of the types of the same name.
+[`Err.schema`](/reference/err/schema/) declares the errors of a contract the same way.
+
+- **A custom error is written by its Solidity types.** In JSON, a `uint` is a decimal string
+  and an `address` is in EIP-55, read back in any case. See
+  [`Err.schema`](/reference/err/schema/#how-a-field-is-written).
+- **A `TxReverted` reads its reason with the errors you list:**
+  [`Tx.Reverted.schema(Err.of(calls).map(Err.schema))`](/reference/tx/failures/#txrevertedschema).
+  A custom error the list does not name is written as a `RevertUnknown`, with its revert data.
+- **What a node sent is written as JSON:** the `data` of an `RpcError`, the `value` of a
+  `CodecError`.
+- **The `cause` of a `TransportError` is never written.** It holds the messages of the HTTP
+  client and the system, which can contain an internal address. The cause of a `CodecError` is
+  written as its name and its message, and that of a `SignerError` as its own class.
+- **A message holds no secret when the URL is `Redacted`.** A server whose failures cross a
+  wire reads its URL with `Config.Redacted`.
+
+`AddressError`, `HexError`, `AmountError` and `SignatureError` are not Schemas:
+they are what reading a person's input fails with, and a program that only does that ships
+nothing of Schema. Nor are `TransactionError`, for the same reason, and `MnemonicError` and
+`KeystoreError`: a phrase and a password stay where they are typed. Nor are the four of a sign-in: a server answers with their `message`.
+Nor are `NotDeployed` and `ProofInvalid`. `AnvilError` and `TestSafeError` stay in the test
+that has them.
+
+### What is no failure, and what to repeat
+
+- **Retry a read, not a send.** When no answer comes back, the node may still have taken the
+  transaction. A second `Tx.send` signs a second transaction. The layer does
+  not repeat it to the same node.
+- **A node that says nothing is a failure.** After 30 seconds the reason is `Timeout`. A node
+  over its rate is an `RpcError` with the reason `RateLimited`, or an `HttpStatus` 429.
+- **Not found is not a failure.** A block or a receipt the node does not have is `null`, and
+  an ENS name with no address is an empty `Option`.
+
+:::caution[A reverted transaction, in the JSON-RPC layer]
+`Tx.send` and `Tx.wait` fail with `TxReverted` when a transaction reverts. The raw methods do
+not: [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) succeeds with a receipt
+whose `status` is `"reverted"`.
+:::
+
 ## Other tagged errors
 
 Other errors exist outside the call path. They never come out of a method of the JSON-RPC
-layer. The main APIs have more, such as `TxReverted` and `SignerRejected`: the
-[Errors guide](/guides/errors/#every-failure) lists them all.
+layer. The main APIs have more, such as `TxReverted` and `SignerRejected`: they are
+[in the table above](#every-failure).
 
 | Error | Raised by | When |
 | --- | --- | --- |
-| [`AbiError.AbiError`](/reference/errors/abi-error/) | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Call`](/reference/call/) and [`Tx`](/reference/tx/) | a value is not what its Solidity type allows, or bytes are not its encoding |
-| [`Address.InvalidAddressError`](/reference/primitives/address/#invalidaddresserror) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
-| [`Hex.InvalidHexError`](/reference/primitives/hex/#invalidhexerror) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
+| [`Abi.Error`](/reference/abi/error/) | [`Abi`](/reference/abi/), [`Fn`](/reference/fn/), [`Call`](/reference/call/) and [`Tx`](/reference/tx/) | a value is not what its Solidity type allows, or bytes are not its encoding |
+| [`Address.Error`](/reference/primitives/address/#error) | [`Address.make`](/reference/primitives/address/#make), [`Address.fromCreate`](/reference/primitives/address/#fromcreate) | the string is not an address, its checksum is wrong, or a nonce is none |
+| [`Hex.Error`](/reference/primitives/hex/#error) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
 | [`Amount.Error`](/reference/primitives/amount/#error) | [`Amount.parse`](/reference/primitives/amount/#parse) | the text is no amount of the token, or the decimals are none |
 | [`Deploy.NotDeployed`](/reference/deploy/#notdeployed) | [`Deploy.deployed`](/reference/deploy/#deployed), [`Deploy.find`](/reference/deploy/#find) | there is no contract to give the address of |
-| [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
+| [`AnvilNode.Error`](/reference/testing/anvil-node/#anvilnodeerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
 
-`AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it
+`Abi.Error` has a Schema, [`Err.schema(Abi.Error)`](/reference/err/schema/): it
 can be declared in the failure of a query or of a command, and crosses a wire as its tag and its
-message. `Address.InvalidAddressError`, `Hex.InvalidHexError` and `Amount.Error` are not:
+message. `Address.Error`, `Hex.Error` and `Amount.Error` are not:
 they are what parsing a person's input fails with, and a program that only parses ships nothing
-of Schema. `AnvilError` is not either: it is for tests, and what
+of Schema. `AnvilNode.Error` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.
 
-The one function that throws is
-[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe): it checks an address you
-wrote in your source, when the file loads, so a typo stops the program before it runs anything.
+The functions that throw are those of a constant you wrote in your source, and their names end
+in `Unsafe`: [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe),
+[`Hash.makeUnsafe`](/reference/primitives/hash/#makeunsafe),
+[`Hex.makeUnsafe`](/reference/primitives/hex/#makeunsafe) and
+[`Amount.parseUnsafe`](/reference/primitives/amount/#parseunsafe). They run when the file loads, so
+a typo stops the program before it does anything.

@@ -5,7 +5,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
 import { parseTransaction } from "viem";
-import { type Hash, type Hex, Signer, Tx } from "../../src/index.ts";
+import { type Hash, type Hex, Signer, type Transport, Tx } from "../../src/index.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { Alice, alice, bob, keyOf } from "../signer/local/kit.ts";
 import { nonceOf, pool, send, set } from "../signer/local/pool.ts";
@@ -27,7 +27,9 @@ const delegates = pays().pipe(Tx.delegate(simple7702.address));
 const nonces = (sends: ReadonlyArray<Hex.Hex>) => sends.map(nonceOf);
 
 /** Neither is sent, and why. */
-const refused = Effect.fnUntraced(function* (replace: ReturnType<typeof Tx.speedUp>) {
+const refused = Effect.fnUntraced(function* (
+  replace: Effect.Effect<Tx.Pending, Tx.Failure<unknown>, Signer.Sender | Transport.Transport>,
+) {
   const failure = yield* Effect.flip(replace);
   assert(failure._tag === "TxUnsupported");
   assert.strictEqual(failure.reason._tag, "Replacement");

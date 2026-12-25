@@ -55,17 +55,18 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         const [wallet] = yield* Wallets.get;
         const signed = yield* Siwe.connect(wallet!, yield* fields);
         assert.strictEqual(yield* coinbase.opened, 1);
-        assert.strictEqual((yield* Connection.get).status, "connected");
+        assert.strictEqual((yield* Connection.get)._tag, "Connected");
         assert.include(signed.message, "Sign in to the test dapp.");
         const expected = { domain: "app.example.com", chainId: local.id };
         assert.strictEqual((yield* Siwe.verify(signed, expected)).address, alice);
 
         // connected already, it is asked again: the sign-in is another one
+        yield* coinbase.close;
         const again = yield* Siwe.connect(wallet!, yield* fields);
         assert.strictEqual(yield* coinbase.opened, 2);
         assert.strictEqual((yield* Siwe.verify(again, expected)).address, alice);
       }).pipe(Effect.provide(App(coinbase)));
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("refused, connects nothing: it is one prompt for both", () =>
@@ -80,10 +81,10 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         const [wallet] = yield* Wallets.get;
         const refused = yield* Effect.flip(Siwe.connect(wallet!, yield* fields));
         assert.strictEqual(refused._tag, "SignerRejected");
-        assert.strictEqual((yield* Connection.get).status, "disconnected");
+        assert.strictEqual((yield* Connection.get)._tag, "Disconnected");
         assert.strictEqual(yield* coinbase.opened, 1);
       }).pipe(Effect.provide(App(coinbase)));
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect(
@@ -101,12 +102,13 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
         yield* Effect.gen(function* () {
           const [wallet] = yield* Wallets.get;
           yield* Connection.connect(wallet!);
+          yield* coinbase.close;
           const signing = yield* Effect.forkChild(prompt(Signer.signMessage("hello")));
           yield* shown(coinbase, "personal_sign");
           assert.isFalse(coinbase.windows[1]!.closed);
           yield* Fiber.interrupt(signing);
           yield* until(() => coinbase.windows[1]!.closed);
-          assert.strictEqual((yield* Connection.get).status, "connected");
+          assert.strictEqual((yield* Connection.get)._tag, "Connected");
 
           yield* coinbase.wallet.unlock;
           const signature = yield* prompt(Signer.signMessage("hello"));
@@ -129,6 +131,7 @@ anvil("A sign-in with Coinbase Wallet", (it) => {
       yield* Effect.gen(function* () {
         const [wallet] = yield* Wallets.get;
         yield* Connection.connect(wallet!);
+        yield* coinbase.close;
         const paying = yield* Effect.forkChild(Tx.send({ to: bob, value: 1n }));
         yield* shown(coinbase, "eth_sendTransaction");
         const signing = yield* Effect.forkChild(prompt(Signer.signMessage("hello")));

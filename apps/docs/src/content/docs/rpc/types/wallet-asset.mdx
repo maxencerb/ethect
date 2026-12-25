@@ -6,7 +6,7 @@ description: An asset a wallet holds for an account, as wallet_getAssets reports
 An asset a wallet holds for an account, as `wallet_getAssets` reports it (ERC-7811, a draft).
 The module also holds the filter that selects assets, and the result by chain.
 
-```ts {10-16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -58,7 +58,7 @@ const tokens = Effect.gen(function* () {
 
 Build one to name the assets you want.
 
-```ts {11-19}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type WalletAsset } from "@ethect/core/rpc";

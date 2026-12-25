@@ -1,27 +1,31 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Redacted } from "effect";
-import type { TransactionSerializable } from "viem";
+import { Effect, Option, Redacted } from "effect";
+import { parseTransaction, type TransactionSerializable } from "viem";
 import * as Message from "../../../src/crypto/Message.ts";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../../src/crypto/Signature.ts";
 import * as Transaction from "../../../src/crypto/Transaction.ts";
 import * as TypedData from "../../../src/crypto/TypedData.ts";
 import {
-  type Address,
+  Address,
   type Call,
+  Delegation,
   Hex,
   RpcError,
   Signer,
   Transport,
   TransportError,
-  type Tx,
+  Tx,
 } from "../../../src/index.ts";
-import { Eth } from "../../../src/rpc.ts";
+import { Anvil, Eth } from "../../../src/rpc.ts";
+import { ExceededMaxDeposit, Token, Vault } from "../../contract/definitions.ts";
 import { accounts, compact, mirrored, ok } from "../../crypto/keys.ts";
 import * as Fixtures from "../../crypto/typedData.fixtures.ts";
-import { anvil } from "../../harness/anvil.ts";
+import { simple7702 } from "../../fixtures/delegates.ts";
+import { hurriedAnvil as anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import * as Counting from "../../harness/counting.ts";
+import { CAP, setup } from "../../tx/kit.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf, pay, receipts, sent, submit } from "./kit.ts";
 
 type Account = (typeof accounts)[number];
@@ -397,6 +401,89 @@ anvil("a local signer signs a transaction", (it) => {
   );
 });
 
+anvil("Signer.signTransaction looks before it signs, as Tx.submit does", (it) => {
+  const NOWHERE = `0x${"9b".repeat(20)}` as Address.Address;
+  const transfer = { to: NOWHERE, data: Token.transfer(bob.address, 5n) };
+
+  /** What each of the two fails with, and that they say the same. Nothing is signed. */
+  const both = (call: Call.Call<unknown, unknown>, fields: Tx.Fields = {}) =>
+    Effect.gen(function* () {
+      const submitted: Error = yield* Effect.flip(Tx.submit(call, { fields }));
+      const signed: Tx.Failure<unknown> = yield* Effect.flip(
+        Signer.signTransaction(call, { fields }),
+      );
+      assert.deepStrictEqual<Error>(signed, submitted);
+      assert.strictEqual(signed.message, submitted.message);
+      return signed;
+    });
+
+  it.effect("no contract where the call goes: nothing is signed, whatever is set", () =>
+    Effect.gen(function* () {
+      const error = yield* both(transfer);
+      assert.instanceOf(error, Tx.NoContract);
+      assert.strictEqual(error.to, NOWHERE);
+      const all = {
+        nonce: 0,
+        gas: 60_000n,
+        maxFeePerGas: 3n * 10n ** 9n,
+        maxPriorityFeePerGas: 1n,
+      };
+      assert.instanceOf(yield* both(transfer, all), Tx.NoContract);
+      assert.instanceOf(yield* both({ ...transfer, to: Address.zero }), Tx.NoContract);
+      // the contract the account would delegate to is not there either
+      const delegating = yield* Effect.flip(
+        Signer.signTransaction(pay(bob.address)).pipe(Tx.delegate(NOWHERE)),
+      );
+      assert.instanceOf(delegating, Tx.NoContract);
+      // raw bytes are what was asked for, and so is ether alone
+      yield* Signer.signTransaction({ to: NOWHERE, data: "0x12345678" });
+      yield* Signer.signTransaction({ to: NOWHERE, value: 1n });
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("a bundle: what an earlier transaction deploys is called, and delegated to", () =>
+    Effect.gen(function* () {
+      const { address, code } = simple7702;
+      const counter = Counting.make();
+      const call = { ...transfer, to: address };
+      const fees = { maxFeePerGas: 3n * 10n ** 9n, maxPriorityFeePerGas: 1n };
+      const fields = { ...fees, gas: 100_000n };
+      const [called, delegated] = yield* Effect.all([
+        Signer.signTransaction(call, { fields, deployedLater: true }),
+        Signer.signTransaction(pay(bob.address), { fields, deployedLater: true }).pipe(
+          Tx.delegate(address),
+        ),
+      ]).pipe(counter.provide);
+      assert.strictEqual(counter.count("eth_getCode"), 0);
+      assert.strictEqual(parseTransaction(called.raw).to?.toLowerCase(), address);
+      // the transaction before it in the bundle
+      yield* Anvil.setCode(address, code);
+      yield* Eth.sendRawTransaction(delegated.raw);
+      yield* Tx.wait(Tx.fromSigned(delegated));
+      assert.deepStrictEqual(yield* Delegation.get(alice.address), Option.some(address));
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect(
+    "a call that would revert: the error its function declares, unless the gas is set",
+    () =>
+      Effect.gen(function* () {
+        const vault = yield* setup;
+        const [approve, deposit] = [
+          { to: vault.token, data: Token.approve(vault.vault, 1000n) },
+          { to: vault.vault, data: Vault.deposit(CAP + 1n, alice.address) },
+        ];
+        yield* Tx.send(approve);
+        const error = yield* both(deposit);
+        assert(error._tag === "TxReverted");
+        assert.instanceOf(error.reason, ExceededMaxDeposit);
+        const gas = 300_000n;
+        const signed = yield* Signer.signTransaction(deposit, { fields: { gas } });
+        assert.strictEqual(yield* Eth.getTransactionCount(alice.address, "pending"), signed.nonce);
+      }).pipe(Effect.provide(Alice)),
+  );
+});
+
 anvil("signers that sign elsewhere send", (it) => {
   it.effect("a KMS that gives 64 bytes: the transaction is the account's", () =>
     Effect.gen(function* () {
@@ -483,7 +570,7 @@ anvil("signers that sign elsewhere send", (it) => {
 
 anvil("Signer.all", (it) => {
   const Kms = Signer.fromSign(signingWith(bob.address, kms(bob)));
-  const Team = Signer.all(Alice, Kms, Signer.privateKey(keyOf(bob)));
+  const Team = Signer.all([Alice, Kms, Signer.privateKey(keyOf(bob))]);
 
   it.effect("holds every account of every signer, each once", () =>
     Effect.gen(function* () {
@@ -523,7 +610,7 @@ anvil("Signer.all", (it) => {
       const First = Signer.fromSign(signingWith(bob.address, kms(bob), seen));
       const never = Signer.fromSign(signingWith(bob.address, () => "0x"));
       yield* Signer.signMessage("hello", { from: bob.address }).pipe(
-        Effect.provide(Signer.all(Alice, First, never)),
+        Effect.provide(Signer.all([Alice, First, never])),
       );
       assert.strictEqual(seen.length, 1);
     }),
@@ -549,7 +636,7 @@ anvil("Signer.all", (it) => {
 
   it.effect("fails to be built when one of its signers does", () =>
     Effect.gen(function* () {
-      const Broken = Signer.all(Alice, Signer.privateKey(Redacted.make("not a key")));
+      const Broken = Signer.all([Alice, Signer.privateKey(Redacted.make("not a key"))]);
       const error = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(Broken)));
       assert.strictEqual(error.reason._tag, "InvalidKey");
     }),

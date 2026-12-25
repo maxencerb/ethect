@@ -15,6 +15,9 @@
  *                nobody was ever there to read them. When that is not enough, a message for a side
  *                that is away is refused. One whose reader is there passes all the same: it is here
  *                for as long as that socket has it, and is kept after that if there is room by then
+ * no word        what passed so has a room of its own, until its reader says that it read it. When
+ *                that is full, who has one for the longest time is let go
+ * too many       a topic that is new is refused, and those there are go on
  * ```
  *
  * A socket is given a megabyte at most before it says what it read. What it does not read waits
@@ -51,6 +54,8 @@ export interface Peer {
   readonly id: string;
   /** Gives a message to the client, under a number it answers with. */
   readonly give: (number: number, message: Kept) => void;
+  /** Ends the socket of a client that does not say what it read. */
+  readonly letGo: () => void;
   readonly topics: Set<string>;
   /** What it was given and did not read yet, and the size of it all. */
   readonly given: Map<number, Kept>;
@@ -61,8 +66,8 @@ export interface Peer {
 
 interface Topic {
   readonly clients: Set<string>;
-  /** The sockets each of them follows it on: the last one that asked is at the end. */
-  readonly peers: Map<string, ReadonlyArray<Peer>>;
+  /** The sockets each of them follows it on, and the one of them that asked last. */
+  readonly peers: Map<string, { readonly all: Set<Peer>; last: Peer }>;
   kept: ReadonlyArray<Kept>;
 }
 
@@ -77,21 +82,25 @@ export interface Problem {
 const AHEAD = 1_000_000;
 /** What a message counts for beside its text: many short ones fill a memory too. */
 const OVERHEAD = 1000;
-/** How many topics are known: above, those that nobody follows are forgotten, the oldest first. */
-const TOPICS = 100_000;
-
 export const make = (limits: {
   readonly keptFor: number;
   readonly messagesPerTopic: number;
   readonly size: number;
+  readonly topics: number;
   readonly topicsPerSocket: number;
+  readonly unacknowledged: number;
 }) => {
+  /** How many topics are remembered: above, those that nobody uses are forgotten. */
+  const remembered = limits.topics / 5;
   const topics = new Map<string, Topic>();
   /** How much each client has here for others: a twentieth of the whole at most. */
   const sizes = new Map<string, number>();
   /** The topics that one client alone has named, and left something in: the oldest first. */
   const lone = new Set<string>();
   let total = 0;
+  /** What passed without room, and that no reader said it read: the oldest first. */
+  const passing = new Set<Kept>();
+  let unacknowledged = 0;
   let count = 0;
 
   const counted = (id: string, size: number) => {
@@ -108,6 +117,11 @@ export const make = (limits: {
     if (topic.kept.length === 0) lone.delete(message.topic);
     if (message.isCounted) counted(message.from, -message.size);
   };
+
+  /** Whether so many of these names are new that there is no place for them. */
+  const isFull = (names: ReadonlyArray<string>) =>
+    topics.size + names.length > limits.topics &&
+    topics.size + new Set(names.filter((name) => !topics.has(name))).size > limits.topics;
 
   /** A topic for a client. There is none when it is of two others. */
   const enter = (name: string, client: string): Topic | undefined => {
@@ -153,7 +167,7 @@ export const make = (limits: {
   const isAwaited = ({ kept, peers }: Topic, { from, size }: Kept, now: number) =>
     [...peers].some(
       ([id, sockets]) =>
-        id !== from && takes(sockets.at(-1)!, size) && !kept.some((one) => isFor(id, one, now)),
+        id !== from && takes(sockets.last, size) && !kept.some((one) => isFor(id, one, now)),
     );
 
   /** Gives a socket what waits for it in some topics, for as long as it reads what it is given. */
@@ -161,7 +175,7 @@ export const make = (limits: {
     for (const name of names) {
       const { kept, peers } = topics.get(name)!;
       // the topic is on another socket of this client by now, which came later
-      if (peers.get(peer.id)?.at(-1) !== peer) continue;
+      if (peers.get(peer.id)?.last !== peer) continue;
       for (const message of kept) {
         if (!isFor(peer.id, message, now)) continue;
         if (!takes(peer, message.size)) {
@@ -172,6 +186,10 @@ export const make = (limits: {
         message.to = { peer, number: count };
         peer.ahead += message.size;
         peer.given.set(count, message);
+        if (!message.isCounted) {
+          passing.add(message);
+          unacknowledged += message.size;
+        }
         peer.give(count, message);
       }
     }
@@ -179,7 +197,7 @@ export const make = (limits: {
 
   /** Gives what waits in a topic to those who follow it: two clients at most. */
   const giveAll = (name: string, now: number) => {
-    for (const peers of topics.get(name)!.peers.values()) give(peers.at(-1)!, now, [name]);
+    for (const { last } of topics.get(name)!.peers.values()) give(last, now, [name]);
   };
 
   /** Takes a message back from the socket it was given to. */
@@ -189,6 +207,7 @@ export const make = (limits: {
     message.to = undefined;
     to.peer.given.delete(to.number);
     to.peer.ahead -= message.size;
+    if (passing.delete(message)) unacknowledged -= message.size;
   };
 
   /** Takes back what a socket was given of a topic, and did not read. */
@@ -217,15 +236,17 @@ export const make = (limits: {
   /** Forgets a topic that nobody uses, when there are many. */
   const tidy = (name: string) => {
     const { kept, peers } = topics.get(name)!;
-    if (topics.size > TOPICS && kept.length + peers.size === 0) topics.delete(name);
+    if (topics.size > remembered && kept.length + peers.size === 0) topics.delete(name);
   };
 
   const leave = (peer: Peer, name: string, now: number) => {
     const topic = topics.get(name);
     if (!peer.topics.delete(name) || topic === undefined) return;
-    const others = topic.peers.get(peer.id)!.filter((other) => other !== peer);
-    if (others.length === 0) topic.peers.delete(peer.id);
-    else topic.peers.set(peer.id, others);
+    const sockets = topic.peers.get(peer.id)!;
+    sockets.all.delete(peer);
+    if (sockets.all.size === 0) topic.peers.delete(peer.id);
+    // the others are in the order they asked in
+    else if (sockets.last === peer) for (const other of sockets.all) sockets.last = other;
     takeBack(peer, name);
     giveAll(name, now);
     settle(name, now);
@@ -233,10 +254,29 @@ export const make = (limits: {
     tidy(name);
   };
 
+  const close = (peer: Peer, now: number) => {
+    // nothing more is given to a socket that is gone
+    peer.isBehind = false;
+    for (const name of peer.topics) leave(peer, name, now);
+  };
+
+  /**
+   * Lets go of who has had a message for the longest time without a word, until so much more may
+   * pass. What such a client was given is kept for its next socket, if there is room.
+   */
+  const makeWay = (size: number, now: number) => {
+    for (const { to } of passing) {
+      if (unacknowledged + size <= limits.unacknowledged) return;
+      to?.peer.letGo();
+      if (to !== undefined) close(to.peer, now);
+    }
+  };
+
   return {
-    join: (id: string, give: Peer["give"]): Peer => ({
+    join: (id: string, give: Peer["give"], letGo: Peer["letGo"]): Peer => ({
       id,
       give,
+      letGo,
       topics: new Set(),
       given: new Map(),
       ahead: 0,
@@ -248,12 +288,16 @@ export const make = (limits: {
         const message = `A socket follows ${limits.topicsPerSocket} topics at most`;
         return { code: -32600, message, data: "TopicLimitExceeded" };
       }
+      if (isFull(names)) {
+        return { code: -32000, message: "This relay has too many topics", data: "RelayFull" };
+      }
       for (const name of names) {
         const topic = enter(name, peer.id);
         if (topic === undefined) continue;
-        const sockets = topic.peers.get(peer.id) ?? [];
-        const last = sockets.at(-1);
-        topic.peers.set(peer.id, [...sockets.filter((other) => other !== peer), peer]);
+        const all = topic.peers.get(peer.id)?.all ?? new Set();
+        const last = topic.peers.get(peer.id)?.last;
+        all.delete(peer);
+        topic.peers.set(peer.id, { all: all.add(peer), last: peer });
         peer.topics.add(name);
         // also from this socket, when it asks again: what it did not read comes once more
         if (last !== undefined) takeBack(last, name);
@@ -265,8 +309,10 @@ export const make = (limits: {
     },
 
     publish: ({ id: from }: Peer, post: Post, ttl: number, now: number): Problem | undefined => {
-      const topic = enter(post.topic, from);
-      if (topic === undefined) {
+      if (isFull([post.topic])) {
+        return { code: -32000, message: "This relay has too many topics", data: "RelayFull" };
+      }
+      if (enter(post.topic, from) === undefined) {
         return { code: -32000, message: "Topic service: Topic(NotParticipant)" };
       }
       const message: Kept = {
@@ -278,10 +324,16 @@ export const make = (limits: {
         isCounted: false,
         to: undefined,
       };
-      if (!keep(topic, message, now) && !isAwaited(topic, message, now)) {
-        const message = "Too much waits here already for a side that is away";
-        return { code: -32000, message, data: "MailboxFull" };
+      const full = "Too much waits here already for a side that is away";
+      const refused = { code: -32000, message: full, data: "MailboxFull" };
+      if (!keep(topics.get(post.topic)!, message, now)) {
+        const isTooLong = message.size > limits.unacknowledged;
+        if (isTooLong || !isAwaited(topics.get(post.topic)!, message, now)) return refused;
+        makeWay(message.size, now);
+        // its reader may be the one that was let go
+        if (!isAwaited(enter(post.topic, from)!, message, now)) return refused;
       }
+      const topic = topics.get(post.topic)!;
       topic.kept = [...topic.kept, message];
       giveAll(post.topic, now);
       return undefined;
@@ -299,11 +351,7 @@ export const make = (limits: {
 
     leave,
 
-    close: (peer: Peer, now: number) => {
-      // nothing more is given to a socket that is gone
-      peer.isBehind = false;
-      for (const name of peer.topics) leave(peer, name, now);
-    },
+    close,
 
     /** Forgets the messages whose time is over, and the topics nobody uses when there are many. */
     sweep: (now: number) => {

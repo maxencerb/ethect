@@ -8,7 +8,7 @@ data as hex. It is how you read a contract.
 
 ## Usage
 
-```ts {10-17}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
@@ -50,7 +50,7 @@ transport out.
 A selector is the first four bytes of the Keccak-256 hash of the function signature, and
 [`Hash.keccak256Utf8`](/reference/primitives/hash/) hashes a string.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Address, Hash, type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -73,11 +73,11 @@ left.
 ### Decoding the result
 
 The result is the bytes the function returned.
-[`Fn.decode`](/reference/fn/decode/) and [`Abi.decode`](/reference/abi/decode/)
+[`Fn.decodeOutput`](/reference/fn/decode-output/) and [`Abi.decode`](/reference/abi/decode/)
 read them as typed values. By hand, a single `uint256` is one 32-byte word, which `BigInt`
 reads.
 
-```ts {13-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -104,7 +104,7 @@ test for it first.
 A call that reverts fails with an [`RpcError`](/reference/errors/rpc-error/#reasons) whose
 reason is `ExecutionReverted`.
 
-```ts {14-16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -152,7 +152,7 @@ The call to run. Every field is optional, and a call uses these:
 | `value` | `bigint` | wei sent with the call |
 | `gas` | `bigint` | a gas limit for the call |
 
-```ts {10-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -179,7 +179,7 @@ passed back: see [`TransactionRequest`](/rpc/types/transaction-request/#a-transa
 The block whose state the call runs on: a number, a tag (`"latest"`, `"earliest"`, `"pending"`,
 `"safe"`, `"finalized"`), or an object that names the block by hash.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -199,7 +199,7 @@ const supplyThen = Effect.gen(function* () {
 State the call pretends is on chain, per account: a balance, a nonce, code or storage slots.
 Nothing is written to the chain.
 
-```ts {7-9}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -220,7 +220,7 @@ Without the override, the same call fails on an account that does not hold the `
 Header fields the call pretends its block has: its number, its timestamp, its base fee and
 others.
 
-```ts {15-16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -261,7 +261,7 @@ The call runs code planted by the state override, in a block whose timestamp is
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them:
+method, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

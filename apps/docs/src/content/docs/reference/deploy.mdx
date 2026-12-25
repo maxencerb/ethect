@@ -3,11 +3,13 @@ title: Deployments (Deploy)
 description: A contract to deploy, as a function of its constructor's arguments. From signatures, from a JSON ABI or by hand, at an address the chain gives or at one known before.
 ---
 
+import { Case, Phase, Request, Requests } from '~/components/docs';
+
 A contract to deploy: its bytecode, and its constructor. Called with the constructor's
 arguments, it gives a [call](/reference/call/) with no address, which
 [`Tx.send`](/reference/tx/send/) sends.
 
-```ts {7-10,14}
+```ts
 import { Effect } from "effect";
 import { Deploy, Tx, type Address } from "@ethect/core";
 
@@ -24,14 +26,13 @@ const open = (token: Address.Address) =>
   deployVault(token, 100n).pipe(Tx.send, Effect.flatMap(Deploy.deployed));
 ```
 
-[Deploy a contract](/guides/deploy/) is the guide: errors, ether, one address on every chain,
-batches.
+[Deploy a contract](/guides/deploy/) is the guide, from `forge build` to the address.
 
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Deploy.parse(signatures, bytecode)`](#parse) | function | A contract to deploy, from signatures. |
 | [`Deploy.fromJson(abi, bytecode)`](#fromjson) | function | The same, from the JSON ABI a compiler gives. |
-| [`Deploy.make()(bytecode, constructor)`](#make) | function | The same, by hand, from the types of its arguments. |
+| [`Deploy.make(bytecode, constructor?)`](#make) | function | The same, by hand, from the types of its arguments. |
 | [`Deploy.deployed(receipt)`](#deployed) | function | The address of the contract a transaction deployed. |
 | [`Deploy.deterministic(salt)`](#deterministic) | function | The same deployment, at an address known before. |
 | [`Deploy.address(deployment)`](#address) | function | That address. No request. |
@@ -50,7 +51,7 @@ batches.
 
 A contract to deploy, from signatures.
 
-```ts {5-8}
+```ts
 import { Deploy } from "@ethect/core";
 
 declare const bytecode: string;
@@ -75,7 +76,7 @@ does not parse does not compile, and the message says why.
 The same, from a JSON ABI. Its constructor gives the arguments, and all its errors are those the
 deployment can revert with.
 
-```ts {12}
+```ts
 import { Deploy } from "@ethect/core";
 
 const abi = [
@@ -102,11 +103,11 @@ const deployVault = Deploy.fromJson(abi, bytecode);
 The same, by hand, as [`Fn.nonpayable`](/reference/fn/view/) defines a function. It ships neither
 a parser nor a reader of JSON ABIs.
 
-```ts {6-10}
+```ts
 import { Abi, Deploy, Err, type _ } from "@ethect/core";
 
 declare const bytecode: string;
-const CapIsZero = Err.make("CapIsZero", {});
+const CapIsZero = Err.make("CapIsZero");
 
 const deployVault = Deploy.make<[token: _, cap: _]>()(bytecode, {
   inputs: [Abi.address, Abi.uint256],
@@ -115,8 +116,10 @@ const deployVault = Deploy.make<[token: _, cap: _]>()(bytecode, {
 });
 ```
 
-- **The type argument** (optional) names the arguments, for the editor.
-- **`inputs`**: the [types](/reference/abi/types/) of the arguments.
+- **The first call** (optional) names the arguments, for the editor. Without names:
+  `Deploy.make(bytecode, { … })`.
+- **`inputs`** (optional): the [types](/reference/abi/types/) of the arguments. Left out, there are
+  none. Under names, it has to be there.
 - **`errors`** (optional): the [errors](/reference/err/) it reverts with.
 - **`payable`** (`boolean`, optional): whether it takes ether. Default `false`.
 - **Returns:** [`Deploy.Deploy`](#deploy).
@@ -125,7 +128,7 @@ const deployVault = Deploy.make<[token: _, cap: _]>()(bytecode, {
 
 The address of the contract a transaction deployed, from its receipt.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { type Call, Deploy, Tx } from "@ethect/core";
 
@@ -146,7 +149,7 @@ writes an address in its receipt, and nothing is there.
 
 The same deployment through [`factory`](#factory), at an address known before it is sent.
 
-```ts {11}
+```ts
 import { type Address, type Call, Deploy, Hash, Tx } from "@ethect/core";
 
 declare const deployVault: (
@@ -166,7 +169,16 @@ const open = (token: Address.Address) =>
   [`Call.Write`](/reference/call/#what-a-call-is) to the factory. `Tx.simulate` gives its address.
 
 The address follows from the salt, the bytecode and the arguments. The sender, the nonce and the
-ether change nothing of it. In the constructor, `msg.sender` is the factory.
+ether change nothing of it.
+
+- **In the constructor, `msg.sender` is the factory.** One that makes `msg.sender` the owner gives the
+  contract to the factory, for good. Pass the owner as an argument.
+- **Anyone can send it before you.** They get your contract, at your address, with your arguments.
+  Do not read `tx.origin` or the block in such a constructor: whoever sends it chooses them.
+- **It goes in a wallet's batch**, before the calls that use the contract. A plain deployment
+  [does not](#behavior).
+- **With ether, further down a list, run [`Tx.simulate`](/reference/tx/simulate/) first.** On a chain
+  without the factory it fails, and the ether would go to an empty address.
 
 ## address
 
@@ -176,6 +188,9 @@ Where a deterministic deployment puts its contract, whether it is there or not. 
 - **Returns:** `Effect<Address.Address, AbiError>`. It fails when an argument does not encode, or
   when the salt is not 32 bytes.
 
+It is the last 20 bytes of
+`keccak256(0xff ‖ factory ‖ salt ‖ keccak256(bytecode ‖ arguments))`.
+
 For another factory, [`Address.fromCreate2`](/reference/primitives/address/#fromcreate2) takes the
 address of the factory and the hash of the [init code](#initcode).
 
@@ -183,7 +198,7 @@ address of the factory and the hash of the [init code](#initcode).
 
 The address of a deterministic deployment when its contract is there. It is one `eth_getCode`.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Deploy } from "@ethect/core";
 
@@ -205,6 +220,37 @@ list is looked at: such a chain takes a deployment further down as a call to an 
 nothing is deployed. [`Tx.simulate`](/reference/tx/simulate/) fails there, before anything is sent,
 and `find` tells afterwards.
 
+Behind several nodes, one may not have the block yet: `find` right after a send can say
+`NotDeployed`. [`address`](#address) gives the same address with no request, and the receipt says
+that the transaction succeeded.
+
+## The block a contract was deployed at
+
+No node says it. The block is searched for, with about 25 `eth_getCode`: the code is there from
+that block on.
+
+```ts
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const deployedAt = (contract: Address.Address) =>
+  Effect.gen(function* () {
+    let first = 0n;
+    let last = yield* Eth.blockNumber();
+    if ((yield* Eth.getCode(contract, last)) === "0x") return undefined;
+    while (first < last) {
+      const middle = (first + last) / 2n;
+      if ((yield* Eth.getCode(contract, middle)) === "0x") first = middle + 1n;
+      else last = middle;
+    }
+    return first;
+  });
+```
+
+It needs a node that keeps old state, an archive node: any other fails on an old block. For a
+contract of your own, keep the `blockNumber` of the receipt.
+
 ## initCode
 
 The init code of a deployment: the bytecode, then the arguments. It is the data of the
@@ -221,7 +267,9 @@ one Foundry uses, and the one [EIP-7997](https://eips.ethereum.org/EIPS/eip-7997
 chain to have.
 
 Every chain of [`@ethect/core/chains`](/reference/chains/) has it, with the code the EIP gives.
-So does anvil when it starts. On any other chain, [`find`](#find) tells.
+So does anvil when it starts. On any other chain, `Tx.send` fails with
+[`TxNoContract`](/reference/tx/failures/#txnocontract). `new Savings{salt: salt}(…)` in a script of
+Foundry goes through it too, and gives the same address.
 
 ## Deploy
 
@@ -240,7 +288,7 @@ A contract to deploy. It is a function of the constructor's arguments, and gives
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `data` | `Fn.Data` | the constructor and its arguments, with the `bytecode` |
+| `data` | `Call.CreationData` | the constructor and its arguments, an `Fn.Data`, with the `bytecode` |
 | `value` | `bigint`, optional | wei for a payable constructor, set by [`Tx.value`](/reference/tx/options/#value) |
 
 Sent, it gives a receipt. [Simulated](/reference/tx/simulate/), it gives the code the contract is
@@ -270,10 +318,26 @@ What `deployed` and `find` fail with.
 | `receipt` | [`Receipt`](/rpc/types/receipt/), optional | from `deployed`: the receipt that names no contract |
 | `message` | `string` | which of the two, and what to do |
 
+## Reverted without data
+
+Two mistakes make a deployment revert with nothing, and the message names them:
+
+```text wrap
+a deployment reverted without data: is it the creation bytecode, and does the constructor take ether?
+```
+
+- **The runtime bytecode in place of the creation one.** Foundry has them under `bytecode` and
+  `deployedBytecode`, and a deployment takes the first.
+- **Ether for a constructor that takes none.** The message asks it only when ether was sent.
+
+A `require` with no message in the constructor reverts with nothing too.
+
 ## Behavior
 
 - **A bytecode that is none fails where the deployment is used**, with an `AbiError` that says
-  why: no `0x`, not hex, empty as that of an interface, or a library that is not linked.
+  why: no `0x`, not hex, a line break at its end, empty as that of an interface, or a library that
+  is not linked. An artifact of Foundry has the string under `bytecode`, then
+  `object`.
 - **The factory hides why a constructor reverted.** The node is then asked for the code at the
   address, and to run the same call again with a state override: in place of the factory's code,
   one that passes the error on. The sender, the factory and the address of the contract are those
@@ -283,6 +347,32 @@ What `deployed` and `find` fail with.
   said, for a contract too large for example.
 - **A constructor is `payable` or not.** An ABI whose constructor is `view` or `pure` fails where
   the deployment is used, as a bytecode that is none does.
+- **A constructor that reverts stops before the signature**, with a key of your own. A wallet may
+  sign it all the same, and it then reverts in a block: run
+  [`Tx.simulate`](/reference/tx/simulate/) first.
 - **A plain deployment goes in no batch of a wallet.** [`Tx.plan`](/reference/tx/plan/) gives it a
-  step of its own. A signer that deploys nothing refuses a list that has one, before any of it goes
+  step of its own, with a signature of its own. Under `batch: "atomic"` the list is refused with
+  `TxUnsupported`, whose reason is `Creation`, and nothing is signed. A signer that deploys nothing refuses a list that has one, before any of it goes
   out.
+
+## Requests
+
+A deployment is a transaction with no `to`. Its data is the bytecode, then the arguments, encoded
+as those of a function. The node runs it, and what it returns is the code of the contract.
+
+<Requests>
+  <Phase when="`deployVault(token, cap).pipe(Tx.send)`, with a local key">
+    <Request to="node">the fees, the nonce</Request>
+    <Request to="node" method="eth_estimateGas">the constructor runs here first: a revert stops before the signature</Request>
+    <Request to="node" method="eth_sendRawTransaction">no `to`. `data` is `bytecode ‖ abi(token, cap)`</Request>
+    <Request to="node" method="eth_getTransactionReceipt">`contractAddress` is what `Deploy.deployed` gives</Request>
+  </Phase>
+  <Phase when="the same through `Deploy.deterministic(salt)`">
+    <Request to="node">the same requests. `to` is the factory, and `data` is `salt ‖ bytecode ‖ abi(token, cap)`</Request>
+    <Case when="it reverts: the factory never says why">
+      <Request to="node" method="eth_getCode(address)">there is code: `AlreadyDeployed`</Request>
+      <Request to="node" method="eth_call">none: the same call, the factory's code overridden by one that passes the error on</Request>
+      <Request to="node" method="eth_call">no error came: the constructor alone, for what the node says of a contract too large</Request>
+    </Case>
+  </Phase>
+</Requests>

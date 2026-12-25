@@ -11,7 +11,7 @@ the `Layer` a program is provided with. [`Transport.bare`](#bare) gives the tran
 
 ## Usage
 
-```ts {8-11}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport } from "@ethect/core";
@@ -33,22 +33,25 @@ const supply = await Erc20(USDC)
 a node, for a chain to come: `base.pipe(Transport.http(url))` is Base, reached at that URL.
 Forgetting the chain does not compile.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 
 const block = Call.blockNumber.pipe(
   // nothing says which chain the node is on
   // @ts-expect-error
   Effect.provide(Transport.http("https://base.example")),
+  Effect.provide(FetchHttpClient.layer),
 );
 ```
 
 ### A chain alone
 
-A chain given without a transport is asked over HTTP, at its first public URL.
+A chain given without a transport is asked over HTTP, at its first public URL: a node that somebody
+else runs. The hover of the chain names it: `mainnet` is read at ethereum.reth.rs.
 
-```ts {6-9}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -68,7 +71,7 @@ A public URL is rate limited: it is for trying something. `anvil` is
 Over a socket, the layer also provides
 [`Subscriptions`](/reference/transport/#subscriptions).
 
-```ts {6-8}
+```ts
 import { Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
@@ -85,7 +88,7 @@ const Live = Transport.layer(
 [`Transport.fallback`](/reference/transport/fallback/) and its siblings make one transport of
 several. They pipe into a chain like any other.
 
-```ts {6-11}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -108,20 +111,26 @@ that reads no contract, a send, a plain request such as [`Eth.getBalance`](/rpc/
 a signature checked with [`Signature.verify`](/reference/signature/verify/), it ships none of
 the code that reads. For a program that picks its reader, it is what the reader is merged with.
 
-```ts {7,10,13}
+```ts
 import { Layer } from "effect";
 import { Call, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import type { Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 
 declare const key: Redacted.Redacted<string>;
 const node = mainnet.pipe(Transport.http("https://rpc.example"));
 
 // sends and plain requests: no reader is shipped
-export const Lean = Layer.merge(Signer.privateKey(key), Transport.bare(node));
+export const Lean = Layer.merge(
+  Signer.privateKey(key),
+  Transport.bare(node),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // reads one eth_call each: no multicall is shipped
-export const Direct = Layer.merge(Transport.bare(node), Call.direct);
+export const Direct = Layer.merge(Transport.bare(node), Call.direct).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 A read on `Transport.bare` alone does not compile: its type asks for
@@ -138,8 +147,8 @@ A read on `Transport.bare` alone does not compile: its type asks for
 
 A layer that provides `Transport` and [`Call.Reader`](/reference/call/reader/), the reader that
 batches, and `Subscriptions` when the transport of the chain can push. `Transport.bare` gives
-the same without `Call.Reader`. It needs what that transport needs: an `HttpClient` for a chain alone and for
-[`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
+the same without `Call.Reader`. It needs what that transport needs: an `HttpClient` for a chain alone
+and for [`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
 [`Transport.webSocket`](/reference/transport/web-socket/).
 
 ## Parameters
@@ -205,13 +214,26 @@ time, as the [diagram](#under-the-hood) shows.
   `Transport.bare` ships none of it: a program that reads no contract is smaller on it.
 - **Built where it is provided.** As every layer: provide it once, around the whole program.
   See [Transports](/guides/transports/#provide-it-once).
+- **On Cloudflare Workers, provide it in each request.** A Worker that is done with a request stops
+  what the request had asked, its timers too. A socket opened in one is of no use to another.
+
+  With one runtime for all of them, a request that is cut leaves without an answer what others share
+  with it: its question about the chain, its reads of a function that has a
+  [rule](/reference/call/caching/), and the [new blocks](/reference/block/).
+
+  Whoever joined them may wait for nothing. After five seconds nobody joins them any more, and the
+  next request asks again. A batch with a `window` that the request had opened leaves with the next
+  call.
+
+  The next send of an account notices one whose request was cut
+  [after seven seconds](/reference/signer/nonces/#a-send-that-its-server-stopped), and goes on.
 
 ## Errors
 
 | Error | When |
 | --- | --- |
 | `TransportUnknownChain`, from the layer | the chain has no transport and no public URL, or `Transport.http` or `Transport.webSocket` was given a URL that is absent or cannot be read |
-| `TransportError`, reason `WrongChain`, from every request | the node is on another chain. The reason has both ids, `expected` and `actual`, and the message says them: `The transport base.example given for chain 8453 is on chain 1` |
+| `TransportError`, reason `WrongChain`, from every request | the node is on another chain. The reason has both ids, `expected` and `actual`, and the message says them: `The transport base.example given for Base (chain 8453) is on chain 1` |
 
 The first is a mistake in what the program was given, and is in the type of the layer:
 `Layer.orDie` removes it from there. The second is in the type of every request already.

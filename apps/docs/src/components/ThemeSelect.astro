@@ -2,24 +2,22 @@
 // Colour-scheme switch: three buttons (light, dark, system) in one pill. It keeps Starlight's
 // storage contract (`localStorage['starlight-theme']`, empty for "system") so the inline
 // ThemeProvider script in <head> still restores the choice before first paint.
-import PeakIcon from './PeakIcon.astro';
+import PeakIcon from "./PeakIcon.astro";
 
 const options = [
-  { value: 'light', icon: 'sun', label: Astro.locals.t('themeSelect.light') },
-  { value: 'dark', icon: 'moon', label: Astro.locals.t('themeSelect.dark') },
-  { value: 'auto', icon: 'system', label: Astro.locals.t('themeSelect.auto') },
+  { value: "light", icon: "sun", label: Astro.locals.t("themeSelect.light") },
+  { value: "dark", icon: "moon", label: Astro.locals.t("themeSelect.dark") },
+  { value: "auto", icon: "system", label: Astro.locals.t("themeSelect.auto") },
 ] as const;
 ---
 
-<ethect-theme-switch role="group" aria-label={Astro.locals.t('themeSelect.accessibleLabel')}>
-  {
-    options.map(({ value, icon, label }) => (
-      <button type="button" data-theme-value={value} aria-pressed="false" title={label}>
-        <PeakIcon name={icon} size={17} />
-        <span class="sr-only">{label}</span>
-      </button>
-    ))
-  }
+<ethect-theme-switch role="group" aria-label={Astro.locals.t("themeSelect.accessibleLabel")}>
+  {options.map(({ value, icon, label }) => (
+    <button type="button" data-theme-value={value} aria-pressed="false" title={label}>
+      <PeakIcon name={icon} size={17} />
+      <span class="sr-only">{label}</span>
+    </button>
+  ))}
 </ethect-theme-switch>
 
 {/* Inlined so the pressed state is right on first paint, before the module script loads. */}
@@ -27,59 +25,61 @@ const options = [
   (() => {
     let stored = null;
     try {
-      stored = localStorage.getItem('starlight-theme');
+      stored = localStorage.getItem("starlight-theme");
     } catch {}
-    const theme = stored === 'light' || stored === 'dark' ? stored : 'auto';
-    for (const button of document.querySelectorAll('ethect-theme-switch button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.themeValue === theme));
+    const theme = stored === "light" || stored === "dark" ? stored : "auto";
+    for (const button of document.querySelectorAll("ethect-theme-switch button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.themeValue === theme));
     }
   })();
 </script>
 
 <script>
-  type Theme = 'auto' | 'dark' | 'light';
+  type Theme = "auto" | "dark" | "light";
 
-  const STORAGE_KEY = 'starlight-theme';
-  const systemLight = matchMedia('(prefers-color-scheme: light)');
+  const STORAGE_KEY = "starlight-theme";
+  const systemLight = matchMedia("(prefers-color-scheme: light)");
 
-  const parse = (value: unknown): Theme => (value === 'dark' || value === 'light' ? value : 'auto');
+  const parse = (value: unknown): Theme => (value === "dark" || value === "light" ? value : "auto");
 
   function load(): Theme {
     try {
       return parse(localStorage.getItem(STORAGE_KEY));
     } catch {
-      return 'auto';
+      return "auto";
     }
   }
 
   function apply(theme: Theme, persist: boolean) {
     document.documentElement.dataset.theme =
-      theme === 'auto' ? (systemLight.matches ? 'light' : 'dark') : theme;
-    for (const button of document.querySelectorAll<HTMLButtonElement>('ethect-theme-switch button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.themeValue === theme));
+      theme === "auto" ? (systemLight.matches ? "light" : "dark") : theme;
+    for (const button of document.querySelectorAll<HTMLButtonElement>(
+      "ethect-theme-switch button",
+    )) {
+      button.setAttribute("aria-pressed", String(button.dataset.themeValue === theme));
     }
     if (!persist) return;
     try {
-      localStorage.setItem(STORAGE_KEY, theme === 'auto' ? '' : theme);
+      localStorage.setItem(STORAGE_KEY, theme === "auto" ? "" : theme);
     } catch {
       /* storage unavailable (private mode): the choice lasts for this page only */
     }
   }
 
-  systemLight.addEventListener('change', () => apply(load(), false));
-  window.addEventListener('pageshow', (event) => {
+  systemLight.addEventListener("change", () => apply(load(), false));
+  window.addEventListener("pageshow", (event) => {
     if (event.persisted) apply(load(), false);
   });
 
   class EthectThemeSwitch extends HTMLElement {
     connectedCallback() {
       apply(load(), false);
-      for (const button of this.querySelectorAll<HTMLButtonElement>('button')) {
-        button.addEventListener('click', () => apply(parse(button.dataset.themeValue), true));
+      for (const button of this.querySelectorAll<HTMLButtonElement>("button")) {
+        button.addEventListener("click", () => apply(parse(button.dataset.themeValue), true));
       }
     }
   }
-  customElements.define('ethect-theme-switch', EthectThemeSwitch);
+  customElements.define("ethect-theme-switch", EthectThemeSwitch);
 </script>
 
 <style>
@@ -113,7 +113,7 @@ const options = [
     color: var(--ethect-heading);
   }
 
-  button[aria-pressed='true'] {
+  button[aria-pressed="true"] {
     background: var(--peak-paper);
     color: var(--peak-action);
     box-shadow: inset 0 0 0 1px var(--ethect-border);
@@ -127,7 +127,7 @@ const options = [
   }
 
   @media (forced-colors: active) {
-    button[aria-pressed='true'] {
+    button[aria-pressed="true"] {
       border: 2px solid Highlight;
     }
   }

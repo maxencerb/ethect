@@ -4,13 +4,16 @@
  * what was submitted into a block, and {@link send} is the three together.
  * {@link estimate} says what they cost, before anything is sent.
  * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
- * {@link receipt} says where one transaction stands now, without waiting, and
- * {@link isOutcome} whether a failed wait said how it ended.
+ * {@link sendOnce} sends once under a key, whatever happens to the program.
+ * {@link receipt} says where one transaction stands now, without waiting,
+ * {@link isOutcome} whether a failed wait said how it ended, and {@link isUnsent} whether a failed
+ * send sent nothing.
  */
-import type { Context, Duration, Effect, Schema } from "effect";
+import type { Cause, Context, Duration, Effect, Schema } from "effect";
 import type { Sidecar } from "../blob/sidecar.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Fn from "../contract/Fn.ts";
+import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { CodecError } from "../errors/CodecError.ts";
 import type * as RpcError from "../errors/RpcError.ts";
@@ -26,31 +29,34 @@ import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
+import type { Signed } from "../signer/Signer.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import { GasMargin as gasMargin } from "../signer/local/gasMargin.ts";
 import type * as Transport from "../transport/service.ts";
-import type {
-  TxDropped,
-  TxLost,
-  TxNoContract,
-  TxPartial,
+import {
+  type TxDropped,
+  type TxLost,
+  type TxNoContract,
+  type TxPartial,
   TxReverted,
-  TxUnsupported,
+  type TxUnexplained,
+  type TxUnsupported,
 } from "./errors.ts";
 import { schema as pending } from "./json.ts";
+import { txRevertedOf } from "./schemas.ts";
 
 export {
   isOutcome,
   TxDropped as Dropped,
   TxLost as Lost,
   TxNoContract as NoContract,
+  TxOnceError as OnceError,
   TxPartial as Partial,
-  TxReverted as Reverted,
   TxUnexplained as Unexplained,
   TxUnsupported as Unsupported,
 } from "./errors.ts";
 export { estimate } from "./estimate.ts";
-export { fromJson, toJson } from "./json.ts";
+export { fromJson, id, toJson } from "./json.ts";
 export type { Receipt } from "../rpc/shapes/chain/Receipt.ts";
 export {
   batch,
@@ -60,16 +66,20 @@ export {
   fields,
   from,
   sync,
+  timeout,
   value,
 } from "./options.ts";
 export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
 export { cancel, speedUp } from "./replace.ts";
+export { forget, sendOnce } from "./once.ts";
+export { Once } from "./once/service.ts";
 export { send } from "./send.ts";
 export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
+export { isUnsent } from "./unsent.ts";
 export { wait } from "./wait.ts";
 
 /**
@@ -122,8 +132,11 @@ export interface Fields {
 
 /** Who the cost is for, and what is already decided of the transactions. */
 export interface EstimateOptions {
-  /** The sender of every call. Default the one of `Tx.from`, else the zero address. */
-  readonly from?: Address.Address;
+  /**
+   * The sender of every call. Default the one of `Tx.from`, else the first account of the signer.
+   * With it here, no signer is needed.
+   */
+  readonly from?: Address.Address | undefined;
   /** Fields for every transaction, or one set per call. What is set is kept as it is. */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
@@ -167,6 +180,33 @@ export interface PlanOptions {
   readonly from?: Address.Address;
 }
 
+/**
+ * What is done with each transaction once it is signed, and before its bytes leave: a key of the
+ * options of {@link send}, {@link submit}, {@link speedUp} and {@link cancel}. A program that saves
+ * them here can say after a crash what may have been sent, and send the same bytes again: they are
+ * mined once.
+ *
+ * When it fails, that transaction is not sent, its nonce is free again, and the send fails with the
+ * same failure. After others of a list went out, that is a {@link Partial}, which says which.
+ *
+ * It takes a signer that signs here, one with a key. A wallet sends by itself: the send fails with
+ * {@link Unsupported}, reason `Signing`, before anything is asked.
+ */
+export interface OnSigned<E = never, R = never> {
+  readonly onSigned?: (
+    signed: Signed,
+    of: {
+      /** The place of its call in the list that was given: of the first one, for a batch. */
+      readonly call: number;
+      /**
+       * `raise` makes the same call as what waits at that nonce, for more. `cancel` makes none: what
+       * {@link cancel} sends, and a {@link speedUp} after it.
+       */
+      readonly kind: "send" | "raise" | "cancel";
+    },
+  ) => Effect.Effect<unknown, E, R>;
+}
+
 /** What a step is submitted with. */
 export interface SubmitOptions {
   readonly from?: Address.Address;
@@ -179,6 +219,11 @@ export interface SubmitOptions {
    * A list of another length than the calls is a {@link Unsupported} `Signing`.
    */
   readonly fields?: Fields | ReadonlyArray<Fields>;
+  /**
+   * How long it may take, a wallet's prompt included. No limit by default. Giving up takes nothing
+   * back: the failure says what may have left. See {@link timeout}.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /**
@@ -187,14 +232,27 @@ export interface SubmitOptions {
 export interface SubmitCallsOptions extends SubmitOptions, Pick<PlanOptions, "batch"> {}
 
 /** How long to wait, and what a revert may be. */
-export interface WaitOptions<Errors extends Constructors = readonly []> {
+export interface WaitOptions<
+  Errors extends Constructors = readonly [],
+  Calls extends Sendable | ReadonlyArray<Sendable> = readonly [],
+> {
   /** How deep the transactions must be. Default `1`: in a block. */
   readonly confirmations?: number | "safe" | "finalized";
-  /** The custom errors a revert may be. `Err.of(calls)` gives those of the calls. */
+  /**
+   * The calls that were submitted. A revert is read with the errors they declare, and the failure
+   * names the one that reverted, as that of {@link send} does.
+   */
+  readonly calls?: Calls;
+  /** The custom errors a revert may be, where the calls are not at hand. With them, these too. */
   readonly errors?: Errors;
+  /**
+   * How long to wait. No limit by default. Then it fails with a {@link Lost} `TimedOut`, whose
+   * `pending` can be waited for again.
+   */
+  readonly timeout?: Duration.Input;
 }
 
-/** What {@link speedUp} and {@link cancel} pay. */
+/** What {@link speedUp} and {@link cancel} pay, and how long they may take. */
 export interface ReplaceOptions {
   /** The most paid for a unit of gas, tip included, in wei. No limit by default. */
   readonly limit?: bigint;
@@ -203,6 +261,11 @@ export interface ReplaceOptions {
    * what the node suggests when that is more.
    */
   readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
+  /**
+   * How long it may take. No limit by default. Then it fails with a {@link Lost} `TimedOut`: its
+   * `pending` has what was sent before, and what may have left in its place. See {@link timeout}.
+   */
+  readonly timeout?: Duration.Input;
 }
 
 /** What a revert may be, for {@link receipt}: it reads a receipt once, and waits for nothing. */
@@ -220,6 +283,54 @@ export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
    */
   readonly sync?: Duration.Input;
 }
+
+/** The options of a send, but for `sync`: what was sent is written before it is waited for. */
+export interface SendOnceOptions<R = never> extends Omit<SendOptions, "sync"> {
+  /** What the payment is called in the {@link Once}: an invoice, an order. One key is one payment. */
+  readonly key: string;
+  /**
+   * Run with what was sent once it is under the key, and before the wait: a page shows its hash. Each
+   * call that finds it there runs it again, after a reload for one.
+   *
+   * It is no part of the payment, which is on its way already. So it does not fail: say what a failure
+   * of yours is worth, with `Effect.ignore` for one. The wait begins when it ends, and a `timeout`
+   * counts it.
+   *
+   * It is not run while nobody knows that something was sent: a wallet was asked for a batch, and did
+   * not answer.
+   */
+  readonly onSent?: (sent: Pending) => Effect.Effect<unknown, never, R>;
+}
+
+/**
+ * A call that can be sent: a write, a deployment, raw bytes, or ether alone. A call that only reads
+ * is an effect, and no effect is one of these.
+ */
+export type Sendable = (
+  | Call.Call<any, any, any>
+  // named beside the calls: one whose mutability is a type parameter is a call to send too
+  | Call.Write<any, any, any, any>
+  | Call.Creation<any, any, any>
+) & {
+  readonly [Effect.TypeId]?: "This call only reads: run it with yield*, or give it to Tx.simulate";
+};
+
+/** A call that can be simulated: one that can be sent, or one that only reads. */
+export type Simulatable = Sendable | Call.Call<any, any, any>;
+
+/** The errors that calls declare, and revert with: those of one call, or of each in a list. */
+export type Reverts<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) extends infer U
+  ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+    ? E
+    : never
+  : never;
+
+/** What the types of your own in calls fail with (`Abi.mapOrFail`): none for those of `Abi`. */
+export type Fails<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) extends infer U
+  ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+    ? F
+    : never
+  : never;
 
 /**
  * One thing to sign, as `plan` decided it. An open union: other kinds of step can join it.
@@ -243,7 +354,7 @@ export declare namespace Step {
  * What a signer answered. Plain data: it can be stored, and waited for later.
  * {@link toJson} writes it as text and {@link fromJson} reads it back,
  * {@link fromSigned} makes one of a transaction that was signed and not sent, and
- * {@link pendingSchema} is its schema, for a field of data of one's own.
+ * `Tx.Pending` is its schema too, for a field of data of one's own.
  */
 export type Pending = Transactions | Handle;
 
@@ -310,11 +421,19 @@ export interface Handle {
   readonly hashes?: ReadonlyArray<Hash.Hash>;
   readonly from: Address.Address;
   readonly chainId: number;
+  /**
+   * What was signed, as text that its signer reads: with it, the very same thing is sent again, and
+   * runs once. A smart account writes its operation there, for `UserOperation.send`. Keep
+   * it as you keep a signed cheque: who has it can send it. They cannot change it. The first one of
+   * a key that is upgraded (EIP-7702) also holds the authorization, which can be used alone.
+   */
+  readonly signed?: string;
 }
 export declare namespace Handle {
   /**
-   * Where a handle stands, as its signer says. It gives hashes: the receipts are the node's to
-   * give.
+   * Where a handle stands, as its signer says. It gives hashes, and the wait asks the node for
+   * their receipts. A signer that has just read some gives them too, as `receipts`: those are not
+   * asked for again, unless the wait is for more blocks on top.
    *
    * A signer that knows more of a revert than its receipts tell says it. `call` is the index of
    * the call that reverted, among those submitted, from 0. `data` is what that call alone
@@ -326,9 +445,15 @@ export declare namespace Handle {
    * in a sentence with no period, as when the paymaster of a smart account could not take its due.
    * `data` is then what that reverted with, and `call` is not read.
    *
-   * `"dropped"` says that the calls will never be made, and that the signer proved it on the
-   * chain: something else took the nonce of a user operation, or of a Safe transaction. A signer
-   * that only gave up on them fails with `SignerError` `UnknownBatch`: they may still be mined.
+   * `"Dropped"` says that the calls will never be made, and that the signer proved it on the
+   * chain: something else took the nonce of a user operation, or of a Safe transaction, or deployed
+   * the account that the operation was to deploy. A signer that only gave up on them fails with
+   * `SignerError` `UnknownBatch`: they may still be mined.
+   *
+   * `replacedBy` is the transaction that took their place. A reorg can undo it, so `Tx.wait` asks
+   * the signer again for 15 seconds, and until that transaction is as deep as `confirmations`, with
+   * a block on top of its own. A signer that names none, since its proof is no transaction, answers
+   * for the depth itself.
    *
    * `logs` says which logs of its transaction are of these calls, for a signer whose calls share
    * a transaction with those of others, as in the bundle of a smart account: from the index
@@ -336,26 +461,28 @@ export declare namespace Handle {
    * receipt with those alone.
    */
   type Status =
-    | { readonly _tag: "pending" }
+    | { readonly _tag: "Pending" }
     | {
-        readonly _tag: "included";
+        readonly _tag: "Included";
         readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly receipts?: ReadonlyArray<Shape.Receipt>;
         readonly logs?: { readonly from: number; readonly to: number };
       }
     | {
-        readonly _tag: "reverted";
+        readonly _tag: "Reverted";
         readonly hashes: ReadonlyArray<Hash.Hash>;
+        readonly receipts?: ReadonlyArray<Shape.Receipt>;
         readonly call?: number;
         readonly data?: Hex.Hex;
         readonly undone?: string;
         readonly logs?: { readonly from: number; readonly to: number };
       }
-    | { readonly _tag: "dropped" };
+    | { readonly _tag: "Dropped"; readonly replacedBy?: Hash.Hash };
 }
 
-/** The type of {@link pendingSchema}, under a name: the types built on it stay short. */
-export interface pendingSchema extends Schema.Codec<Pending, pendingSchema.Encoded> {}
-export declare namespace pendingSchema {
+export declare namespace Pending {
+  /** The type of the schema, under a name: the types built on it stay short. */
+  interface Codec extends Schema.Codec<Pending, Encoded> {}
   /**
    * A {@link Pending} as JSON data: each `bigint` a hex quantity, each address in its
    * EIP-55 form, each count a number. A key set to `undefined` is read as absent.
@@ -380,6 +507,7 @@ export declare namespace pendingSchema {
         readonly hashes?: ReadonlyArray<string> | undefined;
         readonly from: string;
         readonly chainId: number;
+        readonly signed?: string | undefined;
       };
   /** A signed authorization, as JSON data. */
   interface Authorization {
@@ -417,7 +545,7 @@ export declare namespace pendingSchema {
 /**
  * Schema: reads and writes a {@link Pending}: it decodes JSON data to a pending and encodes one to
  * the data {@link toJson} writes as text. For a pending in data a framework keeps, such as the
- * arguments of a command or a message: `Schema.Struct({ pending: Tx.pendingSchema })`.
+ * arguments of a command or a message: `Schema.Struct({ pending: Tx.Pending })`.
  *
  * - **Encoding** writes each `bigint` as a hex quantity, each address in its EIP-55 form, and the
  *   nonces and the chain id as numbers. A key set to `undefined` is left out.
@@ -425,7 +553,7 @@ export declare namespace pendingSchema {
  *   `JSON.stringify` wrote of a pending before one held its fees. A key it does not know is
  *   left out.
  */
-export const pendingSchema: pendingSchema = pending;
+export const Pending: Pending.Codec = pending;
 
 /**
  * The reason of a revert as its Schema encodes it: under its tag, the fields of a custom error or
@@ -448,8 +576,73 @@ export interface RevertedEncoded {
   readonly cause?: RpcError.Encoded | { readonly _tag: "TransportError"; readonly message: string };
 }
 
+/** A call that reverted: what `new Tx.Reverted` gives, and `Tx.send` fails with. */
+export interface Reverted<out E = unknown> extends Cause.YieldableError {
+  readonly _tag: "TxReverted";
+  /** Why, as one of the errors given, as a plain revert, or that it is not sure. */
+  readonly reason: E | Revert.Revert | TxUnexplained;
+  /** Which call, when it is known. */
+  readonly call?: number;
+  /** Empty when nothing was sent. */
+  readonly receipts: ReadonlyArray<Shape.Receipt>;
+  /**
+   * Set when it was mined and ran out of gas: run again, it fails with the gas it had, and
+   * passes with more. `reason` is then a revert with no data. Or it passes when it is run again,
+   * and its receipt says that it used all its gas: `reason` is then a `Tx.Unexplained`.
+   */
+  readonly outOfGas?: true;
+  /**
+   * Set when the calls were undone and none is known to have reverted: what undid them, in a
+   * sentence. The paymaster of a smart account may fail to take its due after the calls. `reason`
+   * is then what that reverted with, and `call` is absent. Or an account without code was sent a
+   * batch: its receipt is a success, and none of the calls ran.
+   */
+  readonly undone?: string;
+  /**
+   * What the node said of a call that failed and did not revert, such as one
+   * that ran out of gas, of a revert in words and no data, or why a transaction could not be run
+   * again.
+   */
+  readonly cause?: Transport.Error;
+}
+
+/**
+ * Error: a call reverted: on chain, or before anything was sent. Its message names the call where
+ * it is known, and `Call.callOf` gives it: from `Tx.send`, `Tx.submit` and `Tx.simulate`. A wallet
+ * that runs several calls as one does not say which reverted, and the message names none.
+ * `Tx.wait` names it when it is given the `calls`, and says its place alone otherwise.
+ *
+ * It is no Schema. `Err.schema(Tx.Reverted)` is its Schema, which reads every reason as a plain
+ * revert: a custom error is known by its class, so it has to be listed, with
+ * `Tx.Reverted.schema`. `new` checks nothing, and never throws.
+ */
+export const Reverted: {
+  new <E = unknown>(fields: {
+    readonly reason: E | Revert.Revert | TxUnexplained;
+    readonly call?: number;
+    readonly receipts: ReadonlyArray<Shape.Receipt>;
+    readonly outOfGas?: true;
+    readonly undone?: string;
+    readonly cause?: Transport.Error;
+  }): Reverted<E>;
+  readonly prototype: Reverted<any>;
+  /**
+   * The Schema of a revert whose reason is one of these errors, a plain revert or `Tx.Unexplained`:
+   * the errors are given as Schemas, `Err.schema(EnforcedPause)`, so that sending ships none of the
+   * machinery of custom errors. Read back, it is a `Tx.Reverted`, and its reason an instance of
+   * its class. A reason the list does not name is written as `Revert.Unknown`, with its revert
+   * data.
+   */
+  schema<const Errors extends ReadonlyArray<Schema.Top>>(
+    errors: Errors,
+  ): RevertedSchema<Errors[number]["Type"]>;
+  // The Schema is put on the class here: a program that sends and never names this one ships none.
+} = Object.assign(TxReverted, {
+  schema: (errors: ReadonlyArray<Schema.Top>) => txRevertedOf(errors) as never,
+});
+
 /** The Schema of a {@link Reverted} whose reason is one of `E`, or a plain revert. */
-export interface RevertedSchema<E> extends Schema.Codec<TxReverted<E>, RevertedEncoded> {}
+export interface RevertedSchema<E> extends Schema.Codec<Reverted<E>, RevertedEncoded> {}
 
 /**
  * Everything sending can fail with. `E` is the errors the calls declare, `F` what a type of
@@ -457,7 +650,7 @@ export interface RevertedSchema<E> extends Schema.Codec<TxReverted<E>, RevertedE
  */
 export type Failure<E, F = never> =
   | SignerRejected
-  | TxReverted<E>
+  | Reverted<E>
   | TxDropped
   | TxLost
   | TxUnsupported
@@ -500,14 +693,30 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
  */
 export const GasMargin: Context.Reference<number> = gasMargin;
 
+/**
+ * `Options` as they were given, `O`: the parameter of a function whose result depends on what is in
+ * them. What is no option is refused, at any depth. A `from` that may be left out is not one that
+ * is there: the signer is needed then.
+ */
+export type Given<Options, O> = Options &
+  // of each option that may be given, where one of several is
+  (O extends Options
+    ? {
+        readonly [K in keyof O]: K extends keyof Options
+          ? K extends "from" | "method" | "metadata"
+            ? O[K]
+            : unknown
+          : never;
+      }
+    : O);
+
 /** How calls are simulated. */
 export interface SimulateOptions {
   /**
-   * The sender of every call: give it. Without one, here or in a `Tx.from` around the program, it
-   * is the zero address. That one holds tokens sent there to burn them: a transfer of WETH it
-   * could pay gives `true`, and reverts for your user.
+   * The sender of every call. Default the one of `Tx.from`, else the first account of the signer,
+   * as for `Tx.send`. With it here, no signer is needed.
    */
-  readonly from?: Address.Address;
+  readonly from?: Address.Address | undefined;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
   /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
@@ -533,10 +742,7 @@ export interface SimulateOptions {
  * What simulated calls did. `Unmeasured` is what `gas` is when the node measured nothing:
  * `never` where `"simulateV1"` is named, since every call is then measured.
  */
-export interface Simulation<
-  C extends ReadonlyArray<Call.Call<any, any, any>>,
-  Unmeasured = undefined,
-> {
+export interface Simulation<C extends ReadonlyArray<unknown>, Unmeasured = undefined> {
   /** What each call returned, typed by its function. Raw bytes give the bytes returned. */
   readonly results: {
     readonly [I in keyof C]: C[I] extends { readonly data: Fn.Data<infer A, any, any, any> }
@@ -548,10 +754,7 @@ export interface Simulation<
 }
 
 /** How calls are previewed. */
-export interface PreviewOptions<Metadata extends boolean = boolean> extends Omit<
-  SimulateOptions,
-  "method"
-> {
+export interface PreviewOptions extends Omit<SimulateOptions, "method"> {
   /** Whose balances and approvals are read. Default: the sender. */
   readonly account?: Address.Address;
   /**
@@ -560,7 +763,7 @@ export interface PreviewOptions<Metadata extends boolean = boolean> extends Omit
    */
   readonly tokens?: ReadonlyArray<Address.Address>;
   /** Also reads the `symbol` and the `decimals` of the tokens, in the same request. */
-  readonly metadata?: Metadata;
+  readonly metadata?: boolean;
 }
 
 /**
@@ -664,7 +867,7 @@ export interface Unread {
 
 /** What previewed calls did: what each returned, its gas, and what they changed for an account. */
 export interface Preview<
-  C extends ReadonlyArray<Call.Call<any, any, any>>,
+  C extends ReadonlyArray<unknown>,
   Metadata extends boolean = false,
 > extends Simulation<C, never> {
   /** What the account holds more or less of: ether first. What did not change is not in it. */

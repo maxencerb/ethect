@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Option } from "effect";
-import { Err, Hash, Hex, Revert, Signer, Transport, Tx } from "../../src/index.ts";
+import { Block, Call, Err, Hash, Hex, Revert, Signer, Transport, Tx } from "../../src/index.ts";
 import { contentOf } from "../../src/internal/content.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
@@ -280,6 +280,39 @@ anvil("Tx.wait: a transaction that is replaced", (it) => {
       assert.isNull(yield* Eth.getTransactionByHash(hash));
     }),
   );
+
+  it.effect("replaced in a block that is final: the first look says it", () =>
+    Effect.gen(function* () {
+      const { alice, bob, hash, nonce, request } = yield* pendingTransfer;
+      const bumped = yield* Eth.sendTransaction({ ...request, ...more, value: 2n });
+      yield* Chain.mine();
+      const pending: Tx.Transactions = {
+        _tag: "Transactions",
+        hashes: [hash],
+        nonces: [nonce],
+        contents: [contentOf({ to: bob, data: "0x", value: 1n })],
+        from: alice,
+        chainId: ANVIL,
+      };
+      // no head comes in the hour, and no clock is moved: there is one look
+      const requests = Counting.make();
+      const look = Tx.wait(pending).pipe(
+        requests.provide,
+        Effect.provideService(Block.Interval, "1 hour"),
+      );
+      // the final block is 64 blocks behind the head: the one before it
+      yield* Chain.mine(63);
+      const waiting = yield* Effect.forkChild(look);
+      yield* eventually(() => requests.count("eth_getTransactionCount") === 2);
+      yield* aLook;
+      assert.isFalse(isDone(waiting));
+      yield* Fiber.interrupt(waiting);
+      yield* Chain.mine(1);
+      const error = yield* Effect.flip(look);
+      assert.instanceOf(error, Tx.Dropped);
+      assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", bumped]);
+    }),
+  );
 });
 
 anvil("Tx.wait: what a wallet sent, waited for after a reload", (it) => {
@@ -438,6 +471,73 @@ anvil("Tx.wait: a transaction that reverted", (it) => {
         error.receipts.map((receipt) => [receipt.transactionHash, receipt.status]),
         [[pending.hashes[0], "reverted"]],
       );
+    }),
+  );
+
+  it.effect("given the calls after a reload: what Tx.send says, word for word", () =>
+    Effect.gen(function* () {
+      const { call, pending } = yield* overTheCap;
+      const sent = yield* Tx.send(call, { fields: { gas: 200_000n } }).pipe(
+        Effect.provide(TestSigner.layer()),
+        Effect.flip,
+        quickly,
+      );
+      const kept = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+      const waits = [
+        Effect.flip(Tx.wait(kept as Tx.Transactions, { calls: call })),
+        Effect.flip(Tx.wait(kept as Tx.Transactions, { calls: [call] })),
+        Effect.flip(Tx.wait(pending.hashes[0]!, { calls: call })),
+      ];
+      for (const error of yield* quickly(Effect.all(waits))) {
+        assert.strictEqual(error.message, sent.message);
+        assert(error._tag === "TxReverted" && sent._tag === "TxReverted");
+        assert.deepStrictEqual([error.reason, error.call], [sent.reason, 0]);
+        assert.deepStrictEqual(Call.callOf(error), Call.callOf(sent));
+      }
+    }),
+  );
+
+  it.effect("of a list, the calls name the one that reverted, when there is a hash for each", () =>
+    Effect.gen(function* () {
+      const { alice, token, vault } = yield* setup;
+      const calls = [
+        { to: token, data: Token.approve(vault, 1000n) },
+        { to: vault, data: Vault.deposit(CAP + 1n, alice) },
+      ] as const;
+      const one = (call: (typeof calls)[number]) =>
+        Tx.submit(call, { fields: { gas: 200_000n } }).pipe(Effect.provide(TestSigner.layer()));
+      const first = yield* one(calls[0]);
+      const second = yield* one(calls[1]);
+      if (first._tag !== "Transactions" || second._tag !== "Transactions") return assert.fail();
+      const { hashes, from, chainId } = second;
+      const both: Tx.Transactions = {
+        _tag: "Transactions",
+        hashes: [...first.hashes, ...hashes],
+        from,
+        chainId,
+      };
+      const all = yield* Tx.wait(both, { calls }).pipe(Effect.flip, quickly);
+      assert(all._tag === "TxReverted");
+      assert.strictEqual(all.call, 1);
+      assert.include(all.message, "deposit");
+      // the second alone, with the calls of both: its error is read, and no wrong call is named
+      const last = yield* Tx.wait(second, { calls }).pipe(Effect.flip, quickly);
+      assert(last._tag === "TxReverted");
+      assert.instanceOf(last.reason, ExceededMaxDeposit);
+      assert.notInclude(last.message, "approve");
+    }),
+  );
+
+  it.effect("the errors given beside the calls are read too", () =>
+    Effect.gen(function* () {
+      const { call, pending } = yield* overTheCap;
+      const raw = { to: call.to, data: "0x" } as const;
+      const error = yield* Tx.wait(pending, { calls: raw, errors: [ExceededMaxDeposit] }).pipe(
+        Effect.flip,
+        quickly,
+      );
+      assert(error._tag === "TxReverted");
+      assert.instanceOf(error.reason, ExceededMaxDeposit);
     }),
   );
 

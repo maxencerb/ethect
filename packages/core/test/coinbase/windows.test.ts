@@ -1,5 +1,16 @@
 import { assert, describe, it, vi } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, Layer, Logger, References, Scope, Stream } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Logger,
+  Option,
+  References,
+  Scope,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { CoinbaseWallet, Popup } from "../../src/coinbase.ts";
@@ -102,7 +113,7 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
   );
 
   for (const policy of ["same-origin", `same-origin; report-to="coop"`, "noopener-allow-popups"]) {
-    it.effect(`cut off by the page's own policy, ${policy}: it is named, with its cure`, () =>
+    it.effect(`gone before it loaded, under ${policy}: the header may be why, and has a cure`, () =>
       Effect.gen(function* () {
         const { layer, window } = played();
         const http = yield* served({ "cross-origin-opener-policy": policy });
@@ -112,6 +123,7 @@ describe("CoinbaseWallet: a popup that goes wrong", () => {
         yield* TestClock.adjust("1 seconds");
         const error = yield* Fiber.join(fiber);
         assert.strictEqual(error.code, -32603);
+        assert.include(error.message, "It was closed, or");
         assert.include(error.message, `Cross-Origin-Opener-Policy: ${policy.split(";")[0]}"`);
         assert.include(error.message, `serve it with "same-origin-allow-popups"`);
       }),
@@ -331,7 +343,9 @@ describe("CoinbaseWallet: a window that takes its time to open", () => {
       const app = yield* built(layer);
       const shown: Array<CoinbaseWallet.Blocked | undefined> = [];
       yield* Effect.forkChild(
-        Stream.runForEach(app.blocked, (blocked) => Effect.sync(() => void shown.push(blocked))),
+        Stream.runForEach(app.blocked, (blocked) =>
+          Effect.sync(() => void shown.push(Option.getOrUndefined(blocked))),
+        ),
       );
       yield* until(() => shown.length === 1);
       const connecting = yield* refused(ask(app.provider)("eth_requestAccounts"));

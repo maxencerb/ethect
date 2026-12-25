@@ -351,7 +351,8 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
       assert.strictEqual(receipt.status, "success");
       assert.strictEqual(relayed.length, 1);
       assert.strictEqual(requests.count(SYNC) + requests.count(RAW), 0);
-      assert.strictEqual(requests.count(RECEIPT), 1);
+      // it gave a hash, so the wait reads the receipt: again when the block comes later than that
+      assert.isAtLeast(requests.count(RECEIPT), 1);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
@@ -409,7 +410,7 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
 
   for (const [which, nonces, first] of [
     ["one after the other, each once the one before it is mined", Signer.Nonces.serial, 1],
-    ["together, with Nonces.pipelined", Signer.Nonces.pipelined({ inFlight: 4 }), 2],
+    ["together, with Nonces.pipelined", Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }), 2],
   ] as const) {
     it.effect(`two sends of one key at once leave ${which}`, () =>
       Effect.gen(function* () {

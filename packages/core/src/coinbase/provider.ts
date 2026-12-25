@@ -6,17 +6,22 @@
  *           eth_requestAccounts while an account is connected, wallet_disconnect,
  *           wallet_switchEthereumChain to a chain the wallet named
  * popup     what the person decides: connecting, signing, sending, another chain
- * node      every other method, `wallet_getCallsStatus` with them: a POST to the node the wallet
- *           named for the chain
+ * node      every other method: a POST to the node the wallet named for the chain.
+ *           `wallet_getCallsStatus` goes to that of the chain the batch was sent on. A page that was
+ *           loaded again does not know it: the nodes of the other chains are asked, one after the
+ *           other, as long as the batch is unknown (5730)
  * 4200      eth_sign, eth_signTypedData_v2, eth_subscribe, eth_unsubscribe, a call without `to`,
  *           a transaction with a nonce, gas, fees or an access list: the wallet decides them
  * 4100      what needs an account, before one is connected
  *
+ * each request in the popup says which chain it is for: the one a payment names, else the one the
+ * page was last told, whatever another tab did since
  * in the popup, `eth_requestAccounts` is a handshake, then `wallet_connect`
  * the same connection asked twice at once is asked once: both get its answer
  * given up by the app, a connection or a signature of a message closes the popup. It stays for a
  * transaction that waits in it, whose hash is wanted
  * a window that is over while a payment waits in it is -32603, and says that it may be sent
+ * whatever fails before the wallet is asked for a payment says that it was not sent
  * an answer with 4100, anywhere: the wallet does not know this page any more. The keys and the
  * account are dropped, and `accountsChanged` is []. So are keys that do not fit together
  * an answer is kept if the page did not give the request up, and if the store still has the keys
@@ -33,17 +38,19 @@ import type * as Address from "../primitives/Address.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
-import { layer as http } from "../transport/http.ts";
+import { over } from "../transport/http.ts";
 import type { Params } from "../transport/jsonRpc.ts";
 import * as Made from "../transport/made.ts";
 import { Transport } from "../transport/service.ts";
 import {
   type Failure,
   internal,
+  Left,
   Refused,
   rejected,
   sent,
   unauthorized,
+  unsent,
   unsupported,
 } from "./failures.ts";
 import { make as keeping, nodeOf, none, type Session } from "./kept.ts";
@@ -145,6 +152,14 @@ const chainAsked = ({ method, params }: Request): number | undefined =>
     ? Option.getOrUndefined(Option.map(switched(params), ([{ chainId }]) => chainId))
     : undefined;
 
+/** The chain a payment names, when it names one. */
+const chainNamed = ({ method, params }: Request): number | undefined => {
+  const asked = first(params);
+  return PAYS.has(method) && Predicate.hasProperty(asked, "chainId")
+    ? Option.getOrUndefined(idOf(asked.chainId))
+    : undefined;
+};
+
 /** What the wallet can do, on the chains asked for, and on every chain: `0x0`. */
 const capabilities = (
   { accounts, capabilities }: Session,
@@ -217,6 +232,9 @@ export const make = Effect.fnUntraced(function* (options: {
 
   const connecting = new Set<Connecting>();
 
+  /** The chain of each batch this page asked for, by its id. */
+  const batches = new Map<unknown, number>();
+
   /** What the person is asked now. */
   const asking = new Set<{ readonly passing: boolean }>();
 
@@ -267,14 +285,14 @@ export const make = Effect.fnUntraced(function* (options: {
       return yield* Effect.fail(internal("The wallet answered what is not of its protocol"));
     }
     const { data, result } = opened;
-    const { capabilities, chains } = data ?? {};
     return {
       said: "error" in result ? refused(asked, result.error) : Effect.succeed(result.value),
-      learn: (session) => ({
-        ...session,
-        ...(chains === undefined ? {} : { chains: Protocol.nodes(chains) }),
-        ...(capabilities === undefined ? {} : { capabilities }),
-      }),
+      learn: (session) => {
+        const { chains, ...rest } = Protocol.told(data);
+        // a chain it does not tell again, or not so that it can be read, keeps its node
+        const others = session.chains.filter(({ id }) => !chains.some((each) => each.id === id));
+        return { ...session, ...rest, chains: [...chains, ...others] };
+      },
     };
   });
 
@@ -304,29 +322,47 @@ export const make = Effect.fnUntraced(function* (options: {
     );
 
   /** Asks the person, in the popup. */
-  const person = (request: Request): Effect.Effect<unknown, Failure> =>
+  const person = (request: Request): Effect.Effect<unknown, Failure> => {
+    const pays = PAYS.has(request.method);
+    // As the page was last told it. Another tab may switch before this is sealed.
+    const chainId = chainNamed(request) ?? kept.now().chain;
+    let asked = false;
     // First, and before anything is waited for: the browser wants the window in the click.
-    windows.use(request.method, (window) =>
+    const answered = windows.use(request.method, (window) =>
       Effect.gen(function* () {
         const then = given;
-        const { accounts, chain } = yield* kept.read;
+        const { accounts } = yield* kept.read;
         if (accounts.length === 0 && !CONNECTS.has(request.method)) {
           return yield* Effect.fail(elsewhere);
         }
         const { keys, secret } = yield* agreed(then, window, accounts.length === 0);
-        const asked: Asked = { given: then, keys: keys.public };
+        const before: Asked = { given: then, keys: keys.public };
         const action =
           request.method === "eth_requestAccounts"
             ? { method: "wallet_connect", params: [{ version: "1", capabilities: {} }] }
             : request;
-        const encrypted = yield* Sealing.seal(secret, { action, chainId: chain });
-        const answer = yield* window.ask(keys.public, { encrypted }, PAYS.has(request.method));
-        const { learn, said } = yield* read(asked, answer, secret);
+        const encrypted = yield* Sealing.seal(secret, { action, chainId });
+        asked = true;
+        const batch = request.method === "wallet_sendCalls" ? first(request.params) : undefined;
+        // before its answer, which may never come
+        if (Predicate.hasProperty(batch, "id")) batches.set(batch.id, chainId);
+        const answer = yield* Effect.tapError(
+          window.ask(keys.public, { encrypted }, pays),
+          // not posted: the popup it is asked in next may never open
+          (error) => Effect.sync(() => void (asked = !(error instanceof Left))),
+        );
+        const { learn, said } = yield* read(before, answer, secret);
         // Kept or not, the answer is the wallet's: a transaction it sent is sent.
-        yield* keep(asked, learn);
-        return yield* settled(asked, request, yield* said);
+        yield* keep(before, learn);
+        const value = yield* said;
+        if (batch !== undefined && Predicate.hasProperty(value, "id")) {
+          batches.set(value.id, chainId);
+        }
+        return yield* settled(before, request, value);
       }),
     );
+    return Effect.mapError(answered, (failure) => (pays && !asked ? unsent(failure) : failure));
+  };
 
   /** The same, known for as long as the person is asked. */
   const ask = (request: Request): Effect.Effect<unknown, Failure> =>
@@ -383,18 +419,40 @@ export const make = Effect.fnUntraced(function* (options: {
   };
 
   /**
-   * Asks the node the wallet named for the chain. Its URL is a secret: no failure and no span has
+   * Asks the node the wallet named for a chain. Its URL is a secret: no failure and no span has
    * it.
    */
-  const node = (session: Session, { method, params = [] }: Request) => {
-    const url = nodeOf(session);
+  const node = (
+    session: Session,
+    chain: number,
+    { method, params = [] }: Request,
+  ): Effect.Effect<unknown, Failure> => {
+    const url = nodeOf(session, chain);
     if (url === undefined) {
-      return Effect.fail(internal(`The wallet named no node for the chain ${session.chain}`));
+      return Effect.fail(internal(`The wallet named no node for the chain ${chain}`));
     }
     return Transport.use((transport) => transport.request(method, params as Params)).pipe(
-      Effect.provide(http(url)),
+      Effect.provide(over(url, {}, undefined)),
       Effect.provideContext(context),
       Effect.mapError(passedOn),
+    );
+  };
+
+  /**
+   * Where a batch stands: the page may be on another chain by now, and an id does not say its own.
+   */
+  const status = (session: Session, request: Request): Effect.Effect<unknown, Failure> => {
+    const sentOn = batches.get(first(request.params));
+    if (sentOn !== undefined) return node(session, sentOn, request);
+    const others = session.chains.flatMap(({ id }) => (id === session.chain ? [] : [id]));
+    return others.reduce(
+      (known, chain) =>
+        Effect.catch(known, (failure) =>
+          failure.code === codes.UnknownBundleId
+            ? node(session, chain, request)
+            : Effect.fail(failure),
+        ),
+      node(session, session.chain, request),
     );
   };
 
@@ -454,7 +512,9 @@ export const make = Effect.fnUntraced(function* (options: {
           ? Effect.fail(
               unauthorized("No account is connected: ask for one with eth_requestAccounts"),
             )
-          : node(session, request);
+          : request.method === "wallet_getCallsStatus"
+            ? status(session, request)
+            : node(session, session.chain, request);
       });
     });
 
@@ -478,6 +538,6 @@ export const make = Effect.fnUntraced(function* (options: {
       if (!passing.includes(true)) return Effect.void;
       return passing.includes(false) ? dropped : give;
     }),
-    provider,
+    provider: { ...provider, namesChain: true },
   };
 });

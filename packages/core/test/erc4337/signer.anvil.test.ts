@@ -19,6 +19,7 @@ import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
 import { mined } from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
+import { onceReplaced } from "../tx/kit.ts";
 import {
   between,
   betweenNode,
@@ -41,7 +42,7 @@ const Manual = TestBundler.layer({ manual: true });
 const refused = <A, E, R>(sending: Effect.Effect<A, E, R>) =>
   Effect.flatMap(Effect.flip(sending), (error) =>
     error instanceof Signer.Error
-      ? Effect.succeed({ error, refusal: Option.getOrThrow(UserOperation.refused(error)) })
+      ? Effect.succeed({ error, refusal: Option.getOrThrow(UserOperation.reasonOf(error)) })
       : Effect.die(error),
   );
 
@@ -58,6 +59,25 @@ const GET_NONCE = "0x35567e1a";
 const laneOf = ({ nonce }: { readonly nonce: string }) => BigInt(nonce) >> 64n;
 
 anvil("A smart account: what a program is given", (it) => {
+  it.effect("its receipt, which the node is asked for once: the signer reads it for the wait", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      let reads = 0;
+      const counting = betweenNode((request) => (method, params) => {
+        if (method === "eth_getTransactionReceipt") reads++;
+        return request(method, params);
+      });
+      yield* Effect.gen(function* () {
+        const pending = yield* Tx.submit(giving(token, yield* funded));
+        yield* mined(yield* TestBundler.bundle);
+        const before = reads;
+        const [receipt] = yield* Tx.wait(pending);
+        assert.strictEqual(receipt!.status, "success");
+        assert.strictEqual(reads - before, 1);
+      }).pipe(Effect.provide(Mine()), counting);
+    }).pipe(Effect.provide(Manual)),
+  );
+
   it.effect("the logs of its own operation, and none of those beside it in the bundle", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
@@ -104,6 +124,23 @@ anvil("A smart account: what a program is given", (it) => {
         [],
       ]);
     }).pipe(Effect.provide(Owned())),
+  );
+
+  it.effect("the same revert, for a program that prepares its operation itself", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const me = yield* funded;
+      const account = yield* Effect.provide(SmartAccount.coinbase(), Signer.privateKey(key(0)));
+      const calls = [Token(token).approve(bob, 1n), Token(token).transfer(bob, 1n)];
+      const sent = yield* Effect.flip(Tx.send(calls));
+      const prepared = yield* Effect.flip(UserOperation.prepare(account, calls));
+      assert(prepared._tag === "TxReverted");
+      assert.deepStrictEqual(
+        prepared.reason,
+        new InsufficientBalance({ sender: me, balance: 0n, needed: 1n }),
+      );
+      assert.deepStrictEqual([prepared.message, prepared.receipts], [sent.message, []]);
+    }).pipe(Effect.provide(Mine()), Effect.provide(TestBundler.layer())),
   );
 
   it.effect("a handle of another signer is one it does not know: the wait is over at once", () =>
@@ -182,7 +219,7 @@ anvil("A smart account: what a program is given", (it) => {
         assert(pending._tag === "Handle");
         const { status } = yield* Signer.Sender;
         const said = yield* status(pending);
-        assert(said._tag === "reverted");
+        assert(said._tag === "Reverted");
         // without `data`, nothing would tell it from calls that succeeded
         assert.deepStrictEqual([said.hashes, said.data], [[hash], "0x"]);
         const error = yield* Effect.flip(Tx.wait(pending));
@@ -285,7 +322,7 @@ anvil("A smart account: operations at the same time", (it) => {
         const two = yield* Effect.provide(give(2n), there);
         yield* TestBundler.bundle;
         yield* Effect.provide(Tx.wait(one), here);
-        const error = yield* Effect.provide(Effect.flip(Tx.wait(two)), there);
+        const error = yield* Effect.provide(onceReplaced(Effect.flip(Tx.wait(two))), there);
         assert.strictEqual(error._tag, "TxDropped");
       }).pipe(provide);
       assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 0n]);
@@ -350,7 +387,7 @@ anvil("A smart account: a bundler that does not answer", (it) => {
         yield* Tx.send(giving(token, me, 1n)).pipe(Effect.provide(Owned()));
         const next = yield* Tx.submit(Token(token).transfer(bob, 1n));
         assert.deepStrictEqual(operations.map(laneOf), [0n, 0n]);
-        assert.strictEqual((yield* status(pending))._tag, "dropped");
+        assert.strictEqual((yield* status(pending))._tag, "Dropped");
         // the operation that has the lane now is on its way: the next one is signed once, beside it
         yield* Tx.submit(Token(token).transfer(bob, 1n));
         assert.deepStrictEqual(operations.map(laneOf), [0n, 0n, 1n]);

@@ -6,7 +6,8 @@
  * a topic is of two clients       a third one is told `true` for all it asks, and hears nothing
  * a client has several sockets    one of them gets the messages of a topic, until it closes
  * a message is kept               for its ttl, until the other client acknowledged it
- *                                 one that was not comes again when that client subscribes anew
+ *                                 one that was not comes again when that client subscribes anew,
+ *                                 on that socket too
  * a client never hears itself     and a message published twice is delivered twice
  * what cannot be read             is answered with the id 0
  * a message of 106,496 characters is the longest it takes, but for a request (1108): 399,000
@@ -14,7 +15,7 @@
  */
 import { Clock, Effect, Layer, Result } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import { WebSocketConstructor } from "effect/socket/Socket";
+import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import * as Read from "../../src/protocol/read.ts";
 
@@ -63,6 +64,7 @@ class FakeSocket {
     const token = Result.getOrElse(Base64Url.decodeString(claims), () => "{}");
     this.client = Read.text(Read.fields(Read.json(token))["iss"]);
     queueMicrotask(() => {
+      if (relay.hanging) return;
       const unreachable = relay.unreachable || relay.away.has(this.client);
       if (this.readyState !== 0 || unreachable) {
         if (unreachable) this.shut(1006, "");
@@ -123,6 +125,8 @@ export class LiveRelay {
   refusal: string | undefined;
   /** No socket opens. */
   unreachable = false;
+  /** A socket neither opens nor fails, as on a network that drops what goes out. */
+  hanging = false;
   /** The sockets stay open, and nothing comes out of them. */
   silent = false;
   /** The methods it does as it is asked, and says nothing of. */
@@ -138,7 +142,7 @@ export class LiveRelay {
   }
 
   /** What a program opens its sockets with, to reach this relay. */
-  readonly layer = Layer.succeed(WebSocketConstructor)((url) => {
+  readonly layer = Layer.succeed(Socket.WebSocketConstructor)((url) => {
     const socket = new FakeSocket(this, String(url));
     this.dialed.push(socket.url);
     this.sockets.add(socket);
@@ -146,8 +150,8 @@ export class LiveRelay {
   });
 
   /** Closes every socket, as a network that is lost does. */
-  drop(code = 1006): void {
-    for (const socket of this.sockets) socket.shut(code, "");
+  drop(code = 1006, reason = ""): void {
+    for (const socket of this.sockets) socket.shut(code, reason);
   }
 
   /**
@@ -243,10 +247,15 @@ export class LiveRelay {
           const topic = this.#topic(name);
           if (!this.#enters(topic, socket.client)) continue;
           topic.sockets.add(socket);
+          for (const kept of topic.kept) kept.given.delete(socket);
           queueMicrotask(() => queueMicrotask(() => this.#deliver(name, topic)));
         }
         const ids = names.map(() => "ab".repeat(32));
         return { result: method === "irn_subscribe" ? ids[0] : ids };
+      }
+      case "irn_unsubscribe": {
+        this.#topics.get(params["topic"] as string)?.sockets.delete(socket);
+        return { result: true };
       }
       case "irn_publish": {
         const { message, tag, topic: name, ttl } = params;

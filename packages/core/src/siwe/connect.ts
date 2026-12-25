@@ -16,15 +16,15 @@
  */
 import { DateTime, Effect, Option, Schema } from "effect";
 import * as Address from "../primitives/Address.ts";
+import * as Hex from "../primitives/Hex.ts";
 import * as Wallet from "../rpc/namespaces/Wallet.ts";
-import * as Signing from "../signer/Signing.ts";
 import { refusal } from "../signer/wallet/failures.ts";
 import * as Connection from "../wallets/Connection.ts";
+import { over } from "../wallets/connection/wallet.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
 import { make, parse } from "./message.ts";
-import { isSignature, signedSchema } from "./signed.ts";
-import { signIn } from "./signIn.ts";
-import type { Failure, Fields, Message, Signed } from "./Siwe.ts";
+import { isSignature, Signed } from "./signed.ts";
+import type { Failure, Fields, Message } from "./Siwe.ts";
 
 /** The capability as ERC-7846 writes it: the chain id in hex, and the times as text. */
 const capability = (message: Message) => {
@@ -46,7 +46,7 @@ const capability = (message: Message) => {
   };
 };
 
-const signedOf = Schema.decodeUnknownOption(signedSchema);
+const signedOf = Schema.decodeUnknownOption(Signed);
 
 /** What the wallet signed as it connected, when it did. Only a refusal is a failure. */
 const asked = (message: Message) =>
@@ -109,7 +109,16 @@ export const connect: (
     const { issuedAt } = message;
     return yield* connection.prompt(
       wallet,
-      Effect.provide(signIn({ ...fields, address, issuedAt }), Signing.connected()),
+      Effect.gen(function* () {
+        const { text } = yield* make({ ...fields, address, issuedAt });
+        const { provider } = yield* connection.session;
+        // Asked of the wallet itself: a signer would bring all it can do into the page.
+        const signature = yield* Wallet.personalSign(Hex.fromUtf8(text), address).pipe(
+          Effect.mapError(refusal("sign the message")),
+          over(provider),
+        );
+        return { message: text, signature };
+      }),
     );
   },
 );

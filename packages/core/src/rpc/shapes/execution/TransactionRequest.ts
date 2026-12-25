@@ -13,8 +13,7 @@ import * as Quantity from "../../../primitives/Quantity.ts";
 import * as Transaction from "../chain/Transaction.ts";
 import { optional } from "../../../internal/schema.ts";
 
-/** A transaction request. Leave `to` out to create a contract. */
-export const schema = Schema.Struct({
+const fields = {
   type: optional(Transaction.anyTypeSchema),
   from: optional(Address.wireSchema),
   to: optional(Schema.NullOr(Address.wireSchema)),
@@ -37,5 +36,13 @@ export const schema = Schema.Struct({
   commitments: optional(Schema.Array(Hex.schema)),
   proofs: optional(Schema.Array(Hex.schema)),
   authorizationList: optional(Authorization.listSchema),
-});
-export type TransactionRequest = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: TransactionRequest;
+}
+
+/** A transaction request. Leave `to` out to create a contract. */
+export const schema: schema = Schema.Struct(fields);
+/** A transaction request. */
+export interface TransactionRequest extends Schema.Struct.Type<typeof fields> {}

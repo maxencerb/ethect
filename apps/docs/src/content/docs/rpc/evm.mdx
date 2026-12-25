@@ -6,7 +6,7 @@ description: The evm namespace. The names Ganache gave to driving a test node, a
 The `evm_` namespace: the names Ganache gave to driving a test node, as anvil serves them. All
 but [`mine`](#mine) are an [`Anvil`](/rpc/anvil/) method under another name.
 
-```ts {8,9,11}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -73,7 +73,7 @@ wire name without its prefix: `evm_snapshot` is `Evm.snapshot`, and `evm_mine_de
 
 Turns mining a block per transaction on or off.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Eth, Evm } from "@ethect/core/rpc";
 
@@ -95,7 +95,7 @@ const held = Effect.gen(function* () {
 
 Mines a block every given number of seconds, and no longer one per transaction.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil, Evm } from "@ethect/core/rpc";
 
@@ -114,7 +114,7 @@ const timed = Effect.gen(function* () {
 
 Mines blocks: one by default, or what the options say.
 
-```ts {5-7}
+```ts
 import { Effect } from "effect";
 import { Eth, Evm } from "@ethect/core/rpc";
 
@@ -122,7 +122,7 @@ const mined = Effect.gen(function* () {
   yield* Evm.mine();
   yield* Evm.mine({ blocks: 2 });
   yield* Evm.mine({ timestamp: 2_000_000_000n });
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return { number: block?.number, timestamp: block?.timestamp };
   // { number: 4n, timestamp: 2000000000n }
 });
@@ -141,7 +141,7 @@ const mined = Effect.gen(function* () {
 
 Mines blocks and returns them in full, each transaction with what its execution returned.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Evm } from "@ethect/core/rpc";
 
@@ -164,7 +164,7 @@ const numbers = Effect.gen(function* () {
 
 Sets the nonce of an account.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, Evm } from "@ethect/core/rpc";
@@ -189,14 +189,14 @@ const next = Effect.gen(function* () {
 
 Sets the gas limit of the blocks to come.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth, Evm } from "@ethect/core/rpc";
 
 const gasLimit = Effect.gen(function* () {
   yield* Evm.setBlockGasLimit(20_000_000n);
   yield* Evm.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.gasLimit; // 20000000n
 });
 ```
@@ -210,14 +210,14 @@ const gasLimit = Effect.gen(function* () {
 
 Moves the clock forward by a number of seconds.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth, Evm } from "@ethect/core/rpc";
 
 const later = Effect.gen(function* () {
   const ahead = yield* Evm.increaseTime(3600); // 3600
   yield* Evm.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return { ahead, timestamp: block?.timestamp };
 });
 ```
@@ -235,14 +235,14 @@ const later = Effect.gen(function* () {
 
 Sets the clock to a timestamp.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth, Evm } from "@ethect/core/rpc";
 
 const moved = Effect.gen(function* () {
   yield* Evm.setTime(2_000_000_000n);
   yield* Evm.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.timestamp; // 2000000000n
 });
 ```
@@ -257,14 +257,14 @@ const moved = Effect.gen(function* () {
 
 Sets the timestamp of the next block, in seconds.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth, Evm } from "@ethect/core/rpc";
 
 const exact = Effect.gen(function* () {
   yield* Evm.setNextBlockTimestamp(2_000_000_000n);
   yield* Evm.mine();
-  const block = yield* Eth.getBlockByNumber("latest", false);
+  const block = yield* Eth.getBlockByNumber("latest");
   return block?.timestamp; // 2000000000n
 });
 ```
@@ -278,7 +278,7 @@ const exact = Effect.gen(function* () {
 
 Saves the state of the chain and returns the id to [`revert`](#revert) to.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Evm } from "@ethect/core/rpc";
 
@@ -298,7 +298,7 @@ const saved = Effect.gen(function* () {
 
 Brings the chain back to a snapshot.
 
-```ts {12}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Anvil, Eth, Evm } from "@ethect/core/rpc";

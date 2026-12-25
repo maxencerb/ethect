@@ -26,6 +26,19 @@ const scalar: Hex.schema = Schema.String.pipe(
   ),
 );
 
+const fields = {
+  chainId: Quantity.schema,
+  nonce: Quantity.schema,
+  address: Address.wireSchema,
+  yParity: Quantity.numberSchema,
+  r: scalar,
+  s: scalar,
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: Authorization;
+}
+
 /**
  * A signed authorization. A `chainId` of 0 is valid on every chain.
  *
@@ -33,16 +46,11 @@ const scalar: Hex.schema = Schema.String.pipe(
  * transaction with an authorization for chain 2^255, and passes over it. So the chain id is a
  * `bigint`, of up to 32 bytes, and the nonce one of up to 8.
  */
-export const schema = Schema.Struct({
-  chainId: Quantity.schema,
-  nonce: Quantity.schema,
-  address: Address.wireSchema,
-  yParity: Quantity.numberSchema,
-  r: scalar,
-  s: scalar,
-});
-export type Authorization = typeof schema.Type;
+export const schema: schema = Schema.Struct(fields);
+/** A signed authorization. */
+export type Authorization = Schema.Struct.Type<typeof fields>;
 
 /** The authorizations of a transaction. */
 export const listSchema = Schema.Array(schema);
+/** The authorizations of a transaction. */
 export type List = typeof listSchema.Type;

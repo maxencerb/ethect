@@ -11,14 +11,14 @@ Several transports for one chain, as one. There are three ways to merge them:
 | --- | --- | --- |
 | [`Transport.fallback(members, options?)`](#usage) | the first member | the next one is asked |
 | [`Transport.weighted(members, options?)`](#weighted) | a member drawn at random, by weight | the others are asked, in order |
-| [`Transport.custom(members, route)`](#custom) | where your function sends it | nothing is done for you |
+| [`Transport.routed(members, route)`](#routed) | where your function sends it | nothing is done for you |
 
 Each one is a transport like [`Transport.http`](/reference/transport/http/): a chain is piped
 into it, and it can be a member of another one.
 
 ## Usage
 
-```ts {7-12}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
@@ -44,10 +44,10 @@ The program does not change: it reads a `Transport`, and does not know there are
 
 ### Choose what moves on
 
-`when` says whether a failure is the node's, so that another node may answer. The default is
+`while` says whether a failure is the node's, so that another node may answer. The default is
 [`Transport.isNodeFailure`](#isnodefailure). Widen it for what your nodes do:
 
-```ts {9-14}
+```ts
 import { Transport } from "@ethect/core";
 
 declare const main: string;
@@ -56,7 +56,7 @@ declare const backup: string;
 const either = Transport.fallback(
   [Transport.http(main), Transport.http(backup)],
   {
-    when: (error) =>
+    while: (error) =>
       Transport.isNodeFailure(error) ||
       // Geth answers "header not found" with -32000
       // when it is behind: another node has the block
@@ -72,7 +72,7 @@ const either = Transport.fallback(
 A member that failed is asked after the others for 30 seconds. `cooldown` changes how long,
 and `0` turns it off: every request starts with the first member.
 
-```ts {6-8}
+```ts
 import { Transport } from "@ethect/core";
 
 declare const main: string;
@@ -96,6 +96,10 @@ A second node is asked only for what may be done twice.
 | `eth_sendRawTransaction`, `eth_sendRawTransactionSync`, `eth_sendUserOperation` | goes to the next member. What is sent is signed: every node gets the same transaction, with the same hash |
 | `eth_sendTransaction`, `eth_sign…`, `wallet_…`, and a method the library does not know | goes on only when the member certainly did not take it: it is over its rate, answered HTTP 401 or 403, has no such method, or is a socket with no connection |
 
+**Where Alto has an operation.** `pimlico_getUserOperationStatus` has a rule of its own, as an
+operation waits at the one bundler that took it. When that one fails and the next one has no such
+method, the failure is the result: the operation may still wait there.
+
 **Why the last row stops.** The node or the wallet that gets `eth_sendTransaction` signs it. When
 its answer is lost, it may have sent it, and the next one would sign another transaction. After
 `Timeout`, `ConnectionLost`, or an `Unreachable` over HTTP, that failure is the result: look for
@@ -106,7 +110,9 @@ the transaction before you send another.
 Each member comes with its weight. A request goes to a member drawn at random: one of weight
 3 is asked three times as often as one of weight 1.
 
-```ts {7-12}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -121,11 +127,13 @@ const shared = Transport.weighted(
   { cooldown: "1 minute" },
 );
 
-const Mainnet = Transport.layer(mainnet.pipe(shared));
+const Mainnet = Transport.layer(mainnet.pipe(shared)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 When the member drawn fails, the others are asked in the order of the list. The options are
-those of `fallback`: [`when` and `cooldown`](#options-optional).
+those of `fallback`: [`while` and `cooldown`](#options-optional).
 
 - **A weight is next to its transport.** Adding a member does not shift the weights of the
   others.
@@ -134,11 +142,13 @@ those of `fallback`: [`when` and `cooldown`](#options-optional).
 - **The draw reads Effect's `Random`.** Provide a seed, with `Random.withSeed`, to make it the
   same on every run.
 
-## custom
+## routed
 
 Each request goes where `route` sends it. The members come built, in the order of the list.
 
-```ts {8-15}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { optimism } from "@ethect/core/chains";
 
@@ -147,7 +157,7 @@ declare const node: string;
 // Transactions go to a private RPC, and everything else to your node.
 const Optimism = Transport.layer(
   optimism.pipe(
-    Transport.custom(
+    Transport.routed(
       [Transport.http(node), Transport.http("https://protect.example")],
       (request, [mine, protect]) =>
         request.method === "eth_sendRawTransaction"
@@ -155,7 +165,7 @@ const Optimism = Transport.layer(
           : mine.request(request),
     ),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 A `Transport.Request` is the request as it goes: `{ method, params }`. A `Transport.Member`
@@ -170,7 +180,7 @@ is one transport of the list:
 Nothing is done for `route`: no member is asked a second time, and none cools down. It is
 what `fallback` and `weighted` are written with, so anything they do can be written here.
 
-```ts {9-12}
+```ts
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 
@@ -179,7 +189,7 @@ declare const other: string;
 
 // Both nodes at once: the first answer wins,
 // and the other request is interrupted.
-const fastest = Transport.custom(
+const fastest = Transport.routed(
   [Transport.http(one), Transport.http(other)],
   (request, members) =>
     Effect.raceAll(members.map((member) => member.request(request))),
@@ -190,7 +200,9 @@ const fastest = Transport.custom(
 
 A merged transport is a member like any other.
 
-```ts {8-14}
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -208,7 +220,7 @@ const Base = Transport.layer(
       Transport.http("https://mainnet.base.org"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 The inner one fails with its last failure once each of its members failed, and the outer one
@@ -219,7 +231,7 @@ moves on from that.
 A merged transport can push when one of its members can. A subscription is held by one member
 at a time, whatever the strategy:
 
-```ts {8-11}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
@@ -236,8 +248,8 @@ const Mainnet = Transport.layer(
   ),
 ).pipe(
   Layer.provide([
-    FetchHttpClient.layer,
     Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
   ]),
 );
 // Layer<Transport | Subscriptions, Transport.UnknownChain>
@@ -282,23 +294,23 @@ the list it does not compile, since a wrap says nothing of how a node is reached
 
 - **Type:** `Transport.Retrying`
 
-The options of `fallback` and `weighted`. `custom` takes none.
+The options of `fallback` and `weighted`. `routed` takes none.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `when` | `Transport.When`: `(error: Transport.Error) => boolean` | [`Transport.isNodeFailure`](#isnodefailure) | Whether a failure moves on to the next member. |
+| `while` | `(error: Transport.Error) => boolean` | [`Transport.isNodeFailure`](#isnodefailure) | Whether a failure moves on to the next member. |
 | `cooldown` | a `Duration` input | `"30 seconds"` | How long a member that failed is asked after the others. `0` turns it off. |
 
 ### route
 
 - **Type:** `(request: Transport.Request, members: [Transport.Member, …]) => Effect<unknown, Transport.Error>`
 
-The third argument of `custom`: where a request goes. `members` is a tuple, one
+The second argument of `routed`: where a request goes. `members` is a tuple, one
 `Transport.Member` for each transport of the list, so `[mine, protect]` are both there.
 
 ## isNodeFailure
 
-- **Type:** `Transport.When`
+- **Type:** `(error: Transport.Error) => boolean`
 
 Whether a failure is the node's, and not the answer to the call.
 
@@ -311,11 +323,12 @@ Whether a failure is the node's, and not the answer to the call.
 | `RpcError`: `ExecutionReverted`, `InvalidParams`, `InvalidInput`, `TransactionRejected` | no: another node gives the same answer |
 | `RpcError`: any other reason, the codes of wallets included | no |
 | `TransportError`: `Unserializable`, `Closed` | no: nothing was sent, and nothing can be |
-| `TransportError`: `WrongChain` | no, whatever `when` says: it is a mistake in the list |
+| `TransportError`: `WrongChain`, of a node | no, whatever `while` says: it is a mistake in the list |
+| `TransportError`: `WrongChain`, of a [wallet](/reference/transport/eip1193/#as-the-transport-of-a-chain) | yes, whatever `while` says: its user moved it, and may move it back |
 
 `InvalidInput` is the code `-32000`. Geth uses it for "header not found", where another node
 may have the block, and for "nonce too low", where none will help: it does not move on by
-default. [Widen `when`](#choose-what-moves-on) for the first.
+default. [Widen `while`](#choose-what-moves-on) for the first.
 
 ## Behavior
 
@@ -324,13 +337,16 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
 - **A member is asked which chain it is on, with its first request.** One `eth_chainId`,
   once. A backup on another chain shows when it is first needed, and not when the app starts.
   A member that pushes is asked before its first subscription.
-- **A member on another chain serves nothing.** Its requests fail, and no other member is
+- **A node on another chain serves nothing.** Its requests fail, and no other member is
   asked: it is a mistake in the list, and no failure of a node. See [Errors](#errors).
+- **A wallet on another chain is passed over.** Its user moved it. The next member is asked, and holds
+  what the wallet pushed. The wallet cools down, as a member that failed does.
 - **A member that does not serve `eth_chainId` is used unchecked**, as a relay that only takes
   transactions. One that was not reached, or is in trouble, is asked again the next time.
 - **A member that failed cools down.** For `cooldown`, it is asked after the members that did
   not fail. It is still asked when no other answers, and an answer ends its cooldown. A member that
-  does not have a method stays first for the others.
+  does not have a method stays first for the others. The cooldown lasts as long when the clock of the
+  machine is set meanwhile.
 - **When every member failed, the last failure counts.** If it is one that
   [may pass](/reference/transport/retries/#istransient), the layer starts over with the first
   member, after a pause.
@@ -343,7 +359,7 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
   it before its answer was lost. When no other node takes it, the failure is that lost answer, and
   not what the last one refused. `eth_sendRawTransactionSync` follows the same rule, and so does
   `eth_sendUserOperation`, with the codes of bundlers as refusals.
-- **For a transaction, what is not known to be a refusal moves on**, unless `when` is yours. See
+- **For a transaction, what is not known to be a refusal moves on**, unless `while` is yours. See
   [what is a refusal](/reference/signer/nonces/#a-refusal-or-no-answer).
 - **Batching stays where it is.** Reads are [merged into multicalls](/reference/call/batching/)
   above the merged transport, and a JSON-RPC [batch](/rpc/guides/batching/) is made inside
@@ -360,9 +376,9 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
 
 | Error | When |
 | --- | --- |
-| the last failure, a `Transport.Error` | every member failed, or `when` said that the failure is the answer |
+| the last failure, a `Transport.Error` | every member failed, or `while` said that the failure is the answer |
 | `TransportError`, reason `Timeout` | every member failed, and one of them said nothing |
-| `TransportError`, reason `WrongChain` | the member a request or a subscription went to is on another chain. The message names the member: `The transport backup.example given for chain 8453 is on chain 1` |
+| `TransportError`, reason `WrongChain` | the member a request or a subscription went to is on another chain. The message names the member: `The transport backup.example given for Base (chain 8453) is on chain 1` |
 
 ## Under the hood
 
@@ -377,14 +393,15 @@ Each member is asked through its own `Transport`.
   <Phase when="the first request that goes to a member">
     <Request to="other" label="that member" method="eth_chainId">once: with the request when it reads, before it when it sends</Request>
     <Case when="the id of the chain">the request is answered</Case>
-    <Case when="another id" fails="`TransportError`, reason `WrongChain`" />
+    <Case when="another id, of a node" fails="`TransportError`, reason `WrongChain`" />
+    <Case when="another id, of a wallet">the member failed. A wallet is asked with every request</Case>
     <Case when="it has no such method">it cannot say its chain: it is used</Case>
     <Case when="no answer, or trouble">the member failed. It is asked `eth_chainId` again the next time</Case>
   </Phase>
   <Phase when="`Transport.fallback`: a request">
     <Request to="other" label="the first member that is not cooling down">the request</Request>
-    <Case when="it answers, or `when` says that the failure is the answer">that is the result</Case>
-    <Case when="it fails, and `when` says so">
+    <Case when="it answers, or `while` says that the failure is the answer">that is the result</Case>
+    <Case when="it fails, and `while` says so">
       <Request to="program">the member cools down</Request>
       <Request to="other" label="the next member">the same request, when it [may be given twice](#what-is-given-to-a-second-node). Those cooling down are asked last. After the last one, the last failure. For `eth_sendRawTransaction`, a lost answer before a refusal</Request>
     </Case>
@@ -393,7 +410,7 @@ Each member is asked through its own `Transport`.
     <Request to="program">one member is drawn by weight, among those not cooling down</Request>
     <Request to="other" label="that member">the request, then as `fallback`: the others in the order of the list</Request>
   </Phase>
-  <Phase when="`Transport.custom`: a request">
+  <Phase when="`Transport.routed`: a request">
     <Request to="program">`route(request, members)` is called, and its result is the result</Request>
   </Phase>
   <Phase when="a subscription">

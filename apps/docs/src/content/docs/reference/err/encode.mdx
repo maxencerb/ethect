@@ -9,7 +9,7 @@ Encodes an error to its revert data. Use it in a test whose node reverts.
 
 ## Usage
 
-```ts {15-17}
+```ts
 import { Effect } from "effect";
 import { Abi, Err } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -45,7 +45,7 @@ A gateway of offchain lookups reverts with it too.
 A `require` with a message, a panic, and data nothing reads are the three errors of
 [`Revert`](/reference/revert/).
 
-```ts {5,9}
+```ts
 import { Effect } from "effect";
 import { Err, Revert } from "@ethect/core";
 
@@ -90,7 +90,7 @@ An instance of a class of [`Err.make`](/reference/err/make/), or a plain
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | the error is of no contract: no class of `Err.make` built it, and it is no plain revert |
+| [`AbiError`](/reference/abi/error/) | the error is of no contract: no class of `Err.make` built it, and it is no plain revert |
 | `AbiError` | a field holds a value its type does not take, or its type is no Solidity type |
 | `AbiError` | a [type of your own](/reference/abi/#abimaporfail) refuses a value: its reason is in the message |
 

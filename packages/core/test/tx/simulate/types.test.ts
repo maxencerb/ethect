@@ -2,12 +2,12 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
   Abi,
-  type AbiError,
   Address,
   Call,
   Fn,
   type Hex,
   type Revert,
+  type Signer,
   type Transport,
   Tx,
   type _,
@@ -36,7 +36,7 @@ const deposit = { to: VAULT, data: Vault.deposit(1n, user) };
 type TokenError = InsufficientBalance | InvalidReceiver | InsufficientAllowance | InvalidSpender;
 type VaultError = TokenError | ExceededMaxDeposit | ExceededMaxWithdraw;
 /** What any simulation can fail with, beyond a call that reverts. */
-type Failure = Tx.Unsupported | AbiError.AbiError | Transport.Error;
+type Failure = Tx.Unsupported | Abi.Error | Transport.Error;
 
 // The assertions are checked by `vp check`: the effects built here are never run.
 describe("types of Tx.simulate", () => {
@@ -76,7 +76,7 @@ describe("types of Tx.simulate", () => {
     >();
     // the errors are those of the two functions: the rest declare none
     expectTypeOf<Effect.Error<typeof shapes>>().toEqualTypeOf<
-      Tx.Reverted<VaultError | Failed> | Failure
+      Tx.Reverted<VaultError | Failed> | Signer.Error | Failure
     >();
     // @ts-expect-error value goes only with a payable function, raw data or no data
     void Tx.simulate([{ to: USDC, data: Token.approve(user, 1n), value: 1n }]);
@@ -124,8 +124,8 @@ describe("types of Tx.simulate", () => {
     expectTypeOf<Tx.Simulation<[]>["gas"]>().toEqualTypeOf<readonly [] | undefined>();
   });
 
-  it("fails with the errors every call declares, and needs a transport only", () => {
-    const simulation = Tx.simulate([approve, deposit]);
+  it("fails with the errors every call declares, and with a sender needs a transport only", () => {
+    const simulation = Tx.simulate([approve, deposit], { from: user });
     expectTypeOf<Effect.Error<typeof simulation>>().toEqualTypeOf<
       Tx.Reverted<VaultError> | Failure
     >();
@@ -134,12 +134,46 @@ describe("types of Tx.simulate", () => {
       Tx.Simulation<readonly [Call.Call<boolean, TokenError>, Call.Call<bigint, VaultError>]>
     >();
     // a raw call declares no error
-    const raw = Tx.simulate({ to: user, data: "0x" });
+    const raw = Tx.simulate({ to: user, data: "0x" }, { from: user });
     expectTypeOf<Effect.Error<typeof raw>>().toEqualTypeOf<Tx.Reverted<never> | Failure>();
   });
 
+  it("asks the signer who sends, unless `from` is given", () => {
+    type Asked<T> = [Effect.Services<T>, Extract<Effect.Error<T>, Signer.Error>];
+    type Alone = [Transport.Transport, never];
+    type WithSigner = [Transport.Transport | Signer.Sender, Signer.Error];
+    const calls = [approve, deposit] as const;
+    const given = Tx.simulate(calls, { from: user, method: "simulateV1" });
+    expectTypeOf<Asked<typeof given>>().toEqualTypeOf<Alone>();
+    const unsaid = Tx.simulate(calls);
+    expectTypeOf<Asked<typeof unsaid>>().toEqualTypeOf<WithSigner>();
+    const other = Tx.simulate(calls, { block: 1n });
+    expectTypeOf<Asked<typeof other>>().toEqualTypeOf<WithSigner>();
+    // one that is known only when the program runs: the signer may be asked
+    const perhaps = (from: Address.Address | undefined) => Tx.simulate(calls, { from });
+    expectTypeOf<Asked<ReturnType<typeof perhaps>>>().toEqualTypeOf<WithSigner>();
+    const passed = (options: Tx.SimulateOptions) => Tx.simulate(calls, options);
+    expectTypeOf<Asked<ReturnType<typeof passed>>>().toEqualTypeOf<WithSigner>();
+    // given as a value, it keeps what the call returns and declares
+    const piped = Vault(VAULT).deposit(1n, user).pipe(Tx.simulate);
+    expectTypeOf<Asked<typeof piped>>().toEqualTypeOf<WithSigner>();
+    expectTypeOf<Effect.Success<typeof piped>["results"]>().toEqualTypeOf<readonly [bigint]>();
+    expectTypeOf<Extract<Effect.Error<typeof piped>, { _tag: "TxReverted" }>>().toEqualTypeOf<
+      Tx.Reverted<VaultError>
+    >();
+    // a preview and an estimate ask the same
+    const previewed = Tx.preview(calls, { from: user, metadata: true });
+    expectTypeOf<Asked<typeof previewed>>().toEqualTypeOf<Alone>();
+    const seen = Tx.preview(calls, { metadata: true });
+    expectTypeOf<Asked<typeof seen>>().toEqualTypeOf<WithSigner>();
+    const passedOn = (options: Tx.PreviewOptions) => Tx.preview(calls, options);
+    expectTypeOf<Asked<ReturnType<typeof passedOn>>>().toEqualTypeOf<WithSigner>();
+    // @ts-expect-error a misspelt key is no option, beside one that is
+    void Tx.simulate(calls, { from: user, blok: 1n });
+  });
+
   it("gives the reason of a revert as one of those errors, or as a plain revert", () => {
-    const handled = Tx.simulate([deposit]).pipe(
+    const handled = Tx.simulate([deposit], { from: user }).pipe(
       Effect.catchTag("TxReverted", (error) => {
         expectTypeOf(error.reason).toEqualTypeOf<VaultError | Revert.Revert | Tx.Unexplained>();
         expectTypeOf(error.call).toEqualTypeOf<number | undefined>();
@@ -154,7 +188,6 @@ describe("types of Tx.simulate", () => {
   });
 
   it("takes a sender, a block, a state and one of two methods", () => {
-    // called, not `toBeCallableWith`: expect-type reads no parameters off its two overloads
     void Tx.simulate([approve], {
       from: user,
       block: "finalized",

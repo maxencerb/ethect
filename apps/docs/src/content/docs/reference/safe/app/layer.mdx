@@ -10,16 +10,16 @@ server it does nothing, so the same layers serve every page.
 
 ## Usage
 
-```ts {10}
+```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
 
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+const App = Connection.page({
+  wallets: Wallets.all([SafeApp.wallets, Wallets.browser]),
+}).pipe(
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide(FetchHttpClient.layer),
@@ -29,12 +29,33 @@ const App = Signer.connected().pipe(
 Give it with `Layer.provideMerge`, so that your own code can call
 [`SafeApp.info`](/reference/safe/app/info/) and [`SafeApp.changes`](/reference/safe/app/status/#changes).
 
+### With the layers written out
+
+[`Connection.page`](/reference/connection/page/) is three layers. Write them out to keep the wallet in
+another store than a cookie:
+
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { SafeApp } from "@ethect/core/safe";
+
+const App = Signer.connected().pipe(
+  Layer.provideMerge(Connection.remembered()),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
+  Layer.provideMerge(SafeApp.layer()),
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
 ### A Safe\{Wallet} of your own
 
 Some organisations run their own copy of the interface. Name every site that may be around your
 page.
 
-```ts {4}
+```ts
 import { SafeApp } from "@ethect/core/safe";
 
 const Hosted = SafeApp.layer({
@@ -45,6 +66,53 @@ const Hosted = SafeApp.layer({
 :::caution[Name only sites you trust]
 Whoever is named here says which Safe your app works for, and what your page shows of it.
 :::
+
+### Say who may frame your page
+
+An app for a Safe is open to frames, and so to those of any site. Send this header with your page:
+
+```http
+Content-Security-Policy: frame-ancestors 'self' https://app.safe.global
+```
+
+:::caution[It is needed]
+A hostile site can show your page under its own, and have a click land on it. The wallets of the browser
+are listed there, and a click can open their prompt. The layer sends nothing to that site, and cannot
+prevent this.
+:::
+
+### Load it in a frame only
+
+A visitor in a tab loads the code for a Safe too, 7 kB compressed. Loaded when the page is in a
+frame, it is 2 kB in a tab, and 7 kB more in a frame.
+
+```ts title="safe.ts"
+import { Layer } from "effect";
+import { SafeApp } from "@ethect/core/safe";
+
+export const InSafe = SafeApp.wallets.pipe(Layer.provideMerge(SafeApp.layer()));
+```
+
+```ts title="ethect.ts"
+import { Effect, Layer } from "effect";
+import { Wallets } from "@ethect/core";
+
+const isFramed = typeof window !== "undefined" && window.parent !== window;
+const Host = isFramed
+  ? Layer.unwrap(
+      Effect.tryPromise(() => import("./safe")).pipe(
+        Effect.map(({ InSafe }) => InSafe),
+        // not loaded: the page has no Safe, until it is loaded again
+        Effect.orElseSucceed(() => Wallets.of([])),
+      ),
+    )
+  : Wallets.of([]);
+
+export const Sources = Wallets.all([Host, Wallets.browser]);
+```
+
+`Sources` is in the place of `Wallets.all` and `SafeApp.layer` above. The part of your app that calls
+`SafeApp.changes` or `SafeApp.info` has to be loaded the same way, or it brings the code back.
 
 ## Returns
 
@@ -85,10 +153,11 @@ Only what needs the Safe waits for it: `SafeApp.info`, and
 - **A page that is in no frame asks nothing.** The same goes for a frame of a site the browser
   says is not one of `origins`: nothing waits.
 - **A Safe that is late is found all the same.** The page asks again, every 5 seconds in the end.
-  Where the browser names the Safe, the page around is `"asking"` until it answers. Elsewhere the app
+  Where the browser names the Safe, the page around is `Asking` until it answers. Elsewhere the app
   goes on without a Safe after `timeout`, and a Safe that answers later is listed then.
-- **The Safe and its chain never change under your page.** Safe\{Wallet} loads the page again when
-  its user picks another Safe.
+- **Another Safe is another page.** Safe\{Wallet} loads your page again when its user picks another
+  Safe. When it does not, the next prompt fails with `SignerError` `Unauthorized`: no other owners are
+  asked for what this Safe was shown. Show a button that runs `location.reload()` then.
 
 ## Under the hood
 
@@ -96,11 +165,11 @@ Only what needs the Safe waits for it: `SafeApp.info`, and
 
 <Requests>
   <Phase when="the layer is built">
-    <Case when="no frame, or the frame of a site that is not named" gives='`"other"`'>nothing is sent</Case>
+    <Case when="no frame, or the frame of a site that is not named" gives="`Outside`">nothing is sent</Case>
     <Request to="wallet" label="the page around" method="getSafeInfo" repeat="again after 100 ms, then 200, 400, … up to 5 s">to each named site, with `postMessage`</Request>
-    <Case when="it answers" gives='`"safe"`'>its origin is the only one listened to from now on</Case>
-    <Case when="nothing yet, and the browser names a site of `origins`" gives='`"asking"`'>for as long as it takes</Case>
-    <Case when="nothing after 2 s, and the browser does not say who is around" gives='`"other"`'>the app goes on, and the page keeps asking</Case>
+    <Case when="it answers" gives="`Safe`">its origin is the only one listened to from now on</Case>
+    <Case when="nothing yet, and the browser names a site of `origins`" gives="`Asking`">for as long as it takes</Case>
+    <Case when="nothing after 2 s, and the browser does not say who is around" gives="`Outside`">the app goes on, and the page keeps asking</Case>
   </Phase>
   <Phase when="the layer's scope closes">
     <Request to="program">the listener is removed</Request>

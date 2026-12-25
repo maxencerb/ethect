@@ -1,6 +1,6 @@
 ---
-import { anatomy } from './content.ts';
-import ExampleText from './ExampleText.astro';
+import { anatomy } from "./content.ts";
+import ExampleText from "./ExampleText.astro";
 ---
 
 <fieldset class="anatomy">
@@ -10,17 +10,28 @@ import ExampleText from './ExampleText.astro';
     {anatomy.map((part, index) => (
       <span class="parameter">
         <label>
-          <input type="radio" name="effect-type" checked={index === 0} aria-describedby={`definition-${index}`} />
+          <input
+            type="radio"
+            name="effect-type"
+            checked={index === 0}
+            aria-describedby={`definition-${index}`}
+          />
           <span>{part.type}</span>
-        </label>{index < anatomy.length - 1 ? ',' : '>'}
+        </label>
+        {index < anatomy.length - 1 ? "," : ">"}
       </span>
     ))}
   </div>
   <dl>
     {anatomy.map((part, index) => (
       <div id={`definition-${index}`}>
-        <dt>{part.term}<span class="sr-only">: {part.type}</span></dt>
-        <dd><ExampleText text={part.detail} /></dd>
+        <dt>
+          {part.term}
+          <span class="sr-only">: {part.type}</span>
+        </dt>
+        <dd>
+          <ExampleText text={part.detail} />
+        </dd>
       </div>
     ))}
   </dl>
@@ -69,7 +80,9 @@ import ExampleText from './ExampleText.astro';
     display: block;
     padding-inline: 0.375em;
     border-radius: 0.5em;
-    transition: background-color 200ms ease, color 200ms ease;
+    transition:
+      background-color 200ms ease,
+      color 200ms ease;
   }
 
   input {
@@ -107,7 +120,9 @@ import ExampleText from './ExampleText.astro';
   dl div {
     border-top: 2px solid var(--peak-line);
     padding-top: 1.125rem;
-    transition: border-color 200ms ease, color 200ms ease;
+    transition:
+      border-color 200ms ease,
+      color 200ms ease;
   }
 
   .type:has(.parameter:nth-child(1) :checked) + dl div:nth-child(1),

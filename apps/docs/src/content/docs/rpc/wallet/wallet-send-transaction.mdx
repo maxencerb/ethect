@@ -8,7 +8,7 @@ serve instead of `eth_sendTransaction`. It returns the transaction hash.
 
 ## Usage
 
-```ts {12-16}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
@@ -18,7 +18,7 @@ import { Wallet } from "@ethect/core/rpc";
 declare const provider: Eip1193.Provider;
 
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const program = Wallet.walletSendTransaction({
   from: FROM,
@@ -40,7 +40,7 @@ below leave the transport out.
 Try [`Wallet.sendTransaction`](/rpc/eth/send-transaction/) first, and fall back to this
 method when the wallet answers it with the reason `MethodNotFound`.
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { type TransactionRequest, Wallet } from "@ethect/core/rpc";
 
@@ -57,13 +57,13 @@ const send = (request: TransactionRequest.TransactionRequest) =>
 The user can refuse the transaction in the wallet. Catch the rejection to carry on without a
 hash.
 
-```ts {13-15}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 const FROM = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const hash = Wallet.walletSendTransaction({
   from: FROM,
@@ -90,7 +90,7 @@ The [hash](/reference/primitives/hash/) of the transaction.
 
 The transaction to send. Every field is optional: the wallet fills in what is missing.
 
-```ts {8-13}
+```ts
 import { Address } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
@@ -119,7 +119,7 @@ const hash = Wallet.walletSendTransaction({
 ## Errors
 
 The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.9 reports them and, for the wallet code, from EIP-1193:
+method, as anvil 1.11 reports them and, for the wallet code, from EIP-1193:
 
 | Error | Reason | When |
 | --- | --- | --- |

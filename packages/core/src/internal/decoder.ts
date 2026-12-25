@@ -9,13 +9,17 @@
  *
  * It reads the nodes the shapes of answers are made of: structs, arrays,
  * unions of any of their members, literals, strings, numbers, bigints,
- * booleans, `null` and `undefined`, their checks, and transformations between
- * them. A schema with another node, such as a class or a record, is decoded
- * by Schema alone.
+ * booleans, `null`, `undefined` and unknown values, their checks, schemas that
+ * hold themselves, and transformations between them. A schema with another
+ * node, such as a class or a record, is decoded by Schema alone.
  *
- * Schema's interpreter is the reference, read in effect 4.1.7 and 4.2.1: what
- * a struct does with a key that is absent, an array with an element that is,
- * a union with its members, a transformation with what it is given.
+ * The params of a request are written by it too: to encode is to decode with
+ * the schema turned around (`SchemaAST.flip`), and theirs is a tuple.
+ *
+ * Schema's interpreter is the reference, read in effect 4.1.7 and 4.2.1, and
+ * held by the tests since: what a struct does with a key that is absent, an
+ * array with an element that is, a union with its members, a transformation
+ * with what it is given.
  */
 import { Exit, Option, SchemaAST } from "effect";
 import type { Check } from "../primitives/Hex.ts";
@@ -58,10 +62,23 @@ const step = (ast: SchemaAST.AST, check: Check): Step => {
  * its own node, as Schema's interpreter does: the last link's schema first,
  * then each transformation and the schema it leads to.
  */
-const encoded = (ast: SchemaAST.AST, check: Check): Step => {
+const encoded = (
+  ast: SchemaAST.AST,
+  check: Check,
+  links: ReadonlyArray<SchemaAST.Link> = ast.encoding ?? [],
+): Step => {
   const own = checked(ast, check);
-  const links = ast.encoding;
-  if (links === undefined) return own;
+  if (links.length === 0) return own;
+  const drops = dropsOf(links);
+  if (drops !== undefined) {
+    // what is not dropped is what the rest reads: read once, by the rest
+    const { empty, instead } = drops;
+    const rest = encoded(ast, check, links.slice(0, -1));
+    return (input) => {
+      if (input !== missing && !empty(input)) return rest(input);
+      return instead === undefined ? missing : rest(instead());
+    };
+  }
   const from = links.map((link) => step(link.to, check));
   const transforms = links.map((link) => transformation(link.transformation));
   const last = links.length - 1;
@@ -88,16 +105,6 @@ const encoded = (ast: SchemaAST.AST, check: Check): Step => {
       return test === undefined || test(value) ? value : invalid;
     };
   }
-  if (last === 0) {
-    const source = from[0]!;
-    const transform = transforms[0]!;
-    return (input) => {
-      const value = source(input);
-      if (value === invalid) return invalid;
-      const transformed = transform(value);
-      return transformed === invalid ? invalid : own(transformed);
-    };
-  }
   return (input) => {
     let value = from[last]!(input);
     for (let index = last; index >= 0; index--) {
@@ -107,6 +114,14 @@ const encoded = (ast: SchemaAST.AST, check: Check): Step => {
     }
     return value === invalid ? invalid : own(value);
   };
+};
+
+/** What the first transformation of `links` drops, where it says so: that of a key that may be absent. */
+const dropsOf = (links: ReadonlyArray<SchemaAST.Link> | undefined) => {
+  const link = links?.at(-1)?.transformation;
+  if (link === undefined || link._tag === "Middleware") return undefined;
+  const getter = link.decode;
+  return getter._tag === "TransformOptional" ? Plain.dropsOf(getter.transform) : undefined;
 };
 
 /**
@@ -249,12 +264,19 @@ const node = (ast: SchemaAST.AST, check: Check): Step => {
       return same(undefined);
     case "Literal":
       return same(ast.literal);
+    case "Unknown":
+      return (input) => input;
     case "Objects":
       return struct(ast, check);
     case "Arrays":
       return array(ast, check);
     case "Union":
       return union(ast, check);
+    case "Suspend": {
+      // a schema that holds itself, as a call holds calls: read on the first value it is given
+      let held: Step | undefined;
+      return (input) => (held ??= step(ast.thunk(), check))(input);
+    }
     default:
       throw new Unsupported();
   }
@@ -269,11 +291,14 @@ const struct = (ast: SchemaAST.Objects, check: Check): Step => {
   }
   const fields = ast.propertySignatures.map((property) => {
     if (typeof property.name !== "string") throw new Unsupported();
+    const drops = dropsOf(property.type.encoding);
     return {
       name: property.name,
       own: inherited.has(property.name),
       decode: step(property.type, check),
       optional: SchemaAST.isOptional(property.type),
+      // whether `undefined` is an absent key, which decodes to one
+      skipped: drops !== undefined && drops.instead === undefined && drops.empty(undefined),
     };
   });
   return (input) => {
@@ -286,8 +311,11 @@ const struct = (ast: SchemaAST.Objects, check: Check): Step => {
       const field = fields[index]!;
       const name = field.name;
       let read = field.own ? (Object.hasOwn(record, name) ? record[name] : missing) : record[name];
-      // one lookup for a key that is there, two for one that is not
-      if (read === undefined && !field.own && !(name in record)) read = missing;
+      if (read === undefined) {
+        if (field.skipped) continue;
+        // a second lookup, for a key that has to tell `undefined` from none
+        if (!field.own && !(name in record)) read = missing;
+      }
       const value = field.decode(read);
       if (value === invalid) return invalid;
       if (value === missing) {
@@ -307,16 +335,23 @@ const struct = (ast: SchemaAST.Objects, check: Check): Step => {
   };
 };
 
+/**
+ * A list: a schema for each of the first places, and one for all after them. An answer has the
+ * second alone, and the params of a method the first, where the last ones may be absent. A place
+ * whose schema this module does not read is left to Schema, with its list, when it is given.
+ */
 const array = (ast: SchemaAST.Arrays, check: Check): Step => {
-  if (ast.elements.length > 0 || ast.rest.length !== 1) throw new Unsupported();
-  const element = step(ast.rest[0]!, check);
+  if (ast.rest.length > 1) throw new Unsupported();
+  const places = ast.elements.map((place) => read(place, check));
+  const least = ast.elements.filter((place) => !SchemaAST.isOptional(place)).length;
+  const [others = () => invalid] = ast.rest.map((other) => step(other, check));
   return (input) => {
     if (input === missing) return missing;
-    if (!Array.isArray(input)) return invalid;
+    if (!Array.isArray(input) || input.length < least) return invalid;
     // a copy, at its length from the start: each element is replaced by what it decodes to
     const out: Array<unknown> = [...input];
     for (let index = 0; index < out.length; index++) {
-      const value = element(out[index]);
+      const value = (index < places.length ? places[index]! : others)(out[index]);
       // an element that decodes to nothing leaves a hole, or fails: Schema says which
       if (value === invalid || value === missing) return invalid;
       out[index] = value;
@@ -472,3 +507,7 @@ export const compile = (ast: SchemaAST.AST, check: Check): Decoder | undefined =
     }
   };
 };
+
+/** The decoder of `ast`. Where there is none, one that leaves every value to Schema. */
+export const read = (ast: SchemaAST.AST, check: Check): Decoder =>
+  compile(ast, check) ?? (() => invalid);

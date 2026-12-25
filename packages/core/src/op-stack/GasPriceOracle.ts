@@ -16,40 +16,54 @@ import { GAS_PRICE_ORACLE } from "./predeploys.ts";
  */
 export const getL1Fee = Fn.view<[transaction: _]>()("getL1Fee", {
   inputs: [bytes],
-  output: uint256,
+  outputs: uint256,
 });
 
 /** The most `getL1Fee` can be for a transaction of this many bytes, not signed. */
 export const getL1FeeUpperBound = Fn.view<[unsignedSize: _]>()("getL1FeeUpperBound", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 /** What the operator of the chain charges for this much gas, in wei. */
 export const getOperatorFee = Fn.view<[gasUsed: _]>()("getOperatorFee", {
   inputs: [uint256],
-  output: uint256,
+  outputs: uint256,
 });
 
 /** The base fee of the L1, as the chain last heard of it. */
-export const l1BaseFee = Fn.view()("l1BaseFee", { inputs: [], output: uint256 });
+export const l1BaseFee = Fn.view("l1BaseFee", { outputs: uint256 });
 
 /** The blob base fee of the L1, as the chain last heard of it. */
-export const blobBaseFee = Fn.view()("blobBaseFee", { inputs: [], output: uint256 });
+export const blobBaseFee = Fn.view("blobBaseFee", { outputs: uint256 });
 
 /** The weight of the L1 base fee in the L1 fee. */
-export const baseFeeScalar = Fn.view()("baseFeeScalar", { inputs: [], output: uint32 });
+export const baseFeeScalar = Fn.view("baseFeeScalar", { outputs: uint32 });
 
 /** The weight of the L1 blob base fee in the L1 fee. */
-export const blobBaseFeeScalar = Fn.view()("blobBaseFeeScalar", { inputs: [], output: uint32 });
+export const blobBaseFeeScalar = Fn.view("blobBaseFeeScalar", { outputs: uint32 });
+
+// Under a name, for its sentences to reach the built declaration.
+const definitions = {
+  /**
+   * What the chain charges to publish a transaction on the L1, in wei: given the bytes of the
+   * transaction before it is signed. The oracle counts the signature itself.
+   */
+  getL1Fee,
+  /** The most `getL1Fee` can be for a transaction of this many bytes, not signed. */
+  getL1FeeUpperBound,
+  /** What the operator of the chain charges for this much gas, in wei. */
+  getOperatorFee,
+  /** The base fee of the L1, as the chain last heard of it. */
+  l1BaseFee,
+  /** The blob base fee of the L1, as the chain last heard of it. */
+  blobBaseFee,
+  /** The weight of the L1 base fee in the L1 fee. */
+  baseFeeScalar,
+  /** The weight of the L1 blob base fee in the L1 fee. */
+  blobBaseFeeScalar,
+} as const;
 
 /** The oracle, at its address: `GasPriceOracle.getOperatorFee(21_000n)`. */
-export const GasPriceOracle = Contract.make({
-  getL1Fee,
-  getL1FeeUpperBound,
-  getOperatorFee,
-  l1BaseFee,
-  blobBaseFee,
-  baseFeeScalar,
-  blobBaseFeeScalar,
-})(GAS_PRICE_ORACLE);
+export const GasPriceOracle: Contract.Bound<typeof definitions> =
+  Contract.make(definitions)(GAS_PRICE_ORACLE);

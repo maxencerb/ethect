@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import {
   getUserOperationHash,
   getUserOperationTypedData,
@@ -8,7 +8,8 @@ import {
 } from "viem/account-abstraction";
 import * as TypedData from "../../src/crypto/TypedData.ts";
 import { EntryPoint, UserOperation } from "../../src/erc4337.ts";
-import { Hex } from "../../src/index.ts";
+import { heldIn } from "../../src/erc4337/operation/pending.ts";
+import { Hex, Tx } from "../../src/index.ts";
 import { ok } from "../crypto/keys.ts";
 import { Generated, operation, operationOf } from "./operations.ts";
 
@@ -22,9 +23,9 @@ const viem = ({ eip7702Auth, ...rest }: UserOperation.UserOperation) =>
   ({
     ...rest,
     ...(eip7702Auth && { authorization: eip7702Auth }),
-    initCode: rest.factory ? Hex.concat(rest.factory, rest.factoryData ?? "0x") : "0x",
+    initCode: rest.factory ? Hex.concat([rest.factory, rest.factoryData ?? "0x"]) : "0x",
     paymasterAndData: rest.paymaster
-      ? Hex.concat(rest.paymaster, rest.paymasterData ?? "0x")
+      ? Hex.concat([rest.paymaster, rest.paymasterData ?? "0x"])
       : "0x",
   }) as unknown as ViemOperation;
 
@@ -59,7 +60,7 @@ describe("UserOperation", () => {
         // viem writes the flag on its two bytes, and the data after it would be read as the flag's
         const initCode =
           operation.factory === "0x7702"
-            ? Hex.concat(`0x7702${"00".repeat(18)}`, operation.factoryData!)
+            ? Hex.concat([`0x7702${"00".repeat(18)}`, operation.factoryData!])
             : expected.initCode;
         assert.deepStrictEqual(packed, { ...expected, initCode } as never);
       }),
@@ -96,12 +97,12 @@ describe("UserOperation", () => {
       const chainId = 1;
       const signed = {
         ...operation,
-        paymasterData: Hex.concat(
+        paymasterData: Hex.concat([
           operation.paymasterData!,
           signature,
           "0x0041",
           "0x22e325a297439656",
-        ),
+        ]),
       };
       const hashOf = (operation: UserOperation.Unsigned, entryPoint: EntryPoint.EntryPoint) =>
         UserOperation.hash(operation, { entryPoint, chainId });
@@ -115,12 +116,12 @@ describe("UserOperation", () => {
         }),
       );
       // the signature can change once the account has signed
-      const other = Hex.concat(
+      const other = Hex.concat([
         operation.paymasterData!,
         `0x${"6b".repeat(65)}`,
         "0x0041",
         "0x22e325a297439656",
-      );
+      ]);
       assert.strictEqual(
         yield* hashOf({ ...signed, paymasterData: other }, EntryPoint.v09),
         yield* hashOf(signed, EntryPoint.v09),
@@ -137,6 +138,70 @@ describe("UserOperation", () => {
         "The signature in paymasterData is said to be longer than paymasterData",
       );
     }),
+  );
+
+  it.effect.prop("is read back from a stored handle as it was signed", [Generated], ([generated]) =>
+    Effect.forEach(entryPoints, (entryPoint) =>
+      Effect.gen(function* () {
+        const delegates = entryPoint.version === "0.8" || entryPoint.version === "0.9";
+        const operation = operationOf(generated, delegates);
+        const on = { entryPoint, chainId: generated.chainId };
+        const pending = yield* UserOperation.pending(operation, on);
+        assert.strictEqual(pending.id, yield* UserOperation.hash(operation, on));
+        const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+        assert(stored._tag === "Handle");
+        const held = Option.getOrThrow(yield* heldIn(stored));
+        // and what no hash holds is as it was, an `r` and an `s` without the zeros in front
+        const { r = "0x0", s = "0x0", ...rest } = operation.eip7702Auth ?? {};
+        const shortest = (hex: Hex.Hex) => `0x${BigInt(hex).toString(16)}`;
+        const { sender, signature, eip7702Auth } = held.operation;
+        assert.deepStrictEqual([held.entryPoint, sender, signature, eip7702Auth], [
+          { ...entryPoint, address: entryPoint.address.toLowerCase() },
+          operation.sender,
+          operation.signature,
+          operation.eip7702Auth && { ...rest, r: shortest(r), s: shortest(s) },
+        ] as never);
+      }),
+    ),
+  );
+
+  it.effect.prop(
+    "a text that somebody changed or cut holds no other operation, and breaks nothing",
+    [Generated, Schema.Natural, Schema.Literals(["", "-", "_", ".", "A", "%"])],
+    ([generated, at, by]) =>
+      Effect.forEach(entryPoints, (entryPoint) =>
+        Effect.gen(function* () {
+          const delegates = entryPoint.version === "0.8" || entryPoint.version === "0.9";
+          const operation = operationOf(generated, delegates);
+          const on = { entryPoint, chainId: generated.chainId };
+          const pending = yield* UserOperation.pending(operation, on);
+          const text = pending.signed!;
+          const place = at % text.length;
+          // cut anywhere, and at its end: there is no operation left
+          for (const end of [place, -1 - (at % 9)]) {
+            const cut = { ...pending, signed: text.slice(0, end) };
+            assert.isTrue(Option.isNone(yield* heldIn(cut)));
+          }
+          for (const signed of [
+            text.slice(0, place) + by,
+            text.slice(0, place) + by + text.slice(place + 1),
+            text.slice(place),
+            text
+              .split(".")
+              .toSpliced(at % text.split(".").length, 1, by)
+              .join("."),
+          ]) {
+            const held = yield* heldIn({ ...pending, signed });
+            if (Option.isNone(held)) continue;
+            // what no hash holds is what a bundler checks: the signatures
+            const changed = { ...on, entryPoint: held.value.entryPoint };
+            assert.strictEqual(
+              yield* UserOperation.hash(held.value.operation, changed),
+              pending.id,
+            );
+          }
+        }),
+      ),
   );
 
   it.effect("refuses what no entry point of a version takes", () =>

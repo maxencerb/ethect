@@ -6,7 +6,7 @@ description: A transaction as a caller describes it, for the methods that run, e
 A transaction as a caller describes it, for the methods that run, estimate, fill, sign or send
 one. Every field is optional: the node or wallet fills in what is missing.
 
-```ts {9-13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, type TransactionRequest } from "@ethect/core/rpc";
@@ -78,7 +78,7 @@ Every field is optional.
 The schema encodes the request: quantities become hex, the type becomes its byte, and
 addresses go out in their EIP-55 form.
 
-```ts {7-14}
+```ts
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -112,7 +112,7 @@ const result = Eth.call({
   `data`. Each is sent under the name you used.
 - **`input` is for a transaction you read.** A [`Transaction`](/rpc/types/transaction/)
   from a node has its calldata as `input`, and it is sent when you pass one as a request.
-- **Do not set both to different values.** anvil 1.9 refuses a request whose `data` and
+- **Do not set both to different values.** anvil 1.11 refuses a request whose `data` and
   `input` differ, with an `RpcError` of reason `InvalidParams`.
 - **Other unknown keys are left out.** A variable with more keys than a request has compiles,
   and only the fields above are sent: the `hash` and `blockNumber` of a transaction are not.
@@ -133,7 +133,7 @@ const result = Eth.call({
 A transaction is accepted where a request is: its fields are a request's, with the calldata as
 `input`.
 
-```ts {6-8}
+```ts
 import { Eth, type Transaction } from "@ethect/core/rpc";
 
 /** Runs a mined transaction again, on the latest state. */
@@ -145,7 +145,7 @@ const replay = (transaction: Transaction.Eip1559) => {
 ```
 
 A legacy transaction goes back as it is. A mined EIP-1559 one carries the `gasPrice` the node
-added, and anvil 1.9 refuses a request with both a `gasPrice` and a `maxFeePerGas`.
+added, and anvil 1.11 refuses a request with both a `gasPrice` and a `maxFeePerGas`.
 
 Compare `type` first. A transaction of a [type ethect does not
 know](/rpc/types/transaction/#a-type-ethect-does-not-know) may have no `to` and no `input`:

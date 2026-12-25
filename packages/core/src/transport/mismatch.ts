@@ -1,11 +1,12 @@
 import type * as Chain from "../chain/Chain.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { called } from "./connector.ts";
 import type { Error } from "./service.ts";
 
 /**
- * Whether a failure says that a transport is on another chain. That is a mistake in what the
- * program was given, and no failure of a node: a request never moves on from it, and is never
- * sent again.
+ * Whether a failure says that a transport is on another chain. Nothing was sent, or what was
+ * answered is not given. Of a node, that is a mistake in what the program was given: a request
+ * never moves on from it, and is never sent again.
  */
 export const isMismatch = (error: Error): boolean => error.reason._tag === "WrongChain";
 
@@ -13,5 +14,20 @@ export const isMismatch = (error: Error): boolean => error.reason._tag === "Wron
 export const mismatch = (chain: Chain.Any, name: string, actual: number): TransportError =>
   new TransportError({
     reason: { _tag: "WrongChain", expected: chain.id, actual },
-    message: `The transport ${name} given for chain ${chain.id} is on chain ${actual}`,
+    message: `The transport ${name} given for ${called(chain)} is on chain ${actual}`,
   });
+
+const moved = new WeakSet<Error>();
+
+/** The same failure, of a wallet, which its user moved to another chain. */
+export const away = (chain: Chain.Any, name: string, actual: number): TransportError => {
+  const error = mismatch(chain, name, actual);
+  moved.add(error);
+  return error;
+};
+
+/**
+ * Whether a wallet is on another chain. That is no mistake of the program: its user moved it, and
+ * may move it back. Another member of the list is asked meanwhile.
+ */
+export const isAway = (error: Error): boolean => moved.has(error);

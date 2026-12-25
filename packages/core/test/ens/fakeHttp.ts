@@ -1,5 +1,6 @@
-import { Effect, Layer } from "effect";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import { Effect, type Layer } from "effect";
+import type { HttpClient } from "effect/http";
+import * as MockFetch from "../harness/mockFetch.ts";
 
 /** A request as a server sees it. */
 export interface Asked {
@@ -11,11 +12,10 @@ export interface Asked {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-/** A scripted server, as the `HttpClient` the lookups ask gateways and metadata with. */
+/** A scripted server, as the client the lookups ask gateways and metadata with. */
 export interface FakeHttp {
   /** Every request received, in order. */
   readonly requests: ReadonlyArray<Asked>;
-  readonly client: HttpClient.HttpClient;
   readonly layer: Layer.Layer<HttpClient.HttpClient>;
 }
 
@@ -23,38 +23,29 @@ export interface FakeHttp {
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const decoder = new TextDecoder();
-
 /**
- * An `HttpClient` that answers every request with `respond(request)`. A failure
+ * A server that answers every request with `respond(request)`. A failure
  * of `respond` is a network failure: no response at all.
  */
 export const make = (
   respond: (request: Asked) => Response | Effect.Effect<Response, unknown>,
 ): FakeHttp => {
   const requests: Array<Asked> = [];
-  const client = HttpClient.make((request, url) => {
-    const body =
-      request.body._tag === "Uint8Array"
-        ? JSON.parse(decoder.decode(request.body.body))
-        : undefined;
-    const asked = { method: request.method, url: url.href, body, headers: request.headers };
+  const layer = MockFetch.make(({ body, headers, init, url }) => {
+    const asked = {
+      method: init.method ?? "GET",
+      url: new URL(url).href,
+      body: body === "" ? undefined : JSON.parse(body),
+      headers,
+    };
     requests.push(asked);
     const response = respond(asked);
-    return (Effect.isEffect(response) ? response : Effect.succeed(response)).pipe(
-      Effect.map((answered) => HttpClientResponse.fromWeb(request, answered)),
-      Effect.mapError(
-        (cause) =>
-          new HttpClientError.HttpClientError({
-            reason: new HttpClientError.TransportError({ request, cause }),
-          }),
-      ),
-    );
+    return Effect.isEffect(response) ? response : Effect.succeed(response);
   });
-  return { requests, client, layer: Layer.succeed(HttpClient.HttpClient)(client) };
+  return { requests, layer };
 };
 
-/** A client that no test expects to be asked: a request to it fails the test. */
+/** A server that no test expects to be asked: a request to it fails the test. */
 export const none: FakeHttp = make((request) =>
   Effect.die(`no server was expected to be asked: ${request.method} ${request.url}`),
 );

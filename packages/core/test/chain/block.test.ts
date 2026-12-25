@@ -4,6 +4,7 @@ import { TestClock } from "effect/testing";
 import { Block, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
+import { cut } from "../harness/cut.ts";
 import * as MockChain from "../harness/mockChain.ts";
 import * as MockSocket from "../harness/mockSocket.ts";
 import { alone } from "../harness/transports.ts";
@@ -301,6 +302,65 @@ describe("Block.watch, over a transport that cannot push", () => {
         yield* until(() => fourth.heads.length === 1);
         assert.deepStrictEqual(fourth.heads, [node.at(9)]);
       }).pipe(polling(node));
+    }),
+  );
+
+  it.effect.each([{ stops: "its timer" }, { stops: "its read" }])(
+    "is polled again for the next watcher, when the request that polled was cut in $stops",
+    ({ stops }) =>
+      Effect.gen(function* () {
+        const node = MockChain.make({ length: 5 });
+        let isCut = stops === "its read";
+        const transport = Transport.Transport.of({
+          request: (method, params) =>
+            Effect.suspend(() => (isCut ? Effect.never : node.transport.request(method, params))),
+        });
+        yield* Effect.gen(function* () {
+          yield* cut(Stream.runDrain(Block.watch));
+          yield* settled;
+          isCut = false;
+          // its next poll is a second away, and five seconds late
+          yield* TestClock.adjust("6 seconds");
+          const { heads, stop } = yield* watching;
+          yield* until(() => heads.length === 1);
+          node.mine();
+          yield* TestClock.adjust("1 second");
+          yield* until(() => heads.length === 2);
+          assert.deepStrictEqual(heads, [node.at(4), node.at(5)]);
+          yield* stop;
+          const asked = node.calls.length;
+          yield* TestClock.adjust("10 seconds");
+          assert.strictEqual(node.calls.length, asked);
+        }).pipe(polling({ ...node, transport }));
+      }),
+  );
+
+  it.effect("goes on for whoever watches a node that is slow, and stops with them", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.delay(
+            Effect.suspend(() => node.transport.request(method, params)),
+            "8 seconds",
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const first = yield* watching;
+        yield* TestClock.adjust("6 seconds");
+        // the first poll is late: this one asks for itself
+        const second = yield* watching;
+        yield* TestClock.adjust("2 seconds");
+        yield* until(() => first.heads.length === 1);
+        assert.strictEqual(second.heads.length, 0);
+        yield* TestClock.adjust("6 seconds");
+        yield* until(() => second.heads.length === 1);
+        yield* first.stop;
+        yield* second.stop;
+        const asked = node.calls.length;
+        yield* TestClock.adjust("30 seconds");
+        assert.strictEqual(node.calls.length, asked);
+      }).pipe(polling({ ...node, transport }));
     }),
   );
 

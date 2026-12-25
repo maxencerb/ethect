@@ -31,7 +31,10 @@ export const RAN = Hash.keccak256Utf8(
   "UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)",
 );
 
-/** The words of its data: the nonce, whether the calls succeeded, the cost, the gas. */
+/** The topic of the one it logs when an operation deployed its account. Its hash is the next one. */
+export const DEPLOYED = Hash.keccak256Utf8("AccountDeployed(bytes32,address,address,address)");
+
+/** The words of the data of {@link RAN}: the nonce, whether the calls succeeded, the cost, the gas. */
 const word = (data: Hex.Hex, index: number) =>
   BigInt(`0x${data.slice(2 + index * 64, 66 + index * 64)}`);
 

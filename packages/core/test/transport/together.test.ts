@@ -2,8 +2,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Schedule } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
@@ -39,7 +39,10 @@ const three = Effect.andThen(
   ),
 );
 
-const batched = (url: string) => Transport.bare(chain(1).pipe(Transport.http(url, { batch: {} })));
+const batched = (url: string) =>
+  Transport.bare(chain(1).pipe(Transport.http(url, { batch: {} }))).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  );
 
 /** Five seconds, in small steps: in one, the time of a call would end before it left. */
 const fiveSeconds = Effect.forEach(
@@ -82,7 +85,6 @@ describe("the calls that one answer of a server failed", () => {
       const { port } = server.address() as AddressInfo;
       yield* three.pipe(
         Effect.provide(batched(`http://127.0.0.1:${port}`)),
-        Effect.provide(FetchHttpClient.layer),
         // Each pause of its own, as a timer of its own rings: a few milliseconds are enough.
         Effect.provideService(Transport.Retries, {
           schedule: Schedule.max([Schedule.exponential("3 millis"), Schedule.recurs(3)]),

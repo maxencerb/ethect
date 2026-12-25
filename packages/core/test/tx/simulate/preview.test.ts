@@ -62,6 +62,9 @@ const readsIn = (asked: string): ReadonlyArray<Read> => {
  */
 type Finds = (read: Read, after: boolean) => string | undefined;
 
+/** Who asks the reader, as a read of its ether names it. */
+const asker = `0x${word(0x7265616465720000000000000000000000000002n)}`;
+
 /** A node that runs the reader as it is, and says that the calls logged what `logs` gives. */
 const node = (options: {
   /** The logs of the one call, for each request. */
@@ -73,8 +76,12 @@ const node = (options: {
   readonly call?: object;
   /** What the node fails with. */
   readonly fails?: { readonly code: number; readonly message: string };
+  /** What the node gives back to whoever sends a call, of fees that it did not take. */
+  readonly credits?: bigint;
 }) => {
   const requests: Array<ReadonlyArray<Read>> = [];
+  /** Whether each request asked for the transfers of ether. */
+  const traced: Array<boolean> = [];
   const block = {
     ...Object.fromEntries(
       ["hash", "parentHash", "sha3Uncles", "stateRoot", "transactionsRoot", "receiptsRoot"].map(
@@ -96,7 +103,10 @@ const node = (options: {
     status: "0x1",
     returnData: `0x${reads
       .map((read) => {
-        const found = options.finds?.(read, after) ?? word(after ? 3n : 1n);
+        const found =
+          read.data === asker
+            ? word(7n + (after ? (options.credits ?? 0n) : 0n)) // somebody sent it some, once
+            : (options.finds?.(read, after) ?? word(after ? 3n : 1n));
         const failed = found === "reverts" || found === "burns";
         const data = failed ? "" : found;
         const gas = (found === "burns" ? 900_000 : 3_000).toString(16).padStart(16, "0");
@@ -114,9 +124,13 @@ const node = (options: {
         return Effect.fail(RpcError.fromWire({ code: -32601, message: `no method ${method}` }));
       }
       if (options.fails) return Effect.fail(RpcError.fromWire(options.fails));
-      const [{ blockStateCalls }] = params as unknown as [
-        { blockStateCalls: ReadonlyArray<{ calls: ReadonlyArray<{ data: string }> }> },
+      const [{ blockStateCalls, traceTransfers = false }] = params as unknown as [
+        {
+          readonly blockStateCalls: ReadonlyArray<{ calls: ReadonlyArray<{ data: string }> }>;
+          readonly traceTransfers?: boolean;
+        },
       ];
+      traced.push(traceTransfers);
       const reads = readsIn(blockStateCalls[0]!.calls[0]!.data);
       const logs = options.logs(requests.length);
       requests.push(reads);
@@ -126,7 +140,7 @@ const node = (options: {
       ]);
     },
   });
-  return { requests, provide: Effect.provideService(Transport.Transport, transport) };
+  return { requests, traced, provide: Effect.provideService(Transport.Transport, transport) };
 };
 
 const [first, second] = [made(1), made(2)];
@@ -190,6 +204,50 @@ describe("Tx.preview: what a node answers", () => {
         { _tag: "Token", token: first, before: 1n, after: 3n, diff: 2n },
       ]);
       assert.deepStrictEqual(unread, [{ token: second }]);
+    }),
+  );
+
+  it.effect("a node that gives back fees it did not take: ether is what its transfers say", () =>
+    Effect.gen(function* () {
+      const traced = `0x${"e".repeat(40)}` as Address.Address;
+      const ether = (from: Address.Address, to: Address.Address, amount: bigint) =>
+        log(traced, [known.Transfer, word(from), word(to)], word(amount));
+      const mantle = node({
+        credits: 10n ** 17n,
+        finds: ({ to }) => (to === bob ? word(5n) : undefined),
+        // the balance of Alice goes from 1 to 3, and she gave more than she got
+        logs: (request) => [
+          received(first),
+          ...(request === 0 ? [] : [ether(alice, bob, 5n), ether(bob, alice, 4n)]),
+        ],
+      });
+      const { changes, unread } = yield* mantle.provide(Tx.preview(pay, { from: alice }));
+      assert.deepStrictEqual(mantle.traced, [false, true]);
+      assert.deepStrictEqual(changes, [
+        { _tag: "Ether", before: 1n, after: 0n, diff: -1n },
+        { _tag: "Token", token: first, before: 1n, after: 3n, diff: 2n },
+      ]);
+      assert.deepStrictEqual(unread, []);
+
+      // the account of somebody else, and one that nothing reached
+      for (const [account, diff] of [
+        [bob, 1n],
+        [made(9), 0n],
+      ] as const) {
+        const other = yield* mantle.provide(Tx.preview(pay, { from: alice, account }));
+        const [found] = other.changes.filter(({ _tag }) => _tag === "Ether");
+        assert.strictEqual(found?.diff ?? 0n, diff);
+      }
+    }),
+  );
+
+  it.effect("the logs of ether that a chain writes name no token", () =>
+    Effect.gen(function* () {
+      const written = `0x${"f".repeat(39)}e` as Address.Address;
+      const logs = () => [log(written, [known.Transfer, word(alice), word(bob)])];
+      const sepolia = node({ logs, finds: still });
+      const { changes, unread } = yield* sepolia.provide(Tx.preview(pay, { from: alice }));
+      assert.deepStrictEqual([changes, unread, sepolia.traced], [[], [], [false]]);
     }),
   );
 

@@ -1,62 +1,64 @@
 ---
-import MobileMenuToggle from '@astrojs/starlight/components/MobileMenuToggle.astro';
-import Search from '@astrojs/starlight/components/Search.astro';
-import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
-import pkg from '@ethect/core/package.json';
+import MobileMenuToggle from "@astrojs/starlight/components/MobileMenuToggle.astro";
+import Search from "@astrojs/starlight/components/Search.astro";
+import SocialIcons from "@astrojs/starlight/components/SocialIcons.astro";
+import pkg from "@ethect/core/package.json";
 
-import { REPO_URL } from '../../site.mjs';
-import '../styles/navigation.css';
-import { sectionFor, sections } from './navigation';
-import PeakIcon from './PeakIcon.astro';
-import Sidebar from './Sidebar.astro';
-import SiteTitle from './SiteTitle.astro';
-import ThemeSelect from './ThemeSelect.astro';
+import { REPO_URL } from "../../site.mjs";
+import "../styles/navigation.css";
+import { tabFor, tabs } from "./navigation";
+import PeakIcon from "./PeakIcon.astro";
+import Sidebar from "./Sidebar.astro";
+import SiteTitle from "./SiteTitle.astro";
+import ThemeSelect from "./ThemeSelect.astro";
 
 const { entry, hasSidebar } = Astro.locals.starlightRoute;
-const section = sectionFor(entry.id);
-const active = section === undefined || section === 'Guides' ? section : 'Reference';
+const active = tabFor(entry.id);
 ---
 
 <div class="site-bar">
   <SiteTitle />
   <nav class="site-sections print:hidden" aria-label="Sections">
-    {
-      sections.map(({ label, href, tree }) => (
-        <a
-          {href}
-          aria-current={active === label ? 'true' : undefined}
-          aria-controls={hasSidebar ? `${tree}-tree` : undefined}
-        >{label}</a>
-      ))
-    }
+    {tabs.map(({ label, href, tree }) => (
+      <a
+        {href}
+        aria-current={active?.tree === tree ? "true" : undefined}
+        aria-controls={hasSidebar ? `${tree}-tree` : undefined}
+      >
+        {label}
+      </a>
+    ))}
   </nav>
   <div class="site-search print:hidden">
     <PeakIcon name="search" size={18} />
     <Search />
   </div>
   <div class="site-meta print:hidden">
-    <div class="site-social"><SocialIcons /></div>
-    {
-      hasSidebar ? (
-        <a class="site-version" href={`${REPO_URL}/releases`} title="Releases">v{pkg.version}</a>
-      ) : <ThemeSelect />
-    }
-  </div>
-  {
-    !hasSidebar && (
-      <a class="site-start print:hidden" href="/getting-started/quick-start/">
-        Read docs <PeakIcon name="arrow" size={16} />
+    <div class="site-social">
+      <SocialIcons />
+    </div>
+    {hasSidebar ? (
+      <a class="site-version" href={`${REPO_URL}/releases`} title="Releases">
+        v{pkg.version}
       </a>
-    )
-  }
+    ) : (
+      <ThemeSelect />
+    )}
+  </div>
+  {!hasSidebar && (
+    <a class="site-start print:hidden" href="/getting-started/quick-start/">
+      Read docs <PeakIcon name="arrow" size={16} />
+    </a>
+  )}
 </div>
-{
-  !hasSidebar && (
-    <nav class="site-drawer md:sl-hidden print:hidden" aria-label={Astro.locals.t('sidebarNav.accessibleLabel')}>
-      <MobileMenuToggle />
-      <div id="starlight__sidebar" popover="auto" class="splash-menu">
-        <Sidebar />
-      </div>
-    </nav>
-  )
-}
+{!hasSidebar && (
+  <nav
+    class="site-drawer md:sl-hidden print:hidden"
+    aria-label={Astro.locals.t("sidebarNav.accessibleLabel")}
+  >
+    <MobileMenuToggle />
+    <div id="starlight__sidebar" popover="auto" class="splash-menu">
+      <Sidebar />
+    </div>
+  </nav>
+)}

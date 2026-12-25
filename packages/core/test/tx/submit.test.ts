@@ -74,7 +74,7 @@ describe("Tx.submit: what the signer is asked", () => {
         { data: bytecode },
       ]).pipe(signer.provide, onChain(1));
       assert.deepStrictEqual(signer.asked.submits[0]?.calls, [
-        { to: TOKEN, data: yield* Fn.encode(transfer.data), value: 0n },
+        { to: TOKEN, data: yield* Fn.encodeCall(transfer.data), value: 0n },
         { to: PROBE, data: Probe.pay.selector, value: 5n },
         { to: PROBE, data: "0xd0e30db0", value: 3n },
         { to: bob, data: "0x", value: 1n },
@@ -381,15 +381,15 @@ describe("Tx.submit: what the signer answers", () => {
   it.effect("and with those of the call that failed first", () =>
     Effect.gen(function* () {
       // Two errors of one signature: each contract has its own class for it.
-      class PausedHere extends Err.make("Paused", {}) {}
-      class PausedThere extends Err.make("Paused", {}) {}
+      class PausedHere extends Err.make("Paused") {}
+      class PausedThere extends Err.make("Paused") {}
       const here = {
         to: TOKEN,
-        data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedHere] })(),
+        data: Fn.nonpayable("poke", { errors: [PausedHere] })(),
       };
       const there = {
         to: VAULT,
-        data: Fn.nonpayable()("poke", { inputs: [], errors: [PausedThere] })(),
+        data: Fn.nonpayable("poke", { errors: [PausedThere] })(),
       };
       const paused = "0x9e87fac8"; // Paused()
       const failingAt = (call: number) =>
@@ -469,7 +469,7 @@ describe("Tx.submit: what the signer answers", () => {
       class TakenAt extends Err.make("Taken", { place: Abi.address }) {}
       const take = (error: typeof TakenBy | typeof TakenAt) => ({
         to: TOKEN,
-        data: Fn.nonpayable()("take", { inputs: [], errors: [error] })(),
+        data: Fn.nonpayable("take", { errors: [error] })(),
       });
       const data = `${TakenBy.selector}${bob.slice(2).padStart(64, "0")}` as Hex.Hex;
       const failingAt = (call: number) =>

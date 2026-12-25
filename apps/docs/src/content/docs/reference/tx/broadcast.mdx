@@ -10,7 +10,7 @@ on the transport, and one function replaces it.
 
 ## Usage
 
-```ts title="relay.ts" {11,21-25,36}
+```ts title="relay.ts"
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Address, Erc20, type Hex, Transport, Tx } from "@ethect/core";
@@ -60,7 +60,7 @@ wallet sends what it signs itself.
 
 A reference is replaced for what is inside, like any service.
 
-```ts {11}
+```ts
 import { Effect } from "effect";
 import { type Signer, type Transport, Tx } from "@ethect/core";
 
@@ -79,7 +79,7 @@ const privately = <A, E>(
 The first node that takes the transaction gives its hash. When none does, an answer that was
 lost counts before a refusal: that node may have the transaction.
 
-```ts {11-17}
+```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport, Tx } from "@ethect/core";
@@ -105,7 +105,7 @@ To have the node of your transport answer with the receipt, use [`Tx.sync`](/ref
 `send` of yours may give a receipt too, in place of a hash: `Tx.send` then does not ask for it. Here
 the program reads from its own node, and sends to the sequencer of the chain.
 
-```ts title="sequencer.ts" {15}
+```ts title="sequencer.ts"
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Hex, Transport, Tx } from "@ethect/core";
@@ -135,7 +135,7 @@ export const ViaSequencer = Layer.effect(Tx.Broadcast)(
 A relay can take a transaction and never have it mined. The wait then goes on until its nonce is
 used. Give it a timeout, and send the call again at the nonce `Tx.submit` gave.
 
-```ts {15-18}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -192,8 +192,8 @@ What `send` answers is what the signer acts on. The whole table is on
 - **A `CodecError` is read as a `TransportError`.** An answer that is no hash and no receipt is no answer:
   the same bytes are sent again. Bytes that could not be written never left, and are not.
 - **The account's count and its transactions are still read from the node of the program.** A
-  relay only gets the bytes. After "nonce too low", the signer asks its own node whether it
-  has the transaction.
+  relay only gets the bytes. After a refusal, the signer asks its own node whether it
+  has the transaction, or [another one at the nonce](/reference/signer/nonces/#nonce-too-low).
 - **A send reads the account's count beside its fees and its gas,** as with the default. It goes on
   after what another process sent, once the node has it. What your `send` took keeps its nonce,
   though the node may not count it.
@@ -201,7 +201,7 @@ What `send` answers is what the signer acts on. The whole table is on
   [what the node forgot](/reference/signer/nonces/#what-the-node-forgets) once more: with yours, the
   signer does not know that the node ever had it. This holds for a `send` that writes the bytes down
   and calls `eth_sendRawTransaction`. To write them down,
-  [sign first and send later](/guides/batch-from-a-key/#sign-now-send-later).
+  [sign first and send later](/reference/signer/sign-transaction/#a-batch-now-or-later).
 - **A wait for what your `send` took has no end of its own.** The node may never see it, so its
   silence says nothing. [Give the wait a timeout](#when-the-relay-gives-up).
 - **What your `send` never answered for ends in a `TxLost`,** two minutes into the wait, and its

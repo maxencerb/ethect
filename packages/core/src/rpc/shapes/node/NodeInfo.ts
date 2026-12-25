@@ -6,14 +6,7 @@ import * as Quantity from "../../../primitives/Quantity.ts";
 
 const NullOr = Schema.NullOr;
 
-/**
- * The node's head, hard fork and fees, and the endpoint it forks. The fields
- * of `forkConfig` are `null` unless the node is a fork; `forkRetryBackoff` is
- * in milliseconds. anvil sends the timestamp, the chain id, the fork fields
- * and the blob counts as JSON numbers, and the rest as quantities: block
- * numbers and timestamps are `bigint`s either way.
- */
-export const schema = Schema.Struct({
+const fields = {
   currentBlockNumber: Quantity.schema,
   currentBlockTimestamp: bigintFromNumber,
   currentBlockHash: Hash.schema,
@@ -41,5 +34,19 @@ export const schema = Schema.Struct({
       blobBaseCost: Schema.Number,
     }),
   ),
-});
-export type NodeInfo = typeof schema.Type;
+};
+/** The type of {@link schema}, under a name: what is built on it stays short. */
+export interface schema extends Schema.Struct<typeof fields> {
+  readonly Type: NodeInfo;
+}
+
+/**
+ * The node's head, hard fork and fees, and the endpoint it forks. The fields
+ * of `forkConfig` are `null` unless the node is a fork; `forkRetryBackoff` is
+ * in milliseconds. anvil sends the timestamp, the chain id, the fork fields
+ * and the blob counts as JSON numbers, and the rest as quantities: block
+ * numbers and timestamps are `bigint`s either way.
+ */
+export const schema: schema = Schema.Struct(fields);
+/** The node's head, hard fork and fees, and the endpoint it forks. */
+export interface NodeInfo extends Schema.Struct.Type<typeof fields> {}

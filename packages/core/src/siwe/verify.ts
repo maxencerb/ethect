@@ -4,13 +4,14 @@
  * ```text
  * the text             parses                                    or SiweMalformed
  * the signature        is bytes, and not too many                or SiweMalformed
- * domain, scheme, uri  are the expected ones                     Domain, Scheme, Uri
+ * domain, scheme, uri  are the expected ones, `https` by default Domain, Scheme, Uri
  * address, chain id    are the expected ones                     Address, Chain
  * statement            is the expected one                       Statement
  * the times            the Clock is between them                 NotYetValid, Expired
  * the signature        a key: recovered here, no request
  *                      a contract: the node is on its chain      Chain
  *                                  and it says yes, one eth_call Signature
+ *                                  as it is, when it is deployed
  * the nonce            is taken: once, and by a sign-in that passed every other rule
  *                                                                Nonce
  * ```
@@ -24,8 +25,8 @@ import type * as Transport from "../transport/Transport.ts";
 import { SiweMalformed, type SiweNoncesError, SiweRefused } from "./errors.ts";
 import { called, parse, quoted } from "./message.ts";
 import { Nonces } from "./nonces.ts";
-import { isSignature, MAX_SIGNATURE } from "./signed.ts";
-import type { Expected, Message as SignInMessage, Signed } from "./Siwe.ts";
+import { isSignature, MAX_SIGNATURE, type Signed } from "./signed.ts";
+import type { Expected, Message as SignInMessage } from "./Siwe.ts";
 
 const refuse = (reason: SiweRefused["reason"], message: string) =>
   new SiweRefused({ reason, message });
@@ -45,8 +46,11 @@ const mismatch = (message: SignInMessage, expected: Expected): SiweRefused | und
     ["Statement", "statement", message.statement],
   ] as const;
   for (const [tag, field, signed] of rules) {
-    if (field !== "domain" && !(field in expected)) continue;
-    const wanted = expected[field];
+    const isLeftOut = field !== "domain" && !(field in expected);
+    if (isLeftOut && field !== "scheme") continue;
+    const known = isLeftOut ? "https" : expected[field];
+    // The address of a session that was kept as text may be in any case.
+    const wanted = field === "address" && typeof known === "string" ? known.toLowerCase() : known;
     // A setting that is missing, or a session that is over: a rule never turns itself off.
     if (wanted === undefined) {
       return refuse(
@@ -70,10 +74,8 @@ const isSigned = Effect.fnUntraced(function* (
   signature: Signed["signature"],
 ) {
   const { address, chainId, text } = message;
-  const ofKey = Result.flatMap(Message.digest(text), (digest) =>
-    recoverable(signature, digest, address),
-  );
-  if (Result.isSuccess(ofKey)) return true;
+  const digest = Result.getOrThrow(Message.digest(text)); // a text always has one
+  if (Result.isSuccess(recoverable(signature, digest, address))) return true;
   // Its code, and the owners it has, are those of one chain.
   const asked = yield* chainOfTransport;
   if (asked !== chainId) {
@@ -96,7 +98,9 @@ const isSigned = Effect.fnUntraced(function* (
  * ```text
  * service   Nonces, Transport
  * RPC       none for the signature of a key. Else eth_chainId, once per transport and only
- *           when it was given for no chain, then one eth_call
+ *           when it was given for no chain, then one eth_call. Before it, eth_getCode when the
+ *           signature says how to deploy the account: one that is there is asked as it is. After
+ *           it, one more when the node says that the call failed: did the account crash?
  * ```
  */
 export const verify: (
@@ -138,7 +142,7 @@ export const verify: (
   if (!(yield* isSigned(message, signature))) {
     return yield* refuse(
       { _tag: "Signature" },
-      `The signature is not one of ${address} for this message`,
+      `The signature of this message is not of the key of ${address}, and no contract there, on chain ${message.chainId}, says it is its own`,
     );
   }
   if (!(yield* nonces.take(message.nonce))) {

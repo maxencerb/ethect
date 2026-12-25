@@ -13,8 +13,7 @@ import type { Constructors } from "../internal/calls.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
 import type * as Transport from "../transport/service.ts";
-import type { TxReverted } from "./errors.ts";
-import type { ReceiptOptions } from "./Tx.ts";
+import type { Reverted, ReceiptOptions } from "./Tx.ts";
 import { succeeded } from "./wait/reason.ts";
 import * as Receipts from "./wait/receipts.ts";
 
@@ -30,7 +29,7 @@ export const receipt: <
   options?: ReceiptOptions<Errors>,
 ) => Effect.Effect<
   Option.Option<Receipt.Receipt>,
-  TxReverted<InstanceType<Errors[number]>> | Transport.Error,
+  Reverted<InstanceType<Errors[number]>> | Transport.Error,
   Transport.Transport
 > = (transaction: Hash.Hash, { errors = [] }: ReceiptOptions<Constructors> = {}) =>
   Effect.flatMap(Receipts.of(transaction), (found) =>

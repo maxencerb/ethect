@@ -18,7 +18,7 @@ const Sending = Schema.Struct({
     Schema.Struct({
       count: Schema.Number,
       /** What it answered. Without it, nobody knows whether something was sent. */
-      pending: Schema.optionalKey(Tx.pendingSchema),
+      pending: Schema.optionalKey(Tx.Pending),
     }),
   ),
 });

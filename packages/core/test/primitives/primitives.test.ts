@@ -40,9 +40,9 @@ describe("Address", () => {
       const badChecksum = yield* Effect.flip(
         Address.make("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD"),
       );
-      assert.strictEqual(badChecksum._tag, "InvalidAddressError");
+      assert.strictEqual(badChecksum._tag, "AddressError");
       assert.strictEqual(badChecksum.reason._tag, "Checksum");
-      assert.strictEqual((yield* Effect.flip(Address.make("0x1234")))._tag, "InvalidAddressError");
+      assert.strictEqual((yield* Effect.flip(Address.make("0x1234")))._tag, "AddressError");
       yield* Effect.flip(Schema.decodeUnknownEffect(Address.schema)("0xnope"));
     }),
   );
@@ -250,7 +250,7 @@ describe("Address", () => {
       for (const value of values) {
         assert.isFalse(Address.isAddress(value));
         const failure = yield* Effect.flip(Address.make(value as never));
-        assert.strictEqual(failure._tag, "InvalidAddressError");
+        assert.strictEqual(failure._tag, "AddressError");
         assert.include(failure.message, `this is of type ${typeof value}`);
       }
     }),
@@ -302,19 +302,16 @@ describe("Address.makeUnsafe", () => {
     ];
     for (const value of refused) {
       const error = thrownBy(value);
-      assert.instanceOf(error, Address.InvalidAddressError);
+      assert.instanceOf(error, Address.Error);
       assert.instanceOf(error, Error);
-      assert.strictEqual(error._tag, "InvalidAddressError");
+      assert.strictEqual(error._tag, "AddressError");
       assert.strictEqual(error.value, value);
       // the very failure of `make`: one validation, said in one way
       const failure = Result.getOrThrow(Result.flip(Address.makeResult(value)));
       assert.strictEqual(error.message, failure.message);
       assert.isAbove(error.message.length, 0);
     }
-    assert.strictEqual(
-      (thrownBy(refused[0]!) as Address.InvalidAddressError).reason._tag,
-      "Checksum",
-    );
+    assert.strictEqual((thrownBy(refused[0]!) as Address.Error).reason._tag, "Checksum");
   });
 
   it("throws the same error for what is no text, forced through a cast", () => {
@@ -334,7 +331,7 @@ describe("Address.makeUnsafe", () => {
     ];
     for (const value of values) {
       const error = thrownBy(value as never);
-      assert.instanceOf(error, Address.InvalidAddressError);
+      assert.instanceOf(error, Address.Error);
       assert.include(error.message, `this is of type ${typeof value}`);
     }
   });
@@ -376,7 +373,7 @@ describe("Hex", () => {
       assert.deepStrictEqual([...bytes], [0, 255, 16, 171]);
       assert.strictEqual(Hex.fromBytes(bytes), "0x00ff10ab");
       assert.strictEqual(Hex.size("0x00ff10ab"), 4);
-      assert.strictEqual(Hex.concat("0x00", "0xff"), "0x00ff");
+      assert.strictEqual(Hex.concat(["0x00", "0xff"]), "0x00ff");
       assert.strictEqual(Hex.fromUtf8("hi"), "0x6869");
     }),
   );
@@ -391,8 +388,8 @@ describe("Hex", () => {
 
   it.effect("fails with a typed error on what is not hex", () =>
     Effect.gen(function* () {
-      assert.strictEqual((yield* Effect.flip(Hex.toBytes("0xzz")))._tag, "InvalidHexError");
-      assert.strictEqual((yield* Effect.flip(Hex.toBytes("1234")))._tag, "InvalidHexError");
+      assert.strictEqual((yield* Effect.flip(Hex.toBytes("0xzz")))._tag, "HexError");
+      assert.strictEqual((yield* Effect.flip(Hex.toBytes("1234")))._tag, "HexError");
       // a digit that is none, wherever it is, short or long, odd or even
       const long = `0x${"ab".repeat(100)}`;
       for (const hex of [
@@ -468,7 +465,7 @@ describe("Hex", () => {
       ] as const;
       for (const [given, { _tag, message, value }] of failures) {
         assert.isBelow(message.length, 200);
-        assert.match(message, _tag === "InvalidHexError" ? / a text of \d+ char/ : / this text/);
+        assert.match(message, _tag === "HexError" ? / a text of \d+ char/ : / this text/);
         // the whole of it is on the failure, for a program that wants it
         assert.strictEqual(value, given);
       }
@@ -488,9 +485,9 @@ describe("Hex", () => {
   );
 
   it("joins any number of hex strings", () => {
-    assert.strictEqual(Hex.concat(), "0x");
-    assert.strictEqual(Hex.concat("0x"), "0x");
-    assert.strictEqual(Hex.concat("0x01", "0x", "0xABcd", "0x2"), "0x01ABcd2");
+    assert.strictEqual(Hex.concat([]), "0x");
+    assert.strictEqual(Hex.concat(["0x"]), "0x");
+    assert.strictEqual(Hex.concat(["0x01", "0x", "0xABcd", "0x2"]), "0x01ABcd2");
   });
 
   it.effect("decodes to lowercase, and writes what it is given", () =>
@@ -529,7 +526,7 @@ describe("Hash", () => {
       for (const text of none) {
         assert.isFalse(Hash.isHash(text));
         const error = yield* Effect.flip(Hash.make(text));
-        assert.strictEqual(error._tag, "InvalidHexError");
+        assert.strictEqual(error._tag, "HexError");
         assert.strictEqual(error.value, text);
         assert.include(error.message, "Expected a 0x-prefixed 32-byte hash, got");
         assert.deepStrictEqual(Hash.makeResult(text), Result.fail(error));

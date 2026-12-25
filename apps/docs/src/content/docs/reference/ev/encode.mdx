@@ -9,7 +9,7 @@ Encodes an event to the `topics` and `data` of its log. Use it to test code that
 
 ## Usage
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Address, Erc20, Ev } from "@ethect/core";
 
@@ -27,7 +27,7 @@ const { topics, data } = await Effect.runPromise(
 
 A log also says where it is: the token, the block, the transaction. The test decides.
 
-```ts {16,20-21}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20, Ev, Hash } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
@@ -99,7 +99,7 @@ What `new` takes, without the `log`. A decoded event is taken as it is.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | a field is missing, or holds a value its type does not take |
+| [`AbiError`](/reference/abi/error/) | a field is missing, or holds a value its type does not take |
 | `AbiError` | a decoded event is given, and the event has a field named `_tag` or `log` |
 | `AbiError` | a field is not a Solidity type, or the class is no event |
 | `AbiError` | a [type of your own](/reference/abi/#abimaporfail) refuses a value: its reason is in the message |

@@ -5,11 +5,14 @@ import {
   Abi,
   Address,
   Call,
+  Erc20,
+  Erc4626,
   Fn,
   type Hex,
   type Transport,
   TransportError,
 } from "../../../src/index.ts";
+import { TypeId } from "../../../src/contract/internal/function.ts";
 import { callsOf } from "../aggregates.ts";
 import * as FakeNode from "../fakeNode.ts";
 import { TOKEN } from "../reads.ts";
@@ -25,7 +28,7 @@ const ran = (node: ReturnType<typeof FakeNode.make>) => sent(node).reduce((a, b)
 const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
   Fn.view<[value: bigint]>()("echo", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     ...(cache !== undefined && { cache }),
   });
 
@@ -189,6 +192,34 @@ describe("what is never kept", () => {
   );
 });
 
+describe("the rules the standards come with", () => {
+  it("what never changes for good, a name a day, with room for a token list", () => {
+    const ruleOf = (fn: Fn.Any) => fn[TypeId].rules.cache;
+    const forever = { timeToLive: "Infinity", capacity: 10_000 };
+    const day = { timeToLive: "1 day", capacity: 10_000 };
+    assert.deepStrictEqual(ruleOf(Erc20.decimals), forever);
+    assert.deepStrictEqual(ruleOf(Erc4626.asset), forever);
+    assert.deepStrictEqual(ruleOf(Erc20.symbol), day);
+    assert.deepStrictEqual(ruleOf(Erc20.name), day);
+  });
+
+  it.effect("a list of 3,000 tokens is read once", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ contract: () => FakeNode.word(18) });
+      const list = Array.from({ length: 3000 }, (_, index) =>
+        Erc20(
+          `0x${(index + 0x10000).toString(16).padStart(40, "0")}` as Address.Address,
+        ).decimals(),
+      );
+      const read = Call.all(list).pipe(Effect.provide(Call.caching({})), node.provide);
+      yield* read;
+      const asked = node.requests.length;
+      yield* read;
+      assert.strictEqual(node.requests.length, asked);
+    }),
+  );
+});
+
 describe("the key", () => {
   const owner = Address.makeUnsafe("0x00000000000000000000000000000000000000aa");
   const at = TOKEN.toLowerCase();
@@ -197,28 +228,44 @@ describe("the key", () => {
     Effect.gen(function* () {
       const call = echo()(1n).at(TOKEN);
       const data = (yield* Call.encode(call)).data;
-      assert.strictEqual(yield* Call.keyOf(call), `latest:${at}:${data}`);
-      assert.strictEqual(yield* Call.keyOf(call, { block: 12n }), `12:${at}:${data}`);
-      assert.strictEqual(yield* Call.keyOf(call).pipe(Call.block("safe")), `safe:${at}:${data}`);
+      assert.strictEqual(yield* Call.cacheKey(call), `latest:${at}:${data}`);
+      assert.strictEqual(yield* Call.cacheKey(call, { block: 12n }), `12:${at}:${data}`);
+      assert.strictEqual(yield* Call.cacheKey(call).pipe(Call.block("safe")), `safe:${at}:${data}`);
       // the argument wins over what is piped
       assert.strictEqual(
-        yield* Call.keyOf(call, { block: 12n }).pipe(Call.block("safe")),
+        yield* Call.cacheKey(call, { block: 12n }).pipe(Call.block("safe")),
         `12:${at}:${data}`,
       );
       const hash = `0x${"AB".repeat(32)}` as Hex.Hex;
       assert.strictEqual(
-        yield* Call.keyOf(call, { block: { blockHash: hash } }),
+        yield* Call.cacheKey(call, { block: { blockHash: hash } }),
         `${hash.toLowerCase()}:${at}:${data}`,
       );
       // a hash the node must find on the canonical chain is a key of its own
       assert.strictEqual(
-        yield* Call.keyOf(call, { block: { blockHash: hash, requireCanonical: true } }),
+        yield* Call.cacheKey(call, { block: { blockHash: hash, requireCanonical: true } }),
         `${hash.toLowerCase()}!:${at}:${data}`,
       );
       assert.strictEqual(
-        yield* Call.keyOf(call, { block: { blockNumber: 7n } }),
+        yield* Call.cacheKey(call, { block: { blockNumber: 7n } }),
         `7:${at}:${data}`,
       );
+    }),
+  );
+
+  it.effect("two spellings of an address are one read: one request", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const fn = echo({ timeToLive: "Infinity" });
+      const typed = `0x${"aB".repeat(20)}` as Address.Address;
+      const lower = typed.toLowerCase() as Address.Address;
+      assert.strictEqual(
+        yield* Call.cacheKey(fn(1n).at(typed)),
+        yield* Call.cacheKey(fn(1n).at(lower)),
+      );
+      yield* fn(1n).at(typed).pipe(node.provide);
+      yield* fn(1n).at(lower).pipe(node.provide);
+      assert.strictEqual(node.count("eth_call"), 1);
     }),
   );
 
@@ -227,11 +274,11 @@ describe("the key", () => {
       const call = echo()(1n).at(TOKEN);
       const data = (yield* Call.encode(call)).data;
       assert.strictEqual(
-        yield* Call.keyOf(call, { from: owner }),
+        yield* Call.cacheKey(call, { from: owner }),
         `latest:${at}:${data}:${owner.toLowerCase()}`,
       );
       assert.strictEqual(
-        yield* Call.keyOf(call).pipe(Call.from(owner)),
+        yield* Call.cacheKey(call).pipe(Call.from(owner)),
         `latest:${at}:${data}:${owner.toLowerCase()}`,
       );
     }),
@@ -241,9 +288,9 @@ describe("the key", () => {
     Effect.gen(function* () {
       const forever = echo({ timeToLive: "Infinity" })(1n).at(TOKEN);
       const data = (yield* Call.encode(forever)).data;
-      assert.strictEqual(yield* Call.keyOf(forever, { block: 12n }), `${at}:${data}`);
+      assert.strictEqual(yield* Call.cacheKey(forever, { block: 12n }), `${at}:${data}`);
       const decided = echo({ timeToLive: () => "Infinity" })(1n).at(TOKEN);
-      assert.strictEqual(yield* Call.keyOf(decided), `latest:${at}:${data}`);
+      assert.strictEqual(yield* Call.cacheKey(decided), `latest:${at}:${data}`);
     }),
   );
 
@@ -255,7 +302,7 @@ describe("the key", () => {
       yield* read.pipe(Call.from(owner), node.provide);
       const cache = yield* Call.cacheOf(fn).pipe(node.provide);
       assert.deepStrictEqual(Array.from(yield* Cache.keys(cache)), [
-        yield* Call.keyOf(read, { from: owner }),
+        yield* Call.cacheKey(read, { from: owner }),
       ]);
     }),
   );
@@ -290,6 +337,22 @@ describe("at a block hash", () => {
       );
       yield* twice(read).pipe(node.provide);
       assert.strictEqual(ran(node), 2);
+    }),
+  );
+
+  it.effect("with requireCanonical, the node is asked again: a reorg changes what it says", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const at = { blockHash: node.chain.at(3).hash, requireCanonical: true } as const;
+      yield* twice(echo()(1n).at(TOKEN).pipe(Call.block(at))).pipe(node.provide);
+      assert.strictEqual(ran(node), 2);
+      // under a rule, it holds for the rule's time, as at a number
+      const minute = echo({ timeToLive: "1 minute" })(2n).at(TOKEN).pipe(Call.block(at));
+      yield* twice(minute).pipe(node.provide);
+      assert.strictEqual(ran(node), 3);
+      yield* TestClock.adjust("1 minute");
+      yield* minute.pipe(node.provide);
+      assert.strictEqual(ran(node), 4);
     }),
   );
 

@@ -17,6 +17,7 @@ import { TestSigner } from "@ethect/core/testing";
 | --- | --- | --- |
 | [`TestSigner.layer(options?)`](#returns) | layer | A signer that reports the `atomic` and `unattended` it is given. |
 | [`TestSigner.accounts`](#testsigneraccounts) | constant | The ten accounts anvil starts with. |
+| [`TestSigner.keys`](#testsignerkeys) | constant | Their private keys, in the same order. |
 | [`TestSigner.Options`](#parameters) | type | `atomic`, `unattended` and `accounts`, all optional. |
 
 ## Usage
@@ -24,22 +25,17 @@ import { TestSigner } from "@ethect/core/testing";
 A transfer, sent with [`Tx.send`](/reference/tx/send/): the signer in context signs it, the
 node mines it, and the test gets its receipt.
 
-```ts title="transfer.test.ts" {18,26-27}
+```ts title="transfer.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport, Tx } from "@ethect/core";
+import { Tx } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { AnvilNode, TestSigner } from "@ethect/core/testing";
 
 // A fresh anvil per test, and an HTTP transport that reaches it.
 const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = AnvilNode.http();
 const Chain = Layer.provideMerge(Http, Node);
 // A signer over the accounts of that node: no key anywhere.
 const Dev = Layer.merge(Chain, TestSigner.layer({ unattended: true }));
@@ -61,7 +57,7 @@ layer(Dev, { buildPerTest: true, excludeTestServices: true })(
 ```
 
 Each test has its own node and its own answers: see
-[What a test keeps](/guides/testing/#what-a-test-keeps).
+[What a test keeps](/reference/testing/anvil-node/#what-a-test-keeps).
 
 The examples below leave the node out.
 
@@ -82,7 +78,7 @@ The examples below leave the node out.
 With `atomic: "supported"`, calls submitted as one go out as one transaction. The answer is a
 handle, which only the signer can resolve: its `id` is the hash of that transaction.
 
-```ts {9,12}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { TestSigner } from "@ethect/core/testing";
@@ -101,9 +97,9 @@ const together = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 
 | `status` | When |
 | --- | --- |
-| `pending` | the node holds the transaction |
-| `included` | it is mined, and did not revert |
-| `reverted` | it is mined, and a call reverted: nothing of the batch is kept |
+| `Pending` | the node holds the transaction |
+| `Included` | it is mined, and did not revert |
+| `Reverted` | it is mined, and a call reverted: nothing of the batch is kept |
 
 When the node no longer knows the transaction, `status` fails with `SignerError` `UnknownBatch`,
 and the wait with [`TxLost`](/reference/tx/failures/#txlost).
@@ -113,7 +109,7 @@ and the wait with [`TxLost`](/reference/tx/failures/#txlost).
 The signer asks the node for the gas of each transaction first. A revert found there fails
 with `Signer.Estimate.Reverted`, which holds the revert data, and nothing is sent.
 
-```ts {7-11}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 
@@ -136,7 +132,7 @@ anvil mines the transaction as reverted.
 The default accounts are [the ten of anvil](#testsigneraccounts). To send as any other account, have the node
 unlock it and give it to the signer.
 
-```ts {9-10,13-15}
+```ts
 import { Effect } from "effect";
 import { Address, Signer } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
@@ -210,6 +206,20 @@ They are those of the test mnemonic that anvil and Hardhat share, `test test tes
 test test test test test junk`. Everyone has their keys: never send anything of value to them. A
 node started with `--mnemonic` or fewer `--accounts` has others: read them with
 [`Eth.accounts`](/rpc/eth/accounts/).
+
+## `TestSigner.keys`
+
+The private keys of these accounts, in the same order, for a test of a program that signs with a key.
+Each is a `Redacted`, as [`Signer.privateKey`](/reference/signer/private-key/) takes it.
+
+```ts
+import { Signer } from "@ethect/core";
+import { TestSigner } from "@ethect/core/testing";
+
+const Alice = Signer.privateKey(TestSigner.keys[0]);
+```
+
+The layer of `TestSigner` does not use them: its node signs.
 
 ## Behavior
 

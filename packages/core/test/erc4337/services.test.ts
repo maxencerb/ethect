@@ -7,6 +7,7 @@ import { BundlerRpc } from "../../src/rpc.ts";
 import { accounts } from "../crypto/keys.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
+import { sentTo } from "./kit.ts";
 import { operation } from "./operations.ts";
 
 type Answers = { readonly [method: string]: unknown };
@@ -59,7 +60,12 @@ describe("Bundler: the fees", () => {
         ? [second.success.maxFeePerGas, second.success.maxPriorityFeePerGas]
         : second.failure._tag;
       assert.strictEqual(first._tag, second._tag);
-      return { read, asked: asked.slice(1), node: node.asked };
+      // the provider is asked its chain with every request
+      return {
+        read,
+        asked: asked.filter((method) => method !== "eth_chainId"),
+        node: node.asked,
+      };
     });
 
   const pimlico = "pimlico_getUserOperationGasPrice";
@@ -179,7 +185,7 @@ describe("What stays secret", () => {
     Effect.gen(function* () {
       const entryPoint = { version: "0.7", address: operation.sender } as const;
       const sending = Effect.andThen(
-        UserOperation.send(entryPoint, operation),
+        sentTo(entryPoint, operation),
         Effect.fail(new Error("The end")),
       );
       const seen = yield* observed(sending).pipe(

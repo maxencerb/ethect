@@ -1,378 +1,309 @@
 ---
 title: Test your app
-description: Test a send against a real local node, with a wallet whose user is the test. A fresh anvil per test, a contract of your own on it, and a reorg when you want one.
+description: Test what an app reads, what it sends and what its page does with a wallet. First in milliseconds with no node, then on a local node that runs your contracts.
 ---
 
-import { Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-Test a payment as a user would make it: once approved in the wallet, once refused. The node
-is a real one, started for the test.
+You will have three short tests that need no node: one that reads, one that sends, and one that plays the user of a
+page. Then the same on a local node. You need `@ethect/core`, `effect` and [Vitest](https://vitest.dev).
 
-```ts title="pay.test.ts" {11-15,23,36,52}
-import { NodeServices } from "@effect/platform-node";
-import { assert, layer } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { type Address, Signer, Transport, Tx } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
-import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
+## 1. Define
 
-// What is tested: a payment. It names no wallet and no node.
-const pay = (to: Address.Address) =>
-  Tx.send({ to, value: 1n }).pipe(
-    Effect.as("paid" as const),
-    Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
+What is tested is the code of your app. It names no node, no key and no wallet, so a test gives its own:
+
+```ts title="app.ts"
+import { Effect } from "effect";
+import {
+  Address,
+  Amount,
+  Connection,
+  Erc20,
+  Tx,
+  type Wallets,
+} from "@ethect/core";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+/** What somebody holds, as the page shows it: "1.5". */
+export const balance = (owner: Address.Address) =>
+  Effect.map(Erc20(USDC).balanceOf(owner), (units) => Amount.format(units, 6));
+
+/** Sends one ether, and gives the sentence to show. */
+export const tip = (to: Address.Address) =>
+  Tx.send({ to, value: Amount.ether }).pipe(
+    Effect.as("Thank you"),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("Not sent")),
   );
 
-// A fresh anvil, and an HTTP transport that reaches it
-// wherever it listens. Each test keeps its own answers:
-// a node made for one test is not the node of the next.
-const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
-);
-const Chain = Layer.provideMerge(Http, Node).pipe(
-  Layer.provide(FetchHttpClient.layer),
+/** The page: a click on a wallet, then on "Tip". */
+export const visit = (wallet: Wallets.Wallet, to: Address.Address) =>
+  Connection.connect(wallet).pipe(Effect.andThen(tip(to)));
+```
+
+## 2. Test it with no node
+
+**A read.** You say what the contract answers:
+
+```ts title="balance.test.ts"
+import { assert, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Eip1193, Erc20 } from "@ethect/core";
+import { MockProvider, TestSigner } from "@ethect/core/testing";
+import { balance } from "./app";
+
+const [alice] = TestSigner.accounts;
+
+it.effect("a balance is shown with its decimals", () => {
+  const node = MockProvider.make([
+    MockProvider.read(Erc20.balanceOf, () => Effect.succeed(1_500_000n)),
+  ]);
+  return Effect.gen(function* () {
+    assert.strictEqual(yield* balance(alice), "1.5");
+  }).pipe(Effect.provide(Eip1193.layer(node)));
+});
+```
+
+**A send.** `MockProvider.node()` keeps balances and nonces, and mines each transaction. `TestSigner` has ten
+accounts, with 10,000 ether each:
+
+```ts title="tip.test.ts"
+import { assert, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Amount, Call, Eip1193 } from "@ethect/core";
+import { MockProvider, TestSigner } from "@ethect/core/testing";
+import { tip } from "./app";
+
+const [, bob] = TestSigner.accounts;
+
+it.effect("a tip arrives", () => {
+  const node = MockProvider.make(MockProvider.node());
+  return Effect.gen(function* () {
+    assert.strictEqual(yield* tip(bob), "Thank you");
+    assert.strictEqual(yield* Call.balance(bob), 10_001n * Amount.ether);
+  }).pipe(
+    Effect.provide([
+      // `unattended`: it says that it asks nobody, as a key does
+      TestSigner.layer({ unattended: true }),
+      Eip1193.layer(node),
+    ]),
+  );
+});
+```
+
+**A page.** `TestWallet` is a wallet whose user is the test. `approve` says yes or no to each prompt:
+
+```ts title="visit.test.ts"
+import { assert, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Connection, Eip1193, Wallets } from "@ethect/core";
+import { MockProvider, TestSigner, TestWallet } from "@ethect/core/testing";
+import { visit } from "./app";
+
+const [alice, bob] = TestSigner.accounts;
+
+const visitWith = (approve: (request: TestWallet.Request) => boolean) =>
+  Effect.gen(function* () {
+    const { wallet } = yield* TestWallet.make({ accounts: [alice], approve });
+    const Page = Connection.page({
+      wallets: Wallets.of([wallet]),
+      remember: false, // no cookie in a test
+    });
+    return yield* visit(wallet, bob).pipe(Effect.provide(Page));
+  }).pipe(
+    Effect.provide(Eip1193.layer(MockProvider.make(MockProvider.node()))),
+  );
+
+it.effect("a user who agrees is thanked", () =>
+  Effect.gen(function* () {
+    assert.strictEqual(yield* visitWith(() => true), "Thank you");
+  }),
 );
 
-layer(Chain, { buildPerTest: true, excludeTestServices: true })(
-  "a payment",
-  (it) => {
-    it.effect("is sent when the user approves", () =>
-      Effect.gen(function* () {
-        const [alice, bob] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({ accounts: [alice] });
-        const outcome = yield* pay(bob).pipe(
-          Effect.provide(Signer.wallet(wallet.provider)),
-        );
-        assert.strictEqual(outcome, "paid");
-        assert.strictEqual(
-          yield* Eth.getBalance(bob, "latest"),
-          10n ** 22n + 1n,
-        );
-      }),
-    );
-    it.effect("is not sent when the user refuses", () =>
-      Effect.gen(function* () {
-        const [alice, bob] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({
-          accounts: [alice],
-          approve: () => Effect.succeed(false),
-        });
-        const outcome = yield* pay(bob).pipe(
-          Effect.provide(Signer.wallet(wallet.provider)),
-        );
-        assert.strictEqual(outcome, "refused");
-        assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
-      }),
-    );
-  },
+it.effect("a user who refuses to pay sends nothing", () =>
+  Effect.gen(function* () {
+    const refuses = ({ method }: TestWallet.Request) =>
+      method !== "eth_sendTransaction";
+    assert.strictEqual(yield* visitWith(refuses), "Not sent");
+  }),
 );
 ```
 
-```sh
-bun add -d vitest @effect/vitest @effect/platform-node
-```
+## 3. Test it on a node
 
-- **`pay` is ordinary code.** The layers decide where it runs: `Chain` gives it a node, and
-  `Signer.wallet(wallet.provider)` a wallet, as `window.ethereum` would be in a browser.
-- **`TestSigner.accounts` are anvil's ten accounts**, unlocked and with 10,000 ether each.
-- **`@effect/vitest`** makes [Vitest](https://vitest.dev) run a test that is an `Effect`.
-  `layer(Chain)` gives every test of the block what `Chain` provides.
-- **`anvil` is a [local chain](/reference/chain/#a-local-chain)**: each test's transport keeps
-  answers of its own, and what one test keeps, the next does not read. See
-  [What a test keeps](#what-a-test-keeps).
-- **`AnvilNode` needs [Foundry](https://getfoundry.sh)** installed, on your machine and in CI.
+`anvil` is a real node, on your machine: it runs contracts. Install [Foundry](https://getfoundry.sh) to have it. The
+programs are the same, and only the layer changes:
 
-## A node per test
-
-`AnvilNode.layer()` starts anvil on a port the OS assigns, and stops it when the layer is
-released. Its service says where it listens: `httpUrl`, `wsUrl`, `ipcPath`.
-
-| Option of `layer(…)` | Does |
-| --- | --- |
-| `buildPerTest: true` | builds the layer once per test: each has its own anvil and its own chain. Tests cannot affect each other, and run together |
-| left out | builds it once: the tests of the block share the chain, and their order matters |
-| `excludeTestServices: true` | keeps the real clock. A node is a real process: under a test clock its answers never arrive |
-
-- **A test with no node runs under the test clock**, where time does not pass. Reads wait for
-  no clock and leave as they do anywhere else. A `window` given to `Call.batching` waits for
-  that clock: move it with `TestClock.adjust`.
-- **Over HTTP, new blocks are asked for every four seconds at first.** A test that mines its
-  own blocks, and waits for a receipt, sets `Block.Interval`:
-  `Effect.provideService(Block.Interval, "10 millis")`.
-- **`Tx.send` waits for its block.** In the JSON-RPC layer, send with
-  `Eth.sendTransactionSync`: anvil answers `eth_sendTransaction` before the block is mined.
-- **Set the state a test needs with the [`Anvil`](/rpc/anvil/) namespace.**
-
-| To | Use |
-| --- | --- |
-| set balances, code, storage | [`Anvil.setBalance`](/rpc/anvil/state/#setbalance) and the other [state methods](/rpc/anvil/state/) |
-| send from an account you have no key for | [`Anvil.impersonateAccount`](/rpc/anvil/accounts/#impersonateaccount) |
-| mine blocks, or stop mining | [`Anvil.mine`](/rpc/anvil/mining/#mine), [`Anvil.setAutomine`](/rpc/anvil/mining/#setautomine) |
-| move the clock | [`Anvil.increaseTime`](/rpc/anvil/time/#increasetime) |
-| save and restore the chain | [`Anvil.snapshot`](/rpc/anvil/history/#snapshot), [`Anvil.revert`](/rpc/anvil/history/#revert). With a local key, [`Signer.Nonces.reset`](/reference/signer/nonces/#reset) after it |
-| start from mainnet | `AnvilNode.layer({ args: ["--fork-url", url] })` |
-
-An impersonated account sends, and signs no message: anvil has no key for it. A test of a login
-or of a signed order uses one of anvil's ten accounts, or a [`Signer.privateKey`](/reference/signer/private-key/).
-
-## The user is the test
-
-`TestWallet` is a wallet over the node: what it signs and sends really happens there. The
-test says what its user does.
-
-| The user | In the test |
-| --- | --- |
-| approves, or refuses | `approve: (request) => Effect.succeed(false)`. The request is what your app sent: refuse by `method` |
-| takes their time | an `approve` that waits: the request stays open until it answers, or for good with `Effect.never` |
-| comes for the first time, or refuses to connect | `permitted: false`: no account until they agree to `eth_requestAccounts` |
-| reloads the page | `memory: yield* wallet.memory` for the wallet of the next page: its batches are still known |
-| changes account, or chain | `wallet.setAccounts([bob])`, `wallet.setChain(1)`: the wallet emits the event a wallet emits |
-| has a wallet that batches, or not | `atomic: "supported"`, `"ready"`, `"unsupported"` or `"none"` |
-| has Ambire, MetaMask, Rainbow, Rabby or a Safe | `like: TestWallet.profiles.ambire`: the wallet answers as that one does |
-| locks Rabby or Ambire | `wallet.setAccounts([])`: the app is disconnected |
-| locks MetaMask or Rainbow | `silent: ["personal_sign", "eth_sendTransaction", "wallet_sendCalls"]`: a signature waits, until `wallet.unlock` |
-| disconnects | `wallet.disconnect` |
-
-[What each wallet does](/guides/what-wallets-do/) says where they differ, and what your app does
-about it.
-
-`wallet.requests` gives every request the wallet received: the place to check what your code
-asked. For what a wallet over a node does not cover:
-
-| You want | Use |
-| --- | --- |
-| to send with no wallet and no key, as a script does | [`TestSigner.layer({ unattended: true })`](/reference/testing/test-signer/): the node signs |
-| the same wallet in a list, for a picker | `wallet.wallet`, a [`Wallets.Wallet`](/reference/wallets/) |
-| the same wallet in a real browser | [A wallet for development and Playwright](/guides/browser-wallet/) |
-| an answer of a precise shape, or a method anvil does not serve | [`MockProvider`](/reference/testing/mock-provider/): it answers what its handlers say, and nothing happens anywhere |
-| a contract that answers, reverts or emits as the test says | [`Fn.encodeOutput`](/reference/fn/encode-output/), [`Err.encode`](/reference/err/encode/) and [`Ev.encode`](/reference/ev/encode/): the bytes, from the values. See [answering a read](/reference/testing/mock-provider/#answering-a-read) |
-
-## Wallets as they are
-
-`TestWallet` answers as EIP-5792 writes it. Real wallets do not all do so, and an app that works
-with one can hang or fail with another. Does the button work with an Ambire? With `like`, the
-wallet answers as Ambire does, read in its source.
-
-```ts title="split.test.ts" collapse={1-18} {37,55-57,59-61}
+```ts title="app.anvil.test.ts"
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { type Address, Signer, Transport, Tx } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
+import { Amount, Call, Signer } from "@ethect/core";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
+import { tip } from "./app";
 
-const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
-  ),
+const [alice, bob] = TestSigner.accounts;
+
+const Node = AnvilNode.http().pipe(
+  // `reuse`: anvil stays up for the next test, which finds an empty chain
+  Layer.provideMerge(AnvilNode.layer({ reuse: true })),
+  Layer.provide(NodeServices.layer),
 );
-const Chain = Layer.provideMerge(Http, Node).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
 
-// What the button does: plan, then a signature and a wait for each step.
-const split = (friends: ReadonlyArray<Address.Address>) =>
-  Effect.gen(function* () {
-    const calls = friends.map((to) => ({ to, value: 1n }));
-    for (const step of yield* Tx.plan(calls)) {
-      // the wallet prompts at the submit
-      yield* Tx.wait(yield* Tx.submit(step));
-    }
-  });
+layer(Node, {
+  buildPerTest: true, // each test has the node as new
+  excludeTestServices: true, // the real clock: anvil is a process
+})("on anvil", (it) => {
+  it.effect("a tip arrives", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* tip(bob), "Thank you");
+      assert.strictEqual(yield* Call.balance(bob), 10_001n * Amount.ether);
+    }).pipe(Effect.provide(TestSigner.layer({ unattended: true }))),
+  );
 
-layer(Chain, { buildPerTest: true, excludeTestServices: true })(
-  "the split button",
-  (it) => {
-    it.effect("works with each wallet", () =>
-      Effect.gen(function* () {
-        for (const like of Object.values(TestWallet.profiles)) {
-          const [alice, bob, carol] = TestSigner.accounts;
-          const wallet = yield* TestWallet.make({ accounts: [alice], like });
-          const before = yield* Eth.getBalance(carol, "latest");
-          yield* split([bob, carol]).pipe(
-            Effect.provide(Signer.wallet(wallet.provider)),
-          );
-          assert.strictEqual(
-            yield* Eth.getBalance(carol, "latest"),
-            before + 1n,
-          );
-        }
-      }),
-    );
-
-    it.effect("works with an Ambire that is locked", () =>
-      Effect.gen(function* () {
-        const [alice, bob, carol] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({
-          accounts: [alice],
-          like: TestWallet.profiles.ambire,
-          // it waits for a password nobody types
-          silent: ["wallet_getCapabilities"],
-        });
-        const signer = Signer.wallet(wallet.provider, {
-          capabilitiesRequestTimeout: "1 second",
-        });
-        // no answer within 1 s: one signature per payment
-        yield* split([bob, carol]).pipe(Effect.provide(signer));
-        assert.strictEqual(
-          yield* Eth.getBalance(carol, "latest"),
-          10n ** 22n + 1n,
-        );
-      }),
-    );
-  },
-);
+  it.effect("a tip leaves from the wallet of the user", () =>
+    Effect.gen(function* () {
+      const { provider } = yield* TestWallet.make({ accounts: [alice] });
+      yield* tip(bob).pipe(Effect.provide(Signer.wallet(provider)));
+      // one ether, and the gas
+      assert.isBelow(Number(yield* Call.balance(alice)), 9_999e18);
+    }),
+  );
+});
 ```
 
-- **The button is the same for every wallet.** `Tx.plan` asks what the wallet can do: one
-  that batches gets one signature, any other one per payment.
-- **Each profile holds what that wallet does differently, and nothing else.** Ambire answers
-  `wallet_getCallsStatus` off the shape EIP-5792 gives, MetaMask batches only on the chains of
-  its EIP-7702 list, Rainbow needs a `from`, Rabby has no EIP-5792 at all. Every profile, and the
-  file each behaviour was read in: [Profiles](/reference/testing/profiles/).
-- **A wallet may not answer.** Asked while it is locked, Ambire opens its unlock popup and waits.
-  `capabilitiesRequestTimeout` is how long a plan waits before it goes on without the answer.
-  `wallet.unlock` gives the late answer, which the next plan uses.
+## Run it
 
-## A wallet in a real browser
+Put the five files in one folder of your project:
 
-A page in development, and a test in [Playwright](https://playwright.dev), take the same wallet with
-no extension: it is in the page's list, and asks with the browser's own `confirm`. The files are in
-[A wallet for development and Playwright](/guides/browser-wallet/).
+```sh
+npm install --save-dev vitest @effect/vitest @effect/platform-node
+npx vitest run
+```
 
-## A contract of your own
+```text
+ Test Files  4 passed (4)
+      Tests  6 passed (6)
+```
 
-[`Deploy`](/guides/deploy/) makes a function of a contract's constructor. Give it the bytecode
-your compiler wrote.
+## Which tool to take
 
-```ts title="token.ts" {18-22}
+| You test | Take | What it cannot see |
+| --- | --- | --- |
+| what the page makes of an answer | `MockProvider.read` | the contract: it says what you wrote, for any block and any sender |
+| a send, its receipt, its failures | `MockProvider.node` | a call that would revert: it runs no contract. To see a send fail, `MockProvider.node({ outcome: () => Effect.succeed({ status: "reverted" }) })` |
+| what a user does with a wallet | `TestWallet` | the windows of a real wallet. A batch and a signature need `anvil` under it |
+| a script, with no key | `TestSigner` | the signing: the node signs. With a key, take `Signer.privateKey` |
+| your contracts | `AnvilNode` | other people: a block is mined at once, and nobody else sends |
+| the page itself, with its clicks | [Browser tests](/guides/browser-wallet/) | the window of an extension |
+
+[Every other tool](/reference/testing/), for a Safe, a passkey, a smart account or a paymaster, is in the reference.
+
+## Variations
+
+**A contract of your own.** `anvil` starts empty, so a test deploys what it needs. Here, a token that anybody can
+mint, in `src/Token.sol`:
+
+```solidity title="Token.sol"
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+contract Token {
+    mapping(address => uint256) public balanceOf;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+
+    function mint(address to, uint256 value) external {
+        balanceOf[to] += value;
+        emit Transfer(address(0), to, value);
+    }
+}
+```
+
+`forge build` writes its bytecode in `out/`. The next file is one folder below, in `test/` for one:
+
+```ts title="token.ts"
 import { Effect } from "effect";
 import { Abi, type Address, Contract, Deploy, Erc20, Tx } from "@ethect/core";
-import { TestSigner } from "@ethect/core/testing";
+import artifact from "../out/Token.sol/Token.json" with { type: "json" };
 
-// ERC-20 is built in. This adds what the
-// token of the test has more: anyone mints.
-export const Token = Contract.extend(
+const Token = Contract.extend(
   Erc20,
   Abi.parse(["function mint(address to, uint256 value)"]),
 );
+const deployToken = Deploy.parse(["constructor()"], artifact.bytecode.object);
 
-/**
- * In a test: a token of its own on the
- * test's chain, with five units for `owner`.
- */
-export const staged = (bytecode: string, owner: Address.Address) =>
+/** A new token, of which `owner` holds five units. */
+export const tokenFor = (owner: Address.Address) =>
   Effect.gen(function* () {
-    const deployToken = Deploy.parse(["constructor()"], bytecode);
-    const token = yield* deployToken().pipe(
+    const at = yield* deployToken().pipe(
       Tx.send,
       Effect.flatMap(Deploy.deployed),
     );
-    yield* Token(token).mint(owner, 5n).pipe(Tx.send);
-    return token; // its address: `Token(token).balanceOf(owner)` is 5n
-  }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
-```
-
-- **The bytecode comes from your build.** With Foundry, `forge inspect Token bytecode`
-  prints it.
-- **`TestSigner` sends from the accounts of the node**: no wallet and no key. Use it for what
-  a test sets up, and `TestWallet` for what its user does.
-- **Each test deploys what it needs.** With a node per test, there is nothing to clean up.
-- **A fresh anvil has no Multicall3.** To assert that merged reads are one `eth_call`, put it
-  there first: [`AnvilNode.placeMulticall3`](/reference/testing/place-multicall3/).
-- **Nor has it a contract to delegate to.** For [a batch from a key](/guides/batch-from-a-key/), put it
-  there first: [`AnvilNode.placeDelegate`](/reference/testing/place-delegate/).
-
-## What a test keeps
-
-A test that deploys a contract on a fresh anvil gets the address the test before it got: the same
-deployer, the same nonce. The chain id is the same too. `anvil` is a
-[local chain](/reference/chain/#a-local-chain), so answers are kept per transport, never by
-chain: the `decimals` the first token kept for good stays with the first test's transport, and
-the second test reads its own token. Nothing is added beside the transport for this.
-
-| Beside the transport | The test |
-| --- | --- |
-| nothing | keeps answers within the test, on its own transport. The cache runs as it does in the app |
-| `Call.caching(false)` | off: every read goes past the cache. Nothing is kept, and no read shares another's lookup. The reader that batches still sends the same call of one wave once |
-
-- **A fork of a chain is not local.** `AnvilNode.layer({ args: ["--fork-url", url] })` given as
-  `mainnet` is chain 1, and shares the memory of mainnet: give it
-  [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives) beside its
-  transport. A chain of your own for development needs it too, unless it says `local: true`.
-- **Only a function with a rule is kept.** `Erc20.decimals`, `symbol` and `name` ship one, and so
-  does a function whose definition, `Fn.rules` or `Call.rule` says `cache`. A `balanceOf` is
-  asked at each read, in every test.
-- **A test that mines and reads again** at `"latest"` gets a new answer for a function with no
-  rule. A function kept for `"Infinity"`, or for a duration, keeps its first answer: pipe
-  [`Call.fresh`](/reference/call/options/#fresh) on that read.
-- **A test of the memory itself** gives its own `Call.caching({})` and counts requests on its
-  transport: see [What a later run asks](/guides/cache-rules/#what-a-later-run-asks).
-
-## A reorg in a test
-
-A reorg replaces the last blocks of the chain by others. On the anvil of a test,
-[`AnvilNode.reorg`](/reference/testing/reorg/) rolls the chain back and mines as many empty blocks.
-
-```ts title="reorg.ts" {13}
-import { Effect } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-import { AnvilNode } from "@ethect/core/testing";
-
-/**
- * A payment, then a reorg that takes it back.
- * Gives what the node says of it afterwards.
- */
-export const takenBack = (to: Address.Address) =>
-  Effect.gen(function* () {
-    const receipt = yield* Tx.send({ to, value: 1n });
-    yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
-    return yield* Eth.getTransactionReceipt(receipt.transactionHash); // null
+    yield* Token(at).mint(owner, 5n).pipe(Tx.send);
+    return Token(at);
   });
 ```
 
-After `AnvilNode.reorg(1)`, a payment of the last block is gone: its receipt is `null`, the
-block at that height has another hash, and the balance is what it was.
+In a test that has `TestSigner`, `yield* tokenFor(alice)` is the token, ready to read.
 
-- **Use it to test what follows the chain**: an [indexer](/guides/indexer/), a wait for
-  several confirmations, a page that shows a balance per block.
-- **A transaction that was rolled back is not pending either.** To have it mined again in another
-  block, send its bytes again: `Eth.getRawTransactionByHash` gives them before the reorg.
-- **Test a reorg with plain transactions.** A batch of `TestWallet` runs once: mined again in
-  another block, it does nothing.
-- **[`Anvil.reorg`](/rpc/anvil/reorg/) is one request**, and puts transactions of your choice
-  in the new blocks. Empty blocks replaced by empty ones come back the same:
-  `AnvilNode.reorg` moves the clock for that.
+**The contracts of mainnet.** A fork has them all, and `Anvil` gives an account what it needs:
+
+```ts title="fork.test.ts"
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { Address } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Anvil } from "@ethect/core/rpc";
+import { AnvilNode, TestSigner } from "@ethect/core/testing";
+import { balance } from "./app";
+
+const [alice] = TestSigner.accounts;
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+
+const url = "https://ethereum.reth.rs/rpc"; // or your own node
+const Fork = AnvilNode.http(mainnet).pipe(
+  Layer.provideMerge(AnvilNode.layer({ args: ["--fork-url", url] })),
+  Layer.provide(NodeServices.layer),
+);
+
+layer(Fork, { excludeTestServices: true })("on a fork", (it) => {
+  it.effect("the real USDC has six decimals", () =>
+    Effect.gen(function* () {
+      yield* Anvil.dealERC20(alice, USDC, 1_500_000n);
+      assert.strictEqual(yield* balance(alice), "1.5");
+    }),
+  );
+});
+```
+
+The ten accounts have a past on public chains: some delegate to a contract. A test of
+[a batch from a key](/guides/batch-from-a-key/) takes a fresh key there.
+
+**Every wallet.** Give `like: TestWallet.profiles.rabby` to `TestWallet.make`, and it answers as Rabby does. One test
+can [run for each of them](/reference/testing/profiles/#a-test-for-each).
+
+**An app on wagmi or viem.** `TestWallet.make` also gives a `provider`. It is a plain EIP-1193 provider, so code
+written with another library takes it too.
+
+## What a test keeps
+
+The `decimals` and the `symbol` a test reads are kept by its own transport, and go with it. The next test deploys
+another token at the same address, and reads its own.
+[What stays within one test](/reference/testing/anvil-node/#what-a-test-keeps) is in the reference.
 
 ## Under the hood
 
+The tip on `anvil`, from a user who agrees and from one who refuses:
+
 <Trace />
 
-What a test sends goes to the anvil of the test, and nowhere else.
+[`TestWallet`](/reference/testing/test-wallet/#under-the-hood) has each request.
 
-<Requests>
-  <Request to="program">`AnvilNode.layer()`: `anvil --port 0`, in a directory of its own. Stopped with the layer</Request>
-  <Request to="node" method="eth_sendTransaction">`TestWallet`: waits for `approve(request)`, then the same request to the node, with the `gas` it estimated</Request>
-  <Request to="program">`TestWallet`, a refusal: error 4001, nothing reaches the node. Your code sees `SignerRejected`</Request>
-  <Request to="program">`TestWallet` `like` a wallet: what that wallet answers differently, from the wallet itself</Request>
-  <Request to="node">`TestWallet`, `wallet_sendCalls`: one transaction that runs the calls, all or nothing</Request>
-  <Request to="node" method="eth_estimateGas">`TestSigner`: then `eth_sendTransaction`, the node signs</Request>
-  <Request to="node" method="anvil_rollback">`AnvilNode.reorg(depth)`: then `anvil_setNextBlockTimestamp`, `anvil_mine`</Request>
-  <Request to="node" method="anvil_setCode">`AnvilNode.placeMulticall3()`: Multicall3, where every chain has it</Request>
-  <Request to="node" method="anvil_setCode">`AnvilNode.placeDelegate(Delegation.simple7702)`: the contract a key batches through</Request>
-  <Request to="program">`anvil`, a local chain: a memory per transport, so per test. No request</Request>
-</Requests>
+## Next
 
-Every option and every answer are on [`AnvilNode`](/reference/testing/anvil-node/),
-[`TestWallet`](/reference/testing/test-wallet/), [`TestSigner`](/reference/testing/test-signer/) and
-[`MockProvider`](/reference/testing/mock-provider/). `AnvilNode` needs a POSIX shell: it does not
-run on Windows.
+- [Browser tests](/guides/browser-wallet/): a page that Playwright clicks through
+- [Handle errors](/guides/errors/): the failures worth a test
+- [A reorg in a test](/reference/testing/reorg/): what a program does when a block is taken back
+- [Set the state of a chain](/rpc/anvil/): a balance, the clock, an account you have no key for

@@ -1,13 +1,6 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Result } from "effect";
-import {
-  type AbiError,
-  Call,
-  type Hex,
-  Revert,
-  type Transport,
-  TransportError,
-} from "../../src/index.ts";
+import { Abi, Call, type Hex, Revert, type Transport, TransportError } from "../../src/index.ts";
 import { callsOf } from "./aggregates.ts";
 import * as FakeNode from "./fakeNode.ts";
 import * as FakeReader from "./fakeReader.ts";
@@ -69,6 +62,176 @@ describe("Call.all", () => {
     }),
   );
 
+  it.effect("reads one row per token: a list of records, in one eth_call", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const rows = [1n, 2n].map((n) => ({ symbol: echoed(n), units: echoed(n * 10n) }));
+      const read = yield* Call.all(rows).pipe(node.provide);
+      expectTypeOf(read).toEqualTypeOf<
+        ReadonlyArray<{ readonly symbol: bigint; readonly units: bigint }>
+      >();
+      assert.deepStrictEqual(read, [
+        { symbol: 1n, units: 10n },
+        { symbol: 2n, units: 20n },
+      ]);
+      assert.deepStrictEqual(
+        callsOf(node).map(({ calls }) => calls?.length),
+        [4],
+      );
+    }),
+  );
+
+  it.effect("gives each call of a record its outcome in mode result, in its place", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const read = yield* Call.all(
+        { one: echoed(1n), many: [echoed(-1n), echoed(2n)], none: [], row: { three: echoed(3n) } },
+        { mode: "result" },
+      ).pipe(node.provide);
+      type Outcome = Result.Result<bigint, Revert.Revert | Abi.Error>;
+      expectTypeOf(read).toEqualTypeOf<{
+        readonly one: Outcome;
+        readonly many: readonly [Outcome, Outcome];
+        readonly none: readonly [];
+        readonly row: { readonly three: Outcome };
+      }>();
+      const [refused, two] = read.many;
+      assert.deepStrictEqual(
+        { ...read, many: [two] },
+        {
+          one: Result.succeed(1n),
+          many: [Result.succeed(2n)],
+          none: [],
+          row: { three: Result.succeed(3n) },
+        },
+      );
+      assert.strictEqual(Result.isFailure(refused) && refused.failure._tag, "AbiError");
+    }),
+  );
+
+  it.effect("tells a record with the keys `to` and `data` from raw bytes", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const { data } = yield* Call.encode(echoed(5n));
+      const read = yield* Call.all({
+        record: { to: echoed(1n), data: echoed(2n) },
+        raw: { to: TOKEN, data },
+        // the code of a deployment, which is at no address
+        code: { data },
+      }).pipe(node.provide);
+      expectTypeOf(read).toEqualTypeOf<{
+        readonly record: { readonly to: bigint; readonly data: bigint };
+        readonly raw: Hex.Hex;
+        readonly code: Hex.Hex;
+      }>();
+      assert.deepStrictEqual(read, {
+        record: { to: 1n, data: 2n },
+        raw: FakeNode.word(5n),
+        code: FakeNode.word(5n),
+      });
+    }),
+  );
+
+  it.effect("gives any nesting the shape it was given", () => {
+    type Shape = bigint | ReadonlyArray<Shape> | { readonly [key: string]: Shape };
+    /** A shape of numbers, each another one, made from a seed. */
+    const grow = (random: () => number, depth: number, next: () => bigint): Shape => {
+      const kind = depth === 0 ? 0 : random() % 3;
+      if (kind === 0) return next();
+      const inner = Array.from({ length: random() % 4 }, () => grow(random, depth - 1, next));
+      // keys an object puts first, and one that names its prototype
+      const keys = ["b", "7", "__proto__", "a"];
+      return kind === 1
+        ? inner
+        : Object.fromEntries(inner.map((shape, index) => [keys[index], shape]));
+    };
+    const asked = (shape: Shape): Call.View<bigint> | Call.Calls =>
+      typeof shape === "bigint"
+        ? echoed(shape)
+        : Array.isArray(shape)
+          ? shape.map(asked)
+          : Object.fromEntries(Object.entries(shape).map(([key, inner]) => [key, asked(inner)]));
+    return Effect.gen(function* () {
+      const node = FakeNode.make();
+      for (let seed = 1; seed <= 200; seed++) {
+        let state = seed;
+        const random = () => (state = (state * 48271) % 2147483647) >> 4;
+        let count = 0n;
+        const shape = grow(random, 4, () => ++count);
+        const read = yield* Call.all([asked(shape)]).pipe(node.provide);
+        assert.deepStrictEqual(read, [shape], `seed ${seed}`);
+      }
+    });
+  });
+
+  it.effect("answers what was asked, whatever becomes of the list meanwhile", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const queue = [echoed(1n), echoed(2n)];
+      const rows = [echoed(3n)];
+      const reads = {
+        values: Call.all(queue),
+        outcomes: Call.all(queue, { mode: "result" }),
+        rows: Call.all({ rows, z: echoed(4n) }),
+      };
+      queue.length = 0;
+      rows.unshift(echoed(9n));
+      const read = yield* Effect.all(reads).pipe(node.provide);
+      assert.deepStrictEqual(read, {
+        values: [1n, 2n],
+        outcomes: [Result.succeed(1n), Result.succeed(2n)],
+        rows: { rows: [3n], z: 4n },
+      });
+    }),
+  );
+
+  it.effect("asks nothing for `undefined`, and gives it back in its place, in both modes", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const none = undefined as Call.Read<bigint> | undefined;
+      const calls = { one: echoed(1n), none, rows: [none, echoed(2n)] };
+      const read = Effect.all([Call.all(calls), Call.all(calls, { mode: "result" })]);
+      const [values, outcomes] = yield* read.pipe(node.provide);
+      assert.deepStrictEqual(values, { one: 1n, none: undefined, rows: [undefined, 2n] });
+      assert.deepStrictEqual(outcomes, {
+        one: Result.succeed(1n),
+        none: undefined,
+        rows: [undefined, Result.succeed(2n)],
+      });
+      assert.strictEqual(callsOf(node)[0]!.calls?.length, 2);
+      const sent = node.requests.length;
+      assert.deepStrictEqual(yield* Call.all([none]).pipe(node.provide), [undefined]);
+      assert.lengthOf(node.requests, sent);
+    }),
+  );
+
+  it.effect("reads the entries of a list, and not a key the program put on it", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const rows: ReadonlyArray<Call.Read<bigint>> = Object.assign(
+        [echo(1n).at(TOKEN), echo(2n).at(TOKEN)],
+        { total: echoed(3n) },
+      );
+      const read = yield* Call.all({ rows, z: echoed(4n) }).pipe(node.provide);
+      assert.deepStrictEqual(read, { rows: [1n, 2n], z: 4n });
+    }),
+  );
+
+  it.effect("fails with the first call that failed, in the order they are written", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({
+        contract: ({ data }) =>
+          data.endsWith("07") || data.endsWith("08")
+            ? { revert: `0x000000${data.slice(-2)}` }
+            : undefined!,
+      });
+      const failure = yield* Effect.flip(
+        Call.all([echoed(1n), { deep: [{ first: echoed(8n) }] }, echoed(7n)]).pipe(node.provide),
+      );
+      assert.deepInclude(failure, { _tag: "RevertUnknown", selector: "0x00000008" });
+    }),
+  );
+
   it.effect("gives the bytes of a raw entry, in a tuple and in a record, in one eth_call", () =>
     Effect.gen(function* () {
       const node = FakeNode.make();
@@ -100,7 +263,7 @@ describe("Call.all", () => {
       const [fine, reverted] = yield* Call.all([yield* raw(1n), yield* raw(7n)], {
         mode: "result",
       }).pipe(node.provide);
-      expectTypeOf(fine).toEqualTypeOf<Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError>>();
+      expectTypeOf(fine).toEqualTypeOf<Result.Result<Hex.Hex, Revert.Revert | Abi.Error>>();
       assert.deepStrictEqual(fine, Result.succeed(FakeNode.word(1n)));
       // bytes declare no error: what they revert with is a revert of its own
       const failure = Result.isFailure(reverted) ? reverted.failure : undefined;
@@ -197,25 +360,53 @@ describe("Call.all", () => {
     }),
   );
 
-  it.effect(
-    "dies on a Call.all among its calls, which the types refuse, before asking anyone",
-    () =>
-      Effect.gen(function* () {
-        for (const reader of [undefined, Call.direct]) {
-          const node = FakeNode.make();
-          // @ts-expect-error a Call.all is no call: it has no address and no data
-          void (() => Call.all({ one: echoed(1n), many: Call.all([echoed(2n)]) }));
-          // @ts-expect-error one level: a list holds calls, not lists
-          void (() => Call.all({ many: [[echoed(1n)]] }));
-          // @ts-expect-error a Call.all is no call: it has no address and no data
-          const read = Call.all([echoed(1n), Call.all([echoed(2n)])]);
-          const exit = yield* Effect.exit(
-            (reader === undefined ? read : Effect.provide(read, reader)).pipe(node.provide),
-          );
-          assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
-          assert.lengthOf(node.requests, 0);
-        }
-      }),
+  it.effect("dies on what is no call, which the types refuse, and says where it is", () =>
+    Effect.gen(function* () {
+      const many = Call.all([echoed(2n)]);
+      // @ts-expect-error a Call.all is no call
+      const among = Call.all([echoed(1n), many]);
+      // @ts-expect-error at any depth
+      const deep = Call.all({ rows: [{ many }] });
+      // @ts-expect-error nor is another effect
+      const effect = Call.all({ one: echoed(1n), two: Effect.succeed(2n) });
+      // @ts-expect-error a function that gives a call is not one
+      const uncalled = Call.all([{ symbol: () => echoed(1n) }]);
+      // @ts-expect-error `undefined` alone is let through: `null` is no call
+      const missing = Call.all({ one: null });
+      // @ts-expect-error nor is `false`
+      const off = Call.all([false]);
+      // @ts-expect-error and there is something to read
+      const nothing = Call.all(undefined);
+      // what has no key of its own: read as a record, it would give nothing, and say nothing
+      // @ts-expect-error a Map is no record
+      const map = Call.all([new Map([["one", echoed(1n)]])]);
+      // @ts-expect-error nor is a promise
+      const promise = Call.all({ one: Promise.resolve(echoed(1n)) });
+      const reads: ReadonlyArray<
+        readonly [string, Effect.Effect<unknown, unknown, Call.Reader | Transport.Transport>]
+      > = [
+        ["calls[1]", among],
+        ["calls.rows[0].many", deep],
+        ["calls.two", effect],
+        ["calls[0].symbol", uncalled],
+        ["calls.one", missing],
+        ["calls[0]", off],
+        ["calls", nothing],
+        ["calls[0]", map],
+        ["calls.one", promise],
+      ];
+      for (const [where, read] of reads) {
+        const node = FakeNode.make();
+        const exit = yield* Effect.exit(read.pipe(node.provide));
+        assert.isTrue(Exit.isFailure(exit) && Cause.hasDies(exit.cause));
+        const died = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+        assert.strictEqual(
+          (died as Error).message,
+          `Call.all takes calls that read, and lists and records of them: ${where} is none of these. Run another effect beside it, with Effect.all`,
+        );
+        assert.lengthOf(node.requests, 0);
+      }
+    }),
   );
 
   it.effect("answers the same call asked twice with one sub-call", () =>

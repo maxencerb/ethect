@@ -18,13 +18,19 @@
  * before a prompt        rpcCall eth_getCode(the Safe), until there is code. With none it is refused:
  *                        a Safe that is not deployed signs nothing, and Safe{Wallet} would deploy it
  *                        and never answer
+ *                        getSafeInfo, last. Of another Safe than the one the page was opened in:
+ *                        refused, or the calls would be proposed to the owners of that one
  * a prompt               waits for as long as the owner takes
  *   "Transaction was rejected"   4001. Also when the owner signed a message, and closed the window
  *                                before the others did
  *   another one is open          -32002, and nothing is posted: see `prompt`
  * a status               100 until it is executed, 200 executed, 400 replaced, 500 failed or reverted.
- *                        Asked at most every 2 seconds for one id: a question that comes sooner waits
- *                        its turn. Asked again for ten minutes while Safe{Wallet} cannot say
+ *                        Asked every 2 seconds at most for one id, and every 15 once it has been 7 minutes:
+ *                        a question that comes sooner waits its turn
+ *   Safe{Wallet} cannot  asked again for ten minutes. For one minute when it never said anything of this
+ *   say                  id to this page: one of the page before, whose prompt was closed with it, is
+ *                        known to nobody. Then it fails, and says to look in the queue of the Safe
+ *   by the id of the app 100 while the prompt is open, then that of the safeTxHash it was answered with
  * a message              refused before anyone is asked, when Safe{Wallet} would sign another one:
  *                        bytes that are no text, and a text that is itself the hex of a text
  *   { messageHash, signature }   given when the hash is the one of the message asked for
@@ -37,12 +43,12 @@
  * The `gas` of a transaction is left out. Safe{Wallet} would make it a limit of the Safe's own,
  * with which calls that fail are in a transaction that succeeds.
  */
-import { Clock, Deferred, Effect, Option, Result, Schedule, Schema, type Scope } from "effect";
+import { Deferred, Effect, Option, Result, Schedule, Schema, type Scope } from "effect";
 import { ask as isSigned } from "../../crypto/signature/account.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
-import { TransportError } from "../../errors/TransportError.ts";
 import * as Capability from "../../internal/capability.ts";
+import { now } from "../../internal/now.ts";
 import { codes } from "../../internal/rpcCodes.ts";
 import type { SafeAppError } from "../../internal/safeAppError.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -56,10 +62,10 @@ import { notSent } from "../../signer/refusals.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import * as Made from "../../transport/made.ts";
 import { Transport } from "../../transport/service.ts";
-import { isOver } from "../waiting.ts";
+import { isOver, pause } from "../waiting.ts";
 import { hash as messageHash } from "../message.ts";
-import type * as Safe from "../Safe.ts";
-import { asking, signed } from "./answers.ts";
+import { asking, type Identity, identity, signed, versioned } from "./answers.ts";
+import { node } from "./node.ts";
 import { SafeApp } from "./service.ts";
 import { patiently, persistently } from "./status.ts";
 
@@ -84,8 +90,8 @@ const isRejected = ({ reason }: SafeAppError): boolean =>
 const refusalOf = (error: SafeAppError): Refusal => {
   const { message, reason } = error;
   if (isRejected(error)) return { code: codes.UserRejectedRequest, message };
-  if (reason._tag === "Outside") return { code: codes.Disconnected, message, data: notSent };
-  return { code: reason._tag === "NoAnswer" ? codes.Disconnected : codes.InternalError, message };
+  const isAway = reason._tag === "Outside" || reason._tag === "NoAnswer";
+  return { code: isAway ? codes.Disconnected : codes.InternalError, message };
 };
 
 const sendTransactions = asking("sendTransactions", Schema.Struct({ safeTxHash: Hash.schema }));
@@ -100,16 +106,6 @@ const prompts = {
   message: asking("signMessage", signature),
   typedData: asking("signTypedMessage", signature),
 };
-
-/** The node of the page around: what it answers is what Safe{Wallet} sees. */
-const node = Effect.map(SafeApp, (app): Transport["Service"] => ({
-  request: (method, params) =>
-    Effect.mapError(
-      app.request("rpcCall", { call: method, params }),
-      (cause) =>
-        new TransportError({ reason: { _tag: "Unreachable" }, message: cause.message, cause }),
-    ),
-}));
 
 /** How often what has to come from the owners is looked for. */
 const again = Schedule.spaced("5 seconds");
@@ -147,37 +143,53 @@ const unsure: Refusal = {
 
 /** A wallet over the Safe, until the scope closes. */
 export const make: (
-  safe: Safe.Info,
+  safe: Identity,
 ) => Effect.Effect<Eip1193.Provider, never, SafeApp | Scope.Scope> = Effect.fnUntraced(
   function* (safe) {
     const page = yield* node;
 
     // --- what it is allowed to ask -----------------------------------------------
 
+    /**
+     * The user may go to another Safe with this page open: Safe{Wallet} loads the page again, but not
+     * when it still has that Safe from a moment ago. A prompt does not say which Safe it is for, so
+     * nothing is waited for between this and the prompt.
+     */
+    const here = identity.pipe(
+      Effect.mapError((error): Refusal => ({ ...refusalOf(error), data: notSent })),
+      Effect.flatMap(({ address, chainId }) =>
+        address === safe.address && chainId === safe.chainId
+          ? Effect.void
+          : Effect.fail<Refusal>({
+              code: codes.Unauthorized,
+              message: `Safe{Wallet} now shows the Safe ${address} on chain ${chainId}, and this page is of ${safe.address} on chain ${safe.chainId}. Load the page again`,
+              data: notSent,
+            }),
+      ),
+    );
+
     let deployed = false;
     /**
-     * A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself.
+     * A Safe with no code can sign nothing. When its node cannot say, the owner sees for themself. The
+     * code is of the chain of `here`, which is asked after it.
      */
-    const ready = Effect.suspend(() =>
-      deployed
-        ? Effect.void
-        : getCode(safe.address, "latest").pipe(
-            Effect.provideService(Transport, page),
-            Effect.orElseSucceed(() => undefined),
-            Effect.flatMap((code) => {
-              if (code === "0x") {
-                return Effect.fail({
-                  code: codes.TransactionRejected,
-                  message:
-                    "This Safe is not activated yet, and can sign nothing: activate it in Safe{Wallet} first",
-                  data: notSent,
-                });
-              }
-              deployed = code !== undefined;
-              return Effect.void;
-            }),
-          ),
-    );
+    const ready = Effect.gen(function* () {
+      if (deployed) return yield* here;
+      const code = yield* getCode(safe.address, "latest").pipe(
+        Effect.provideService(Transport, page),
+        Effect.orElseSucceed(() => undefined),
+      );
+      yield* here;
+      if (code === "0x") {
+        return yield* Effect.fail<Refusal>({
+          code: codes.TransactionRejected,
+          message:
+            "This Safe is not activated yet, and can sign nothing: activate it in Safe{Wallet} first",
+          data: notSent,
+        });
+      }
+      deployed = code !== undefined;
+    });
 
     const isSafe = (account: Address.Address | undefined) =>
       account === undefined || account === safe.address
@@ -205,7 +217,7 @@ export const make: (
       question: Effect.Effect<A, SafeAppError, SafeApp>,
     ): Effect.fn.Return<A, Refusal, SafeApp> {
       // From when it is asked for, as whoever asks counts it.
-      const since = yield* Clock.currentTimeMillis;
+      const since = yield* now;
       yield* ready;
       const before = open;
       if (before !== undefined && since - before.since < HELD) {
@@ -243,42 +255,65 @@ export const make: (
         return yield* refuse(codes.InvalidParams, "A Safe deploys nothing: a call needs a `to`");
       }
       const { safeTxHash } = yield* prompt(sendTransactions({ txs }, { timeout: "Infinity" }));
+      heardOf.add(safeTxHash);
       return safeTxHash;
     });
 
-    /** When each id may be asked about again. One whose time has come is forgotten. */
-    const turns = new Map<string, number>();
+    /** What Safe{Wallet} gave this page as an id, or has answered about. */
+    const heardOf = new Set<string>();
+    /** Since when each batch is asked about, and when it may be again. */
+    const turns = new Map<string, { readonly since: number; readonly turn: number }>();
     /**
-     * A wait asks at each block, and Safe's service counts the questions: they are 2 seconds apart.
+     * A wait asks at each block, for days when the owners take days, and Safe's service counts the
+     * questions. They are 2 seconds apart, then a thirtieth of the time it has been, up to 15 seconds.
      * An answer is never kept for the next one. The last block of a chain that stops would be
      * told what was true before it, and nothing would ask again.
      */
-    const paced = (id: string) =>
-      Clock.clockWith((clock) => {
-        const now = clock.currentTimeMillisUnsafe();
-        turns.forEach((turn, asked) => turn > now || turns.delete(asked));
-        const turn = turns.get(id) ?? now;
-        turns.set(id, turn + 2_000);
-        return Effect.andThen(Effect.sleep(turn - now), patiently(id));
+    const paced = Effect.fnUntraced(function* (id: string) {
+      const asked = yield* now;
+      const { since, turn } = turns.get(id) ?? { since: asked, turn: asked };
+      const next = Math.max(turn, asked);
+      turns.set(id, { since, turn: next + pause(next - since, 2_000) });
+      yield* Effect.sleep(next - asked);
+      const limit = heardOf.has(id) ? "10 minutes" : "1 minute";
+      const status = yield* Effect.mapError(patiently(safe, id, limit), (error) => {
+        const { code, message } = refusalOf(error);
+        const why = "it does not know it, or the service of Safe is away";
+        return {
+          code,
+          message: `Safe{Wallet} cannot say where ${id} stands: ${why}. Look in the queue of the Safe before you send it again (${message})`,
+        };
       });
+      heardOf.add(id);
+      return status;
+    });
 
     const statusCodes = {
       Confirming: 100,
       Confirmed: 100,
+      NonceUsed: 100,
       Executed: 200,
       Failed: 500,
       Replaced: 400,
     };
 
+    /**
+     * What became of the prompt of each batch that came with an id of the app: whoever gave up before the
+     * owner answered has that id alone, and Safe{Wallet} never hears of it.
+     */
+    const named = new Map<string, Hash.Hash | "open" | "unsent">();
+
     const callsStatus = Effect.fnUntraced(function* (id: string) {
       const known = { version: "2.0.0", id, chainId: safe.chainId, atomic: true };
-      if (!Schema.is(Hash.schema)(id)) {
+      const hash = named.get(id) ?? id;
+      if (hash === "open") return { ...known, status: 100, receipts: [] };
+      if (!Schema.is(Hash.schema)(hash)) {
         return yield* refuse(codes.UnknownBundleId, `${id} is no transaction of a Safe`);
       }
-      const now = yield* Effect.mapError(paced(id), refusalOf);
-      const code = statusCodes[now._tag];
-      if (!("hash" in now)) return { ...known, status: code, receipts: [] };
-      const receipt = yield* getTransactionReceipt(now.hash).pipe(
+      const status = yield* paced(hash);
+      const code = statusCodes[status._tag];
+      if (!("hash" in status)) return { ...known, status: code, receipts: [] };
+      const receipt = yield* getTransactionReceipt(status.hash).pipe(
         Effect.provideService(Transport, page),
         Effect.mapError(({ message }): Refusal => ({ code: codes.InternalError, message })),
       );
@@ -286,9 +321,9 @@ export const make: (
       if (receipt === null) return { ...known, status: 100, receipts: [] };
       // The calls may fail in a transaction that did not. One that reverted after all, in another
       // block than the service saw it in, is what the node says it is.
-      const failed = now._tag === "Failed" || receipt.status === "reverted";
-      const status: "success" | "reverted" = failed ? "reverted" : "success";
-      return { ...known, status: failed ? 500 : code, receipts: [{ ...receipt, status }] };
+      const failed = status._tag === "Failed" || receipt.status === "reverted";
+      const ran: "success" | "reverted" = failed ? "reverted" : "success";
+      return { ...known, status: failed ? 500 : code, receipts: [{ ...receipt, status: ran }] };
     });
 
     // --- signing ------------------------------------------------------------------
@@ -306,7 +341,7 @@ export const make: (
      * Safe itself says of which message. Its node may be behind Safe's service: it has a minute.
      */
     const executed = Effect.fnUntraced(function* (safeTxHash: Hash.Hash, digest: Hash.Hash) {
-      const last = yield* persistently(safeTxHash).pipe(
+      const last = yield* persistently(safe, safeTxHash).pipe(
         Effect.repeat({ schedule: again, until: isOver }),
         Effect.mapError(refusalOf),
       );
@@ -334,9 +369,11 @@ export const make: (
       question: Effect.Effect<typeof signature.Type, SafeAppError, SafeApp>,
       digest: Hash.Hash,
     ): Effect.fn.Return<Hex.Hex, Refusal, SafeApp> {
+      // before the owner is asked: what they sign could not be checked without it
+      const own = yield* Effect.mapError(versioned(safe), refusalOf);
       const answer = yield* prompt(question);
       if ("safeTxHash" in answer) return yield* executed(answer.safeTxHash, digest);
-      if (answer.messageHash !== messageHash(safe, digest)) {
+      if (answer.messageHash !== messageHash(own, digest)) {
         return yield* refuse(
           codes.InternalError,
           "Safe{Wallet} had the owners sign another message than the one it was given",
@@ -412,7 +449,7 @@ export const make: (
             : { [safe.chainId]: { atomic: { status: "supported" } } },
         ),
       ),
-      serve(Wallet.sendCalls, ({ calls, capabilities, chainId, from }) =>
+      serve(Wallet.sendCalls, ({ calls, capabilities, chainId, from, id }) =>
         Effect.gen(function* () {
           yield* isSafe(from);
           if (chainId !== safe.chainId) {
@@ -431,7 +468,13 @@ export const make: (
               `Safe{Wallet} has no capability "${lacking}"`,
             );
           }
-          return { id: yield* send(calls) };
+          if (id === undefined) return { id: yield* send(calls) };
+          named.set(id, "open");
+          const hash = yield* send(calls).pipe(
+            Effect.onError(() => Effect.sync(() => named.set(id, "unsent"))),
+          );
+          named.set(id, hash);
+          return { id: hash };
         }),
       ),
       serve(Wallet.getCallsStatus, callsStatus),
@@ -459,8 +502,8 @@ export const make: (
       ),
     ]);
 
-    // It tells the app nothing: the Safe and its chain are the same for as long as the page is
-    // open, and another one reloads it.
+    // It tells the app nothing: Safe{Wallet} does not say when its user goes to another Safe. The
+    // next prompt finds out.
     const { provider } = yield* Made.make(
       (method, params) =>
         methods.get(method)?.(params) ??

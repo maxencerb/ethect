@@ -18,12 +18,15 @@ const connect = Effect.gen(function* () {
   const closed: Array<Socket.CloseEvent> = [];
   /** How many times it was told why, each time its connection was ended. */
   const hungUp: Array<number> = [];
-  const state = { behind: 0 };
+  const state = { behind: 0, coming: (_bytes: number) => {} };
+  const waiting = { total: 0 };
   const exchange = Exchange.make({
     keptFor: 7 * 24 * 60 * 60 * 1000,
     messagesPerTopic: 100,
     size: 200_000_000,
+    topics: 500_000,
     topicsPerSocket: 1000,
+    unacknowledged: 100_000_000,
   });
   const socket = Socket.make({
     reader: Effect.succeed({
@@ -44,14 +47,16 @@ const connect = Effect.gen(function* () {
     exchange,
     limits: { message: undefined, requestsPerSecond: 10 },
     socket,
+    waiting,
     wire: {
       behind: () => state.behind,
+      coming: (each) => Effect.sync(() => void (state.coming = each)),
       hangUp: Effect.sync(() => void hungUp.push(closed.length)),
     },
   }).pipe(Effect.scoped, Effect.forkScoped);
   const send = (...frames: ReadonlyArray<string>) =>
     Effect.andThen(Queue.offerAll(inbox, frames), settled);
-  return { closed, exchange, hungUp, send, sent, serving, state };
+  return { closed, exchange, hungUp, send, sent, serving, state, waiting };
 });
 
 const follow = () => request("irn_subscribe", { topic: topic() });
@@ -99,7 +104,11 @@ describe("a client on its socket", () => {
       const { exchange, send, sent } = yield* connect;
       const room = topic();
       yield* send(request("irn_subscribe", { topic: room }));
-      const app = exchange.join("app", () => {});
+      const app = exchange.join(
+        "app",
+        () => {},
+        () => {},
+      );
       for (let count = 0; count < 60; count++) {
         exchange.publish(app, { topic: room, message: "a", tag: 1108 }, 300, 0);
       }
@@ -165,10 +174,52 @@ describe("a client on its socket", () => {
     }),
   );
 
+  it.effect("is let go when a frame of it goes on and on, and not for many short ones", () =>
+    Effect.gen(function* () {
+      const { closed, send, state } = yield* connect;
+      for (let count = 0; count < 9; count++) {
+        state.coming(1_000_000);
+        yield* send(follow());
+      }
+      state.coming(4_000_000);
+      yield* settled;
+      assert.lengthOf(closed, 0);
+      state.coming(1);
+      yield* settled;
+      assert.deepStrictEqual(
+        closed.map(({ code }) => code),
+        [1009],
+      );
+    }),
+  );
+
+  it.effect("counts with the others, and is let go when it has much and all have too much", () =>
+    Effect.gen(function* () {
+      const { closed, send, state, waiting } = yield* connect;
+      state.behind = 60_000;
+      yield* send(follow());
+      waiting.total += 200_000_000;
+      state.behind = 0;
+      yield* send(follow());
+      // one that has little goes on
+      assert.lengthOf(closed, 0);
+      state.behind = 60_000;
+      // it asks nothing more, and is looked at all the same
+      yield* TestClock.adjust("30 seconds");
+      yield* settled;
+      assert.deepStrictEqual(
+        closed.map(({ code }) => code),
+        [1013],
+      );
+      assert.strictEqual(waiting.total, 200_000_000);
+    }),
+  );
+
   it.effect("is let go when it does not read what it asks for", () =>
     Effect.gen(function* () {
       const { closed, hungUp, send, sent, serving, state } = yield* connect;
-      state.behind = 8_000_000;
+      // the answer that is on its way counts too
+      state.behind = 7_999_000;
       yield* send(follow());
       assert.lengthOf(closed, 0);
       state.behind = 8_000_001;

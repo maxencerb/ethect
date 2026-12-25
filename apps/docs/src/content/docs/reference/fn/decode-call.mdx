@@ -8,7 +8,7 @@ signed, or to read one that was sent.
 
 ## Usage
 
-```ts {10-13}
+```ts
 import { Effect } from "effect";
 import { Erc20, Fn, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -33,7 +33,7 @@ a contract of your own.
 
 `name` tells the functions apart, and the arguments have the types of that function.
 
-```ts {10,14}
+```ts
 import { Effect } from "effect";
 import { Amount, Erc20, Fn, type Hex } from "@ethect/core";
 
@@ -58,7 +58,7 @@ const sentence = (data: Hex.Hex, decimals: number) =>
 
 Calldata of any other function is an `AbiError`. Catch it to fall back to the raw bytes.
 
-```ts {7}
+```ts
 import { Effect } from "effect";
 import { Erc20, Fn, type Hex } from "@ethect/core";
 
@@ -90,7 +90,7 @@ The functions the calldata may call. Each is found by its selector, the first fo
 - **Type:** [`Hex.Hex`](/reference/primitives/hex/)
 
 The calldata: a selector, then the encoded arguments. It is the `input` of a transaction, and
-what [`Fn.encode`](/reference/fn/encode/) gives.
+what [`Fn.encodeCall`](/reference/fn/encode-call/) gives.
 
 ## Called
 
@@ -115,7 +115,7 @@ The type of what is returned: one of these for each function given.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | none of the functions has this selector. The message has the selector and their signatures |
+| [`AbiError`](/reference/abi/error/) | none of the functions has this selector. The message has the selector and their signatures |
 | `AbiError` | the data is shorter than a selector, or is no hex |
 | `AbiError` | the arguments are not the encoding of what the function takes |
 | `E` | a [type of your own](/reference/abi/#abimaporfail) refuses an argument, with its error |

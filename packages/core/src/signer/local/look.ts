@@ -37,9 +37,10 @@
  *
  * The same bytes twice are safe for as long as nothing said that they are over: `counter.ts`.
  */
-import { Clock, Effect, Exit } from "effect";
+import { Effect, Exit } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { ask } from "../../internal/ask.ts";
+import * as Now from "../../internal/now.ts";
 import { reworded } from "../../internal/reworded.ts";
 import { type Place, together } from "../../internal/together.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -78,8 +79,13 @@ const again = (
   nonce: number,
   raw: Hex.Hex,
 ): Effect.Effect<Found, Error, Transport> =>
-  heardAgain(ask(sendRawTransaction(raw))).pipe(
-    Effect.as("there" as const),
+  // while it is asked again, the program may have sent something else at that nonce
+  Effect.suspend(() =>
+    counter.sent.get(nonce)?.raw === raw
+      ? Effect.as(ask(sendRawTransaction(raw)), "there" as const)
+      : Effect.succeed("taken" as const),
+  ).pipe(
+    heardAgain,
     Effect.catchTag("RpcError", (error): Effect.Effect<Found, RpcError> => {
       // too many requests, or no time: the node said nothing of the transaction
       const isSaid = Refusals.isRefusal(error, "eth_sendRawTransaction") && !isRateLimited(error);
@@ -105,16 +111,32 @@ const isTheirs = ({ sent }: Counter.Counter, nonce: number): boolean => {
   return kept !== undefined && kept.hash === undefined && isBelowOurs();
 };
 
+/**
+ * Whether a nonce with nothing at it stays so until somebody sends there. Not below what is known to
+ * be mined, where the node is behind, nor where one was given back: the next send takes that.
+ */
+const isEmpty = ({ floor, holes }: Counter.Counter, nonce: number): boolean =>
+  nonce >= floor && !holes.includes(nonce);
+
+/**
+ * How many of those a look finds before it stops: nothing above the first is mined. A payment sent
+ * at a nonce that is far off, a time taken for one, has a billion below it.
+ */
+const FOUND = 256;
+
 const search = Effect.fnUntraced(function* (
   counter: Counter.Counter,
 ): Effect.fn.Return<ReadonlyArray<Counter.Gap>, Error, Transport> {
-  const now = yield* Clock.currentTimeMillis;
+  const now = yield* Now.now;
   counter.looked = now;
   const count = yield* Counter.read(counter);
+  // its answer came once it was over, and somebody looked since
+  if (counter.looked !== now) return [];
   const end = counter.next;
   const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
-  for (let nonce = count; nonce < end; nonce++) {
+  let empty = 0;
+  for (let nonce = count; nonce < end && empty < FOUND; nonce++) {
     if (Counter.isAwaited(counter, nonce) || Counter.isCut(counter, nonce)) continue;
     const author = Counter.authorOf(counter, nonce);
     if (author !== undefined) {
@@ -126,7 +148,10 @@ const search = Effect.fnUntraced(function* (
       Counter.unauthorize(counter, author, nonce);
     }
     const kept = counter.sent.get(nonce);
-    if (kept === undefined) gaps.push({ nonce });
+    if (kept === undefined) {
+      gaps.push({ nonce });
+      if (isEmpty(counter, nonce)) empty++;
+    }
     if (isTheirs(counter, nonce)) gaps.push({ nonce, isTheirs: true });
     // What is above a gap waits for it, on the node or not: it is looked at once that is filled. A
     // relay may fill that of the program at any time.
@@ -156,6 +181,17 @@ const search = Effect.fnUntraced(function* (
 });
 
 /**
+ * How long the look that runs still has, in milliseconds. None when none runs. Who began it may have
+ * been stopped with the request it was in, and its timers too: that one never ends, and is left.
+ */
+const rest = (counter: Counter.Counter): Effect.Effect<number | undefined> =>
+  Effect.map(Now.now, (now) => {
+    const left = counter.looked + GOOD_FOR - now;
+    if (left <= 0) counter.looking = undefined;
+    return counter.looking && left;
+  });
+
+/**
  * The gaps of an account, once what can be sent again was. Those who look at once share one look.
  */
 export const look = (
@@ -177,12 +213,23 @@ export const look = (
     ),
     Effect.timeoutOrElse({ duration: GOOD_FOR, orElse: () => Effect.succeed([]) }),
   );
-  return together(place, inTime, () => false);
+  const looking = together(place, inTime, () => false);
+  return Effect.flatMap(rest(counter), (duration) =>
+    duration === undefined
+      ? looking
+      : Effect.timeoutOrElse(looking, { duration, orElse: () => Effect.succeed([]) }),
+  );
 };
 
 /** Ends with the look that runs, whatever it finds. */
 export const quiet = (counter: Counter.Counter): Effect.Effect<void> =>
-  Effect.suspend(() => Effect.ignore(counter.looking ?? Effect.void));
+  Effect.flatMap(rest(counter), (duration) =>
+    duration === undefined
+      ? Effect.void
+      : Effect.ignore(
+          Effect.timeoutOrElse(counter.looking!, { duration, orElse: () => Effect.succeed([]) }),
+        ),
+  );
 
 /** What a gap means, and what to do. */
 const failure = (
@@ -239,13 +286,13 @@ export const before = (
   lasting(counter, ({ nonce, refused, isTheirs }) => {
     if (set.includes(nonce) || isTheirs) return false;
     if (refused !== undefined) return true;
-    return !elsewhere && nonce >= counter.floor && !counter.holes.includes(nonce);
+    return !elsewhere && isEmpty(counter, nonce);
   }).pipe(
     Effect.flatMap((gap) => (gap === undefined ? Effect.void : Effect.fail(failure(counter, gap)))),
   );
 
 const warn = Effect.fnUntraced(function* (counter: Counter.Counter, gap: Counter.Gap) {
-  const now = yield* Clock.currentTimeMillis;
+  const now = yield* Now.now;
   const { missing } = counter;
   if (missing === undefined || now - missing.warned < WARNED_FOR) return;
   missing.warned = now;
@@ -266,7 +313,7 @@ export const isStuck = ({ missing }: Counter.Counter): boolean =>
 
 /** Whether the last look is too old to say anything. */
 const isOld = (counter: Counter.Counter): Effect.Effect<boolean> =>
-  Effect.map(Clock.currentTimeMillis, (now) => now - counter.looked >= GOOD_FOR);
+  Effect.map(Now.now, (now) => now - counter.looked >= GOOD_FOR);
 
 /** Whether a send that did not look first has a look beside it. */
 export const isDue = (counter: Counter.Counter): Effect.Effect<boolean> =>

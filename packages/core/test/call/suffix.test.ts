@@ -1,18 +1,7 @@
 import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
-import {
-  Abi,
-  AbiError,
-  type Address,
-  Call,
-  Deploy,
-  Fn,
-  Hash,
-  Hex,
-  Signer,
-  Tx,
-} from "../../src/index.ts";
+import { Abi, type Address, Call, Deploy, Fn, Hash, Hex, Signer, Tx } from "../../src/index.ts";
 import { Probe, Token } from "../contract/definitions.ts";
 import { onChain, scripted } from "../tx/kit.ts";
 import * as FakeReader from "./fakeReader.ts";
@@ -46,7 +35,7 @@ describe("Call.attribution", () => {
       assert.strictEqual(most.slice(-36), `ff00${MARKER}`);
       assert.strictEqual(yield* Effect.map(Call.attribution(["a"]), Hex.size), 19);
       const error = yield* Effect.flip(Call.attribution(["a".repeat(128), "b".repeat(127)]));
-      assert.instanceOf(error, AbiError.AbiError);
+      assert.instanceOf(error, Abi.Error);
     }),
   );
 
@@ -64,7 +53,7 @@ describe("Call.attribution", () => {
     Effect.gen(function* () {
       for (const codes of [[], [""], ["my-app", ""], ["my,app"]]) {
         const error = yield* Effect.flip(Call.attribution(codes));
-        assert.instanceOf(error, AbiError.AbiError);
+        assert.instanceOf(error, Abi.Error);
         assert.include(error.message, JSON.stringify(codes));
       }
     }),
@@ -85,7 +74,7 @@ describe("Call.suffix", () => {
   it.effect("on a function at an address, on raw bytes, and on ether alone", () =>
     Effect.gen(function* () {
       const suffix = Call.suffix(BASEAPP);
-      const data = yield* Fn.encode(transfer);
+      const data = yield* Fn.encodeCall(transfer);
       const encoded = (call: Call.Call<any, any>) =>
         Effect.map(Call.encode(call), (bytes) => bytes.data);
       assert.strictEqual(
@@ -107,8 +96,8 @@ describe("Call.suffix", () => {
     () =>
       Effect.gen(function* () {
         const { data } = Token(TOKEN).transfer(bob, 2n).pipe(Call.suffix(BASEAPP));
-        const expected = after(yield* Fn.encode(transfer), BASEAPP);
-        assert.strictEqual(yield* Fn.encode(data), expected);
+        const expected = after(yield* Fn.encodeCall(transfer), BASEAPP);
+        assert.strictEqual(yield* Fn.encodeCall(data), expected);
         assert.strictEqual((yield* Call.encode(data.at(TOKEN))).data, expected);
       }),
   );
@@ -120,7 +109,7 @@ describe("Call.suffix", () => {
       assert.deepStrictEqual(one, {
         to: TOKEN,
         value: 5n,
-        data: after(yield* Fn.encode(Probe.pay()), BASEAPP) as Hex.Hex,
+        data: after(yield* Fn.encodeCall(Probe.pay()), BASEAPP) as Hex.Hex,
       });
       assert.deepStrictEqual(yield* Call.encode(pay.pipe(Call.suffix(BASEAPP), Tx.value(5n))), one);
     }),
@@ -133,7 +122,7 @@ describe("Call.suffix", () => {
 
   it.effect("so is one through the factory: its address would be another one", () =>
     Effect.gen(function* () {
-      const deployment = Deploy.make()("0x6001", { inputs: [Abi.uint256] })(5n).pipe(
+      const deployment = Deploy.make("0x6001", { inputs: [Abi.uint256] })(5n).pipe(
         Deploy.deterministic(Hash.keccak256Utf8("v1")),
       );
       const suffixed = deployment.pipe(Call.suffix(BASEAPP));
@@ -149,7 +138,7 @@ describe("Call.suffix", () => {
           Call.encode(Call.suffix(BASEAPP)(Call.suffix(BASEAPP)(call))),
           (bytes) => bytes.data,
         );
-      const data = yield* Fn.encode(transfer);
+      const data = yield* Fn.encodeCall(transfer);
       assert.strictEqual(yield* twice({ to: TOKEN, data: transfer }), after(data, BASEAPP));
       assert.strictEqual(yield* twice({ to: TOKEN, data }), after(data, BASEAPP));
       assert.strictEqual(yield* twice({ to: bob, value: 1n }), BASEAPP);
@@ -158,7 +147,7 @@ describe("Call.suffix", () => {
 
   it.effect("other codes come after, and so do bytes that are no codes, as often as said", () =>
     Effect.gen(function* () {
-      const data = yield* Fn.encode(transfer);
+      const data = yield* Fn.encodeCall(transfer);
       const said = (...suffixes: ReadonlyArray<Hex.Hex>) =>
         Effect.map(
           Call.encode(
@@ -181,7 +170,7 @@ describe("Call.suffix", () => {
       assert.strictEqual(answer, 7n);
       assert.deepStrictEqual(
         reader.requests.map((request) => request.data),
-        [after(yield* Fn.encode(echo(7n)), BASEAPP)],
+        [after(yield* Fn.encodeCall(echo(7n)), BASEAPP)],
       );
     }),
   );
@@ -238,7 +227,7 @@ describe("Call.suffix", () => {
           { to: bob, value: 5n },
         ]).pipe(signer.provide, onChain(1));
         const [asked] = signer.asked.submits;
-        const data = yield* Fn.encode(transfer);
+        const data = yield* Fn.encodeCall(transfer);
         const wallet = "dataSuffix" in all;
         assert.deepStrictEqual(
           asked?.calls.map((call) => call.data),

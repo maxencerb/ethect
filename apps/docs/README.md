@@ -7,27 +7,27 @@ has no page.
 
 ## Structure
 
-The site follows the packages, which have one entry point per part.
+The site has three tabs. Each has a sidebar of its own, and `sidebar.mjs` holds all three.
 
-| Part of the sidebar                                                                                              | URL prefix                                    | Documents                                                                                                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Introduction, Guides, Concepts                                                                                   | `/getting-started/`, `/guides/`, `/concepts/` | what a newcomer reads first, and one guide per thing a reader wants to do                                                                                                                      |
-| **Reference**: Contracts, Reading and sending, Wallets and signing, Nodes and chains, Values and errors, Testing | `/reference/`                                 | `@ethect/core`, with `Ens` of `@ethect/core/ens`, `Mnemonic` of `@ethect/core/mnemonic`, `Safe` and `SafeApp` of `@ethect/core/safe`, `Siwe` of `@ethect/core/siwe` and `@ethect/core/testing` |
-| **WalletConnect**: WalletConnect in an app, WalletConnect in a wallet, WalletConnect relay                       | `/walletconnect/`                             | `@ethect/walletconnect`                                                                                                                                                                        |
-| **JSON-RPC**: Using the layer, Namespaces, Definitions, Wire types                                               | `/rpc/`                                       | `@ethect/core/rpc`, the low-level layer, and only it                                                                                                                                           |
+| Tab               | URL prefix                                                        | Documents                                                                                                |
+| ----------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **Guides**        | `/getting-started/`, `/guides/`, `/concepts/`                     | what a newcomer reads first, and one guide per thing a reader wants to do                                |
+| **Reference**     | `/reference/`, and `/rpc/` for the JSON-RPC part, with its guides | every function of `@ethect/core` and its entry points, then `@ethect/core/rpc`, the low-level layer      |
+| **WalletConnect** | `/walletconnect/`, with its guides in `/walletconnect/guides/`    | `@ethect/walletconnect`: use it in an app, build a wallet, run a relay, then the reference of each entry |
 
-- **Two navigation trees** share one rail. Guides contains learning material. Reference
-  contains the core API, WalletConnect and JSON-RPC. Use the header or the mobile drawer to switch trees
-  without leaving the article. Its headings form a separate outline.
+- **The tab of a page comes from its address.** `src/components/navigation.ts` names the tabs,
+  for the header, the drawer of a phone, and the line above a title.
+- **A label is what a reader looks for**, in three words at most: `Send a transaction`, `Pay the
+  gas`. No two pages have the same label or the same title, whatever their tab.
+- **A group of guides holds seven pages at most.** A page that has one example and few words is
+  a variation of its neighbour, not a page.
 - **A section of the reference is what a program does**, and a row of it is a module: a plain
   name with the name of the API as its badge, `Functions` + `Fn`. The badge is what is typed.
 - **A module is one row.** A module of one page is a link. A module of several is a group that
   starts with its overview, and a page added to a module goes inside its group. Nothing that
   exists has to move.
-- **The low-level layer is one bounded part.** Its guides (`/rpc/guides/`), its namespaces,
-  its definitions and its wire types are all under `/rpc/`, in the JSON-RPC group.
-- **The guides are in four groups**: Start here, Effect and transports, In a browser, Scripts
-  and bots. The header of `sidebar.mjs` says where a new page goes.
+- **A page that moves leaves a redirect.** Add its old address to `redirects.mjs`. The build
+  writes `_redirects` from it, and fails when the new address is no page.
 - **A general page may call the low-level layer in its examples**, as long as its subject is
   general: connecting, handling errors, testing.
 - **No placeholder pages.** A page appears when its export does. The landing page, Why ethect
@@ -48,11 +48,13 @@ From `apps/docs`:
 bun run dev                              # the site, with reload
 bun run format:code                      # formats every ts and tsx fence at 80 characters
 bun run check:format                     # fails if a fence is not formatted. It needs no build
+bun run check:guides                     # fails if a guide is too long, or marks a line it does not explain
+bun run check:guides guides/errors       # one guide, even one that is still to be written again
 bun run check:snippets                   # typechecks every ts and tsx fence, and the READMEs
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
 bun run check:coverage                   # every export of the entry points has a page
 bun run build                            # the full gate: MDX, every internal link and anchor
-bun run typecheck                        # astro check, on the components and scripts
+bun run typecheck                        # tsc, on the components and scripts
 ```
 
 The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:snippets`.
@@ -67,7 +69,8 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | Path                        | What                                                                                         |
 | --------------------------- | -------------------------------------------------------------------------------------------- |
 | `site.mjs`                  | the site URL, the repository and npm links, the title and description: change them here only |
-| `sidebar.mjs`               | the sidebar tree, in parts: a new page must be added here. Its header says where it goes     |
+| `sidebar.mjs`               | the three sidebars: a new page must be added here. Its header says where it goes             |
+| `redirects.mjs`             | the old address of each page that moved, and the new one                                     |
 | `src/content/docs/**`       | the pages: `getting-started/`, `guides/`, `concepts/`, `reference/`, `rpc/`                  |
 | `src/styles/tokens.css`     | design tokens (`--ethect-*`), dark by default, light under `data-theme="light"`              |
 | `src/styles/theme.css`      | maps the tokens onto Starlight's `--sl-*` variables and restyles its chrome                  |
@@ -85,6 +88,7 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 | `src/pages/llms*.txt.ts`    | `/llms.txt`, `/llms-full.txt` and `/llms-small.txt`, assembled from that Markdown            |
 | `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
 | `scripts/format-code.ts`    | the code of the pages at 80 characters, with the lines a fence marks moved along             |
+| `scripts/check-guides.ts`   | the form of a guide: its budgets are the constants at the top                                |
 | `scripts/check-snippets.ts` | the snippet gate                                                                             |
 | `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
 | `cloudflare.config.ts`      | the Cloudflare Workers static-assets deployment (`bun run deploy`), served at `ethect.dev`   |
@@ -155,10 +159,8 @@ what they need. Open the nearest existing page next to yours and match it.
   `@ethect/walletconnect/server`. The gates refuse anything else.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.
-- **A guide ends with `## Under the hood`**: what is sent, in order, as a
-  [list of requests](#the-requests-under-the-hood), with links to the reference pages. The
-  three older guides (`effect-essentials`, `transports`, `custom-transports`) and the concept
-  pages end with `## Next steps`.
+- **A line is marked only to point at it.** The sentence just before the code says what the
+  marked lines show, with the word "marked". `check:guides` fails on any other mark in a guide.
 
 ## Page shapes
 
@@ -183,21 +185,45 @@ what they need. Open the nearest existing page next to yours and match it.
   module name.
 - **Namespace overview** (`rpc/eth/index.mdx`): one table per group, linking every
   method.
-- **Guide** (`guides/contracts.mdx`): one thing a reader wants to do. It opens with the
-  finished code, forty lines at most, then explains it piece by piece. At most five headings
-  and two hundred lines, the last heading being `## Under the hood`. Its main example runs in
-  a test of the package, `packages/core/test/guides/<slug>.anvil.test.ts`. When the finished
-  code is several files, they are [one block with a tab per file](#files-as-tabs).
+- **Guide** (`guides/transactions.mdx`): one thing a reader wants to do, in the order they do
+  it. See [the form of a guide](#the-form-of-a-guide).
 
 Frontmatter is `title` and a single-line `description`, the page's first sentence. Quote it
 when it contains `: `.
+
+## The form of a guide
+
+A reader copies the files from top to bottom, runs them, and has the result. Five pages to match:
+`guides/contracts`, `guides/transactions`, `guides/ens-lookup`, `guides/ens-update` and
+`walletconnect/guides/connect`.
+
+1. **Two or three lines**: what you will have, and what you need.
+2. **`## 1. Define`**: the contract, the names, the constants. Data only.
+3. **`## 2. Write the program`**: functions that say what they do, and not where.
+4. **`## 3. Wire it`**: the node, the key or the wallet, in one file that runs.
+5. **`## Run it`**: the command, and what it prints, copied from a real run.
+6. **`## Variations`**: a bold name, a sentence or two, a block.
+7. **`## When it fails`**: a table with the failure, what happened, and what to do.
+8. **`## Under the hood`**, when a picture exists: a sentence, the picture, a link to the
+   reference. The list of requests is in the reference.
+9. **`## Next`**: five links at most.
+
+- **When there are several ways, show them first.** One small example each, side by side, then a
+  table that says when to take which.
+- **The budgets**: 700 words, 60 between two blocks, 45 in a paragraph, 40 lines in a block, two
+  tables of eight rows, three lists of five items. `check:guides` counts them. A page that is a
+  list to look things up in, such as Coming from viem, has no budget of words, tables and lists.
+- **A test runs the files of the page**, with `programs` of `packages/core/test/harness/page.ts`:
+  it reads them from the MDX, so they cannot differ. Write one when the program sends, signs or
+  adds up money.
 
 ## Code fences
 
 Every ` ```ts ` and ` ```tsx ` fence must typecheck on its own against the built library, with
 the options of a strict project: `strict` and `noUncheckedIndexedAccess`.
 
-- `{5}` or `{5-7}` marks focus lines: the rest of the block is dimmed until hovered.
+- `{5}` or `{5-7}` marks focus lines: the rest of the block is dimmed until hovered. The sentence
+  before the block says what they show.
 - `collapse={1-8}` folds boilerplate behind a toggle.
 - Code lines fit 88 columns where they can, so that a block does not scroll at the width of
   the site. Nothing checks it: of the 12,600 code lines of the site, 234 are longer, and
@@ -251,8 +277,8 @@ import { deposits } from "./deposits";
 
 ### The requests, under the hood
 
-One row per request, in the order they are sent. Each row says who is asked. Every guide and
-every page of the reference lists its requests this way.
+One row per request, in the order they are sent. Each row says who is asked. Every page of the
+reference lists its requests this way. A guide links to that list.
 
 ```text
 <Requests>
@@ -325,9 +351,9 @@ tag on a line of its own, `<SendPlan />`.
 
 ## Stack notes
 
-- **TypeScript.** `astro check` does not support TypeScript 7.0, so this app's `typescript` is
-  version 6. The snippet gate runs TypeScript 7 through the `typescript-7` alias, the compiler
-  the library itself is checked with.
+- **TypeScript.** One compiler, the 7.1 of the whole repository. `tsc` reads `.astro` files
+  through `@astrojs/ts-content-mapper`, which `tsconfig.json` names and `--runExternalCode` allows.
+  The scripts read the pages and the declarations through its API, `typescript/sync`.
 - **`satteri`** is a direct dependency on purpose: see the comment in `astro.config.mjs`.
 - **`viem`** is a dev dependency so that the pages comparing the two libraries are typechecked.
 - **`react`** and `@types/react` are dev dependencies so that the `tsx` fences of the browser

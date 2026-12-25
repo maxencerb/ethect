@@ -18,7 +18,7 @@ import {
   RpcError,
   Signature,
   Signer,
-  Signing,
+  SignOnly,
   TransportError,
   Wallets,
 } from "../../src/index.ts";
@@ -64,6 +64,20 @@ describe("Eip1193.make", () => {
       );
       assert.deepStrictEqual(yield* answer(provider, { method: "eth_accounts" }), [account]);
     }),
+  );
+
+  it.effect("tells the effects when the program that asks gives up", () =>
+    Effect.gen(function* () {
+      const { provider } = yield* Eip1193.make(() => Eip1193.Deadline);
+      const asked = answer(provider, { method: "personal_sign" });
+      assert.isNull(yield* asked);
+      assert.strictEqual(yield* Effect.provideService(asked, Eip1193.Deadline, 1_000), 1_000);
+      // a script asks with no program around it
+      const script = new Promise((resolve) => {
+        setTimeout(() => resolve(provider.request({ method: "personal_sign" })), 0);
+      });
+      assert.isNull(yield* Effect.promise(() => script));
+    }).pipe(Effect.provideService(Eip1193.Deadline, undefined)),
   );
 
   it.effect("rejects with an Error that has the code, the message and the data", () =>
@@ -187,7 +201,7 @@ describe("Eip1193.make", () => {
 });
 
 describe("a wallet made with Eip1193.make", () => {
-  const key = Signing.privateKey(
+  const key = SignOnly.privateKey(
     Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"),
   );
 
@@ -233,7 +247,7 @@ describe("a wallet made with Eip1193.make", () => {
       assert.include(refused.message, "This wallet cannot do that");
     }).pipe(
       Effect.provide(
-        Signing.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(Mine)),
+        SignOnly.connected().pipe(Layer.provideMerge(Connection.layer()), Layer.provideMerge(Mine)),
       ),
     ),
   );

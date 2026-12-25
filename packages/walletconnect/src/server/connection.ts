@@ -13,19 +13,20 @@
  * | anything else, or a field that is missing           | an error under the id 0                    |
  *
  * A client that asks too fast is read more slowly, and nobody else waits for it. One that does not
- * read what it is sent is let go.
+ * read what it is sent is let go, and so is one that never says that it did, when room is needed.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { Clock, Deferred, Effect, Queue, type Scope } from "effect";
+import { Clock, Deferred, Effect, Exit, Queue, type Scope } from "effect";
 import * as Socket from "effect/socket/Socket";
 import * as Read from "../protocol/read.ts";
 import { BATCH, LONGEST, LONGEST_OTHER } from "../relay/bounds.ts";
 import type { Exchange, Kept, Problem } from "./exchange.ts";
 import type { Wire } from "./wire.ts";
 
-/** The longest frame that is read, in characters. */
+/** The longest frame that is read, in characters, and in bytes. */
 const FRAME = 1_000_000;
+const FRAME_BYTES = 4_000_000;
 /** The shortest and the longest time a message may ask to be kept for, in seconds. */
 const [SHORT, LONG] = [30, 30 * 24 * 60 * 60];
 /**
@@ -34,8 +35,18 @@ const [SHORT, LONG] = [30, 30 * 24 * 60 * 60];
 const BEAT = "30 seconds";
 /** The characters of a frame that count for a request more: a long one takes longer to read. */
 const WEIGHT = 20_000;
-/** How much may wait in the memory of a socket for a client to read it, in bytes. */
+/**
+ * How much may wait for a client to read it, in bytes: in the memory of its socket, and before it,
+ * since a write waits for a socket that is full.
+ */
 const UNREAD = 8_000_000;
+/** How much may wait on all the sockets together, and what each one may have when there is more. */
+const [ALL, SHARE] = [200_000_000, 50_000];
+
+/** What waits on the sockets of a relay, in bytes: to be read by a client, or for the end of a frame. */
+export interface Waiting {
+  total: number;
+}
 
 const refuse = (code: number, message: string, data?: string): Problem => ({
   code,
@@ -92,6 +103,7 @@ export const serve = ({
   exchange,
   limits,
   socket,
+  waiting,
   wire,
 }: {
   readonly socket: Socket.Socket;
@@ -99,6 +111,8 @@ export const serve = ({
   readonly client: string;
   readonly exchange: Exchange;
   readonly limits: { readonly message: number | undefined; readonly requestsPerSecond: number };
+  /** What waits on all the sockets, this one included. */
+  readonly waiting: Waiting;
   readonly wire: Wire;
 }): Effect.Effect<void, Socket.SocketError, Scope.Scope> =>
   Effect.gen(function* () {
@@ -107,28 +121,55 @@ export const serve = ({
     const pull = yield* Socket.readerString(socket);
     const writer = yield* socket.writer;
     const frames = yield* Queue.unbounded<string>();
-    const say = (text: string) => void Queue.offerUnsafe(frames, text);
+    /** The characters of the frames no write has taken yet. A message may have more bytes. */
+    let unsent = 0;
+    const say = (text: string) => {
+      if (Queue.offerUnsafe(frames, text)) unsent += text.length;
+    };
     /** Done with why the relay ends the connection. */
-    const ending = yield* Deferred.make<string>();
+    const ending = yield* Deferred.make<Socket.CloseEvent>();
+    const end = (code: number, why: string) =>
+      void Deferred.doneUnsafe(ending, Exit.succeed(new Socket.CloseEvent(code, why)));
+    /** The bytes that came since the last frame, and what this socket counts for. */
+    let coming = 0;
+    let own = 0;
+    const count = (now: number) => {
+      waiting.total += now - own;
+      own = now;
+    };
+    const weigh = () => {
+      count(unsent + wire.behind() + coming);
+      if (coming > FRAME_BYTES) end(1009, `A frame has ${FRAME_BYTES} bytes at most`);
+      else if (own > UNREAD) end(1008, "This client does not read");
+      else if (own > SHARE && waiting.total > ALL) end(1013, "Too much waits on this relay");
+    };
+    yield* Effect.addFinalizer(() => Effect.sync(() => count(0)));
+    yield* wire.coming((bytes) => {
+      coming += bytes;
+      weigh();
+    });
 
     const peer = yield* Effect.acquireRelease(
       Effect.sync(() =>
-        exchange.join(client, (number, { at, attestation, message, tag, topic }: Kept) =>
-          say(
-            frame(String(number), {
-              method: "irn_subscription",
-              params: {
-                id: followed(client, topic),
-                data: {
-                  topic,
-                  message,
-                  publishedAt: Math.floor(at / 1000),
-                  ...(tag === 0 ? {} : { tag }),
-                  ...(attestation === undefined ? {} : { attestation }),
+        exchange.join(
+          client,
+          (number, { at, attestation, message, tag, topic }: Kept) =>
+            say(
+              frame(String(number), {
+                method: "irn_subscription",
+                params: {
+                  id: followed(client, topic),
+                  data: {
+                    topic,
+                    message,
+                    publishedAt: Math.floor(at / 1000),
+                    ...(tag === 0 ? {} : { tag }),
+                    ...(attestation === undefined ? {} : { attestation }),
+                  },
                 },
-              },
-            }),
-          ),
+              }),
+            ),
+          () => end(1008, "This client does not say what it read"),
         ),
       ),
       (peer) => Effect.sync(() => exchange.close(peer, now())),
@@ -238,7 +279,10 @@ export const serve = ({
     // --- the connection -------------------------------------------------------------------------
 
     yield* Queue.takeAll(frames).pipe(
-      Effect.flatMap((texts) => writer.writeAll(texts)),
+      Effect.flatMap((texts) => {
+        for (const text of texts) unsent -= text.length;
+        return writer.writeAll(texts);
+      }),
       Effect.forever,
       Effect.ignore,
       Effect.forkScoped,
@@ -249,6 +293,7 @@ export const serve = ({
         yield* Effect.sleep(BEAT);
         // no client knows this method, and all of them pass over it: Effect's sockets send no ping
         say(frame(String(now() * 100), { method: "irn_ping", params: {} }));
+        weigh();
       }
     }).pipe(Effect.forkScoped);
 
@@ -256,9 +301,11 @@ export const serve = ({
       let left = limits.requestsPerSecond;
       let at = now();
       while (true) {
-        for (const text of yield* pull) {
+        const texts = yield* pull;
+        coming = 0;
+        for (const text of texts) {
           left -= hear(text) + text.length / WEIGHT;
-          if (wire.behind() > UNREAD) yield* Deferred.succeed(ending, "This client does not read");
+          weigh();
           left = Math.min(
             limits.requestsPerSecond,
             left + ((now() - at) / 1000) * limits.requestsPerSecond,
@@ -271,6 +318,6 @@ export const serve = ({
     });
     const why = yield* Effect.raceFirst(Effect.ignore(reading), Deferred.await(ending));
     if (why === undefined) return;
-    yield* Effect.ignore(writer.write(new Socket.CloseEvent(1008, why)));
+    yield* Effect.ignore(writer.write(why));
     yield* wire.hangUp;
   });

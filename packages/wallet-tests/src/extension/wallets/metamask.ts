@@ -41,6 +41,16 @@ const NO = ["cancel-btn", "confirm-footer-cancel-button", "confirmation-cancel-b
 const account = (page: Page, index: 0 | 1) =>
   byTestId(page, `multichain-account-cell-name-Account ${index + 1}`);
 
+/** What a page of the extension reads its storage with. */
+declare const chrome: {
+  readonly storage: { readonly local: { readonly get: (keys: null) => Promise<unknown> } };
+};
+
+const unlock = async (page: Page, password: string) => {
+  await byTestId(page, "unlock-password").fill(password);
+  await byTestId(page, "unlock-submit").click();
+};
+
 export const metamask: Extension = {
   id: "io.metamask",
   name: "MetaMask",
@@ -69,7 +79,7 @@ export const metamask: Extension = {
   differs: {
     capabilities: {
       because:
-        "The first batch asks the user to upgrade their account. The wallet names only the chains it batches on.",
+        "The first batch asks the user to upgrade their account. It says `atomic` for the chains it batches on, and for no other.",
       facts: { atomic: "ready", names: ["atomic", "auxiliaryFunds"], everyChain: false },
     },
     batchReverts: {
@@ -128,16 +138,29 @@ export const metamask: Extension = {
     await byTestId(page, "passkey-maybe-later-button").click();
     await byTestId(page, "metametrics-i-agree").click();
     await byTestId(page, "onboarding-complete-done").click();
-    // It is home once it has noted that the setup is over.
+    // It is home once it has noted that the setup is over. It may ask for the password on the way.
     const menu = byTestId(page, "account-menu-icon");
-    do await page.goto(url("home.html"));
-    while (!(await shows(menu, 2_000)));
+    const asked = byTestId(page, "unlock-password");
+    do {
+      await page.goto(url("home.html"));
+      if ((await shows(menu.or(asked), 2_000)) && (await asked.isVisible()))
+        await unlock(page, password);
+    } while (!(await shows(menu, 2_000)));
     await menu.click();
     // The button says so once the wallet has looked for the accounts it knows.
     await page.getByText("Add account", { exact: true }).click();
     await account(page, 1).click();
     await byTestId(page, "account-menu-icon").click();
     await account(page, 0).click();
+    // It writes what it knows seconds after it learned it, and later on a slow machine. This page
+    // is a file of the extension: the pages of the wallet keep its storage from a script.
+    const file = await context.newPage();
+    await file.goto(url("manifest.json"));
+    const written = () =>
+      file.evaluate(async () =>
+        JSON.stringify(await chrome.storage.local.get(null)).includes("Account 2"),
+      );
+    while (!(await written())) await file.waitForTimeout(250);
   },
   hands: ({ context, url }) => {
     /** Its window: the one it would open for a prompt. */
@@ -153,8 +176,7 @@ export const metamask: Extension = {
     return {
       unlock: async (password) => {
         const page = await home();
-        await byTestId(page, "unlock-password").fill(password);
-        await byTestId(page, "unlock-submit").click();
+        await unlock(page, password);
         await byTestId(page, "account-options-menu-button").waitFor();
         await page.close();
         // A prompt opened while it was locked goes on asking for the password.

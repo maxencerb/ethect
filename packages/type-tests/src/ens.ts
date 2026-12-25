@@ -18,7 +18,7 @@ declare const user: Address.Address;
 type Failure = Ens.Error | RpcError.RpcError | TransportError.TransportError;
 type Lookup<A> = Effect.Effect<Option.Option<A>, Failure, Ens.Ens>;
 
-// --- the layer: a transport and a reader of its own, and a client for gateways and metadata ---
+// --- the layer: a transport and a reader of its own ---
 expectType<
   Same<
     ReturnType<typeof Ens.layer>,
@@ -36,18 +36,22 @@ export const Names = Ens.layer({
 expectType<Same<typeof Names, Layer.Layer<Ens.Ens, Transport.UnknownChain>>>();
 
 // another chain's resolver, or a test's
-export const elsewhere = Ens.layer({ resolver: user });
-export const named = Ens.layer({ hosts: ["api.coinbase.com"] });
+export const elsewhere = Ens.layer({ resolver: user }).pipe(Layer.provide(FetchHttpClient.layer));
+export const named = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 // @ts-expect-error a list of hosts, not one
 Ens.layer({ hosts: "api.coinbase.com" });
 
 // --- the lookups: an option, and failures that are values ---
+expectType<Same<ReturnType<typeof Ens.lookup>, Lookup<Ens.Account>>>();
 expectType<Same<ReturnType<typeof Ens.address>, Lookup<Address.Address>>>();
 expectType<Same<ReturnType<typeof Ens.name>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.text>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.avatar>, Lookup<string>>>();
 expectType<Same<ReturnType<typeof Ens.resolver>, Lookup<Ens.Resolver>>>();
 expectType<Same<ReturnType<typeof Ens.records>, Effect.Effect<Ens.Records, Failure, Ens.Ens>>>();
+expectType<Same<ReturnType<typeof Ens.canWrite>, Effect.Effect<boolean, Failure, Ens.Ens>>>();
 expectType<Same<ReturnType<typeof Ens.normalize>, Effect.Effect<string, Ens.Error>>>();
 expectType<Same<ReturnType<typeof Ens.namehash>, Effect.Effect<Hex.Hex, Ens.Error>>>();
 
@@ -91,5 +95,6 @@ export const fixed = Layer.succeed(Ens.Ens)({
   text: () => Effect.succeedNone,
   avatar: () => Effect.succeedNone,
   resolver: () => Effect.succeedNone,
+  canWrite: () => Effect.succeed(false),
 });
 expectType<Same<typeof fixed, Layer.Layer<Ens.Ens>>>();

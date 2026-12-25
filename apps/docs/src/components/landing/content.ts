@@ -47,7 +47,7 @@ ${body}
 });`,
 }));
 
-export const transferGuide = "/guides/write-contract/";
+export const transferGuide = "/guides/transactions/";
 
 export const anatomy = [
   {
@@ -80,7 +80,7 @@ export const starts = [
   {
     title: "Connect a phone",
     detail: "Show a code, and let a wallet on a phone scan it with WalletConnect.",
-    href: "/guides/walletconnect/",
+    href: "/walletconnect/guides/connect/",
   },
   {
     title: "Sign users in",
@@ -89,8 +89,8 @@ export const starts = [
   },
   {
     title: "Send a transaction",
-    detail: "Write the button: it signs, sends, waits, and says what went wrong.",
-    href: "/guides/transaction-button/",
+    detail: "Send a token from a script or from a button, and know when it has arrived.",
+    href: "/guides/transactions/",
   },
   {
     title: "Send from a Safe",
@@ -116,7 +116,7 @@ export const starts = [
 export const limits = [
   {
     what: "A React package",
-    so: "The hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker.",
+    so: "The hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#3-wire-it) of the wallet picker.",
   },
   {
     what: "Connectors for the SDK of a wallet",
@@ -256,8 +256,8 @@ export const status = {
 } as const;
 
 export const closing = {
-  title: "Read your first block.",
-  text: "Start a local Anvil node, read a balance and send your first transaction.",
+  title: "Read your first balance.",
+  text: "Read it from Ethereum in two minutes, then send a transaction on a node of your own.",
 };
 
 export const agentPrompt = (

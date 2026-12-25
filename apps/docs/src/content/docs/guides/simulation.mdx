@@ -1,350 +1,198 @@
 ---
 title: Simulate before sending
-description: Show the shares a deposit would give before the user signs anything. Tx.simulate runs calls in order on the state of the chain, each seeing the ones before it, and writes nothing.
+description: Show what a deposit would do before anyone signs it. The shares it gives, what leaves the account and what arrives, or why it would fail. Then send the same calls.
 ---
 
-import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-Show what a transaction would do before anyone signs it. Here: the shares a deposit would
-give, with the approval it needs run first.
+Say what a deposit would do before anyone signs it: what the person gives, what they get, or why it would fail. You
+need [`@ethect/core` and `effect`](/getting-started/installation/), and the address of an account. No key, and nothing is sent.
 
-<Files>
-```ts title="preview.ts" {19-24}
-import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Address, Transport, Tx } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { depositCalls } from "./vault";
+## 1. Define
 
-/**
- * The shares a deposit would give, approval included.
- * Nothing is signed, nothing is sent.
- */
-export const preview = (
-  usdc: Address.Address,
-  vault: Address.Address,
-  user: Address.Address,
-  amount: bigint,
-) =>
-  Effect.gen(function* () {
-    // The deposit sees the approval, which no block holds.
-    const { results } = yield* Tx.simulate(
-      depositCalls(usdc, vault, user, amount),
-      { from: user },
-    );
-    // a boolean and a bigint: what each function returns
-    const [approved, shares] = results;
-    return { approved, shares };
-  });
+A vault takes tokens after an approval, so a deposit is two calls. A call is data: the same two are simulated, then
+sent.
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+```ts title="deposit.ts"
+import { Abi, Address, Contract, Erc20, Erc4626 } from "@ethect/core";
+
+const usdc = Erc20(
+  Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+);
+/** Steakhouse USDC, a vault of Morpho, and an error of its own. */
 const VAULT = Address.makeUnsafe("0xBEEF01735c132Ada46AA9aA4c54623cAA92A64CB");
-const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
-
-// 100 USDC
-const { shares } = await preview(USDC, VAULT, USER, 100_000_000n).pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
-);
-```
-```ts title="vault.ts"
-import { Abi, Contract, Erc20, Erc4626, type Address } from "@ethect/core";
-
-// ERC-4626 declares no error. This adds the one the vault reverts with.
-export const Vault = Contract.extend(
+const vault = Contract.extend(
   Erc4626,
-  Abi.parse([
-    "error ERC4626ExceededMaxDeposit(address receiver, uint256 assets, uint256 max)",
-  ]),
-);
+  Abi.parse(["error AllCapsReached()"]),
+)(VAULT);
 
-/** The two calls of a deposit: the approval, then the deposit that needs it. */
-export const depositCalls = (
-  usdc: Address.Address,
-  vault: Address.Address,
-  user: Address.Address,
-  amount: bigint,
-) =>
-  [
-    Erc20(usdc).approve(vault, amount),
-    Vault(vault).deposit(amount, user),
-  ] as const;
+/** The approval, then the deposit that needs it. */
+export const deposit = (amount: bigint, me: Address.Address) =>
+  [usdc.approve(VAULT, amount), vault.deposit(amount, me)] as const;
 ```
-</Files>
 
-- **`Erc20(usdc).approve(vault, amount)` is a call**: a plain value, not sent. The same
-  calls go to [`Tx.send`](/reference/tx/send/) when the user agrees.
-- **`Tx.simulate` needs a node and no signer.** `Effect.provide` gives it the node, and
-  `yield*` is `await`.
-- **Give `from`.** Every contract sees it as `msg.sender`. Without it the sender is the zero
-  address.
-- **USDT works too.** Its `approve` returns nothing, and the simulation gives `true`. See [a token
-  that returns nothing](/reference/standards/erc20/#a-token-that-returns-nothing).
+## 2. Write the program
 
-With viem, `simulateContract` runs one call: a deposit that needs an approval reverts there.
-`simulateCalls` runs several, and only on a node that serves `eth_simulateV1`.
+**What it returns.** `Tx.simulate` runs the calls in order, and each sees the ones before it: the deposit finds the
+approval, which is in no block. `from` is who would send them.
 
-## What comes back
-
-- **`results` has one entry per call, typed by its function**: a `boolean` for the approval,
-  a `bigint` for the deposit.
-- **Each call sees the ones before it.** The allowance is there for the deposit.
-- **Nothing is written.** After the simulation the allowance is what it was, and the account
-  has sent nothing.
-- **It runs on the latest block.** Pass `block` for another one, and `stateOverride` to
-  pretend an account holds what it does not.
-- **It runs now.** Pass `blockOverride: { time }` to see what the calls do later, once a deadline
-  has passed or a sale has opened.
-- **The user has to hold the 100 USDC.** A simulation says what sending would do: without the
-  tokens it fails, as the deposit would.
-
-## A call that would revert
-
-The simulation fails with `TxReverted`. `call` says which call, and `reason` is the error of
-the contract, typed by the errors the contracts of the calls declare.
-
-```ts {17-24}
+```ts title="quote.ts"
 import { Effect } from "effect";
-import { type Address } from "@ethect/core";
-import { preview } from "./preview";
+import { type Address, Amount, Tx } from "@ethect/core";
+import { deposit } from "./deposit.ts";
 
-/**
- * What to show before the user signs:
- * the shares, or why the deposit would fail.
- */
-export const quote = (
-  usdc: Address.Address,
-  vault: Address.Address,
-  user: Address.Address,
-  amount: bigint,
-) =>
-  preview(usdc, vault, user, amount).pipe(
-    Effect.map(({ shares }) => `You get ${shares} shares`),
-    Effect.catchTag("TxReverted", (error) =>
-      Effect.succeed(
-        error.reason._tag === "ERC4626ExceededMaxDeposit"
-          ? // the vault's own error, typed
-            `The vault takes ${error.reason.max} more`
-          : `Call ${error.call} would revert: ${error.reason.message}`,
-      ),
-    ),
-  );
+/** The shares a deposit would give: "86.77". */
+export const quote = (amount: bigint, me: Address.Address) =>
+  Effect.gen(function* () {
+    const { results } = yield* Tx.simulate(deposit(amount, me), { from: me });
+    const [, shares] = results; // what each call returned, by its type
+    return Amount.format(shares, 18, { digits: 2 });
+  });
 ```
 
-| The call | `error.reason` |
-| --- | --- |
-| reverts with an error the calls declare | that error, with its fields: `reason.max` |
-| reverts with `require(…, "paused")` | a `Revert.Reason`: its `message` is `paused` |
-| divides by zero, overflows | a `Revert.Panic`, with its `code` |
-| reverts with an error no call declares | a `Revert.Unknown`, with the `data` |
-| fails with no data | a `Revert.Unknown` whose `data` is `0x` |
+### What the user gives and gets
 
-A failure with no data has three causes: a `revert()` with no reason, a call that ran out of
-gas, or a call that carries more ether than the sender has.
+A result is what a function returned. `Tx.preview` runs the same calls, and reads the balances before them and after
+them. It works for any list of calls, and also says who may take more later:
 
-The reason is typed by the type of the calls. A function that takes any calls and types them
-`ReadonlyArray<Call.Call<unknown, unknown>>` gets a reason typed `unknown`: [Calls passed to a
-function](/guides/errors/#calls-passed-to-a-function) keeps the errors.
+```ts title="moves.ts"
+import { Effect } from "effect";
+import { type Address, Amount, type Call, Tx } from "@ethect/core";
 
-## What the user gives and gets
+type Token = { symbol: string | undefined; token: Address.Address };
 
-A result says what a function returned. What the user wants to read is what leaves their account
-and what arrives, and who may take more later. [`Tx.preview`](/reference/tx/preview/) runs the
-calls the same way, and reads both before them and after them.
+// anyone can deploy a token whose symbol is "USDC": show its address too
+const name = ({ symbol, token }: Token) =>
+  `${symbol ?? "unknown token"} (${token})`;
 
-No line does not mean the calls are safe: a signature can give a right too. See [what is not
-seen](/reference/tx/preview/#what-is-not-seen).
-
-```ts title="changes.ts" {49-52}
-import { BigDecimal, Effect } from "effect";
-import { type Address, type Call, Tx } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-// 1234567000000n of a token with 6 decimals: "1,234,567".
-// Six digits after the point are enough.
-const written = new Intl.NumberFormat("en", { maximumFractionDigits: 6 });
-const amountOf = (value: bigint, decimals: number, mode: "floor" | "ceil") => {
-  const amount = BigDecimal.round(BigDecimal.make(value, decimals), {
-    scale: 6,
-    mode,
-  });
-  return written.format(BigDecimal.format(amount) as `${number}`);
-};
-
-// What is received is rounded down,
-// and what is given, or may be taken, is rounded up.
-const signed = (diff: bigint, decimals: number) =>
-  `${diff > 0n ? "+" : ""}${amountOf(diff, decimals, "floor")}`;
-const allowed = ({ amount, decimals = 0 }: Tx.Approval.DescribedToken) =>
-  amount > 2n ** 255n
-    ? "any amount of"
-    : `up to ${amountOf(amount, decimals, "ceil")}`;
-
-// Anyone can deploy a token whose symbol
-// is "USDC": its address is always there.
-const named = ({
-  symbol,
-  token,
-}: {
-  symbol: string | undefined;
-  token: Address.Address;
-}) => `${symbol ?? "unknown token"} (${token})`;
-
-// The coin of the chain: "ETH", "POL".
-const coin = mainnet.nativeCurrency.symbol;
-
-/**
- * A line for all that changes: "-100 USDC (0xa0b8…)",
- * "+86.947 steakUSDC (0xbeef…)", "0x1111… may take up to 50 USDC (0xa0b8…)".
- */
-export const lines = (
+/** A line for each thing that moves, and for each one that may move later. */
+export const moves = (
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,
-  user: Address.Address,
+  me: Address.Address,
 ) =>
   Effect.gen(function* () {
-    // `metadata`: the symbol and the decimals
-    // of each token too, in the same request.
     const { changes, approvals, unread } = yield* Tx.preview(calls, {
-      from: user,
-      metadata: true,
+      from: me,
+      metadata: true, // the symbol and the decimals of each token
+    });
+    const moved = changes.map((it) => {
+      switch (it._tag) {
+        case "Ether":
+          return `${Amount.format(it.diff, 18)} ETH`;
+        case "Token":
+          return `${Amount.format(it.diff, it.decimals ?? 0)} ${name(it)}`;
+        case "Nft":
+          return `${it.diff} ${name(it)} #${it.id}`;
+      }
     });
     return [
-      ...changes.map((change) => {
-        switch (change._tag) {
-          case "Ether":
-            return `${signed(change.diff, 18)} ${coin}`;
-          case "Token":
-            return `${signed(change.diff, change.decimals ?? 0)} ${named(change)}`;
-          case "Nft":
-            return `${signed(change.diff, 0)} ${named(change)} #${change.id}`;
-        }
-      }),
-      ...approvals.map((approval) => {
-        switch (approval._tag) {
-          case "Token":
-            return `${approval.spender} may take ${allowed(approval)} ${named(approval)}`;
-          case "Nft":
-            return `${approval.spender} may take ${named(approval)} #${approval.id}`;
-          case "All":
-            return `${approval.spender} may take all your ${named(approval)}`;
-        }
-      }),
-      ...unread.map(({ token, id, spender }) => {
-        const what = id === undefined ? token : `${token} #${id}`;
-        return spender
-          ? `What ${spender} may take of ${what} could not be read`
-          : `${what} may move, and how much could not be read`;
-      }),
+      ...moved,
+      ...approvals.map((it) => `${it.spender} may take your ${name(it)}`),
+      ...unread.map(({ token }) => `${token} could not be read`),
     ];
   });
 ```
 
-- **The amounts are balances, and not what events say.** A token that keeps a fee is right.
-- **An approval the deposit uses up is not in the list.** One that is left is: somebody can still
-  take that much once the calls are done.
-- **The fees of the transactions are not in them.**
-- **Show `unread`.** It is what the calls lead to and nobody could read.
-- **It needs `eth_simulateV1`.** A node without it fails with `TxUnsupported`.
+The approval is not in the list here, since the deposit uses all of it.
 
-## The two methods
+## 3. Wire it
 
-Several calls run in one of two ways: `"override"` for a sender without code, and
-`"simulateV1"` for a sender with code or for a node that refuses `"override"`. `method` names
-one.
-
-| The method | `"override"`, for a sender without code | `"simulateV1"` |
-| --- | --- | --- |
-| The request | one `eth_call`, with a small executor placed on the sender for its duration | one `eth_simulateV1` |
-| What each call returns | yes | yes |
-| Which call fails, and why | yes | yes |
-| A gas limit for each call | no: `gas` is `undefined` | yes: one limit per call |
-| The sender, during the calls | has code | is the account it is |
-| The block the calls run in | the block you gave | a block the node makes up after it |
-| More ether than the sender has | `TxReverted`, with no data | an `RpcError`: the node refuses the request |
-| A sender with code: a contract, a smart account, an account that delegates | its code is replaced: a contract that calls it back reaches the executor, and may revert | its code runs |
-| A node that does not serve it | the other method is tried, unless you named this one | `TxUnsupported` |
-
-```ts title="limits.ts" {12-15}
+```ts title="main.ts"
 import { Effect } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { depositCalls } from "./vault";
+import { FetchHttpClient } from "effect/http";
+import { Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { deposit } from "./deposit.ts";
+import { moves } from "./moves.ts";
+import { quote } from "./quote.ts";
 
-/** A gas limit for each call as its own transaction. */
-export const limits = (
-  usdc: Address.Address,
-  vault: Address.Address,
-  user: Address.Address,
-  amount: bigint,
-) =>
-  Tx.simulate(depositCalls(usdc, vault, user, amount), {
-    from: user,
-    method: "simulateV1",
-  }).pipe(Effect.map(({ gas }) => gas));
+// put your own account here: this one holds the reserves of Sky
+const me = Address.makeUnsafe("0x37305B1cD40574E4C5Ce33f8e8306Be057fD7341");
+const amount = 100_000_000n; // 100 USDC, which has 6 decimals
+
+const program = Effect.gen(function* () {
+  const shares = yield* quote(amount, me);
+  const lines = yield* moves(deposit(amount, me), me);
+  return [`You get ${shares} shares`, ...lines].join("\n");
+}).pipe(
+  // a call would revert: the message says which one, and why
+  Effect.catchTag("TxReverted", ({ message }) => Effect.succeed(message)),
+);
+
+const text = await program.pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+console.log(text);
 ```
 
-Name `"simulateV1"` in three cases:
+## Run it
 
-- **You need gas limits.** A deposit cannot be estimated alone before its approval is mined.
-- **A contract refuses callers that have code.** Under `"override"` the sender has some.
-- **A contract checks a compact signature of the sender**, 64 bytes long. The executor validates the
-  sender's signatures of 65 bytes only: the simulation fails where the transaction would pass.
+```sh
+node main.ts
+```
+
+```text
+You get 86.77 shares
+-100 USDC (0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48)
+86.771430170660742676 steakUSDC (0xbeef01735c132ada46aa9aa4c54623caa92a64cb)
+```
+
+An account with too little USDC reads why:
+
+```text wrap
+The second call, deposit(100000000, 0xd8da6bf26964af9d7eed9e03e53415d37aa96045) at 0xbeef01735c132ada46aa9aa4c54623caa92a64cb, reverted: ERC20: transfer amount exceeds balance
+```
 
 ## Then send
 
-The calls that were simulated are the calls to send.
+The calls that passed are the calls to send. With no `from`, the simulation is from the account of the signer:
 
-```ts {13-17}
+```ts title="send.ts"
 import { Effect } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { depositCalls } from "./vault";
-import { limits } from "./limits";
+import { Signer, Tx } from "@ethect/core";
+import { deposit } from "./deposit.ts";
 
-export const send = (
-  usdc: Address.Address,
-  vault: Address.Address,
-  user: Address.Address,
-  amount: bigint,
-) =>
+export const send = (amount: bigint) =>
   Effect.gen(function* () {
-    const gas = yield* limits(usdc, vault, user, amount);
-    return yield* Tx.send(depositCalls(usdc, vault, user, amount), {
-      // one set of fields per call
-      fields: gas.map((limit) => ({ gas: limit })),
-    });
-  });
+    const calls = deposit(amount, yield* Signer.address);
+    yield* Tx.simulate(calls); // it stops here, before a wallet opens
+    return yield* Tx.send(calls, { timeout: "2 minutes" });
+  }).pipe(
+    Effect.as("Deposited"),
+    Effect.catchReason("TxReverted", "AllCapsReached", () =>
+      Effect.succeed("This vault is full"),
+    ),
+  );
 ```
 
-- **The gas is optional.** Without `fields`, `Tx.send` estimates it.
-- **The chain moves between the two.** A simulation is about the block it ran on. In a vault
-  that accrues interest, the same deposit gives a little less one block later.
+It needs somebody who signs, beside the node: [a key](/guides/transactions/#3-wire-it) in a script, or [the wallet of a
+page](/guides/wallet-selection/).
+
+The chain moves between the two. For a swap, put the least you accept in the call itself: only the contract can hold a
+price.
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `TxReverted` | a call would revert. `call` is its index, `reason` is [the error of the contract](/guides/errors/) | say why, and do not ask for a signature |
+| `TxUnsupported` | the node has no `eth_simulateV1`, which `Tx.preview` needs | [another node](/guides/transports/), or `Tx.simulate` alone |
+| `RpcError`, `TransportError` | the node did not answer. It says nothing of the calls | ask again |
+| `AbiError` | what came back is no answer of that function | look at the address and at the chain |
 
 ## Under the hood
 
+Each path below runs the approval and the deposit, and writes nothing:
+
 <Trace />
 
-One service is asked: the `Transport`. A simulation is never merged with other reads.
+[`Tx.simulate`](/reference/tx/simulate/#the-two-methods) compares the two ways a node can run them.
 
-<Requests>
-  <Phase when="one call">
-    <Request to="node" method="eth_call({ from, to, data, value }, block)" />
-  </Phase>
-  <Phase when="several calls">
-    <Request to="node" method="eth_getCode(from, block)">the sender's code, sent together with the next request: one HTTP batch when batching is on</Request>
-    <Request to="node" method="eth_call({ from, to: from, data: the calls, packed }, block, { [from]: { code: EXECUTOR } })" />
-    <Request to="node" method="eth_simulateV1({ blockStateCalls: [{ calls }] }, block)">when the sender has code, or the node refuses state overrides, or ignores them</Request>
-    <Request to="program">not served: `TxUnsupported`</Request>
-  </Phase>
-  <Phase when='`method: "simulateV1"`'>
-    <Request to="node" method="eth_simulateV1">alone</Request>
-  </Phase>
-  <Phase when="`Tx.preview`">
-    <Request to="node" method="eth_simulateV1">the calls between two reads of the balances and of the approvals. A second time when an event names one that was not read</Request>
-  </Phase>
-</Requests>
+## Next
 
-The executor runs at the sender's address: every contract sees the sender as `msg.sender`.
-What it answers to a contract that calls it back is on [`Tx.simulate`](/reference/tx/simulate/).
-A sender with code would lose it to the executor, so its calls go to `eth_simulateV1`, where
-its code runs. A sender without code waits for nothing more: its code is asked beside the
-call.
+- [What a preview does not see](/reference/tx/preview/#what-is-not-seen): a right given by a signature, a debt
+- [A gas limit for each call](/reference/tx/simulate/#a-gas-limit-for-each-call), from the same simulation
+- [Another block, or a balance they do not have](/reference/tx/simulate/#on-a-state-that-does-not-exist)
+- [Failed sends](/guides/send-errors/): the simulation passed, and the send did not

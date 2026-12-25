@@ -2,7 +2,8 @@
  * Where a transaction of a Safe stands.
  *
  * ```text
- * the node     what became of it, whoever executed it (outcome.ts), and the Safe: its owners now
+ * the node     what became of it, whoever executed it (outcome.ts), and the Safe: its owners now.
+ *              Once its nonce is used, no owner is said to be waited for
  * the queue    who signed it. The hash it gives is computed again, and each signature is checked
  *   it has none of this hash     the signatures the transaction itself has. "Missing" for a handle,
  *                                which has none: the node is asked once more before, since a queue
@@ -69,6 +70,7 @@ const stated = (
     case "Replaced":
       return { _tag: "Replaced", ...progress };
     case "Open": {
+      if (found.isUsed) return { _tag: "NonceUsed", ...progress };
       if (isMissing) return { _tag: "Missing", ...progress };
       const isSigned = progress.confirmedBy.length >= progress.required;
       return { _tag: isSigned ? "Confirmed" : "Confirming", ...progress };
@@ -85,7 +87,15 @@ const looked: (
   SafeQueue | Reads
 > = Effect.fnUntraced(function* ({ of, transaction }) {
   yield* onItsChain(of);
-  const { safe, safeTxHash, nonce, since, execution, signedBy = execution?.from } = of;
+  const {
+    safe,
+    safeTxHash,
+    nonce,
+    since,
+    execution,
+    asked = execution?.from,
+    signedBy = asked,
+  } = of;
   const queue = yield* SafeQueue;
   const [now, first, queued] = yield* Effect.all(
     [standing(safe), outcome(of), Effect.result(queue.get({ ...of }))],
@@ -93,7 +103,7 @@ const looked: (
   );
   const isAbsent = Result.isFailure(queued) && queued.failure.reason._tag === "NotFound";
   // left to the owners, and nobody has it
-  const isMissing = isAbsent && transaction === undefined && execution === undefined;
+  const isMissing = isAbsent && transaction === undefined && asked === undefined;
   const found = first._tag === "Open" && isMissing ? yield* outcome(of) : first;
   if (found._tag === "Open" && Result.isFailure(queued) && !isAbsent) return yield* queued.failure;
   const read = Result.flatMap(queued, (entry) => ofEntry(of, entry, since));

@@ -10,11 +10,11 @@ signature of theirs.
 
 With a threshold of one, `Signer.signMessage` does it all under
 [`Safe.signer`](/reference/safe/signer/). In a page opened in Safe\{Wallet}, it works
-[with any threshold](/guides/inside-a-safe/#sign-a-message).
+[with any threshold](/reference/safe/app/signed-message/#in-a-safe-or-in-a-tab).
 
 ## Usage
 
-```ts {15-16,28}
+```ts
 import { Effect } from "effect";
 import { type Address, Signature, Signer } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";

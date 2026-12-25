@@ -9,7 +9,7 @@ The `avatar` record of a name, turned into a URL an image can be loaded from.
 
 ## Usage
 
-```ts {13,14}
+```ts
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -37,8 +37,8 @@ Set what it gives as the `src` of an image. The examples below leave the layer o
 
 | The record | Gives |
 | --- | --- |
-| `https://example.com/me.png` | the same URL |
-| `ipfs://bafkrei…`, a bare content identifier, a URL of any IPFS gateway | `https://ipfs.io/ipfs/bafkrei…` |
+| `https://example.com/me.png` | the same URL, on the host the owner of the name chose |
+| `ipfs://bafkrei…`, a bare content identifier | `https://ipfs.io/ipfs/bafkrei…` |
 | `ipns://example.eth/me.png` | `https://ipfs.io/ipns/example.eth/me.png` |
 | `ar://rgW4h3ff…` | `https://arweave.net/rgW4h3ff…` |
 | `data:image/png;base64,…` | the same data URI |
@@ -46,11 +46,13 @@ Set what it gives as the `src` of an image. The examples below leave the layer o
 | `eip155:1/erc721:0xbc4c…/42`, or `erc1155` | the image of that token: see below |
 | anything else | `Option.none` |
 
-The gateways are those of [`Ens.layer({ gateways })`](/reference/ens/layer/#optionsgateways-optional).
+[`Ens.layer({ gateways })`](/reference/ens/layer/#optionsgateways-optional) names gateways of yours.
+An `https` record that names content on IPFS, `https://my.site/ipfs/bafkrei…`, then goes through
+yours too.
 
 ### With a fallback
 
-```ts {6}
+```ts
 import { Effect, Option } from "effect";
 import { Ens } from "@ethect/core/ens";
 
@@ -103,8 +105,11 @@ The URI of a token is chosen by its contract: like a gateway of an
 one `GET`, with no cookie and no trace header. It is bounded the same way: `https`, a domain name,
 ten seconds, 10 MiB.
 
-A redirect is followed, since Arweave's gateway answers with one. With
-[`hosts`](/reference/ens/layer/#optionshosts-optional) on the layer, only those are asked, and no
+Up to five redirects are followed, since Arweave's gateway answers with one. Each address is checked
+as the first was, and all of them share its ten seconds. In a page, the browser does not say where a
+redirect leads: a second `GET` lets it follow.
+
+With [`hosts`](/reference/ens/layer/#optionshosts-optional) on the layer, only those are asked, and no
 redirect is followed.
 
 ## Errors

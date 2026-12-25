@@ -41,17 +41,25 @@ const codes = Schema.Union([
   code.pipe(Schema.encodeKeys({ index: "blockAccessIndex", code: "newCode" })),
 ]);
 
-/** What a block did to one account. */
-export const accountSchema = Schema.Struct({
+const accountFields = {
   address: Address.wireSchema,
   storageChanges: Schema.Array(slots),
   storageReads: Schema.Array(Word.schema),
   balanceChanges: Schema.Array(balances),
   nonceChanges: Schema.Array(nonces),
   codeChanges: Schema.Array(codes),
-});
-export type Account = typeof accountSchema.Type;
+};
+/** The type of {@link accountSchema}, under a name: what is built on it stays short. */
+export interface accountSchema extends Schema.Struct<typeof accountFields> {
+  readonly Type: Account;
+}
+
+/** What a block did to one account. */
+export const accountSchema: accountSchema = Schema.Struct(accountFields);
+/** What a block did to one account. */
+export interface Account extends Schema.Struct.Type<typeof accountFields> {}
 
 /** The access list of a block. */
 export const schema = Schema.Array(accountSchema);
+/** The access list of a block. */
 export type BlockAccessList = typeof schema.Type;

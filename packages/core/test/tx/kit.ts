@@ -1,6 +1,6 @@
 /** What the tests of sending share: a token and a vault on a fresh anvil, and a few calls. */
 import { Clock, Effect, Fiber } from "effect";
-import { type Address, Block, Call, Signer, Transport } from "../../src/index.ts";
+import { type Address, Block, Call, Signer, Transport, type Tx } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { Token } from "../contract/definitions.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
@@ -96,9 +96,10 @@ export const onChain = (chainId: number) =>
 
 /**
  * Lets a wait look at the chain: over HTTP its head is asked for every 10 ms. Only for what
- * must not have happened after it. What must have happened is waited for with `eventually`.
+ * must not have happened after it. What must have happened is waited for with `eventually`. It is
+ * a few looks: longer makes the tests slower, and shorter lets a wait that ends too early pass.
  */
-export const aLook = Effect.sleep("150 millis");
+export const aLook = Effect.sleep("50 millis");
 
 /** Waits for something to hold, however busy the machine is. */
 export const eventually = (condition: () => boolean) =>
@@ -116,6 +117,31 @@ export const afterwards = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
     yield* eventually(() => requests.count("eth_getTransactionCount") > 0);
     yield* clock.skip(TEN_SECONDS);
     yield* Chain.mine();
+    return yield* Fiber.join(waiting);
+  });
+
+/**
+ * A wait whose signer says that something took the place of the calls: it has to say so again fifteen
+ * seconds later, when that has a block on top of its own. Both are mined here.
+ */
+export const onceReplaced = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const clock = aheadOfTime();
+    let looks = 0;
+    const counted = Effect.updateService(Signer.Sender, (sender) => ({
+      ...sender,
+      status: (handle: Tx.Handle) =>
+        Effect.ensuring(
+          sender.status(handle),
+          Effect.sync(() => {
+            looks += 1;
+          }),
+        ),
+    }));
+    const waiting = yield* Effect.forkChild(wait.pipe(quickly, counted, clock.provide));
+    yield* eventually(() => looks > 0);
+    yield* clock.skip(FIFTEEN_SECONDS);
+    yield* Chain.mine(2);
     return yield* Fiber.join(waiting);
   });
 
@@ -145,8 +171,11 @@ export const aheadOfTime = () => {
           currentTimeNanos: Effect.sync(
             () => real.currentTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
           ),
-          monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
-          monotonicTimeNanos: real.monotonicTimeNanos,
+          monotonicTimeNanosUnsafe: () =>
+            real.monotonicTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
+          monotonicTimeNanos: Effect.sync(
+            () => real.monotonicTimeNanosUnsafe() + BigInt(ahead) * 1_000_000n,
+          ),
           sleep: (duration) => real.sleep(duration),
         }),
       ),
@@ -155,6 +184,9 @@ export const aheadOfTime = () => {
 
 /** How long a nonce is seen taken, with no receipt, before what took it is looked for. */
 export const TEN_SECONDS = 10_000;
+
+/** How long a signer says that something took the place of calls, before it is believed. */
+export const FIFTEEN_SECONDS = 15_000;
 
 /** How long a hash the node knows nothing of is waited for, whatever the heads: two minutes. */
 export const TWO_MINUTES = 120_000;

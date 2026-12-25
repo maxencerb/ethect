@@ -21,7 +21,7 @@ a range of blocks, use [`Eth.feeHistory`](/rpc/eth/fee-history/).
 
 Returns the node's suggestion for a legacy gas price, in wei.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -39,7 +39,7 @@ const price = Eth.gasPrice().pipe(
 
 Returns the node's suggestion for the priority fee of an EIP-1559 transaction, in wei.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -62,7 +62,7 @@ const fees = Effect.gen(function* () {
 
 Returns the base fee of the next block, in wei.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -79,9 +79,9 @@ const next = Eth.baseFee().pipe(
 ## blobBaseFee
 
 Returns the blob base fee of the next block, in wei: the price of one unit of blob gas for an
-EIP-4844 transaction. [Send blobs](/guides/blobs/#know-what-it-costs) computes a cost from it.
+EIP-4844 transaction. [Send blobs](/guides/blobs/#variations) computes a cost from it.
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

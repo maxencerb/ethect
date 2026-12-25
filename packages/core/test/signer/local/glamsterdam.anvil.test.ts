@@ -41,7 +41,7 @@ import {
 } from "./kit.ts";
 
 const Fast = Signer.privateKey(keyOf(alice), {
-  nonces: Signer.Nonces.pipelined({ inFlight: 3 }),
+  nonces: Signer.Nonces.pipelined({ inFlight: 3, gap: "fill" }),
 });
 
 /** What eight slots filled and emptied go out with: the first limit doubled three times, and the margin. */

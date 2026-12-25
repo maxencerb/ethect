@@ -3,13 +3,14 @@ title: Paymasters (Paymaster)
 description: Who pays for the gas of an operation when the account does not. A service that sponsors it (ERC-7677), or a contract of your own that you sign for.
 ---
 
-import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A paymaster is a contract that pays for the gas of an operation. `Paymaster.layer` asks a service
 that has one to pay for your users ([ERC-7677](https://eips.ethereum.org/EIPS/eip-7677)).
 
-```ts {8-12}
+```ts
 import { Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -21,6 +22,7 @@ const sponsoredBy = (url: Redacted.Redacted<string>) =>
         context: { policyId: "example" },
       }),
     ),
+    Layer.provide(FetchHttpClient.layer),
   );
 ```
 
@@ -46,8 +48,102 @@ is what the connector needs.
 
 :::caution[Whoever has the URL spends your money]
 Set limits in the policy of your service. Its URL holds the key you are billed on, so it never
-goes in a page. Send the page to your own server, which checks who is signed in: see
-[`gas.ts`](/guides/smart-accounts/), on the first tabs of the guide.
+goes in a page. Send the page to [your own server](#on-your-server), which checks who is signed
+in.
+:::
+
+In a test, [`TestPaymaster`](/reference/testing/test-paymaster/) pays, or refuses.
+
+## On your server
+
+A page never has the URL of the service. It asks a route of yours, which adds the URL, and pays for the account of who
+is signed in and for no other:
+
+<Files>
+```ts title="gas.ts"
+// On your server, at /api/gas.
+import type { Address } from "@ethect/core";
+import { allowed } from "./policy";
+
+// Yours: the account of who is signed in, if somebody is.
+declare const accountOfSession: (
+  request: Request,
+) => Promise<Address.Address | undefined>;
+
+const refuse = (status: number) => new Response(null, { status });
+
+export const POST = async (request: Request) => {
+  const account = await accountOfSession(request);
+  if (!account) return refuse(401);
+  const body = await request.json().catch(() => null);
+  if (body === null || typeof body !== "object" || Array.isArray(body))
+    return refuse(400);
+
+  const { id, method } = body;
+  const params = allowed(account, method, body.params);
+  if (!params) return refuse(403);
+
+  const answer = await fetch(process.env.SERVICE_URL!, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  });
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: { "content-type": "application/json" },
+  });
+};
+```
+```ts title="policy.ts"
+// On your server: what you pay for, whatever the page says.
+import { Address } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { EntryPoint } from "@ethect/core/erc4337";
+
+const entryPoint = EntryPoint.v06.address;
+const chain = `0x${base.id.toString(16)}`;
+const policy = { sponsorshipPolicyId: "sp_example" }; // of your service
+
+/** What is asked about an operation, and what follows the operation. */
+const operations = new Map<unknown, ReadonlyArray<unknown>>([
+  ["eth_estimateUserOperationGas", [entryPoint]],
+  ["eth_sendUserOperation", [entryPoint]],
+  ["pm_getPaymasterStubData", [entryPoint, chain, policy]],
+  ["pm_getPaymasterData", [entryPoint, chain, policy]],
+]);
+const questions = new Set<unknown>([
+  "eth_chainId",
+  "eth_getUserOperationReceipt",
+  "eth_getUserOperationByHash",
+  "pimlico_getUserOperationStatus",
+  "pimlico_getUserOperationGasPrice",
+  "rundler_getUserOperationGasPrice",
+]);
+
+/** The parameters to send on. Nothing when the request is refused. */
+export const allowed = (
+  account: Address.Address,
+  method: unknown,
+  given: unknown,
+) => {
+  const params = Array.isArray(given) ? given : [];
+  const rest = operations.get(method);
+  if (!rest) return questions.has(method) ? params : undefined;
+  // a page writes every address with its checksum
+  const isTheirs = params[0]?.sender === Address.checksum(account);
+  return isTheirs ? [params[0], ...rest] : undefined;
+};
+```
+</Files>
+
+`accountOfSession` comes from your own sign-in. For a passkey, your server computes the address from the public key it
+keeps: [`SmartAccount.coinbasePasskey`](/reference/erc4337/smart-account/coinbase/#coinbasepasskey) with
+[`Passkey.browser`](/reference/erc4337/passkey/#browser) asks no browser for that.
+
+:::caution[You pay for whatever a signed-in person does]
+The route does not look at how much gas an operation takes, nor at how often they come. Set both limits in the policy of
+your service. The [`gasless`](https://github.com/maxencerb/ethect/blob/main/examples/gasless/src/server/gas.ts) example also
+checks which calls it pays for.
 :::
 
 ## A paymaster of your own
@@ -60,7 +156,7 @@ Your contract may take a signature of yours: "I pay for this one". Write the ser
 | `stub(request)` | before the gas is estimated | a `Stub`: fields of the length of the real ones. With `isFinal: true` they are the real ones, and `data` is not asked |
 | `data(request)` | once the gas and the fees are known | a `Sponsorship`: the real fields |
 
-```ts title="my-paymaster.ts" {13-26}
+```ts title="my-paymaster.ts"
 import { Effect, Layer } from "effect";
 import type { Address, Hash, Hex } from "@ethect/core";
 import { Paymaster, UserOperation } from "@ethect/core/erc4337";
@@ -99,8 +195,9 @@ your user reads. The paymaster needs a deposit in the entry point: `depositTo` o
 If you build the wallet, an app may send you `wallet_sendCalls` with a `paymasterService`
 capability: it offers to pay. Ask the service it names, with the context it gives.
 
-```ts title="app-pays.ts" {13}
+```ts title="app-pays.ts"
 import { Layer, type Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -113,13 +210,14 @@ type PaymasterService = {
 const paidBy = ({ url, context = {} }: PaymasterService) =>
   SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
     Layer.provide(Paymaster.layer(base.pipe(Transport.http(url)), { context })),
+    Layer.provide(FetchHttpClient.layer),
   );
 ```
 
 - **Someone else chose that URL.** Take `https` only, and ask it from the device of the user,
   not from your server's network.
 - **The app may not pay after all.** Its service can refuse one operation. The failure is a
-  [refusal](/reference/erc4337/user-operation/refused/) of reason `Paymaster`: offer to pay with
+  [refusal](/reference/erc4337/user-operation/reason-of/) of reason `Paymaster`: offer to pay with
   the account.
 - **Say it in your capabilities.** Answer `paymasterService: { supported: true }` to
   `wallet_getCapabilities`, for the chains where you do this.
@@ -129,7 +227,7 @@ const paidBy = ({ url, context = {} }: PaymasterService) =>
 - **It signs the gas and the fees.** Nothing in the operation changes after `data`.
 - **It is asked for every operation.** It may pay for one and not for the next.
 - **A refusal is not a failure of the network.** What the service answers with an error is a
-  [refusal](/reference/erc4337/user-operation/refused/) of reason `Paymaster`, with its words. A
+  [refusal](/reference/erc4337/user-operation/reason-of/) of reason `Paymaster`, with its words. A
   service that is down, or that limits your requests, is an `RpcError` or a `TransportError`.
 - **An answer that names nobody is a refusal.** The zero address would have the account pay. The
   owner is not asked to sign.

@@ -13,7 +13,7 @@ import { Eth } from "@ethect/core/rpc";
 
 const head = Effect.gen(function* () {
   const number = yield* Eth.blockNumber();
-  const block = yield* Eth.getBlockByNumber(number, false);
+  const block = yield* Eth.getBlockByNumber(number);
   return block?.hash;
 });
 ```

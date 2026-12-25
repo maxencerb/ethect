@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue, Stream } from "effect";
+import { type Cause, Effect, Layer, Queue, Stream } from "effect";
 import { RpcError, Transport } from "../../src/index.ts";
 import * as MockNode from "./mockNode.ts";
 
@@ -13,6 +13,9 @@ interface Member {
   /** How many of the changes it took. */
   taken: number;
 }
+
+/** Who asked for the logs of the connection, and of the next ones. */
+type Subscriber = Queue.Queue<Transport.Opened, Cause.Done>;
 
 /** Who tells of the logs as they come, over a connection or through a filter: one node, from a block on. */
 interface Teller {
@@ -104,9 +107,31 @@ export const make = (lags: ReadonlyArray<number>, draw: () => number) => {
       });
     });
 
-  // the connection of the moment
-  let open: { readonly teller: Teller; readonly items: Queue.Queue<unknown> } | undefined;
-  const opened = Effect.runSync(Queue.unbounded<Transport.Opened>());
+  // the connection of the moment: the node it is to, and what it holds for who subscribed
+  let open:
+    | {
+        readonly node: MockNode.MockNode;
+        readonly told: Array<{ readonly teller: Teller; readonly items: Queue.Queue<unknown> }>;
+      }
+    | undefined;
+  const subscribers = new Set<Subscriber>();
+  /** The node tells who subscribed of the logs from now on. */
+  const tell = (subscriber: Subscriber) => {
+    if (open === undefined) return;
+    const items = Effect.runSync(Queue.unbounded<unknown>());
+    open.told.push({ teller: { node: open.node, had: seenBy(open.node) }, items });
+    Queue.offerUnsafe(subscriber, { id: "0x1", items: Stream.fromQueue(items) });
+  };
+  /** On the connection that is open, then on each one that replaces it. */
+  const opened = Stream.callback<Transport.Opened>((subscriber) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        subscribers.add(subscriber);
+        tell(subscriber);
+      }),
+      () => Effect.sync(() => subscribers.delete(subscriber)),
+    ),
+  );
 
   return {
     /** The first node: the chain as it is. */
@@ -134,13 +159,12 @@ export const make = (lags: ReadonlyArray<number>, draw: () => number) => {
       }
     },
     connect: () => {
-      const items = Effect.runSync(Queue.unbounded<unknown>());
-      open = { teller: tellerFrom(), items };
-      Queue.offerUnsafe(opened, { id: "0x1", items: Stream.fromQueue(items) });
+      open = { node: drawn().node, told: [] };
+      subscribers.forEach(tell);
     },
     /** The node behind the connection says what it got since it was last asked, and what it lost. */
     push: () => {
-      if (open !== undefined) Queue.offerAllUnsafe(open.items, newsOf(open.teller));
+      for (const { teller, items } of open?.told ?? []) Queue.offerAllUnsafe(items, newsOf(teller));
     },
     /** The connection goes, and the filters with it: what the nodes get from then on is told to nobody. */
     drop: () => {
@@ -155,7 +179,7 @@ export const make = (lags: ReadonlyArray<number>, draw: () => number) => {
     socket: Layer.merge(
       Layer.succeed(Transport.Transport)({ request } as Transport.Transport["Service"]),
       Layer.succeed(Transport.Subscriptions)({
-        opened: ([kind]) => (kind === "logs" ? Stream.fromQueue(opened) : Stream.fail(noHeads)),
+        opened: ([kind]) => (kind === "logs" ? opened : Stream.fail(noHeads)),
         subscribe: () => Stream.never,
       }),
     ),

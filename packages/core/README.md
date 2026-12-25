@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm version" src="https://img.shields.io/npm/v/@ethect/core/alpha?label=npm&color=794db6"></a>
   <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@ethect/core?color=794db6"></a>
-  <a href="https://github.com/maxencerb/ethect/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/ci.yml?branch=main&label=CI"></a>
+  <a href="https://github.com/maxencerb/ethect/actions/workflows/release.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/release.yml?branch=main&label=CI"></a>
   <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/core?color=794db6">
   <a href="https://github.com/maxencerb/ethect/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/core?color=794db6"></a>
   <a href="https://ethect.dev"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
@@ -50,7 +50,7 @@ signer is decided where the program runs.
 npm install @ethect/core@alpha effect
 ```
 
-It needs `effect` 4.2.1 or later, and it is ESM only. The library uses no Node API: what
+It needs `effect` 4.2.2 or later, and it is ESM only. The library uses no Node API: what
 depends on the platform comes from the layers you provide, such as `FetchHttpClient.layer`.
 
 ## A program
@@ -58,14 +58,14 @@ depends on the platform comes from the layers you provide, such as `FetchHttpCli
 Read a balance of USDC, and send half of it.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 // The token at its address.
 const usdc = Erc20(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // whom you pay
 
 const program = Effect.gen(function* () {
   // A read is an effect: `yield*` runs it.
@@ -76,12 +76,9 @@ const program = Effect.gen(function* () {
 });
 
 // A key and a node, both read from the environment as secrets.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
-  }),
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
@@ -110,17 +107,18 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | `@ethect/core/safe`     | `Safe`: send from a Safe. `SafeQueue`: what waits for its owners. `SafeApp`: an app in Safe{Wallet} |
 | `@ethect/core/siwe`     | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
 | `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, |
-|                         | `TestPasskey`                                                                                       |
+|                         | `TestPaymaster`, `TestPasskey`                                                                      |
 
 ## Documentation
 
 The documentation is at [ethect.dev](https://ethect.dev): a guide per thing to do, a reference
 of every module, and a page per JSON-RPC method. Five pages to start with:
 
-- [Quick start](https://ethect.dev/getting-started/quick-start/): read from a local node, then
-  send it a transaction.
-- [Read from a contract](https://ethect.dev/guides/contracts/) looks up a token balance.
-- [Write to a contract](https://ethect.dev/guides/write-contract/) sends USDC and decodes the receipt.
+- [Quick start](https://ethect.dev/getting-started/quick-start/): read a balance from
+  Ethereum, then send a transaction to a node on your machine.
+- [Read contracts](https://ethect.dev/guides/contracts/): one value, then many in one request.
+- [Send a transaction](https://ethect.dev/guides/transactions/): a token, ether or several calls,
+  with a key or the wallet of a user.
 - [Coming from viem](https://ethect.dev/getting-started/coming-from-viem/): each function you
   know, and its counterpart.
 - [Why ethect](https://ethect.dev/getting-started/why-ethect/): what the package holds, and

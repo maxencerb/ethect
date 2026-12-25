@@ -13,7 +13,7 @@ Puts blobs beside a transaction that was signed somewhere else, which is what a 
 
 ## Usage
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Blob, type Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -63,7 +63,7 @@ The same as a `Result`, for code that is not inside an `Effect`.
 `Blob.detach(raw)` gives the transaction and its blobs. Use it to read bytes made for a node:
 [`Transaction.parse`](/reference/transaction/parse/) reads the transaction alone.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { Blob, type Hex, Transaction } from "@ethect/core";
 

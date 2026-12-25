@@ -10,9 +10,11 @@ import { ask } from "../../internal/ask.ts";
 import { lone } from "../../internal/beside.ts";
 import { chargesLimit } from "../../internal/chargesLimit.ts";
 import { set } from "../../internal/fields.ts";
-import { unserved } from "../../internal/unserved.ts";
+import { failureOf, unmeasured } from "../../internal/halts.ts";
+import * as OneBlock from "../../internal/oneBlock.ts";
+import { refused, unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
-import { estimateGas, simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
+import { estimateGas } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type * as TransactionRequest from "../../rpc/shapes/execution/TransactionRequest.ts";
@@ -21,6 +23,7 @@ import { TxUnsupported } from "../../tx/errors.ts";
 import { room } from "../../tx/simulate/room.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { Reverted } from "../Estimate.ts";
+import { isWithoutDelegation } from "../refusals.ts";
 import type * as Fees from "./fees.ts";
 import { added } from "./gasMargin.ts";
 
@@ -31,7 +34,7 @@ type Request = TransactionRequest.TransactionRequest;
  * access list changes what the call costs, the authorizations what code it runs, and a contract
  * can read the names of the blobs.
  */
-const request = (
+export const request = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
   { accessList, authorizationList, blobVersionedHashes }: Tx.Fields,
@@ -51,12 +54,29 @@ const unapplied = () =>
   });
 
 /**
+ * Geth's words for an account whose code starts as that of one that delegates, on a chain that does
+ * not know what it is, such as Avalanche: it is run, and its first byte is no opcode.
+ */
+const RUN_AS_CODE = /\bopcode 0xef not defined\b/i;
+
+/** What a node that takes no authorization says, or any other failure as it is. */
+const untaken = <E extends { readonly _tag: string; readonly message: string }>(
+  error: E,
+): E | TxUnsupported =>
+  isWithoutDelegation(error) || RUN_AS_CODE.test(error.message)
+    ? new TxUnsupported({
+        reason: { _tag: "Gas" },
+        message: `The node takes no transaction with an authorization: no account delegates on this chain (EIP-7702), or not yet. It says: ${error.message}`,
+      })
+    : error;
+
+/**
  * What `measure` gives for these calls, when the node read their authorizations. One that does
  * not know them says nothing and measures the call alone: too little gas, for code that did not
  * run. An authorization has a cost of its own, so the calls are measured without them too: the
  * same gas `used` in both is that node's.
  */
-const authorized = <A, E, R>(
+const authorized = <A, E extends { readonly _tag: string; readonly message: string }, R>(
   requests: ReadonlyArray<Request>,
   measure: (requests: ReadonlyArray<Request>) => Effect.Effect<A, E, R>,
   used: (measured: A, index: number) => bigint | undefined,
@@ -68,7 +88,9 @@ const authorized = <A, E, R>(
   );
   return Effect.flatMap(
     // without the authorizations a call may well revert: that is no failure of this one
-    Effect.all([measure(requests), Effect.option(measure(without))], { concurrency: "unbounded" }),
+    Effect.all([Effect.mapError(measure(requests), untaken), Effect.option(measure(without))], {
+      concurrency: "unbounded",
+    }),
     ([measured, bare]) =>
       Option.isSome(bare) &&
       lists.some((listed, index) => listed && used(measured, index) === used(bare.value, index))
@@ -76,6 +98,19 @@ const authorized = <A, E, R>(
         : Effect.succeed(measured),
   );
 };
+
+/**
+ * What a node says that takes no state to pretend with a call to measure, as Scroll's does. The call
+ * is not measured without it: an account that delegates in the transaction has its code from there
+ * alone, since nothing is signed yet.
+ */
+const unpretended = <E extends Error>(error: E): E | TxUnsupported =>
+  refused(error)
+    ? new TxUnsupported({
+        reason: { _tag: "Gas" },
+        message: `The node measures no gas on a state that is pretended, such as that of an account that takes code in the same transaction. Set the gas, or use another node. It says: ${error.message}`,
+      })
+    : error;
 
 /**
  * The gas of one call: the limit its fields set, or `eth_estimateGas`, with no
@@ -93,7 +128,9 @@ export const single = (
     : authorized(
         [request(from, call, fields)],
         ([asked]) =>
-          ask(under === undefined ? estimateGas(asked!) : estimateGas(asked!, "latest", under)),
+          under === undefined
+            ? ask(estimateGas(asked!))
+            : Effect.mapError(ask(estimateGas(asked!, "latest", under)), unpretended),
         (gas) => gas,
       );
 
@@ -147,6 +184,7 @@ export const measurable = (
 
 /** What one simulated call used, or why it failed. */
 const usedBy = (
+  block: Simulate.Simulate[number],
   call: Simulate.Call,
   index: number,
 ): Effect.Effect<bigint, Reverted | RpcError.RpcError> => {
@@ -154,11 +192,12 @@ const usedBy = (
   const returned = call.returnData === "0x" ? undefined : call.returnData;
   if (call.error === undefined) return Effect.fail(new Reverted({ call: index, data: returned }));
   const error = RpcError.fromWire(call.error);
+  // nothing is known of one that had too little gas left, or that was not run
+  const failure = OneBlock.isStarved(call, block) ? undefined : failureOf(error);
   return Effect.fail(
-    error.reason._tag === "ExecutionReverted"
-      ? new Reverted({ call: index, data: error.reason.data ?? returned })
-      : // it failed without reverting: out of gas, or no funds for its value
-        error,
+    failure === undefined
+      ? error
+      : new Reverted({ call: index, ...failure, data: failure.data ?? returned }),
   );
 };
 
@@ -171,15 +210,19 @@ const blockOf = (
 /** Several calls run by the node, each seeing the ones before it, in one made-up block. */
 const simulated = (under: StateOverride.StateOverride | undefined) =>
   Effect.fnUntraced(function* (requests: ReadonlyArray<Request>) {
-    const [block] = yield* ask(simulateV1({ blockStateCalls: [blockOf(requests, under)] })).pipe(
+    const block = yield* OneBlock.run(blockOf(requests, under)).pipe(
       Effect.mapError((error) =>
         unserved(error) ? unsupported(`the node does not serve it (${error.message})`) : error,
       ),
     );
+    if (block !== undefined) {
+      yield* Effect.forEach(block.calls, (call, index) => usedBy(block, call, index), {
+        discard: true,
+      });
+    }
     if (block?.calls.length !== requests.length) {
       return yield* unsupported("the node did not answer for each call");
     }
-    yield* Effect.forEach(block.calls, usedBy, { discard: true });
     return block;
   });
 
@@ -195,7 +238,7 @@ const several = Effect.fnUntraced(function* (
   );
   // on the state they were measured on, their authorizations with them
   const { calls, limits } = yield* room(blockOf(requests, under), block);
-  yield* Effect.forEach(calls, usedBy, { discard: true });
+  yield* Effect.forEach(calls, (call, index) => usedBy(block, call, index), { discard: true });
   return calls.map(({ gasUsed }, index): Measured => ({ used: gasUsed, limit: limits[index]! }));
 });
 
@@ -228,9 +271,12 @@ export const measure: (
     const [only] = calls;
     if (only !== undefined && calls.length === 1) {
       const gas = yield* alone(from, only, fields[0] ?? {}, blockGas, under).pipe(
-        Effect.catchReason("RpcError", "ExecutionReverted", ({ data }) =>
-          Effect.fail(lone(new Reverted({ call: 0, data }), true)),
-        ),
+        Effect.catchTag("RpcError", (error) => {
+          const failure = unmeasured(error);
+          return Effect.fail(
+            failure === undefined ? error : lone(new Reverted({ call: 0, ...failure }), true),
+          );
+        }),
       );
       return [gas];
     }

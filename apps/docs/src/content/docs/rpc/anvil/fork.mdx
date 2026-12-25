@@ -18,7 +18,7 @@ Each returns an [`Effect<null, Method.Error, Transport>`](/rpc/method/#calling-a
 Sets the endpoint the node forks from. On a node that is not a fork it changes nothing by
 itself: the next [`reset`](#reset) with options uses it.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -38,7 +38,7 @@ const forked = Effect.gen(function* () {
 Starts the chain anew. Without an argument the node stops being a fork and goes back to its
 genesis. With options it forks an endpoint at a block.
 
-```ts {5-8,10}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -85,7 +85,7 @@ What each call does:
   before it. A signer with a local key would send again what it had sent: call
   [`Signer.Nonces.reset`](/reference/signer/nonces/#reset) after it.
 
-The refusals, as anvil 1.9 reports them:
+The refusals, as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

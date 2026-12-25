@@ -30,28 +30,36 @@ import type * as Transport from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 
 /**
- * Where answers go besides the memory: kept across restarts, or between processes. Its key is
- * `<chain id>:<key of the read>`, its value the bytes the contract answered, as hex. Asked only
+ * Where answers go besides the memory: kept across restarts, or between processes. A
+ * `KeyValueStore` of Effect is one: this is what the cache calls of it, so that a store of your own
+ * is no more than that. Its key is `<chain id>:<key of the read>`, its value
+ * `<milliseconds>:<hex>`: when the node was asked, and the bytes the contract answered. Asked only
  * for a function whose rule can keep an answer, on a memory shared by chain.
  *
- * A `get` that fails or dies is a miss: the read asks the node. A `set` that fails or dies is
- * ignored: the read still gives what the node answered. An interruption stays one. A store
- * that hangs holds the read, and the reads that joined it: give it a timeout of its own
- * (`Effect.timeout`). An answer found in the store is kept in memory for the rule's whole
- * time again: a store must let a key expire by the `timeToLive` it was written with.
+ * An answer found is served while it is younger than the rule of the read, however long the store
+ * held it: a store that lets nothing expire is right too.
+ *
+ * A `get` that fails, dies or takes more than a second is a miss: the read asks the node. Such a
+ * `set` is ignored: the read still gives what the node answered. An interruption stays one.
  */
 export interface Store {
-  /** The bytes kept under `key`, or `undefined`. */
-  readonly get: (key: string) => Effect.Effect<string | undefined, unknown>;
+  /** The value kept under `key`, as it was given to `set`. None: `undefined` or `null`. */
+  readonly get: (key: string) => Effect.Effect<string | null | undefined, unknown>;
   /**
-   * Keeps `value` under `key` for `timeToLive`, the rule's time for that answer: a store must
-   * let the key expire when it ends. Never called with `0`.
+   * Keeps `value` under `key`. After `timeToLive`, the rule's time for that answer, no read of
+   * that rule takes it: the store can let the key expire. A `KeyValueStore` takes no notice of it.
+   * Never called with `0`.
    */
   readonly set: (
     key: string,
     value: string,
     timeToLive: Duration.Duration,
   ) => Effect.Effect<void, unknown>;
+  /**
+   * Deletes what is kept under `key`: `Call.forget` calls it. Without it, a store gives what it has
+   * until the rule ends. As `set`, it has a second, and is ignored when it fails.
+   */
+  readonly remove?: ((key: string) => Effect.Effect<void, unknown>) | undefined;
 }
 
 /** The program's rule for one function: what `Call.rule` takes. */
@@ -89,6 +97,10 @@ export interface Pending {
   readonly fresh: boolean;
   /** How its request leaves. */
   readonly sink: Sink;
+  /** What a read asked aside was answered, and the fiber it was in: nobody is asked again. */
+  readonly answered?:
+    | { readonly exit: Exit.Exit<unknown, unknown>; readonly by: Fiber.Fiber<unknown, unknown> }
+    | undefined;
 }
 
 /**
@@ -103,6 +115,13 @@ export type Note = (memory: Memory, key: string) => void;
  */
 export interface Memory {
   readonly cache: Cache.Cache<string, unknown, unknown, Transport.Transport | Reader>;
+  /** The reads a transport makes while the same read of another one is on its way: none is kept. */
+  readonly aside: (transport: Transport.Transport["Service"]) => Memory["cache"];
+  /**
+   * Drops what is kept under a key. A read on its way is joined by no other from then on, and what
+   * it is answered is not kept.
+   */
+  readonly forget: (key: string) => Effect.Effect<void>;
   /** The function it was made for: its outputs decode every answer kept. */
   readonly fn: Fn.Any;
   /** Whether its keys have no block: the rule is the constant `"Infinity"`. */
@@ -122,16 +141,16 @@ export interface Memory {
 
 /**
  * What a store does in a lookup: nothing, `undefined`, when the rule `timeToLive` can keep no
- * answer; else asked before the node unless the read is fresh (`stored`), and
- * what the node answers written to it for the time the rule gives the decoded answer. Made by
- * `Call.caching` from the program's store, so that a program without one ships none of it.
+ * answer; else asked before the node unless the read is fresh, and what the node answers written to
+ * it for the time the rule gives the decoded answer. Made by `Call.caching` from the program's
+ * store, so that a program without one ships none of it.
  */
 export type Keep = (
-  where: string,
-  stored: boolean,
+  pending: Pending,
   node: Effect.Effect<Hex.Hex, unknown, Transport.Transport>,
   decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>,
   timeToLive: TimeToLive | undefined,
+  fiber: Fiber.Fiber<unknown, unknown>,
 ) => Effect.Effect<unknown, unknown, Transport.Transport> | undefined;
 
 /**
@@ -139,24 +158,30 @@ export type Keep = (
  * `Call.recorded` make it, `Call.hydrate` takes it. Plain data: `JSON.stringify` takes it, and
  * two merge with a spread. A program never reads it.
  *
- * One entry per answer kept, under the key a store has, `<chain id>:<key of the read>`: the
- * answer encoded back, as hex, so that a bigint never travels (the bytes the contract answered,
- * except through an `Abi.oneOf` read by a type that is not its first), and when it ends, in the
- * milliseconds of the clock (since 1970 on the default one), absent for never.
+ * One entry per answer kept, under the key a store has, `<chain id>:<key of the read>`: the answer
+ * encoded back, as hex, so that a bigint never travels (the bytes the contract answered, except
+ * through an `Abi.oneOf` read by a type that is not its first), when its node was asked, and when
+ * it ends, in the milliseconds of the clock (since 1970 on the default one). No `until`: never. No
+ * `at`: it is not known, and counts as asked when it is taken.
  */
 export interface Dehydrated {
-  readonly [key: string]: { readonly answer: string; readonly until?: number };
+  readonly [key: string]: {
+    readonly answer: string;
+    readonly at?: number;
+    readonly until?: number;
+  };
 }
 
 /**
  * How a lookup takes what was hydrated under its key: given the memory, the read, how its bytes
- * decode, and the lookup's fiber, whose clock says the time. The value served, or `undefined`
- * for the store and the node.
+ * decode, the rule it is kept by, and the lookup's fiber, whose clock says the time. The value
+ * served, or `undefined` for the store and the node.
  */
 export type Take = (
   memory: Memory,
   pending: Pending,
   decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>,
+  timeToLive: TimeToLive | undefined,
   fiber: Fiber.Fiber<unknown, unknown>,
 ) => Effect.Effect<unknown> | undefined;
 
@@ -168,6 +193,20 @@ export interface Hydrated {
   readonly entries: Map<string, unknown>;
   readonly take: Take;
 }
+
+/** How old an answer is, in the clock's milliseconds. */
+export interface Age {
+  /** When the node was asked: a rule counts from there. */
+  readonly at: number;
+  /** When it ends at the latest, whatever the rule here: a server's rule may be shorter. */
+  readonly until?: number | undefined;
+}
+
+/**
+ * The age of what each lookup gives, by its fiber. A lookup says that it asks now, and who serves
+ * an older answer in it says its own: a store, `Call.hydrate`, a read that was asked aside.
+ */
+export const ages = new WeakMap<Fiber.Fiber<unknown, unknown>, Age>();
 
 /** Where the memories of a program are, each held as long as the rules object of its function. */
 export interface Registry {
@@ -194,6 +233,8 @@ export interface Configuration {
   readonly shared: boolean | undefined;
   /** The store, as the lookup that runs under this configuration uses it. */
   readonly keep: Keep | undefined;
+  /** The store, as `Call.forget` uses it: with a key and its chain. */
+  readonly remove: ((where: string) => Effect.Effect<unknown>) | undefined;
   /** With the errors of the function each rule was written on. */
   readonly functions: ReadonlyMap<
     object,
@@ -221,6 +262,7 @@ export const Caching: Context.Reference<Configuration> = Context.Reference<Confi
       capacity: undefined,
       shared: undefined,
       keep: undefined,
+      remove: undefined,
       functions: new Map(),
     }),
   },

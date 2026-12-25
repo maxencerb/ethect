@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3 } from "./deployments.ts";
 
-/** Monad. */
+/**
+ * Monad.
+ *
+ * Given no transport, it is read at a public node: `rpc.monad.xyz`.
+ */
 export const monad: Chain.Chain = Chain.make({
   id: 143,
   name: "Monad",

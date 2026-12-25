@@ -280,10 +280,10 @@ describe("Signer.wallet: capabilities of a wallet that is slow to say them", () 
     }),
   );
 
-  it.effect("wait as long as `capabilitiesRequestTimeout` says", () =>
+  it.effect("wait as long as `capabilitiesTimeout` says", () =>
     Effect.gen(function* () {
       const { provider } = locked({ "0x1": atomic("supported") });
-      const signer = yield* over(provider, { capabilitiesRequestTimeout: "1 second" });
+      const signer = yield* over(provider, { capabilitiesTimeout: "1 second" });
       const fiber = yield* asking(signer.capabilities(alice, 1), provider, 1);
       yield* TestClock.adjust("1 second");
       assert.deepStrictEqual(yield* Fiber.join(fiber), none);

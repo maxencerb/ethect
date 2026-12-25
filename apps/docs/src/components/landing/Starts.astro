@@ -1,13 +1,15 @@
 ---
-import PeakIcon from '../PeakIcon.astro';
-import { starts } from './content.ts';
+import PeakIcon from "../PeakIcon.astro";
+import { starts } from "./content.ts";
 ---
 
 <ul class="starts">
   {starts.map(({ title, detail, href }) => (
     <li>
       <a href={href}>
-        <strong>{title} <PeakIcon name="arrow" size={18} /></strong>
+        <strong>
+          {title} <PeakIcon name="arrow" size={18} />
+        </strong>
         <span>{detail}</span>
       </a>
     </li>
@@ -53,9 +55,15 @@ import { starts } from './content.ts';
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    a { transition: border-color .18s; }
-    a :global(svg) { transition: transform .2s var(--ethect-ease-out); }
-    a:is(:hover, :focus-visible) :global(svg) { transform: translateX(4px); }
+    a {
+      transition: border-color 0.18s;
+    }
+    a :global(svg) {
+      transition: transform 0.2s var(--ethect-ease-out);
+    }
+    a:is(:hover, :focus-visible) :global(svg) {
+      transform: translateX(4px);
+    }
   }
 
   @media (max-width: 900px) {

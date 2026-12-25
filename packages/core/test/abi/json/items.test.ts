@@ -175,24 +175,23 @@ describe("Abi.fromJson: what each item becomes", () => {
 
   it("a function is the one a definer builds by hand", () => {
     const TooLate = Err.make("TooLate", { deadline: Abi.uint256, arg1: Abi.uint48 });
-    const Paused = Err.make("Paused", {});
+    const Paused = Err.make("Paused");
     const Order = Abi.struct({ maker: Abi.address, amounts: Abi.array(Abi.uint256, 2) });
     const errors = [TooLate, Paused];
     const byHand = {
-      balanceOf: Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256, errors }),
-      wrap: Fn.payable()("wrap", { inputs: [Abi.address], errors }),
-      reserves: Fn.view()("reserves", {
-        inputs: [],
+      balanceOf: Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256, errors }),
+      wrap: Fn.payable("wrap", { inputs: [Abi.address], errors }),
+      reserves: Fn.view("reserves", {
         outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, at: Abi.uint32 },
         errors,
       }),
-      fill: Fn.nonpayable()("fill", {
+      fill: Fn.nonpayable("fill", {
         inputs: [
           Order,
           Abi.array(Abi.tuple([Abi.uint8, Abi.bool])),
           Abi.array(Abi.array(Abi.int24, 2)),
         ],
-        output: Order,
+        outputs: Order,
         errors,
       }),
     };
@@ -222,18 +221,24 @@ describe("Abi.fromJson: what each item becomes", () => {
           functionName: keyof Contract.Functions<typeof contract>,
           result: unknown,
         ) => encodeFunctionResult({ abi, functionName, result } as never);
-        assert.strictEqual(yield* Fn.decode(contract.balanceOf, encoded("balanceOf", 7n)), 7n);
+        assert.strictEqual(
+          yield* Fn.decodeOutput(contract.balanceOf, encoded("balanceOf", 7n)),
+          7n,
+        );
         assert.deepStrictEqual(
-          yield* Fn.decode(contract.reserves, encoded("reserves", [1n, 2n, 3])),
+          yield* Fn.decodeOutput(contract.reserves, encoded("reserves", [1n, 2n, 3])),
           { reserve0: 1n, reserve1: 2n, at: 3 },
         );
-        assert.deepStrictEqual(yield* Fn.decode(contract.pair, encoded("pair", [1n, true])), [
+        assert.deepStrictEqual(yield* Fn.decodeOutput(contract.pair, encoded("pair", [1n, true])), [
           1n,
           true,
         ]);
-        assert.isUndefined(yield* Fn.decode(contract.pause, "0x"));
+        assert.isUndefined(yield* Fn.decodeOutput(contract.pause, "0x"));
         const value = { maker: alice, amounts: [1n, 2n] } as const;
-        assert.deepStrictEqual(yield* Fn.decode(contract.fill, encoded("fill", value)), value);
+        assert.deepStrictEqual(
+          yield* Fn.decodeOutput(contract.fill, encoded("fill", value)),
+          value,
+        );
       }),
   );
 
@@ -253,15 +258,15 @@ describe("Abi.fromJson: what each item becomes", () => {
           ],
         ] as const;
         assert.strictEqual(
-          yield* Fn.encode(contract.fill(...args)),
+          yield* Fn.encodeCall(contract.fill(...args)),
           encodeFunctionData({ abi, functionName: "fill", args }),
         );
         // the struct by position, or the tuple by name, is not what the type takes
         const wrong = contract.fill as (...args: Array<unknown>) => Fn.Data<unknown, unknown>;
-        const failure = yield* Effect.flip(Fn.encode(wrong([alice, [1n, 2n]], [], [])));
+        const failure = yield* Effect.flip(Fn.encodeCall(wrong([alice, [1n, 2n]], [], [])));
         assert.include(failure.message, "fill: Cannot encode (address,uint256[2])");
         // an array of a fixed length takes that many items
-        const short = yield* Effect.flip(Fn.encode(wrong(args[0], args[1], [[1]])));
+        const short = yield* Effect.flip(Fn.encodeCall(wrong(args[0], args[1], [[1]])));
         assert.include(short.message, "fill: Cannot encode int24[2][]");
       }),
   );

@@ -35,18 +35,18 @@ class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
 const Token = Contract.make({
   approve: Fn.nonpayable<[spender: _, amount: _]>()("approve", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
   transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
 });
 
 const Vault = Contract.make({
   deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
     inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   ExceededMaxDeposit,
 });
@@ -330,7 +330,7 @@ anvil("reference: the failures of Tx", (it) => {
       const approve = { to: usdc, data: Token.approve(vault, 1000n) };
       assert.strictEqual(yield* outcome([approve]), "Mined: 1 receipts");
       // the error of the vault is not declared by raw bytes, which declare none: a plain revert
-      const data = yield* Fn.encode(Vault.deposit(CAP + 1n, me));
+      const data = yield* Fn.encodeCall(Vault.deposit(CAP + 1n, me));
       assert.strictEqual(yield* outcome([{ to: vault, data }]), "Reverted, after 0 receipts");
       const refusal = yield* outcome([approve]).pipe(
         Effect.provideService(Signer.Sender, {

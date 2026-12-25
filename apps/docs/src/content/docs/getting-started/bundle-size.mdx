@@ -1,157 +1,164 @@
 ---
 title: Bundle size
-description: What a program with ethect ships, measured, and how the size depends on your bundler. The path of each module, for esbuild and for the declarations you emit.
+description: What ethect adds to a page, measured, and five ways to make it smaller. The path of each module, for esbuild and for the declarations you emit.
 ---
 
-A bundler keeps the methods a program calls and drops the rest. Most of what is left is Effect
-itself, which an application that already uses Effect pays once.
+A bundler keeps the functions a program calls and drops the others. Most of what is left is Effect, which an app that
+uses Effect already has.
 
-| What is bundled | Minified | Gzipped |
-| --- | --- | --- |
-| Effect alone: the same request written with `Schema` and `HttpClient` | 131.6 kB | 43.6 kB |
-| ethect: `Address`, `Transport.bare`, `mainnet` and one `Eth.getBalance` | 184.9 kB | 62.8 kB |
-| ethect, the same request on `Transport.layer` | 229.7 kB | 79.2 kB |
+`Transport.layer` is what the guides use: it also puts reads of contracts in one request. `Transport.bare` leaves that
+out, for a program that reads no contract.
 
-Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
-for the browser and minified with rolldown, on `effect` 4.2.1.
+| One balance over HTTP | Minified | Gzipped | ethect adds, minified | ethect adds, gzipped |
+| --- | --- | --- | --- | --- |
+| Effect alone: the same request with `Schema` and `HttpClient` | 131.8 kB | 43.6 kB | | |
+| ethect, on `Transport.bare` | 186.4 kB | 63.7 kB | 54.6 kB | 20.1 kB |
+| ethect, on `Transport.layer` | 232.8 kB | 80.9 kB | 101.0 kB | 37.3 kB |
 
-With rolldown the form of the import makes no difference. [esbuild](#with-esbuild) needs an
-import per module.
-
-## The transport
-
-[`Transport.layer`](/reference/transport/layer/) gives a transport, and the reader that merges
-contract reads into one `eth_call`. A program that reads no contract takes `Transport.bare`:
-the transport alone. The check of the node against its chain is 4.5 kB of it, 1.3 kB gzipped.
-
-A program ships what it names around its transport:
-
-| Added to `Transport.http` | Minified | Gzipped |
-| --- | --- | --- |
-| [`Transport.fallback`](/reference/transport/fallback/) over two URLs | 19.5 kB | 6.9 kB |
-| a [`Transport.wrap`](/reference/transport/wrap/) | 0.9 kB | 0.3 kB |
-| [`Transport.measured`](/reference/transport/measured/) | 6.3 kB | 2.3 kB |
-| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 10.5 kB | 3.7 kB |
-| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 15.0 kB | 5.3 kB |
-
-The last two follow what a transport pushes, which a program over HTTP does not ship
-otherwise. Around `Transport.webSocket` they add 1.1 kB and 4.3 kB.
-
-## A program that only signs
-
-A login or an order builds its signer with [`Signing`](/reference/signing/). A constructor of
-`Signer` provides the [`Sender`](/reference/signer/#the-services) as well, and the program then
-ships the nonces, the gas, the fees and the submission.
-
-| One `Signer.signMessage` with a local key | Minified | Gzipped |
-| --- | --- | --- |
-| `Signing.privateKey(key)` | 103.4 kB | 36.3 kB |
-| `Signer.privateKey(key)` | 235.6 kB | 81.9 kB |
-
-## What a feature adds
-
-A program that does not import a feature ships none of it.
-
-| Added | To a program that already | Minified | Gzipped |
-| --- | --- | --- | --- |
-| [`Mnemonic.make` and `Mnemonic.signer`](/guides/seed-phrases/) | sends with a key | 10.4 kB | 4.0 kB |
-| the word list, `english` | does so | 13.2 kB | 6.7 kB |
-| [`@ethect/walletconnect`](/guides/walletconnect/) | connects browser wallets and sends | 114.3 kB | 42.7 kB |
-| `@ethect/walletconnect` | only connects browser wallets | 157.5 kB | 57.7 kB |
-
-[A wallet](/guides/walletconnect-wallet/) that sends with a local key is 134.8 kB gzipped, and 184.9 kB once
-apps can connect to it: 50.1 kB more.
+Every size here is for a browser, minified with rolldown, the bundler of Vite, on `effect` 4.2.2.
 
 ## A whole page
 
-A page that lists the wallets, connects one, follows a balance at each block and wraps ether:
+This page lists the wallets, connects one, follows a balance at each block and wraps ether:
 
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
-| the page, written on the DOM | 360.4 kB | 125.5 kB |
-| React and `react-dom` alone: a button that counts | 218.6 kB | 67.3 kB |
-| the page in React | 579.7 kB | 192.6 kB |
+| the page, with no framework | 379.7 kB | 133.0 kB |
+| React and `react-dom` alone: a button that counts | 217.7 kB | 67.0 kB |
+| the page in React | 598.0 kB | 199.6 kB |
 
-- **Vite warns past 500 kB.** It counts one file, minified and not gzipped. The page in React is
-  over, and nothing is wrong with it. Raise the limit with `build.chunkSizeWarningLimit`,
-  or load what a visitor needs after a click with `import()`: it is then a file of its own.
-- **Effect's HTTP client brings modules a page does not name**, such as `NetAddress`, `Cookies`
-  and `Dns`. They are in the row of Effect alone, in the first table, too.
+Vite warns when a file is over 500 kB, minified and not gzipped. The page in React is, and nothing is wrong with it:
+raise `build.chunkSizeWarningLimit`, or [load a part later](#load-it-later).
 
-## With esbuild
+## Make it smaller
 
-esbuild keeps every definition of a namespace a program takes from an entry point: `Transport`
-from `@ethect/core`, and `Effect` from `effect` too. Import each module from its
-[own path](#module-paths), and what is left is what the program uses.
+### Send without reading
 
-```ts
-import * as Effect from "effect/Effect";
-import * as Address from "@ethect/core/Address";
-import * as Eth from "@ethect/core/rpc/Eth";
+A program that only sends reads no contract, so it takes `Transport.bare`:
 
-const ADDRESS = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
+```ts title="tip.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Amount, Signer, Transport, Tx, type Address } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 
-const balance = Eth.getBalance(ADDRESS, "latest").pipe(
-  Effect.map((wei) => wei > 0n),
-);
+const Lean = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.bare(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+export const tip = (to: Address.Address) =>
+  Tx.send({ to, value: Amount.ether / 100n }).pipe(Effect.provide(Lean));
 ```
 
-| The first two programs, with esbuild 0.28.2 | Minified |
-| --- | --- |
-| Effect alone, imported from the entry points | 413.9 kB |
-| ethect on `Transport.bare`, imported from the entry points | 330.2 kB |
-| ethect on `Transport.bare`, each module from its own path | 192.7 kB, 66.8 kB gzipped |
+A program that reads a contract does not compile on it. The first table has the difference, for one balance.
 
-The options are `--bundle --minify --format=esm --platform=browser`. The modules of
-`@ethect/core` import each module of Effect from its own path already.
+### Sign without sending
+
+A login or an order signs, and sends nothing. [`SignOnly`](/reference/sign-only/) leaves out the nonces, the fees and
+the sending:
+
+```ts title="login.ts"
+import { Effect, type Redacted } from "effect";
+import { Signer, SignOnly } from "@ethect/core";
+
+export const login = (message: string, key: Redacted.Redacted<string>) =>
+  Signer.signMessage(message).pipe(Effect.provide(SignOnly.privateKey(key)));
+```
+
+| One message signed with a key | Minified | Gzipped |
+| --- | --- | --- |
+| `SignOnly.privateKey(key)` | 104.7 kB | 36.5 kB |
+| `Signer.privateKey(key)` | 247.4 kB | 86.3 kB |
+
+### Load it later
+
+What few visitors need can wait for a click. `import()` puts it in a file of its own:
+
+```ts title="lookup.ts"
+import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+
+/** The code of ENS is loaded when the first name is looked up. */
+export const lookup = (name: string) =>
+  Effect.gen(function* () {
+    const { Ens } = yield* Effect.tryPromise(() => import("@ethect/core/ens"));
+    return yield* Ens.address(name).pipe(
+      Effect.provide(Ens.layer()),
+      Effect.provide(FetchHttpClient.layer),
+    );
+  });
+```
+
+### Leave out what you do not use
+
+You pay for a feature when you name it, and there is nothing to turn off. What each one adds:
+
+| Added | To a program that already | Minified | Gzipped |
+| --- | --- | --- | --- |
+| [`Mnemonic.make` and `Mnemonic.signer`](/guides/keys/) | sends with a key | 10.4 kB | 4.1 kB |
+| the word list, `english` | does so | 13.2 kB | 6.9 kB |
+| [`@ethect/walletconnect`](/walletconnect/guides/connect/) | connects browser wallets and sends | 115.3 kB | 43.7 kB |
+| `@ethect/walletconnect` | only connects browser wallets | 166.6 kB | 61.6 kB |
+| [`Transport.fallback`](/reference/transport/fallback/) over two URLs | uses `Transport.http` | 21.4 kB | 7.5 kB |
+| a [`Transport.wrap`](/reference/transport/wrap/) | uses `Transport.http` | 1.0 kB | 0.3 kB |
+| [`Transport.measured`](/reference/transport/measured/) | uses `Transport.http` | 6.4 kB | 2.3 kB |
+| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | uses `Transport.http` | 10.6 kB | 3.7 kB |
+| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | uses `Transport.http` | 15.1 kB | 5.3 kB |
+
+A program on `Transport.webSocket` already has the code of subscriptions: there, the last two add 1.2 kB and 4.4 kB.
+
+[A wallet](/walletconnect/guides/wallet/) that sends with a key is 141.3 kB gzipped, and 198.2 kB once apps can
+connect to it: 56.9 kB more.
+
+### Import each module, with esbuild
+
+Rolldown reads any form of import alike. esbuild keeps the whole of a namespace that comes from an entry point. Give it
+each module from its [own path](#module-paths):
+
+```ts title="balance.ts"
+import * as Effect from "effect/Effect";
+import type * as Address from "@ethect/core/Address";
+import * as Eth from "@ethect/core/rpc/Eth";
+
+export const hasEther = (account: Address.Address) =>
+  Eth.getBalance(account, "latest").pipe(Effect.map((wei) => wei > 0n));
+```
+
+| The programs of the first table, with esbuild 0.28.2 | Minified |
+| --- | --- |
+| Effect alone, from its entry points | 416.8 kB |
+| ethect on `Transport.bare`, from the entry points | 347.4 kB |
+| ethect on `Transport.bare`, each module from its own path | 188.8 kB, 66.3 kB gzipped |
+
+The options are `--bundle --minify --format=esm --platform=browser`.
 
 ## Module paths
 
-Every module has a path of its own, the entry point it belongs to followed by its name:
-`@ethect/core/Address`, `@ethect/core/rpc/Eth`, `@ethect/core/rpc/Log`.
+A module has the path of its entry point, then its name: `@ethect/core/Address`, `@ethect/core/rpc/Eth`. It is the
+same module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`.
 
-`import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/core`. The examples of these
-docs import from the entry points.
+| Path | Modules |
+| --- | --- |
+| `@ethect/core/…` | `Amount`, `Address`, `Hash`, `Hex`, `Quantity`, `Rlp`, `Abi`, `Fn`, `Err`, `Ev`, `Revert`, `Contract`, `Deploy`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`, `Signer`, `SignOnly`, `TypedData`, `Delegation`, `Keystore`, `Blob`, `Signature`, `Transaction`, `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`, `RpcError`, `TransportError` |
+| `@ethect/core/coinbase/…` | `CoinbaseWallet`, `Popup` |
+| `@ethect/core/ens/…` | `Ens` |
+| `@ethect/core/erc4337/…` | `Bundler`, `EntryPoint`, `Passkey`, `Paymaster`, `SmartAccount`, `UserOperation` |
+| `@ethect/core/mnemonic/…` | `Mnemonic`. The others there are the [word lists](/reference/mnemonic/#the-word-lists) |
+| `@ethect/core/op-stack/…` | `Deposit`, `Withdrawal`, `Fee`, `OptimismPortal`, `GasPriceOracle`, `MintableErc20` |
+| `@ethect/core/rpc/…` | `Method`, `Subscription`, `Eth`, `Net`, `Web3`, `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, `BundlerRpc`, `PaymasterRpc`, and the [types](/rpc/types/): `BlockId`, `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`, `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`, `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`, `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`, `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`, `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset`, `PaymasterData`, `UserOperation` |
+| `@ethect/core/safe/…` | `Safe`, `SafeApp`, `SafeQueue` |
+| `@ethect/core/siwe/…` | `Recap`, `Siwe` |
+| `@ethect/core/testing/…` | `AnvilNode`, `MockProvider`, `TestBundler`, `TestCoinbase`, `TestPasskey`, `TestPaymaster`, `TestSafe`, `TestSigner`, `TestWallet` |
+| `@ethect/walletconnect/…` | `WalletConnect` |
+| `@ethect/walletconnect/wallet/…` | `Wallet` |
+| `@ethect/walletconnect/relay/…` | `Relay` |
+| `@ethect/walletconnect/server/…` | `RelayServer` |
 
-- `@ethect/core/<Module>`: `Amount`, `Address`, `Hash`, `Hex`, `Quantity`, `Abi`, `Fn`, `Err`,
-  `Ev`, `Revert`, `Contract`, `Deploy`, `Erc20`, `Erc721`, `Erc1155`, `Erc4626`, `Call`, `Tx`,
-  `Signer`, `Signing`, `Keystore`, `Signature`, `Transaction`, `Delegation`, `Blob`, `TypedData`,
-  `Wallets`, `Connection`, `Block`, `Chain`, `Eip1193`, `Transport`, `AbiError`, `CodecError`,
-  `RpcError`, `TransportError`
-- `@ethect/core/coinbase/<Module>`: `CoinbaseWallet`, `Popup`
-- `@ethect/core/ens/<Module>`: `Ens`
-- `@ethect/core/erc4337/<Module>`: `SmartAccount`, `Bundler`, `Paymaster`, `Passkey`,
-  `UserOperation`, `EntryPoint`
-- `@ethect/core/mnemonic/<Module>`: `Mnemonic`. The other paths there are the [word
-  lists](/reference/mnemonic/#the-word-lists)
-- `@ethect/core/op-stack/<Module>`: `Deposit`, `Withdrawal`, `Fee`, `OptimismPortal`,
-  `GasPriceOracle`, `MintableErc20`
-- `@ethect/core/rpc/<Module>`: `Method`, `Subscription`, the namespaces `Eth`, `Net`, `Web3`,
-  `Txpool`, `Debug`, `Wallet`, `Anvil`, `Evm`, `BundlerRpc`, `PaymasterRpc`, and the [wire types](/rpc/types/): `BlockId`,
-  `AccessList`, `Account`, `Authorization`, `Block`, `BlockAccessList`, `FeeHistory`, `Filter`,
-  `Log`, `Proof`, `Receipt`, `Transaction`, `Withdrawal`, `BlockOverride`, `Simulate`,
-  `StateOverride`, `TransactionRequest`, `CallFrame`, `Prestate`, `StructLog`, `Trace`,
-  `Capabilities`, `ChainConfig`, `MineOptions`, `MinedBlock`, `NodeInfo`, `NodeMetadata`,
-  `SyncStatus`, `TransactionPool`, `Calls`, `CallsStatus`, `Permission`, `PermissionGrant`,
-  `SubAccount`, `WalletAsset`, `WalletCapabilities`, `WalletChain`, `WatchAsset`,
-  `UserOperation`, `PaymasterData`
-- `@ethect/core/safe/<Module>`: `Safe`, `SafeQueue`, `SafeApp`
-- `@ethect/core/siwe/<Module>`: `Siwe`, `Recap`
-- `@ethect/core/testing/<Module>`: `AnvilNode`, `MockProvider`, `TestBundler`, `TestCoinbase`,
-  `TestPasskey`, `TestSafe`, `TestSigner`, `TestWallet`
-- `@ethect/walletconnect/<Module>`: `WalletConnect`
-- `@ethect/walletconnect/wallet/<Module>`: `Wallet`
-- `@ethect/walletconnect/relay/<Module>`: `Relay`
-- `@ethect/walletconnect/server/<Module>`: `RelayServer`
+No other path is exported: `@ethect/core/Eth` does not resolve, and neither does a file of the package.
 
-No other path is exported. `@ethect/core/Eth` does not resolve, and neither does a file of the
-package.
-
-### In the declarations you emit
-
-TypeScript names a type through the path of its module.
+TypeScript names a type by the path of its module. So a library that emits declarations can export a call or a contract
+from a file that imports neither `Fn` nor `Transport`:
 
 ```ts
 // balances.d.ts, emitted for `export const data = Erc20.balanceOf(user)`
@@ -163,12 +170,8 @@ export declare const data: import("@ethect/core/Fn").Data<
 >;
 ```
 
-So a library, or a package of a monorepo built with `composite`, can export a call, a read or a
-contract from a file that imports neither `Fn` nor `Transport`.
+## Next
 
-## Next steps
-
-- [Choose a transport](/guides/transports/): choosing a transport, and providing it once.
-- [Signing](/reference/signing/): the signers that never send.
-- [Define your own method](/rpc/guides/custom-methods/): what a definition is, and why an unused
-  one is dropped.
+- [Choose a node](/guides/transports/): what `Transport.layer` takes
+- [`Transport.bare`](/reference/transport/layer/#bare): reads with no batching, on a small program
+- [`SignOnly`](/reference/sign-only/): every signer that never sends

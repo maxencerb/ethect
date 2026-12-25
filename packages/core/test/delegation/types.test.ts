@@ -3,7 +3,6 @@ import { Effect, type Layer, type Option, Redacted, type Result } from "effect";
 import {
   type _,
   Abi,
-  type AbiError,
   Address,
   type Call,
   Delegation,
@@ -37,7 +36,7 @@ describe("types of delegation", () => {
     const batching = key.pipe(Delegation.batching(Delegation.simple7702));
     expectTypeOf(batching).toEqualTypeOf<Layer.Layer<Services, Signer.Error>>();
     // and one made of several of them, batched once
-    const all = Signer.all(key, key).pipe(Delegation.batching(Delegation.simple7702));
+    const all = Signer.all([key, key]).pipe(Delegation.batching(Delegation.simple7702));
     expectTypeOf(all).toEqualTypeOf<Layer.Layer<Services, Signer.Error>>();
   });
 
@@ -69,9 +68,13 @@ describe("types of delegation", () => {
       Signer.Authorizer | Transport.Transport
     >();
 
-    expectTypeOf(Delegation.of(Address.zero)).toEqualTypeOf<
+    expectTypeOf(Delegation.get(Address.zero)).toEqualTypeOf<
       Effect.Effect<Option.Option<Address.Address>, Transport.Error, Transport.Transport>
     >();
+    // @ts-expect-error options that name no contract check nothing
+    void Delegation.check(authorization, {});
+    // @ts-expect-error `Effect.forEach` gives an index: (each) => Delegation.check(each)
+    void Effect.forEach([authorization], Delegation.check);
     expectTypeOf(Delegation.check(authorization)).toEqualTypeOf<
       Effect.Effect<Address.Address, Delegation.Skipped | Transport.Error, Transport.Transport>
     >();
@@ -95,14 +98,15 @@ describe("types of delegation", () => {
     // each call has its `to`, as a function takes it
     const own: Delegation.Delegate = {
       address: Address.zero,
-      encode: (calls) => Fn.encode(run(calls)),
+      encode: (calls) => Fn.encodeCall(run(calls)),
     };
     expectTypeOf(own.encode).parameter(0).toEqualTypeOf<ReadonlyArray<Delegation.Execution>>();
     expectTypeOf(Delegation.batching).toBeCallableWith(own);
-    // it may fail to write what it is given. The ones of the library take what `Call.encode` gives
-    expectTypeOf(own.encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
+    // it may fail to write what it is given. The ones of the library take what `Call.encode` gives,
+    // and fail for a deployment
+    expectTypeOf(own.encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
     for (const { encode } of [Delegation.simple7702, Delegation.erc7821(Address.zero)]) {
-      expectTypeOf(encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex>>();
+      expectTypeOf(encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
       expectTypeOf(encode).parameter(0).toEqualTypeOf<ReadonlyArray<Call.Encoded>>();
     }
     const batching = key.pipe(Delegation.batching(own));

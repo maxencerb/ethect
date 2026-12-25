@@ -7,7 +7,7 @@ Builds one function from its human-readable signature.
 
 ## Usage
 
-```ts {6-8,14-16}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Fn, Transport } from "@ethect/core";
@@ -41,7 +41,7 @@ error: the errors of a contract come with the contract.
 
 A signature that uses a struct by its name takes the struct beside it, as its own signature.
 
-```ts {3-8,17,19}
+```ts
 import { Fn, type Address } from "@ethect/core";
 
 const fill = Fn.parse("function fill(Order order) payable returns (bool)", {
@@ -68,7 +68,7 @@ const call = (
 
 It does not compile, and neither does a signature that is not one of a function.
 
-```ts {5,8-12}
+```ts
 import { Fn } from "@ethect/core";
 
 // @ts-expect-error adress is not a type: it is no
@@ -120,7 +120,7 @@ use another of the list.
 
 - **A signature that does not parse does not compile**, and the message says why. When the
   program runs it gives a function whose every use fails with an
-  [`AbiError`](/reference/errors/abi-error/) that quotes the signature and says where it
+  [`AbiError`](/reference/abi/error/) that quotes the signature and says where it
   stops. It is a view: a read of it fails with that error, and nothing is sent. Nothing
   throws.
 - **The function is the one a definer builds by hand**: same signature, same selector, same
@@ -134,4 +134,4 @@ use another of the list.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a call of, or decoding what came back from, a function whose signature does not parse |
+| [`AbiError`](/reference/abi/error/) | encoding a call of, or decoding what came back from, a function whose signature does not parse |

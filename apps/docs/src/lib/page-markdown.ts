@@ -150,19 +150,19 @@ function maskInlineCode(text: string, spans: string[]): string {
   });
 }
 
-/** MDX ESM: an `import` / `export` at column 0 runs until the next blank line. */
+/**
+ * MDX ESM: an `import` or an `export` that opens a block runs until the next blank line. In the
+ * middle of a paragraph it is a word like another.
+ */
 function dropEsm(lines: string[]): string[] {
   const out: string[] = [];
   let inEsm = false;
+  let opens = true;
   for (const line of lines) {
-    if (inEsm) {
-      if (!isBlank(line)) continue;
-      inEsm = false;
-    } else if (/^(import|export)\s/.test(line)) {
-      inEsm = true;
-      continue;
-    }
-    out.push(line);
+    if (opens && /^(import|export)\s/.test(line)) inEsm = true;
+    opens = isBlank(line);
+    if (opens) inEsm = false;
+    if (!inEsm) out.push(line);
   }
   return out;
 }

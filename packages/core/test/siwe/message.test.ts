@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { createSiweMessage, parseSiweMessage } from "viem/siwe";
 import { Address } from "../../src/index.ts";
 import { Siwe } from "../../src/siwe.ts";
+import { cases } from "../harness/night.ts";
 import * as Vectors from "./vectors/index.ts";
 
 const alice = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2" as Address.Address;
@@ -46,16 +47,23 @@ const refusal = (text: string) =>
     onSuccess: () => "read" as const,
   });
 
-/** Whether the reference reads a text. It warns of an address with no checksum, and reads it. */
-const reference = (text: string): SiweMessage | undefined => {
+/** The reference warns on the console of an address with no checksum. */
+const quietly = <A>(run: () => A): A => {
   const { warn } = console;
   console.warn = () => {};
   try {
-    return new SiweMessage(text);
-  } catch {
-    return undefined;
+    return run();
   } finally {
     console.warn = warn;
+  }
+};
+
+/** What the reference reads a text as, when it does. */
+const reference = (text: string): SiweMessage | undefined => {
+  try {
+    return quietly(() => new SiweMessage(text));
+  } catch {
+    return undefined;
   }
 };
 
@@ -165,6 +173,57 @@ describe("Siwe.make", () => {
     }),
   );
 
+  it.effect("fails on a field that never came, or came as another kind of value", () =>
+    Effect.gen(function* () {
+      // What a page reads of an answer that is an error: `const { nonce } = await answer.json()`.
+      const answer = JSON.parse('{ "refused": "Too many requests", "at": "2026-01-31T12:00:00Z" }');
+      const never = yield* Effect.flip(Siwe.make({ ...least, nonce: answer.nonce }));
+      assert.strictEqual(
+        never.message,
+        "The nonce of a sign-in message is 8 letters and digits or more: got undefined",
+      );
+      const wrong: ReadonlyArray<readonly [Siwe.Malformed["field"], ReadonlyArray<unknown>]> = [
+        ["domain", [undefined, null, 1]],
+        ["address", [undefined, null, 1, ""]],
+        ["uri", [undefined, null, new URL("https://example.com")]],
+        [
+          "chainId",
+          [undefined, null, {}, "1", "01", 1n, [1], Symbol.iterator, 1.5, -1, Number.NaN],
+        ],
+        ["nonce", [undefined, null, 12_345_678, {}]],
+        ["statement", [1, {}]],
+        ["scheme", [1]],
+        ["requestId", [42]],
+        ["resources", ["https://example.com", [undefined], [1]]],
+        ["issuedAt", [answer.at, new Date()]],
+        ["expirationTime", [answer.at, new Date()]],
+        ["notBefore", [answer.at]],
+      ];
+      for (const [field, values] of wrong) {
+        for (const value of values) {
+          const error = yield* Effect.flip(Siwe.make({ ...least, [field]: value }));
+          assert.instanceOf(error, Siwe.Malformed);
+          assert.strictEqual(error.field, field, `${field} ${String(value)}`);
+        }
+      }
+    }),
+  );
+
+  it.effect("refuses an address whose checksum is wrong, and takes it in any other case", () =>
+    Effect.gen(function* () {
+      const checksummed = Address.checksum(alice);
+      const typo = checksummed.replace("C02a", "c02A") as Address.Address;
+      const error = yield* Effect.flip(Siwe.make({ ...least, address: typo }));
+      assert.strictEqual(error.field, "address");
+      const { text } = yield* Siwe.make(least);
+      const same = yield* Siwe.make({
+        ...least,
+        address: checksummed as string as Address.Address,
+      });
+      assert.strictEqual(same.text, text);
+    }),
+  );
+
   it.effect("says what the field is made of, and what it got", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Siwe.make({ ...least, domain: "https://example.com" }));
@@ -194,10 +253,52 @@ describe("Siwe.parse", () => {
     });
   });
 
-  // An address in lower case has no checksum to be wrong: the reference reads it too.
-  const read = ["address not EIP-55"];
-  it.each(Vectors.negative)("agrees with the reference on: %s", (name, text) => {
-    assert.strictEqual(refusal(text) === "read", read.includes(name));
+  it.each(Vectors.negative)("refuses the vector of the reference: %s", (_, text) => {
+    assert.notStrictEqual(refusal(text), "read");
+  });
+
+  it("refuses an address that is not in EIP-55, and says how it is written", () => {
+    const { text } = Effect.runSync(Siwe.make(least));
+    const own = Address.checksum(alice);
+    for (const other of [alice, `0x${alice.slice(2).toUpperCase()}`]) {
+      const refused = Result.getOrThrow(Result.flip(Siwe.parseResult(text.replace(own, other))));
+      assert.strictEqual(refused.field, "address");
+      assert.strictEqual(
+        refused.message,
+        `The address of a sign-in message is written with its EIP-55 checksum, ${own}: got "${other}"`,
+      );
+    }
+    // one whose checksum is all digits has a single form
+    const digits = `0x${"12".repeat(20)}` as Address.Address;
+    assert.strictEqual(
+      refusal(Effect.runSync(Siwe.make({ ...least, address: digits })).text),
+      "read",
+    );
+  });
+
+  it("reads what the usual libraries write, from an address of any case", () => {
+    const fields = {
+      domain: "example.com",
+      uri: "https://example.com/login",
+      version: "1",
+      chainId: 1,
+      nonce: "32891756",
+    } as const;
+    const issuedAt = new Date("2021-09-30T16:25:24Z");
+    for (const address of [alice, Address.checksum(alice)]) {
+      for (const said of [{}, { statement: "" }, { statement: "Sign in to Example." }]) {
+        const own = { ...fields, ...said, address };
+        const theirs = {
+          viem: createSiweMessage({ ...own, issuedAt }),
+          reference: quietly(() =>
+            new SiweMessage({ ...own, issuedAt: issuedAt.toISOString() }).prepareMessage(),
+          ),
+        };
+        for (const [library, text] of Object.entries(theirs)) {
+          assert.strictEqual(refusal(text), "read", `${library}: ${JSON.stringify(said)}`);
+        }
+      }
+    }
   });
 
   it("names the field, or the line", () => {
@@ -209,7 +310,9 @@ describe("Siwe.parse", () => {
     assert.strictEqual(change("Chain ID: 1", "Chain ID: 9007199254740993"), "chainId");
     assert.strictEqual(change(/Nonce: .*/, "Nonce: short"), "nonce");
     assert.strictEqual(change(/Issued At: .*/, "Issued At: 2021-02-30T00:00:00Z"), "issuedAt");
+    assert.strictEqual(change(/Issued At: .*/, "Issued At: 2016-12-31T23:59:60Z"), "issuedAt");
     assert.strictEqual(change("0xC02aaA", "0xC02aAA"), "address");
+    assert.strictEqual(change(/URI: .*/, "URI: https://example.com/^"), "uri");
     assert.strictEqual(change("URI: ", "URL: "), "message");
     assert.strictEqual(change(/$/, "\n"), "message");
     assert.strictEqual(change(/\n/g, "\r\n"), "message");
@@ -368,6 +471,6 @@ describe("Siwe, beside viem and the reference", () => {
         },
       );
     },
-    { arbitrary: { runs: 1_000 } },
+    { arbitrary: { runs: cases({ day: 100, night: 10_000 }) } },
   );
 });

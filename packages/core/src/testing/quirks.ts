@@ -733,6 +733,32 @@ export const connectingTwice = (
 export const batchesElsewhere = (profile: Profile | undefined): boolean =>
   profile?._tag === "Ambire";
 
+/**
+ * What becomes of a request its user has not answered when the page moves the wallet to another
+ * chain.
+ *
+ * | Wallet             | The open request                                       |
+ * | ------------------ | ------------------------------------------------------ |
+ * | Rabby, Ambire      | stays, and is sent on the chain it was made on         |
+ * | Rainbow            | stays, and is sent on the chain the wallet is on then  |
+ * | any other          | is refused with 4001                                   |
+ *
+ * The first two were seen in the wallets, over nodes that count what they are sent. MetaMask 13.61.1
+ * was seen to do another thing, which is not played here: it does not answer the switch while a
+ * request is open, and sends that one on the chain it was made on.
+ */
+export const whenMoved = (profile: Profile | undefined): "refused" | "stays" | "follows" => {
+  switch (profile?._tag) {
+    case "Rainbow":
+      return "follows";
+    case "Rabby":
+    case "Ambire":
+      return "stays";
+    default:
+      return "refused";
+  }
+};
+
 /** The code a method the wallet does not have is refused with. */
 export const missing = (profile: Profile | undefined): number =>
   // 4200 is that of EIP-1193, which none of them gives

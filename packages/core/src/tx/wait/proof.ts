@@ -15,12 +15,23 @@
  *     another one, or none               a reorg took it, or the node that gave the receipt is
  *                                        behind it. That receipt is forgotten, and the wait goes on.
  *                                        At 3 looks in a row, and for a minute → a TransportError
+ *
+ * a signer names what took the place of a handle's calls
+ *   its receipt                          eth_getTransactionReceipt. None: it proves nothing
+ *     not as deep as asked, or in a      the wait goes on
+ *     block that the chain does not have
+ *     as deep as asked, and a block is   → those calls are over
+ *     on top of its own
+ *     the same, in the last block        the wait goes on. That block is the last one for a
+ *                                        minute → those calls are over
+ *   the first time it says so            is its block final? eth_getBlockByNumber("finalized")
+ *     it is, and as deep as asked        → those calls are over. It is not asked again
  * ```
  *
  * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
  * mined after all. Receipts that all say a success ask for nothing.
  */
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import * as Lookout from "../../internal/lookout.ts";
@@ -28,7 +39,9 @@ import type * as Hash from "../../primitives/Hash.ts";
 import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { type Confirmations, isDeep, reachOf } from "./depth.ts";
 import { isKnown } from "./known.ts";
+import * as Receipts from "./receipts.ts";
 import { isSure, seen, UNREAD } from "./signs.ts";
 import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
@@ -51,6 +64,15 @@ const elsewhere = ({ transactionHash, blockNumber, blockHash }: Receipt.Receipt)
     reason: { _tag: "MalformedResponse", body: null },
     message: `The node says that the transaction ${transactionHash} is in the block ${blockHash}, and gives another block, or none, at its number, ${blockNumber}. It may be several nodes, one of which is behind: ask another node`,
   });
+
+/**
+ * Waits until the chain has the block of a receipt, for more than a slot of Ethereum: the node may be
+ * behind the one that gave it. Then it fails, as a reorg may have taken that block.
+ */
+export const placed = (receipt: Receipt.Receipt): Effect.Effect<void, Error, Transport> =>
+  Effect.flatMap(ask(getBlockByNumber(receipt.blockNumber, false)), (block) =>
+    block?.hash === receipt.blockHash ? Effect.void : Effect.fail(elsewhere(receipt)),
+  ).pipe(Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 3 }));
 
 /**
  * The transactions as they are when what they rest on holds. Otherwise those whose block the chain
@@ -88,4 +110,64 @@ export const proven: (
       return Effect.succeed({ ...tx, receipt: undefined, settled: false, fresh: false, misplaced });
     });
   },
+);
+
+/** Where a transaction is that took the place of other calls. */
+export type Place =
+  /** Not as deep as asked, or in a block that the chain does not have. */
+  | { readonly _tag: "shallow" }
+  /** As deep as asked, in the last block of the chain: this one. */
+  | { readonly _tag: "last"; readonly block: Hash.Hash }
+  /** As deep as asked, and a block is on top of its own. */
+  | { readonly _tag: "settled" };
+
+/** Where a transaction is. `undefined` when the node has no receipt of it. */
+export const placeOf: (
+  hash: Hash.Hash,
+  confirmations: Confirmations,
+) => Effect.Effect<Place | undefined, Error, Transport> = Effect.fnUntraced(
+  function* (hash, confirmations) {
+    const receipt = yield* Receipts.of(hash);
+    if (receipt === undefined) return undefined;
+    // at two blocks deep, the second one is on top of its own
+    const topped = typeof confirmations === "string" ? confirmations : 2;
+    const reach = yield* reachOf(topped);
+    if (!isDeep(confirmations, receipt, reach)) return { _tag: "shallow" };
+    const { blockHash, blockNumber } = receipt;
+    const block = yield* ask(getBlockByNumber(blockNumber, false));
+    if (block?.hash !== blockHash) return { _tag: "shallow" };
+    return isDeep(topped, receipt, reach)
+      ? { _tag: "settled" }
+      : { _tag: "last", block: blockHash };
+  },
+);
+
+/**
+ * Whether what took the place of other calls did so for good: in the chain, at or below its final
+ * block, and as deep as asked. Its signer then says it once. A node that cannot say proves nothing.
+ */
+export const isFinal: (
+  hash: Hash.Hash,
+  confirmations: Confirmations,
+) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
+  function* (hash, confirmations) {
+    const receipt = yield* Receipts.of(hash);
+    if (receipt === undefined) return false;
+    // what is final is "safe" too
+    const depth = typeof confirmations === "string" ? "finalized" : confirmations;
+    const [block, final, reach] = yield* Effect.all(
+      [
+        ask(getBlockByNumber(receipt.blockNumber, false)),
+        reachOf("finalized"),
+        depth === "finalized" ? Effect.undefined : reachOf(depth),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return (
+      block?.hash === receipt.blockHash &&
+      isDeep("finalized", receipt, final) &&
+      (depth === "finalized" || isDeep(depth, receipt, reach))
+    );
+  },
+  Effect.orElseSucceed(() => false),
 );

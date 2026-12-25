@@ -15,5 +15,8 @@ export const services = <R>(chain: Parameters<typeof Bundler.layer<R>>[0]) =>
 export const sent = (account: Account, calls: Calls) =>
   UserOperation.prepare(account, calls).pipe(
     Effect.flatMap((operation) => UserOperation.sign(account, operation)),
-    Effect.flatMap((operation) => UserOperation.send(account.entryPoint, operation)),
+    Effect.flatMap((operation) =>
+      UserOperation.pending(operation, { entryPoint: account.entryPoint, chainId: 8453 }),
+    ),
+    Effect.flatMap(UserOperation.send),
   );

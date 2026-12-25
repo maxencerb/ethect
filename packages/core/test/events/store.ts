@@ -15,21 +15,22 @@ export const random = (seed: number) => {
   };
 };
 
-/** The store of the guide, for pages with no confirmations and for pages with some. */
+/**
+ * A store that takes something out only when the page says that it replaces it: one that does not
+ * say so leaves the logs of both chains in it.
+ */
 export const storing = () => {
   let logs: ReadonlyArray<string> = [];
   let ends: ReadonlyArray<Ev.Cursor> = [];
   return {
     logs: () => logs,
     ends: () => ends,
-    save: ({ fromBlock, toBlock, hash, events }: Page, replaces = true) => {
-      const before = <A>(list: ReadonlyArray<A>, number: (each: A) => bigint) =>
-        replaces ? list.filter((each) => number(each) < fromBlock) : list;
+    save: ({ fromBlock, events, replaces, ends: last }: Page) => {
       logs = [
-        ...before(logs, (log) => BigInt(log.split(" ")[0]!)),
+        ...(replaces ? logs.filter((log) => BigInt(log.split(" ")[0]!) < fromBlock) : logs),
         ...events.map(({ log, value }) => `${log.blockNumber} ${log.blockHash} ${value}`),
       ];
-      ends = [...before(ends, (end) => end.toBlock), { toBlock, hash }].slice(-64);
+      ends = last;
     },
   };
 };
@@ -43,3 +44,34 @@ export const onChain = (node: MockNode.MockNode, to = Number(node.chain.at().num
       readonly data: string;
     }>
   ).map((log) => `${BigInt(log.blockNumber)} ${log.blockHash} ${BigInt(log.data)}`);
+
+/** Every log of the chain as it is, by its block and what it holds. */
+export const allOf = (node: MockNode.MockNode) =>
+  (
+    node.answer("eth_getLogs", [{ fromBlock: "0x0", toBlock: "latest" }]) as ReadonlyArray<{
+      readonly blockHash: string;
+      readonly data: string;
+    }>
+  ).map(({ blockHash, data }) => `${blockHash} ${BigInt(data)}`);
+
+/**
+ * What is wrong with what a watcher was given, read in order. Nothing, when each log that is
+ * taken back was there, each one that is given was not, and what is left is the chain.
+ */
+export const wrongIn = (
+  events: ReadonlyArray<Ev.Of<typeof Transfer>>,
+  chain: ReadonlyArray<string>,
+) => {
+  const wrong: Array<string> = [];
+  const there = new Set<string>();
+  for (const { log, value } of events) {
+    const key = `${log.blockHash} ${value}`;
+    if (log.removed ? !there.delete(key) : there.has(key)) {
+      wrong.push(`${log.removed ? "took back" : "gave"} ${value}@${log.blockNumber} twice`);
+    }
+    if (!log.removed) there.add(key);
+  }
+  for (const key of chain) if (!there.delete(key)) wrong.push(`missed ${key}`);
+  for (const key of there) wrong.push(`never took back ${key}`);
+  return wrong;
+};

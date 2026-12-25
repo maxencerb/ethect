@@ -1,10 +1,11 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect } from "effect";
 import {
-  AbiError,
+  Abi,
   Address,
   Blob,
   Delegation,
+  Ev,
   Revert,
   RpcError,
   Signer,
@@ -33,7 +34,7 @@ const lookFor = ". It may have gone through, or still do: look in the wallet bef
 /** Every failure of the library: its tag, and the message it has. */
 const failures = [
   [
-    new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
+    new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
     "AbiError",
     "uint8 takes 0 to 255, got 256",
   ],
@@ -121,11 +122,21 @@ const failures = [
   [
     new Tx.Dropped({
       reason: { _tag: "Replaced" },
+      replacedBy: other,
+      handle: { kind: "erc4337", id: hash },
+      receipts: [],
+    }),
+    "TxDropped",
+    `What was submitted (erc4337 ${hash}) will not be mined: another one took its place, in the transaction ${other}`,
+  ],
+  [
+    new Tx.Dropped({
+      reason: { _tag: "Replaced" },
       handle: { kind: "eip4337", id: hash },
       receipts: [],
     }),
     "TxDropped",
-    `What was submitted (eip4337 ${hash}) will not be mined: something else took its nonce, or its time is over`,
+    `What was submitted (eip4337 ${hash}) will not be mined: something else took its place, or its time is over`,
   ],
   [
     new Tx.Lost({ reason: { _tag: "UnknownTransaction" }, transaction: hash, receipts: [] }),
@@ -177,6 +188,34 @@ const failures = [
     "TxLost",
     `The signer cannot say where the batch stands: The wallet has no such batch${lookFor}`,
   ],
+  // who has a smart account may have no wallet to look in
+  ...(
+    [
+      [
+        "{}",
+        "To never pay twice, send the same one again, with UserOperation.send(pending): it runs once",
+      ],
+      [undefined, "look at what the account did before you send again"],
+    ] as const
+  ).map(
+    ([signed, advice]) =>
+      [
+        new Tx.Lost({
+          reason: { _tag: "UnknownBatch" },
+          pending: {
+            _tag: "Handle",
+            kind: "erc4337",
+            id: hash,
+            from: Address.zero,
+            chainId: 1,
+            ...(signed && { signed }),
+          },
+          receipts: [],
+        }),
+        "TxLost",
+        `The signer cannot say where the operation stands. It may still run${signed ? ". " : ": "}${advice}`,
+      ] as const,
+  ),
   [
     new Tx.Unsupported({
       reason: { _tag: "Atomic" },
@@ -213,6 +252,11 @@ const failures = [
     "TransportUnknownChain",
     "No transport was given for chain 10",
   ],
+  [
+    new Ev.Replaced({ message: "None of the pages saved is on this chain any more" }),
+    "EvReplaced",
+    "None of the pages saved is on this chain any more",
+  ],
 ] as const;
 
 describe("failures", () => {
@@ -248,7 +292,7 @@ describe("failures", () => {
           | Tx.Unsupported
           | Tx.NoContract
           | Tx.Partial
-          | AbiError.AbiError
+          | Abi.Error
           | Signer.Error
           | Transport.Error
         >

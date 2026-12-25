@@ -45,7 +45,7 @@ describe("Err.make", () => {
     );
     assert.strictEqual(InsufficientBalance.selector, "0xe450d38c");
     assert.strictEqual(insufficient.slice(0, 10), InsufficientBalance.selector);
-    class Unauthorized extends Err.make("Unauthorized", {}) {}
+    class Unauthorized extends Err.make("Unauthorized") {}
     assert.strictEqual(Unauthorized.signature, "Unauthorized()");
     // a class of one's own on top of an error is known by the same
     class Mine extends InsufficientBalance {}
@@ -57,8 +57,8 @@ describe("Err.make", () => {
       new InsufficientBalance({ sender: alice, balance: 0n, needed: 1n }).message,
       `ERC20InsufficientBalance(sender: ${alice}, balance: 0, needed: 1)`,
     );
-    class Unauthorized extends Err.make("Unauthorized", {}) {}
-    assert.strictEqual(new Unauthorized({}).message, "Unauthorized()");
+    class Unauthorized extends Err.make("Unauthorized") {}
+    assert.strictEqual(new Unauthorized().message, "Unauthorized()");
     class Rejected extends Err.make("Rejected", {
       order: Abi.struct({ maker: Abi.address, amount: Abi.uint256 }),
       path: Abi.array(Abi.uint24),
@@ -244,7 +244,7 @@ describe("Err.decode", () => {
     ] as const;
     for (const [abi, contract, errorName, args] of cases) {
       const data = encodeErrorResult({ abi, errorName, args } as never);
-      const errors = Object.values(contract).filter(Err.is);
+      const errors = Object.values(contract).filter(Err.isErr);
       const decoded = Err.decode(errors, data) as { readonly _tag: string };
       const expected = decodeErrorResult({ abi, data });
       assert.strictEqual(decoded._tag, expected.errorName);
@@ -367,7 +367,7 @@ describe("Err.of", () => {
     ];
     const errors = Err.of(calls);
     // those of the token, then those the vault adds to them
-    const declared = [...Object.values(Token), ...Object.values(Vault)].filter(Err.is);
+    const declared = [...Object.values(Token), ...Object.values(Vault)].filter(Err.isErr);
     assert.deepStrictEqual<ReadonlyArray<unknown>>(
       errors,
       declared.filter((error, index, all) => all.indexOf(error) === index),
@@ -394,5 +394,28 @@ describe("Err.of", () => {
     const error = Err.decode(errors, data);
     assert.instanceOf(error, ExceededMaxDeposit);
     assert.strictEqual(error._tag === "ERC4626ExceededMaxDeposit" && error.max, 100n);
+  });
+});
+
+describe("what a contract gave, in a message", () => {
+  const LONG = `0xdeadbeef${"ab".repeat(100_000)}` as Hex.Hex;
+
+  it("is cut when it is long, and whole in the error", () => {
+    const unknown = Err.decode([], LONG);
+    assert.instanceOf(unknown, Revert.Unknown);
+    assert.strictEqual(unknown.data, LONG);
+    assert.strictEqual(
+      unknown.message,
+      `Reverted with data no declared error matches: ${LONG.slice(0, 1033)}…`,
+    );
+    const Failed = Err.make("CallFailed", { index: Abi.uint256, reason: Abi.bytes });
+    const failed = new Failed({ index: 2n, reason: LONG });
+    assert.strictEqual(failed.reason, LONG);
+    assert.strictEqual(failed.message, `CallFailed(index: 2, reason: ${LONG.slice(0, 1033)}…)`);
+  });
+
+  it("is whole up to sixteen words", () => {
+    const data = `0xdeadbeef${"ab".repeat(512)}` as Hex.Hex;
+    assert.isTrue(Err.decode([], data).message.endsWith(` ${data}`));
   });
 });

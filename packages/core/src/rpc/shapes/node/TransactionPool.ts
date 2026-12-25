@@ -5,9 +5,8 @@
  */
 import { Schema } from "effect";
 import * as Address from "../../../primitives/Address.ts";
-import * as Quantity from "../../../primitives/Quantity.ts";
 import * as Transaction from "../chain/Transaction.ts";
-import { record } from "../../../internal/schema.ts";
+import { count, record } from "../../../internal/schema.ts";
 
 const parts = <S extends Schema.Top>(part: S) => Schema.Struct({ pending: part, queued: part });
 const bySender = <S extends Schema.Top>(value: S) => record(Address.wireSchema, value);
@@ -15,15 +14,18 @@ const bySender = <S extends Schema.Top>(value: S) => record(Address.wireSchema, 
 const byNonce = <S extends Schema.Top>(value: S) => Schema.Record(Schema.String, value);
 
 /** How many transactions each part of the pool holds. */
-export const statusSchema = parts(Quantity.numberSchema);
+export const statusSchema = parts(count);
+/** How many transactions each part of the pool holds. */
 export type Status = typeof statusSchema.Type;
 
 /** The transactions of one sender, by nonce. */
 export const fromSchema = parts(byNonce(Transaction.schema));
+/** The transactions of one sender, by nonce. */
 export type From = typeof fromSchema.Type;
 
 /** Every transaction in the pool, by sender then by nonce. */
 export const schema = parts(bySender(byNonce(Transaction.schema)));
+/** Every transaction in the pool, by sender then by nonce. */
 export type TransactionPool = typeof schema.Type;
 
 /**
@@ -31,4 +33,8 @@ export type TransactionPool = typeof schema.Type;
  * `<to>: <value> wei + <gas> gas × <gas price> wei`.
  */
 export const inspectSchema = parts(bySender(byNonce(Schema.String)));
+/**
+ * Every transaction in the pool as a line of text, by sender then by nonce: `<to>: <value> wei +
+ * <gas> gas × <gas price> wei`.
+ */
 export type Inspect = typeof inspectSchema.Type;

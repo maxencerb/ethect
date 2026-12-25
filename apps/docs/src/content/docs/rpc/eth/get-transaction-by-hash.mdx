@@ -7,7 +7,7 @@ Returns a transaction by its hash, pending or mined, or `null` when the node doe
 
 ## Usage
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -33,7 +33,7 @@ transport out.
 
 A pending transaction has no place in the chain yet: its `blockNumber` is `null`.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -52,7 +52,7 @@ const state = Effect.gen(function* () {
 
 The result is a union of transaction types. Compare `type` to reach the fields of one.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
@@ -75,7 +75,7 @@ The [`Transaction`](/rpc/types/transaction/) page lists the fields of every type
 A transaction that creates a contract has no recipient: `to` is `null`, and `input` is the
 code that ran to create it.
 
-```ts {9}
+```ts
 import { Effect } from "effect";
 import { type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -107,7 +107,7 @@ hash.
 
 The hash of the transaction: 32 bytes of hex.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 

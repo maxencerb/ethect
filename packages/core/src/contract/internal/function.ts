@@ -17,6 +17,7 @@ import * as Hex from "../../primitives/Hex.ts";
 import type * as Err from "../Err.ts";
 import type * as Fn from "../Fn.ts";
 import { fieldsOf, named, refusalOf, valuesOf } from "./fields.ts";
+import type { Signature } from "./signature.ts";
 
 /** The key under which a function holds its definition. */
 export const TypeId = "~@ethect/core/Fn";
@@ -120,6 +121,8 @@ export interface Rules {
  * the definition it holds.
  */
 export interface Definition<out F = unknown> {
+  /** What a node knows it by. A constructor has none a node knows: its bytecode is in its place. */
+  readonly known: Pick<Signature, "text" | "selector">;
   /** The types of its arguments, in order. */
   readonly inputs: ReadonlyArray<Type<any, F>>;
   readonly outputs: Outputs<F>;
@@ -146,6 +149,17 @@ export const one = (type: Type<any, any>): Outputs => ({
   values: (value) => [value],
   refused: undefined,
 });
+
+/** Returned values by their place, a single one too. None in an empty list. */
+export const listed = (types: ReadonlyArray<Type<any, any>>): Outputs =>
+  types.length === 0
+    ? nothing
+    : {
+        types,
+        result: (values) => values,
+        values: (result) => (Array.isArray(result) ? result : []),
+        refused: undefined,
+      };
 
 /** Several returned values, by name. */
 export const several = (outputs: Written): Outputs => {

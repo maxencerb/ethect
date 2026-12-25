@@ -8,7 +8,7 @@ by event.
 
 ## Usage
 
-```ts {8-9}
+```ts
 import { Effect } from "effect";
 import { Erc4626, Ev, type Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -31,7 +31,7 @@ left out.
 Give an array of events. The result follows the order of the logs, and `_tag` tells the events
 apart.
 
-```ts {7,9}
+```ts
 import { type Address, Erc4626, Ev, type Tx } from "@ethect/core";
 
 const { Deposit, Transfer } = Erc4626;
@@ -53,7 +53,7 @@ const told = (vault: Address.Address, receipt: Tx.Receipt) => {
 
 Give a record. The result has the same keys, each with the logs of its event.
 
-```ts {6-7}
+```ts
 import { Erc4626, Ev, type Tx } from "@ethect/core";
 
 const { Deposit, Transfer } = Erc4626;
@@ -73,7 +73,7 @@ const sorted = (receipt: Tx.Receipt) => {
 `Ev.Of<typeof Deposit>` is one of what `Ev.decode` gives, with its fields and its `log`. Name it for
 a function, a prop or a row of a table.
 
-```ts {5}
+```ts
 import { Erc4626, Ev } from "@ethect/core";
 
 const { Deposit } = Erc4626;
@@ -92,7 +92,7 @@ ERC-20 and ERC-721 both declare `Transfer(address,address,uint256)`, so their lo
 same first topic. They differ by how many fields are indexed, which is how many topics a log
 has after the first.
 
-```ts {6}
+```ts
 import { Erc20, Erc721, Ev, type Tx } from "@ethect/core";
 
 // two topics after the first: an amount,

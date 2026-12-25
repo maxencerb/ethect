@@ -10,7 +10,7 @@ It checks no signature and no rule of yours: [`Siwe.verify`](/reference/siwe/ver
 
 ## Usage
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -27,7 +27,7 @@ const chainOf = (signed: Siwe.Signed) =>
 The same reading as a `Result`, for code that is not inside an `Effect`: a component that shows
 a message, a test.
 
-```ts {4}
+```ts
 import { Result } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -40,6 +40,11 @@ const isSignIn = (text: string) => Result.isSuccess(Siwe.parseResult(text));
 | --- | --- |
 | `parse(text)` | `Effect<Siwe.Message, Siwe.Malformed>` |
 | `parseResult(text)` | `Result<Siwe.Message, Siwe.Malformed>` |
+
+:::caution[A contract is an account of one chain]
+The text is not verified yet: its sender chose the chain. The same address on another chain can be
+someone else's. Accept the chains you name, and keep `chainId` in the session beside the address.
+:::
 
 ## Message
 
@@ -56,10 +61,11 @@ A message is also fields to make another with: `Siwe.make({ ...message, nonce })
 ## Behavior
 
 - **Strict.** One more space, one more line, or `\r\n`, and the text is refused.
-- **Same rules as the reference parser**, `@signinwithethereum/siwe`, but for one: a domain with
-  no host, such as `user@`, is refused.
+- **An address is in its EIP-55 form**, with the checksum in its case. In lower case, some wallets do
+  not know the text as a sign-in, and do not warn on another site. The failure says how to write it.
+- **It refuses a little more than the reference parser**, `@signinwithethereum/siwe`: an address in one
+  case, a domain with no host, such as `user@`, and a chain id above 2<sup>53</sup> − 1.
 - **A text has 65,536 characters at most.** A longer one is refused before it is read.
-- **A wrong checksum is refused.** An address all in lowercase has none, and is read.
 - **A time is a moment.** `2026-01-31T14:00:00+02:00` is read as noon in UTC. `text` keeps how
   it was written.
 - **A date the calendar does not have is refused**, such as February 30th.

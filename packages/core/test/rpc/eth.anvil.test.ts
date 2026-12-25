@@ -178,19 +178,6 @@ anvil("eth: execution", (it) => {
     }),
   );
 
-  it.effect("applies state and block overrides to a call", () =>
-    Effect.gen(function* () {
-      const [from, to] = yield* Eth.accounts();
-      // the contract's code, planted on an account that has none
-      const contract = yield* Contract.deploy(from!);
-      const code = yield* Eth.getCode(contract, "latest");
-      const result = yield* Eth.call({ to: to!, data: Contract.word(9) }, "latest", {
-        [to!]: { code, balance: 1n },
-      });
-      assert.strictEqual(result, Contract.word(9));
-    }),
-  );
-
   it.effect("applies every field of a state override and of a block override", () =>
     Effect.gen(function* () {
       const [from, to] = yield* Eth.accounts();

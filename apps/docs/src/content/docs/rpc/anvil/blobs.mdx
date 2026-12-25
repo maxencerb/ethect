@@ -21,7 +21,7 @@ give the data back.
 Returns a blob by its versioned hash, as listed in the `blobVersionedHashes` of an EIP-4844
 transaction.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -44,7 +44,7 @@ const firstBlob = (hash: `0x${string}`) =>
 
 Returns the blobs a transaction carried.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";

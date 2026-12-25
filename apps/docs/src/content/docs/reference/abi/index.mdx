@@ -8,7 +8,7 @@ functions that check a value and write it, with no Schema and no effect inside. 
 events and errors are defined with these types, and a whole contract can come from signatures
 or from a JSON ABI.
 
-```ts {6-11,22-25}
+```ts
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
@@ -50,7 +50,7 @@ const program = Effect.gen(function* () {
 | [`Abi.tuple(items)`](/reference/abi/tuple/) | function | Unnamed components, as a readonly tuple. |
 | [`Abi.struct(fields)`](/reference/abi/struct/) | function | Named components, as a readonly object. The fields are in the order they are written. |
 | [`Abi.Class<Self>(name)(fields)`](/reference/abi/class/) | function | A struct as a class, to add methods to. |
-| [`Abi.oneOf(first, ...more)`](/reference/abi/one-of/) | function | One value, several encodings: decodes with the first of its types the bytes fit, encodes with the first. |
+| [`Abi.oneOf([first, ...more])`](/reference/abi/one-of/) | function | One value, several encodings: decodes with the first of its types the bytes fit, encodes with the first. |
 | [`Abi.indexed(type, stored?)`](/reference/abi/indexed/) | function | Marks an event field as stored in a topic: it can be filtered on. A reference type is stored as its hash. |
 | [`Abi.map({ decode, encode })`](#abimap) | function | A type of your own, stored as another type is, by two plain functions. |
 | [`Abi.mapOrFail({ decode, encode })`](#abimaporfail) | function | The same, for a conversion that can refuse a value: each function gives a `Result`, and the type fails with its error. |
@@ -59,7 +59,9 @@ const program = Effect.gen(function* () {
 | [`Abi.encode(type, value)`](/reference/abi/encode/) | function | The ABI encoding of a value, or of several: `abi.encode`. |
 | [`Abi.encodeResult(type, value)`](/reference/abi/encode/#encoderesult) | function | The same, as a `Result`. |
 | [`Abi.encodePacked(types, values)`](/reference/abi/encode-packed/) | function | Values packed with no padding: `abi.encodePacked`. |
+| [`Abi.encodePackedResult(types, values)`](/reference/abi/encode-packed/#encodepackedresult) | function | The same, as a `Result`. |
 | [`Abi.decode(type, data)`](/reference/abi/decode/) | function | The value that ABI-encoded bytes hold, or the values: `abi.decode`. |
+| [`Abi.decodeResult(type, data)`](/reference/abi/decode/#decoderesult) | function | The same, as a `Result`. |
 | [`Abi.parse(signatures)`](/reference/abi/parse/) | function | A [`Contract`](/reference/contract/) from human-readable signatures. |
 | [`Abi.fromJson(abi)`](/reference/abi/from-json/) | function | A [`Contract`](/reference/contract/) from a JSON ABI, typed when it is declared `as const`. |
 | [`Abi.FromJson<Json>`](/reference/abi/from-json/#returns) | type | The contract `Abi.fromJson` gives for a JSON ABI of type `Json`. |
@@ -69,10 +71,10 @@ const program = Effect.gen(function* () {
 | [`Abi.Value`](#a-type-is-a-codec) | type | The plain value the ABI stores, which every type encodes to: a `bigint`, a `boolean`, a `string`, or a list or an object of them. |
 | [`Abi.Fields`](/reference/abi/struct/#fields) | type | Types by name: the fields of a struct, an event or an error. |
 
-Encoding and decoding fail with an [`AbiError`](/reference/errors/abi-error/), as a value, and
+Encoding and decoding fail with an [`AbiError`](/reference/abi/error/), as a value, and
 a type of your own made with `Abi.mapOrFail` with its own error beside it. Nothing here asks a
-node, and nothing here throws, except a function of your own that throws inside
-[`Abi.encodeResult`](/reference/abi/encode/#encoderesult).
+node, and nothing here throws, except a function of your own that throws inside one of the three
+that give a `Result`, as [`Abi.encodeResult`](/reference/abi/encode/#encoderesult) does.
 
 ## A type is a codec
 
@@ -126,7 +128,7 @@ Two plain functions: `decode` makes your value of what the type decodes to, `enc
 what it encodes. Here an amount of USDC, stored as a `uint256` of its smallest unit, is used as
 a decimal.
 
-```ts {5-9}
+```ts
 import { BigDecimal, Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -147,7 +149,7 @@ const program = Effect.gen(function* () {
 ```
 
 - **The stored type still checks.** An amount of `-1` fails to encode with an
-  [`AbiError`](/reference/errors/abi-error/): `-1000000` is not a `uint256`.
+  [`AbiError`](/reference/abi/error/): `-1000000` is not a `uint256`.
 - **A function that throws is a defect.** As everywhere in Effect, the effect that encodes or
   decodes dies with what was thrown: it does not fail with an `AbiError`. A conversion that
   can refuse a value is `Abi.mapOrFail`.
@@ -161,7 +163,7 @@ Each function gives a `Result`: the value, or an error of yours. Encoding or dec
 it refuses fails with that error, beside an `AbiError` and not inside it, and the type says
 so: `Abi.Type<B, E>`.
 
-```ts {9-17}
+```ts
 import { Data, Result } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -185,7 +187,7 @@ Every struct, tuple, array, function, event and error built on such a type carri
 and so does everything that encodes or decodes one: a read fails with it among its errors, and
 `Effect.catchTag` catches it.
 
-```ts {18-21,23,29-31}
+```ts
 import { Data, Effect, Result } from "effect";
 import { Abi, Fn, type Address, type _ } from "@ethect/core";
 
@@ -205,10 +207,10 @@ const Percent = Abi.uint16.pipe(
 
 const quote = Fn.view<[fee: _]>()("quote", {
   inputs: [Percent],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
-const data = Fn.encode(quote(120)); // Effect<Hex, AbiError | OverHundred>
+const data = Fn.encodeCall(quote(120)); // Effect<Hex, AbiError | OverHundred>
 
 const read = (pool: Address.Address) =>
   quote(120)
@@ -240,7 +242,7 @@ encoded side the plain ABI value. It is built the first time you ask for it, the
 type goes wherever a schema goes: in a `Schema.Struct` of your own, in a form, in a property
 test.
 
-```ts {5-9}
+```ts
 import { Schema } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -256,7 +258,7 @@ const Pool = Schema.Struct({
 brand, a check or a transformation of Schema is then a Solidity type, laid out as the type it
 is built on.
 
-```ts {5-9,14-16,25-32}
+```ts
 import { type Brand, Schema, SchemaGetter } from "effect";
 import { Abi } from "@ethect/core";
 

@@ -1,0 +1,460 @@
+---
+title: Tx.sendOnce
+description: Sends calls once under a key. A double click, a reload, a second tab or a crash asks for no second signature. What was sent under the key is waited for.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Sends calls once under a key, and waits for them as [`Tx.send`](/reference/tx/send/) does. When something
+was sent under the key already, nothing is signed: that is waited for.
+
+The key names the payment, an invoice or an order. [`Tx.Once`](#txonce) says where it is kept. When you give
+no fees, their last digits [come from the key](#two-payments-alike).
+
+## Usage
+
+```ts title="pay.ts"
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+export const pay = (
+  invoice: string,
+  usdc: Address.Address,
+  shop: Address.Address,
+) =>
+  Tx.sendOnce(Erc20(usdc).transfer(shop, 25_000_000n), {
+    key: `invoice-${invoice}`,
+  });
+```
+
+In a page, `Tx.Once.page` is all it takes. Build the runtime once, for the whole page.
+
+```ts title="runtime.ts"
+import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Transport, Tx, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const App = Connection.page({ wallets: Wallets.browser }).pipe(
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.merge(Tx.Once.page),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+export const runtime = ManagedRuntime.make(App);
+```
+
+### Show the hash
+
+`onSent` has what was sent before it is in a block. It is under the key by then.
+
+```ts title="payout.ts"
+import { Effect } from "effect";
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+export const payout = (
+  id: string,
+  usdc: Address.Address,
+  to: Address.Address,
+  amount: bigint,
+) =>
+  Tx.sendOnce(Erc20(usdc).transfer(to, amount), {
+    key: `payout-${id}`,
+    onSent: (sent) => Effect.log(`${id} is on its way`, Tx.toJson(sent)),
+  });
+```
+
+A program that starts again and finds the payment under the key runs `onSent` again.
+
+### After a reload
+
+Call it again with the same key. What it does depends on how far the last visit went.
+
+| The last visit | What a call does |
+| --- | --- |
+| sent nothing | asks the signer, and keeps its answer before the wait |
+| sent it | waits for it. Nothing is signed |
+| closed while the wallet was asking | fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `Unanswered` |
+| closed while a batch or a Safe was asked | waits for that. What it is was kept before it left |
+| closed while a smart account was asked | waits for the operation, and gives it again when the bundler has it not |
+| stopped while a key of the program signed | sends it, once |
+
+### A prompt that outlives the call
+
+A time limit, or a component that is taken away, ends the call and not the prompt of the wallet. While the
+page is still there, what the person answers then is kept as well.
+
+| They answer late | The next call |
+| --- | --- |
+| yes | gives the receipts. Nothing is signed |
+| no, or the wallet says that it would revert | asks the wallet again |
+| nothing yet | fails with a `Tx.Lost` `Unanswered`. For a batch, asks the wallet what became of it |
+
+- **Over [WalletConnect](/walletconnect/), a `timeout` ends the request too.** The wallet is told the limit, and
+  what it answers later is not heard: the key stays until `Tx.forget`.
+- **The wallet has to be asked for these calls itself.** What one answers that pays for a
+  [Safe](/reference/safe/signer/), or that a signer of your own asks, is not kept.
+
+### A request that its server stopped
+
+Cloudflare Workers stop what a request had asked once its visitor leaves. With one runtime for all
+requests, a call that waits for that one, with the same key, notices after seven seconds. It then goes on
+as [after a reload](#after-a-reload): what was sent is waited for, and is not signed again.
+
+### Other calls under the key
+
+One key is one payment. Other calls under it are not sent, and fail with a
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `OtherCalls`. Its `sent` is what was sent, and
+`Tx.wait` takes it.
+
+A call that holds a date is another call at each click. Take a deadline from the order, and not from
+the clock: the call is then the same after a reload.
+
+```ts title="swap.ts"
+import { type Address, Fn, Tx } from "@ethect/core";
+
+const swap = Fn.parse("function swap(uint256 amount, uint256 deadline)");
+
+interface Order {
+  readonly id: string;
+  readonly amount: bigint;
+  /** When it was made, in seconds. */
+  readonly madeAt: bigint;
+}
+
+export const fill = (router: Address.Address, order: Order) =>
+  Tx.sendOnce(
+    { to: router, data: swap(order.amount, order.madeAt + 3600n) },
+    { key: `order-${order.id}` },
+  );
+```
+
+## Tx.Once
+
+The service that keeps what was sent, and says who may write it. Give one of its layers.
+
+| Layer | Use | A second one that comes at the same time |
+| --- | --- | --- |
+| [`Tx.Once.page`](#txoncepage) | a page | waits, in every tab of the site |
+| [`Tx.Once.stored`](#txoncestored) | one process, over a `KeyValueStore` | waits, in this process |
+| [`Tx.Once.make(steps)`](#txoncemake) | several servers, over a table | takes what the other one sent |
+
+What is under a key is only written over, or removed, by whoever wrote or read it. A wait that ends
+late never touches a payment that was made since.
+
+### Tx.Once.page
+
+`localStorage`, and a lock of the browser that the tabs of a site share. While the wallet asks in one
+tab, a second one waits. A tab that closes lets the other go on.
+
+Two runtimes of one page share that lock too. A double click is one signature in both cases.
+
+Where the browser refuses its storage, or has no `navigator.locks`, a send fails with a
+[`Tx.OnceError`](#txonceerror) before anything is signed. A browser gives locks to a page over HTTPS, and
+to `localhost`.
+
+### Tx.Once.stored
+
+Over the `KeyValueStore` of Effect: `KeyValueStore.layerFileSystem(directory)` is a folder.
+
+```ts
+import { Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Tx } from "@ethect/core";
+
+const Payments = Tx.Once.stored.pipe(
+  Layer.provide(KeyValueStore.layerFileSystem("./payments")),
+);
+```
+
+It is for one process. A `KeyValueStore` reads and writes in two steps, so two processes over one store
+could both pay.
+
+### Tx.Once.make
+
+Two steps over a store that your servers share. Each is one step of that store.
+
+```ts title="payments.ts"
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { Tx } from "@ethect/core";
+
+// create table payments (key text primary key, sent text not null)
+export const Payments = Tx.Once.make({
+  claim: Effect.fnUntraced(function* (key, text) {
+    const sql = yield* SqlClient.SqlClient;
+    // gives the row that is there: the new one, or the one that was
+    const [row] = yield* sql<{ sent: string }>`
+      insert into payments (key, sent) values (${key}, ${text})
+      on conflict (key) do update set key = payments.key
+      returning sent`;
+    return row?.sent;
+  }),
+  swap: Effect.fnUntraced(function* (key, was, text) {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* text === undefined
+      ? sql`delete from payments where key = ${key} and sent = ${was} returning key`
+      : sql`update payments set sent = ${text} where key = ${key} and sent = ${was} returning key`;
+    return rows.length === 1;
+  }),
+});
+```
+
+| Step | What it does | What it gives |
+| --- | --- | --- |
+| `claim(key, text)` | writes `text` when nothing is under the key | what was there. Nothing, or `text` itself, when it wrote |
+| `swap(key, was, text)` | puts `text` in the place of `was`. Removes `was` when `text` is `undefined` | whether `was` was there |
+
+- **Two that come at once: one writes.** A `select`, then an `insert`, are two steps, and both could
+  pay.
+- **Read where you write.** A replica that is behind says that nothing was paid.
+- **What the steps need, the layer needs.** What they fail with is the `cause` of a `Tx.OnceError`.
+- **What is kept can be sent.** With a key of the program, the row has the signed bytes. Whoever reads
+  them can send that payment, and can change nothing in it.
+
+## Tx.forget
+
+`Tx.forget(key)` frees a key when nobody knows whether anything was sent under it. It is for the button
+"It is not in my wallet".
+
+```ts title="again.ts"
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { pay } from "./pay";
+
+/** A person looked in their wallet, and the payment is not there. */
+export const payAgain = (
+  invoice: string,
+  usdc: Address.Address,
+  shop: Address.Address,
+) => Effect.andThen(Tx.forget(`invoice-${invoice}`), pay(invoice, usdc, shop));
+```
+
+| Under the key | What it does |
+| --- | --- |
+| a wallet was asked, and its answer was not kept | frees the key: the next call signs |
+| a wallet is being asked now, here or in another tab | waits for its answer. What was sent stays |
+| a wallet was asked, and a time limit or an interruption ended the call | frees the key at once. The prompt may still be open: close it first |
+| what was sent | leaves it. [`Tx.cancel`](/reference/tx/speed-up/#txcancel) takes its place |
+| what [reverted from a Safe](#from-a-safe-that-another-account-pays-for), and can still run | leaves it. The next call asks the Safe first, and needs nobody |
+
+**Over `Tx.Once.make`, nobody waits.** There, only a person who looked in the wallet may call it, and
+after its window is closed. A server that signs with its own key never needs it.
+
+Some senders need it less often: a batch of a wallet, a [Safe](/reference/safe/signer/) and a
+[smart account](/reference/erc4337/smart-account/signer/) name what they send before it leaves. The
+name is kept by then, and the next call asks what became of it. A `Tx.Lost` has it as its `pending`.
+**In a Safe of several owners, look in its queue** before you free the key: what waits there can still be
+executed.
+
+Once a batch gave its receipts, their transactions are kept too. The same receipts come from the node when
+the wallet forgot its batch, or when another one is connected.
+
+## When the key is free again
+
+| How it ended | The key |
+| --- | --- |
+| nothing was sent: refused in the wallet, or it would revert | free |
+| refused in the wallet once the call was over, and the page is still there | free |
+| interrupted before anybody was asked: a page that is left, a component that is taken away | free |
+| all of it reverted, or [was dropped](/reference/tx/failures/#txdropped) | free |
+| the calls of a [smart account](/reference/erc4337/smart-account/) or of a Safe reverted, in a transaction that is a success | free |
+| a batch of an account that [lost its code](/reference/tx/failures/#txreverted) before it was mined: it ran nothing | free |
+| it reverted, from a [Safe that another account pays for](#from-a-safe-that-another-account-pays-for) | stays: the next call asks the Safe first |
+| a receipt | stays: the same call gives the same receipt |
+| a list of calls, where one was made and one reverted | stays |
+| `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
+
+**A signer of your own is asked from the moment it is called.** When it asks one of these first, and pays in
+another way once that one refused, the key stays if it is interrupted there: it may have paid.
+
+A key that stays is a few hundred bytes. Remove it from your store when your own data says that the
+invoice is paid.
+
+### From a Safe that another account pays for
+
+The owner signs, and another account sends. When that transaction reverts, `Tx.sendOnce` fails with a
+`Tx.Reverted`. The owner's signature is in it, and
+[anyone can execute it later](/reference/safe/signer/#the-nonce). So the key keeps it, and the next call with
+the same calls asks the Safe first:
+
+| What the Safe says | What the next call does |
+| --- | --- |
+| somebody executed it | gives its receipts. Nothing is signed |
+| its nonce is free | sends the same transaction of the Safe again, at the same nonce. Only one can run |
+| another transaction took its nonce, 10 blocks ago or more | signs anew, at the next nonce |
+| nobody can say yet, or the Safe cannot be asked | fails with a `Tx.Lost`. Nothing is signed: call it again later |
+
+It is the same when you gave the nonce yourself.
+
+Other calls under the key fail, as after a payment. To pay something else in its place, take another key and
+[the same nonce](/reference/safe/signer/#the-nonce): only one of the two can run.
+
+## A server that stopped
+
+With a key of the program, what is signed is kept before it leaves. A server that was killed calls
+`Tx.sendOnce` again with the same key. It finds its payment by the hash, and sends the same bytes again when
+the node does not have them.
+
+```ts title="start.ts"
+import { Effect } from "effect";
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+/** A payout of your table that was begun, and is not paid. */
+interface Payout {
+  readonly id: string;
+  readonly to: Address.Address;
+  readonly amount: bigint;
+}
+
+const pay = (usdc: Address.Address, { id, to, amount }: Payout) =>
+  Tx.sendOnce(Erc20(usdc).transfer(to, amount), { key: `payout-${id}` }).pipe(
+    // another payout took its nonce: its key is free, and this pays it
+    Effect.retry({ while: ({ _tag }) => _tag === "TxDropped", times: 1 }),
+    Effect.exit,
+  );
+
+export const resume = (usdc: Address.Address, begun: ReadonlyArray<Payout>) =>
+  Effect.forEach(begun, (payout) => pay(usdc, payout), {
+    concurrency: "unbounded",
+  });
+```
+
+A [smart account](/reference/erc4337/smart-account/) does the same: its signed operation is under the key. It is
+given to the bundler again when that does not know it, at once after a start, or after two minutes of a
+wait. It is one operation, and runs once.
+
+A wallet and a Safe sign and send in one step. A program that stops there finds the key asked for, and
+somebody has to look.
+
+### Two payments alike
+
+A payment was signed and never left. Another one, to the same person and of the same amount, may then take its
+nonce. The first one fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped), its key is free, and the
+next call pays it. When the chain does not have the block of the other one, after a reorg, nothing is over:
+the failure is a `Tx.Lost`, and the key stays.
+
+The fees say which payment a transaction is. When you give none, the last digits of both come from the key:
+
+| Field | What the key adds, at the most |
+| --- | --- |
+| `maxPriorityFeePerGas` | 65,535 wei for a unit of gas |
+| `maxFeePerGas` | 0.017 gwei more than that. It is a cap, paid only when the base fee doubles |
+
+`Tx.speedUp` keeps these digits, unless you give it the `fees` or its `limit` has no room for them. One other
+key in 65,536 has the same ones.
+
+**Without them, two payments alike may be one: both keys give one receipt, and one is never paid.** It is so:
+
+- with fees of your own in `fields`, and on a chain that has a gas price and no base fee;
+- in a [Safe](/reference/safe/signer/): the same calls at the same nonce are one transaction of the Safe;
+- when the other one was sent with no key, by `Tx.send`.
+
+**There, ask first for what was begun, and wait for it, before you send anything new.** What was signed has
+`"Sent"` in its text under the key. In a Safe it has `"Asked"`: look in the Safe, then
+[free the key](#txforget) if it is not there.
+
+## Returns
+
+What [`Tx.send`](/reference/tx/send/#returns) gives: a receipt for one call, the receipts in order for a
+list.
+
+It needs a `Tx.Once`, a [`Signer`](/reference/signer/) and a [`Transport`](/reference/transport/).
+
+## Parameters
+
+### calls
+
+One [call](/reference/call/), or several that the signer takes as one. Several that it does not are a
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Atomic`, and nothing is asked.
+
+### options.key
+
+- **Type:** `string`
+
+What the payment is called in the store, written there as it is.
+
+### The other options
+
+Those of [`Tx.send`](/reference/tx/send/#parameters), but for `sync`: what was sent is written before
+it is waited for. `confirmations` and `from` are the most used. The type is `Tx.SendOnceOptions`.
+
+### options.onSent (optional)
+
+- **Type:** `(sent: Tx.Pending) => Effect<unknown, never, R>`
+
+Runs with what was sent once it is written under the key, and before the wait. Each call that finds it there
+runs its own again: after a reload, and in a second click too.
+
+- **It costs no payment, whatever it does.** What was sent is on its way and under its key. When `onSent`
+  dies, the call dies: the next one waits for the same payment.
+- **It does not fail.** Its failure would be read as one of the payment. Say what yours is worth:
+  `Effect.ignore`, or `Effect.orDie`.
+- **The wait begins when it ends**, and a `timeout` counts it. Fork what is slow.
+- **It is not run for what may not be sent.** A wallet that was asked for a batch and did not answer has a
+  handle under the key, and nobody knows whether it left. It runs once the wallet says so.
+
+There is no `onSigned` here: what a key of the program signs is under the key before it leaves, bytes and all.
+
+### options.timeout (optional)
+
+- **Type:** `Duration.Input`
+
+One limit for the plan, the signature and the wait together. It fails as
+[that of `Tx.send`](/reference/tx/send/#a-time-limit) does, and the key says the same as the failure.
+
+| When the time is over | The key |
+| --- | --- |
+| nothing left, and no wallet was asked | free: the next call may sign |
+| another tab is being asked, or a store does not answer | as the other one leaves it |
+| the wallet shows its prompt | stays, until [its person answers](#a-prompt-that-outlives-the-call). For a batch, a Safe or a smart account, with what it is: the next call waits for that |
+| it was sent | stays, with what was sent: the next call waits for it |
+
+Two calls under one key each keep to their own limit.
+
+## Failures
+
+Those of a send, which [Failures](/reference/tx/failures/) lists, and two more:
+
+| Failure | When |
+| --- | --- |
+| [`Tx.OnceError`](#txonceerror) | the key could not be read or written. Nothing was sent |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what is under the key was sent on a chain the program has no node for |
+
+### Tx.OnceError
+
+A tagged error: its `_tag` is `"TxOnceError"`, and its `cause` is what the store failed with.
+
+It always means that nothing was sent. Once the signer was asked, a store that refuses a write, or is
+silent for ten seconds, fails nothing: the log has a warning, and the receipt is given.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="nothing is under the key, and a wallet signs">
+    <Request to="program">`claim` writes that the wallet is asked. The id of a batch, the operation of a smart account or the transaction of a Safe follows, before it leaves</Request>
+    <Request to="wallet">what [`Tx.submit`](/reference/tx/submit/#under-the-hood) asks, once</Request>
+    <Request to="program">`swap` writes what was sent in its place, as [`Tx.toJson`](/reference/tx/storing/#txtojson) writes it</Request>
+  </Phase>
+  <Phase when="nothing is under the key, and a key of the program signs">
+    <Request to="program">`claim` writes that it is about to sign. `swap` writes what it signed, with the bytes</Request>
+    <Request to="node">only then, `eth_sendRawTransaction`</Request>
+  </Phase>
+  <Phase when="what was signed is under the key">
+    <Request to="node">`eth_getTransactionByHash`. When the node has it not, `eth_sendRawTransaction` with the same bytes</Request>
+  </Phase>
+  <Phase when="the operation of a smart account is under the key, and the bundler does not know it">
+    <Request to="other" label="the bundler" method="eth_sendUserOperation">the same bytes, at the first look of a program that did not send it, and each time it was unknown for two minutes. Refused: `Tx.Lost`, and the key stays</Request>
+  </Phase>
+  <Phase when="then, each time">
+    <Request to="program">`onSent`, with what was sent</Request>
+    <Request to="node">what [`Tx.wait`](/reference/tx/wait/#under-the-hood) asks. Mined already: one receipt</Request>
+  </Phase>
+  <Phase when="another transaction took the nonce, and does the same">
+    <Request to="node">`eth_getTransactionByHash`: [its fees](#two-payments-alike) say whether it is this payment, sped up</Request>
+  </Phase>
+</Requests>
+
+To [speed it up](/reference/tx/speed-up/) or to cancel it, give `Tx.speedUp` the `pending` of a `Tx.Lost`.
+Write nothing back: the next call finds what took the place of the first one.

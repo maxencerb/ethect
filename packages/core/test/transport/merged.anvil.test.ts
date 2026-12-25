@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { Block, Call, Transport } from "../../src/index.ts";
@@ -12,16 +12,16 @@ import { anvil } from "../harness/anvil.ts";
 /** A port of this machine where nothing listens: a node that cannot be reached. */
 const nowhere = Transport.http("http://127.0.0.1:9");
 
-const platform = Layer.mergeAll(FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal);
-
 /** The node of the test, behind what `merge` makes of its two URLs. */
-const over = <R, Provided>(
-  merge: (node: AnvilNode.AnvilNode["Service"]) => Transport.Connector<R, Provided>,
+const over = <Provided>(
+  merge: (
+    node: AnvilNode.AnvilNode["Service"],
+  ) => Transport.Connector<HttpClient.HttpClient | Socket.WebSocketConstructor, Provided>,
   chain = local,
 ) =>
   Layer.unwrap(
     Effect.map(AnvilNode.AnvilNode, (node) => Transport.layer(chain.pipe(merge(node)))),
-  ).pipe(Layer.provide(platform));
+  ).pipe(Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]));
 
 anvil("several transports as one, against a node", (it) => {
   it.effect("fallback: a node that cannot be reached is passed, and the next one answers", () =>
@@ -59,7 +59,7 @@ anvil("several transports as one, against a node", (it) => {
     Effect.gen(function* () {
       const asked: Array<string> = [];
       const merged = over((node) =>
-        Transport.custom(
+        Transport.routed(
           [
             Transport.weighted([
               [Transport.http(node.httpUrl), 3],
@@ -101,7 +101,7 @@ anvil("several transports as one, against a node", (it) => {
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 31337 });
       assert.match(
         error.message,
-        /^The transport 127\.0\.0\.1:\d+ given for chain 1 is on chain 31337$/,
+        /^The transport 127\.0\.0\.1:\d+ given for Ethereum \(chain 1\) is on chain 31337$/,
       );
     }),
   );

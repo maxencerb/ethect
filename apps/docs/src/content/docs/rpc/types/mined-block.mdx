@@ -6,7 +6,7 @@ description: A block as a test node returns it right after mining it. The block 
 A block as a test node returns it right after mining it: the block in full, each transaction
 with the data its execution returned and why it reverted.
 
-```ts {8-13}
+```ts
 import { Effect } from "effect";
 import { Anvil, Eth } from "@ethect/core/rpc";
 
@@ -46,7 +46,7 @@ body and `transactions` in full. Each transaction is a
 ## Behavior
 
 - **`output` of a transfer is `"0x"`.** A transaction that ran no code returned nothing.
-- **A revert has both.** For a transaction that reverted with the data `0xdeadbeef`, anvil 1.9
+- **A revert has both.** For a transaction that reverted with the data `0xdeadbeef`, anvil 1.11
   sends `output: "0xdeadbeef"` and `revertReason: "custom error 0xdeadbeef"`.
 - **No `revertReason` on success.** The key is absent, not `null`: test it with
   `transaction.revertReason !== undefined`.

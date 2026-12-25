@@ -1,19 +1,20 @@
 /**
  * What `Transport.fallback` and `Transport.weighted` share: a request goes to one member
- * first, then to the others in the order of the list while `when` says that a failure is the
- * node's.
+ * first, then to the others in the order of the list as long as `while` says that a failure is
+ * the node's.
  *
  * ```text
  * a member fails, and      it cools down, and the next one is asked
- * `when` says so
+ * `while` says so
  * it lacks the method      the next one is asked, and it does not cool down: it is there for the rest
  * a member cooling down    is asked after those that are not, and still asked when no
  *                          other answers
  * a member answers         it cools down no more
  * every member failed      the last failure, or the `Timeout` of one that said nothing: what is
  *                          asked again after a pause is not a member that takes its whole time
- * a member on another      its failure is the result: no other member is asked
+ * a node on another        its failure is the result: no other member is asked
  * chain
+ * a wallet on another      the next one is asked: its user moved it, and may move it back
  * ```
  *
  * A read goes to the next member, and so do signed bytes: they are one transaction wherever they
@@ -25,17 +26,18 @@
  * `eth_sendUserOperation`. A member that gave no answer may have what it was given, and then what
  * another one refuses says nothing of it: its failure stays the result, unless one after it takes
  * the same. `signer/refusals.ts` tells a refusal from no answer, here and for the signer. What is
- * not known to be a refusal is no answer: the next one is asked, unless a `when` of the program
+ * not known to be a refusal is no answer: the next one is asked, unless a `while` of the program
  * says otherwise. A transaction that was not mined in the time `eth_sendRawTransactionSync` was
  * given is in the pool: nobody else is asked.
  */
-import { Clock, Duration, Effect, Option } from "effect";
+import { Duration, Effect, Option } from "effect";
 import { isTaken, isUntaken } from "./failures.ts";
 import { hereOf } from "./here.ts";
 import type { Strategy } from "./merged.ts";
-import { isForAny } from "./methods.ts";
-import { isMismatch } from "./mismatch.ts";
+import { isForAny, isOfNoChain } from "./methods.ts";
+import { isAway, isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import * as Now from "../internal/now.ts";
 import { unserved } from "../internal/unserved.ts";
 import { isRefusal, isUnknown } from "../signer/refusals.ts";
 import type { Error } from "./service.ts";
@@ -68,7 +70,7 @@ export const retrying = (
     ),
   );
   return (members) => {
-    /** Until when each member that failed cools down, in milliseconds. */
+    /** Until when each member that failed cools down, on a clock that nobody sets. */
     const until = new Map<number, number>();
 
     /** `kept` is what a member before failed with, when it says more than what comes after it. */
@@ -86,15 +88,18 @@ export const retrying = (
       ): Effect.Effect<unknown, Error> => {
         // It may have what was signed. Words that nobody knows may be a refusal: they say less.
         const isSend = sends.has(request.method);
-        const isLost = given && isSend && !isRefusal(error, request.method);
+        const isLost = given && isSend && !isMismatch(error) && !isRefusal(error, request.method);
         const silent = isLost || (!isSend && error.reason._tag === "Timeout") ? error : undefined;
         const last = isLost && !isUnknown(error) ? error : (kept ?? silent);
-        const isNext = options?.when?.(error) ?? (isLost || isNodeFailure(error));
-        // A member on another chain is a mistake in the list, and no failure of a node.
-        if (isMismatch(error) || !isNext) {
+        // A node on another chain is a mistake in the list, and no failure of a node. A wallet
+        // there was moved by its user: the next member is asked.
+        const isNext = isMismatch(error)
+          ? isAway(error)
+          : (options?.while?.(error) ?? (isLost || isNodeFailure(error)));
+        if (!isNext) {
           return Effect.fail((isSend ? last : undefined) ?? error);
         }
-        return Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        return Effect.flatMap(Now.now, (now) => {
           // a node that refuses in its own words, or lacks the method, answers all the same
           if (cooldown > 0 && !(isLost && isUnknown(error)) && !unserved(error)) {
             until.set(member.index, now + cooldown);
@@ -116,7 +121,9 @@ export const retrying = (
       return forAny
         ? sent
         : Effect.matchEffect(hereOf(member) ?? Effect.void, {
-            onFailure: (error) => failed(error, false, false),
+            // a wallet elsewhere is still the one to ask to move
+            onFailure: (error) =>
+              isAway(error) && isOfNoChain(request.method) ? sent : failed(error, false, false),
             onSuccess: () => sent,
           });
     };
@@ -135,7 +142,7 @@ export const retrying = (
         if (until.size === 0) {
           return Effect.flatMap(ordered(members), (order) => asked(order, 0, request));
         }
-        return Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        return Effect.flatMap(Now.now, (now) => {
           const ready = members.filter((member) => (until.get(member.index) ?? 0) <= now);
           return Effect.flatMap(ordered(ready.length === 0 ? members : ready), (order) =>
             asked(order, 0, request),

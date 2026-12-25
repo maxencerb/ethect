@@ -33,13 +33,13 @@ declare const amount: bigint;
 export class NonexistentToken extends Err.make("ERC721NonexistentToken", {
   tokenId: Abi.uint256,
 }) {}
-export class Paused extends Err.make("Paused", {}) {}
+export class Paused extends Err.make("Paused") {}
 
 // By hand, with the errors it reverts with.
 export const Nft = Contract.make({
   ownerOf: Fn.view<[tokenId: _]>()("ownerOf", {
     inputs: [Abi.uint256],
-    output: Abi.address,
+    outputs: Abi.address,
     errors: [NonexistentToken],
   }),
   mint: Fn.payable<[to: _]>()("mint", { inputs: [Abi.address], errors: [Paused] }),
@@ -69,15 +69,14 @@ export const own = Effect.gen(function* () {
     );
 
   // The definitions are on the contract.
-  const data = yield* Fn.encode(Nft.ownerOf(1n));
+  const data = yield* Fn.encodeCall(Nft.ownerOf(1n));
   expectType<Same<typeof reserve0, bigint>>();
   expectType<Same<typeof minted, Receipt.Receipt | undefined>>();
   return { reserve0, minted, data };
 });
 
 // --- a function that is in no contract -----------------------------------------------------
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 const skim = Fn.nonpayable<[to: _]>()("skim", { inputs: [Abi.address] });
@@ -94,7 +93,7 @@ export const lone = Effect.gen(function* () {
   const [pair, usdc] = yield* Call.all([getReserves().at(PAIR), Erc20(USDC).balanceOf(PAIR)]);
 
   // Without an address it is the data of a call: its bytes.
-  const bytes = yield* Fn.encode(skim(me));
+  const bytes = yield* Fn.encodeCall(skim(me));
   expectType<Same<typeof reserves.reserve0, bigint>>();
   expectType<Same<typeof before, typeof reserves>>();
   expectType<Same<typeof pair, typeof reserves>>();

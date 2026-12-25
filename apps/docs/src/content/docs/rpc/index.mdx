@@ -6,7 +6,7 @@ description: The low-level layer of ethect. One typed definition per JSON-RPC me
 The low-level layer of ethect: one typed definition per JSON-RPC method and per subscription
 kind, in the namespaces nodes and wallets serve. It is the `@ethect/core/rpc` entry point.
 
-```ts {3,10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -75,7 +75,7 @@ A method returns an `Effect` that needs a [transport](/guides/transports/), and 
 of the three [errors](/reference/errors/). Both come from `@ethect/core`, and they are the same
 whichever layer makes the call.
 
-```ts {8-9}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -93,15 +93,16 @@ const chainId = await Eth.chainId().pipe(
 
 | Guide | Covers |
 | --- | --- |
-| [Calling methods](/rpc/guides/calling-methods/) | params in order, native results, naming a block, several calls |
-| [Batching](/rpc/guides/batching/) | several calls in one HTTP request |
-| [Subscriptions](/rpc/guides/subscriptions/) | `eth_subscribe` as a `Stream` |
-| [Custom methods](/rpc/guides/custom-methods/) | a method the library does not define, or one your chain shapes differently |
-| [Values on the wire](/rpc/guides/values/) | how hex becomes `bigint`, `number`, addresses and names |
+| [Call a method](/rpc/guides/calling-methods/) | the first program, naming a block, what may not exist |
+| [Batch requests](/rpc/guides/batching/) | several calls in one HTTP request |
+| [Subscribe](/rpc/guides/subscriptions/) | `eth_subscribe` as a `Stream` |
+| [Ask a wallet](/rpc/guides/wallets/) | the provider of a wallet in place of a node |
+| [Add a method](/rpc/guides/custom-methods/) | a method the library does not define, or one your chain shapes differently |
+| [Value types](/rpc/guides/values/) | how hex becomes `bigint`, `number`, addresses and names |
 
 ## Clients it has been run against
 
-The package's tests run the definitions against anvil 1.9. A second, opt-in suite reads from a
+The package's tests run the definitions against anvil 1.11. A second, opt-in suite reads from a
 real node: the `eth_` read methods (blocks, transactions, receipts, state, logs, fees, a call,
 a simulation) and a `newHeads` subscription. It makes a few dozen calls, sends nothing, and
 fails when an answer does not decode.
@@ -125,16 +126,21 @@ What those nodes send differently is in the types: a `null` blob base fee on Arb
 without `codeHash` on Scroll, forks that start at a block on Polygon. Each type page says so
 where it applies.
 
+In December 2026 the public nodes of about 80 chains were read once with the same definitions:
+blocks, receipts, logs, fees, and traces where the node gives them. One known gap is left. zkSync
+Era and Abstract trace a block without the `txHash` of each trace, and
+`Debug.traceBlockByNumber` fails there.
+
 - **Not run: Besu.** No public endpoint was found for it.
 - **Not run: a real wallet.** The [`Wallet`](/rpc/wallet/) methods are checked against their
   EIPs and a [`MockProvider`](/reference/testing/mock-provider/), not against a wallet.
 - **Not run: a browser.** The tests run on Node.
-- **Per method, the errors are anvil's.** A table that says "as anvil 1.9 reports them" was
+- **Per method, the errors are anvil's.** A table that says "as anvil 1.11 reports them" was
   observed on anvil. Another client can answer the same mistake with another code.
 
 ## Next steps
 
-- [Calling methods](/rpc/guides/calling-methods/): the first guide of this layer.
+- [Call a method](/rpc/guides/calling-methods/): the first guide of this layer.
 - [`Eth`](/rpc/eth/): every `eth_` method, by group.
 - [Types](/rpc/types/): the shape of what the methods take and return.
 - [How it works](/concepts/how-it-works/): what a call does between your code and the node.

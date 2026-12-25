@@ -10,8 +10,15 @@
   ],
   "type": "module",
   "scripts": {
-    "ready": "vp check && vp run @ethect/docs#check:format && vp run --filter './packages/*' test && vp run -r build && vp run typecheck:checkers && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
-    "examples": "vp run @ethect/core#build && vp run @ethect/walletconnect#build && vp run --filter './examples/*' typecheck && vp run --filter './examples/*' test",
+    "ready": "vp run check:code && vp run --filter './packages/*' test && vp run check:docs",
+    "examples": "vp run build:packages && vp run --filter './examples/*' typecheck && vp run test:examples",
+    "examples:night": "vp run build:packages && vp run test:examples:night",
+    "test:examples": "vp test run --root examples",
+    "test:examples:night": "NIGHT=1 vp test run --root examples",
+    "check:code": "vp run build:packages && vp check && vp run typecheck:checkers && vp run --filter './examples/*' typecheck",
+    "check:docs": "vp run @ethect/docs#check:format && vp run @ethect/docs#check:guides && vp run -r build && vp run @ethect/docs#typecheck && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:coverage",
+    "build:packages": "vp run --filter './packages/*' build",
+    "test:night": "vp run --filter './packages/*' test:night",
     "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",
     "dev": "vp run @ethect/docs#dev",
     "prepare": "vp config && vp run @ethect/core#build",
@@ -27,12 +34,12 @@
   },
   "overrides": {
     "vite": "catalog:",
-    "vitest": "5.1.1"
+    "vitest": "5.1.2"
   },
   "devEngines": {
     "packageManager": {
       "name": "bun",
-      "version": "1.4.5",
+      "version": "1.5.0",
       "onFail": "download"
     }
   },
@@ -41,13 +48,13 @@
   },
   "catalog": {
     "@adraffy/ens-normalize": "^1.11.1",
-    "@changesets/changelog-github": "^1.0.1",
-    "@changesets/cli": "^3.0.3",
-    "@effect/platform-node": "4.2.1",
-    "@effect/vitest": "4.2.1",
-    "@noble/ciphers": "^2.4.0",
-    "@noble/curves": "^2.4.0",
-    "@noble/hashes": "^2.4.0",
+    "@changesets/changelog-github": "^2.0.1",
+    "@changesets/cli": "^3.2.0",
+    "@effect/platform-node": "4.2.2",
+    "@effect/vitest": "4.2.2",
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
     "@gnosis.pm/safe-contracts": "1.3.0",
     "@openzeppelin/contracts": "5.6.1",
     "@paulmillr/trusted-setups": "^0.3.0",
@@ -57,37 +64,35 @@
     "@scure/bip32": "^2.5.0",
     "@scure/bip39": "^2.5.0",
     "@signinwithethereum/siwe": "^4.2.2",
-    "@types/node": "^26.6.11",
-    "effect": "^4.2.1",
+    "@types/node": "^26.6.12",
+    "effect": "^4.2.2",
     "entry-point-0.6": "npm:@account-abstraction/contracts@0.6.0",
     "entry-point-0.7": "npm:@account-abstraction/contracts@0.7.0",
     "entry-point-0.8": "npm:@account-abstraction/contracts@0.8.0",
     "entry-point-0.9": "npm:@account-abstraction/contracts@0.9.0-rc.1",
     "happy-dom": "^21.0.4",
     "micro-eth-signer": "^0.21.0",
-    "typescript": "^7.0.2",
-    "viem": "^2.58.8",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vite-plus": "1.8.0"
+    "typescript": "^7.1.2",
+    "viem": "^2.58.15",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+    "vite-plus": "1.12.0"
   },
   "catalogs": {
     "docs": {
-      "@astrojs/check": "^0.9.10",
-      "@astrojs/starlight": "^0.42.4",
-      "@expressive-code/plugin-collapsible-sections": "^0.44.2",
-      "@types/react": "^19.3.3",
-      "astro": "^7.4.0",
+      "@astrojs/starlight": "^0.43.4",
+      "@astrojs/ts-content-mapper": "^0.2.1",
+      "@expressive-code/plugin-collapsible-sections": "^0.44.4",
+      "@types/react": "^19.3.4",
+      "astro": "^7.5.3",
       "c-kzg": "^4.1.0",
-      "cf": "^1.1.0",
+      "cf": "^1.4.0",
       "react": "^19.3.1",
       "satteri": "^0.10.3",
-      "starlight-links-validator": "^0.26.0",
-      "typescript": "^6.0.3",
-      "typescript-7": "npm:typescript@^7.0.2"
+      "starlight-links-validator": "^0.27.2"
     },
     "examples": {
-      "@effect/sql-sqlite-node": "4.2.1",
-      "@types/react": "^19.3.3",
+      "@effect/sql-sqlite-node": "4.2.2",
+      "@types/react": "^19.3.4",
       "@types/react-dom": "^19.3.0",
       "@vitejs/plugin-react": "^6.4.0",
       "playwright": "1.66.1",
@@ -96,7 +101,7 @@
       "react-dom": "^19.3.1"
     },
     "checkers": {
-      "tsrs": "7.1.0-beta.tsrs4"
+      "tsrs": "7.1.0"
     }
   }
 }

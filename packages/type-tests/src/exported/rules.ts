@@ -1,13 +1,12 @@
 /**
  * How long an answer holds: `cache` on a definition, `Fn.rules` and `Contract.rules`, the read
  * options `fresh` and `cache`, and the program's `Call.caching`, `Call.rule`, `Call.cacheOf`,
- * `Call.keyOf`. The tabs of the design "Calls as effects", sections rules, cases, kept and
+ * `Call.cacheKey`, `Call.forget`. The tabs of the design "Calls as effects", sections rules, cases, kept and
  * config, as written, in a program that emits its declarations; then what is refused, and
  * generic wrappers of each.
  */
 import {
   Abi,
-  AbiError,
   Address,
   Block,
   Call,
@@ -24,7 +23,8 @@ import {
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { BigDecimal, Cache, Context, Duration, Effect, Exit, Layer, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { Redis } from "effect/persistence/Redis";
 import { expectType, type Same } from "../assert.js";
 
 declare const USDC: Address.Address;
@@ -45,24 +45,22 @@ declare const text32: Abi.Type<string>;
 
 // === rules: Erc20.ts ===========================================================================
 // standards/Erc20.ts: what never changes says so.
-export const decimals = Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+export const decimals = Fn.view("decimals", {
+  outputs: Abi.uint8,
   cache: { timeToLive: "Infinity" },
 });
 
 // A string, else text in 32 bytes: MKR and SAI answer that way.
-export const symbol = Fn.view()("symbol", {
-  inputs: [],
-  output: Abi.oneOf(Abi.string, text32),
+export const symbol = Fn.view("symbol", {
+  outputs: Abi.oneOf([Abi.string, text32]),
   cache: { timeToLive: "Infinity" },
 });
-export const symbol32 = Fn.view()("symbol", { inputs: [], output: text32 });
+export const symbol32 = Fn.view("symbol", { outputs: text32 });
 
 // It says nothing: merged on its block, and kept no longer.
 export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 // === rules: by-answer.ts =======================================================================
@@ -71,7 +69,7 @@ export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
 export const Factory = Contract.make({
   getPool: Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
     inputs: [Abi.address, Abi.address, Abi.uint24],
-    output: Abi.address,
+    outputs: Abi.address,
     cache: {
       timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0),
     },
@@ -134,9 +132,8 @@ Contract.rules(Pool, { decimals: { cache: { timeToLive: "Infinity" } } });
 // === rules: program.ts =========================================================================
 // A staleness the program accepts: a price a minute old is fine here.
 export const Feed = Contract.make({
-  latestAnswer: Fn.view()("latestAnswer", {
-    inputs: [],
-    output: Abi.int256,
+  latestAnswer: Fn.view("latestAnswer", {
+    outputs: Abi.int256,
     cache: { timeToLive: "1 minute", capacity: 100 },
   }),
 });
@@ -263,10 +260,10 @@ export const seed = Effect.gen(function* () {
     Effect.gen(function* () {
       const token = Erc20(listed.address);
       // The key of a call: the call itself says it.
-      yield* Cache.set(units, yield* Call.keyOf(token.decimals()), listed.decimals);
-      yield* Cache.set(tickers, yield* Call.keyOf(token.symbol()), listed.symbol);
+      yield* Cache.set(units, yield* Call.cacheKey(token.decimals()), listed.decimals);
+      yield* Cache.set(tickers, yield* Call.cacheKey(token.symbol()), listed.symbol);
       // @ts-expect-error the cache of `decimals` holds numbers
-      yield* Cache.set(units, yield* Call.keyOf(token.decimals()), listed.symbol);
+      yield* Cache.set(units, yield* Call.cacheKey(token.decimals()), listed.symbol);
     }),
   );
 });
@@ -276,7 +273,7 @@ expectType<Same<Effect.Services<typeof seed>, Transport.Transport>>();
 // Or dropped, or counted.
 export const forget = Effect.gen(function* () {
   const allowances = yield* Call.cacheOf(Token.allowance);
-  yield* Cache.invalidate(allowances, yield* Call.keyOf(Token(USDC).allowance(me, MORPHO)));
+  yield* Cache.invalidate(allowances, yield* Call.cacheKey(Token(USDC).allowance(me, MORPHO)));
   return yield* Cache.size(allowances);
 });
 
@@ -306,9 +303,7 @@ export const Configured = Layer.merge(
 expectType<Same<typeof Configured, Layer.Layer<Transport.Transport | Call.Reader>>>();
 
 // The rules hold on any reader: the cache sits in front of how a request leaves.
-const Lean = Transport.bare(mainnet.pipe(Transport.http(URL))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Lean = Transport.bare(mainnet.pipe(Transport.http(URL)));
 export const Direct = Layer.mergeAll(Lean, Call.direct, Call.caching({ capacity: 200 }));
 
 // The batching reader counts gas: see `gas` on a definition.
@@ -335,11 +330,7 @@ declare const kv: Kv;
 
 // Kept across restarts, as long as each rule says. KV expires nothing sooner than 60 s.
 const Persistent = Effect.succeed<Call.Store>({
-  get: (key) =>
-    Effect.map(
-      Effect.tryPromise(() => kv.get(key)),
-      (value) => value ?? undefined,
-    ),
+  get: (key) => Effect.tryPromise(() => kv.get(key)),
   set: (key, value, timeToLive) =>
     Effect.tryPromise(() =>
       kv.put(
@@ -363,32 +354,26 @@ export const Persisted = Layer.merge(
 expectType<Same<typeof Persisted, Layer.Layer<Transport.Transport | Call.Reader>>>();
 
 // === config: redis.ts ==========================================================================
-/** A store that is a service of the program, shared by its processes. */
-class Redis extends Context.Service<
-  Redis,
-  {
-    readonly get: (key: string) => Effect.Effect<string | null>;
-    readonly set: (key: string, value: string, seconds?: number) => Effect.Effect<void>;
-  }
->()("app/Redis") {}
-
-// Layer<never, never, Redis>: what the store needs, the layer needs.
+// A store that is a service of the program, shared by its processes. What it needs, the layer needs.
 export const Shared = Call.caching({
-  store: Effect.gen(function* () {
-    const redis = yield* Redis;
-    const store: Call.Store = {
-      get: (key) => Effect.map(redis.get(key), (value) => value ?? undefined),
-      set: (key, value, timeToLive) =>
-        redis.set(
-          key,
-          value,
-          Duration.isFinite(timeToLive) ? Duration.toSeconds(timeToLive) : undefined,
-        ),
-    };
-    return store;
-  }),
+  store: Effect.map(Redis, (redis): Call.Store => ({
+    get: (key) => redis.send<string | null>("GET", key),
+    set: (key, value, timeToLive) =>
+      Duration.isFinite(timeToLive)
+        ? redis.send("SET", key, value, "PX", `${Math.ceil(Duration.toMillis(timeToLive))}`)
+        : redis.send("SET", key, value),
+  })),
 });
 expectType<Same<typeof Shared, Layer.Layer<never, never, Redis>>>();
+
+// === config: table.ts ==========================================================================
+// The KeyValueStore of Effect, as it is or under a prefix.
+export const Kept = Call.caching({ store: KeyValueStore.KeyValueStore });
+expectType<Same<typeof Kept, Layer.Layer<never, never, KeyValueStore.KeyValueStore>>>();
+export const KeptApart = Call.caching({
+  store: Effect.map(KeyValueStore.KeyValueStore, KeyValueStore.prefix("fork:")),
+});
+expectType<Same<typeof KeptApart, Layer.Layer<never, never, KeyValueStore.KeyValueStore>>>();
 
 // === config: read.ts ===========================================================================
 // One read past the cache: asked, and kept nowhere.
@@ -403,16 +388,14 @@ const Chart = Contract.rules(Feed, {
 export const chart = Chart(FEED).latestAnswer();
 
 // === what is refused ===========================================================================
-Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+Fn.view("decimals", {
+  outputs: Abi.uint8,
   // @ts-expect-error the rule is given the answer of the function: a number, not a bigint
   cache: { timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value === 0n ? 0 : "Infinity") },
 });
 
-Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+Fn.view("decimals", {
+  outputs: Abi.uint8,
   // @ts-expect-error a time to live is a duration
   cache: { timeToLive: "forever" },
 });
@@ -438,12 +421,11 @@ Call.rule(Erc20.symbol, {
 // A function that writes keeps nothing: `cache` is refused on it, in each place.
 Fn.nonpayable<[to: _, amount: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
+  outputs: Abi.bool,
   // @ts-expect-error a function that writes takes no read rule
   cache: { timeToLive: "1 minute" },
 });
-Fn.payable()("deposit", {
-  inputs: [],
+Fn.payable("deposit", {
   outputs: {},
   // @ts-expect-error a function that writes takes no read rule
   cache: { timeToLive: "1 minute" },
@@ -468,14 +450,14 @@ expectType<
     typeof got,
     Effect.Effect<
       number,
-      Revert.Unknown | AbiError.AbiError | Transport.Error,
+      Revert.Unknown | Abi.Error | Transport.Error,
       Transport.Transport | Call.Reader
     >
   >
 >();
 
 // so an error the contract declares never comes out of it
-class Paused extends Err.make("Paused", {}) {}
+class Paused extends Err.make("Paused") {}
 const Guarded = Contract.make({ decimals, Paused });
 export const caught = Effect.flatMap(Call.cacheOf(Guarded.decimals), (units) =>
   Cache.get(units, "key").pipe(
@@ -484,7 +466,7 @@ export const caught = Effect.flatMap(Call.cacheOf(Guarded.decimals), (units) =>
   ),
 );
 
-export const key = Call.keyOf(Erc20(USDC).decimals(), { block: 12n });
+export const key = Call.cacheKey(Erc20(USDC).decimals(), { block: 12n });
 expectType<Same<Effect.Services<typeof key>, never>>();
 
 // === generic wrappers: what a library of the program's own exports ============================
@@ -511,16 +493,18 @@ export const ruledByAnswer = <F>(fn: Fn.Fn<"count", [], bigint, never, "view", F
 export const ruleFor = <A, E, F>(fn: Fn.Fn<string, any, A, E, "view" | "pure", F>) =>
   Call.rule(fn, { timeToLive: (exit) => (Exit.isSuccess(exit) ? "1 hour" : 0) });
 export const cacheFor = <A, E, F>(fn: Fn.Fn<string, any, A, E, "view", F>) => Call.cacheOf(fn);
-export const keyFor = <A, E, F>(call: Call.View<A, E, F>) => Call.keyOf(call, { block: "safe" });
+export const keyFor = <A, E, F>(call: Call.View<A, E, F>) => Call.cacheKey(call, { block: "safe" });
+export const forgetFor = <A, E, F>(call: Call.View<A, E, F>) => Call.forget(call);
+export const forgotten = Call.forget(Erc20(USDC).balanceOf(me), { block: "safe" });
+expectType<Same<typeof forgotten, Effect.Effect<void, Abi.Error, Transport.Transport>>>();
 export const cachingWith = <E, R>(store: Effect.Effect<Call.Store, E, R>) =>
   Call.caching({ store, capacity: 10 });
 // A contract whose functions are not known takes no rule by name: only `{}`.
 export const contractRuled = <const C extends Contract.Any>(contract: C) =>
   Contract.rules(contract, {});
 export const definedWith = <T extends Hex.Hex>(name: T) =>
-  Fn.view()(name, {
-    inputs: [],
-    output: Abi.uint256,
+  Fn.view(name, {
+    outputs: Abi.uint256,
     cache: { timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value > 0n ? "Infinity" : 0) },
   });
 export const freshFor = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -540,7 +524,7 @@ expectType<
       Cache.Cache<
         string,
         bigint,
-        Revert.Unknown | AbiError.AbiError | Transport.Error,
+        Revert.Unknown | Abi.Error | Transport.Error,
         Transport.Transport | Call.Reader
       >,
       never,

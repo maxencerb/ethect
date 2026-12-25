@@ -7,9 +7,11 @@ import {
   Exit,
   Fiber,
   Layer,
+  Option,
   Predicate,
   Queue,
   Result,
+  Scope,
   Stream,
 } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
@@ -21,8 +23,10 @@ import * as Channel from "../../src/protocol/channel.ts";
 import { keyOf } from "../../src/protocol/hex.ts";
 import * as Keys from "../../src/protocol/keys.ts";
 import { Relay } from "../../src/relay.ts";
-import { app, connected, optimism, start, store } from "../harness/app.ts";
-import { memory, requested, until } from "../harness/ask.ts";
+import { app, chains, connected, optimism, start, store } from "../harness/app.ts";
+import { breaking, memory, requested, until } from "../harness/ask.ts";
+import * as Phone from "../harness/phone.ts";
+import { tap } from "../harness/tap.ts";
 import { alice, approving, metadata, type Paired, scan } from "../harness/wallet.ts";
 
 /** The code shown now, and the one after. */
@@ -30,7 +34,7 @@ const shown = (service: WalletConnect.WalletConnect["Service"]) =>
   Effect.gen(function* () {
     const codes = yield* Queue.unbounded<WalletConnect.Code | undefined>();
     yield* service.code.pipe(
-      Stream.runForEach((code) => Queue.offer(codes, code)),
+      Stream.runForEach((code) => Queue.offer(codes, Option.getOrUndefined(code))),
       Effect.forkScoped,
     );
     return codes;
@@ -221,6 +225,85 @@ describe("connect", () => {
     }),
   );
 
+  it.effect("is good for as long as `timeout` says, and the wallet knows when it is over", () =>
+    Effect.gen(function* () {
+      const { relay, service } = yield* app;
+      const codes = yield* shown(service);
+      yield* Queue.take(codes);
+      const { approval, uri } = yield* service.connect({ timeout: "1 minute" });
+      yield* Queue.take(codes);
+      assert.include(uri, "expiryTimestamp=60&");
+      assert.strictEqual((yield* scan(relay, uri)).params["expiryTimestamp"], 60);
+      const waiting = yield* Effect.forkChild(Effect.flip(approval));
+      yield* TestClock.adjust("1 minute");
+      assert.isUndefined(yield* Queue.take(codes));
+      yield* TestClock.adjust("5 seconds");
+      const error = yield* Fiber.join(waiting);
+      assert(error._tag === "WalletConnectError");
+      assert.strictEqual(error.reason._tag, "NoAnswer");
+      assert.strictEqual(
+        error.message,
+        "No wallet approved in the 60 seconds this code lasts: show a new one",
+      );
+      // the relay keeps a proposal for five minutes, and no longer
+      const { uri: long } = yield* service.connect({ timeout: "1 hour" });
+      assert.include(long, "expiryTimestamp=365&");
+    }),
+  );
+
+  it.effect.each([0, -5, Number.NaN, "0 seconds", "120", "", { seconds: -1 }])(
+    "takes no `timeout` of %j, as a configuration may have: nobody is asked",
+    (given) =>
+      Effect.gen(function* () {
+        const { published, relay } = tap(yield* memory);
+        const kept = yield* store;
+        const timeout = given as "1 minute";
+        const service = yield* start(relay, kept);
+        const wrong = yield* start(relay, kept, { timeout });
+        for (const connecting of [service.connect({ timeout }), wrong.connect()]) {
+          const error = yield* Effect.flip(connecting);
+          assert(error._tag === "WalletConnectError");
+          assert.deepStrictEqual(error.reason, { _tag: "InvalidOption" });
+          assert.match(
+            error.message,
+            /^`timeout` is a duration above zero, as "2 minutes" is, and .+ is not: no code was made$/,
+          );
+        }
+        assert.deepStrictEqual(published, []);
+        assert.isDefined(yield* wrong.connect({ timeout: "1 minute" }));
+      }),
+  );
+
+  it.effect("is good for as long as the `timeout` of the layer says", () =>
+    Effect.gen(function* () {
+      const service = yield* start(yield* memory, yield* store, { timeout: "2 minutes" });
+      assert.include((yield* service.connect()).uri, "expiryTimestamp=120&");
+      const { uri } = yield* service.connect({ timeout: "1 minute" });
+      assert.include(uri, "expiryTimestamp=60&");
+      const { uri: least } = yield* service.connect({ timeout: "500 millis" });
+      assert.include(least, "expiryTimestamp=1&");
+    }),
+  );
+
+  it.effect("is hidden at its end, however long the relay took for it", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const slow: Relay.Relay["Service"] = {
+        ...relay,
+        publish: (message) => Effect.delay(relay.publish(message), "9 seconds"),
+      };
+      const service = yield* start(slow, yield* store);
+      const codes = yield* shown(service);
+      yield* Queue.take(codes);
+      const connecting = yield* Effect.forkChild(service.connect({ timeout: "10 seconds" }));
+      yield* TestClock.adjust("9 seconds");
+      assert.include((yield* Fiber.join(connecting)).uri, "expiryTimestamp=10&");
+      assert.isDefined(yield* Queue.take(codes));
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* Queue.clear(codes), [undefined]);
+    }),
+  );
+
   it.effect("fails with `NoAnswer` when a wallet approves and does not say what", () =>
     Effect.gen(function* () {
       const { relay, service } = yield* app;
@@ -317,6 +400,114 @@ describe("connect", () => {
         assert.isTrue(isInterrupted(yield* Effect.exit(approval)));
       }),
   );
+
+  it.effect("closes a code that was given up in the wallet: nothing is left to say yes to", () =>
+    Effect.gen(function* () {
+      const { published, relay } = tap(yield* memory);
+      const service = yield* start(relay, yield* store);
+      const phone = yield* Phone.open(relay, yield* store);
+      const { approval, uri } = yield* service.connect();
+      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+      yield* phone.pair(uri);
+      const proposal = yield* Phone.next(phone.proposals);
+      yield* Fiber.interrupt(waiting);
+      yield* proposal.over;
+      assert.deepInclude(published.at(-1), { tag: 1000, ttl: 86_400, prompt: false });
+      const error = yield* Effect.flip(proposal.approve({ chains, accounts: [Phone.alice] }));
+      assert.strictEqual(error._tag, "WalletConnectError");
+      assert.deepStrictEqual(yield* phone.sessions, []);
+    }),
+  );
+
+  it.effect("says nothing to a wallet that approved when the code is closed after that", () =>
+    Effect.gen(function* () {
+      const { published, relay } = tap(yield* memory);
+      const kept = yield* store;
+      const service = yield* start(relay, kept);
+      const codes = yield* shown(service);
+      yield* Queue.take(codes);
+      const { approval, uri } = yield* service.connect();
+      const code = yield* Queue.take(codes);
+      const wallet = yield* (yield* scan(relay, uri)).approve({ namespaces: approving([1]) });
+      const session = yield* approval;
+      yield* Effect.orDie(wallet.settled);
+      const [before, records] = [published.length, yield* Effect.orDie(kept.keys)];
+      yield* code!.cancel;
+      yield* TestClock.adjust("1 minute");
+      assert.lengthOf(published, before);
+      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), records);
+      assert.deepStrictEqual(yield* service.sessions, [session]);
+    }),
+  );
+
+  it.effect("closes it once the relay is back, when it was given up offline", () =>
+    Effect.gen(function* () {
+      const { flaky, relay, set } = yield* breaking;
+      const service = yield* start(flaky, yield* store);
+      const phone = yield* Phone.open(relay, yield* store);
+      const { approval, uri } = yield* service.connect();
+      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+      yield* phone.pair(uri);
+      const proposal = yield* Phone.next(phone.proposals);
+      yield* set(true);
+      // the page does not wait for it
+      yield* Fiber.interrupt(waiting);
+      yield* TestClock.adjust("20 seconds");
+      yield* set(false);
+      const over = yield* Effect.forkChild(proposal.over);
+      yield* TestClock.adjust("20 seconds");
+      yield* Fiber.join(over);
+    }),
+  );
+
+  describe("given up by a page, or a program, that is gone before the wallet knows", () => {
+    /** A code that a phone reads, and that is given up on a page that ends at once. */
+    const gone = (isAway: boolean) =>
+      Effect.gen(function* () {
+        const { flaky, relay, set } = yield* breaking;
+        const kept = yield* store;
+        const page = yield* Scope.make();
+        const service = yield* Scope.provide(start(flaky, kept), page);
+        const { approval, uri } = yield* service.connect();
+        const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+        const phone = yield* Phone.open(relay, yield* store);
+        yield* phone.pair(uri);
+        const proposal = yield* Phone.next(phone.proposals);
+        const unaware = yield* scan(relay, uri);
+        yield* set(isAway);
+        yield* Fiber.interrupt(waiting);
+        yield* Scope.close(page, Exit.void);
+        yield* set(false);
+        return { kept, phone, proposal, relay: flaky, unaware };
+      });
+
+    for (const isAway of [true, false]) {
+      it.effect(`the next start tells it, with the network ${isAway ? "away" : "there"}`, () =>
+        Effect.gen(function* () {
+          const { kept, phone, proposal, relay } = yield* gone(isAway);
+          const next = yield* start(relay, kept);
+          yield* proposal.over;
+          const error = yield* Effect.flip(proposal.approve({ chains, accounts: [Phone.alice] }));
+          assert.strictEqual(error._tag, "WalletConnectError");
+          // nothing of the code is left once its time is over
+          yield* TestClock.adjust("6 minutes");
+          assert.deepStrictEqual(yield* Effect.orDie(kept.keys), []);
+          assert.deepStrictEqual([yield* next.sessions, yield* phone.sessions], [[], []]);
+        }),
+      );
+    }
+
+    it.effect("a wallet that says yes to the next page all the same has no session", () =>
+      Effect.gen(function* () {
+        const { kept, relay, unaware } = yield* gone(true);
+        const next = yield* start(relay, kept);
+        const wallet = yield* unaware.approve({ namespaces: approving([1]) });
+        yield* told(wallet, gaveUp);
+        assert.deepStrictEqual(yield* next.sessions, []);
+        assert.deepStrictEqual(yield* Effect.orDie(kept.keys), []);
+      }),
+    );
+  });
 
   it.effect("tells it too when the app gave up as it was starting to listen to the session", () =>
     Effect.gen(function* () {

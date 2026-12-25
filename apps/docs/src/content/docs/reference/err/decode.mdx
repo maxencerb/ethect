@@ -7,7 +7,7 @@ Reads revert data as one of the errors you give, or as a plain revert. It never 
 
 ## Usage
 
-```ts {11,12}
+```ts
 import { Abi, Err, type Hex } from "@ethect/core";
 
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
@@ -38,7 +38,7 @@ a transaction replayed by hand.
 | `0x4e487b71`, `Panic(uint256)` | a [`Revert.Panic`](/reference/revert/#panic-codes), with the code |
 | anything else, or nothing | a [`Revert.Unknown`](/reference/revert/), with the selector and the data |
 
-```ts {4-7,9,11}
+```ts
 import { Err } from "@ethect/core";
 
 // an overflow
@@ -63,7 +63,7 @@ unknown.message; // "Reverted with data no declared error matches: 0xdeadbeef"
 [`Err.of`](/reference/err/of/) gives the errors that calls declare, to decode a revert of one
 of them.
 
-```ts {6}
+```ts
 import { Err, type Call, type Hex } from "@ethect/core";
 
 const reasonOf = <E>(
@@ -71,6 +71,44 @@ const reasonOf = <E>(
   data: Hex.Hex,
 ) => Err.decode(Err.of(calls), data);
 ```
+
+### An error inside an error
+
+A router runs commands, and wraps what one of them reverted with in an error of its own, as
+bytes. `Err.decode` reads those bytes with the errors they may be.
+
+```ts title="swap.ts"
+import { Effect } from "effect";
+import { Abi, Err, Tx, type Address, type Hex } from "@ethect/core";
+
+const Router = Abi.parse([
+  "function execute(bytes commands, bytes[] inputs) payable",
+  "error ExecutionFailed(uint256 commandIndex, bytes message)",
+]);
+class TooLittleReceived extends Err.make("V3TooLittleReceived") {}
+
+const swap = (
+  router: Address.Address,
+  commands: Hex.Hex,
+  inputs: ReadonlyArray<Hex.Hex>,
+) =>
+  Router(router)
+    .execute(commands, inputs)
+    .pipe(
+      Tx.send,
+      Effect.catchReason("TxReverted", "ExecutionFailed", (outer) => {
+        const inner = Err.decode([TooLittleReceived], outer.message_);
+        return Effect.succeed(
+          inner._tag === "V3TooLittleReceived"
+            ? "The price moved: try again"
+            : inner.message,
+        );
+      }),
+    );
+```
+
+The field is `message_`, with an underscore: `message` is the error in words, and these are
+bytes. A field named `message` that is a `string` of Solidity is the message itself.
 
 ## Returns
 

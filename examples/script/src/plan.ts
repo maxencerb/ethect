@@ -63,7 +63,7 @@ export const makePlan = Effect.fnUntraced(function* (
       totals: totalsOf(payer, payments),
       ether: Call.balance(payer),
       code: Eth.getCode(BATCH.address, "latest"),
-      delegate: Delegation.of(payer),
+      delegate: Delegation.get(payer),
     },
     { concurrency: "unbounded" },
   );

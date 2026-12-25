@@ -19,8 +19,8 @@ export const BALANCE = "0x1bc16d674ec80000"; // 2 ether
 const block = wire.block();
 const receipt = wire.receipt();
 const transaction = wire.transaction();
-/** The logs `eth_getLogs` answers with: the first 1,000 of the fixture. */
-export const LOGS = wire.logs().slice(0, 1000);
+/** The 5,000 logs `eth_getLogs` answers with. */
+export const LOGS = wire.logs();
 const blockHashes = { ...block, transactions: block.transactions.map((tx: any) => tx.hash) };
 
 export const fixtures = { block, blockHashes, receipt, transaction, logs: LOGS };
@@ -42,6 +42,9 @@ const aggregate = (data: string): string => {
   return answer;
 };
 
+/** How many transactions the account sent: each is mined as it arrives. */
+let sent = 5;
+
 /** What `method` is answered with. Unknown methods are a JSON-RPC error. */
 export const answer = (method: string, params: ReadonlyArray<any>): unknown => {
   switch (method) {
@@ -52,7 +55,7 @@ export const answer = (method: string, params: ReadonlyArray<any>): unknown => {
     case "eth_getBalance":
       return BALANCE;
     case "eth_getTransactionCount":
-      return "0x5";
+      return `0x${sent.toString(16)}`;
     case "eth_gasPrice":
       return "0x3b9aca00";
     case "eth_maxPriorityFeePerGas":
@@ -75,6 +78,7 @@ export const answer = (method: string, params: ReadonlyArray<any>): unknown => {
     case "eth_getTransactionByHash":
       return transaction;
     case "eth_sendRawTransaction":
+      sent++;
       return keccak256(params[0]);
     default:
       throw { code: -32601, message: `the mock node does not serve ${method}` };

@@ -2,7 +2,7 @@ import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
 import { hashTypedData } from "viem";
 import { digest } from "../../src/crypto/TypedData.ts";
-import { Abi, AbiError, Address, Fn, Signer, TypedData } from "../../src/index.ts";
+import { Abi, Address, Fn, Signer, TypedData } from "../../src/index.ts";
 import { ok } from "../crypto/keys.ts";
 import { mail, permit, permit2Batch } from "../crypto/typedData.fixtures.ts";
 import { Alice, alice } from "./local/kit.ts";
@@ -45,7 +45,7 @@ const same = (data: Signer.TypedData, expected: Signer.TypedData) => {
 
 const Failing = Abi.uint256.pipe(
   Abi.mapOrFail({
-    decode: (value) => Result.fail(new AbiError.AbiError({ message: `${value}` })),
+    decode: (value) => Result.fail(new Abi.Error({ message: `${value}` })),
     encode: () => Result.succeed(1n),
   }),
 );
@@ -128,7 +128,7 @@ describe("TypedData.make", () => {
       assert.strictEqual(encoded, yield* Abi.encode([plain, Abi.bytes], [item, "0x1234"]));
       const [decoded] = yield* Abi.decode([Item, Abi.bytes], encoded);
       assert.deepStrictEqual(decoded, { ...item, token: Address.makeUnsafe(item.token) });
-      const fill = Fn.nonpayable()("fill", { inputs: [Item, Abi.bytes] });
+      const fill = Fn.nonpayable("fill", { inputs: [Item, Abi.bytes] });
       assert.strictEqual(fill.signature, "fill((address,uint256),bytes)");
     }),
   );

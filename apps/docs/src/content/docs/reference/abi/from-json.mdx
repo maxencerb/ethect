@@ -8,7 +8,7 @@ the contract. Otherwise each item is read when the program runs.
 
 ## Usage
 
-```ts {6-28,30,36}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Transport } from "@ethect/core";
@@ -61,7 +61,7 @@ define the function with [`Fn.view`](/reference/fn/view/).
 The types are read from the text of the ABI, so the ABI has to keep it. Declare it `as const`,
 or write it in the call.
 
-```ts {4-13,16-24}
+```ts
 import { Abi } from "@ethect/core";
 
 // declared apart, as an ABI kept in a file of its own is
@@ -97,7 +97,7 @@ An ABI that is only known when the program runs, read from a file or sent by a s
 checked as it is read. Each of its keys holds a definition of any kind, or nothing, and its
 functions take any arguments and return `unknown`.
 
-```ts {8,10-13}
+```ts
 import { Effect } from "effect";
 import { Abi, type Address, type Call, Fn } from "@ethect/core";
 
@@ -108,14 +108,14 @@ const totalSupply = (token: Address.Address) =>
     const Token = Abi.fromJson(yield* loadAbi);
     // `undefined` when the ABI has no function of that name
     const fn = Token["totalSupply"];
-    if (!Fn.is(fn) || (fn.mutability !== "view" && fn.mutability !== "pure"))
+    if (!Fn.isFn(fn) || (fn.mutability !== "view" && fn.mutability !== "pure"))
       return undefined;
     return yield* fn().at(token) as Call.Read; // unknown
   });
 ```
 
-[`Fn.is`](/reference/fn/is/) says that a key holds a function, and
-[`Ev.is`](/reference/ev/is/) and [`Err.is`](/reference/err/is/) an event or an error. The types
+[`Fn.isFn`](/reference/fn/is-fn/) says that a key holds a function, and
+[`Ev.isEv`](/reference/ev/is-ev/) and [`Err.isErr`](/reference/err/is-err/) an event or an error. The types
 cannot say which functions only read: ask the function its `mutability`, and say so with
 `as Call.Read`, the type of a [read](/reference/call/read/). At an address it is the same:
 `Token(token)` has a function under any name, which may be `undefined`, and its call is typed
@@ -127,7 +127,7 @@ A name that several functions share is one function that takes each of their arg
 The one called is chosen by the number of arguments, then by their types. Each of them is also
 there under its signature.
 
-```ts {31-32,34}
+```ts
 import { Abi, type Address } from "@ethect/core";
 
 const from = { name: "from", type: "address" } as const;
@@ -170,7 +170,7 @@ const transfers = (
 | Several functions take that many arguments | the first one, in the order of the ABI, whose types the arguments fit |
 | The arguments fit none | data is still given, of the first function that takes as many, and encoding it fails with an `AbiError` |
 | The functions return different things | a read of the name returns one of them. Each signature returns its own |
-| The name itself | a [`Contract.Overloaded`](/reference/contract/#several-functions-of-one-name): it has `name`, and no `signature`. Its data goes to [`Fn.encode`](/reference/fn/encode/) as the data of any function does. [`Fn.decode`](/reference/fn/decode/) takes one of its functions, not the name |
+| The name itself | a [`Contract.Overloaded`](/reference/contract/#several-functions-of-one-name): it has `name`, and no `signature`. Its data goes to [`Fn.encodeCall`](/reference/fn/encode-call/) as the data of any function does. [`Fn.decodeOutput`](/reference/fn/decode-output/) takes one of its functions, not the name |
 | Events or errors share a name | each is under its signature, `Sent(address,uint256)`, and nothing is under the name |
 
 ### Names that clash
@@ -180,7 +180,7 @@ can still hold them: forge writes the events a library emits and the errors it r
 and two ABIs can be merged by hand. Such a name belongs to none of them: each is under its
 kind and its signature, and nothing is under the name. Nothing throws.
 
-```ts {20,22,24}
+```ts
 import { Abi } from "@ethect/core";
 
 const Merged = Abi.fromJson([
@@ -222,7 +222,7 @@ its kind and its signature instead, `function then(uint256)`, and nothing is und
 | --- | --- |
 | `type: "function"`, by its `stateMutability` | [`Fn.view`, `Fn.pure`, `Fn.nonpayable` or `Fn.payable`](/reference/fn/view/) |
 | no output | a function that returns `void` |
-| one output | `output`: that value |
+| one output | `outputs: Abi.string`: that value |
 | several outputs, all with a name | `outputs`: an object by name |
 | several outputs, one without a name | a tuple |
 | `tuple` whose `components` all have a name | [`Abi.struct`](/reference/abi/struct/): an object |
@@ -278,7 +278,7 @@ The ABI, as the compiler writes it: the `abi` of an artifact, not the artifact.
   topic, same bytes.
 - **Nothing throws.** An item that has a `type` and a `name` and is otherwise not one of an
   ABI gives a definition whose every use fails with an
-  [`AbiError`](/reference/errors/abi-error/) that says why: `transfer: uint7 is not a Solidity
+  [`AbiError`](/reference/abi/error/) that says why: `transfer: uint7 is not a Solidity
   type`. Such a function is a view: a read of it fails with that error, and nothing is sent.
   Such an event or error decodes nothing.
 - **What has no `type` or no `name` declares nothing.** Neither does what is no list.
@@ -300,6 +300,6 @@ The ABI, as the compiler writes it: the `abi` of an artifact, not the artifact.
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | encoding a call of a function with an input that is no Solidity type, or whose `inputs` are no list |
+| [`AbiError`](/reference/abi/error/) | encoding a call of a function with an input that is no Solidity type, or whose `inputs` are no list |
 | `AbiError` | decoding what came back from a function with such an output |
 | `AbiError` | encoding a call whose arguments fit no function of an overloaded name |

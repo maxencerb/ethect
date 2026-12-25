@@ -23,7 +23,6 @@ import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import { funding } from "../call/batching/aggregate.ts";
 import { Options as Reading } from "../call/read.ts";
-import type * as Fn from "../contract/Fn.ts";
 import * as Layouts from "../crypto/transaction/layouts.ts";
 import { delegatedIn } from "../delegation/code.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -32,7 +31,7 @@ import { chainOf } from "../internal/chain.ts";
 import { chargesLimit } from "../internal/chargesLimit.ts";
 import { miscounted, ofEach, shared } from "../internal/fields.ts";
 import { merge } from "../internal/merge.ts";
-import * as Address from "../primitives/Address.ts";
+import type * as Address from "../primitives/Address.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type { SignerError } from "../signer/errors.ts";
 import type * as Estimate from "../signer/Estimate.ts";
@@ -40,11 +39,23 @@ import { carrying, unsigned } from "../signer/local/authorizations.ts";
 import { feesOf, possible, sendable } from "../signer/local/drafts.ts";
 import * as Fees from "../signer/local/fees.ts";
 import * as Gas from "../signer/local/gas.ts";
+import type { Sender } from "../signer/service.ts";
 import { explained } from "../signer/unsent.ts";
 import * as Transport from "../transport/service.ts";
-import type { TxReverted, TxUnsupported } from "./errors.ts";
+import type { TxUnsupported } from "./errors.ts";
 import { Delegating, Options } from "./options.ts";
-import type { Cost, EstimatedFields, EstimateOptions, Fields } from "./Tx.ts";
+import type {
+  Reverted,
+  Cost,
+  EstimatedFields,
+  EstimateOptions,
+  Fails,
+  Fields,
+  Given,
+  Reverts,
+  Sendable,
+} from "./Tx.ts";
+import { origin } from "./simulate/origin.ts";
 import { measured } from "./why.ts";
 
 /**
@@ -105,14 +116,23 @@ export interface Costing {
 }
 
 /**
- * What each call would use and pay, from whom, and the contract of `Tx.delegate`, for which the
- * first transaction pays an authorization: what {@link estimate} adds up.
+ * What each call would use and pay, and the contract of `Tx.delegate`, for which the first
+ * transaction pays an authorization: what {@link estimate} adds up. `beside` is what else is to be
+ * asked of who sends, in the same round trip as the gas.
  */
-export const costs = Effect.fnUntraced(function* (input: Input, given?: EstimateOptions) {
-  const { from = Address.zero, fields: asked }: EstimateOptions = merge(yield* Options, given);
+export const costs = Effect.fnUntraced(function* <A>(
+  input: Input,
+  given: EstimateOptions | undefined,
+  beside: (
+    from: Address.Address,
+    fields: ReadonlyArray<Fields>,
+  ) => Effect.Effect<A, Transport.Error, Transport.Transport>,
+) {
+  const { from: said, fields: asked }: EstimateOptions = merge(yield* Options, given);
   const calls: ReadonlyArray<Call.Call<unknown, unknown, unknown>> = Array.isArray(input)
     ? input
     : [input];
+  const from = yield* origin(said, calls);
   const misplaced = miscounted(asked, calls.length) ?? shared(asked, calls.length);
   if (misplaced !== undefined) return yield* misplaced;
   const delegating = (yield* Delegating)?.(from, 0);
@@ -135,10 +155,11 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
   const runsCode =
     delegate !== undefined || encoded.some(({ to }) => to?.toLowerCase() === from.toLowerCase());
   const market = yield* Fees.market;
-  const { gas, prices } = yield* Effect.all(
+  const { gas, prices, others } = yield* Effect.all(
     {
       gas: gasOf(from, encoded, drafts, market, under, runsCode),
       prices: Effect.forEach(fields, (fields) => priced(fields, market)),
+      others: beside(from, fields),
     },
     { concurrency: "unbounded" },
   ).pipe(
@@ -159,7 +180,7 @@ export const costs = Effect.fnUntraced(function* (input: Input, given?: Estimate
       blobs,
     };
   });
-  return { from, each, delegate };
+  return { each, delegate, others };
 });
 
 /**
@@ -176,8 +197,7 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
 });
 
 /**
- * Says what the calls cost to send. Sends nothing, needs no signer, and works even when the account
- * cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
+ * Says what the calls cost to send. Sends nothing, and works even when the account cannot pay. `fee` is what they would cost now, `maxFee` the most they can cost, and
  * `fields` what a send needs to stay under it: `Tx.send(calls, { fields })`. The `value` of the
  * calls is in neither. Several calls are priced as a transaction each. For a batch from a key,
  * price the call of the account to itself, with `Delegation.simple7702.encode(calls)` as its data.
@@ -186,12 +206,13 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
  * `@ethect/core/op-stack` counts the rest too. The gas limit alone, for one call:
  *
  * ```ts
- * const { fields: [{ gas }] } = yield* Tx.estimate(call, { from });
+ * const { fields: [{ gas }] } = yield* Tx.estimate(call);
  * ```
  *
- * The sender is `from`, else the one of `Tx.from`, else the zero address. The `fields` that are
- * set are kept, and the node says the rest. With a `sidecar`, the gas of its blobs is in `fee` and
- * in `maxFee`. Fields that do not go together are refused, as a signer with a key refuses them.
+ * The sender is the account that would send: `from`, else the one of `Tx.from`, else the first
+ * account of the signer. With `{ from }` no signer is needed. The `fields` that are set are kept,
+ * and the node says the rest. With a `sidecar`, the gas of its blobs is in `fee` and in `maxFee`.
+ * Fields that do not go together are refused, as a signer with a key refuses them.
  *
  * `Tx.delegate` and `Call.stateOverride` piped around it hold. With `Tx.delegate`, the account runs
  * the code of the delegate, and the authorization is paid. `Tx.delegate` asks for the key of the
@@ -200,7 +221,7 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
  * which is made on the latest block.
  *
  * ```text
- * service   Transport
+ * service   Transport, and Sender when no `from` is given
  * RPC       eth_estimateGas for one call, eth_simulateV1 for several, and once more with a
  *           balance as a state override when the node refuses.
  *           eth_getBlockByNumber("latest") and eth_maxPriorityFeePerGas, and eth_blobBaseFee
@@ -210,34 +231,26 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
 export const estimate: <
   // One signature, so that the function is read whole where it is given as a value:
   // `call.pipe(Tx.estimate)`.
-  const I extends
-    | Call.Call<any, any, any>
-    | Call.Write<any, any, any, any>
-    | ReadonlyArray<Call.Call<any, any, any> | Call.Write<any, any, any, any>>,
+  const I extends Sendable | ReadonlyArray<Sendable>,
+  const O extends EstimateOptions = {},
 >(
   calls: I,
-  options?: EstimateOptions,
+  options?: Given<EstimateOptions, O>,
 ) => Effect.Effect<
   // one call has one set of fields: `const { fields: [{ gas }] } = yield* Tx.estimate(call)`
   Cost<I extends ReadonlyArray<any> ? ReadonlyArray<EstimatedFields> : readonly [EstimatedFields]>,
   // the errors the calls declare
-  | TxReverted<
-      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-          ? E
-          : never
-        : never
-    >
+  | Reverted<Reverts<I>>
   // what a type of your own in the calls fails with
-  | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never)
+  | Fails<I>
   | TxUnsupported
   | SignerError
   | AbiError
   | Transport.Error,
-  Transport.Transport
+  // who sends is asked of the signer, unless it is given
+  Transport.Transport | (O extends { readonly from: Address.Address } ? never : Sender)
 > = ((input: Input, given?: EstimateOptions) =>
-  Effect.map(costs(input, given), ({ each }) => summed(each))) as never;
+  Effect.map(
+    costs(input, given, () => Effect.void),
+    ({ each }) => summed(each),
+  )) as never;

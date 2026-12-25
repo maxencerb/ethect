@@ -10,7 +10,7 @@ A session with an app, on the side that decides what is in it. It comes from
 
 ## Usage
 
-```ts {9-12}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -79,7 +79,8 @@ event, or when the chain is not in the session.
 Forgets the session, and tells the app, within 5 seconds. If the relay cannot be reached, the app is told the next
 time the wallet starts, within a day. The requests of that app that wait are over.
 
-An app can end the session too. It is then gone from [`Wallet.sessions`](/walletconnect/wallet/#sessions).
+An app can end the session too. It is then gone from [`Wallet.sessions`](/walletconnect/wallet/#sessions), and
+[`Wallet.ended`](/walletconnect/wallet/#ended) says who ended it.
 
 ## Under the hood
 

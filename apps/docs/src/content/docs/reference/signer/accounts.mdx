@@ -16,13 +16,11 @@ an account on a chain.
 
 ## Usage
 
-```ts {8}
-import { Config, Effect, Layer } from "effect";
+```ts
+import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
-const Script = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
-);
+const Script = Signer.privateKeyFromEnv("PRIVATE_KEY");
 
 const held = Signer.accounts.pipe(Effect.provide(Script));
 // Effect<ReadonlyArray<Address.Address>,
@@ -45,7 +43,7 @@ allowed to show, and [`Signer.all`](/reference/signer/all/) those of all its sig
 The first account: the sender of everything that is given no `from`. A send takes the first
 account of `Signer.Sender`, which is the same for every constructor of `Signer`.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -63,7 +61,7 @@ does.
 `Signer.capabilities(options?)` says what the signer can do for an account on a chain.
 [`Tx.plan`](/reference/tx/plan/) reads it to decide how many signatures calls take.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
@@ -84,7 +82,7 @@ A signer answers for a chain. Say it, and nothing but a signer is needed. Leave 
 the chain is the one of the [`Transport`](/reference/transport/chains/#chainid) in context,
 which the effect then needs: with no chain and no transport, the program does not compile.
 
-```ts {6,8,12-14}
+```ts
 import { Effect } from "effect";
 import { Signer, Transport } from "@ethect/core";
 
@@ -120,9 +118,9 @@ every chain. With [`Delegation.batching`](/reference/delegation/batching/), `ato
 `"supported"`.
 
 A wallet is asked once per account and chain, and its answer kept until it changes account.
-One that does not answer within `capabilitiesRequestTimeout`, 3 seconds by default, has no
+One that does not answer within `capabilitiesTimeout`, 3 seconds by default, has no
 capability that time: `{ atomic: "unsupported", unattended: false, all: {} }`. Its answer is
-kept when it comes. See [`Signer.wallet`](/reference/signer/wallet/#optionscapabilitiesrequesttimeout-optional).
+kept when it comes. See [`Signer.wallet`](/reference/signer/wallet/#optionscapabilitiestimeout-optional).
 
 ### Parameters
 

@@ -28,6 +28,8 @@ const listed: Readonly<Record<string, string>> = {
     "getBadBlocks|getRawBlock|getRawBlockAccessList|getRawHeader|getRawReceipts|" +
     "getRawTransactions?|storageRangeAt|traceBlock|traceBlockByHash|traceBlockByNumber|traceCall|" +
     "traceCallMany|traceTransaction",
+  pimlico: "getUserOperationGasPrice|getUserOperationStatus",
+  rundler: "getUserOperationGasPrice",
 };
 
 const reads = new RegExp(
@@ -67,3 +69,14 @@ export const isForAny = (method: string): boolean =>
   method === "eth_sendRawTransaction" ||
   method === "eth_sendRawTransactionSync" ||
   method === "eth_sendUserOperation";
+
+/**
+ * What a wallet is asked whatever its chain: which one it is on, to move to another, who its
+ * accounts are, to push no more. A `wallet_` method that is for a chain names it.
+ */
+export const isOfNoChain = (method: string): boolean =>
+  method.startsWith("wallet_") ||
+  method === "eth_chainId" ||
+  method === "eth_accounts" ||
+  method === "eth_requestAccounts" ||
+  method === "eth_unsubscribe";

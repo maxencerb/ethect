@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Stream } from "effect";
 import { Block, Ev } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import { Approval, Token, Transfer } from "../contract/definitions.ts";
 import { everyTransport } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
@@ -147,4 +147,32 @@ everyTransport("Ev.watch", (it) => {
         }).pipe(quickly),
     );
   }
+
+  it.effect.each([1, 12])(
+    "on a node that is reset, takes all back, then gives the events of its new chain: %i",
+    (blocks) =>
+      Effect.gen(function* () {
+        const { address, bob, mint } = yield* setup;
+        const { seen, until, when } = yield* collecting(
+          Ev.watch(Transfer, { address, fromBlock: 0n }),
+        );
+        yield* Effect.forEach(upTo(5), (value) => mint(bob, BigInt(value)));
+        yield* until(5);
+        // the socket stays open, and the filter stays installed
+        yield* Anvil.reset();
+        const again = yield* setup;
+        assert.strictEqual(again.address, address);
+        const values = upTo(blocks).map((value) => 100 + value);
+        yield* Effect.forEach(values, (value) => again.mint(bob, BigInt(value)));
+        yield* when(() => seen.length >= 10 + blocks);
+        // each lost one once, oldest first, and each new one once, in order
+        const all = signed(seen);
+        const isLost = (event: string) => event.startsWith("-");
+        assert.deepStrictEqual(all.filter(isLost), ["-1", "-2", "-3", "-4", "-5"]);
+        assert.deepStrictEqual(
+          all.filter((event) => !isLost(event)),
+          [...upTo(5), ...values].map((value) => `+${value}`),
+        );
+      }).pipe(quickly),
+  );
 });

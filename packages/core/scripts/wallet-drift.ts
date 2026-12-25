@@ -1,17 +1,19 @@
 /**
- * The weekly drift check of `TestWallet.profiles` (`.github/workflows/wallet-drift.yml`).
+ * The nightly drift check of `TestWallet.profiles`: the job `drift` of `.github/workflows/night.yml`.
  *
  *   node packages/core/scripts/wallet-drift.ts
  *
  * Each profile cites the files its behaviour was read in, at the commit of a release. This
  * fetches each of those files again at the wallet's latest release and compares: a file that
  * differs, or is gone, fails the check, with a summary of what to read again. For each lines
- * cited, it says whether they are still there word for word, and where.
+ * cited, it says whether they are still there word for word, and where. A package or a
+ * submodule of a wallet is read at the version the wallet's latest release is built with.
  *
  * `GITHUB_TOKEN`, when set, is sent to the GitHub API (the latest releases and tags). Without
  * it, the few requests this makes fit in the limit GitHub gives anyone.
  */
 import { appendFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
 import { profiles } from "../src/testing/profiles.ts";
 
 /** A line range of a file, at a commit. */
@@ -40,9 +42,20 @@ const read = (url: string): Citation => {
   return { repo, commit, path, from: Number(from), to: Number(to ?? from) };
 };
 
+/** Asks five times, over 15 seconds: a server of GitHub that is away for a moment is no change of a wallet. */
+const get = async (url: string, init?: RequestInit, left = 4): Promise<Response> => {
+  const response = await fetch(url, init).catch((error: unknown) => {
+    if (left === 0) throw error;
+  });
+  const away = response === undefined || response.status >= 500 || response.status === 429;
+  if (!away || left === 0) return response!;
+  await setTimeout(1000 * 2 ** (4 - left));
+  return get(url, init, left - 1);
+};
+
 const api = async (path: string): Promise<unknown> => {
   const token = process.env["GITHUB_TOKEN"];
-  const response = await fetch(`https://api.github.com/${path}`, {
+  const response = await get(`https://api.github.com/${path}`, {
     headers: {
       accept: "application/vnd.github+json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -55,7 +68,7 @@ const api = async (path: string): Promise<unknown> => {
 
 /** The file at a ref, or `undefined` when there is no such file there. */
 const raw = async (repo: string, ref: string, path: string): Promise<string | undefined> => {
-  const response = await fetch(`https://raw.githubusercontent.com/${repo}/${ref}/${path}`);
+  const response = await get(`https://raw.githubusercontent.com/${repo}/${ref}/${path}`);
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error(`${repo}@${ref}/${path}: ${response.status}`);
   return response.text();
@@ -72,14 +85,51 @@ const latestRelease = async (repo: string): Promise<Release> => {
   return { name: tag_name, ref: tag_name };
 };
 
-/** Numbers of a version, compared one by one. Pre-releases are not releases. */
-const version = (tag: string) => {
-  const match = /@(\d+)\.(\d+)\.(\d+)$/.exec(tag);
-  return match === null ? undefined : match.slice(1).map(Number);
+const once = <A>(load: () => Promise<A>) => {
+  let value: Promise<A> | undefined;
+  return () => (value ??= load());
 };
-const newer = (a: ReadonlyArray<number>, b: ReadonlyArray<number>) => {
-  for (const [i, n] of a.entries()) if (n !== b[i]) return n > b[i]!;
-  return false;
+
+/** What the latest release of the MetaMask extension is built from. */
+const extension = once(async () => {
+  const release = await latestRelease("MetaMask/metamask-extension");
+  const [manifest, lock] = await Promise.all(
+    ["package.json", "yarn.lock"].map(async (path) => {
+      const file = await raw("MetaMask/metamask-extension", release.ref, path);
+      if (file === undefined) throw new Error(`MetaMask extension ${release.name}: no ${path}`);
+      return file;
+    }),
+  );
+  const { dependencies, resolutions } = JSON.parse(manifest!) as {
+    readonly dependencies: Record<string, string>;
+    readonly resolutions?: Record<string, string>;
+  };
+  return { release, ranges: { ...dependencies, ...resolutions }, lock: lock!.split("\n") };
+});
+
+/**
+ * The version of a package of MetaMask/core that the extension ships, as its lockfile says.
+ * A package is released weeks before the wallet that people run is built with it.
+ */
+const shipped = async (name: string): Promise<Release> => {
+  const { release, ranges, lock } = await extension();
+  const pkg = `@metamask/${name}`;
+  // the entry of the range: `"<pkg>@npm:<range>, …":`, then `  version: x.y.z`
+  const entry = lock.findIndex(
+    (line) =>
+      line.startsWith('"') && line.slice(1, -2).split(", ").includes(`${pkg}@npm:${ranges[pkg]}`),
+  );
+  const version = /^ {2}version: (\d+\.\d+\.\d+)$/.exec(lock[entry + 1] ?? "")?.[1];
+  // a patched or a preview build is not the code of a tag: somebody has to look
+  if (
+    entry < 0 ||
+    version === undefined ||
+    lock.some((line) => line.startsWith(`"${pkg}@patch:`))
+  ) {
+    throw new Error(`MetaMask extension ${release.name}: no released ${pkg} in its lockfile`);
+  }
+  const tag = `${pkg}@${version}`;
+  return { name: `${tag}, in extension ${release.name}`, ref: tag };
 };
 
 /** How the latest release of each repository is found, from the path of a file. */
@@ -93,23 +143,11 @@ const releases: Record<string, (path: string) => Promise<Release>> = {
     )) as { sha: string };
     return { name: `the commit of extension ${extension.name}`, ref: sha };
   },
-  // one tag per package: `@metamask/<package>@x.y.z`
+  // one tag per package, `@metamask/<package>@x.y.z`: the one the extension's release builds with
   "MetaMask/core": async (path) => {
     const name = /^packages\/([^/]+)\//.exec(path)?.[1];
     if (name === undefined) throw new Error(`MetaMask/core: no package in ${path}`);
-    const tags = (await api(
-      `repos/MetaMask/core/git/matching-refs/tags/@metamask/${name}@`,
-    )) as ReadonlyArray<{ ref: string }>;
-    let latest: { tag: string; numbers: ReadonlyArray<number> } | undefined;
-    for (const { ref } of tags) {
-      const tag = ref.slice("refs/tags/".length);
-      const numbers = version(tag);
-      if (numbers !== undefined && (latest === undefined || newer(numbers, latest.numbers))) {
-        latest = { tag, numbers };
-      }
-    }
-    if (latest === undefined) throw new Error(`MetaMask/core: no tag for @metamask/${name}`);
-    return { name: latest.tag, ref: latest.tag };
+    return shipped(name);
   },
   "MetaMask/metamask-extension": () => latestRelease("MetaMask/metamask-extension"),
   "rainbow-me/browser-extension": () => latestRelease("rainbow-me/browser-extension"),

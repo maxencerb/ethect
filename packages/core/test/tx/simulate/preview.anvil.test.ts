@@ -29,7 +29,7 @@ import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
 import { known } from "../../../src/tx/simulate/assets.ts";
-import { alice, bob, made, send } from "./kit.ts";
+import { alice, bob, holding, made, send } from "./kit.ts";
 
 const Wrapped = Contract.make(
   Abi.parse(["function deposit(address to) payable", "function sell(uint256 value)"]),
@@ -59,7 +59,7 @@ const Items = Contract.extend(
     "function mintBatch(address to, uint256[] ids, uint256[] values)",
   ]),
 );
-const mint = Fn.nonpayable()("mint", { inputs: [Abi.address, Abi.uint256] });
+const mint = Fn.nonpayable("mint", { inputs: [Abi.address, Abi.uint256] });
 
 const token = (address: Address.Address, before: bigint, after: bigint): Tx.Change.Token => ({
   _tag: "Token",
@@ -242,7 +242,7 @@ anvil("Tx.preview", (it) => {
         Wrapped(wrapped).deposit(alice).pipe(Tx.value(50n)),
         {
           to: silent,
-          data: Fn.nonpayable()("transfer", { inputs: [Abi.address, Abi.uint256] })(bob, 1n),
+          data: Fn.nonpayable("transfer", { inputs: [Abi.address, Abi.uint256] })(bob, 1n),
         },
       ];
       const { changes, asked } = yield* counted(Tx.preview(calls, { from: alice, metadata: true }));
@@ -350,7 +350,13 @@ anvil("Tx.preview", (it) => {
       const block = yield* Eth.blockNumber();
       yield* send(alice, { to: asset, data: Token.transfer(bob, 400n) });
       const pay = { to: asset, data: Token.transfer(bob, 1n) };
-      const old = yield* Tx.preview(pay).pipe(Tx.from(alice), Call.block(block));
+      const old = yield* Tx.preview(pay).pipe(
+        Tx.from(alice),
+        Call.block(block),
+        holding(bob).provide,
+      );
+      const mine = yield* Tx.preview(pay).pipe(Call.block(block), holding(alice, bob).provide);
+      assert.deepStrictEqual(mine.changes, old.changes);
       assert.deepStrictEqual(old.changes, [token(asset, 1_000n, 999n)]);
       const pretended = yield* Tx.preview({ to: bob, value: 3n }, { from: nobody }).pipe(
         Call.stateOverride({ [nobody]: { balance: 5n } }),

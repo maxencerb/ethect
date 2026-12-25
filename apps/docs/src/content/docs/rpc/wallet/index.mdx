@@ -31,7 +31,7 @@ const session = await program.pipe(
 A method takes its JSON-RPC params in order and returns an
 [`Effect`](/rpc/method/#calling-a-method) of the decoded result. It runs over
 [`Eip1193.layer`](/reference/eip1193/#layer), which turns the provider into a
-transport: see [Wallets](/guides/wallets/).
+transport: see [Wallets](/rpc/guides/wallets/).
 
 The name is the wire name without its prefix: `wallet_sendCalls` is `Wallet.sendCalls`,
 `eth_requestAccounts` is `Wallet.requestAccounts` and `personal_sign` is `Wallet.personalSign`.
@@ -114,7 +114,7 @@ for them.
   ignored, and the effect succeeds with `void`.
 - **Drafts.** `connect`, `disconnect`, `addSubAccount`, `grantPermissions` and `getAssets`
   follow ERCs that are still drafts. Their shapes can change, and a wallet may not serve them.
-- **A node is not a wallet.** anvil 1.9 serves `requestAccounts`, `personalSign` and
+- **A node is not a wallet.** anvil 1.11 serves `requestAccounts`, `personalSign` and
   `sendTransaction`, and answers every `wallet_` method with the reason `MethodNotFound`.
 - **Events are streams.** The accounts and the chain of a wallet change without a call. Follow
   them with `Eip1193.accountsChanged` and `Eip1193.chainChanged`: see
@@ -125,7 +125,7 @@ for them.
 A wallet rejects a call with a JSON-RPC error object. It becomes an `RpcError` whose
 [reason](/reference/errors/rpc-error/#reasons) names the code.
 
-```ts {6-8}
+```ts
 import { Effect } from "effect";
 import { Wallet } from "@ethect/core/rpc";
 

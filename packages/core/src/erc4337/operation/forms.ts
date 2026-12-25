@@ -37,7 +37,7 @@ export const deploys = ({ factory }: Pick<Unsigned, "factory">): boolean =>
 const initCodeOf = ({ factory, factoryData = "0x" }: Unsigned): Hex.Hex =>
   factory === undefined
     ? "0x"
-    : Hex.concat(isDelegated(factory) ? DELEGATED_BYTES : factory, factoryData);
+    : Hex.concat([isDelegated(factory) ? DELEGATED_BYTES : factory, factoryData]);
 
 const factoryOf = (initCode: Hex.Hex): Pick<Unsigned, "factory" | "factoryData"> => {
   if (initCode === "0x") return {};
@@ -78,7 +78,7 @@ export const toV06 = ({
     : Result.succeed({
         ...operation,
         initCode: initCodeOf({ factory, factoryData } as Unsigned),
-        paymasterAndData: paymaster === undefined ? "0x" : Hex.concat(paymaster, paymasterData),
+        paymasterAndData: paymaster === undefined ? "0x" : Hex.concat([paymaster, paymasterData]),
       });
 
 export const fromV06 = ({
@@ -116,13 +116,13 @@ export const toPacked = (operation: UserOperation): Written<Packed> =>
       nonce,
       initCode: initCodeOf(operation),
       callData,
-      accountGasLimits: Hex.concat(...limits),
+      accountGasLimits: Hex.concat(limits),
       preVerificationGas,
-      gasFees: Hex.concat(...fees),
+      gasFees: Hex.concat(fees),
       paymasterAndData:
         paymaster === undefined
           ? "0x"
-          : Hex.concat(paymaster, ...paymasterLimits, operation.paymasterData ?? "0x"),
+          : Hex.concat([paymaster, ...paymasterLimits, operation.paymasterData ?? "0x"]),
       signature,
     };
   });

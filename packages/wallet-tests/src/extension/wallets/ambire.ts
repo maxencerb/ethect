@@ -138,6 +138,8 @@ export const ambire: Extension = {
     },
     lock: async () => {
       const page = await opened(browser, "dashboard");
+      // The lock is beside the list of the settings, out of a page that is as narrow as the popup.
+      await page.setViewportSize({ width: 1200, height: 800 });
       await byTestId(page, "dashboard-hamburger-btn").click();
       await byTestId(page, "lock-extension-button").click();
       await byTestId(page, "passphrase-field").waitFor();
@@ -156,6 +158,14 @@ export const ambire: Extension = {
     answer: async (answer) => {
       for (const page of browser.context.pages()) {
         if (!page.url().includes("/request-window.html")) continue;
+        // A request that comes just before that window waits behind it, and its button for the next
+        // one does nothing: the user opens the wallet, and the request from there.
+        if (await page.getByText("Proceed to Next Request", { exact: true }).isVisible()) {
+          const wallet = await opened(browser, "dashboard");
+          await wallet.getByText("Open", { exact: true }).click({ timeout: 2_000 });
+          await wallet.close();
+          continue;
+        }
         // What it knows would revert cannot be signed: all the user can do is say no.
         const signs = answer === "yes" && !(await page.getByText(REVERTS).isVisible());
         const calls = byTestId(page, "sign-account-op-scroll-view");

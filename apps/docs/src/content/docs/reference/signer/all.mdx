@@ -9,7 +9,7 @@ Several signers as one. The sender of a transaction says which of them signs it.
 
 ## Usage
 
-```ts title="team.ts" {15-18,26-29}
+```ts title="team.ts"
 import { Config, Effect, Layer } from "effect";
 import { Address, Signer } from "@ethect/core";
 
@@ -24,10 +24,10 @@ export const Team = Layer.unwrap(
     const treasury = yield* Address.make(
       yield* Config.String("TREASURY_ADDRESS"),
     );
-    return Signer.all(
+    return Signer.all([
       Signer.privateKey(key),
       Signer.fromSign({ address: treasury, sign: kmsSign }),
-    );
+    ]);
   }),
 );
 
@@ -52,16 +52,14 @@ functions that sign, the account of a [`Tx.Step`](/reference/tx/plan/#txstep), t
 Any signer fits, not only those that sign here. What the result needs and can fail with is
 what its signers need and can fail with.
 
-```ts {5-6}
-import { Config, Effect, Layer } from "effect";
+```ts
 import { type Eip1193, Signer } from "@ethect/core";
 
 const withWallet = (provider: Eip1193.Provider) =>
-  Layer.unwrap(
-    Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-      Signer.all(Signer.wallet(provider), Signer.privateKey(key)),
-    ),
-  );
+  Signer.all([
+    Signer.wallet(provider),
+    Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  ]);
 // it provides Signer, Sender, Authorizer and Digests:
 // the last two for the account of the key
 ```

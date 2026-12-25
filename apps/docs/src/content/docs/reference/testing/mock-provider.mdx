@@ -7,7 +7,10 @@ An EIP-1193 provider that answers from handlers written against the method defin
 wallet or node double for tests. Pass it to
 [`Eip1193.layer`](/reference/eip1193/#layer) to run any program against it.
 
-```ts {6-11}
+It runs no contract. A read gives what the test says, and a transaction does what the test says: use
+[`AnvilNode`](/reference/testing/anvil-node/) to test a contract.
+
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -36,13 +39,15 @@ const sent = Eth.sendTransaction({ to: Address.zero, value: 1n }).pipe(
 | --- | --- | --- |
 | [`MockProvider.make(handlers)`](#make) | `MockProvider` | Makes a provider that answers from the handlers. |
 | [`MockProvider.handler(method, respond)`](#handler) | `Handler` | A handler typed by a method definition. |
+| [`MockProvider.read(fn, respond, options?)`](#read) | `Handler` | Answers the reads of a function of a contract. |
+| [`MockProvider.node(options?)`](#node) | `ReadonlyArray<Handler>` | The handlers of a node that takes a transaction. |
 
 ## make
 
 Makes a provider that answers each call with the first handler for its method that accepts
 the call's params.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Eth, Net } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
@@ -57,14 +62,14 @@ const provider = MockProvider.make([
 - **Returns:** [`MockProvider`](#the-provider).
 - **A method without a handler is rejected** with the error object
   `{ code: 4200, message: "Unsupported method …" }`, which a call sees as an `RpcError` with
-  the reason `UnsupportedMethod`.
+  the reason `UnsupportedMethod`. The message names [`MockProvider.node()`](#node), for a send.
 
 ## handler
 
 Answers one method. `respond` receives the call's arguments decoded and returns the result,
 both typed by the method's schemas.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
@@ -88,7 +93,7 @@ A method made with [`Method.overload`](/rpc/method/overload/), such as
 `Eth.getBlockByNumber`, is mocked like any other. One handler answers every variant:
 `respond` gets the arguments of the variant called and returns that variant's result.
 
-```ts {22-25} collapse={6-19}
+```ts collapse={6-19}
 import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { type Block, Eth } from "@ethect/core/rpc";
@@ -125,7 +130,7 @@ const provider = MockProvider.make([
 
 To answer the variants differently, give each one a handler of its own.
 
-```ts {5,8-11}
+```ts
 import { Effect } from "effect";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
@@ -143,74 +148,18 @@ const provider = MockProvider.make([
 `Eth.getBlockByNumber("latest", false)` is answered by the first, and
 `Eth.getBlockByNumber("latest", true)` by the second.
 
-### Answering a read
-
-A read of a contract is an `eth_call`. [`Fn.encodeOutput`](/reference/fn/encode-output/) writes
-the answer from the value the contract returns.
-
-```ts {9-11}
-import { Effect } from "effect";
-import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-import { MockProvider } from "@ethect/core/testing";
-
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-
-const provider = MockProvider.make([
-  MockProvider.handler(Eth.call, () =>
-    Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC")),
-  ),
-]);
-
-const symbol = await Erc20(USDC)
-  .symbol()
-  .pipe(Effect.provide(Eip1193.layer(provider)), Effect.runPromise);
-// "USDC"
-```
-
-`Effect.orDie` says that a value which does not encode is a mistake of the test.
-
-When a test reads several functions, look at the selector the calldata starts with.
-
-```ts {9-13}
-import { Effect } from "effect";
-import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-import { MockProvider } from "@ethect/core/testing";
-
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-
-const provider = MockProvider.make([
-  MockProvider.handler(Eth.call, ({ data = "0x" }) =>
-    data.startsWith(Erc20.decimals.selector)
-      ? Effect.orDie(Fn.encodeOutput(Erc20.decimals, 6))
-      : Effect.orDie(Fn.encodeOutput(Erc20.symbol, "USDC")),
-  ),
-]);
-
-const label = Effect.gen(function* () {
-  const symbol = yield* Erc20(USDC).symbol();
-  const decimals = yield* Erc20(USDC).decimals();
-  return `${symbol}, ${decimals} decimals`;
-}).pipe(Effect.provide(Eip1193.layer(provider)));
-// "USDC, 6 decimals"
-```
-
-Reads made together with [`Call.all`](/reference/call/all/) reach the mock as one call to
-Multicall3. Add [`Call.unbatched`](/reference/call/options/) to get one call for each.
-
 ### Failing
 
 Fail with the error object a wallet or node would answer with: `MockProvider.Failure`, a
 `code`, a `message` and an optional `data`.
 
-```ts {8-13}
+```ts
 import { Effect } from "effect";
 import { Err } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 import { MockProvider } from "@ethect/core/testing";
 
-class Paused extends Err.make("EnforcedPause", {}) {}
+class Paused extends Err.make("EnforcedPause") {}
 
 const reverting = MockProvider.handler(Eth.call, () =>
   Effect.gen(function* () {
@@ -225,18 +174,12 @@ has, here `ExecutionReverted` with its `data`. A read of a function that declare
 with it. [`Err.encode`](/reference/err/encode/) writes the data of any error, a
 `require` with a message too.
 
-### A mock of a node that takes a send
-
-A send asks `eth_getCode` first. Answer it with any code, such as `0x01`, or leave the handler
-out. An answer of `0x` stops the send with
-[`TxNoContract`](/reference/tx/submit/#is-there-a-contract).
-
 ### Anything else
 
 A `Handler` is a plain object, so a method without a definition, or an answer you want to
 control on the wire, needs no helper.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -254,6 +197,133 @@ const provider = MockProvider.make([
 | `respond` | `(params: unknown) => Effect<unknown, unknown>` |
 | `accepts` (optional) | `(params: unknown) => boolean`: whether these params are for this handler. Left out, any are. |
 
+## read
+
+Answers the reads of one function of a contract. `respond` takes the arguments of the function and
+gives what it returns.
+
+```ts
+import { Effect } from "effect";
+import { Address, Call, Eip1193, Erc20 } from "@ethect/core";
+import { MockProvider } from "@ethect/core/testing";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const usdc = Erc20(USDC);
+
+const provider = MockProvider.make([
+  MockProvider.read(Erc20.symbol, () => Effect.succeed("USDC")),
+  MockProvider.read(Erc20.decimals, () => Effect.succeed(6), { at: USDC }),
+]);
+
+const token = await Call.all({
+  symbol: usdc.symbol(),
+  decimals: usdc.decimals(),
+}).pipe(Effect.provide(Eip1193.layer(provider)), Effect.runPromise);
+// { symbol: "USDC", decimals: 6 }
+```
+
+- **Parameters:** `fn` (a [function](/reference/fn/)), `respond`, and `options`. With `at`, only the
+  contract at that address is answered for. Left out, any contract is.
+- **Returns:** `Handler`.
+- **Reads made together** reach the mock as one call to Multicall3. Each of them is answered on its own.
+- **An error of the contract** that `respond` fails with is what the call reverts with:
+  `Effect.fail(new Paused({}))`. A `MockProvider.Failure` is sent as it is.
+- **A read with no answer** fails with a message that names its selector, its address and `MockProvider.read`.
+
+The block, the sender and the state overrides of a read are not looked at. Use `handler(Eth.call, …)`
+to answer by those. It then gets the whole call, reads made together included.
+
+## node
+
+The handlers of a node that takes a transaction: the chain id, the fees, the nonces, the balances, the
+blocks and the receipts. **It runs no contract**: a call succeeds and emits nothing, unless the test
+says otherwise.
+
+```ts
+import { Effect, Layer } from "effect";
+import { Address, Eip1193, Erc20, Signer, Tx } from "@ethect/core";
+import { MockProvider, TestSigner } from "@ethect/core/testing";
+
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const [, bob] = TestSigner.accounts;
+
+const provider = MockProvider.make([
+  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)),
+  ...MockProvider.node(),
+]);
+const Key = Signer.privateKey(TestSigner.keys[0]);
+
+const receipt = await Tx.send(Erc20(USDC).transfer(bob, 7n)).pipe(
+  Effect.provide(Layer.merge(Key, Eip1193.layer(provider))),
+  Effect.runPromise,
+);
+// status: "success", blockNumber: 1n, logs: []
+```
+
+- **Returns:** `ReadonlyArray<Handler>`. The first handler that accepts a call answers it: put yours
+  before these to replace one.
+- **Each call makes a new chain.** Give its handlers to one provider.
+
+| Field of `MockProvider.NodeOptions` | Default | Is |
+| --- | --- | --- |
+| `chainId` | `31337` | the chain it is on |
+| `balances` | 10,000 ether for each of `TestSigner.accounts` | what other accounts hold, in wei, or these |
+| `outcome` | it succeeds, with no event | what a transaction did, as an effect of an [`Outcome`](#types) |
+
+### What a transaction does
+
+`outcome` takes the transaction and says whether it reverted, what it emitted and the gas it used. The
+transaction is mined when the effect ends: one that waits keeps it pending.
+
+```ts
+import { Deferred, Effect } from "effect";
+import { MockProvider } from "@ethect/core/testing";
+
+// every transaction reverts
+const reverting = MockProvider.node({
+  outcome: () => Effect.succeed({ status: "reverted" }),
+});
+
+// a transaction is pending until the test says so
+const pending = Effect.gen(function* () {
+  const mined = yield* Deferred.make<MockProvider.Outcome>();
+  const node = MockProvider.node({ outcome: () => Deferred.await(mined) });
+  return { node, mine: Deferred.succeed(mined, {}) };
+});
+```
+
+A program that waits asks again at each [`Block.Interval`](/reference/block/).
+
+`outcome` is also the place to check what was sent. When an assertion in it does not hold, the send
+fails with the message of that assertion, and so does every later request to the node.
+
+A `gasUsed` is at most the gas of the transaction. The estimate counts no contract, so a test that says
+more sends with it: `Tx.send(call, { fields: { gas: 60_000n } })`.
+
+### Unlike a real node
+
+| A real node | This one |
+| --- | --- |
+| runs the call, and refuses to estimate one that reverts | takes it. To refuse, put `handler(Eth.estimateGas, …)` before it |
+| estimates the gas a contract uses | answers what the transaction costs before a contract runs |
+| moves its fees with each block | keeps a base fee of 1 gwei and a tip of 1 gwei |
+| knows the code of every address | knows that accounts have none, and refuses to say for any other address |
+| keeps logs and the state of older blocks, takes blobs and delegations | refuses each of these |
+| signs, and sets the code of an account | does neither: a signature, or a batch of a [`TestWallet`](/reference/testing/test-wallet/), needs anvil |
+| on mainnet, takes at most 16,777,216 gas for a transaction (EIP-7825) | takes the 30,000,000 of a block, as anvil does |
+| takes no transaction without a chain id, unless it is told to | takes a legacy one, as anvil does |
+| has blocks at the time of its chain | has them at the time of the machine, under a `TestClock` too |
+
+In the words of a node, it refuses:
+
+- a nonce that was used, another chain, a replacement that does not pay more
+- a fee below the base fee, two styles of fee at once
+- too little gas, more than a block has, code over 49,152 bytes for a new contract
+- more ether than the account has left, once all that it has waiting is paid
+
+The tests of the library send the same to anvil. On two points they follow Geth: anvil takes the second
+of two transactions that cannot both be paid, then drops it, and takes a replacement with the same tip.
+
 ## The provider
 
 `MockProvider.MockProvider` is an [`Eip1193.Provider`](/reference/eip1193/#provider) with what
@@ -266,7 +336,7 @@ a test needs to drive and inspect it.
 | `emit` | `(event: string, payload: unknown) => void` | emits an event to its listeners |
 | `listenerCount` | `(event: string) => number` | how many listeners an event has |
 
-```ts {11-12,15}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193 } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -292,7 +362,7 @@ const test = Effect.gen(function* () {
 `emit` drives the event streams of [`Eip1193`](/reference/eip1193/), and subscription items
 through the `message` event.
 
-```ts {7-10}
+```ts
 import { Eip1193 } from "@ethect/core";
 import { MockProvider } from "@ethect/core/testing";
 
@@ -336,4 +406,7 @@ an uncaught error of the test, as it is one of the page with a real wallet.
 | --- | --- |
 | `MockProvider.MockProvider` | the provider with `requests`, `emit` and `listenerCount` |
 | `MockProvider.Handler` | how the mock answers one method: `method`, `respond` and an optional `accepts` |
+| `MockProvider.ReadOptions` | which contract a `read` answers for: `at` |
+| `MockProvider.NodeOptions` | the node a test wants: `chainId`, `balances`, `outcome` |
+| `MockProvider.Outcome` | what a transaction did: `status`, `logs`, `gasUsed`, each optional |
 | `MockProvider.Failure` | the error object a handler fails with: `code`, `message`, optional `data` |

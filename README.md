@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm version" src="https://img.shields.io/npm/v/@ethect/core/alpha?label=npm&color=794db6"></a>
   <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@ethect/core?color=794db6"></a>
-  <a href="https://github.com/maxencerb/ethect/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/ci.yml?branch=main&label=CI"></a>
+  <a href="https://github.com/maxencerb/ethect/actions/workflows/release.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/release.yml?branch=main&label=CI"></a>
   <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/core?color=794db6">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/core?color=794db6"></a>
   <a href="https://ethect.dev"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
@@ -74,11 +74,15 @@ A chain from `@ethect/core/chains` is enough: it is reached at its public RPC. P
 your own transport when you want more.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "@ethect/core/chains";
 
-const Mainnet = Transport.layer(mainnet);
+const Mainnet = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example")));
+const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const Resilient = Transport.layer(
   mainnet.pipe(
@@ -87,9 +91,12 @@ const Resilient = Transport.layer(
       Transport.http("https://ethereum-rpc.publicnode.com"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Multichain = Transport.chains([mainnet, base.pipe(Transport.http("https://base.example"))]);
+const Multichain = Transport.chains([
+  mainnet,
+  base.pipe(Transport.http("https://base.example")),
+]).pipe(Layer.provide(FetchHttpClient.layer));
 const onBase = Call.blockNumber.pipe(Transport.on(base));
 ```
 
@@ -125,8 +132,8 @@ mainnet.pipe(Transport.http("https://eth.example"), limited, Transport.measured)
 The key is read from the environment as a `Redacted`: it never ends up in a log or an error.
 
 ```ts
-const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
-const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.layer));
+const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const Script = Layer.merge(Mainnet, Key);
 
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
 ```
@@ -145,16 +152,9 @@ The injected provider in one line, or every installed wallet as it announces its
 user picks. The program is the same.
 
 ```ts
-const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum)).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Injected = Layer.merge(Mainnet, Signer.wallet(window.ethereum));
 
-const Browser = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.browser),
-  Layer.provideMerge(Mainnet),
-  Layer.provide(FetchHttpClient.layer),
-);
+const Browser = Layer.merge(Connection.page({ wallets: Wallets.browser }), Mainnet);
 const runtime = ManagedRuntime.make(Browser);
 
 runtime.runFork(
@@ -165,7 +165,7 @@ const onDeposit = () => runtime.runPromise(deposit);
 ```
 
 A phone, a passkey and the Safe around the page are in the same list. Put this in the place of
-`Wallets.browser`, with [the layer of each](https://ethect.dev/guides/wallet-selection/#every-kind-of-wallet-in-one-list)
+`Wallets.browser`, with [the layer of each](https://ethect.dev/guides/wallet-selection/#variations)
 below it:
 
 ```ts
@@ -175,29 +175,22 @@ import { WalletConnect } from "@ethect/walletconnect";
 
 const Phone = WalletConnect.wallets;
 const Passkey = CoinbaseWallet.wallets;
-const Every = Wallets.all(SafeApp.wallets, Wallets.browser, Passkey, Phone);
+const Every = Wallets.all([SafeApp.wallets, Wallets.browser, Passkey, Phone]);
 ```
 
 ### Test against anvil
 
-A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1: it keeps
-its answers apart from those of mainnet.
+A fork of mainnet for the test, and a wallet that says no. The fork answers as chain 1, and what is
+read of it is kept apart from mainnet.
 
 ```ts
 import { AnvilNode, TestWallet } from "@ethect/core/testing";
 
-const Fork = Layer.unwrap(
-  Effect.map(AnvilNode.AnvilNode, (node) =>
-    Layer.merge(
-      Transport.layer(mainnet.pipe(Transport.http(node.httpUrl))),
-      Call.caching({ shared: false }),
-    ),
-  ),
-).pipe(
+const Fork = AnvilNode.http(mainnet).pipe(
   Layer.provideMerge(
     AnvilNode.layer({ args: ["--fork-url", "https://ethereum-rpc.publicnode.com"] }),
   ),
-  Layer.provide([NodeServices.layer, FetchHttpClient.layer]),
+  Layer.provide(NodeServices.layer),
 );
 
 layer(Fork)("deposit", (it) =>
@@ -220,9 +213,10 @@ The [quick start](https://ethect.dev/getting-started/quick-start/) goes step by 
 
 ## Examples
 
-Thirteen [apps](examples) to run on a local chain, and to copy to start your own:
+Fourteen [apps](examples) to run on a local chain, and to copy to start your own:
 
 - [`weth`](examples/weth): wrap ether, in a page with no framework
+- [`pay`](examples/pay): pay somebody in USDC, in a page made with `effect/ui`
 - [`morpho-deposit`](examples/morpho-deposit): deposit in a vault of Morpho, in React
 - [`swap`](examples/swap): swap tokens on Uniswap, in React
 - [`connect`](examples/connect): connect every kind of wallet, in React
@@ -255,9 +249,11 @@ This is a [Vite+](https://viteplus.dev) monorepo on bun workspaces. The tests st
 vp install                            # install dependencies
 vp check                              # format, lint and type check
 vp run --filter './packages/*' test   # the packages' tests: anvil and recorded exchanges, never the network
+vp run test:night                     # the core's again, with all the generated cases that run at night
 vp run -r build                       # build every package, then the documentation site
 vp run ready                          # all of the above, then the type checkers and the documentation's gates
 vp run examples                       # the example apps, on local chains and in a browser
+vp run examples:night                 # the same with the tests that run at night
 vp run dev                            # serve the documentation site
 ```
 
@@ -274,10 +270,15 @@ Two checks are run apart:
 
 ## Continuous integration
 
-[`ci.yml`](.github/workflows/ci.yml) runs what `vp run ready` runs on every pull request and
-on every push to `main`: the tests in two halves, against the anvil they are written for, and the
-check, the build, the type checkers and the docs gates. One more job tests the example
-apps, as `vp run examples` does. It needs Chromium: `bunx playwright install chromium`.
+[`checks.yml`](.github/workflows/checks.yml) has every check, in jobs that run side by side. Together
+they run what `vp run ready` and `vp run examples` run. The apps need Chromium:
+`bunx playwright install chromium`.
+
+| When                       | Workflow                                       | What it does                                                                  |
+| -------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- |
+| A pull request             | [`ci.yml`](.github/workflows/ci.yml)           | The checks. A task whose files did not change is replayed from an earlier run |
+| A push to `main`           | [`release.yml`](.github/workflows/release.yml) | The checks, all of them run, then the version pull request or the publish     |
+| Every night, or when asked | [`night.yml`](.github/workflows/night.yml)     | The checks, and the real wallets. An issue is opened for each job that fails  |
 
 ## Releasing
 
@@ -288,9 +289,9 @@ and [`release.yml`](.github/workflows/release.yml) publishes.
    `vp run changeset`.
 2. On `main`, the workflow opens or updates the pull request "chore(release): version
    packages", which holds the new version and the changelog.
-3. Merging that pull request publishes each package whose version is new, the core first: the
-   checks of CI again, `bun pm pack`, `npm publish` of the tarball, then the tag and the GitHub
-   release.
+3. Merging that pull request publishes each package whose version is new, the core first: once
+   every check has passed, a build of its own, `bun pm pack`, `npm publish` of the tarball, then the
+   tag and the GitHub release.
 
 Publishing uses npm's trusted publishing, so no token is stored anywhere. It needs the trusted
 publisher of each package to be set once on npmjs.com: the repository `maxencerb/ethect` and

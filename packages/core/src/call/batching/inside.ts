@@ -69,8 +69,8 @@ const hashIn = (outcome: Outcome | undefined): Outcome | undefined =>
 
 /** Whether the calls that carry a read depend on the chain being ArbOS. */
 export const dependsOnArbos = (request: Request): boolean =>
-  request.state?._tag === "blockHash" ||
-  (request.state?._tag === "blockNumber" && numberOf(request) === undefined);
+  request.state?._tag === "BlockHash" ||
+  (request.state?._tag === "BlockNumber" && numberOf(request) === undefined);
 
 /**
  * How `request` is asked inside a call, on a chain that is ArbOS or is not.
@@ -78,18 +78,19 @@ export const dependsOnArbos = (request: Request): boolean =>
  * has one.
  */
 export const askedOf = (request: Request, arbos: boolean): Asked => {
-  const { state, ...call } = request;
-  if (state?._tag === "blockNumber") {
+  const { state } = request;
+  if (state?._tag === "BlockNumber") {
     const number = numberOf(request);
     if (number !== undefined)
       return { entries: [], answer: () => Exit.succeed<Hex.Hex>(`0x${word(number)}`) };
     return itself(arbos ? { ...request, to: ARBSYS, data: ARB_BLOCK_NUMBER } : request);
   }
-  if (state?._tag === "blockHash") {
+  if (state?._tag === "BlockHash") {
     const number: Hex.Hex = `0x${word(state.block)}`;
+    const { state: _state, ...call } = request;
     const kept: Request = { ...call, to: HISTORY, data: number };
     const recent = arbos
-      ? { ...request, to: ARBSYS, data: Hex.concat(ARB_BLOCK_HASH, number) }
+      ? { ...request, to: ARBSYS, data: Hex.concat([ARB_BLOCK_HASH, number]) }
       : request;
     return {
       entries: [kept, recent],

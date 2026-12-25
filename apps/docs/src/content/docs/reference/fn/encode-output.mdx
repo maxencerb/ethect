@@ -10,7 +10,7 @@ Encodes what a function returns, as a node would answer it. Use it in a test tha
 
 ## Usage
 
-```ts {11-13}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -34,18 +34,17 @@ const balance = await Erc20(USDC)
 
 `Effect.orDie` says that a value which does not encode is a mistake of the test.
 
-A gateway of offchain lookups answers with it too. For a test that reads several functions, see
-[Answering a read](/reference/testing/mock-provider/#answering-a-read).
+A gateway of offchain lookups answers with it too. In a test,
+[`MockProvider.read`](/reference/testing/mock-provider/#read) writes the answer for you.
 
 ### Several values
 
-A function defined with `outputs` takes an object of them, as a read of it gives.
+A function whose `outputs` have names takes an object of them, as a read of it gives.
 
-```ts {8}
+```ts
 import { Abi, Fn } from "@ethect/core";
 
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
 });
 
@@ -72,12 +71,13 @@ The function, of any mutability: the function itself, not its data.
 
 - **Type:** `A`, what a read of the function gives
 
-The value of `output`, an object of `outputs`, or `undefined` for a function that returns nothing.
+A value, an object or a list, as the `outputs` of the definition say, or `undefined` for a
+function that returns nothing.
 
 ## Behavior
 
-- **It is [`Fn.decode`](/reference/fn/decode/) the other way.** What it gives decodes to `output`.
-- **The calldata of a call is [`Fn.encode`](/reference/fn/encode/).** That one takes the arguments,
+- **It is [`Fn.decodeOutput`](/reference/fn/decode-output/) the other way.** What it gives decodes to `output`.
+- **The calldata of a call is [`Fn.encodeCall`](/reference/fn/encode-call/).** That one takes the arguments,
   and this one what comes back.
 - **A function that returns nothing answers `0x`.**
 - **A function of [`Fn.optional`](/reference/fn/optional/) takes an `Option`.** `None` is `0x`.
@@ -90,7 +90,7 @@ The value of `output`, an object of `outputs`, or `undefined` for a function tha
 
 | Error | When |
 | --- | --- |
-| [`AbiError`](/reference/errors/abi-error/) | the value is not one its type takes: out of range, of the wrong length, a field missing |
+| [`AbiError`](/reference/abi/error/) | the value is not one its type takes: out of range, of the wrong length, a field missing |
 | `AbiError` | an output of the function is not a Solidity type, or is named by a number |
 | `F` | a [type of your own](/reference/abi/#abimaporfail) refuses the value, with its error |
 

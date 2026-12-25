@@ -42,7 +42,11 @@ export const connect = <R, Provided>(
 ): Connected<R, Provided> =>
   Object.assign(Object.create(Object.getPrototypeOf(chain)) as Chain.Any, chain, { transport });
 
-const unknown = (chain: Chain.Any, message: string) =>
+/** A chain as a message says it: `Ethereum (chain 1)`. */
+export const called = (chain: Chain.Any): string => `${chain.name} (chain ${chain.id})`;
+
+/** The failure of a chain that has no node, with what to do about it. */
+export const nowhereFor = (chain: Chain.Any, message: string): TransportUnknownChain =>
   new TransportUnknownChain({ chainId: chain.id, message });
 
 /**
@@ -51,7 +55,9 @@ const unknown = (chain: Chain.Any, message: string) =>
  * chain, and of no transport.
  */
 export const nowhere = <R, Provided>(chain: Chain.Any, message: string): Connected<R, Provided> => {
-  const none: Layer.Layer<any, unknown> = Layer.effectContext(Effect.fail(unknown(chain, message)));
+  const none: Layer.Layer<any, unknown> = Layer.effectContext(
+    Effect.fail(nowhereFor(chain, message)),
+  );
   return connect(chain, none as Layer.Layer<Provided>);
 };
 
@@ -62,10 +68,10 @@ const refusal = (
   chain: Chain.Any,
 ): string => {
   if (wrong === "unreadable") {
-    return `${verb} was given a URL that cannot be read for chain ${chain.id}: it starts with ${schemes}`;
+    return `${verb} was given a URL that cannot be read for ${called(chain)}: it starts with ${schemes}`;
   }
   const other = instead(chain);
-  return `${verb} was given no URL for chain ${chain.id}. Give one${other === undefined ? "" : `, or ${other}`}.`;
+  return `${verb} was given no URL for ${called(chain)}. Give one${other === undefined ? "" : `, or ${other}`}.`;
 };
 
 /** A connector that is given a URL. */
@@ -97,7 +103,7 @@ export const located =
         const wrong = wrongWith(url);
         return wrong === undefined
           ? Effect.succeed(transport)
-          : Effect.fail(unknown(chain, refusal(from, wrong, chain)));
+          : Effect.fail(nowhereFor(chain, refusal(from, wrong, chain)));
       }),
     );
     // its failure is in the type of a layer made of a chain, and of no transport

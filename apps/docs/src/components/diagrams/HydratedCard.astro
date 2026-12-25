@@ -1,9 +1,9 @@
 ---
-// What the browser asks for the card of "Send the cache to the browser", in three ways of starting
+// What the browser asks for the card of the reference `Call.dehydrate`, in three ways of starting
 // it. A row per way, a column per moment, whose head folds into a note above each cell when the
 // frame is narrow. A filled chip is a call sent; a dashed one is answered from what is kept. The
 // counts are those of the library's fake node.
-import DiagramFrame from './DiagramFrame.astro';
+import DiagramFrame from "./DiagramFrame.astro";
 
 type Chip = readonly [name: string, sent: boolean];
 interface Row {
@@ -17,32 +17,32 @@ interface Cell {
   readonly note?: string;
 }
 
-const four = ['symbol', 'decimals', 'allowance', 'balanceOf'] as const;
+const four = ["symbol", "decimals", "allowance", "balanceOf"] as const;
 const all = (sent: boolean): Cell => ({ chips: four.map((name) => [name, sent] as const) });
 const only = (...asked: string[]): Cell => ({
   chips: four.map((name) => [name, asked.includes(name)] as const),
 });
 
-const moments = ['the browser starts', 'the next read'] as const;
+const moments = ["the browser starts", "the next read"] as const;
 
 const rows: readonly Row[] = [
   {
-    title: 'Nothing sent',
-    how: 'the browser reads alone',
-    cells: [all(true), only('balanceOf')],
-    total: '5 calls in 2 requests',
+    title: "Nothing sent",
+    how: "the browser reads alone",
+    cells: [all(true), only("balanceOf")],
+    total: "5 calls in 2 requests",
   },
   {
-    title: 'Hydrated',
-    how: 'Call.recorded, then Call.hydrate',
-    cells: [only('balanceOf'), only('balanceOf')],
-    total: '2 calls in 2 requests',
+    title: "Hydrated",
+    how: "Call.recorded, then Call.hydrate",
+    cells: [only("balanceOf"), only("balanceOf")],
+    total: "2 calls in 2 requests",
   },
   {
-    title: 'At one block hash',
-    how: 'Call.recorded, read at that hash',
-    cells: [{ ...all(false), note: 'nothing asked' }, only('allowance', 'balanceOf')],
-    total: '2 calls in 1 request',
+    title: "At one block hash",
+    how: "Call.recorded, read at that hash",
+    cells: [{ ...all(false), note: "nothing asked" }, only("allowance", "balanceOf")],
+    total: "2 calls in 1 request",
   },
 ];
 ---
@@ -50,28 +50,28 @@ const rows: readonly Row[] = [
 <DiagramFrame name="HydratedCard">
   <div class="ethect-hc">
     <span class="ethect-hc-corner"></span>
-    {moments.map((moment) => <p class="ethect-dg-said ethect-dg-title ethect-hc-head">{moment}</p>)}
+    {moments.map((moment) => (
+      <p class="ethect-dg-said ethect-dg-title ethect-hc-head">{moment}</p>
+    ))}
     <p class="ethect-dg-said ethect-dg-title ethect-hc-head ethect-hc-sum">asked</p>
-    {
-      rows.map((row) => (
-        <>
-          <div class="ethect-hc-way">
-            <p class="ethect-dg-said ethect-dg-title">{row.title}</p>
-            <p class="ethect-dg-note">{row.how}</p>
+    {rows.map((row) => (
+      <>
+        <div class="ethect-hc-way">
+          <p class="ethect-dg-said ethect-dg-title">{row.title}</p>
+          <p class="ethect-dg-note">{row.how}</p>
+        </div>
+        {row.cells.map((cell, index) => (
+          <div class="ethect-hc-cell">
+            <span class="ethect-dg-note ethect-dg-said ethect-hc-when">{moments[index]}</span>
+            {cell.chips.map(([name, sent]) => (
+              <span class:list={["ethect-hc-chip", sent ? "is-sent" : "is-kept"]}>{name}</span>
+            ))}
+            {cell.note && <span class="ethect-dg-note ethect-dg-said">{cell.note}</span>}
           </div>
-          {row.cells.map((cell, index) => (
-            <div class="ethect-hc-cell">
-              <span class="ethect-dg-note ethect-dg-said ethect-hc-when">{moments[index]}</span>
-              {cell.chips.map(([name, sent]) => (
-                <span class:list={['ethect-hc-chip', sent ? 'is-sent' : 'is-kept']}>{name}</span>
-              ))}
-              {cell.note && <span class="ethect-dg-note ethect-dg-said">{cell.note}</span>}
-            </div>
-          ))}
-          <p class="ethect-dg-note ethect-dg-said ethect-hc-sum">{row.total}</p>
-        </>
-      ))
-    }
+        ))}
+        <p class="ethect-dg-note ethect-dg-said ethect-hc-sum">{row.total}</p>
+      </>
+    ))}
     <p class="ethect-dg-note ethect-dg-said ethect-hc-key">
       <span class="ethect-hc-chip is-sent">sent</span> a call in the eth_call
       <span class="ethect-hc-chip is-kept">kept</span> answered from what is kept

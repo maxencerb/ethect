@@ -32,10 +32,10 @@ const errorsOf = (fn: Fn.Any) => fn["~@ethect/core/Fn"].errors;
 
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
-const totalAssets = Fn.view()("totalAssets", { inputs: [], output: Abi.uint256 });
+const totalAssets = Fn.view("totalAssets", { outputs: Abi.uint256 });
 const Small = Contract.make({
   deposit,
   totalAssets,
@@ -96,8 +96,8 @@ describe("Contract.make", () => {
     // the functions it was given are left as they were
     assert.deepStrictEqual(errorsOf(deposit), [ExceededMaxDeposit]);
     assert.deepStrictEqual(errorsOf(totalAssets), []);
-    assert.lengthOf(errorsOf(Vault.deposit), Object.values(Vault).filter(Err.is).length);
-    assert.lengthOf(errorsOf(Token.name), Object.values(Token).filter(Err.is).length);
+    assert.lengthOf(errorsOf(Vault.deposit), Object.values(Vault).filter(Err.isErr).length);
+    assert.lengthOf(errorsOf(Token.name), Object.values(Token).filter(Err.isErr).length);
   });
 
   it("leaves out what is no definition: a class Err.make did not build is no error", () => {
@@ -108,8 +108,8 @@ describe("Contract.make", () => {
     const Odd = make({ totalAssets, ExceededMaxDeposit, Stray: class {}, poke: () => {}, one: 1 });
     assert.deepStrictEqual(Object.keys(Odd), ["totalAssets", "ExceededMaxDeposit"]);
     const read = Odd["totalAssets"];
-    assert.isTrue(Fn.is(read));
-    if (Fn.is(read)) assert.deepStrictEqual(errorsOf(read), [ExceededMaxDeposit]);
+    assert.isTrue(Fn.isFn(read));
+    if (Fn.isFn(read)) assert.deepStrictEqual(errorsOf(read), [ExceededMaxDeposit]);
   });
 
   it.effect("decodes a revert of any of its functions as one of its errors", () =>
@@ -150,7 +150,7 @@ describe("Contract.make", () => {
 
   describe("a definition given under then", () => {
     // Under `then`, a definition would make the record thenable: `await` would call it.
-    const then = Fn.view<[amount: _]>()("then", { inputs: [Abi.uint256], output: Abi.uint256 });
+    const then = Fn.view<[amount: _]>()("then", { inputs: [Abi.uint256], outputs: Abi.uint256 });
 
     it("is under its kind and its signature, and nothing is under then", () => {
       // oxlint-disable-next-line unicorn/no-thenable
@@ -194,8 +194,12 @@ describe("Contract.make", () => {
   });
 });
 
-describe("Fn.is, Ev.is and Err.is", () => {
-  const kinds = (definition: unknown) => [Fn.is(definition), Ev.is(definition), Err.is(definition)];
+describe("Fn.isFn, Ev.isEv and Err.isErr", () => {
+  const kinds = (definition: unknown) => [
+    Fn.isFn(definition),
+    Ev.isEv(definition),
+    Err.isErr(definition),
+  ];
 
   it("tell a function, an event and an error apart", () => {
     assert.deepStrictEqual(kinds(Erc20.transfer), [true, false, false]);
@@ -217,7 +221,7 @@ describe("Fn.is, Ev.is and Err.is", () => {
   it("say a name that several functions share is none of them", () => {
     assert.deepStrictEqual(kinds(Erc721.safeTransferFrom), [false, false, false]);
     // each of its functions is one
-    assert.isTrue(Fn.is(Erc721["safeTransferFrom(address,address,uint256)"]));
+    assert.isTrue(Fn.isFn(Erc721["safeTransferFrom(address,address,uint256)"]));
   });
 
   it("say what is no definition is none of them", () => {
@@ -245,8 +249,8 @@ describe("Fn.is, Ev.is and Err.is", () => {
     const Loose = Abi.fromJson(loaded);
     const keys = (is: (definition: unknown) => boolean) =>
       Object.keys(Loose).filter((key) => is(Loose[key]));
-    assert.deepStrictEqual(keys(Fn.is), ["poke"]);
-    assert.deepStrictEqual(keys(Ev.is), ["Poked"]);
-    assert.deepStrictEqual(keys(Err.is), ["Stale"]);
+    assert.deepStrictEqual(keys(Fn.isFn), ["poke"]);
+    assert.deepStrictEqual(keys(Ev.isEv), ["Poked"]);
+    assert.deepStrictEqual(keys(Err.isErr), ["Stale"]);
   });
 });

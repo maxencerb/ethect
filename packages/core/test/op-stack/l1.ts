@@ -3,8 +3,7 @@
  * the states no recorded block has. A game made before the portal had a registry, one that lies
  * about the future, a hundred proofs. `withdrawal.anvil.test.ts` runs the real contracts.
  */
-import { type Duration, Effect, Layer, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { type Duration, Effect, Stream } from "effect";
 import {
   type Abi,
   decodeFunctionData,
@@ -34,9 +33,11 @@ export const rootOf = (chainId: number) =>
 
 /** A game. What is left out is what a sound one of OP Mainnet has, created an hour ago. */
 export interface Game {
+  /** Its type, when it is another one than the one that is trusted now. */
+  readonly type?: number;
   readonly createdAt?: bigint;
-  /** The block or the time it is about. */
-  readonly sequence?: bigint;
+  /** The block or the time it is about. `"reverts"`: a game of a kind that does not say. */
+  readonly sequence?: bigint | "reverts";
   /** `"reverts"`: a game of a version that cannot say. */
   readonly respected?: boolean | "reverts";
   readonly registered?: boolean;
@@ -105,6 +106,7 @@ const abi = parseAbi([
   "struct Found { uint256 index; bytes32 metadata; uint64 timestamp; bytes32 rootClaim; bytes extraData; }",
   "function findLatestGames(uint32, uint256, uint256) view returns (Found[])",
   `function l2SequenceNumber() ${uint}`,
+  "function rootClaim() view returns (bytes32)",
   "function rootClaimByChainId(uint256) view returns (bytes32)",
   "function createdAt() view returns (uint64)",
   "function resolvedAt() view returns (uint64)",
@@ -132,6 +134,7 @@ class Reverted {
 export const make = (state: State) => {
   /** The functions that were asked, in order, those inside of a multicall one by one. */
   const asked: Array<string> = [];
+  let requests = 0;
   const at = (index: number) => address(3, index);
 
   const ofGame = (to: string): Game | undefined =>
@@ -173,7 +176,7 @@ export const make = (state: State) => {
       case "numProofSubmitters":
         return BigInt(state.proofs.length);
       case "proofSubmitters":
-        return state.proofs[Number(args[1])]!.by;
+        return its(state.proofs[Number(args[1])]).by;
       case "provenWithdrawals": {
         const proof = proofOf(args[1]);
         return proof === undefined ? [address(0), 0n] : [at(proof.game), proof.at];
@@ -205,24 +208,31 @@ export const make = (state: State) => {
         return BigInt(state.games.length);
       case "gameAtIndex": {
         const index = Number(args[0]);
-        return [state.type, state.games[index]!.createdAt ?? NOW - HOUR, at(index)];
+        const { type = state.type, createdAt = NOW - HOUR } = state.games[index]!;
+        return [type, createdAt, at(index)];
       }
       case "findLatestGames": {
-        const [, start, count] = args as [number, bigint, bigint];
+        const [type, start, count] = args as [number, bigint, bigint];
         return state.games
-          .map((each, index) => ({
+          .map((game, index) => ({
+            type: game.type ?? state.type,
             index: BigInt(index),
             metadata: at(index).replace("0x", `0x${"00".repeat(12)}`),
-            timestamp: each.createdAt ?? NOW - HOUR,
+            timestamp: game.createdAt ?? NOW - HOUR,
             rootClaim: rootOf(0),
             extraData: "0x",
           }))
           .slice(0, Number(start) + 1)
+          .filter((game) => game.type === type)
           .toReversed()
           .slice(0, Number(count));
       }
-      case "l2SequenceNumber":
-        return its(game).sequence ?? NOW - HOUR;
+      case "l2SequenceNumber": {
+        const { sequence = NOW - HOUR } = its(game);
+        return its(sequence === "reverts" ? undefined : sequence);
+      }
+      case "rootClaim":
+        return rootOf(0);
       case "rootClaimByChainId": {
         const { chains = [optimism.id] } = its(game);
         if (chains.includes(Number(args[0]))) return rootOf(Number(args[0]));
@@ -274,6 +284,7 @@ export const make = (state: State) => {
     removeListener: () => undefined,
     request: async ({ method, params = [] }: { method: string; params?: ReadonlyArray<any> }) => {
       if (method !== "eth_call") return chain.answer(method, params);
+      requests += 1;
       try {
         return call(params[0].to.toLowerCase(), params[0].data ?? params[0].input);
       } catch (error) {
@@ -282,11 +293,11 @@ export const make = (state: State) => {
       }
     },
   };
-  const layer = Transport.chains([mainnet.pipe(Transport.eip1193(provider as never))]).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  );
+  const layer = Transport.chains([mainnet.pipe(Transport.eip1193(provider as never))]);
   return {
     asked,
+    /** How many requests asked them. */
+    requests: () => requests,
     /** The address of the game at a place of the list. */
     at,
     status: (

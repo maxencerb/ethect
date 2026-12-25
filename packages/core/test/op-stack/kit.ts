@@ -7,7 +7,6 @@
  * an L1: the nodes of Base and of OP Mainnet answer what the real ones did that day, and fail
  * for the rest.
  */
-import { NodeServices } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { readFileSync } from "node:fs";
 import { Effect, Layer, type Scope } from "effect";
@@ -16,10 +15,10 @@ import { base, mainnet, optimism } from "../../src/chains.ts";
 import { type Address, Block, Call, type Hex, Signer, Transport, Tx } from "../../src/index.ts";
 import { MintableErc20, Withdrawal } from "../../src/op-stack.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { AnvilNode } from "../../src/testing.ts";
 import { Token as Minting } from "../contract/definitions.ts";
 import * as Token from "../fixtures/contracts/Token.ts";
 import { deploy } from "../harness/deploy.ts";
+import * as Leased from "../harness/leased.ts";
 import { alice, bob, keyOf } from "../signer/local/kit.ts";
 
 const read = <A>(name: string): A =>
@@ -66,7 +65,7 @@ const anvilAt = (world: World, ...args: ReadonlyArray<string>) =>
       "--timestamp",
       `${timestamp}`,
     ];
-    const { httpUrl } = yield* AnvilNode.make({ args: [...start, "--auto-impersonate", ...args] });
+    const { httpUrl } = yield* Leased.make({ args: [...start, "--auto-impersonate", ...args] });
     const calls = Object.entries(accounts).flatMap(([address, { code, balance, storage = {} }]) => [
       ...(code === undefined ? [] : [["anvil_setCode", address, codes[code]]]),
       ...(balance === undefined ? [] : [["anvil_setBalance", address, balance]]),
@@ -121,10 +120,10 @@ const Recorded = Layer.unwrap(
       mainnet.pipe(yield* anvilAt(ethereum)),
       base.pipe(replayed(read<Answers>("base"))),
       optimism.pipe(replayed(read<Answers>("optimism"))),
-    ]).pipe(Layer.provide(FetchHttpClient.layer));
-    return Layer.merge(chains, as(alice));
+    ]);
+    return Layer.merge(chains, as(alice)).pipe(Layer.provide(FetchHttpClient.layer));
   }),
-).pipe(Layer.provide(NodeServices.layer));
+);
 
 /**
  * Ethereum, and an anvil that runs as a chain of the OP Stack does, with the contracts Base has
@@ -136,12 +135,10 @@ const Local = Layer.unwrap(
       [anvilAt(ethereum), anvilAt(onBase, "--network", "optimism")],
       { concurrency: "unbounded" },
     );
-    const chains = Transport.chains([mainnet.pipe(l1), base.pipe(l2)]).pipe(
-      Layer.provide(FetchHttpClient.layer),
-    );
-    return Layer.merge(chains, as(alice));
+    const chains = Transport.chains([mainnet.pipe(l1), base.pipe(l2)]);
+    return Layer.merge(chains, as(alice)).pipe(Layer.provide(FetchHttpClient.layer));
   }),
-).pipe(Layer.provide(NodeServices.layer));
+);
 
 // Each test has chains of its own. The clock is the real one, since a node is a real process.
 const over =

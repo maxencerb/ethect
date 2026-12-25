@@ -6,7 +6,7 @@ description: The Merkle proof of an account and of some of its storage slots, as
 The Merkle proof of an account and of some of its storage slots, as `eth_getProof` returns it
 (EIP-1186).
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -36,8 +36,8 @@ Checks a proof against the state root of a block, and gives it back. It asks no 
 The state root has to come from someone else than the proof: a second node, best your own. Both
 would then have to tell the same lie.
 
-```ts {21-23,25}
-import { Effect } from "effect";
+```ts
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -50,14 +50,14 @@ const ADDRESS = Address.makeUnsafe(
 // your own node says which state is the right one
 const Own = Transport.layer(
   mainnet.pipe(Transport.http("http://localhost:8545")),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 // any node gives the proof
 const Public = Transport.layer(
   mainnet.pipe(Transport.http("https://eth.drpc.org")),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const balance = Effect.gen(function* () {
-  const block = yield* Eth.getBlockByNumber("finalized", false).pipe(
+  const block = yield* Eth.getBlockByNumber("finalized").pipe(
     Effect.provide(Own),
   );
   if (block === null || block.hash === null) return undefined;
@@ -68,9 +68,7 @@ const balance = Effect.gen(function* () {
   return (yield* Proof.verify(proof, block.stateRoot)).balance;
 });
 
-console.log(
-  await balance.pipe(Effect.provide(FetchHttpClient.layer), Effect.runPromise),
-);
+console.log(await balance.pipe(Effect.runPromise));
 // 5992177369643463469n
 ```
 

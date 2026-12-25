@@ -6,7 +6,7 @@ description: The state of an account as eth_getAccount returns it. The four fiel
 The state of an account as `eth_getAccount` returns it: the four fields an account has in the
 state trie.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -54,7 +54,7 @@ const state = Effect.gen(function* () {
 
 Compare `codeHash` with the hash of no bytes to tell a contract from a plain account.
 
-```ts {4,7-8}
+```ts
 import { Hash } from "@ethect/core";
 import { type Account } from "@ethect/core/rpc";
 

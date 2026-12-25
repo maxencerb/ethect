@@ -6,7 +6,7 @@ description: How a test node is set up. Its head, its hard fork, its fees and bl
 How a test node is set up: its head, its hard fork, its fees and blob parameters, and the
 endpoint it forks.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Anvil } from "@ethect/core/rpc";
 
@@ -70,7 +70,7 @@ const fork = Effect.gen(function* () {
 
 ## On the wire
 
-What anvil 1.9 answers when started without options:
+What anvil 1.11 answers when started without options:
 
 ```json
 {
@@ -109,7 +109,7 @@ What anvil 1.9 answers when started without options:
   to `bigint`. The chain id, the retry backoff and the blob counts stay `number`.
 - **`null` means not a fork.** The three fields of `forkConfig` are always present, and `null`
   unless the node is a fork.
-- **On a fork**, anvil 1.9 reports `forkUrl` as the URL it was given with a trailing slash
+- **On a fork**, anvil 1.11 reports `forkUrl` as the URL it was given with a trailing slash
   added, and a `forkRetryBackoff` of `1000`.
 - **Optional means absent.** `network` and `blobParams` are left out of the object when the
   node does not send them.

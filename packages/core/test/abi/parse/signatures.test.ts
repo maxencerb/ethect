@@ -23,13 +23,13 @@ describe("Abi.parse: the grammar", () => {
       "function version() pure returns (string)",
     ]);
     const byHand = {
-      balanceOf: Fn.view()("balanceOf", { inputs: [Abi.address], output: Abi.uint256 }),
-      transfer: Fn.nonpayable()("transfer", {
+      balanceOf: Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 }),
+      transfer: Fn.nonpayable("transfer", {
         inputs: [Abi.address, Abi.uint256],
-        output: Abi.bool,
+        outputs: Abi.bool,
       }),
-      deposit: Fn.payable()("deposit", { inputs: [] }),
-      version: Fn.pure()("version", { inputs: [], output: Abi.string }),
+      deposit: Fn.payable("deposit"),
+      version: Fn.pure("version", { outputs: Abi.string }),
     };
     for (const [name, defined] of Object.entries(byHand)) {
       const parsed = contract[name as keyof typeof byHand];
@@ -110,14 +110,14 @@ describe("Abi.parse: the grammar", () => {
           "function spaced() view returns(uint8)",
         ]);
         const words = `0x${"00".repeat(31)}01${"00".repeat(31)}01` as const;
-        assert.strictEqual(yield* Fn.decode(one, words), 1n);
-        assert.deepStrictEqual(yield* Fn.decode(named, words), {
+        assert.strictEqual(yield* Fn.decodeOutput(one, words), 1n);
+        assert.deepStrictEqual(yield* Fn.decodeOutput(named, words), {
           reserve0: 1n,
           reserve1: 1n,
         });
-        assert.deepStrictEqual(yield* Fn.decode(mixed, words), [1n, true]);
-        assert.isUndefined(yield* Fn.decode(none, "0x"));
-        assert.strictEqual(yield* Fn.decode(spaced, words), 1);
+        assert.deepStrictEqual(yield* Fn.decodeOutput(mixed, words), [1n, true]);
+        assert.isUndefined(yield* Fn.decodeOutput(none, "0x"));
+        assert.strictEqual(yield* Fn.decodeOutput(spaced, words), 1);
       }),
   );
 
@@ -168,7 +168,7 @@ describe("Abi.parse: the grammar", () => {
         Err.make("InsufficientBalance", { available: Abi.uint256, required: Abi.uint256 }),
       ),
     );
-    assert.deepStrictEqual(shapeOfError(Paused), shapeOfError(Err.make("Paused", {})));
+    assert.deepStrictEqual(shapeOfError(Paused), shapeOfError(Err.make("Paused")));
     assert.deepStrictEqual(
       shapeOfError(Bare),
       shapeOfError(Err.make("Bare", { arg0: Abi.address, amount: Abi.uint256 })),
@@ -194,9 +194,9 @@ describe("Abi.parse: the grammar", () => {
     assert.deepStrictEqual(
       shapeOfFunction(fill),
       shapeOfFunction(
-        Fn.payable()("fill", {
+        Fn.payable("fill", {
           inputs: [Order, Abi.array(Abi.array(Leg, 2))],
-          output: Order,
+          outputs: Order,
           errors: [Unfillable],
         }),
       ),
@@ -231,7 +231,7 @@ describe("Abi.parse: the grammar", () => {
         assert.deepStrictEqual(
           shapeOfFunction(set),
           shapeOfFunction(
-            Fn.nonpayable()("set", {
+            Fn.nonpayable("set", {
               inputs: [
                 Abi.struct({ owner: Abi.address, amount: Abi.uint256 }),
                 Abi.array(Abi.tuple([Abi.uint256, Abi.bool])),

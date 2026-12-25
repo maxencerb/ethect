@@ -1,15 +1,16 @@
 ---
 title: User operations (UserOperation)
-description: A user operation is what a smart account runs. The steps of Tx.send, one at a time - prepare, sign, send - and the types they pass.
+description: A user operation is what a smart account runs. The steps of Tx.send, one at a time - prepare, sign, store, send - and the types they pass.
 ---
 
 A user operation is what a smart account runs: its calls, the gas they may use, what it pays,
 and a signature. [`Tx.send`](/reference/tx/send/) makes, signs and sends them for you. The
 functions here are its steps.
 
-```ts {10-12}
+```ts
 import { Effect } from "effect";
-import type { Call } from "@ethect/core";
+import { type Call, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";
 
 const inSteps = (
@@ -19,7 +20,12 @@ const inSteps = (
   Effect.gen(function* () {
     const operation = yield* UserOperation.prepare(account, calls);
     const signed = yield* UserOperation.sign(account, operation);
-    return yield* UserOperation.send(account.entryPoint, signed); // its hash
+    const pending = yield* UserOperation.pending(signed, {
+      entryPoint: account.entryPoint,
+      chainId: base.id,
+    });
+    yield* UserOperation.send(pending);
+    return yield* Tx.wait(pending);
   });
 ```
 
@@ -31,11 +37,11 @@ another, or to send the operation in [a transaction of your own](/reference/erc4
 | [`UserOperation.prepare(account, calls, options?)`](/reference/erc4337/user-operation/prepare/) | function | An operation from calls, ready to be signed. |
 | [`UserOperation.prepareSponsored(account, calls, options?)`](/reference/erc4337/user-operation/prepare/#preparesponsored) | function | The same, that a [`Paymaster`](/reference/erc4337/paymaster/) pays for. |
 | [`UserOperation.sign(account, operation)`](/reference/erc4337/user-operation/prepare/#sign) | function | Has the owner of the account sign it. |
-| [`UserOperation.send(entryPoint, operation)`](/reference/erc4337/user-operation/prepare/#send) | function | Gives it to the bundler. |
-| [`UserOperation.refused(error)`](/reference/erc4337/user-operation/refused/) | function | Why a `Tx.send` was refused. |
-| [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/#refused) | error | An operation was refused. |
-| `UserOperation.Reverted` | error | A call would revert. The same class as `Signer.Estimate.Reverted`. |
-| [`UserOperation.Reason`](/reference/erc4337/user-operation/refused/#reasons) | type | What was wrong with it. |
+| [`UserOperation.pending(operation, on)`](/reference/erc4337/user-operation/prepare/#pending) | function | A signed one as a `Tx.Pending`: to store, to send, to wait for. |
+| [`UserOperation.send(pending)`](/reference/erc4337/user-operation/prepare/#send) | function | Gives it to the bundler. |
+| [`UserOperation.reasonOf(error)`](/reference/erc4337/user-operation/reason-of/) | function | Why a `Tx.send` was refused. |
+| [`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/#refused) | error | An operation was refused. |
+| [`UserOperation.Reason`](/reference/erc4337/user-operation/reason-of/#reasons) | type | What was wrong with it. |
 | [`UserOperation.hash(operation, on)`](/reference/erc4337/user-operation/hash/) | function | The hash that is signed. |
 | [`UserOperation.typedData(operation, on)`](/reference/erc4337/user-operation/hash/#typeddata) | function | The typed data a wallet shows, from entry point 0.8. |
 | [`UserOperation.pack(operation)`](/reference/erc4337/user-operation/hash/#pack) | function | As the contract takes it, from entry point 0.7. |

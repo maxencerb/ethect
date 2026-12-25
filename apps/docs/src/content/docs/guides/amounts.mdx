@@ -1,324 +1,275 @@
 ---
 title: Amounts and decimals
-description: Read the 1.5 a person typed, send it as 1500000 units of USDC, and show a balance as text. With ether, thousands separators, prices, and a form checked at each key.
+description: Read the 1.5 a person typed as units of a token, show units as text, and add up tokens of 6, 8 and 18 decimals in dollars.
 ---
 
-import { Phase, Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-On chain, an amount is a `bigint` of the token's smallest units: 1.5 USDC is `1500000n`, since
-USDC has 6 decimals. `Amount.parse` reads what a person typed, and `Amount.format` writes what
-a person reads.
+A contract counts in whole units: 1.5 USDC is `1500000n`, since USDC has 6 decimals. Two functions go from one to the
+other:
 
-```ts title="pay.ts" {17,19,24}
+```ts title="units.ts"
+import { Amount } from "@ethect/core";
+
+const units = Amount.parseUnsafe("1.5", 6); // 1500000n
+const text = Amount.format(units, 6); // "1.5"
+const short = Amount.format(1_239_000n, 6, { digits: 2 }); // "1.23"
+```
+
+`digits` cuts and never rounds up: nobody is shown more than they hold.
+
+This page sends what a person typed, then adds up an account in dollars. You need [`@ethect/core` and `effect`](/getting-started/installation/).
+
+## 1. Define
+
+Each token, and where its price comes from:
+
+```ts title="tokens.ts"
+import { Abi, Address, Erc20 } from "@ethect/core";
+
+// A price in dollars, by Chainlink.
+const Feed = Abi.parse([
+  "function decimals() view returns (uint8)",
+  "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
+]);
+
+const priced = (token: string, feed: string, maxAge: bigint) => ({
+  token: Erc20(Address.makeUnsafe(token)),
+  feed: Feed(Address.makeUnsafe(feed)),
+  maxAge, // in seconds: a little more than the time between two prices
+});
+
+export const usdc = priced(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", // 6 decimals
+  "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6",
+  90_000n,
+);
+export const wbtc = priced(
+  "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599", // 8 decimals
+  "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c", // of one bitcoin
+  4_000n,
+);
+export const weth = priced(
+  "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", // 18 decimals
+  "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+  4_000n,
+);
+```
+
+## 2. Write the program
+
+**From text to units.** Read the decimals from the token, and never guess them. `Amount.parse` rounds nothing: text
+that is no amount of this token is a failure, with a `message` to show.
+
+```ts title="pay.ts"
 import { Effect } from "effect";
-import { Amount, Call, Erc20, Signer, Tx, type Address } from "@ethect/core";
+import { Amount, Call, Signer, Tx, type Address } from "@ethect/core";
+import { usdc } from "./tokens.ts";
 
-export const pay = (
-  token: Address.Address,
-  to: Address.Address,
-  typed: string,
-) =>
+export const pay = (to: Address.Address, typed: string) =>
   Effect.gen(function* () {
-    const me = yield* Signer.address;
-    // One request: how many decimals the token has, and what you hold.
     const { decimals, balance } = yield* Call.all({
-      decimals: Erc20(token).decimals(),
-      balance: Erc20(token).balanceOf(me),
+      decimals: usdc.token.decimals(),
+      balance: usdc.token.balanceOf(yield* Signer.address),
     });
-    // "1.5" at 6 decimals is 1500000n
-    const amount = yield* Amount.parse(typed, decimals);
-    if (amount > balance) {
-      return `You only hold ${Amount.format(balance, decimals, { digits: 4 })}`;
-    }
-    const { blockNumber } = yield* Erc20(token)
-      .transfer(to, amount)
-      .pipe(Tx.send);
-    return `Sent ${Amount.format(amount, decimals)} in block ${blockNumber}`;
+    const amount = yield* Amount.parse(typed, decimals); // "1.5" is 1500000n
+    if (amount > balance)
+      return `You hold ${Amount.format(balance, decimals)} USDC`;
+    yield* usdc.token.transfer(to, amount).pipe(Tx.send);
+    return `Sent ${Amount.format(amount, decimals)} USDC`;
   });
 ```
 
-`pay(usdc, to, "1.5")` gives `Sent 1.5 in block 21000000`. It needs a signer and a node:
-[Send transactions](/guides/transactions/) has the layer that gives both.
+**From units to dollars.** Units of two tokens do not add up. `BigDecimal`, of Effect, is the amount itself, with no
+rounding. A price that is late is a failure, so nobody reads a wrong total.
 
-Read the decimals from the token, as here, or write them as a constant. Never guess them: USDC
-has 6, most tokens have 18.
+```ts title="worth.ts"
+import { BigDecimal, Data, Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { usdc, wbtc, weth } from "./tokens.ts";
 
-## Ether
+export class OldPrice extends Data.TaggedError("OldPrice")<{
+  readonly symbol: string;
+  readonly seconds: bigint;
+}> {}
 
-`Amount.ether` is one ether in wei, as Solidity's `1 ether`. `Amount.gwei` is one gwei, for a
-fee. Both are a `bigint`: multiply and divide them.
+export const inDollars = (
+  owner: Address.Address,
+  { token, feed, maxAge }: typeof usdc,
+) =>
+  Effect.gen(function* () {
+    const { symbol, units, decimals, price, priceDecimals, now } =
+      yield* Call.all({
+        symbol: token.symbol(),
+        units: token.balanceOf(owner),
+        decimals: token.decimals(),
+        price: feed.latestRoundData(),
+        priceDecimals: feed.decimals(),
+        now: Call.timestamp,
+      });
+    const seconds = now - price.updatedAt;
+    if (seconds > maxAge) return yield* new OldPrice({ symbol, seconds });
+    return BigDecimal.multiply(
+      BigDecimal.make(units, decimals),
+      BigDecimal.make(price.answer, priceDecimals),
+    );
+  });
 
-```ts {9,12-14}
-import { Contract, Fn, Tx, Amount, type Address } from "@ethect/core";
+/** What an account holds of the three tokens, in dollars. */
+export const worth = (owner: Address.Address) =>
+  Effect.forEach([usdc, wbtc, weth], (held) => inDollars(owner, held), {
+    concurrency: "unbounded",
+  }).pipe(Effect.map(BigDecimal.sumAll));
+```
 
-const Weth = Contract.make({
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+## 3. Wire it
+
+`worth` reads: it needs a node, and no key.
+
+```ts title="main.ts"
+import { BigDecimal, Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { worth } from "./worth.ts";
+
+const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
+
+const dollars = await worth(OWNER).pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
+console.log(BigDecimal.format(BigDecimal.round(dollars, { scale: 2 })));
+```
+
+`pay` sends real money: it needs a key too, from the environment.
+
+```ts title="send.ts"
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { pay } from "./pay.ts";
+
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+const program = Effect.gen(function* () {
+  const to = yield* Address.make(yield* Config.String("RECIPIENT"));
+  return yield* pay(to, "1.5");
 });
 
-const tip = (to: Address.Address) =>
-  // 0.01 ether
-  Tx.send({ to, value: Amount.ether / 100n });
-
-const wrap = (weth: Address.Address) =>
-  Weth(weth)
-    .deposit()
-    .pipe(Tx.value(5n * Amount.ether), Tx.send);
+console.log(await program.pipe(Effect.provide(Script), Effect.runPromise));
 ```
 
-An amount of ether that a person types has 18 decimals: `Amount.parse(typed, 18)`.
+## Run it
 
-## What a person types
-
-`Amount.parse` never rounds. Text that is no amount of the token fails with an `Amount.Error`.
-Its `message` can go beside the field, and its `reason` is for words of your own.
-
-```ts {6-10}
-import { Effect } from "effect";
-import { Amount } from "@ethect/core";
-
-const units = (typed: string, decimals: number) =>
-  Amount.parse(typed, decimals).pipe(
-    Effect.mapError(({ reason }) =>
-      reason._tag === "TooManyDecimals"
-        ? `This token has ${decimals} decimals`
-        : "Enter an amount, such as 1250.5",
-    ),
-  );
+```sh
+node main.ts
+RPC_URL=https://… PRIVATE_KEY=0x… RECIPIENT=0x… node send.ts
 ```
 
-| The person typed | `Amount.parse(typed, 6)` |
-| --- | --- |
-| `1.5`, `1.50`, or `1.5` with spaces around it | `1500000n` |
-| `1.` and `.5` | `1000000n` and `500000n` |
-| nothing, or spaces | fails: `Empty` |
-| `abc`, `1,5`, `1e6`, `0x10` | fails: `NotANumber` |
-| `-1` | fails: `Negative` |
-| `1.1234567` | fails: `TooManyDecimals`, since USDC has 6 |
+```text
+3505.68
+Sent 1.5 USDC
+```
 
-A comma is refused because it means two things: `1,500` is 1.5 in French and 1500 in English.
-If your app knows the language is one that writes 1,5, replace it first:
-`Amount.parse(typed.replace(",", "."), 6)`.
+## Variations
 
-A point means two things as well, and it is read: `1.234` is always 1.234, though in German it is
-1234. No error can tell. Show the amount you read beside the field, as below.
+**A token with no price.** Add up the others, and say that one is missing. `Call.contractTags` are the failures that come
+from a contract. A node that does not answer is still a failure, and no total of zero:
 
-### While a person types
+```ts title="rough.ts"
+import { BigDecimal, Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { usdc, wbtc, weth } from "./tokens.ts";
+import { inDollars } from "./worth.ts";
 
-`Amount.parseResult` is the same function outside an `Effect`. A form calls it while a person
-types, and shows either what is wrong or the amount it read, in the language of the person.
+const noPrice = ["OldPrice", ...Call.contractTags] as const;
 
-```tsx title="AmountField.tsx" {12,14-15,27}
+/** The total of the tokens that have a price, and how many have none. */
+export const rough = (owner: Address.Address) =>
+  Effect.gen(function* () {
+    const all = yield* Effect.forEach(
+      [usdc, wbtc, weth],
+      (held) =>
+        inDollars(owner, held).pipe(
+          Effect.catchTag(noPrice, () => Effect.succeed(undefined)),
+        ),
+      { concurrency: "unbounded" },
+    );
+    const priced = all.filter((dollars) => dollars !== undefined);
+    return {
+      dollars: BigDecimal.sumAll(priced),
+      missing: all.length - priced.length,
+    };
+  });
+```
+
+**While a person types.** `Amount.parseResult` is `Amount.parse` for the code of a form. Show the amount you read, in
+the language of the person: a German who types `1.234` for a thousand sees `1,234`.
+
+```ts
 import { Result } from "effect";
 import { Amount } from "@ethect/core";
 
 const local = new Intl.NumberFormat(undefined, { maximumFractionDigits: 18 });
 
-type Props = {
-  typed: string;
-  decimals: number;
-  onType: (text: string) => void;
-};
-export function AmountField({ typed, decimals, onType }: Props) {
-  const amount = Amount.parseResult(typed, decimals);
-  const hint = Result.match(amount, {
+const hint = (typed: string, decimals: number) =>
+  Result.match(Amount.parseResult(typed, decimals), {
     onSuccess: (units) =>
       `You send ${local.format(Amount.format(units, decimals))}`,
-    onFailure: ({ reason, message }) =>
-      reason._tag === "Empty" ? "" : message,
+    onFailure: ({ message }) => message,
   });
-  return (
-    <label>
-      Amount
-      <input
-        inputMode="decimal"
-        value={typed}
-        onChange={(event) => onType(event.target.value)}
-      />
-      {hint}
-    </label>
-  );
-}
 ```
 
-The button takes the amount of the same `Result`. In a form, `0` is no amount to send:
+**Ether.** It has 18 decimals. For a constant, `Amount.ether` is one ether in wei, and `Amount.gwei` one gwei.
 
-```ts {3-4}
-import { Result } from "effect";
-import { Amount } from "@ethect/core";
-const toSend = (typed: string) =>
-  Result.getOrElse(Amount.parseResult(typed, 6), () => 0n);
-
-const canSend = (typed: string, balance: bigint) => {
-  const amount = toSend(typed);
-  return amount > 0n && amount <= balance;
-};
-```
-
-A German reader who types `1.234` reads "You send 1,234", and sees that it is not a thousand.
-
-## What you show
-
-`Amount.format` writes every digit, with no exponent and no zero at the end. `digits` keeps a
-few of them after the point.
-
-```ts {3-5}
+```ts
 import { Amount } from "@ethect/core";
 
-const all = Amount.format(1_239_000n, 6); // "1.239"
-const two = Amount.format(1_239_000n, 6, { digits: 2 }); // "1.23"
-const small = Amount.format(1_239n, 6, { digits: 2 }); // "0.0012"
+const tip = Amount.ether / 100n; // 0.01 ether
 ```
 
-- **The rest is dropped, never rounded up.** A person who reads `1.24` and holds `1.239` cannot
-  send what the screen says.
-- **Below one, `digits` counts from the first digit that is not zero.** A very small balance is
-  shown, and never as `0`.
+**Send all the ether.** Send the balance less the most the fee can be, and hold the send to that fee:
 
-### Thousands, and other languages
-
-`Intl.NumberFormat` is in every browser, and takes the text of `Amount.format`. Leave the choice
-of the digits to `digits`, and let it write all it is given, up to 20 decimals.
-
-```ts {3,6}
-import { Amount } from "@ethect/core";
-
-const english = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
-
-const balance = 1_234_567_891_000n; // USDC
-const shown = english.format(Amount.format(balance, 6, { digits: 4 }));
-// "1,234,567.891"
-```
-
-Keep `maximumFractionDigits: 20`: by default it keeps 3 digits, and rounds up as well as down. It
-is enough for a token of up to 20 decimals. The types are those of `"lib": ["ES2023"]` in your `tsconfig.json`.
-
-## In a Config, a form or an API
-
-`Amount.schema(decimals)` is `Amount.parse` and `Amount.format` as one Schema. Use it wherever
-Effect takes one: a `Config`, the body of a request, a form.
-
-```ts {5,7,10}
-import { Config, Schema } from "effect";
-import { Address, Amount } from "@ethect/core";
-
-// MAX_FEE_GWEI=30 is 30000000000n
-const maxFee = Config.schema(Amount.schema(9), "MAX_FEE_GWEI");
-
-const Usdc = Amount.schema(6);
-
-// { "to": "0x…", "amount": "1.5" }
-const Transfer = Schema.Struct({ to: Address.schema, amount: Usdc });
-```
-
-An amount that cannot be read fails with the message of `Amount.parse`, under the name of its
-variable or its field.
-
-## Prices
-
-A price is an integer with decimals too. The product of two such integers has the decimals of
-both, so a value in dollars needs no other type.
-
-```ts {5}
-import { Amount } from "@ethect/core";
-
-// a Chainlink price has 8 decimals: 2,512.34 dollars is 251_234_000_000n
-const inDollars = (wei: bigint, price: bigint) =>
-  Amount.format(wei * price, 18 + 8, { digits: 2 });
-
-const dollars = inDollars(1_500_000_000_000_000_000n, 251_234_000_000n);
-// "3768.51"
-```
-
-For a division, a percentage or a sum of tokens with different decimals, use the `BigDecimal`
-of Effect. It keeps the decimals of each number for you.
-
-```ts {6-8}
-import { BigDecimal, Option } from "effect";
-import { Amount } from "@ethect/core";
-
-// what a swap paid for one ether, in USDC: 6 decimals over 18
-const price = (usdc: bigint, weth: bigint) =>
-  BigDecimal.divide(BigDecimal.make(usdc, 6), BigDecimal.make(weth, 18)).pipe(
-    Option.map((price) => BigDecimal.round(price, { scale: 2, mode: "floor" })),
-    Option.map(BigDecimal.format),
-  );
-
-const paid = price(5_024_680_000n, 2n * Amount.ether); // Option.some("2512.34")
-```
-
-`BigDecimal.divide` gives an `Option`: none when you divide by zero. Round before you format:
-with sixteen digits or more after the point, `BigDecimal.format` writes an exponent, such as
-`1e-18`.
-
-## Send everything
-
-A "Max" button sends the balance less the fee. [`Tx.estimate`](/reference/tx/estimate/) gives the
-most the send can cost, and the `fields` that hold it to that.
-
-```ts title="max.ts" {9-14}
+```ts title="max.ts"
 import { Effect } from "effect";
-import { type Address, Call, Signer, Tx } from "@ethect/core";
+import { Amount, Call, Signer, Tx, type Address } from "@ethect/core";
 
 export const sendAll = (to: Address.Address) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    // Measured with 1 wei: a transfer to a
-    // person costs the same whatever the amount.
-    const { maxFee, fields } = yield* Tx.estimate(
-      { to, value: 1n },
-      { from: me },
-    );
+    const { maxFee, fields } = yield* Tx.estimate({ to, value: 1n });
     const value = (yield* Call.balance(me)) - maxFee;
     if (value <= 0n) return "There is not enough for the network fee";
-    const { blockNumber } = yield* Tx.send({ to, value }, { fields });
-    return `Sent in block ${blockNumber}`;
+    yield* Tx.send({ to, value }, { fields });
+    return `Sent ${Amount.format(value, 18)} ETH`;
   });
 ```
 
-- **With a key, on Ethereum, it always goes through.** The key signs `fields` as they are. A
-  little stays behind: the fee is most often below its cap.
-- **`maxFee` counts all the gas the transaction asks for.** A contract that receives ether runs
-  code, and the transaction then asks for [a fifth more](/reference/tx/gas-margin/) than was
-  measured. The account has to hold it, even though what is not used is not paid.
-- **On Optimism, Base and similar rollups, leave more.** They add a fee that `maxFee` does not
-  have.
-- **A wallet picks its own fees.** They may be above `maxFee`, and the wallet then says that the
-  account is short. In a browser, leave more: take twice `maxFee`.
-- **A token needs none of this.** Its fee is paid in ether: send the whole `balanceOf`.
+With a key, on Ethereum, this always goes through, and a little stays: the fee is most often under its cap. A wallet
+picks its own fees, and Base or Optimism [add one](/reference/tx/estimate/#what-the-number-leaves-out): leave more
+there.
 
-## An allowance without a limit
+## When it fails
 
-`Amount.maxUint256` is `type(uint256).max`. An allowance of that size never runs out in
-practice, so a contract that has it can move everything you hold until you revoke it. Approve
-the amount you need when you can.
-
-```ts {4}
-import { Amount, Erc20, Tx, type Address } from "@ethect/core";
-
-const unlimited = (usdc: Address.Address, spender: Address.Address) =>
-  Erc20(usdc).approve(spender, Amount.maxUint256).pipe(Tx.send);
-```
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `AmountError` | `1,5`, nothing, or 7 digits after the point for USDC. Nothing was sent | show `message` beside the field, or [words of your own](/reference/primitives/amount/#error) |
+| `OldPrice` | your own check: the feed is late | show no total |
 
 ## Under the hood
 
 <Trace />
 
-`Amount` is arithmetic on a `bigint`: it sends nothing. The requests of `pay` are those of its
-two lines that reach a node.
+`Amount` is arithmetic, with no request. [`Amount`](/reference/primitives/amount/) has every function of the module.
 
-<Requests>
-  <Phase when="`Call.all({ decimals, balance })`">
-    <Request to="node" method="eth_call">one, to Multicall3: both reads, at one block</Request>
-  </Phase>
-  <Phase when="`Erc20(token).transfer(to, amount).pipe(Tx.send)`">
-    <Request to="node" method="eth_getCode">the first time: is there a contract at `token`?</Request>
-    <Request to="node">the fees, the gas</Request>
-    <Request to="node" method="eth_sendRawTransaction" />
-    <Request to="node">the receipt</Request>
-  </Phase>
-</Requests>
+## Next
 
-- The decimals are kept: the next `pay` for this token asks for the balance alone.
-- A `uint256` of a contract is a `bigint` in both directions: an argument, and a result.
-- [`Call.all`](/reference/call/all/) and [`Tx.send`](/reference/tx/send/) have the requests.
-- [`Amount`](/reference/primitives/amount/) has every function of the module.
+- [Send a transaction](/guides/transactions/): the same in a page, with the wallet of a user
+- [Read contracts](/guides/contracts/): the ways to read many things
+- [`Amount.schema`](/reference/primitives/amount/#schema): an amount in a `Config`, a form or an API

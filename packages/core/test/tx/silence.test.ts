@@ -72,7 +72,7 @@ const relay = (answers = true) => {
   return { taken, provide: Effect.provideService(Tx.Broadcast, through) };
 };
 
-describe("nobody has it: the wait ends in two minutes", () => {
+describe("nobody has it: the wait ends in two minutes", { concurrent: true }, () => {
   it.effect("the second wait after a loss, as the first", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -150,7 +150,7 @@ describe("nobody has it: the wait ends in two minutes", () => {
   );
 });
 
-describe("somebody vouches for it: the wait goes on", () => {
+describe("somebody vouches for it: the wait goes on", { concurrent: true }, () => {
   /** Ten minutes and more, and it is not over. Then it is mined, and gives its receipt. */
   const goesOn = <A, E, R>(node: Node, pending: Tx.Transactions, wait: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
@@ -237,7 +237,7 @@ describe("somebody vouches for it: the wait goes on", () => {
   );
 });
 
-describe("a node that refused, and then says nothing", () => {
+describe("a node that refused, and then says nothing", { concurrent: true }, () => {
   it.effect("the refusal is forgotten: it is not why the transaction is lost", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -253,7 +253,7 @@ describe("a node that refused, and then says nothing", () => {
   );
 });
 
-describe("a key that never waits, behind one the node refuses", () => {
+describe("a key that never waits, behind one the node refuses", { concurrent: true }, () => {
   it.effect("the failure says how to give it up, and that works", () =>
     on((node) =>
       Effect.gen(function* () {

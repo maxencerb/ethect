@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import type { Log } from "viem";
 import { getWithdrawals } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
-import { type Address, Contract, Abi, Erc20, Fn, Transport, Tx } from "../../src/index.ts";
+import { type Address, Contract, Abi, Erc20, Ev, Fn, Transport, Tx } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
 import type { Receipt } from "../../src/rpc.ts";
 import { alice, impersonating, local } from "./kit.ts";
@@ -41,7 +41,9 @@ local(
   "ether and a call: each is a withdrawal of the receipt that started it",
   Effect.gen(function* () {
     const sent = yield* Tx.send(Withdrawal.ether({ to: TO, value: 5n })).pipe(Transport.on(base));
-    const [ether, ...more] = yield* Withdrawal.of(base, sent).pipe(Transport.on(base));
+    // its receipt twice, as a wallet can give it for a batch, is one withdrawal
+    const twice = { logs: [...sent.logs, ...sent.logs] };
+    const [ether, ...more] = yield* Withdrawal.of(base, twice).pipe(Transport.on(base));
     assert.deepStrictEqual(more, []);
     assert.include(ether, {
       chainId: 8453,
@@ -73,7 +75,7 @@ local(
     const CBETH = "0x2ae3f1ec7f1f5012cfeab0185bfc7aa3cf0dec22" as Address.Address;
     const bridge = "0x4200000000000000000000000000000000000010" as Address.Address;
     const Minted = Contract.make({
-      mint: Fn.nonpayable()("mint", { inputs: [Abi.address, Abi.uint256] }),
+      mint: Fn.nonpayable("mint", { inputs: [Abi.address, Abi.uint256] }),
     });
     yield* impersonating(base, bridge, Minted(CBETH).mint(alice.address, 1_000n));
 
@@ -86,5 +88,21 @@ local(
     assert.strictEqual(withdrawal!.sender, "0x4200000000000000000000000000000000000007");
     assert.strictEqual(withdrawal!.target, "0x866e82a600a1414e583f7f13623f1ac5d58b0afa");
     assert.deepStrictEqual(lower([messageOf(withdrawal!)]), lower(byViem(sent)));
+
+    // its hash lost, it is found by who sent it, as one of ether is
+    const other = yield* Tx.send(Withdrawal.ether({ to: TO, value: 5n })).pipe(Transport.on(base));
+    const findAll = (sender: Address.Address) =>
+      Effect.gen(function* () {
+        const { blockNumber: fromBlock } = sent;
+        const found = yield* Ev.logs(Withdrawal.MessagePassed, { args: { sender }, fromBlock });
+        return yield* Withdrawal.of(base, { logs: found.map(({ log }) => log) });
+      }).pipe(Transport.on(base));
+    assert.deepStrictEqual(yield* findAll(withdrawal!.sender), [withdrawal!]);
+    const [ether, ...more] = yield* findAll(alice.address);
+    assert.deepStrictEqual(more, []);
+    assert.strictEqual(ether!.transactionHash, other.transactionHash);
+    const moved = Withdrawal.describe(withdrawal!);
+    assert(moved._tag === "Token");
+    assert.strictEqual(moved.from, alice.address);
   }),
 );

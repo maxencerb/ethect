@@ -1,0 +1,99 @@
+---
+title: Delegation.get
+description: Gives the contract an account delegates to, if it does. One request, for the code of the account.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Gives the contract an account delegates to, if it does.
+
+## Usage
+
+```ts
+import { Effect, Option } from "effect";
+import { type Address, Delegation } from "@ethect/core";
+
+const program = (account: Address.Address) =>
+  Effect.gen(function* () {
+    const delegate = yield* Delegation.get(account);
+    return Option.match(delegate, {
+      onNone: () => "delegates to nothing",
+      onSome: (address) => `delegates to ${address}`,
+    });
+  });
+```
+
+### At a block
+
+```ts
+import { type Address, Call, Delegation } from "@ethect/core";
+
+// what it ran at that block
+const before = (account: Address.Address, block: bigint) =>
+  Delegation.get(account).pipe(Call.block(block));
+```
+
+## Returns
+
+`Effect<Option<Address.Address>, Transport.Error, Transport.Transport>`
+
+The contract, in lowercase. `None` for an account without code, and for a contract.
+
+## Parameters
+
+### account
+
+- **Type:** [`Address.Address`](/reference/primitives/address/)
+
+## fromCode
+
+`Delegation.fromCode(code)` reads the same from code you have already. No node is asked.
+
+```ts
+import { Option } from "effect";
+import { Delegation } from "@ethect/core";
+
+const delegate = Delegation.fromCode(
+  "0xef0100e6cae83bde06e4c305530e199d7217f42808555b",
+);
+// Option.some("0xe6cae83bde06e4c305530e199d7217f42808555b")
+const none = Option.isNone(Delegation.fromCode("0x"));
+```
+
+- **Parameters:** `code`, a [`Hex.Hex`](/reference/primitives/hex/).
+- **Returns:** `Option<Address.Address>`.
+
+## toCode
+
+`Delegation.toCode(delegate)` writes the code of an account that delegates: `0xef0100`, then
+the address. Use it to try a contract without delegating, in a
+[state override](/reference/call/options/#stateoverride).
+
+```ts
+import { type Address, Call, Delegation, type Hex } from "@ethect/core";
+
+const tried = (account: Address.Address, data: Hex.Hex) =>
+  Call.raw({ to: account, data }).pipe(
+    Call.stateOverride({
+      [account]: { code: Delegation.toCode(Delegation.simple7702.address) },
+    }),
+  );
+```
+
+- **Parameters:** `delegate`, an `Address.Address`.
+- **Returns:** `Hex.Hex`, 23 bytes. For the zero address, `0x`: an account that delegates to
+  nothing has no code.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or did not answer |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="node" method='eth_getCode(account, "latest")'>the block is the one of `Call.block` when it is piped. 23 bytes that start with `0xef0100` name the contract</Request>
+</Requests>

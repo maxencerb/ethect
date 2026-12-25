@@ -8,11 +8,11 @@ import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 import {
   Abi,
-  AbiError,
   Address,
   Call,
   CodecError,
   Err,
+  Ev,
   type Hex,
   Revert,
   RpcError,
@@ -63,7 +63,7 @@ class Exceeded extends Err.make("ERC4626ExceededMaxDeposit", {
   assets: Abi.uint256,
   max: Abi.uint256,
 }) {}
-class Paused extends Err.make("EnforcedPause", {}) {}
+class Paused extends Err.make("EnforcedPause") {}
 class Blocked extends Err.make("Blocked", {
   accounts: Abi.array(Abi.address),
   rule: Abi.struct({ owner: Abi.address, until: Abi.uint48 }),
@@ -102,11 +102,8 @@ const sent: Tx.Transactions = {
 
 /** Each error, and the Schema it is written with. */
 const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> = [
-  [
-    "AbiError",
-    Err.schema(AbiError.AbiError),
-    new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
-  ],
+  ["AbiError", Err.schema(Abi.Error), new Abi.Error({ message: "uint8 takes 0 to 255, got 256" })],
+  ["Ev.Replaced", Err.schema(Ev.Replaced), new Ev.Replaced({ message: "Another chain" })],
   [
     "Revert.Reason",
     Err.schema(Revert.Reason),
@@ -317,7 +314,7 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
     }),
   ],
   ["Call.Error rpc", Call.Error, limited],
-  ["Call.Error abi", Call.Error, new AbiError.AbiError({ message: "No" })],
+  ["Call.Error abi", Call.Error, new Abi.Error({ message: "No" })],
   ["Call.Error panic", Call.Error, new Revert.Panic({ code: 1 })],
   ["Transport.Error", Transport.Error, reverted],
 ];
@@ -329,6 +326,7 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
  */
 const written: Readonly<Record<string, readonly [string, string]>> = {
   AbiError: ['{"_tag":"AbiError","message":"uint8 takes 0 to 255, got 256"}', "same"],
+  "Ev.Replaced": ['{"_tag":"EvReplaced","message":"Another chain"}', "same"],
   "Revert.Reason": ['{"_tag":"RevertReason","message":"ERC20: insufficient balance"}', "same"],
   "Revert.Panic": ['{"_tag":"RevertPanic","code":17}', "same"],
   "Revert.Unknown": [

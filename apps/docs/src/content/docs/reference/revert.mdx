@@ -10,7 +10,7 @@ one of them, and a send reports it as the `reason` of [`Tx.Reverted`](/reference
 Each tag is the module's name, then the export's: `Revert.Unknown` is `"RevertUnknown"`, as
 `Tx.Reverted` is `"TxReverted"`.
 
-```ts {8-15}
+```ts
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
@@ -46,10 +46,25 @@ const balance = (token: Address.Address, owner: Address.Address) =>
 | `Revert.Unknown` | `selector` | `Hex.Hex` | the first four bytes of the data, or `"0x"` when there are fewer |
 | `Revert.Unknown` | `data` | `Hex.Hex` | the revert data, whole |
 | `Revert.Unknown` | `cause` | `Transport.Error` (optional) | why an [offchain lookup](/reference/call/ccip-read/#errors) of the contract has no answer. Absent for any other revert |
-| `Revert.Unknown` | `message` | `string` | the read, and `reverted without data`, or the data no declared error matches. Then the message of the `cause`, when there is one |
+| `Revert.Unknown` | `message` | `string` | the read, and `reverted without data`, or the data no declared error matches, cut after 512 bytes. Then the message of the `cause`, when there is one |
 
-The message of a revert says which read it was: `symbol() at 0xa0b8…eb48 reverted without data`.
-A `Revert.Reason` keeps the words of the contract alone.
+The message of a revert says which read it was, and what to look at when the contract gave nothing:
+
+```text wrap
+symbol() at 0xa0b8…eb48 reverted without data: there may be no such function there
+```
+
+In a [multicall](/reference/call/batching/), a call that had no gas left gives nothing either, and the
+message says so:
+
+```text wrap
+quote(5) at 0x61ff…a4ff reverted without data, in a multicall of 40: there may be no such function there, or it has run out of gas beside the others (read it alone with `Call.unbatched`)
+```
+
+A [deployment](/reference/deploy/#reverted-without-data) has a hint of its own, on its bytecode.
+
+A `Revert.Reason` keeps the words of the contract alone, however many. Inside the message of a
+[`Tx.Reverted`](/reference/tx/failures/#txreverted) they are cut after 1,034 characters.
 [`Call.callOf`](/reference/call/#callcallof) gives the read of any of the three as data.
 
 - **The contract writes the `message` of a `Revert.Reason`.** It is given as it came, line breaks
@@ -90,9 +105,9 @@ called does not declare.
   its [`Contract`](/reference/contract/): the read then fails with the error itself.
 - Read it afterwards with [`Err.decode`](/reference/err/decode/) and the errors it may be:
   `unknown.data` is what to pass.
-- Data that is `0x` is a `revert()` with nothing, a revert the node gave no data for, or a call
-  that used all its gas. A transaction whose reason is not sure is a
-  [`Tx.Unexplained`](/reference/tx/failures/#txunexplained).
+- Data that is `0x` is a function the contract does not have, a `revert()` with nothing, a revert
+  the node gave no data for, or a call that used all its gas. A transaction whose reason is not
+  sure is a [`Tx.Unexplained`](/reference/tx/failures/#txunexplained).
 
 ## Panic codes
 

@@ -8,15 +8,16 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 A bundler is a server that takes the operations of smart accounts and puts them in blocks. You
 give one as you give a node, with its own URL.
 
-```ts {7}
-import { Config, Effect, Layer } from "effect";
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler } from "@ethect/core/erc4337";
 
-const App = Effect.map(Config.Redacted("BUNDLER_URL"), (url) =>
-  Bundler.layer(base.pipe(Transport.http(url))),
-).pipe(Layer.unwrap);
+const App = Bundler.layer(base.pipe(Transport.httpFromEnv("BUNDLER_URL"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 Take a bundler that serves your chain and the entry point of your account: 0.6 for Coinbase, 0.8
@@ -48,6 +49,12 @@ A bundler serves the few methods of ERC-7769. Your reads go to your node, and so
 and the receipt of an operation. Many services have both at one URL: give that URL twice.
 :::
 
+:::note[Two services have two pools]
+An operation waits at the one service that took it, and the other one does not know it. So
+[`Tx.wait`](/reference/tx/wait/) asks each service of the list before it says that an operation is
+lost: one that has it is enough, and one that does not answer proves nothing.
+:::
+
 ## Fees
 
 A bundler refuses an operation that pays too little per gas. No standard says how to know what
@@ -62,8 +69,9 @@ it takes, so by default the first of these that answers is used:
 Name one to save the first questions, or write your own `Bundler.Fees`: an effect that gives
 `maxFeePerGas` and `maxPriorityFeePerGas`.
 
-```ts {9-15}
-import { Effect, type Redacted } from "effect";
+```ts
+import { Effect, Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler } from "@ethect/core/erc4337";
@@ -78,7 +86,7 @@ const generous = (url: Redacted.Redacted<string>) =>
         maxFeePerGas: fees.maxFeePerGas + more,
       };
     }),
-  });
+  }).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 For one operation, give the fees to the send:
@@ -95,7 +103,7 @@ account can pay up to its whole balance for one operation. To put a bound on it,
 `Bundler.ask(effect)` sends the requests of an effect to the bundler. It is for the methods of
 [`BundlerRpc`](/rpc/bundlerrpc/), and for those your service adds.
 
-```ts {4}
+```ts
 import { Bundler } from "@ethect/core/erc4337";
 import { BundlerRpc } from "@ethect/core/rpc";
 
@@ -121,7 +129,7 @@ In a test, use [`TestBundler.layer`](/reference/testing/test-bundler/).
 | --- | --- |
 | `Transport.UnknownChain` | the chain has no URL, or one that cannot be read |
 
-A refused operation is a [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/),
+A refused operation is a [`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/),
 not a failure of this layer. A bundler that is down, or on another chain, is a `TransportError` of
 the send.
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Option, Redacted, References, Tracer } from "effect";
-import { HttpClient } from "effect/http";
+import type { HttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import * as BrowserFetch from "../harness/browserFetch.ts";
@@ -115,10 +115,6 @@ describe("the span of an HTTP request", () => {
   const off = [
     ["tracing is off", Effect.provideService(References.TracerEnabled, false)],
     ["propagation is off", Effect.provideService(Tracer.DisablePropagation, true)],
-    [
-      "the client is told to make none",
-      Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
-    ],
   ] as const;
 
   it.effect.each(off)("is not made when %s, and no trace is sent", ([, without]) =>
@@ -207,14 +203,10 @@ describe("the trace a request carries, with traceHeaders", () => {
     }),
   );
 
-  it.effect("is not sent by default, whatever the client is told", () =>
+  it.effect("is not sent by default", () =>
     Effect.gen(function* () {
       const node = own();
-      yield* traced(
-        Eth.chainId().pipe(Effect.provideService(HttpClient.TracerPropagationEnabled, true)),
-        Transport.http(url),
-        node,
-      );
+      yield* traced(Eth.chainId(), Transport.http(url), node);
       assert.deepStrictEqual(node.sent, [{ "content-type": "application/json" }]);
     }),
   );

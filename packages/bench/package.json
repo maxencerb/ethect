@@ -1,19 +1,24 @@
 {
   "name": "@ethect/bench",
   "private": true,
-  "description": "Speed and bundle size of @ethect/core next to viem and ox, function by function",
+  "description": "Speed, bundle size and start-up of @ethect/core and @ethect/walletconnect next to viem, ethers and ox",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@ethect/core": "workspace:*",
-    "@noble/curves": "catalog:",
-    "@noble/hashes": "catalog:",
+    "@ethect/walletconnect": "workspace:*",
+    "@safe-global/api-kit": "6.0.0",
+    "@safe-global/protocol-kit": "9.0.0",
+    "@wagmi/core": "3.6.10",
+    "@walletconnect/sign-client": "2.21.8",
     "effect": "catalog:",
     "esbuild": "0.28.2",
-    "ox": "0.14.67",
-    "tinybench": "^6.2.5",
+    "ethers": "6.18.0",
+    "ox": "1.10.7",
+    "permissionless": "0.5.2",
+    "siwe": "3.0.0",
     "viem": "catalog:"
   },
   "devDependencies": {

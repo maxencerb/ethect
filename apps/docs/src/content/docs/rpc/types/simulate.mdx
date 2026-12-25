@@ -6,7 +6,7 @@ description: The types of Eth.simulateV1. A payload says which calls to run in w
 The types of [`Eth.simulateV1`](/rpc/eth/simulate-v1/): a payload says which calls to run
 in which made-up blocks, and the result is those blocks with the outcome of each call.
 
-```ts {9-16}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { Eth, type Simulate } from "@ethect/core/rpc";
@@ -68,7 +68,7 @@ Each entry of `blockStateCalls` is one block. Its three fields are optional.
 | `status` | `"success" \| "failure"` | |
 | `returnData` | `Hex` | what the call returned, `"0x"` for nothing |
 | `gasUsed` | `bigint` | |
-| `maxUsedGas` | `bigint` (optional) | the most gas the call held at once, before refunds. anvil 1.9 sends it. |
+| `maxUsedGas` | `bigint` (optional) | the most gas the call held at once, before refunds. anvil 1.11 sends it. |
 | `logs` | `ReadonlyArray<`[`Log`](/rpc/types/log/)`>` (optional) | the logs the call emitted |
 | `error` | `{ code: number, message: string, data?: unknown }` (optional) | on a failed call: the JSON-RPC error a real call would fail with |
 

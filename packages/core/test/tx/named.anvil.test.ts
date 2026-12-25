@@ -28,6 +28,7 @@ import {
   eventually,
   fees,
   more,
+  onceReplaced,
   quickly,
   scripted,
   setup,
@@ -73,7 +74,7 @@ const saying = (
   return { state, provide };
 };
 
-const pending = Effect.succeed({ _tag: "pending" } as const);
+const pending = Effect.succeed({ _tag: "Pending" } as const);
 const unknown = new Signer.Error({ reason: { _tag: "UnknownBatch" }, message: "Not mine" });
 
 /**
@@ -139,7 +140,7 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     Effect.gen(function* () {
       const mined = yield* Chain.transfer;
       const signer = saying(() =>
-        Effect.succeed({ _tag: "included", hashes: [mined.transactionHash] }),
+        Effect.succeed({ _tag: "Included", hashes: [mined.transactionHash] }),
       );
       assert.deepStrictEqual(yield* Tx.wait(naming()).pipe(signer.provide), [mined]);
       assert.strictEqual(signer.state.asked, 1);
@@ -218,9 +219,24 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     Effect.gen(function* () {
       const mined = yield* Chain.transfer;
       const hashes = [mined.transactionHash];
-      const signer = saying(() => Effect.succeed({ _tag: "reverted", hashes }));
+      const signer = saying(() => Effect.succeed({ _tag: "Reverted", hashes }));
       assert.deepStrictEqual(yield* Tx.wait(naming(...hashes)).pipe(signer.provide), [mined]);
     }).pipe(quickly),
+  );
+
+  it.effect(
+    "the signer says something took its nonce, and it is mined after all: its receipt",
+    () =>
+      Effect.gen(function* () {
+        const { hash } = yield* inThePool();
+        const signer = saying(() => Effect.succeed({ _tag: "Dropped" }));
+        const { waiting } = yield* waitingOn(Tx.wait(naming(hash)).pipe(signer.provide));
+        yield* aLook;
+        assert.isFalse(isDone(waiting));
+        yield* Chain.mine();
+        const [receipt] = yield* Fiber.join(waiting);
+        assert.strictEqual(receipt!.transactionHash, hash);
+      }),
   );
 
   it.effect("one of several is in no block yet: both are waited for", () =>
@@ -289,7 +305,7 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     [
       "names the same one, then never answers",
       (time: number, hash: Hash.Hash) =>
-        time === 1 ? Effect.succeed({ _tag: "included" as const, hashes: [hash] }) : Effect.never,
+        time === 1 ? Effect.succeed({ _tag: "Included" as const, hashes: [hash] }) : Effect.never,
     ],
   ] as const) {
     it.effect(`its nonce was taken, and the signer ${what}: TxLost, once it had ten seconds`, () =>
@@ -319,8 +335,8 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
       const { waiting } = yield* cancelled(() =>
         Effect.sync(() =>
           resent === undefined
-            ? { _tag: "pending" as const }
-            : { _tag: "included" as const, hashes: [resent] },
+            ? { _tag: "Pending" as const }
+            : { _tag: "Included" as const, hashes: [resent] },
         ),
       );
       yield* Chain.automine(true);
@@ -334,19 +350,21 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
   it.effect("its nonce was taken, and the signer names another: waited for as deep as asked", () =>
     Effect.gen(function* () {
       let resent: Hash.Hash | undefined;
+      let isNamed = false;
       const { waiting, clock } = yield* cancelled(
         () =>
-          Effect.sync(() =>
-            resent === undefined
-              ? { _tag: "pending" as const }
-              : { _tag: "included" as const, hashes: [resent] },
-          ),
+          Effect.sync(() => {
+            if (resent === undefined) return { _tag: "Pending" as const };
+            isNamed = true;
+            return { _tag: "Included" as const, hashes: [resent] };
+          }),
         3,
       );
       yield* Chain.automine(true);
       const mined = yield* Chain.transfer;
       resent = mined.transactionHash;
       yield* Chain.mine();
+      yield* eventually(() => isNamed);
       yield* aLook;
       // the ten seconds are to name it: they are over before it is deep enough
       yield* clock.end;
@@ -384,8 +402,8 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
       const { waiting, skip } = yield* takenOut(() =>
         Effect.sync(() =>
           again === undefined
-            ? { _tag: "pending" as const }
-            : { _tag: "included" as const, hashes: [again] },
+            ? { _tag: "Pending" as const }
+            : { _tag: "Included" as const, hashes: [again] },
         ),
       );
       yield* skip(TWO_MINUTES);
@@ -467,7 +485,7 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
       yield* Chain.automine(true);
       const mined = yield* Chain.transfer;
       const signer = saying(() =>
-        Effect.succeed({ _tag: "included", hashes: [mined.transactionHash] }),
+        Effect.succeed({ _tag: "Included", hashes: [mined.transactionHash] }),
       );
       const receipts = yield* Tx.wait(naming(hash)).pipe(signer.provide, quickly);
       assert.deepStrictEqual(receipts, [mined]);
@@ -484,7 +502,7 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
     ],
     [
       "says it is in a block and names nothing",
-      () => Effect.succeed({ _tag: "included" as const, hashes: [] }),
+      () => Effect.succeed({ _tag: "Included" as const, hashes: [] }),
     ],
   ] as const) {
     it.effect(`the signer ${what}: the node decides`, () =>
@@ -589,7 +607,7 @@ anvil("Tx.wait: a handle that names the transaction of another account", (it) =>
     Effect.gen(function* () {
       const { transactionHash } = yield* ofBob;
       const signer = saying(() =>
-        Effect.succeed({ _tag: "reverted", hashes: [transactionHash], call: 0 }),
+        Effect.succeed({ _tag: "Reverted", hashes: [transactionHash], call: 0 }),
       );
       const error = yield* Tx.wait(naming(transactionHash)).pipe(Effect.flip, signer.provide);
       assert.instanceOf(error, Tx.Reverted);
@@ -601,7 +619,7 @@ anvil("Tx.wait: a handle that names the transaction of another account", (it) =>
     Effect.gen(function* () {
       const other = yield* ofBob;
       const hashes = [other.transactionHash];
-      const signer = saying(() => Effect.succeed({ _tag: "reverted", hashes }));
+      const signer = saying(() => Effect.succeed({ _tag: "Reverted", hashes }));
       const error = yield* Tx.wait(naming(...hashes)).pipe(Effect.flip, signer.provide);
       assert.instanceOf(error, Tx.Lost);
       assert.deepStrictEqual([error.reason._tag, error.receipts], ["UnknownBatch", [other]]);
@@ -615,7 +633,7 @@ anvil("Tx.wait: a handle that names the transaction of another account", (it) =>
       let known = false;
       const signer = saying(() =>
         Effect.sync(() =>
-          known ? { _tag: "reverted", hashes: [hash], call: 1 } : { _tag: "pending" },
+          known ? { _tag: "Reverted", hashes: [hash], call: 1 } : { _tag: "Pending" },
         ),
       );
       const { waiting, looked } = yield* waitingOn(Tx.wait(naming(hash)).pipe(signer.provide));
@@ -638,7 +656,7 @@ anvil("Tx.wait: a handle that names the transaction of another account", (it) =>
       assert.strictEqual(status, "reverted");
       const made = yield* ofBob;
       const signer = saying((time) =>
-        time === 1 ? pending : Effect.succeed({ _tag: "included", hashes: [made.transactionHash] }),
+        time === 1 ? pending : Effect.succeed({ _tag: "Included", hashes: [made.transactionHash] }),
       );
       const { waiting } = yield* waitingOn(Tx.wait(naming(transactionHash)).pipe(signer.provide));
       yield* aLook;
@@ -669,7 +687,7 @@ anvil("Tx.wait: a handle that names the transaction of another account", (it) =>
       let made: Hash.Hash | undefined;
       const signer = saying(() =>
         Effect.sync(() =>
-          made === undefined ? { _tag: "pending" } : { _tag: "included", hashes: [made] },
+          made === undefined ? { _tag: "Pending" } : { _tag: "Included", hashes: [made] },
         ),
       );
       const clock = tenSeconds();
@@ -747,13 +765,14 @@ anvil("Tx.wait: a handle that names its transactions, and a revert", (it) => {
     }).pipe(Effect.provide(TestSigner.layer())),
   );
 
-  it.effect("the signer proved that something else took the nonce: TxDropped, at once", () =>
+  it.effect("the signer proved that something else took the nonce: TxDropped, with what did", () =>
     Effect.gen(function* () {
-      const { hash } = yield* inThePool();
-      const signer = saying(() => Effect.succeed({ _tag: "dropped" }));
-      const error = yield* Tx.wait(naming(hash)).pipe(Effect.flip, signer.provide, quickly);
+      const { hash, request } = yield* inThePool();
+      const replacedBy = yield* Eth.sendTransaction({ ...request, value: 2n, ...more });
+      const signer = saying(() => Effect.succeed({ _tag: "Dropped", replacedBy }));
+      const error = yield* onceReplaced(Effect.flip(Tx.wait(naming(hash)))).pipe(signer.provide);
       assert.instanceOf(error, Tx.Dropped);
-      assert.strictEqual(error.reason._tag, "Replaced");
+      assert.deepStrictEqual([error.reason._tag, error.replacedBy], ["Replaced", replacedBy]);
     }),
   );
 });

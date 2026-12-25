@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Logger, Option, References, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Logger, Option, PubSub, References, Stream } from "effect";
 import { type Address, Eip1193, Erc20, type Hex, Transport } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { encodeFunctionResult, multicall3Abi } from "viem";
@@ -258,6 +258,90 @@ describe("Eip1193.layer", () => {
     }),
   );
 
+  it.effect("gives each of several subscriptions its own items, and those of nobody to none", () =>
+    Effect.gen(function* () {
+      let ids = 0;
+      const provider = MockProvider.make([
+        { method: "eth_subscribe", respond: () => Effect.sync(() => `0x${++ids}`) },
+        { method: "eth_unsubscribe", respond: () => Effect.succeed(true) },
+      ]);
+      const push = (subscription: string, result: string) =>
+        provider.emit("message", { type: "eth_subscription", data: { subscription, result } });
+      yield* Effect.gen(function* () {
+        const { opened } = yield* Transport.Subscriptions;
+        const reading = Effect.fnUntraced(function* () {
+          const items: Array<unknown> = [];
+          const id = yield* Deferred.make<string>();
+          const fiber = yield* opened(["newHeads"]).pipe(
+            Stream.switchMap((one) =>
+              Stream.concat(
+                Stream.drain(Stream.fromEffect(Deferred.succeed(id, one.id))),
+                one.items,
+              ),
+            ),
+            Stream.runForEach((item) => Effect.sync(() => items.push(item))),
+            Effect.forkChild,
+          );
+          return { id: yield* Deferred.await(id), items, fiber };
+        });
+        const first = yield* reading();
+        const second = yield* reading();
+        push(first.id, "a");
+        push(second.id, "b");
+        push("0xother", "c");
+        push(first.id, "d");
+        yield* Effect.repeat(Effect.yieldNow, {
+          until: () => first.items.length === 2 && second.items.length === 1,
+        });
+        // one goes: the other still hears
+        yield* Fiber.interrupt(first.fiber);
+        push(first.id, "e");
+        push(second.id, "f");
+        yield* Effect.repeat(Effect.yieldNow, { until: () => second.items.length === 2 });
+        assert.deepStrictEqual(first.items, ["a", "d"]);
+        assert.deepStrictEqual(second.items, ["b", "f"]);
+      }).pipe(Effect.provide(Eip1193.bare(provider)));
+    }),
+  );
+
+  it.effect("ends the items of a subscription with it, and gives none that waited", () =>
+    Effect.gen(function* () {
+      const provider = MockProvider.make([
+        { method: "eth_subscribe", respond: () => Effect.succeed("0x1") },
+        { method: "eth_unsubscribe", respond: () => Effect.succeed(true) },
+      ]);
+      const after = (pusher: Transport.Subscriptions["Service"]) =>
+        Effect.gen(function* () {
+          const held = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const pull = yield* Stream.toPull(pusher.opened(["newHeads"]));
+              const [one] = yield* pull;
+              provider.emit("message", {
+                type: "eth_subscription",
+                data: { subscription: "0x1", result: "a" },
+              });
+              return one;
+            }),
+          );
+          return yield* Effect.exit(Stream.runCollect(held.items));
+        });
+      const exit = yield* Effect.flatMap(Transport.Subscriptions, after).pipe(
+        Effect.provide(Eip1193.bare(provider)),
+      );
+      // the same as over a PubSub, which a transport of one's own gives
+      const other = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const items = yield* PubSub.unbounded<Transport.PushedItem>();
+          const scope = yield* Effect.scope;
+          const request = () => Effect.succeed("0x1");
+          return yield* after(Transport.subscriptionsOver({ request, items, scope }));
+        }),
+      );
+      assert.deepStrictEqual(exit, Exit.succeed([]));
+      assert.deepStrictEqual(other, exit);
+    }),
+  );
+
   // Listening is what a provider can lose: Rainbow's hears nothing more after its last listener.
   it.effect("listens once something subscribes: a request adds no listener", () =>
     Effect.gen(function* () {
@@ -295,11 +379,11 @@ describe("Transport.eip1193", () => {
         Transport.chainId,
       ]).pipe(Effect.provide(Transport.layer(chain(8453).pipe(Transport.eip1193(provider)))));
       assert.deepStrictEqual([height, pushes, chainId], [7n, true, 8453]);
-      // asked its chain once, when the layer was built
-      assert.deepStrictEqual(
-        provider.requests.map(({ method }) => method),
-        ["eth_chainId", "eth_blockNumber"],
-      );
+      // asked its chain beside every request, and not for the chain it was given for
+      assert.deepStrictEqual(provider.requests.map(({ method }) => method).toSorted(), [
+        "eth_blockNumber",
+        "eth_chainId",
+      ]);
     }),
   );
 
@@ -313,7 +397,10 @@ describe("Transport.eip1193", () => {
         Effect.flip,
       );
       assert.strictEqual(error._tag, "TransportError");
-      assert.strictEqual(error.message, "The transport eip1193 given for chain 8453 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport eip1193 given for Chain 8453 (chain 8453) is on chain 1",
+      );
     }),
   );
 });

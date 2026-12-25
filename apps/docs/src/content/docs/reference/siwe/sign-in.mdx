@@ -11,7 +11,7 @@ Writes the sign-in message and has the connected wallet, or any other
 
 ## Usage
 
-```ts {6-11}
+```ts
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -27,22 +27,20 @@ const signIn = (nonce: string) =>
   });
 ```
 
-In a page, the signer is [`Signing.connected`](/reference/signing/connected/): the wallet the user
+In a page, the signer is [`SignOnly.connected`](/reference/sign-only/connected/): the wallet the user
 picked. An app that sends transactions has [`Signer.connected`](/reference/signer/connected/), which
 signs messages too.
 
 ### From a script
 
-A key signs in without a prompt. [`Signing`](/reference/signing/) is enough: nothing is sent.
+A key signs in without a prompt. [`SignOnly`](/reference/sign-only/) is enough: nothing is sent.
 
-```ts {5-7,9-15}
-import { Config, Effect, Layer } from "effect";
-import { Signing } from "@ethect/core";
+```ts
+import { Effect } from "effect";
+import { SignOnly } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
-const Key = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), Signing.privateKey),
-);
+const Key = SignOnly.privateKeyFromEnv("PRIVATE_KEY");
 
 const signIn = (nonce: string) =>
   Siwe.signIn({
@@ -52,6 +50,66 @@ const signIn = (nonce: string) =>
     nonce,
   }).pipe(Effect.provide(Key));
 ```
+
+### From a phone
+
+A session of [WalletConnect](/walletconnect/) holds the signer of the phone. Provide it to `signIn`.
+Two prompts open on the phone: one to connect, one to sign.
+
+```ts
+import { Effect } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+import { WalletConnect } from "@ethect/walletconnect";
+
+declare const showQrCode: (text: string) => void;
+
+const signIn = (nonce: string) =>
+  Effect.gen(function* () {
+    // The phone of an earlier visit, when it is still connected.
+    let [session] = yield* WalletConnect.sessions;
+    if (session === undefined) {
+      const { uri, approval } = yield* WalletConnect.connect();
+      showQrCode(uri);
+      session = yield* approval;
+    }
+    return yield* Siwe.signIn({
+      domain: location.host,
+      uri: location.origin,
+      chainId: 1,
+      nonce,
+    }).pipe(Effect.provide(session.signer));
+  });
+```
+
+Your server verifies it as any other. At the next visit, the cookie of your server says who is signed
+in: the phone is asked nothing.
+
+### A time limit
+
+A person may never answer: the phone is in a bag, or the prompt is behind another window. Nothing
+times out by itself. `timeout` is the time they have to sign.
+
+```ts
+import { Effect } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+
+const signIn = (nonce: string) =>
+  Siwe.signIn(
+    { domain: location.host, uri: location.origin, chainId: 1, nonce },
+    { timeout: "2 minutes" },
+  ).pipe(
+    Effect.catchReason("SignerError", "TimedOut", () =>
+      Effect.succeed("Nobody signed. Open your wallet, and try again" as const),
+    ),
+  );
+```
+
+- **The wallet is told of the limit** when it has a place for it. A phone over
+  [WalletConnect](/walletconnect/session/#give-the-phone-less-time) drops the question once the time is
+  over. A browser wallet has no place for it, and its prompt stays open. What it signs then is not used.
+- **Nothing has to be taken back.** A signature that comes late reaches no server.
+- **A nonce can be used again** after a sign-in that nobody signed, for as long as your server
+  [keeps it](/reference/siwe/nonces/).
 
 ## Returns
 
@@ -68,6 +126,15 @@ The text and its signature: [`Siwe.Signed`](/reference/siwe/#signed).
 What the message says. `address` is by default the first account of the signer. `issuedAt` is by
 default now.
 
+### options
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `timeout` | a `Duration` input, optional | How long the person has to sign, such as `"2 minutes"`. No limit by default. |
+
+`"120"` is no duration: `"120 seconds"` is. With one that is none, nobody is asked, and `signIn` fails
+with `SiweMalformed`, whose `field` is `"timeout"`.
+
 ## Behavior
 
 - **The nonce comes from your server**, a new one for each sign-in.
@@ -81,9 +148,10 @@ default now.
 
 | Error | When |
 | --- | --- |
-| [`SiweMalformed`](/reference/siwe/make/#malformed) | a field EIP-4361 does not allow |
+| [`SiweMalformed`](/reference/siwe/make/#malformed) | a field EIP-4361 does not allow, or a `timeout` that is no duration |
 | `SignerRejected` | the user refused to sign |
-| [`SignerError`](/reference/signer/#failures) | no wallet is connected, or the signer cannot sign |
+| [`SignerError`](/reference/signer/#failures), reason `TimedOut` | the [`timeout`](#a-time-limit) was over before the message was signed |
+| [`SignerError`](/reference/signer/#failures), any other reason | no wallet is connected, or the signer cannot sign |
 
 ## Under the hood
 
@@ -97,4 +165,5 @@ No node is asked.
   <Case when="a field is wrong" fails="`SiweMalformed`" />
   <Request to="signer" method="personal_sign">the text. A key signs it in your program</Request>
   <Case when="4001" fails="`SignerRejected`" />
+  <Case when="the `timeout` is over" fails="`SignerError` `TimedOut`" />
 </Requests>

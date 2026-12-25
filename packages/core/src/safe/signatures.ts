@@ -12,7 +12,6 @@
  * ```
  */
 import { Effect, Result } from "effect";
-import { execute } from "../call/direct.ts";
 import { unpiped } from "../call/read.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import * as Message from "../crypto/Message.ts";
@@ -87,9 +86,9 @@ const byContract = (
   legacy: boolean,
 ): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
   legacy
-    ? execute({ to: owner, data: question(bytes, signature), block: "latest", batch: false }).pipe(
-        Effect.map((answer) => answer === YES),
-        Effect.catchTag("RevertUnknown", () => Effect.succeed(false)),
+    ? Effect.map(
+        Account.answer(owner, question(bytes, signature), "latest"),
+        (said) => said === YES,
       )
     : unpiped(Account.ask(owner, hashOf(bytes), signature));
 
@@ -167,6 +166,36 @@ export const pack = (approvals: ReadonlyArray<Approval>): Result.Result<Hex.Hex,
     end += after;
   }
   return Result.succeed(`0x${start}${end}` as Hex.Hex);
+};
+
+/**
+ * What `pack` wrote, read back as confirmations. An approval on chain, or by the sending, is left
+ * out: it is no signature. The contract reads its owners in order, and so ends the list here.
+ */
+export const unpack = (bytes: Hex.Hex, packed: Hex.Hex): ReadonlyArray<Safe.Confirmation> => {
+  const digits = packed.slice(2);
+  const found: Array<Safe.Confirmation> = [];
+  // the bytes of the contracts start where the first of them says
+  let end = digits.length;
+  let last = "";
+  for (let at = 0; at + 130 <= end; at += 130) {
+    const part = `0x${digits.slice(at, at + 130)}` as Hex.Hex;
+    const v = part.slice(130);
+    const isKey = v !== "00" && v !== "01";
+    const owner = isKey
+      ? Result.getOrUndefined(ofKey(bytes, part))?.owner
+      : (`0x${part.slice(26, 66)}` as Address.Address);
+    if (owner === undefined || owner <= last) break;
+    last = owner;
+    if (isKey) found.push({ owner, signature: part });
+    if (v !== "00") continue;
+    const start = Number(`0x${part.slice(66, 130)}`) * 2;
+    const length = Number(`0x${digits.slice(start, start + 64) || "0"}`) * 2;
+    end = Math.min(end, start);
+    const signature = `0x${digits.slice(start + 64, start + 64 + length)}` as Hex.Hex;
+    found.push({ owner, signature, contract: true });
+  }
+  return found;
 };
 
 /**

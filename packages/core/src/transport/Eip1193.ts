@@ -19,6 +19,7 @@ import * as RpcError from "../errors/RpcError.ts";
 import type { TransportError } from "../errors/TransportError.ts";
 
 import * as Made from "./made.ts";
+export { Deadline } from "./deadline.ts";
 import { layer as transport } from "./provider.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 
@@ -27,6 +28,13 @@ export interface Provider {
   request(args: { readonly method: string; readonly params?: unknown }): Promise<unknown>;
   on(event: string, listener: (payload: any) => void): unknown;
   removeListener(event: string, listener: (payload: any) => void): unknown;
+  /**
+   * Its wallet is told the chain of each request, the one the provider was on when it was asked, and
+   * answers it there whatever chain the provider goes to since. WalletConnect and Coinbase Wallet do.
+   * An extension that signs on the chain it is on does not: while it shows a payment, a switch to
+   * another chain is refused with `SignerError` `RequestPending`.
+   */
+  readonly namesChain?: true;
 }
 
 /**
@@ -39,7 +47,8 @@ export interface Provider {
  *   that has them. An `RpcError` is one.
  * - A `TransportError` is code -32603 with its message. A defect is code -32603 too, and says its
  *   kind alone, since its message may hold a secret.
- * - What it needs comes from where `make` runs.
+ * - What it needs comes from where `make` runs. When the program that asks gives up comes from that
+ *   program: `yield* Eip1193.Deadline` in the effect.
  * - `emit` tells the app what happened, such as `accountsChanged` with the accounts. A listener
  *   that throws keeps nothing from the others.
  * - Once the scope closes, the requests that wait are interrupted. They and all that come after are

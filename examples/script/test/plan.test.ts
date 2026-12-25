@@ -60,33 +60,6 @@ bob.eth,1,USDC
     }),
   );
 
-  it.effect(
-    "does not show a secret that is in another column, and does not ask the node of it",
-    () =>
-      Effect.gen(function* () {
-        const digits = "ac09".repeat(16);
-        const phrase = "test test test test test test test test test test test junk";
-        const { start } = yield* setUp(
-          `${HEADER}0x${digits},1,USDC\n${digits},1,USDC\n${phrase},1,USDC\nalice.eth,1,0x${digits}\nalice.eth,1,${digits}\n`,
-        );
-        const { url, asked } = yield* silentNode({ takes: true });
-        const run = yield* start({ url });
-        assert.strictEqual(yield* run.ended, 1);
-        const lines = run.output().trim().split("\n");
-        const numbers = lines.map((line) => Number(/^line (\d+):/.exec(line)?.[1]));
-        assert.deepStrictEqual(numbers, [2, 3, 4, 5, 6], run.output());
-        assert.notInclude(run.output(), "ac09");
-        assert.notInclude(run.output(), "junk");
-        // the names were asked, as text in hex: a name goes to the node as it is
-        const inHex = (text: string) => Buffer.from(text).toString("hex");
-        assert.include(asked(), inHex("alice"));
-        for (const secret of ["ac09ac09", "junk"]) {
-          assert.notInclude(asked(), secret);
-          assert.notInclude(asked(), inHex(secret));
-        }
-      }),
-  );
-
   it.effect("shows who gets what, and stops there with --dry-run", () =>
     Effect.gen(function* () {
       const { unlock, record } = yield* setUp(
@@ -106,58 +79,89 @@ bob.eth,1,USDC
       assert.strictEqual(yield* Eth.getTransactionCount(PAYER, "pending"), 0);
     }),
   );
+});
 
-  it.effect("says what is missing, and which line would fail", () =>
-    Effect.gen(function* () {
-      const { unlock } = yield* setUp(
-        `${HEADER}alice.eth,9000,USDC\nbob.eth,2000,USDC\n${Addresses.WETH},1,USDT\n${Addresses.USDT},1,ETH\n`,
-      );
-      const run = yield* unlock();
-      assert.strictEqual(yield* run.ended, 1);
-      assert.include(run.output(), "Fails 1000 USDC are missing");
-      // the contract of USDT takes no ether
-      assert.include(run.output(), "Fails line 5: ");
-      assert.notInclude(run.output(), 'Type "yes"');
-    }),
-  );
+describe.runIf(process.env["NIGHT"])("at night", () => {
+  layer(Chain, { excludeTestServices: true })("before it pays", (it) => {
+    it.effect(
+      "does not show a secret that is in another column, and does not ask the node of it",
+      () =>
+        Effect.gen(function* () {
+          const digits = "ac09".repeat(16);
+          const phrase = "test test test test test test test test test test test junk";
+          const { start } = yield* setUp(
+            `${HEADER}0x${digits},1,USDC\n${digits},1,USDC\n${phrase},1,USDC\nalice.eth,1,0x${digits}\nalice.eth,1,${digits}\n`,
+          );
+          const { url, asked } = yield* silentNode({ takes: true });
+          const run = yield* start({ url });
+          assert.strictEqual(yield* run.ended, 1);
+          const lines = run.output().trim().split("\n");
+          const numbers = lines.map((line) => Number(/^line (\d+):/.exec(line)?.[1]));
+          assert.deepStrictEqual(numbers, [2, 3, 4, 5, 6], run.output());
+          assert.notInclude(run.output(), "ac09");
+          assert.notInclude(run.output(), "junk");
+          // the names were asked, as text in hex: a name goes to the node as it is
+          const inHex = (text: string) => Buffer.from(text).toString("hex");
+          assert.include(asked(), inHex("alice"));
+          for (const secret of ["ac09ac09", "junk"]) {
+            assert.notInclude(asked(), secret);
+            assert.notInclude(asked(), inHex(secret));
+          }
+        }),
+    );
 
-  for (const answer of ["y", "no", ""]) {
-    it.effect(`takes "${answer}" for a no`, () =>
+    it.effect("says what is missing, and which line would fail", () =>
       Effect.gen(function* () {
-        const { unlock, record } = yield* setUp(`${HEADER}alice.eth,1,USDC\n`);
+        const { unlock } = yield* setUp(
+          `${HEADER}alice.eth,9000,USDC\nbob.eth,2000,USDC\n${Addresses.WETH},1,USDT\n${Addresses.USDT},1,ETH\n`,
+        );
         const run = yield* unlock();
-        yield* run.says("to pay");
-        yield* run.type(answer);
-        assert.strictEqual(yield* run.ended, 0);
-        assert.include(run.output(), "Nothing was signed or sent.");
-        assert.isUndefined(record());
+        assert.strictEqual(yield* run.ended, 1);
+        assert.include(run.output(), "Fails 1000 USDC are missing");
+        // the contract of USDT takes no ether
+        assert.include(run.output(), "Fails line 5: ");
+        assert.notInclude(run.output(), 'Type "yes"');
       }),
     );
-  }
 
-  it.effect("says so when nobody is there to answer", () =>
-    Effect.gen(function* () {
-      const { start } = yield* setUp(`${HEADER}alice.eth,1,USDC\n`);
-      const run = yield* start();
-      run.child.stdin?.end();
-      assert.strictEqual(yield* run.ended, 1);
-      assert.include(run.output(), "Nothing was signed or sent.");
-    }),
-  );
+    for (const answer of ["y", "no", ""]) {
+      it.effect(`takes "${answer}" for a no`, () =>
+        Effect.gen(function* () {
+          const { unlock, record } = yield* setUp(`${HEADER}alice.eth,1,USDC\n`);
+          const run = yield* unlock();
+          yield* run.says("to pay");
+          yield* run.type(answer);
+          assert.strictEqual(yield* run.ended, 0);
+          assert.include(run.output(), "Nothing was signed or sent.");
+          assert.isUndefined(record());
+        }),
+      );
+    }
 
-  it.effect("asks for the password three times, and never shows it", () =>
-    Effect.gen(function* () {
-      const { start } = yield* setUp(`${HEADER}alice.eth,1,USDC\n`);
-      const run = yield* start();
-      for (let time = 0; time < 3; time++) {
-        yield* run.says("Password of");
-        yield* run.type("open sesame");
-        yield* run.says("The password is not the one");
-      }
-      assert.strictEqual(yield* run.ended, 1);
-      assert.notInclude(run.output(), "sesame");
-    }),
-  );
+    it.effect("says so when nobody is there to answer", () =>
+      Effect.gen(function* () {
+        const { start } = yield* setUp(`${HEADER}alice.eth,1,USDC\n`);
+        const run = yield* start();
+        run.child.stdin?.end();
+        assert.strictEqual(yield* run.ended, 1);
+        assert.include(run.output(), "Nothing was signed or sent.");
+      }),
+    );
+
+    it.effect("asks for the password three times, and never shows it", () =>
+      Effect.gen(function* () {
+        const { start } = yield* setUp(`${HEADER}alice.eth,1,USDC\n`);
+        const run = yield* start();
+        for (let time = 0; time < 3; time++) {
+          yield* run.says("Password of");
+          yield* run.type("open sesame");
+          yield* run.says("The password is not the one");
+        }
+        assert.strictEqual(yield* run.ended, 1);
+        assert.notInclude(run.output(), "sesame");
+      }),
+    );
+  });
 });
 
 layer(Chain, { excludeTestServices: true })("the account", (it) => {
@@ -173,31 +177,35 @@ layer(Chain, { excludeTestServices: true })("the account", (it) => {
       assert.strictEqual(yield* run.ended, 0, run.output());
       assert.strictEqual((yield* holdings(ALICE)).usdc - before.usdc, 12_500_000n);
       assert.notInclude(run.output(), "junk");
-      assert.isTrue(Option.isNone(yield* Delegation.of(Address.makeUnsafe(record().from))));
+      assert.isTrue(Option.isNone(yield* Delegation.get(Address.makeUnsafe(record().from))));
     }),
   );
+});
 
-  it.effect("pays no more for the gas than was shown", () =>
-    Effect.gen(function* () {
-      // the first time, it also takes the code that pays several at once
-      for (const isFirst of [true, false]) {
-        const { unlock, record } = yield* setUp(
-          `${HEADER}alice.eth,${isFirst ? 1 : 2},USDC\nbob.eth,1,USDC\n`,
-        );
-        const run = yield* unlock();
-        yield* run.says("to pay");
-        // the fees go up while the person reads
-        const block = yield* Eth.getBlockByNumber("latest", false);
-        yield* Anvil.setNextBlockBaseFeePerGas((block!.baseFeePerGas! * 3n) / 2n);
-        yield* Anvil.mine();
-        yield* run.type("yes");
-        assert.strictEqual(yield* run.ended, 0, run.output());
-        const [, shown] = /Gas {3}([\d.]+) ETH/.exec(run.output())!;
-        const { transaction } = yield* Transaction.parse(record().raw);
-        const most = transaction.gas! * transaction.maxFeePerGas!;
-        assert.strictEqual(Amount.format(most, 18), shown);
-        assert.strictEqual(run.output().includes("EIP-7702"), isFirst);
-      }
-    }),
-  );
+describe.runIf(process.env["NIGHT"])("at night", () => {
+  layer(Chain, { excludeTestServices: true })("the account", (it) => {
+    it.effect("pays no more for the gas than was shown", () =>
+      Effect.gen(function* () {
+        // the first time, it also takes the code that pays several at once
+        for (const isFirst of [true, false]) {
+          const { unlock, record } = yield* setUp(
+            `${HEADER}alice.eth,${isFirst ? 1 : 2},USDC\nbob.eth,1,USDC\n`,
+          );
+          const run = yield* unlock();
+          yield* run.says("to pay");
+          // the fees go up while the person reads
+          const block = yield* Eth.getBlockByNumber("latest", false);
+          yield* Anvil.setNextBlockBaseFeePerGas((block!.baseFeePerGas! * 3n) / 2n);
+          yield* Anvil.mine();
+          yield* run.type("yes");
+          assert.strictEqual(yield* run.ended, 0, run.output());
+          const [, shown] = /Gas {3}([\d.]+) ETH/.exec(run.output())!;
+          const { transaction } = yield* Transaction.parse(record().raw);
+          const most = transaction.gas! * transaction.maxFeePerGas!;
+          assert.strictEqual(Amount.format(most, 18), shown);
+          assert.strictEqual(run.output().includes("EIP-7702"), isFirst);
+        }
+      }),
+    );
+  });
 });

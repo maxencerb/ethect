@@ -1,0 +1,149 @@
+---
+title: Look up an ENS name
+description: A field that takes a name or an address, and the name and picture to show for an account. Your app can be on any chain.
+---
+
+import { Trace } from '~/components/docs';
+
+A person types `vitalik.eth` or `0xd8dA…6045`. Your app gets the account, and shows its name and picture. You need
+`@ethect/core` and `effect`, from [Installation](/getting-started/installation/).
+
+## 1. Define
+
+Names are kept on Ethereum, whatever the chain of your app. So they have a node of their own:
+
+```ts title="names.ts"
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+export const Names = Ens.layer().pipe(
+  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+## 2. Write the program
+
+`Ens.lookup` takes what the person typed. It gives the address, and a name when there is one:
+
+```ts title="profile.ts"
+import { Effect, Option } from "effect";
+import { Address } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+
+export const profile = (typed: string) =>
+  Effect.gen(function* () {
+    const account = yield* Ens.lookup(typed);
+    if (Option.isNone(account)) return "This name has no address";
+    const { address, name } = account.value;
+    if (name === undefined)
+      return { address, label: Address.checksum(address) };
+    const avatar = yield* Ens.avatar(name); // the address of an image
+    return { address, label: name, avatar: Option.getOrUndefined(avatar) };
+  });
+```
+
+Anybody can write `vitalik.eth` as the name of their own address. So `Ens.lookup` also asks what the name leads to, and
+gives it only when that is the same address.
+
+## 3. Wire it
+
+```ts title="main.ts"
+import { Effect } from "effect";
+import { Names } from "./names.ts";
+import { profile } from "./profile.ts";
+
+console.log(
+  await profile("vitalik.eth").pipe(Effect.provide(Names), Effect.runPromise),
+);
+```
+
+## Run it
+
+```sh
+node main.ts
+```
+
+```text
+{
+  address: '0xd8da6bf26964af9d7eed9e03e53415d37aa96045',
+  label: 'vitalik.eth',
+  avatar: 'https://euc.li/vitalik.eth'
+}
+```
+
+An address gives the same answer: try `profile("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045")`.
+
+## Variations
+
+**An app on another chain.** A name can point to another address on each chain. Before you send on Base, ask for the
+address on Base:
+
+```ts
+import { base } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const recipient = (typed: string) => Ens.lookup(typed, { chainId: base.id });
+```
+
+When there is none, do not send to the one on Ethereum: on Base, it may be the address of nobody.
+
+**Your app reads Ethereum too.** Share its node in place of a second one, and a lookup joins the reads of the same
+moment:
+
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const App = Ens.layer().pipe(
+  Layer.provide(Transport.fromChains(mainnet)),
+  Layer.provideMerge(Transport.chains([mainnet, base])),
+  Layer.provide(FetchHttpClient.layer),
+);
+```
+
+**What else a name says.** Its site, or an account elsewhere. [The usual keys](/reference/ens/text/#key) are in the
+reference:
+
+```ts
+import { Effect } from "effect";
+import { Ens } from "@ethect/core/ens";
+
+const links = (name: string) =>
+  Effect.all(
+    { url: Ens.text(name, "url"), github: Ens.text(name, "com.github") },
+    { concurrency: "unbounded" },
+  );
+```
+
+**A page where few people type a name.** Names add about 28 kB, compressed. [Load them](/getting-started/bundle-size/#load-it-later) when somebody types the first one.
+
+## When it fails
+
+A name that points nowhere is an answer, `Option.none()`. These are failures:
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `EnsError`, reason `InvalidName` | it is no name and no address: a letter is missing, or a space is in it. Or it is an address with `.eth` after it: a name that a stranger can own | show `message` |
+| `EnsError`, reason `Gateway` | the server that keeps this name did not answer | show "try again", never "no address" |
+| `EnsError`, reason `Resolver` | the contract of the name gave no address | show `message` |
+| `RpcError`, `TransportError` | your node did not answer | show "try again" |
+
+## Under the hood
+
+<Trace />
+
+Lookups that leave together are one `eth_call`. [`Ens`](/reference/ens/#offchain-names) says which servers a name can
+send you to, and how to allow only some.
+
+## Next
+
+- [ENS update](/guides/ens-update/): change what a name says
+- [Send a transaction](/guides/transactions/): send to the address you found
+- [Several chains](/guides/multi-chain/): one program, a node per chain

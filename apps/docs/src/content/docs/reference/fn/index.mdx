@@ -11,14 +11,14 @@ data, `{ fn, args }`: nothing is encoded and nothing is sent. [`at`](/reference/
 the data at an address and gives its [call](/reference/call/): a read, run with `yield*`, or a
 write, sent with [`Tx.send`](/reference/tx/send/). There is one definer per mutability.
 
-```ts {5-8,15}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
 // function balanceOf(address owner) view returns (uint256)
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -33,20 +33,20 @@ const program = Effect.gen(function* () {
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Fn.view<Names>()(name, definition)`](/reference/fn/view/#view) | function | Defines a function that reads the chain. |
-| [`Fn.pure<Names>()(name, definition)`](/reference/fn/view/#pure) | function | Defines a function that reads nothing. |
-| [`Fn.nonpayable<Names>()(name, definition)`](/reference/fn/view/#nonpayable) | function | Defines a function that writes. |
-| [`Fn.payable<Names>()(name, definition)`](/reference/fn/view/#payable) | function | Defines a function that writes and takes ether: a call of it carries `value`. |
+| [`Fn.view(name, definition?)`](/reference/fn/view/#view) | function | Defines a function that reads the chain. |
+| [`Fn.pure(name, definition?)`](/reference/fn/view/#pure) | function | Defines a function that reads nothing. |
+| [`Fn.nonpayable(name, definition?)`](/reference/fn/view/#nonpayable) | function | Defines a function that writes. |
+| [`Fn.payable(name, definition?)`](/reference/fn/view/#payable) | function | Defines a function that writes and takes ether: a call of it carries `value`. |
 | [`Fn.parse(signature)`](/reference/fn/parse/) | function | A function from its human-readable signature. |
 | [`Fn.rules(fn, rules)`](/reference/fn/rules/) | function | The same function with other rules: its answers kept as they say, in a memory of its own. |
 | [`Fn.optional(fn)`](/reference/fn/optional/) | function | The same function, its answer an `Option`: `None` when the contract reverts with no data or answers no bytes. |
 | [`Fn.firstOf(functions, options?)`](/reference/fn/first-of/) | function | Several functions that give the same information, read as one: the answer of the first that answers. |
-| [`Fn.encode(data)`](/reference/fn/encode/) | function | The calldata of the data a function gives: the selector, then the arguments. |
-| [`Fn.decode(fn, data)`](/reference/fn/decode/) | function | What the function returned, from the bytes a node answered. |
-| [`Fn.encodeOutput(fn, output)`](/reference/fn/encode-output/) | function | The bytes a node answers when the function returned `output`: `Fn.decode` the other way. |
+| [`Fn.encodeCall(data)`](/reference/fn/encode-call/) | function | The calldata of the data a function gives: the selector, then the arguments. |
+| [`Fn.decodeOutput(fn, data)`](/reference/fn/decode-output/) | function | What the function returned, from the bytes a node answered. |
+| [`Fn.encodeOutput(fn, output)`](/reference/fn/encode-output/) | function | The bytes a node answers when the function returned `output`: `Fn.decodeOutput` the other way. |
 | [`Fn.decodeCall(functions, data)`](/reference/fn/decode-call/) | function | Which function calldata calls, and with what. |
 | [`Fn.Called`](/reference/fn/decode-call/#called) | type | A call read back: `name`, `fn` and `args`. |
-| [`Fn.is(definition)`](/reference/fn/is/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
+| [`Fn.isFn(definition)`](/reference/fn/is-fn/) | function | Whether a definition is a function, and not a name several share, an event or an error. |
 | [`Fn.Fn<Name, Args, A, E, M>`](#what-a-function-holds) | type | A function: called with its arguments, it gives its data. `name`, `length`, `signature`, `selector`, `mutability`. |
 | [`Fn.Data<A, E, M>`](#its-data) | type | What a function gives: the function and its arguments, `{ fn, args }`, and [`at`](/reference/fn/at/), which puts them at an address. |
 | `Fn.Any` | type | Any function, whatever it takes and returns. |
@@ -65,16 +65,16 @@ const program = Effect.gen(function* () {
 
 ## What a function holds
 
-A function is a JS function, with what says which function of the contract it is. Its
-signature and its selector are computed once, where it is defined.
+A function is a JS function, with what says which function of the contract it is. Its selector is
+hashed the first time it is asked for, once: defining a contract hashes nothing.
 
-```ts {9-13}
+```ts
 import { Abi, Fn, type _ } from "@ethect/core";
 
 // function deposit(uint256 assets, address receiver) returns (uint256)
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 deposit.name; // "deposit"
@@ -101,7 +101,7 @@ Called with its arguments, a function gives its data, a `Fn.Data<A, E, M>`: the 
 the arguments as you gave them, and [`at`](/reference/fn/at/), which gives its call at an
 address.
 
-```ts {6-11}
+```ts
 import { Address, Erc20 } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -137,14 +137,14 @@ or with `Address.make` when it comes from outside.
 | of a `view` or a `pure` function | a read: `data.at(to)`, [`Call.Read`](/reference/call/read/), run with `yield*` or given to [`Call.all`](/reference/call/all/) |
 | of any other function | a write: `data.at(to)`, [`Call.Write`](/reference/call/#what-a-call-is), sent with `Tx.send` or simulated with [`Tx.simulate`](/reference/tx/simulate/) |
 | of a `payable` function | a write with ether: `data.at(to).pipe(Tx.value(wei))` |
-| of any function | [`Fn.encode(data)`](/reference/fn/encode/): its calldata, with no network |
+| of any function | [`Fn.encodeCall(data)`](/reference/fn/encode-call/): its calldata, with no network |
 
 ### Arguments
 
 One value for each input, of the TypeScript type of its
 [Solidity type](/reference/abi/types/#what-each-type-is).
 
-```ts {8,10,12}
+```ts
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
 const transfer = Fn.nonpayable<[to: _, amount: _]>()("transfer", {
@@ -175,11 +175,12 @@ The definer says what the data of the function is for.
 
 ## Names
 
-A definer takes the names of the inputs as a type argument: a tuple whose labels are the names.
+A definer takes the names of the inputs in a call of its own, before the name of the function: a
+type argument, which is a tuple whose labels are the names.
 The types of that tuple are not read, since `inputs` gives them. `_` is what to write in their
 place.
 
-```ts {4,8-10}
+```ts
 import { Abi, Fn, type _ } from "@ethect/core";
 
 // transfer(to: Address, amount: bigint)
@@ -187,7 +188,7 @@ const transfer = Fn.nonpayable<[to: _, amount: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
 });
 // approve(args_0: Address, args_1: bigint)
-const approve = Fn.nonpayable()("approve", {
+const approve = Fn.nonpayable("approve", {
   inputs: [Abi.address, Abi.uint256],
 });
 ```
@@ -199,7 +200,7 @@ be one for each input: any other number does not compile.
 
 - **Calling a function never fails and never encodes.** The arguments are kept as you gave
   them. A value its type refuses is found when the data is encoded: when a call of it is run
-  or sent, or by `Fn.encode`, as an [`AbiError`](/reference/errors/abi-error/).
+  or sent, or by `Fn.encodeCall`, as an [`AbiError`](/reference/abi/error/).
 - **Data is a value.** Build it where you like, keep it, put it in a list. Nothing reaches a
   node until a call of it is run or sent.
 - **Data is not an effect.** `yield*` on it does not compile, the data of a view included. Its
@@ -209,7 +210,7 @@ be one for each input: any other number does not compile.
 - **A function says how long its answer holds.** With
   [`cache`](/reference/fn/view/#definitioncache-optional) in its definition, its answers are kept,
   per chain, as long as it says. Without, it is read past the cache, as if there were none. Only a
-  function that reads takes one. See [Give a function a rule](/guides/caching/#give-a-function-a-rule).
+  function that reads takes one. See [Give a function a rule](/guides/caching/#1-define).
 - **A function says more of its reads.** The most gas one call takes,
   [`gas`](/reference/fn/view/#definitiongas-optional). That its answer may be missing:
   [`Fn.optional`](/reference/fn/optional/). That several functions give it:

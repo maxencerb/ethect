@@ -6,13 +6,13 @@ description: A batch of calls for a wallet to send in order on one chain, and wh
 A batch of calls for a wallet to send in order on one chain, and what the wallet answers
 (EIP-5792).
 
-```ts {9-19}
+```ts
 import { Effect } from "effect";
 import { Address } from "@ethect/core";
 import { type Calls, Wallet } from "@ethect/core/rpc";
 
 const WETH = Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
-const FRIEND = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const FRIEND = Address.makeUnsafe("0x…"); // a friend's
 
 const send = Effect.gen(function* () {
   const batch: Calls.Calls = {

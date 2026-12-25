@@ -11,7 +11,7 @@ and [`Transport.eip1193`](/reference/transport/eip1193/).
 
 ## Usage
 
-```ts {6-18}
+```ts
 import { Effect } from "effect";
 import { type Address, Eip1193 } from "@ethect/core";
 
@@ -42,9 +42,9 @@ To connect a wallet, [`Connection`](/reference/connection/) asks for these three
 A wallet for development, which signs with a key and shows no prompt. Every method of
 [`@ethect/core/rpc`](/rpc/wallet/) has the Schema of its `params`: what the app sent is read with it.
 
-```ts {9,13,15-22}
+```ts
 import { Effect, Layer, type Redacted, Schema } from "effect";
-import { Eip1193, Signer, Signing, Wallets } from "@ethect/core";
+import { Eip1193, Signer, SignOnly, Wallets } from "@ethect/core";
 import { Wallet } from "@ethect/core/rpc";
 
 const fromKey = (key: Redacted.Redacted<string>) =>
@@ -81,14 +81,14 @@ const fromKey = (key: Redacted.Redacted<string>) =>
       };
       return Wallets.of([dev]);
     }),
-  ).pipe(Layer.provide(Signing.privateKey(key)));
+  ).pipe(Layer.provide(SignOnly.privateKey(key)));
 ```
 
 ### The accounts of a local node
 
 `anvil` has its accounts unlocked, so the wallet passes each request on to the node.
 
-```ts {8-13}
+```ts
 import { Effect, Layer } from "effect";
 import { Eip1193, Transport, Wallets } from "@ethect/core";
 
@@ -117,7 +117,7 @@ layer built at the top of a file stays in the build even when nothing uses it. A
 `emit` tells the app what changed in the wallet, as
 [EIP-1193](https://eips.ethereum.org/EIPS/eip-1193#events) writes it: a chain id is in hex.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { type Address, Eip1193 } from "@ethect/core";
 

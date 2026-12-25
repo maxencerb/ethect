@@ -16,20 +16,62 @@ interface AtLoad {
   readonly calls: Array<Node>;
   /** The bases of the classes, `extends …`, when a base is more than a name. */
   readonly bases: Array<Node>;
+  /** The calls and the objects, inside no other, that hold what a bundler keeps when it drops them. */
+  readonly reading: Array<Node>;
 }
 
-const atLoad = (node: Node, found: AtLoad = { calls: [], bases: [] }): AtLoad => {
+/**
+ * Whether evaluating a node runs what a bundler cannot see through: it spreads an object, or reads
+ * a property of one. A property of a module, `Schema.String`, is a name like any other.
+ */
+const reads = (node: Node, modules: ReadonlySet<string>): boolean => {
+  if (/Function|ClassBody/.test(node.type)) return false;
+  if (node.type === "SpreadElement") return true;
+  const object = node["object"];
+  if (node.type === "MemberExpression" && isNode(object) && object.type === "Identifier") {
+    if (!modules.has(object["name"] as string)) return true;
+  }
+  return Object.values(node)
+    .flat()
+    .some((each) => isNode(each) && reads(each, modules));
+};
+
+const atLoad = (
+  node: Node,
+  modules: ReadonlySet<string>,
+  found: AtLoad = { calls: [], bases: [], reading: [] },
+  inside = false,
+): AtLoad => {
   if (/Function|ClassBody/.test(node.type)) return found;
-  if (node.type === "CallExpression" || node.type === "NewExpression") found.calls.push(node);
+  const isCall = node.type === "CallExpression" || node.type === "NewExpression";
+  if (isCall) found.calls.push(node);
+  // `const fields = { ...base, to }` is kept like the call it is written for, and all of `base` with it
+  const isWhole = isCall || node.type === "ObjectExpression";
+  if (isWhole && !inside && reads(node, modules)) found.reading.push(node);
   const base = /^Class(Declaration|Expression)$/.test(node.type) ? node["superClass"] : undefined;
   if (isNode(base) && base.type !== "Identifier") found.bases.push(base);
   for (const child of Object.values(node)) {
     // A base is evaluated inside the function that wraps it: its calls are not made at load.
     if (child === base) continue;
-    for (const each of [child].flat()) if (isNode(each)) atLoad(each, found);
+    for (const each of [child].flat()) {
+      if (isNode(each)) atLoad(each, modules, found, inside || isWhole);
+    }
   }
   return found;
 };
+
+/** The names a module gives to other modules: `import * as Hex`, and each name of `effect`. */
+const modulesOf = (program: Node): ReadonlySet<string> =>
+  new Set(
+    (program["body"] as Array<Node>)
+      .filter(({ type }) => type === "ImportDeclaration")
+      .flatMap((statement) => {
+        const barrel = (statement["source"] as Node)["value"] === "effect";
+        return (statement["specifiers"] as Array<Node>)
+          .filter(({ type }) => barrel || type === "ImportNamespaceSpecifier")
+          .map((specifier) => (specifier["local"] as Node)["name"] as string);
+      }),
+  );
 
 /** A text to write into a module before the character at `at`. */
 interface Insert {
@@ -47,6 +89,10 @@ interface Insert {
  * is, the call of the base would still have its arguments evaluated, and an argument such as
  * `Abi.uint256` reads a property of an imported namespace, which a bundler keeps, and with it
  * the module it comes from. Wrapped, nothing of the base is evaluated unless the class is used.
+ *
+ * A call whose arguments spread an object or read a property of one is wrapped the same way:
+ * `Schema.Struct({ ...base, to })` dropped would leave `({ ...base })`, and with it all of `base`.
+ * So is an object that does it by itself, `const fields = { ...base, to }`.
  */
 export const pureDefinitions = {
   name: "pure-definitions",
@@ -56,14 +102,16 @@ export const pureDefinitions = {
     id: string,
   ) {
     if (!id.includes("/src/")) return null;
-    const { calls, bases } = atLoad(this.parse(code, { lang: "ts" }) as Node);
+    const program = this.parse(code, { lang: "ts" }) as Node;
+    const { calls, bases, reading } = atLoad(program, modulesOf(program));
     // A call of what a call returns, `make()(…)`, starts where that one does: one mark is for both.
     const starts = [...new Set(calls.map((call) => call.start))];
     const inserts: Array<Insert> = [
       ...starts.map((at) => ({ at, text: "/* @__PURE__ */ " })),
-      ...bases.flatMap((base) => [
-        { at: base.start, text: "(/* @__PURE__ */ (() => " },
-        { at: base.end, text: ")())" },
+      // after the marks: of two texts for one place, the last is written first
+      ...[...bases, ...reading].flatMap((node) => [
+        { at: node.start, text: "(/* @__PURE__ */ (() => (" },
+        { at: node.end, text: "))())" },
       ]),
     ];
     // From the end, so that each position is still the one the parse gave.
@@ -250,12 +298,14 @@ export default defineConfig({
     plugins: [effectByModule, pureDefinitions, namespaces(gathering)],
   },
   test: {
-    // The integration tests reach a real node: they have a command of their own.
-    exclude: ["**/node_modules/**", "**/dist/**", "test/integration/**"],
+    // The integration tests reach a real node: they have a command of their own. `test/.pages` has the
+    // files of the guides while a test runs them, test files among them.
+    exclude: ["**/node_modules/**", "**/dist/**", "test/integration/**", "test/.pages/**"],
     // Several suites run side by side on one machine, each with its own anvils: under that
     // load the default 5 seconds is too short for a test, and for a hook, that is not slow alone.
     // A CI runner has two cores, where the same test takes three times as long.
-    testTimeout: process.env["CI"] ? 60_000 : 20_000,
+    // At night a test runs hundreds of cases, for minutes.
+    testTimeout: process.env["NIGHT"] ? 900_000 : process.env["CI"] ? 60_000 : 20_000,
     hookTimeout: process.env["CI"] ? 60_000 : 20_000,
     // The modules are loaded once per worker, and not once per test file: loading the library
     // and Effect again for each of two hundred files was a third of a run. So a test that

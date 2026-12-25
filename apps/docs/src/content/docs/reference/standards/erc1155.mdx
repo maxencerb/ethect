@@ -12,12 +12,12 @@ its functions bound to the address of a token: `Erc1155(ITEMS).uri(id)` is a rea
 `Erc1155(ITEMS).setApprovalForAll(operator, true)` a call to send. `Erc1155.balanceOfBatch` is
 the function itself, and `Erc1155.TransferBatch` an event.
 
-```ts {10,12-15,17-19}
+```ts
 import { Effect } from "effect";
 import { Address, Erc1155, Signer, Tx } from "@ethect/core";
 
 const ITEMS = Address.makeUnsafe("0x76BE3b62873462d2142405439777e971754E8E77");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who gets them
 
 const give = (ids: ReadonlyArray<bigint>) =>
   Effect.gen(function* () {
@@ -93,7 +93,7 @@ the address of a token: a call of a `view` is a [read](/reference/call/read/), a
 `yield*` runs, and a call of a `nonpayable` function is a call to give to
 [`Tx.send`](/reference/tx/send/).
 
-```ts {6,8}
+```ts
 import { Address, Erc1155, Tx } from "@ethect/core";
 
 const ITEMS = Address.makeUnsafe("0x76BE3b62873462d2142405439777e971754E8E77");
@@ -109,7 +109,7 @@ const approve = (operator: Address.Address) =>
 
 The events are the classes [`Ev.make`](/reference/ev/make/) gives.
 
-```ts {6}
+```ts
 import { Erc1155, Ev } from "@ethect/core";
 import type { Log } from "@ethect/core/rpc";
 
@@ -123,7 +123,7 @@ const moved = (logs: ReadonlyArray<Log.Log>) =>
 [`Contract.extend(Erc1155, more)`](/reference/contract/extend/) gives ERC-1155 and what a token
 adds to it, in one contract: a contract too, called with an address as `Erc1155` is.
 
-```ts {4-11,24-25}
+```ts
 import { Effect } from "effect";
 import { Abi, Contract, Erc1155, Tx, type Address } from "@ethect/core";
 
@@ -190,7 +190,7 @@ above. The ABI you gave viem works as it is: `Abi.fromJson(erc1155Abi)`.
 | Error | When |
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
-| [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `Contract.extend`, when its signature did not parse |
+| [`AbiError`](/reference/abi/error/) | using a function of a contract given to `Contract.extend`, when its signature did not parse |
 
 ## Under the hood
 

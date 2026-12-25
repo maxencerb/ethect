@@ -15,19 +15,18 @@ The asset under a wrapper has four names: `asset()` under an ERC-4626 vault, `un
 under a Compound market, `UNDERLYING_ASSET_ADDRESS()` under an Aave token, `token()` under a
 Yearn v2 vault. Each wrapper reverts with no data on the other three.
 
-```ts {14-19,22}
+```ts
 import { Abi, Fn, type Address } from "@ethect/core";
 
 // ERC-4626
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+const asset = Fn.view("asset", { outputs: Abi.address });
 // Compound
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
-const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
-  inputs: [],
-  output: Abi.address,
+const underlying = Fn.view("underlying", { outputs: Abi.address });
+const UNDERLYING_ASSET_ADDRESS = Fn.view("UNDERLYING_ASSET_ADDRESS", {
+  outputs: Abi.address,
 }); // Aave
 // Yearn v2
-const token = Fn.view()("token", { inputs: [], output: Abi.address });
+const token = Fn.view("token", { outputs: Abi.address });
 
 export const underlyingOf = Fn.firstOf(
   [asset, underlying, UNDERLYING_ASSET_ADDRESS, token],
@@ -51,19 +50,17 @@ Read three times at cUSDC, where `underlying()` answers, on the reader that batc
 Counted by the tests of the library on its fake node. A rule does little for the reads in the
 open: it keeps `underlying()`'s answer, and a duration never keeps a revert, so the three that
 revert are asked at each read: 10 calls in 3 requests.
-[Cache rules in depth](/guides/cache-rules/#one-piece-of-information-from-several-functions) has the
-three programs side by side.
 
 ### In turn
 
 `ask: "inTurn"` asks the next function only after the one before gave no answer: fewer calls
 when the first ones usually answer, one request for each function tried.
 
-```ts {6}
+```ts
 import { Abi, Fn } from "@ethect/core";
 
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+const asset = Fn.view("asset", { outputs: Abi.address });
+const underlying = Fn.view("underlying", { outputs: Abi.address });
 
 export const underlyingOf = Fn.firstOf([asset, underlying], { ask: "inTurn" });
 ```
@@ -74,15 +71,15 @@ At cUSDC: `asset()`, then `underlying()`, two requests of one call. The next rea
 ### The first that answers, else `None`
 
 When none answers, the read fails with the failure of the last function, and its message names
-that one: `underlying() at 0x… reverted without data`. To read "no answer" as
+that one: `underlying() at 0x… reverted without data: …`. To read "no answer" as
 a value, wrap it in [`Fn.optional`](/reference/fn/optional/): `None` where every function
 reverted with no data or answered no bytes, as at an address with no code.
 
-```ts {6}
+```ts
 import { Abi, Fn } from "@ethect/core";
 
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-const underlying = Fn.view()("underlying", { inputs: [], output: Abi.address });
+const asset = Fn.view("asset", { outputs: Abi.address });
+const underlying = Fn.view("underlying", { outputs: Abi.address });
 
 export const underlyingOrNone = Fn.optional(Fn.firstOf([asset, underlying]));
 ```
@@ -93,12 +90,12 @@ export const underlyingOrNone = Fn.optional(Fn.firstOf([asset, underlying]));
 contracts and two reads: a read is an effect, and Effect's own `Effect.firstSuccessOf` takes
 them as they are. Nothing is remembered, and a failure of the node moves on too.
 
-```ts {19}
+```ts
 import { BigDecimal, Effect } from "effect";
 import { Abi, Contract, Fn, type Address, type Transport } from "@ethect/core";
 
 const Feed = Contract.make({
-  latestAnswer: Fn.view()("latestAnswer", { inputs: [], output: Abi.int256 }),
+  latestAnswer: Fn.view("latestAnswer", { outputs: Abi.int256 }),
 });
 
 declare const FEED: Address.Address;
@@ -135,10 +132,10 @@ ways: each takes the arguments of the first, and no other. Types of the same Typ
 that check: a `uint256` beside a `uint128`, both `bigint`. A value out of the narrower one's range
 fails the read at run time.
 
-```ts {6,8}
+```ts
 import { Abi, Erc20, Fn } from "@ethect/core";
 
-const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
+const asset = Fn.view("asset", { outputs: Abi.address });
 
 // @ts-expect-error the functions take the same arguments
 Fn.firstOf([asset, Erc20.balanceOf]);
@@ -230,7 +227,10 @@ like one. Its memory stands alone:
 - **Read alone, on a [reader of your own](/reference/call/reader/#reader) that has
   `callMany`**, each function is asked through `call`. Inside a `Call.all`, they join its
   `callMany`.
-- **[`Fn.decode`](/reference/fn/decode/)** of it reads bytes a node answered with the first of its
+- **An answer lost to the gas of a neighbour reads as "no such function".** Inside a multicall, a
+  call that had no gas left reverts with no data: the next function is taken in its place. Read
+  one that takes a lot of gas with [`Call.unbatched`](/reference/call/options/#unbatched).
+- **[`Fn.decodeOutput`](/reference/fn/decode-output/)** of it reads bytes a node answered with the first of its
   functions they fit.
 - **A program that does not name it ships none of it.**
 - **It never throws.** Functions that take other arguments, or a function that writes, do not

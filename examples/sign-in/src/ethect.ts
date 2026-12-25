@@ -1,12 +1,11 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
-import { Connection, Signing, Wallets } from "@ethect/core";
+import { SignOnly, Wallets } from "@ethect/core";
 
-// The app, read from the bottom up. It reads no chain: it needs no node.
-const App = Signing.connected().pipe(
-  // 3. signs with the connected wallet
-  Layer.provideMerge(Connection.remembered()), // 2. the wallet of the last visit, from a cookie
-  Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
-);
+/**
+ * The wallets that are installed, and the one that is connected: a cookie finds it at the next visit.
+ * The page only signs and reads no chain, so it needs no node.
+ */
+const App = SignOnly.page({ wallets: Wallets.browser });
 export type Services = Layer.Success<typeof App>;
 
 const runtime = ManagedRuntime.make(App);

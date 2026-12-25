@@ -1,7 +1,7 @@
 /**
  * The wallets `TestWallet` can answer as, each with the files its behaviour was
- * read in: links to their lines, at the commit of the release read. The weekly
- * drift check (`.github/workflows/wallet-drift.yml`) fetches each file at the
+ * read in: links to their lines, at the commit of the release read. Every night,
+ * the job `drift` of `.github/workflows/night.yml` fetches each file at the
  * wallet's latest release, and fails when one differs.
  *
  * Plain data, with no import that runs: the drift check reads this file alone.
@@ -26,7 +26,7 @@ const RAINBOW_PROVIDER =
   "https://github.com/rainbow-me/provider/blob/dfceaa7fb049cc486de43fc7af1bf68b458d39b9";
 const SAFE =
   "https://github.com/safe-global/safe-wallet-monorepo/blob/37ffe790823fb6c4b80cdd89b6126f3fa866f5fa/apps/web/src";
-const RABBY = "https://github.com/RabbyHub/Rabby/blob/d36d50822499290717d8b483f03a97e78ce81707";
+const RABBY = "https://github.com/RabbyHub/Rabby/blob/69645d1262d60eb423ab24fc0701c5da60255177";
 
 /** The wallets read so far. */
 export const profiles: {
@@ -47,7 +47,7 @@ export const profiles: {
    */
   readonly rainbow: Profile;
   /**
-   * Rabby v0.94.21: no EIP-5792, -32601 for all three methods, as Brave and Frame. A chain it does
+   * Rabby v0.94.22: no EIP-5792, -32601 for all three methods, as Brave and Frame. A chain it does
    * not know is an internal error that holds the 4902, and an account it is not on is -32602.
    */
   readonly rabby: Profile;
@@ -140,21 +140,21 @@ export const profiles: {
   },
   rabby: {
     _tag: "Rabby",
-    release: "v0.94.21",
+    release: "v0.94.22",
     sources: [
       // a method with no handler, other than eth_*: -32601
-      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L99-L123`,
+      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L109-L133`,
       // a second request to connect, while the window of the first is open: -32001
-      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L193-L211`,
+      `${RABBY}/src/background/controller/provider/rpcFlow.ts#L203-L221`,
       // the wallet_* handlers: none of EIP-5792, wallet_watchAsset answers nothing, and permissions
       // that only name their method
-      `${RABBY}/src/background/controller/provider/controller.ts#L1640-L1846`,
+      `${RABBY}/src/background/controller/provider/controller.ts#L1666-L1872`,
       // a chain it does not know: a 4902, which its content script sends on inside a -32603
-      `${RABBY}/src/background/controller/provider/controller.ts#L1690-L1740`,
+      `${RABBY}/src/background/controller/provider/controller.ts#L1716-L1766`,
       // signing and sending: for the account it is on, or -32602
       `${RABBY}/src/background/controller/provider/controller.ts#L426-L428`,
-      `${RABBY}/src/background/controller/provider/controller.ts#L611-L622`,
-      `${RABBY}/src/background/controller/provider/controller.ts#L1408-L1412`,
+      `${RABBY}/src/background/controller/provider/controller.ts#L616-L627`,
+      `${RABBY}/src/background/controller/provider/controller.ts#L1434-L1438`,
     ],
   },
   safe: {

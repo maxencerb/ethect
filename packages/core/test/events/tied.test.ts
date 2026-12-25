@@ -1,11 +1,13 @@
-import { assert, describe, it } from "@effect/vitest";
+import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { reading } from "../../src/events/reading.ts";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
+import { cases } from "../harness/night.ts";
 import * as MockNode from "./mockNode.ts";
 import { onChain, random, storing } from "./store.ts";
-import { noting, over, poll, until } from "./unit.ts";
+import { it, noting, over, poll, until } from "./unit.ts";
 
 type Page = Ev.Page<typeof Transfer>;
 
@@ -91,7 +93,7 @@ describe("the pages are tied to each other", () => {
 
   it.effect("reorgs at any moment of a backfill leave no log of a dead chain, and lose none", () =>
     Effect.gen(function* () {
-      for (let seed = 1; seed <= 100; seed++) {
+      for (let seed = 1; seed <= cases({ day: 100, night: 1_000 }); seed++) {
         const draw = random(seed);
         const node = MockNode.make({ length: 1 });
         const length = 20 + Math.floor(draw() * 20);
@@ -136,7 +138,7 @@ describe("the pages are tied to each other", () => {
 
   it.effect("nodes a few blocks apart behind one URL lose no log, and end no stream", () =>
     Effect.gen(function* () {
-      for (let seed = 1; seed <= 20; seed++) {
+      for (let seed = 1; seed <= cases({ day: 20, night: 300 }); seed++) {
         const draw = random(seed);
         const node = MockNode.make({ length: 1 });
         for (let block = 1; block <= 20; block++) node.emit();
@@ -188,9 +190,9 @@ describe("the pages are tied to each other", () => {
         yield* has(4);
         assert.deepStrictEqual(
           seen.map((page) => page.fromBlock),
-          [0n, 0n, 10n, 20n],
+          [0n, 1n, 11n, 21n],
         );
-        assert.strictEqual(seen[1]!.hash, node.chain.at(9).hash);
+        assert.strictEqual(seen[1]!.hash, node.chain.at(10).hash);
         assert.strictEqual(node.called("eth_getBlockByNumber").at(0)?.[0], "latest");
       }).pipe(through(split));
     }),
@@ -331,8 +333,8 @@ describe("the pages are tied to each other", () => {
         node.emit();
         yield* poll;
         yield* ended(101n);
-        // 64 blocks before the end of the last page that was replaced, up to 64 before the head
-        assert.deepStrictEqual(ranges(), ["0..84", "20..37"]);
+        // from the block after the first one, which stands, up to 64 before the head
+        assert.deepStrictEqual(ranges(), ["0..84", "1..37"]);
         for (let block = 102; block <= 118; block++) {
           node.emit();
           yield* poll;
@@ -341,7 +343,7 @@ describe("the pages are tied to each other", () => {
         for (let block = 119; block <= 148; block++) node.emit();
         yield* poll;
         yield* ended(148n);
-        assert.deepStrictEqual(ranges(), ["0..84", "20..37", "119..132"]);
+        assert.deepStrictEqual(ranges(), ["0..84", "1..37", "119..132"]);
       }).pipe(over(node));
     }),
   );
@@ -391,7 +393,7 @@ describe("the pages are tied to each other", () => {
     Effect.gen(function* () {
       const node = MockNode.make({ length: 101 });
       const store = storing();
-      // a node that is late does not have the block before the head
+      // no node gives the block before the head, however often it is asked for
       let missing: string | undefined;
       const transport = Transport.Transport.of({
         request: (method, params) => {
@@ -405,13 +407,13 @@ describe("the pages are tied to each other", () => {
         yield* noting(
           pages({ fromBlock: 100n }).pipe(
             Stream.tap((page) => Effect.sync(() => store.save(page))),
-            Stream.tap((page) => Effect.sleep(page.toBlock === 100n ? "3500 millis" : 0)),
+            Stream.tap((page) => Effect.sleep(page.toBlock === 100n ? "6500 millis" : 0)),
           ),
         );
         yield* until(() => store.ends().length === 1);
         for (let block = 101; block <= 117; block++) node.emit();
         missing = node.chain.at(116).hash;
-        yield* poll;
+        for (let second = 0; second < 4; second++) yield* poll;
         missing = undefined;
         for (let block = 118; block <= 130; block++) node.emit();
         yield* poll;
@@ -513,14 +515,14 @@ describe("the pages are tied to each other", () => {
     }),
   );
 
-  it.effect("a long backfill asks nothing more for it, far from the head", () =>
+  it.effect("a long backfill asks for its first block once, and nothing more", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 1001 });
       yield* pages({ maxRange: 100 }).pipe(Stream.take(7), Stream.runDrain, over(node));
       const asked = node.called("eth_getBlockByNumber").flatMap(([block]) => {
         return block === "latest" ? [] : [Number(block)];
       });
-      assert.deepStrictEqual(asked, [99, 199, 299, 399, 499, 599, 699]);
+      assert.deepStrictEqual(asked, [99, 0, 199, 299, 399, 499, 599, 699]);
     }),
   );
 });
@@ -595,43 +597,143 @@ describe("Ev.pages on a node that does not have the pages it was given", () => {
     }),
   );
 
-  it.effect("fails when none of 64 pages is on the chain", () =>
+  const replaced =
+    "None of the pages saved is on this chain any more: it is another chain, or a reorg deeper than the pages follow. What was saved before them may be wrong too: start again from an empty store";
+
+  it.effect("fails when none of the pages is on the chain, and more was saved before them", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 300 });
-      const after = filled(node, upTo(200, 64));
+      const latest = filled(node, upTo(200, 64));
+      // what an indexer saved of a past read at once, then of a few blocks
+      const few = filled(node, [184, 200, 201]);
+      const deep = filled(node, [200, 201]);
       node.reorg(200);
-      const error = yield* pages({ after }).pipe(Stream.runCollect, Effect.flip, over(node));
-      assert.strictEqual(error._tag, "TransportError");
-      assert.match(error.message, /^None of the last 64 pages saved is on this chain any more: /);
+      for (const options of [
+        { after: latest },
+        { after: few },
+        { after: deep, confirmations: 32 },
+        { after: deep, confirmations: "finalized" },
+      ] as const) {
+        const error = yield* pages(options).pipe(Stream.runCollect, Effect.flip, over(node));
+        assert.deepStrictEqual([error._tag, error.message], ["EvReplaced", replaced]);
+      }
       assert.deepStrictEqual(node.called("eth_getLogs"), []);
     }),
   );
 
-  it.effect("fails when a chain that slept replaced the 64 pages it remembers", () =>
+  it.effect("says at once that a node started again as another chain", () =>
     Effect.gen(function* () {
-      const node = MockNode.make({ length: 3 });
-      yield* Effect.gen(function* () {
-        const { seen, has, fiber } = yield* noting(pages({}));
-        yield* has(1);
-        for (let block = 0; block < 70; block++) {
-          node.emit();
-          yield* poll;
-        }
-        yield* has(71);
-        const before = node.called("eth_getBlockByNumber").length;
-        node.reorg(72);
-        node.chain.mine(300);
-        yield* poll;
-        const error = yield* Effect.flip(Fiber.join(fiber));
-        assert.match((error as Error).message, /^None of the last 64 pages saved/);
-        assert.strictEqual(seen.length, 71);
-        // the head, then the end of each page: 64 of the 71
-        assert.strictEqual(node.called("eth_getBlockByNumber").length - before, 65);
-      }).pipe(over(node));
+      const before = MockNode.make({ length: 400 });
+      const after = filled(before, [100, 300, 316, 317]);
+      const node = MockNode.make({ length: 151 });
+      node.reorg(150);
+      // no time passes: the node has no block 317, and another one at 100
+      const error = yield* pages({ after }).pipe(Stream.runCollect, Effect.flip, over(node));
+      assert.deepStrictEqual([error._tag, error.message], ["EvReplaced", replaced]);
     }),
   );
 
-  it.effect("goes back 64 blocks with fewer pages, and looks at the 64 highest only", () =>
+  it.effect("reads all again, from the first block, when a short chain started again", () =>
+    Effect.gen(function* () {
+      const before = MockNode.make({ length: 1 });
+      const store = storing();
+      const run = (node: MockNode.MockNode) =>
+        pages({ after: store.ends() }).pipe(
+          Stream.tap((page) => Effect.sync(() => store.save(page))),
+          Stream.takeUntil((page) => page.toBlock === page.head),
+          Stream.runDrain,
+          over(node),
+        );
+      for (let block = 0; block < 9; block++) {
+        before.emit();
+        yield* run(before);
+      }
+      const node = MockNode.make({ length: 3 });
+      node.reorg(2);
+      node.emit();
+      yield* run(node);
+      assert.deepStrictEqual(store.logs(), onChain(node));
+    }),
+  );
+
+  it.effect.each([
+    ["a reorg of the blocks just read", 20, 0, 21],
+    ["a reorg deeper than the pages", 70, 80, 71],
+    ["another chain, longer", 399, 0, 500],
+    ["another chain, longer, after many pages", 479, 80, 600],
+    ["another chain, shorter", 479, 80, 5],
+  ] as const)(
+    "the ends of the last page saved are enough to go on: %s",
+    ([, depth, blocks, more]) =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 400 });
+        const store = storing();
+        const run = Effect.fnUntraced(function* () {
+          const running = yield* noting(
+            pages({ fromBlock: 1n, after: store.ends(), maxRange: 200 }).pipe(
+              Stream.tap((page) => Effect.sync(() => store.save(page))),
+            ),
+          );
+          yield* caughtUp(node, store);
+          return running;
+        });
+        yield* Effect.gen(function* () {
+          const one = yield* run();
+          for (let block = 0; block < blocks; block++) {
+            node.emit();
+            yield* poll;
+          }
+          yield* caughtUp(node, store);
+          yield* one.stop;
+          const ends = store.ends();
+          // the first block that was read, then the ends of the last pages
+          assert.deepStrictEqual(ends[0], { toBlock: 1n, hash: node.chain.at(1).hash });
+          assert.isAtMost(ends.length, 64);
+          const last = one.seen.at(-1)!;
+          assert.deepStrictEqual(ends.at(-1), { toBlock: last.toBlock, hash: last.hash });
+
+          node.reorg(depth, 0);
+          for (let block = 0; block < more; block++) node.emit();
+          const two = yield* run();
+          yield* two.stop;
+          assert.isTrue(two.seen[0]!.replaces);
+          assert.deepStrictEqual(store.logs(), onChain(node));
+        }).pipe(over(node));
+      }),
+  );
+
+  /** Pages saved while a chain goes on, then slept through, with a reorg of the last blocks. */
+  const slept = (depth: number, blocks: number) =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 21 });
+      const store = storing();
+      yield* Effect.gen(function* () {
+        const { fiber } = yield* noting(
+          pages({ fromBlock: 10n }).pipe(Stream.tap((page) => Effect.sync(() => store.save(page)))),
+        );
+        for (let block = 0; block < blocks; block++) {
+          node.emit();
+          yield* poll;
+        }
+        node.reorg(depth, 0);
+        for (let block = 0; block < 400; block++) node.emit();
+        for (let polls = 0; polls < 30; polls++) yield* poll;
+        assert.isUndefined(fiber.pollUnsafe());
+        assert.deepStrictEqual(store.logs(), onChain(node));
+      }).pipe(over(node));
+    });
+
+  it.effect("reads all again when a reorg while it slept replaced each page it remembers", () =>
+    Effect.gen(function* () {
+      // more pages than are remembered: only the first block of all still stands
+      yield* slept(80, 80);
+      // and not even that one
+      yield* slept(91, 80);
+      yield* slept(14, 3);
+    }),
+  );
+
+  it.effect("goes back 64 blocks from the one page it was given", () =>
     Effect.gen(function* () {
       const node = MockNode.make({ length: 300 });
       const start = (after: ReadonlyArray<Ev.Cursor>) =>
@@ -641,11 +743,46 @@ describe("Ev.pages on a node that does not have the pages it was given", () => {
           Effect.map(([page]) => page!.fromBlock),
           over(node),
         );
-      const after = filled(node, upTo(200, 65));
+      const all = filled(node, upTo(200, 80));
       node.reorg(163);
-      // block 137 to 200 are replaced: 136 stands, and is the 65th
-      assert.strictEqual(yield* start(after.slice(2)), 74n);
-      assert.strictEqual((yield* Effect.flip(start(after)))._tag, "TransportError");
+      // blocks 137 to 200 are replaced
+      assert.strictEqual(yield* start(all.slice(-1)), 136n);
+      assert.strictEqual(yield* start(all.slice(-4)), 133n);
+      // of more pages than are remembered, the oldest is asked about too: block 121 stands
+      assert.strictEqual(yield* start(all), 122n);
+    }),
+  );
+
+  it.effect("says the ends of the ranges that stand, and none that a reorg replaced", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      yield* Effect.gen(function* () {
+        const names = { last: "the last ends at block", all: "none" };
+        const ranges = yield* noting(
+          reading(
+            { address: MockNode.token, topics: [] },
+            { fromBlock: 0n, most: undefined, after: [], names },
+          ),
+        );
+        for (let block = 0; block < 20; block++) {
+          node.emit();
+          yield* poll;
+        }
+        yield* until(() => ranges.seen.at(-1)?.hash === node.chain.at().hash);
+        node.reorg(5, 0);
+        for (let block = 0; block < 6; block++) node.emit();
+        yield* poll;
+        yield* until(() => ranges.seen.at(-1)?.hash === node.chain.at().hash);
+        yield* ranges.stop;
+        const { ends } = ranges.seen.at(-1)!;
+        // what is told to go on from is of this chain, lowest first, up to the last range
+        assert.deepStrictEqual(
+          ends.map(({ number, hash }) => ({ number, hash })),
+          ends.map(({ number }) => ({ number, hash: node.chain.at(Number(number)).hash })),
+        );
+        assert.isAbove(ends.length, 10);
+        assert.isTrue(ends.every(({ number }, at) => at === 0 || ends[at - 1]!.number < number));
+      }).pipe(over(node));
     }),
   );
 
@@ -668,6 +805,58 @@ describe("Ev.pages on a node that does not have the pages it was given", () => {
         yield* caughtUp(node, store);
         assert.deepStrictEqual(store.logs(), onChain(node));
       }).pipe(over(node));
+    }),
+  );
+
+  it.effect("reads again what was saved of a chain that one node was still on", () =>
+    Effect.gen(function* () {
+      const [before, node] = [MockNode.make({ length: 1 }), MockNode.make({ length: 1 })];
+      for (let block = 1; block <= 20; block++) {
+        before.emit();
+        node.emit();
+      }
+      const store = storing();
+      yield* pages({ toBlock: 5n }).pipe(
+        Stream.runForEach((page) => Effect.sync(() => store.save(page))),
+        over(before),
+      );
+      yield* pages({ after: store.ends(), toBlock: 20n, confirmations: 0 }).pipe(
+        Stream.runForEach((page) => Effect.sync(() => store.save(page))),
+        over(before),
+      );
+      const ends = [store.ends()[0]!, store.ends().at(-1)!];
+      // the chain is another one from block 6 on, and it is shorter for a while
+      node.reorg(15, 0);
+      for (let block = 6; block <= 12; block++) node.emit(2);
+      let isLate = true;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => {
+            // the first time, the last block that was saved is asked of a node that is late
+            const isLast =
+              method === "eth_getBlockByNumber" && (params as ReadonlyArray<unknown>)[0] === "0x14";
+            const answers = isLast && isLate ? before : node;
+            if (isLast) isLate = false;
+            return answers.transport.request(method, params);
+          }),
+      });
+      yield* Effect.gen(function* () {
+        yield* pages({ after: ends }).pipe(
+          Stream.runForEach((page) => Effect.sync(() => store.save(page))),
+          Effect.forkChild,
+        );
+        yield* poll;
+        node.emit(2);
+        yield* poll;
+        // a reorg among the blocks before the last one that was saved
+        node.reorg(1, 0);
+        for (let block = 13; block <= 25; block++) {
+          node.emit(2);
+          yield* poll;
+        }
+        yield* caughtUp(node, store);
+        assert.deepStrictEqual(store.logs(), onChain(node));
+      }).pipe(through(transport));
     }),
   );
 

@@ -1,249 +1,118 @@
 ---
-title: Subscriptions
-description: A subscription is a Stream of what the node pushes. It needs a transport that can push, it unsubscribes when the stream ends, and it carries on over a reconnection.
+title: Subscribe to a node
+description: Hear new blocks, logs and pending transactions as the node pushes them. A subscription is a stream over a WebSocket, and it unsubscribes when the stream ends.
 ---
 
-A subscription is a `Stream` of what the node pushes: new block headers, logs, pending
-transactions. It needs a transport that can push, and it unsubscribes when the stream ends.
+Hear what a node pushes: new blocks, logs, pending transactions. You need the URL of a WebSocket, which starts with
+`wss://`.
 
-```ts {12-16}
-import { Effect, Layer, Stream } from "effect";
+For the events of a contract, take [Watch events](/guides/events/). For new blocks with none missed, take
+[`Block.watch`](/reference/block/). Both use what this page shows.
+
+## Write the program
+
+A subscription is a `Stream`: many values over time. Nothing is asked until it runs.
+
+```ts title="main.ts"
+import { Effect, Stream } from "effect";
 import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
+import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const WebSocket = Transport.layer(
-  anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
-).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+const node = Transport.webSocketFromEnv("WS_URL");
 
-// Log the number of each new block, forever.
-const watch = Eth.subscribe
-  .newHeads()
-  .pipe(Stream.runForEach((head) => Effect.log(`block ${head.number}`)));
-
-await watch.pipe(Effect.provide(WebSocket), Effect.runPromise);
-```
-
-## A stream is to many values what an Effect is to one
-
-`Eth.subscribe.newHeads()` describes the subscription. Nothing is sent until the stream is run,
-and running it is an `Effect`.
-
-| To | Use |
-| --- | --- |
-| act on every item | `Stream.runForEach((item) => effect)` |
-| take the next item and stop | `Stream.runHead`, which gives an `Option` |
-| collect the next `n` items | `Stream.take(n)`, then `Stream.runCollect` |
-| transform or filter items first | `Stream.map`, `Stream.filter`, `Stream.mapEffect` |
-
-```ts {5-7}
-import { Stream } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const nextThreeNumbers = Eth.subscribe.newHeads().pipe(
-  Stream.map((head) => head.number),
-  Stream.take(3),
-  Stream.runCollect,
+await Eth.subscribe.newHeads().pipe(
+  Stream.take(2), // without this line, it goes on for good
+  Stream.runForEach((head) => Effect.log(`block ${head.number}`)),
+  Effect.provide(Transport.layer(mainnet.pipe(node))),
+  Effect.provide(Socket.layerWebSocketConstructorGlobal),
+  Effect.runPromise,
 );
-// Effect<Array<bigint | null>, Method.Error, Subscriptions>
 ```
 
-## It needs a transport that can push
+There is no function to unsubscribe. When the stream ends, or the program is interrupted, the node is told. HTTP cannot
+push, so this does not compile with `Transport.http`.
 
-A subscription requires `Subscriptions`, which WebSocket, IPC and EIP-1193 provide. HTTP does
-not, so a program that subscribes over HTTP alone does not compile.
+## Run it
 
-```ts {10-12,15-16}
-import { Effect, Layer, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
-import { Eth } from "@ethect/core/rpc";
-
-const Http = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
-
-// Effect<…, …, Subscriptions>: HTTP provided `Transport`, not `Subscriptions`
-const head = Eth.subscribe
-  .newHeads()
-  .pipe(Stream.runHead, Effect.provide(Http));
-
-// A program with a requirement left cannot run.
-// @ts-expect-error
-Effect.runPromise(head);
+```sh
+WS_URL=wss://ethereum-rpc.publicnode.com node main.ts
 ```
 
-See [Polling over HTTP](#polling-over-http) for what to do with an HTTP endpoint.
+```text
+[06:08:25.586] INFO (#1): block 26705197
+[06:08:36.772] INFO (#1): block 26705198
+```
 
-## The five kinds
+A wrong `WS_URL` does not fail: the transport tries for good, and says it [once in the log](/reference/transport/reconnecting/#in-the-log):
 
-Each is a function of `Eth.subscribe`.
+```text
+[07:06:52.201] WARN (#5): rpc.example.com cannot be reached, and the platform does not say why: the node is down, the URL is wrong, or the server refuses it (HTTP 401, 429). It is tried again, and subscriptions wait
+```
 
-| Kind | Item | Emits |
-| --- | --- | --- |
-| [`newHeads()`](/rpc/eth/subscribe/new-heads/) | `Block.Header` | the header of each block added to the chain |
-| [`logs(filter?)`](/rpc/eth/subscribe/logs/) | `Log` | the logs matching a filter, as blocks are added |
-| [`newPendingTransactions()`](/rpc/eth/subscribe/new-pending-transactions/) | `Hash` | the hash of each transaction entering the pending pool |
-| [`newPendingTransactions(true)`](/rpc/eth/subscribe/new-pending-transactions/) | `Transaction` | the same transactions in full, where the node supports it |
-| [`transactionReceipts(filter?)`](/rpc/eth/subscribe/transaction-receipts/) | `ReadonlyArray<Receipt>` | the receipts of each new block, all of them or those of the transactions you name |
-| [`syncing()`](/rpc/eth/subscribe/syncing/) | sync status | the status each time the node starts or stops syncing |
+[When it fails](#when-it-fails) shows how to give up.
 
-```ts {9-14}
+## What a node pushes
+
+| `Eth.subscribe` | Gives |
+| --- | --- |
+| [`newHeads()`](/rpc/eth/subscribe/new-heads/) | the header of each new block |
+| [`logs(filter)`](/rpc/eth/subscribe/logs/) | each log that matches. One with `removed: true` was taken back by a reorg |
+| [`newPendingTransactions()`](/rpc/eth/subscribe/new-pending-transactions/) | the hash of each transaction that waits. With `true`, the transaction |
+| [`transactionReceipts()`](/rpc/eth/subscribe/transaction-receipts/) | the receipts of each new block |
+| [`syncing()`](/rpc/eth/subscribe/syncing/) | when the node starts or stops to sync |
+
+Not every node has the last three, or gives whole pending transactions.
+
+## Variations
+
+**While the program does something else.** `Effect.forkScoped` runs the stream beside it. Calls travel on the same connection:
+
+```ts
 import { Effect, Stream } from "effect";
-import { Address, Hash } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-// The first topic of a log is the hash of its event signature.
-const transfer = Hash.keccak256Utf8("Transfer(address,address,uint256)");
-
-const watchTransfers = (token: Address.Address) =>
-  Eth.subscribe.logs({ address: token, topics: [transfer] }).pipe(
-    Stream.filter((log) => log.removed !== true),
-    Stream.runForEach((log) =>
-      Effect.log(`transfer in ${log.transactionHash}`),
-    ),
-  );
-```
-
-The topics and the data of a log are hex. [`Ev.decode`](/reference/ev/decode/) reads them as
-the events of a contract. [`Ev.watch`](/reference/ev/watch/) is this subscription with the
-decoding done, and it polls where the transport cannot push.
-
-## Stopping
-
-There is no unsubscribe function. A subscription ends when its stream does, and
-`eth_unsubscribe` is sent for you.
-
-```ts {6-9,14}
-import { Effect, Fiber, Stream } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-const program = Effect.gen(function* () {
-  // Runs in the background, in a fiber of its own.
-  const watcher = yield* Eth.subscribe.newHeads().pipe(
+const report = Effect.gen(function* () {
+  yield* Eth.subscribe.newHeads().pipe(
     Stream.runForEach((head) => Effect.log(`block ${head.number}`)),
     Effect.forkScoped,
   );
-
-  // … the rest of the program, on the same connection …
-  const chainId = yield* Eth.chainId();
-
-  yield* Fiber.interrupt(watcher); // unsubscribes
-  return chainId;
+  yield* Effect.sleep("1 minute"); // the work of the program
+  return yield* Eth.gasPrice();
 }).pipe(Effect.scoped);
 ```
 
-| The stream ends because | Unsubscribed |
-| --- | --- |
-| it took what it wanted (`Stream.take`, `Stream.runHead`) | yes |
-| its fiber was interrupted | yes |
-| the scope it was forked in closed | yes |
+**A node with HTTP only.** Ask again, and keep what changed. This also is a stream:
 
-Calls and subscriptions share the connection, so a watcher in the background does not block the
-calls of the program.
-
-## When the connection drops
-
-On WebSocket and IPC, a subscription outlives the connection it was opened on. After a
-reconnection it is issued again and the stream carries on. What the node emitted in between
-is not replayed, and the stream itself does not say that there was a gap.
-
-The transport does: [`opened`](/reference/transport/#opened), on the `Subscriptions` service,
-says each time the node takes the subscription, on the first connection and on each one that
-replaces it. Read what you missed when it does, then take what the node pushes.
-
-```ts {12-16}
-import { Effect, Stream } from "effect";
-import { Transport } from "@ethect/core";
+```ts
+import { Schedule, Stream } from "effect";
 import { Eth } from "@ethect/core/rpc";
 
-/**
- * The height of the chain each time the node
- * takes the subscription, then its raw headers.
- */
-const headsWithCatchUp = Stream.unwrap(
-  Effect.map(Transport.Subscriptions, ({ opened }) =>
-    opened(["newHeads"]).pipe(
-      Stream.switchMap(({ items }) =>
-        // the node pushes from its answer on:
-        // no block falls between this read and the items
-        Stream.concat(Stream.fromEffect(Eth.blockNumber()), items),
-      ),
-    ),
-  ),
-);
-// Stream<unknown, Method.Error, Subscriptions | Transport>
+const gasPrices = Stream.fromEffectSchedule(
+  Eth.gasPrice(),
+  Schedule.spaced("12 seconds"),
+).pipe(Stream.changes);
 ```
 
-The read comes once the node has answered `eth_subscribe`, never before: a block mined between
-a read and a subscription that is not in place yet would be in neither. A subscription opened
-while the node is away waits for the connection, then is issued once.
+**After the connection drops.** The transport connects and subscribes again, and the stream goes on. What the node
+pushed meanwhile is lost, and the stream does not say so.
+[The gap](/reference/transport/reconnecting/#the-gap) shows how to read what you missed.
 
-For new blocks, [`Block.watch`](/reference/block/) does this for you: it gives the blocks
-mined while there was no connection, in order, up to 256 of them. [Connection lifecycle](/concepts/connection-lifecycle/)
-describes exactly what happens, and how to fill a gap in logs.
+**More than you can handle.** Items wait in memory, with no limit. Filter first, then do the slow work.
 
 ## When it fails
 
-A stream fails with the same three errors as a method.
+The failure ends the stream.
 
-| Failure | When |
-| --- | --- |
-| `RpcError` | the node refused the subscription, for example with `MethodNotFound` where `eth_subscribe` is not served |
-| `TransportError` | the transport gave up reconnecting, or an EIP-1193 provider has no events to listen to |
-| `CodecError` | an item does not have the shape of the kind |
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `RpcError` | the node does not have this subscription | another node, or ask again as above |
+| `TransportError` | the transport gave up on the connection. By default it never does. With `Transport.webSocketFromEnv("WS_URL", { reconnect: Schedule.recurs(3) })` it tries three times more, also when a connection drops later | check the URL, or give [`reconnect`](/reference/transport/reconnecting/#reconnecting) longer pauses |
+| `CodecError` | an item has another shape | [describe the item yourself](/rpc/subscription/make/) |
 
-```ts {8-10}
-import { Effect, Stream } from "effect";
-import { Eth } from "@ethect/core/rpc";
+## Next
 
-const pending = Eth.subscribe.newPendingTransactions(true).pipe(
-  Stream.runForEach((transaction) =>
-    Effect.log(`pending from ${transaction.from}`),
-  ),
-  Effect.catchTag("RpcError", (error) =>
-    Effect.log(`the node refused the subscription: ${error.message}`),
-  ),
-);
-```
-
-## Polling over HTTP
-
-For new blocks, [`Block.watch`](/reference/block/) needs only a `Transport`: it polls an HTTP
-endpoint, and subscribes where the transport can push. For anything else, repeat a call on a
-schedule and keep the changes. It is a stream too.
-
-```ts {5-8}
-import { Effect, Schedule, Stream } from "effect";
-import { Eth } from "@ethect/core/rpc";
-
-// Needs only `Transport`: works over HTTP.
-const blockNumbers = Stream.fromEffectSchedule(
-  Eth.blockNumber(),
-  Schedule.spaced("2 seconds"),
-).pipe(Stream.changes);
-
-const watch = blockNumbers.pipe(
-  Stream.runForEach((number) => Effect.log(`block ${number}`)),
-);
-```
-
-`Stream.changes` drops a value equal to the one before it, so a block number is emitted once.
-For logs, the [filter methods](/rpc/eth/filters/) keep the cursor on the node.
-
-## Behavior
-
-- **Items are buffered without limit.** A consumer slower than the node lets the buffer grow.
-  Keep the work per item short, or drop items you do not need with `Stream.filter` first.
-- **Each run is a subscription.** Running the same stream twice subscribes twice.
-- **A wallet relays.** Over EIP-1193, items arrive as the provider's `message` events, where
-  the wallet serves `eth_subscribe`.
-
-## Next steps
-
-- [`Eth.subscribe`](/rpc/eth/subscribe/): each kind, its params and its item.
-- [Connection lifecycle](/concepts/connection-lifecycle/): reconnection, the gap, and how to
-  give up.
-- [`Block.watch`](/reference/block/): new blocks over any transport, pushed or polled.
-- [`Subscription.make`](/rpc/subscription/make/): a kind of your own.
-- [Choose a transport](/guides/transports/): which transports can push.
+- [Watch events](/guides/events/): events with their names and values, over HTTP too
+- [Connection lifecycle](/reference/transport/reconnecting/): what happens to each call when a socket closes
+- [`Eth.subscribe`](/rpc/eth/subscribe/): what each kind takes and gives

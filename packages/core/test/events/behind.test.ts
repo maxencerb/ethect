@@ -1,40 +1,13 @@
-import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Stream } from "effect";
+import { assert, describe } from "@effect/vitest";
+import { Effect, Fiber, Layer, Queue, Stream } from "effect";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as Gateway from "./gateway.ts";
+import { cases } from "../harness/night.ts";
 import * as MockNode from "./mockNode.ts";
-import { random } from "./store.ts";
-import { noting, over, poll } from "./unit.ts";
-
-/** Every log of the chain as it is, by its block and what it holds. */
-const onChain = (node: MockNode.MockNode) =>
-  (
-    node.answer("eth_getLogs", [{ fromBlock: "0x0", toBlock: "latest" }]) as ReadonlyArray<{
-      readonly blockHash: string;
-      readonly data: string;
-    }>
-  ).map(({ blockHash, data }) => `${blockHash} ${BigInt(data)}`);
-
-/**
- * What is wrong with what a watcher was given, read in order. Nothing, when each log that is
- * taken back was there, each one that is given was not, and what is left is the chain.
- */
-const wrongIn = (events: ReadonlyArray<Ev.Of<typeof Transfer>>, chain: ReadonlyArray<string>) => {
-  const wrong: Array<string> = [];
-  const there = new Set<string>();
-  for (const { log, value } of events) {
-    const key = `${log.blockHash} ${value}`;
-    if (log.removed ? !there.delete(key) : there.has(key)) {
-      wrong.push(`${log.removed ? "took back" : "gave"} ${value}@${log.blockNumber} twice`);
-    }
-    if (!log.removed) there.add(key);
-  }
-  for (const key of chain) if (!there.delete(key)) wrong.push(`missed ${key}`);
-  for (const key of there) wrong.push(`never took back ${key}`);
-  return wrong;
-};
+import { allOf, random, wrongIn } from "./store.ts";
+import { inMemory, it, noting, over, poll } from "./unit.ts";
 
 /**
  * A chain that goes on, with a reorg now and then, watched from a block in its past through a
@@ -92,7 +65,7 @@ const run = (
       const ended = fiber.pollUnsafe();
       yield* Fiber.interrupt(fiber);
       return ended === undefined
-        ? wrongIn(seen, onChain(gateway.first))
+        ? wrongIn(seen, allOf(gateway.first))
         : [`ended: ${String(ended)}`];
     }).pipe(Effect.provide(transport), Effect.provideService(Block.Interval, "1 second"));
   });
@@ -101,10 +74,11 @@ const run = (
  * How many blocks each node is behind. With 8 blocks read by their hash, and not 16, a
  * subscription loses events in seeds 61 and 96 of the last ones.
  */
+const some = Array.from({ length: cases({ day: 7, night: 150 }) }, (_, index) => 1 + index);
 const gateways = [
-  { lags: [0, 1, 2], seeds: [1, 2, 3, 4, 5, 6, 7, 8] },
-  { lags: [0, 2, 5], seeds: [1, 2, 3, 4, 5, 6, 7, 8] },
-  { lags: [0, 3, 8], seeds: [1, 2, 3, 4, 5, 6, 61, 96] },
+  { lags: [0, 1, 2], seeds: some },
+  { lags: [0, 2, 5], seeds: some },
+  { lags: [0, 3, 8], seeds: [...new Set([...some, 61, 96])] },
 ];
 
 describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
@@ -121,7 +95,7 @@ describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
       const bad: Array<string> = [];
       for (const { lags, seeds } of gateways) {
         for (const seed of seeds) {
-          const wrong = yield* run(seed, source, over, lags);
+          const wrong = yield* run(seed, source, over, lags).pipe(inMemory);
           if (wrong.length > 0)
             bad.push(`${lags.join(" ")}, seed ${seed}: ${wrong.slice(0, 3).join(", ")}`);
         }
@@ -206,6 +180,139 @@ describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
             `The node is at block 8, and the last block read is ${last}: it is behind, or it is another chain`,
           );
         }).pipe(over({ transport } as never));
+      }),
+  );
+
+  /** Watches a chain of so many blocks, each with an event, whose node starts again as another chain. */
+  const restarted = (blocks: number, source: Ev.Source) =>
+    Effect.gen(function* () {
+      const [node, again] = [MockNode.make({ length: 1 }), MockNode.make({ length: 3 })];
+      for (let block = 0; block < blocks; block++) node.emit();
+      again.reorg(3);
+      again.emit();
+      let answers = node;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.suspend(() => answers.transport.request(method, params)),
+      });
+      return yield* Effect.gen(function* () {
+        const { seen, has, fiber } = yield* noting(
+          Ev.watch(Transfer, { address: MockNode.token, fromBlock: 0n }).pipe(
+            Stream.provideService(Ev.Source, source),
+          ),
+        );
+        yield* has(blocks);
+        yield* poll;
+        answers = again;
+        yield* poll;
+        yield* poll;
+        const ended = fiber.pollUnsafe();
+        yield* Fiber.interrupt(fiber);
+        return { wrong: wrongIn(seen, allOf(again)), ended };
+      }).pipe(over({ transport } as never));
+    });
+
+  it.effect.each([
+    { name: "Ev.polling", source: Ev.polling },
+    { name: "Ev.filter", source: Ev.filter },
+  ])(
+    "$name: takes all back when the node starts again as another chain, or says it cannot",
+    ({ source }) =>
+      Effect.gen(function* () {
+        const { wrong, ended } = yield* restarted(30, source);
+        assert.deepStrictEqual([wrong, ended], [[], undefined]);
+        // the first events of these are forgotten: none can be taken back
+        const long = yield* restarted(400, source);
+        assert.match(
+          String(long.ended),
+          /EvReplaced: None of the last blocks read is on this chain/,
+        );
+      }),
+  );
+
+  /**
+   * Watches a chain of so many blocks, each with an event, whose node takes another one with no word
+   * of it: the filter stays, and so does the connection. It tells of the new logs, and of no lost one.
+   */
+  const swapped = (
+    { blocks, depth, more }: { blocks: number; depth: number; more: number },
+    through: "http" | "socket",
+  ) =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 1 });
+      for (let block = 0; block < blocks; block++) node.emit();
+      const pushes = yield* Queue.unbounded<unknown>();
+      const push = Effect.sync(() =>
+        Queue.offerAllUnsafe(
+          pushes,
+          node.news().filter((log) => !(log as { readonly removed: boolean }).removed),
+        ),
+      );
+      const http = Layer.succeed(Transport.Transport)({
+        request: (method, params) =>
+          Effect.map(node.transport.request(method, params), (answer) =>
+            method === "eth_getFilterChanges"
+              ? (answer as ReadonlyArray<{ readonly removed: boolean }>).filter(
+                  (log) => !log.removed,
+                )
+              : answer,
+          ),
+      } as Transport.Transport["Service"]);
+      const socket = Layer.succeed(Transport.Subscriptions)({
+        opened: ([kind]) =>
+          kind === "logs"
+            ? Stream.concat(
+                // what was pushed to the subscription before this one is gone with it
+                Stream.fromEffect(
+                  Effect.as(Queue.clear(pushes), { id: "0x1", items: Stream.fromQueue(pushes) }),
+                ),
+                Stream.never,
+              )
+            : Stream.fail(RpcError.fromWire({ code: -32601, message: "Method not found" })),
+        subscribe: () => Stream.never,
+      });
+      return yield* Effect.gen(function* () {
+        const { seen, has, fiber } = yield* noting(
+          Ev.watch(Transfer, { address: MockNode.token, fromBlock: 0n }),
+        );
+        node.news();
+        yield* has(blocks);
+        // the reading that a connection starts with is over
+        for (let block = 0; block < 40; block++) {
+          node.emit(0);
+          yield* poll;
+        }
+        node.reorg(depth + 40, 0);
+        for (let block = 0; block < more; block++) {
+          node.emit();
+          yield* push;
+          yield* poll;
+        }
+        yield* poll;
+        const ended = fiber.pollUnsafe();
+        yield* Fiber.interrupt(fiber);
+        return { wrong: wrongIn(seen, allOf(node)), ended: String(ended) };
+      }).pipe(
+        Effect.provide(through === "http" ? http : Layer.merge(http, socket)),
+        Effect.provideService(Block.Interval, "1 second"),
+      );
+    });
+
+  it.effect.each(["http", "socket"] as const)(
+    "over %s, a chain that is replaced with no word of it is found out by its events",
+    (through) =>
+      Effect.gen(function* () {
+        // all of it, as `anvil_reset` does: the new chain is shorter, then longer
+        for (const more of [3, 90]) {
+          const { wrong, ended } = yield* swapped({ blocks: 30, depth: 30, more }, through);
+          assert.deepStrictEqual([wrong, ended], [[], "undefined"]);
+        }
+        // and part of it
+        const part = yield* swapped({ blocks: 400, depth: 200, more: 250 }, through);
+        assert.deepStrictEqual([part.wrong, part.ended], [[], "undefined"]);
+        // further down than the events that are remembered: none of those can be taken back
+        const deep = yield* swapped({ blocks: 400, depth: 300, more: 350 }, through);
+        assert.include(deep.ended, "EvReplaced");
       }),
   );
 

@@ -6,7 +6,7 @@ description: The tracers a Debug.trace call can run. The options of the call sel
 The tracers a `Debug.trace*` call can run. The options of the call select the tracer, and with
 it the type of the result.
 
-```ts {6,9}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -47,7 +47,7 @@ Every tracer also takes two fields at the top level of the options:
 | `timeout` | `string` (optional) | how long the trace may take, as a Go duration such as `"10s"` |
 | `reexec` | `number` (optional) | how many blocks the node may run again to rebuild a state it no longer has |
 
-The answers shown below are what anvil 1.9 sent for one transaction: a call to a contract that
+The answers shown below are what anvil 1.11 sent for one transaction: a call to a contract that
 stores the 32-byte word it is given, emits one log with it and returns it.
 
 ## Struct logger
@@ -60,13 +60,13 @@ The tracer that runs when the options name none. It logs every opcode executed.
   `debug`, `limit`.
 - **Result:** [`StructLog.Trace`](/rpc/types/struct-log/).
 
-```ts {5-6}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
 // Effect<StructLog.Trace, …>
 const firstSteps = (hash: Hash.Hash) =>
-  Debug.traceTransaction(hash, { limit: 2 });
+  Debug.traceTransaction(hash, { limit: 100 });
 ```
 
 ```json
@@ -81,8 +81,7 @@ const firstSteps = (hash: Hash.Hash) =>
       "gas": 23153,
       "gasCost": 2,
       "depth": 1,
-      "stack": [],
-      "refund": 0
+      "stack": []
     },
     {
       "pc": 1,
@@ -92,15 +91,15 @@ const firstSteps = (hash: Hash.Hash) =>
       "depth": 1,
       "stack": [
         "0x20"
-      ],
-      "refund": 0
+      ]
     }
   ]
 }
 ```
 
-The stack values are decoded to `bigint`: `"0x20"` is read as `32n`. For a mined transaction,
-anvil only has the logs when it is started with `anvil --steps-tracing`.
+The stack values are decoded to `bigint`: `"0x20"` is read as `32n`. `limit` is a number of
+bytes, and the log that goes past it is the last one: see
+[`StructLog.Config`](/rpc/types/struct-log/#behavior).
 
 ## callTracer
 
@@ -112,7 +111,7 @@ Returns the execution as the tree of the calls it made.
   emitted.
 - **Result:** [`CallFrame.CallFrame`](/rpc/types/call-frame/).
 
-```ts {6-9}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -127,7 +126,7 @@ const calls = (hash: Hash.Hash) =>
 ```json
 {
   "from": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
-  "gas": "0x5a71",
+  "gas": "0xad05",
   "gasUsed": "0xad05",
   "to": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
   "input": "0x0000000000000000000000000000000000000000000000000000000000000007",
@@ -161,7 +160,7 @@ Returns the accounts the execution touched, as they were before it.
 - **Result:** [`Prestate.Prestate`](/rpc/types/prestate/), a record of addresses to
   account states.
 
-```ts {6}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -173,7 +172,7 @@ const before = (hash: Hash.Hash) =>
 ```json
 {
   "0x0000000000000000000000000000000000000000": {
-    "balance": "0x3d23cea3f000"
+    "balance": "0x3d29dc5c7400"
   },
   "0x5fbdb2315678afecb367f032d93f642f64180aa3": {
     "balance": "0x0",
@@ -184,7 +183,7 @@ const before = (hash: Hash.Hash) =>
     }
   },
   "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": {
-    "balance": "0x21e19e04f7314f82000",
+    "balance": "0x21e19e04f66f9871800",
     "nonce": 1
   }
 }
@@ -203,7 +202,7 @@ With `diffMode: true` the tracer returns what the execution changed.
 - **Result:** [`Prestate.Diff`](/rpc/types/prestate/): the accounts as they were in
   `pre`, and what became of them in `post`.
 
-```ts {8}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -219,7 +218,7 @@ const changes = (hash: Hash.Hash) =>
 {
   "post": {
     "0x0000000000000000000000000000000000000000": {
-      "balance": "0x656c932be200"
+      "balance": "0x6572a0e46600"
     },
     "0x5fbdb2315678afecb367f032d93f642f64180aa3": {
       "storage": {
@@ -227,13 +226,13 @@ const changes = (hash: Hash.Hash) =>
       }
     },
     "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": {
-      "balance": "0x21e19e003e4dd81d4d8",
+      "balance": "0x21e19e003d8c17e239b",
       "nonce": 2
     }
   },
   "pre": {
     "0x0000000000000000000000000000000000000000": {
-      "balance": "0x3d23cea3f000"
+      "balance": "0x3d29dc5c7400"
     },
     "0x5fbdb2315678afecb367f032d93f642f64180aa3": {
       "balance": "0x0",
@@ -241,7 +240,7 @@ const changes = (hash: Hash.Hash) =>
       "nonce": 1
     },
     "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": {
-      "balance": "0x21e19e04f7314f82000",
+      "balance": "0x21e19e04f66f9871800",
       "nonce": 1
     }
   }
@@ -260,7 +259,7 @@ Counts the calls each function selector got.
 - **Result:** [`Trace.FourByte`](/rpc/types/trace/), a record of counts. A key is the
   selector, a dash, then the size of the calldata that followed it, in bytes.
 
-```ts {6}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -276,7 +275,7 @@ const selectors = (hash: Hash.Hash) =>
 ```
 
 The transaction called the contract once, with 32 bytes of calldata: 4 read as the selector and
-28 after it. anvil 1.9 runs this tracer for a mined transaction and for a block, and refuses it
+28 after it. anvil 1.11 runs this tracer for a mined transaction and for a block, and refuses it
 for [`Debug.traceCall`](/rpc/debug/trace-call/).
 
 ## noopTracer
@@ -287,7 +286,7 @@ Runs the execution and returns nothing about it.
 - **Config:** none.
 - **Result:** an empty object, typed as a record without values.
 
-```ts {6}
+```ts
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
 
@@ -309,7 +308,7 @@ definition for, or the source of a JavaScript tracer.
 - **Config:** `tracerConfig` (optional), any value.
 - **Result:** `unknown`. Decode it with a schema of what your tracer returns.
 
-```ts {15,17}
+```ts
 import { Effect, Schema } from "effect";
 import { Debug } from "@ethect/core/rpc";
 import type { Hash } from "@ethect/core";
@@ -353,8 +352,8 @@ const opcodes = (hash: Hash.Hash) =>
 ]
 ```
 
-anvil 1.9 runs JavaScript tracers. It also reads a name it does not know as JavaScript, so a
-misspelled name fails with an `RpcError` of reason `InternalError`.
+anvil 1.11 runs JavaScript tracers. It also reads a name it does not know as JavaScript, so a
+misspelled name fails with an `RpcError` of reason `InvalidParams`.
 
 geth's other tracers, such as `muxTracer` and `flatCallTracer`, have no definition in the
 library: they are custom tracers here.
