@@ -58,4 +58,3 @@ Call.reader({
 - A program that gave up a read, with `Effect.timeout`, stayed open for up to 30 seconds. A silent node is also waited for once, where many reads waited twice.
 - A read that reverts without data says that there may be no such function at that address, or that it ran out of gas in its multicall.
 - 4,000 reads, each at a block hash, take 0.06 seconds of the program's time where they took 9. A hundred reads in a multicall take a third less.
-- A program that reads a balance and nothing of the chain's state is 1.2 kB smaller, gzipped. One on `Call.direct` that reads some is 1.3 kB larger.

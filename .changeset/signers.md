@@ -31,7 +31,7 @@
     askKms(digest).pipe(
       Effect.flatMap(Signature.fromDer),
       Effect.mapError(
-        ({ message }) => new Signer.Error({ reason: { _tag: "Unknown" }, message }),
+        ({ message }) => new Signer.Error({ reason: { _tag: "Disconnected" }, message }),
       ),
     ),
   ```

@@ -61,5 +61,3 @@ A `switch` over every case has more of them:
 - A refusal, or an account with no funds, in a wallet built on MetaMask's newer errors came as `Tx.Lost`. They are `Signer.Rejected` and `InsufficientFunds`.
 - `Tx.Lost` for a wallet that did not answer is one sentence. What the wallet said is in its `cause`.
 - A send, an estimate or a simulation that reverts without data says that there may be no such function at that address.
-- `Tx.submit` with a private key takes 330 µs of the program's time, from 351.
-- A program that sends ships less of what it does not use. Effect 4.2.2 itself adds 0.9 kB, gzipped, to one that sends a token.

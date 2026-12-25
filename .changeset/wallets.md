@@ -53,4 +53,3 @@ A page can go from `Disconnected` to `Connected` long after it opened, when its 
 - A page brought back with "Back" was still connected after its user had disconnected on another page.
 - A wallet with 79 accounts or more was forgotten: its cookie was longer than a browser keeps.
 - A wallet that answers a change of chain a moment before it has moved failed with `ChainMismatch`. It has two seconds.
-- A sign-in with a wallet ships 51.5 kB gzipped, from 57.8, and a page that sends an ERC-20 transfer 118.0 kB, from 120.2.

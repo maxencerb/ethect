@@ -35,4 +35,3 @@
 - A nonce that never came was signed as the text `undefined`, and the server refused it. That, or a field of a wrong type, fails before any prompt.
 - `Siwe.verify` refused the right person when the `address` it was told to expect was in its checksum form.
 - Typed data that contains itself froze the page or the server that hashed it. It is refused at once.
-- A page that only connects with `Siwe.connect` ships 3.8 kB less, gzipped.

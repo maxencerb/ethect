@@ -56,7 +56,6 @@ const build = <N extends string, V>(
 - With two copies of the package in one program, `Erc20(token).transfer("0xnope", 1n)` was encoded as a transfer to the zero address. It is an `AbiError`.
 - A deployment that reverts without data says what to look at: the creation bytecode, or ether for a constructor that takes none.
 - A bytecode with a space or a line break at its end, or the object a compiler writes around it, is refused with a message that says so.
-- `bytes` of 5 kB and more encode in a tenth of the time on Node 26, and arrays of structs in two thirds. Node 24 gains up to 20 %.
-- A page that signs with a wallet is 1.7 kB smaller, gzipped, and one that reads a contract 0.2 kB: definitions nobody uses are left out.
-- A program starts faster: the hash of a signature is taken when it is first asked for. `console.log` of a function shows its `selector` as a getter.
+- `bytes` of 5 kB and more encode in a tenth of the time on Node 26.
+- The hash of a signature is taken when it is first asked for, so `console.log` of a function shows its `selector` as a getter.
 - An answer dropped with `Cache.invalidate` on the memory of `Call.cacheOf` could come back, from a read that was on its way.
