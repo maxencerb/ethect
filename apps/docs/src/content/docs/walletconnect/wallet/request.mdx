@@ -121,6 +121,7 @@ const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
 | `ask._tag` | `maxFee` | `request` |
 | --- | --- | --- |
 | `Transaction` | The most it can cost. | Has the gas and the highest fee in `ask.fields`: your signer goes no higher. |
+| `Transaction`, on a chain with no base fee | The most it would cost now. | Has the gas. Your signer asks the price again when it sends, and may pass `maxFee`. |
 | `Calls` | The most they would cost now. Your signer finds the fee of each when it sends it, and may pass it. | The one you gave. |
 | any other | `0n` | The one you gave. |
 
@@ -144,6 +145,10 @@ It is `request.answerWith(Wallet.handle(request))`, and [gives the same `boolean
 
 It never fails: a refusal or a failure of the signer is what the app is told. Read
 [what it is told](#what-the-app-is-told) below.
+
+**Two tabs send one after the other**, for one account on one chain. Two that asked the node at once would take the
+same nonce, and two equal payments would be one. A payment that waits for the other tab until its request is over is
+not sent, and the app is told so.
 
 ## answerWith
 

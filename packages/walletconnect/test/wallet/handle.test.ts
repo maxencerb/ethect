@@ -1,6 +1,6 @@
 /** What a request asks, done with the signer of the program, and what the app is told of it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Logger, Stream } from "effect";
+import { Clock, Effect, Exit, Layer, Logger, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { RpcError } from "@ethect/core/RpcError";
@@ -8,9 +8,11 @@ import * as Signer from "@ethect/core/Signer";
 import { TransportError } from "@ethect/core/TransportError";
 import * as Tx from "@ethect/core/Tx";
 import { optimism } from "@ethect/core/chains";
+import { alone } from "../../src/relay/locks.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
 import { memory } from "../harness/ask.ts";
+import { settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 import { block, hash, receipt, scripted } from "../harness/signing.ts";
@@ -43,6 +45,53 @@ const sent = (...hashes: ReadonlyArray<string>) =>
   });
 
 const handle: Tx.Handle = { _tag: "Handle", kind: "erc4337", id: "0x01", from: alice, chainId: 1 };
+
+describe("a payment that waits for another tab to send", () => {
+  /** A wallet whose other tab sends for this account. */
+  const behind = Effect.gen(function* () {
+    const there = yield* Effect.flatMap(Effect.scope, Scope.fork);
+    yield* Scope.provide(alone(`walletconnect/wallet/send/1/${alice.toLowerCase()}`), there);
+    const { app, submitted } = yield* answering({ submit: () => sent("1") });
+    /** The app waits a minute for the answer. */
+    const ask = Effect.fnUntraced(function* (method: string, params: unknown) {
+      const expiry = Math.floor((yield* Clock.currentTimeMillis) / 1000) + 60;
+      return yield* app.ask(method, params, { expiry });
+    });
+    return { ask, submitted, release: Scope.close(there, Exit.void) };
+  });
+  const pay = { from: alice, to: bob, value: "0x5" };
+  const both = { version: "2.0.0", from: alice, calls: [pay], id: "0x01", atomicRequired: false };
+
+  it.effect("is sent once the other one was", () =>
+    Effect.gen(function* () {
+      const { ask, release, submitted } = yield* behind;
+      const asking = yield* ask("eth_sendTransaction", [pay]);
+      yield* settled;
+      assert.lengthOf(submitted, 0);
+      yield* release;
+      assert.strictEqual(yield* asking, hash("1"));
+    }),
+  );
+
+  it.effect("is not sent once its app stopped waiting, and the app hears so", () =>
+    Effect.gen(function* () {
+      const { ask, release, submitted } = yield* behind;
+      for (const [method, params] of [
+        ["eth_sendTransaction", pay],
+        ["wallet_sendCalls", both],
+      ] as const) {
+        const asking = yield* ask(method, [params]);
+        yield* settled;
+        yield* TestClock.adjust("1 minute");
+        const { code, data } = yield* Effect.flip(asking);
+        assert.deepStrictEqual([code, data], [-32603, { sent: false }]);
+      }
+      yield* release;
+      yield* settled;
+      assert.lengthOf(submitted, 0);
+    }),
+  );
+});
 
 describe("what an app asks", () => {
   it.effect("of the session is answered from it", () =>

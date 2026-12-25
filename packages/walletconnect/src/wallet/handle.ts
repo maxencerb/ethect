@@ -8,7 +8,8 @@
  * | `personal_sign`                        | `Signer.signMessage`                                 |
  * | `eth_signTypedData_v4`                 | `Signer.signTypedData`                               |
  * | `eth_sendTransaction`                  | `Sender.submit`: the hash. A signer that gives a     |
- * |                                        | handle is waited for, until the hash is known        |
+ * |                                        | handle is waited for, until the hash is known. The   |
+ * |                                        | tabs of the wallet take turns: see `turns.ts`        |
  * | `eth_signTransaction`                  | `Sender.signTransaction`                             |
  * | `wallet_sendCalls`, and its status     | see `calls.ts`                                       |
  * | `wallet_getCapabilities`               | `Sender.capabilities`, on the chains of the session  |
@@ -25,6 +26,7 @@ import * as Calls from "./calls.ts";
 import { codes, internal, refusal } from "./codes.ts";
 import { refusing } from "./refusals.ts";
 import type { Ask, Request, Wallet } from "./service.ts";
+import { inTurn } from "./turns.ts";
 
 const { Sender } = Signer;
 
@@ -65,7 +67,7 @@ const hashOf = (pending: Tx.Pending) => {
 };
 
 const transact = Effect.fnUntraced(function* (
-  { chainId }: Request,
+  request: Request,
   { call, fields, from, sends }: Extract<Ask, { readonly _tag: "Transaction" }>,
 ) {
   const sender = yield* Sender;
@@ -73,9 +75,12 @@ const transact = Effect.fnUntraced(function* (
     const signed = yield* Effect.catch(sender.signTransaction(from, call, fields), refusing);
     return signed.raw;
   }
-  const pending = yield* sender
-    .submit({ calls: [call], atomic: true, from, chainId, fields })
-    .pipe(Effect.catch(refusing));
+  const { chainId } = request;
+  const pending = yield* inTurn(
+    request,
+    from,
+    Effect.catch(sender.submit({ calls: [call], atomic: true, from, chainId, fields }), refusing),
+  );
   return yield* hashOf(pending);
 });
 
