@@ -8,6 +8,7 @@ import * as Messages from "../../src/protocol/messages.ts";
 import type { Relay } from "../../src/relay.ts";
 import { connected, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
+import { settled } from "../harness/clock.ts";
 import { opened, tap } from "../harness/tap.ts";
 import { alice, approving, bob, scan } from "../harness/wallet.ts";
 
@@ -371,6 +372,71 @@ describe("a session in a tab that heard nothing", () => {
         yield* Effect.orDie(requested(again!, { method: "eth_chainId" })),
         "0x2105",
       );
+    }),
+  );
+});
+
+describe("two tabs that write a session at once, on a store that takes its time", () => {
+  /** The second tab read the session, and has not written it yet: `write` lets it. */
+  const between = Effect.gen(function* () {
+    const { first, kept, relay, session, wallet } = yield* visited;
+    const [writing, gate] = [yield* Deferred.make<void>(), yield* Deferred.make<void>()];
+    const slow = {
+      ...kept,
+      set: (name: string, value: string | Uint8Array) =>
+        Deferred.succeed(writing, undefined).pipe(
+          Effect.andThen(Deferred.await(gate)),
+          Effect.andThen(kept.set(name, value)),
+        ),
+    };
+    const deaf = yield* page({ ...relay, subscribe: () => Effect.void }, slow);
+    const [other] = yield* deaf.service.sessions;
+    const switching = yield* Effect.forkChild(
+      requested(other!, {
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: "0x2105" }],
+      }),
+    );
+    yield* Deferred.await(writing);
+    return {
+      session,
+      wallet,
+      write: Effect.andThen(Deferred.succeed(gate, undefined), Effect.orDie(Fiber.join(switching))),
+      /** What a page that is opened once both are done has. */
+      next: Effect.gen(function* () {
+        yield* settled;
+        yield* first.close;
+        yield* deaf.close;
+        return yield* Effect.orDie((yield* page(relay, kept)).service.sessions);
+      }),
+    };
+  });
+
+  it.effect("keep what the wallet said to one of them", () =>
+    Effect.gen(function* () {
+      const { next, wallet, write } = yield* between;
+      // the wallet takes alice away, and approves bob
+      const update = yield* Effect.forkChild(
+        wallet.ask("wc_sessionUpdate", { namespaces: approving([1, 8453], [bob]) }),
+      );
+      yield* settled;
+      yield* write;
+      yield* Effect.orDie(Fiber.join(update));
+      const [again] = yield* next;
+      assert.deepStrictEqual(yield* Effect.orDie(requested(again!, { method: "eth_accounts" })), [
+        bob,
+      ]);
+    }),
+  );
+
+  it.effect("do not bring back one that is ended", () =>
+    Effect.gen(function* () {
+      const { next, session, write } = yield* between;
+      const leaving = yield* Effect.forkChild(session.disconnect);
+      yield* settled;
+      yield* write;
+      yield* Fiber.join(leaving);
+      assert.deepStrictEqual(yield* next, []);
     }),
   );
 });

@@ -35,6 +35,7 @@ import {
 } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { RelayError } from "../relay/errors.ts";
+import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
 import { type AskOptions, type Channel, over, type Room } from "./channel.ts";
@@ -80,7 +81,7 @@ export interface Session<A> extends Room {
   readonly record: SubscriptionRef.SubscriptionRef<A | undefined>;
   /** Done once its topic is listened to. Another takes its place after a failure. */
   heard: Deferred.Deferred<void, RelayError>;
-  /** One record is written at a time, and none after it was removed. */
+  /** One record is written at a time in this tab, and none after it was removed. */
   readonly writing: Semaphore.Semaphore;
 }
 
@@ -190,6 +191,12 @@ export const make = <A extends Kept>(options: {
     const recordOf = (session: Session<A>) => SubscriptionRef.getUnsafe(session.record);
     const isClosed = () => scope.state._tag === "Closed";
 
+    /** One record is written at a time, here and in the other tabs that share the store. */
+    const writing = <B, E>(session: Session<A>, work: Effect.Effect<B, E>) =>
+      session.writing.withPermit(
+        Effect.scoped(Effect.andThen(alone(records.lockOf(session.topic)), work)),
+      );
+
     // --- the end ------------------------------------------------------------------------------
 
     /** Closed by the scope of the layer: what ends a session may run in the session itself. */
@@ -205,7 +212,7 @@ export const make = <A extends Kept>(options: {
       yield* SubscriptionRef.set(session.record, undefined);
       options.changed(session, record, undefined);
       yield* told;
-      yield* noted(session.writing.withPermit(records.remove(session.topic)));
+      yield* noted(writing(session, records.remove(session.topic)));
     }, Effect.uninterruptible);
 
     /** Tells the other side that a session is over, and forgets that it had to be told. */
@@ -259,9 +266,9 @@ export const make = <A extends Kept>(options: {
         yield* records.set(session.topic, all);
         return true;
       });
-      const kept = yield* session.writing
-        .withPermit(write)
-        .pipe(Effect.catch((error) => Effect.as(Effect.logWarning(error.message, error), true)));
+      const kept = yield* Effect.catch(writing(session, write), (error) =>
+        Effect.as(Effect.logWarning(error.message, error), true),
+      );
       if (!kept) yield* forget(session);
     });
 

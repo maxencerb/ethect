@@ -16,8 +16,9 @@
  * walletconnect/wallet/batch/<topic>/<hash>    the calls of an app, written before they are sent
  * ```
  *
- * One record is written at a time, and a session is read again before it is written, so two tabs that
- * share a store do not undo each other. A record holds the key of its session, as text: whoever reads
+ * One record is written at a time, and a session is read again before it is written, under a lock of
+ * the tabs, so two of them that share a store do not undo each other. Without Web Locks nothing keeps
+ * two programs apart that write the same store at once. A record holds the key of its session, as text: whoever reads
  * the store can use the session.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
