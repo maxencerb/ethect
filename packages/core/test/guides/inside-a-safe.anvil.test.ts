@@ -246,9 +246,9 @@ anvil("guides/inside-a-safe", (it) => {
       const here = component.show(submitted(mine));
       const there = component.show(followed(payment!));
       yield* page.reject(payment!.safeTxHash);
-      yield* eventually(() => last(here) === "The owners did something else instead");
-      // the node says it alone: once no reorg can bring the payment back
+      // said once no reorg can bring the payment back
       yield* Anvil.mine(10);
+      yield* eventually(() => last(here) === "The owners did something else instead");
       yield* eventually(() => last(there) === "The owners did something else instead");
     }),
   );

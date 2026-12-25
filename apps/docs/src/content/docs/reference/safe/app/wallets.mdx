@@ -73,7 +73,7 @@ library works with it unchanged.
 | `Tx.submit` of several | one transaction, all or nothing: each owner who signs does it once |
 | `Tx.wait` | goes on until the transaction is executed, and gives its receipt |
 | `Tx.wait`, when the calls failed and used up the nonce | fails with [`TxLost`](/reference/tx/failures/#txlost): Safe\{Wallet} says that they reverted, and the transaction that ran them is a success. [`SafeApp.status`](/reference/safe/app/status/) says `Failed` |
-| `Tx.wait`, when the owners executed another one | fails with `TxLost`: a wallet can say that it gave up on what is still on its way. `SafeApp.status` says `Replaced` |
+| `Tx.wait`, when the owners executed another one | fails with `TxLost`: a wallet can say that it gave up on what is still on its way. It is said once the other one is 10 blocks deep, and `SafeApp.status` says `Replaced` |
 | `Signer.signMessage`, `Signer.signTypedData` | the signature of the Safe, once enough owners have signed. `"0x"` for a Safe that signs with a transaction |
 | `Connection.switchChain` | fails: a Safe is on one chain |
 

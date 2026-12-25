@@ -41,7 +41,6 @@ import { Clock, Deferred, Effect, Option, Result, Schedule, Schema, type Scope }
 import { ask as isSigned } from "../../crypto/signature/account.ts";
 import * as Message from "../../crypto/Message.ts";
 import * as TypedData from "../../crypto/TypedData.ts";
-import { TransportError } from "../../errors/TransportError.ts";
 import * as Capability from "../../internal/capability.ts";
 import { codes } from "../../internal/rpcCodes.ts";
 import type { SafeAppError } from "../../internal/safeAppError.ts";
@@ -60,6 +59,7 @@ import { isOver } from "../waiting.ts";
 import { hash as messageHash } from "../message.ts";
 import type * as Safe from "../Safe.ts";
 import { asking, signed } from "./answers.ts";
+import { node } from "./node.ts";
 import { SafeApp } from "./service.ts";
 import { patiently, persistently } from "./status.ts";
 
@@ -100,16 +100,6 @@ const prompts = {
   message: asking("signMessage", signature),
   typedData: asking("signTypedMessage", signature),
 };
-
-/** The node of the page around: what it answers is what Safe{Wallet} sees. */
-const node = Effect.map(SafeApp, (app): Transport["Service"] => ({
-  request: (method, params) =>
-    Effect.mapError(
-      app.request("rpcCall", { call: method, params }),
-      (cause) =>
-        new TransportError({ reason: { _tag: "Unreachable" }, message: cause.message, cause }),
-    ),
-}));
 
 /** How often what has to come from the owners is looked for. */
 const again = Schedule.spaced("5 seconds");
@@ -259,7 +249,7 @@ export const make: (
         turns.forEach((turn, asked) => turn > now || turns.delete(asked));
         const turn = turns.get(id) ?? now;
         turns.set(id, turn + 2_000);
-        return Effect.andThen(Effect.sleep(turn - now), patiently(id));
+        return Effect.andThen(Effect.sleep(turn - now), patiently(safe.address, id));
       });
 
     const statusCodes = {
@@ -306,7 +296,7 @@ export const make: (
      * Safe itself says of which message. Its node may be behind Safe's service: it has a minute.
      */
     const executed = Effect.fnUntraced(function* (safeTxHash: Hash.Hash, digest: Hash.Hash) {
-      const last = yield* persistently(safeTxHash).pipe(
+      const last = yield* persistently(safe.address, safeTxHash).pipe(
         Effect.repeat({ schedule: again, until: isOver }),
         Effect.mapError(refusalOf),
       );

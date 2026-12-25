@@ -15,6 +15,8 @@
  * | `status`                           | `getSafeInfo`, then `getTxBySafeTxHash`    |
  * | `changes`                          | the same, the last one every 5 seconds     |
  * | `signedMessage`, `signedTypedData` | `getSafeInfo`, then `getOffChainSignature` |
+ *
+ * When Safe's service says "cancelled", `status` and `changes` ask `rpcCall` for the logs of the Safe.
  */
 import { type Duration, Effect, Layer, type Option, type Result, Schedule, Stream } from "effect";
 import * as Message from "../crypto/Message.ts";
@@ -117,6 +119,8 @@ export const balances = (options?: {
 /**
  * Where what was submitted stands: who signed, who has not, and the transaction once there is one.
  * It is asked once, and again when the page around fails to say, four times over 7.5 seconds.
+ * `"Replaced"` is said once the node of Safe{Wallet} proves it, 10 blocks deep: Safe's service says
+ * "cancelled" of a transaction that was executed a moment ago too.
  *
  * What another account sent fails with `Outside`: the visitor of a page in a Safe may have picked
  * another wallet. `Tx.wait` follows that one.
@@ -141,7 +145,7 @@ export const changes = (
   Stream.fromEffect(Status.known(pending)).pipe(
     Stream.flatMap((safeTxHash) =>
       Stream.fromEffectSchedule(
-        Status.persistently(safeTxHash),
+        Status.persistently(pending.from, safeTxHash),
         Schedule.spaced(options?.interval ?? "5 seconds"),
       ),
     ),

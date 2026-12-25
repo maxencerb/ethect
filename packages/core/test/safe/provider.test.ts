@@ -13,7 +13,7 @@ import type { Safe } from "../../src/safe.ts";
 import * as RpcError from "../../src/errors/RpcError.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
 import { bob } from "../signer/wallet/scripted.ts";
-import { around, Refusal, type Script, SITE, turn } from "./around.ts";
+import { around, type Executed, history, Refusal, type Script, SITE, turn } from "./around.ts";
 
 const safe: Safe.Info = {
   address: Address.makeUnsafe("0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe"),
@@ -83,7 +83,20 @@ const node =
   };
 const YES = `0x1626ba7e${"00".repeat(28)}`;
 const chain = { eth_getCode: "0x6001", eth_getTransactionReceipt: receipt, eth_call: YES };
-const deployed = node(chain);
+/** A Safe that is past the nonce of the transaction, which its owners did not run. */
+const others: ReadonlyArray<Executed> = Array.from({ length: 5 }, (_, nonce) => ({
+  block: nonce,
+  of: Hash.keccak256Utf8(`another transaction, ${nonce}`),
+}));
+/** Has the node know these executions of the Safe beside what it answers. */
+const knowing =
+  (executions: ReadonlyArray<Executed>, answers: Readonly<Record<string, unknown>> = chain) =>
+  (asked: { readonly call: string; readonly params: ReadonlyArray<any> }) =>
+    ["eth_blockNumber", "eth_getLogs"].includes(asked.call) ||
+    asked.params[0]?.data === "0xaffed0e0"
+      ? history(safe.address, 100, executions)(asked)
+      : node(answers)(asked);
+const deployed = knowing(others);
 
 /** The provider, over a page that answers as the script says. A request gives what it rejects with. */
 const opened = Effect.fnUntraced(function* (script: Script = {}) {
@@ -398,6 +411,25 @@ describe("the provider of a Safe", () => {
       }),
     );
 
+    // Safe's service calls a transaction cancelled until it has seen it run
+    it.effect("by the node, when Safe{Wallet} says that it was cancelled", () =>
+      Effect.gen(function* () {
+        const ran = [...others.slice(0, 3), { block: 90, of: ID }];
+        for (const [executions, status] of [
+          [others, 400],
+          [others.slice(0, 3), 100],
+          [ran, 200],
+          [ran.map((one) => ({ ...one, fails: true })), 500],
+        ] as const) {
+          const { request } = yield* opened({
+            getTxBySafeTxHash: () => details("CANCELLED"),
+            rpcCall: knowing(executions),
+          });
+          assert.deepInclude((yield* request("wallet_getCallsStatus", ID)) as object, { status });
+        }
+      }),
+    );
+
     it.effect("as reverted when the node says so, whatever Safe's service saw", () =>
       Effect.gen(function* () {
         const { request } = yield* opened({
@@ -595,7 +627,7 @@ describe("the provider of a Safe", () => {
         });
         const signing = yield* Effect.forkChild(request(...personalSign));
         yield* turn;
-        yield* TestClock.adjust("1 day");
+        yield* TestClock.adjust("1 hour");
         // an outage of Safe's service
         state = undefined;
         yield* minutes(15);

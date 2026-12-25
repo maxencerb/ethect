@@ -8,7 +8,7 @@
  * | `SUCCESS`, with its `txHash`           | `"Executed"`   |
  * | `FAILED`, with its `txHash`            | `"Failed"`     |
  * | either of them with no `txHash`        | `"Confirmed"`: which transaction it was is not known yet |
- * | `CANCELLED`                            | `"Replaced"`   |
+ * | `CANCELLED`                            | `"Replaced"`, once the node of the page proves it: see `taken.ts`. Until then who signed says which of the first two it is |
  *
  * The page asks Safe's service, and answers "Request failed" when that one fails, whatever the
  * reason: an outage, or a transaction an owner deleted. A question that is refused or gets no
@@ -29,9 +29,15 @@ import { pauses } from "../waiting.ts";
 import type * as Safe from "../Safe.ts";
 import type * as Tx from "../../tx/Tx.ts";
 import { info, transaction, type Transaction } from "./answers.ts";
+import { Transport } from "../../transport/service.ts";
+import type * as Address from "../../primitives/Address.ts";
+import { node } from "./node.ts";
 import type { SafeApp } from "./service.ts";
+import { taken } from "./taken.ts";
 
-/** Reads it as a status. */
+type Asked = Effect.Effect<Safe.Status, SafeAppError, SafeApp>;
+
+/** Reads it as a status. `"Replaced"` is only what Safe's service says of it. */
 const statusOf = ({ detailedExecutionInfo, txHash, txStatus }: Transaction): Safe.Status => {
   const { confirmations, confirmationsRequired, nonce, safeTxHash, signers } =
     detailedExecutionInfo;
@@ -67,8 +73,24 @@ const again = <A>(
     while: ({ reason }) => reason._tag === "Refused" || reason._tag === "NoAnswer",
   });
 
+/** What the node of the page says of a transaction that Safe's service calls cancelled. */
+const proven = (safe: Address.Address, status: Safe.Status): Asked =>
+  Effect.flatMap(node, (transport) =>
+    taken({ safe, ...status }).pipe(
+      Effect.provideService(Transport, transport),
+      Effect.map((found): Safe.Status => {
+        if (found !== undefined) return { ...status, ...found };
+        const isSigned = status.confirmedBy.length >= status.required;
+        return { ...status, _tag: isSigned ? "Confirmed" : "Confirming" };
+      }),
+    ),
+  );
+
 /** Asks with this hash, the one its owners sign and no other. */
-const asked = (safeTxHash: string) => Effect.map(transaction({ safeTxHash }), statusOf);
+const asked = (safe: Address.Address, safeTxHash: string): Asked =>
+  Effect.flatMap(Effect.map(transaction({ safeTxHash }), statusOf), (status) =>
+    status._tag === "Replaced" ? proven(safe, status) : Effect.succeed(status),
+  );
 
 /**
  * The hash the owners sign, in what a submit gave: the id of a handle, or the hash of a
@@ -90,18 +112,20 @@ const ofSafe = (pending: Tx.Pending): Effect.Effect<string, SafeAppError, SafeAp
         ),
   );
 
-type Asked = Effect.Effect<Safe.Status, SafeAppError, SafeApp>;
-
 /** Where what was submitted stands. It fails when Safe{Wallet} cannot say for 7.5 seconds. */
 export const status = (pending: Tx.Pending): Asked =>
-  again(Effect.flatMap(ofSafe(pending), asked), Schedule.upTo(pauses, { times: 4 }));
+  again(
+    Effect.flatMap(ofSafe(pending), (safeTxHash) => asked(pending.from, safeTxHash)),
+    Schedule.upTo(pauses, { times: 4 }),
+  );
 
 /** What to follow of what was submitted, asked until Safe{Wallet} can say which Safe it is. */
 export const known = (pending: Tx.Pending) => again(ofSafe(pending), pauses);
 
 /** Where a transaction stands. It fails when Safe{Wallet} cannot say for ten minutes. */
-export const patiently = (safeTxHash: string): Asked =>
-  again(asked(safeTxHash), Schedule.max([pauses, Schedule.during("10 minutes")]));
+export const patiently = (safe: Address.Address, safeTxHash: string): Asked =>
+  again(asked(safe, safeTxHash), Schedule.max([pauses, Schedule.during("10 minutes")]));
 
 /** The same, asked until Safe{Wallet} can say. */
-export const persistently = (safeTxHash: string): Asked => again(asked(safeTxHash), pauses);
+export const persistently = (safe: Address.Address, safeTxHash: string): Asked =>
+  again(asked(safe, safeTxHash), pauses);

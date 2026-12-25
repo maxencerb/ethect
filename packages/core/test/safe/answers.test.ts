@@ -4,9 +4,21 @@ import { Effect, Fiber, Layer, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Address, Hash, type Tx } from "../../src/index.ts";
 import { make } from "../../src/safe/app/messages.ts";
+import { FAILURE, SUCCESS } from "../../src/safe/app/taken.ts";
+import { Contract } from "../../src/safe/contract.ts";
 import * as SafeApp from "../../src/safe/SafeApp.ts";
 import { alice, bob } from "../signer/wallet/scripted.ts";
-import { type Around, around, Refusal, type Script, SITE, turn } from "./around.ts";
+import {
+  type Around,
+  around,
+  type Executed,
+  history,
+  ranIn,
+  Refusal,
+  type Script,
+  SITE,
+  turn,
+} from "./around.ts";
 
 const safe = Address.makeUnsafe("0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe");
 const ID = Hash.keccak256Utf8("a transaction of the Safe");
@@ -184,6 +196,103 @@ describe("where a transaction stands", () => {
     }),
   );
 
+  // Safe's service says so of any transaction whose nonce is used, until it has seen it run
+  describe("that Safe's service calls cancelled", () => {
+    const other = (nonce: number) => Hash.keccak256Utf8(`another transaction, ${nonce}`);
+    /** The Safe used seven nonces long ago, then these, one block after the other from `block`. */
+    const after = (block: number, ...ran: ReadonlyArray<Omit<Executed, "block">>) => [
+      ...Array.from({ length: 7 }, (_, nonce) => ({ block: nonce + 1, of: other(nonce) })),
+      ...ran.map((one, index) => ({ ...one, block: block + index })),
+    ];
+    const others = [{ of: other(7) }, { of: other(8) }, { of: other(9) }];
+
+    const said = (node: ReturnType<typeof history>, signed = [bob]) =>
+      Effect.map(
+        inside(saying({ getTxBySafeTxHash: () => details("CANCELLED", signed), rpcCall: node }))(
+          SafeApp.status(pending),
+        ),
+        (status) => ("hash" in status ? [status._tag, status.hash] : [status._tag]),
+      );
+
+    it("is looked for by the events of the contract", () => {
+      assert.strictEqual<string>(SUCCESS, Contract.ExecutionSuccess.topic);
+      assert.strictEqual<string>(FAILURE, Contract.ExecutionFailure.topic);
+    });
+
+    it.effect("is what the logs of the Safe say, when it ran", () =>
+      Effect.gen(function* () {
+        const executed = ["Executed", ranIn(ID)];
+        // a moment ago, and long before others
+        assert.deepStrictEqual(yield* said(history(safe, 500, after(500, { of: ID }))), executed);
+        for (const isOld of [false, true]) {
+          const ran = after(500, { of: ID, isOld }, ...others);
+          assert.deepStrictEqual(yield* said(history(safe, 90_000, ran)), executed);
+        }
+        const failed = after(500, { of: ID, fails: true });
+        assert.deepStrictEqual(yield* said(history(safe, 501, failed)), ["Failed", ranIn(ID)]);
+        // on a chain that has fewer blocks than it takes to settle
+        const young = history(safe, 9, after(8, { of: ID }));
+        assert.deepStrictEqual(yield* said(young), executed);
+      }),
+    );
+
+    it.effect("was replaced once another one that took its nonce is ten blocks deep", () =>
+      Effect.gen(function* () {
+        const ran = after(500, ...others);
+        assert.deepStrictEqual(yield* said(history(safe, 509, ran)), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(history(safe, 509, ran), [bob, alice]), ["Confirmed"]);
+        assert.deepStrictEqual(yield* said(history(safe, 510, ran)), ["Replaced"]);
+        assert.deepStrictEqual(yield* said(history(safe, 9_000_000, ran)), ["Replaced"]);
+      }),
+    );
+
+    it.effect("waits still while the node cannot say what took its nonce", () =>
+      Effect.gen(function* () {
+        const ran = after(500, ...others);
+        // it reads the logs of a few blocks at once, and these are too far back
+        assert.deepStrictEqual(yield* said(history(safe, 90_000, ran, 5_000)), ["Confirming"]);
+        // it is behind Safe's service
+        assert.deepStrictEqual(yield* said(history(safe, 499, ran)), ["Confirming"]);
+        // it has lost the logs
+        const full = history(safe, 90_000, ran);
+        const bare: typeof full = (asked) => (asked.call === "eth_getLogs" ? [] : full(asked));
+        assert.deepStrictEqual(yield* said(bare), ["Confirming"]);
+        const down = () => {
+          throw new Refusal("Request failed");
+        };
+        assert.deepStrictEqual(yield* said(down), ["Confirming"]);
+      }),
+    );
+
+    it.effect("is followed until it is known to have run", () =>
+      Effect.gen(function* () {
+        const states = [
+          details("AWAITING_CONFIRMATIONS", [bob]),
+          // the last owner signed and executed it at once: Safe's service has seen neither
+          details("CANCELLED", [bob]),
+          details("SUCCESS", [bob, alice], HASH),
+        ];
+        // and the node has the nonce, and no logs yet
+        const page = saying({
+          getTxBySafeTxHash: () => states.shift(),
+          rpcCall: (asked) =>
+            asked.call === "eth_getLogs" ? [] : history(safe, 500, after(500, { of: ID }))(asked),
+        });
+        const followed = yield* SafeApp.changes(pending).pipe(
+          Stream.map(({ _tag }) => _tag),
+          Stream.runCollect,
+          inside(page),
+          Effect.forkChild,
+        );
+        for (let i = 0; i < 3; i++) {
+          yield* turn;
+          yield* TestClock.adjust("5 seconds");
+        }
+        assert.deepStrictEqual(yield* Fiber.join(followed), ["Confirming", "Executed"]);
+      }),
+    );
+  });
+
   it.effect("is followed until it is over, each state once", () =>
     Effect.gen(function* () {
       const states = [
@@ -225,6 +334,14 @@ describe("where a transaction stands", () => {
           if (service === "down") throw new Refusal("Request failed");
           return state;
         },
+        rpcCall: history(
+          safe,
+          50,
+          Array.from({ length: 8 }, (_, nonce) => ({
+            block: nonce,
+            of: Hash.keccak256Utf8(`${nonce}`),
+          })),
+        ),
       });
       const seen: Array<string> = [];
       const following = yield* SafeApp.changes(pending).pipe(
