@@ -18,6 +18,7 @@ import {
 import { Token } from "../../contract/definitions.ts";
 import * as TokenCode from "../../fixtures/contracts/Token.ts";
 import { deploy } from "../../harness/deploy.ts";
+import { hurry } from "./hurry.ts";
 import { Alice, alice, bob, carol, mined, pay, receipts, sent, submit } from "./kit.ts";
 
 // What a node loses of an account, on a real one: a reorg, a drop, another program on the key.
@@ -166,7 +167,7 @@ anvil("what the node lost of a local signer", (it) => {
       yield* Chain.mine();
       yield* Effect.forEach([payment, next], receipts);
       assert.strictEqual(yield* paid, 10n ** 18n);
-    }).pipe(clock.provide, Effect.provide(Alice));
+    }).pipe(clock.provide, Effect.provide(Alice), hurry);
   });
 
   it.effect("a cancellation that was cut short: the payment never comes back", () => {
@@ -201,7 +202,7 @@ anvil("what the node lost of a local signer", (it) => {
       const next = yield* send();
       yield* receipts(next);
       assert.strictEqual(yield* paid, 0n);
-    }).pipe(lateAnswers, Effect.provide(Alice));
+    }).pipe(lateAnswers, Effect.provide(Alice), hurry);
   });
 });
 
@@ -240,7 +241,7 @@ anvil("another program on the key of a local signer", (it) => {
         yield* Chain.mine();
         yield* Effect.forEach([first, filled, third, next], receipts);
         assert.strictEqual(yield* mined(alice.address), 4);
-      }).pipe(clock.provide, Effect.provide(Alice));
+      }).pipe(clock.provide, Effect.provide(Alice), hurry);
     },
   );
 
@@ -265,7 +266,7 @@ anvil("another program on the key of a local signer", (it) => {
       yield* Chain.mine();
       yield* receipts(batch);
       assert.strictEqual(yield* paid, 6000n);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("it cancelled a payment, which is signed again, then a reorg: paid once", () => {
@@ -296,7 +297,7 @@ anvil("another program on the key of a local signer", (it) => {
       yield* receipts(yield* send({ nonce: 0 }));
       yield* receipts(third);
       assert.strictEqual(yield* paid, 1000n);
-    }).pipe(provide, clock.provide, Effect.provide(Alice), quickly);
+    }).pipe(provide, clock.provide, Effect.provide(Alice), hurry, quickly);
   });
 
   it.effect("the same with nothing sent after the reorg: a wait on the second, paid once", () => {

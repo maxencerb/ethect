@@ -6,6 +6,7 @@ import { Transport, Tx } from "../../../src/index.ts";
 import { AnvilNode } from "../../../src/testing.ts";
 import { anvil } from "../../harness/anvil.ts";
 import { lies } from "../lies.ts";
+import { hurry } from "./hurry.ts";
 import { Alice, alice, bob, mined, pay } from "./kit.ts";
 
 // A gateway in front of a node, over HTTP: the node takes the transaction, and the gateway answers
@@ -88,7 +89,7 @@ const through = (...way: Through) =>
     const receipt = yield* sending(...way);
     assert.strictEqual(receipt.status, "success");
     assert.strictEqual(yield* mined(alice.address), 1);
-  }).pipe(Effect.provide(Alice));
+  }).pipe(Effect.provide(Alice), hurry);
 
 anvil("a gateway that answers for a node", (it) => {
   for (const answer of [
@@ -158,7 +159,7 @@ anvil("a gateway that answers for a node", (it) => {
           assert.include(failure.message, "a sentence nobody knows");
           assert.isBelow(Duration.toMillis(took), 5000);
           assert.strictEqual(yield* mined(alice.address), 0);
-        }).pipe(Effect.provide(Alice)),
+        }).pipe(Effect.provide(Alice), hurry),
     );
   }
 });

@@ -3,9 +3,12 @@ import { Effect, Exit, Fiber, Redacted, References } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256, parseTransaction } from "viem";
 import { type Hash, type Hex, RpcError, Signer, TransportError, Tx } from "../../../src/index.ts";
+import type * as Signature from "../../../src/crypto/Signature.ts";
 import * as Lookout from "../../../src/internal/lookout.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
+import { ofDigests, sending } from "../../../src/signer/local/digests.ts";
 import * as Look from "../../../src/signer/local/look.ts";
+import { signatures } from "../../../src/signer/local/privateKey.ts";
 import { written } from "../../harness/leaks.ts";
 import { Alice, alice, ANVIL, bob, carol, keyOf, pay, sent, submit } from "./kit.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
@@ -1752,6 +1755,21 @@ describe("interrupted at any step", () => {
       return isOver;
     });
 
+  // The same three transactions at every step: each is signed once.
+  const seen = new Map<Hash.Hash, Signature.Signature>();
+  const Remembering = sending(
+    Effect.map(signatures(keyOf(alice)), ({ address, digest }) =>
+      ofDigests(address, (hash) =>
+        Effect.suspend(() => {
+          const known = seen.get(hash);
+          return known === undefined
+            ? Effect.tap(digest(hash), (signed) => Effect.sync(() => seen.set(hash, signed)))
+            : Effect.succeed(known);
+        }),
+      ),
+    ),
+  );
+
   const ways: Record<string, (counter: Counter.Counter) => Effect.Effect<unknown, unknown, any>> = {
     "a send": () => send(set, 5n),
     "a look": Look.look,
@@ -1775,7 +1793,7 @@ describe("interrupted at any step", () => {
             return isOver;
           }).pipe(node.provide);
         }
-      }).pipe(Effect.provide(Alice)),
+      }).pipe(Effect.provide(Remembering)),
     );
   }
 });

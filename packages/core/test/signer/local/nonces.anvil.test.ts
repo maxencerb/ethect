@@ -19,6 +19,7 @@ import { anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import { chain } from "../../harness/chains.ts";
 import * as Counting from "../../harness/counting.ts";
+import { hurry } from "./hurry.ts";
 import {
   Alice,
   alice,
@@ -113,7 +114,7 @@ anvil("the nonces of a local signer", (it) => {
       // the account's count was read at first, and again after the refusal
       assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
       assert.strictEqual(yield* mined(alice.address), 3);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("a broadcast that fails twice, then works: the same bytes, one transaction", () =>
@@ -131,7 +132,7 @@ anvil("the nonces of a local signer", (it) => {
       assert.deepStrictEqual(pending.nonces, [0]);
       yield* receipts(pending);
       assert.strictEqual(yield* mined(alice.address), 1);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("an answer that is lost: the node has it already, pending or mined", () =>
@@ -175,7 +176,7 @@ anvil("the nonces of a local signer", (it) => {
       // the count, once beside the fees of each
       assert.strictEqual(counter.count("eth_getTransactionCount"), 2);
       assert.strictEqual(yield* mined(alice.address), 2);
-    }).pipe(Effect.provide(Alice)),
+    }).pipe(Effect.provide(Alice), hurry),
   );
 
   it.effect("a fee bump with mining paused: the same nonce, more fees, the second is mined", () =>
