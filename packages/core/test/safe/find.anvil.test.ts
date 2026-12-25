@@ -97,11 +97,13 @@ anvil("The transaction of a hash", (it) => {
         yield* made(safe, 2),
       ];
       const hash = yield* together(all);
+      const receipt = yield* Eth.getTransactionReceipt(hash);
       yield* ran(yield* made(safe, 3));
       for (const [index, { fields, safeTxHash, safe }] of all.entries()) {
         const found = yield* Safe.get(safe, safeTxHash);
         expect(found.fields).toEqual(fields);
-        expect(found.since.nonce).toBe(0);
+        // the Safe as it was before the block
+        expect(found.since).toEqual({ block: receipt!.blockNumber - 1n, nonce: 0 });
         const _tag = index === 2 ? "Failed" : "Executed";
         expect(yield* Safe.status(found)).toMatchObject({ _tag, hash });
       }

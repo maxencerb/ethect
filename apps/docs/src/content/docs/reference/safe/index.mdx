@@ -6,7 +6,7 @@ description: Multisig accounts of Safe (Gnosis Safe), from the @ethect/core/safe
 A Safe is a multisig: an account that is a contract, with several owners. A transaction runs once
 enough of them have signed it, two of three for example.
 
-```ts {10-12}
+```ts
 import { Effect, Layer, type Redacted } from "effect";
 import { type Address, Erc20, Signer, Tx } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
@@ -196,9 +196,9 @@ A [`Safe.Action`](#safeaction), and what else the owners sign.
 
 ## Size
 
-An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.hosted` add 51 kB to
-a program that signs with a key, 19 kB compressed. A page whose wallet signs also gets the curve that
-checks signatures: 100 kB with `Safe.info` and `Safe.changes`, 36 kB compressed. Both are bundled for the
+An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.hosted` add 56 kB to
+a program that signs with a key, 21 kB compressed. A page whose wallet signs also gets the curve that
+checks signatures: 113 kB with `Safe.info` and `Safe.changes`, 42 kB compressed. Both are bundled for the
 browser and minified with rolldown.
 
 ## Failures
