@@ -254,7 +254,7 @@ The provider rejects with an EIP-1193 code, and [`Signer`](/reference/signer/wal
 | `4200` | `TxUnsupported` `Creation` | a call without `to` |
 | `4200` | `TxUnsupported` `Signing` | a transaction with a nonce, a gas limit, fees or an access list |
 | `4200` | no function of `Signer` sends these | `eth_sign`, `eth_signTypedData_v2`, `eth_subscribe`, `eth_unsubscribe` |
-| `-32603` | `SignerError` `Unknown`, with a message that says which | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page, or `url`, is not on https |
+| `-32603` | `SignerError` `Unknown`, with a message that says which | the popup was blocked and nobody listens, did not load in `loadTimeout`, or was gone before it loaded: closed, or cut off by the [policy of the page](/guides/coinbase-wallet/#the-page-cuts-it-off). Or the page, or `url`, is not on https |
 
 What is refused with `4200` opens no popup.
 

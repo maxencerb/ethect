@@ -21,8 +21,8 @@
  *                                                            that was posted may be sent: -32603
  * the page fails, and nobody else asks in it                 the window is closed
  * no PopupLoaded after `loadTimeout`                         fails, and the window is closed
- * gone before PopupLoaded    HEAD, the page's own address: does its `Cross-Origin-Opener-Policy`
- *                            cut the window off? It is named, with its cure. Else 4001
+ * gone before PopupLoaded    HEAD, the page's own address: may its `Cross-Origin-Opener-Policy`
+ *                            have cut the window off? It is named, with its cure. Else 4001
  * ```
  */
 import {
@@ -164,7 +164,7 @@ const addressOf = (url: string): Effect.Effect<URL, Failure> =>
 /** The policies that leave a window the page opened its opener. */
 const sharing = ["", "unsafe-none", "same-origin-allow-popups"];
 
-/** The policy of this page that cuts its popups off, asked of its own server. */
+/** The policy of this page, asked of its own server, when it may be what cut a popup off. */
 const cutting = Effect.fnUntraced(
   function* (ask: Ask): Effect.fn.Return<string | undefined, unknown> {
     const here = globalThis.location as Location | undefined;
@@ -320,7 +320,7 @@ export const make = Effect.fnUntraced(function* (options: {
           policy === undefined
             ? closed
             : unopened(
-                `This page is served with "Cross-Origin-Opener-Policy: ${policy}", which cuts the popup of the wallet off: serve it with "same-origin-allow-popups"`,
+                `The popup of the wallet was gone before it loaded. It was closed, or the header of this page cut it off, "Cross-Origin-Opener-Policy: ${policy}": then serve it with "same-origin-allow-popups"`,
               ),
         ),
       ),
