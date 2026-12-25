@@ -8,9 +8,11 @@ import { emptyIfAbsent, nullish, optional } from "../../src/internal/schema.ts";
 import * as Fixtures from "../harness/fixtures.ts";
 import { methods } from "../harness/namespaces.ts";
 
-// Values with their keys in order, and bigints apart from numbers.
+// Values with their keys in order, bigints apart from numbers, and `undefined` from no key.
 const canonical = (value: unknown) =>
-  JSON.stringify(value, (_, item) => (typeof item === "bigint" ? `${item}n` : item));
+  JSON.stringify(value, (_, item) =>
+    typeof item === "bigint" ? `${item}n` : item === undefined ? "undefined" : item,
+  );
 
 const compile = Decoder.compile;
 
@@ -125,6 +127,26 @@ function* paths(
   }
 }
 
+/**
+ * What a path leads to, and through what: the keys, `type` where the value on the way has one,
+ * since it chooses the member of a union, and the form of the value at the end.
+ */
+const placeOf = (value: unknown, path: ReadonlyArray<string | number>): string => {
+  const place: Array<unknown> = [];
+  let at = value as any;
+  for (const key of path) {
+    place.push(at.type, typeof key === "number" ? "[]" : key);
+    at = at[key];
+  }
+  const form =
+    typeof at === "string"
+      ? at.startsWith("0x")
+        ? `hex${Math.min(at.length, 43)}`
+        : "text"
+      : typeof at;
+  return JSON.stringify([...place, at === null ? "null" : form]);
+};
+
 const absent = Symbol("absent");
 
 const changed = (
@@ -156,9 +178,17 @@ describe("Decoder.compile", () => {
     return [{ name, schema: variant.result as Schema.Top, result: response.result }];
   });
 
+  // The places broken already: many answers are of one method, and break in the same places.
+  const done = new Map<Schema.Top, Set<string>>();
+
   it.each(exchanges)("decodes $name as Schema does, and each break of it", ({ schema, result }) => {
     assert.isTrue(agrees(schema, result), "a recorded answer left to Schema");
+    const places = done.get(schema) ?? new Set();
+    done.set(schema, places);
     for (const path of paths(result)) {
+      const place = placeOf(result, path);
+      if (places.has(place)) continue;
+      places.add(place);
       for (const change of broken) agrees(schema, changed(result, path, change));
       if (path.length > 0)
         agrees(
@@ -218,6 +248,8 @@ describe("Decoder.compile", () => {
       assert.isTrue(agrees(schema, input));
     }
     agrees(schema, { maybe: null });
+    // no key is needed, and a list is still no struct
+    assert.isFalse(agrees(schema, []));
     agrees(schema, { type: "0x1" });
   });
 

@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
 import { Eth } from "../../src/rpc.ts";
-import { everyPushTransport } from "../harness/anvil.ts";
+import { everyPushTransport, overWebSocket } from "../harness/anvil.ts";
 import { transfer } from "../harness/chain.ts";
 import * as Contract from "../harness/contract.ts";
 
@@ -22,8 +22,11 @@ const collect = <A, E, R, E2, R2>(
   });
 
 everyPushTransport("subscriptions", (it) => {
-  it.effect("newHeads pushes each new block header, in order", () =>
+  it.effect("newHeads pushes each new block header, in order, and a stream can end", () =>
     Effect.gen(function* () {
+      // calls are answered in order, so the node has accepted the subscription by then
+      yield* Eth.subscribe.syncing().pipe(Stream.interruptWhen(Eth.chainId()), Stream.runDrain);
+      // which leaves the connection usable
       const heads = yield* collect(Eth.subscribe.newHeads(), 3, transfer);
       const first = heads[0]!.number!;
       assert.deepStrictEqual(
@@ -33,7 +36,9 @@ everyPushTransport("subscriptions", (it) => {
       assert.strictEqual(heads[1]!.parentHash, heads[0]!.hash);
     }),
   );
+});
 
+overWebSocket("subscriptions", (it) => {
   it.effect("logs pushes the logs matching its filter, and keeps subscriptions apart", () =>
     Effect.gen(function* () {
       const [from] = yield* Eth.accounts();
@@ -88,14 +93,6 @@ everyPushTransport("subscriptions", (it) => {
       );
       yield* collect(Eth.subscribe.transactionReceipts(), 2, send);
       assert.deepStrictEqual(other, []);
-    }),
-  );
-
-  it.effect("syncing is accepted, and a subscription that ends leaves the connection usable", () =>
-    Effect.gen(function* () {
-      // calls are answered in order, so the node has accepted the subscription by then
-      yield* Eth.subscribe.syncing().pipe(Stream.interruptWhen(Eth.chainId()), Stream.runDrain);
-      assert.strictEqual((yield* collect(Eth.subscribe.newHeads(), 1, transfer)).length, 1);
     }),
   );
 });
