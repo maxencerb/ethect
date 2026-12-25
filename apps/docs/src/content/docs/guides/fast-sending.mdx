@@ -45,13 +45,14 @@ export const oracle = Oracle(
 );
 
 export const fields = {
-  gas: 80_000n, // the first write takes 65,831, and the next ones 31,631
+  gas: 300_000n, // a first write takes up to 236,000, the next 40,000
   maxFeePerGas: 50n * Amount.gwei, // the most you pay per gas, tip included
   maxPriorityFeePerGas: 2n * Amount.gwei, // the tip
 };
 ```
 
-One send costs `gas * maxFeePerGas` at most: here 0.004 ether, or 29 ether in a day of blocks.
+One send costs `gas * maxFeePerGas` at most: here 0.015 ether, or 108 ether a day. You pay
+for what is used. A new slot takes 100,000 since Glamsterdam.
 
 ## 2. Write the program
 

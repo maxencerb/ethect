@@ -153,6 +153,20 @@ import { Transfer, USDC } from "./usdc.ts";
 const final = Ev.watch(Transfer, { address: USDC, confirmations: "finalized" });
 ```
 
+**Ether too.** Since the [Glamsterdam fork](/reference/ev/ether/#behavior), ether that moves leaves a `Transfer` as a
+token does, from the address `Ev.ether`. A read with no `address` gets both:
+
+```ts
+import { Effect } from "effect";
+import { Ev, type Address } from "@ethect/core";
+import { Transfer } from "./usdc.ts";
+
+const tokensReceived = (me: Address.Address, fromBlock: bigint) =>
+  Ev.logs(Transfer, { args: { to: me }, fromBlock }).pipe(
+    Effect.map((all) => all.filter(({ log }) => log.address !== Ev.ether)),
+  );
+```
+
 **Several events.** Give a list. `_tag` says which one came.
 
 ```ts
