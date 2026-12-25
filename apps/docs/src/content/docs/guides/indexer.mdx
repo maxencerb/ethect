@@ -6,7 +6,7 @@ description: Save every deposit of a vault in SQLite, from the first block on, t
 import { IndexerPages, Trace } from '~/components/docs';
 
 Save every deposit of a vault in a database, from its first block on, then each new one. You need Node 22.18 or
-later, which has SQLite built in, with `@ethect/core` and `effect`.
+later, which has SQLite built in, with [`@ethect/core` and `effect`](/getting-started/installation/).
 
 ## 1. Define
 
@@ -46,7 +46,7 @@ export const save = (page: Ev.Page<typeof Erc4626.Deposit>) =>
 /** Where to go on from. Empty on the first run. */
 export const ends = Effect.sync(() =>
   db
-    .prepare("SELECT * FROM ends")
+    .prepare("SELECT * FROM ends ORDER BY toBlock")
     .all()
     .map(({ toBlock, hash }) => ({
       toBlock: BigInt(Number(toBlock)),
@@ -55,12 +55,13 @@ export const ends = Effect.sync(() =>
 );
 ```
 
-A page and its `ends` are one transaction. After a crash, a page is there whole or not at all.
+A page and its `ends` are one transaction: after a crash, both are there or none.
+
+`assets` is text, as an amount can be too large for SQLite. Add them up with `BigInt`, and not with `SUM`.
 
 ## 2. Write the program
 
-`Ev.pages` reads the past in ranges your node accepts, then gives a page for each new block. `after` is where it goes
-on from.
+`Ev.pages` reads the past in ranges your node accepts, then a page for each new block. `after` is where it goes on from.
 
 ```ts title="indexer.ts"
 import { Console, Effect, Schedule, Stream } from "effect";
@@ -173,6 +174,8 @@ const both = (vault: Address.Address, fromBlock: bigint) =>
 | Failure | What happened | What to do |
 | --- | --- | --- |
 | `TransportError`, `RpcError` | the node is away, or slow | the program above asks again, from what was saved |
+| none, and no new line | the node is behind the last page you saved. After 60 seconds, a `TransportError` says where both are | nothing: it goes on once the node is past that block. For a health check, save the time of each page |
+| `AbiError`, `EvReplaced`, again and again | an event is not as `Erc4626` says it, or a list of `ends` of your own is of another chain | correct it: [no retry changes it](/reference/ev/pages/#errors) |
 | none, and it reads everything again | the chain is another one, as a local node that started again | nothing: the first page takes the place of all that was saved. Keep the `fromBlock` of the first run |
 
 ## Under the hood

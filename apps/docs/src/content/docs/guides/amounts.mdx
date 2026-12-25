@@ -18,7 +18,7 @@ const short = Amount.format(1_239_000n, 6, { digits: 2 }); // "1.23"
 
 `digits` cuts and never rounds up: nobody is shown more than they hold.
 
-This page sends what a person typed, then adds up an account in dollars. You need `@ethect/core` and `effect`.
+This page sends what a person typed, then adds up an account in dollars. You need [`@ethect/core` and `effect`](/getting-started/installation/).
 
 ## 1. Define
 
@@ -93,7 +93,7 @@ export class OldPrice extends Data.TaggedError("OldPrice")<{
   readonly seconds: bigint;
 }> {}
 
-const inDollars = (
+export const inDollars = (
   owner: Address.Address,
   { token, feed, maxAge }: typeof usdc,
 ) =>
@@ -178,6 +178,36 @@ Sent 1.5 USDC
 ```
 
 ## Variations
+
+**A token with no price.** Add up the others, and say that one is missing. `Call.contractTags` are the failures that come
+from a contract. A node that does not answer is still a failure, and no total of zero:
+
+```ts title="rough.ts"
+import { BigDecimal, Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
+import { usdc, wbtc, weth } from "./tokens.ts";
+import { inDollars } from "./worth.ts";
+
+const noPrice = ["OldPrice", ...Call.contractTags] as const;
+
+/** The total of the tokens that have a price, and how many have none. */
+export const rough = (owner: Address.Address) =>
+  Effect.gen(function* () {
+    const all = yield* Effect.forEach(
+      [usdc, wbtc, weth],
+      (held) =>
+        inDollars(owner, held).pipe(
+          Effect.catchTag(noPrice, () => Effect.succeed(undefined)),
+        ),
+      { concurrency: "unbounded" },
+    );
+    const priced = all.filter((dollars) => dollars !== undefined);
+    return {
+      dollars: BigDecimal.sumAll(priced),
+      missing: all.length - priced.length,
+    };
+  });
+```
 
 **While a person types.** `Amount.parseResult` is `Amount.parse` for the code of a form. Show the amount you read, in
 the language of the person: a German who types `1.234` for a thousand sees `1,234`.

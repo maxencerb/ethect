@@ -72,6 +72,9 @@ import type { Tx } from "@ethect/core";
 import { look, type Next, send, wait } from "./next";
 import { words } from "./words";
 
+const LOOK =
+  "This may be paid. Refuse the request still open in your wallet, then look at its activity";
+
 export const failed = (error: Tx.Failure<unknown>): Next => {
   switch (error._tag) {
     case "SignerRejected":
@@ -82,6 +85,7 @@ export const failed = (error: Tx.Failure<unknown>): Next => {
     case "TransportError":
       return send("We could not reach the network. Nothing was sent");
     case "TxReverted":
+      return send("The contract refused this. Do you have enough?");
     case "TxDropped":
       return send("This was not made. You can try again");
     case "TxLost": {
@@ -89,7 +93,7 @@ export const failed = (error: Tx.Failure<unknown>): Next => {
       const isOut = reason._tag === "TimedOut" || reason._tag === "Unanswered";
       return pending && isOut
         ? wait("This is on its way", pending)
-        : look("Look at the activity of your wallet: this may be paid");
+        : look(LOOK);
     }
     case "TxPartial": // of a list of calls
       return look("A part of this was sent. Look in your wallet");
@@ -111,7 +115,9 @@ import { done, wait } from "./next";
 const timeout = "2 minutes"; // a wallet may never answer
 
 export const pay = (call: Call.Call<unknown, unknown>) =>
-  Tx.send(call, { timeout }).pipe(
+  // most wallets send what the contract refuses, and the fee is lost
+  Tx.simulate(call).pipe(
+    Effect.andThen(Tx.send(call, { timeout })),
     Effect.as(done),
     Effect.catch((error) => Effect.succeed(failed(error))),
   );
@@ -129,12 +135,12 @@ export const again = (pending: Tx.Pending) =>
   );
 ```
 
-The same `RpcError` means "nothing was sent" after `Tx.send`, and nothing at all after `Tx.wait`. That is why `again`
-does not give it to `failed`.
+After `Tx.send`, an `RpcError` says that nothing was sent. After `Tx.wait` it says nothing of the transaction, so
+`again` does not give it to `failed`.
 
 ## 3. Wire it
 
-This `PayButton.tsx` takes the place of the one in [Send a transaction](/guides/transactions/), if you have it:
+This button takes the place of the one in [Send a transaction](/guides/transactions/):
 
 ```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useState } from "react";
@@ -228,6 +234,9 @@ export const cost = (call: Call.Call<unknown, unknown>, me: Address.Address) =>
     return { fee, enough: balance >= maxFee + (call.value ?? 0n) };
   });
 ```
+
+**A yes that comes late.** The request stays open in the wallet. A yes to it, and one to the next, pays twice: so the page
+asks to refuse the first. With [a key for each payment](/guides/send-once/), it finds a late yes itself.
 
 **A button that changes the network.** For `ChainMismatch` and `UnknownChain`, run
 [`Connection.switchChain(mainnet)`](/reference/connection/switch-chain/). It offers to add the network to a wallet that

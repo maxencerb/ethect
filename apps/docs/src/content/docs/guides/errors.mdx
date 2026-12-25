@@ -6,7 +6,7 @@ description: No effect throws. A failure is a value with a tag and a message. Ca
 import { Trace } from '~/components/docs';
 
 No effect throws. A failure is a value: it has a `_tag` to match on, a `message` that says what happened, and the type of
-a program lists those you have not handled. You need `@ethect/core` and `effect`.
+a program lists those you have not handled. You need [`@ethect/core` and `effect`](/getting-started/installation/).
 
 ## 1. Define
 
@@ -58,15 +58,17 @@ import { moonbirds } from "./nft.ts";
 export const give = (to: Address.Address, tokenId: bigint) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
-    yield* moonbirds.transferFrom(me, to, tokenId).pipe(Tx.send);
+    const call = moonbirds.transferFrom(me, to, tokenId);
+    yield* Tx.send(call, { timeout: "2 minutes" });
     return "Sent";
   }).pipe(
     Effect.catchReason("TxReverted", "TransferFromIncorrectOwner", () =>
       Effect.succeed(`Token ${tokenId} is not yours`),
     ),
-    Effect.catchTag("SignerRejected", () =>
-      Effect.succeed("You refused to sign"),
-    ),
+    Effect.catchTags({
+      SignerRejected: () => Effect.succeed("You refused to sign"),
+      TxLost: () => Effect.succeed("It may be sent. Look before you try again"),
+    }),
     // every other failure has a message
     Effect.catch(({ message }) => Effect.succeed(message)),
   );
@@ -81,6 +83,11 @@ Each line takes what it handles out of the type:
 | `Effect.catchReason("SignerError", "InsufficientFunds", handler)` | one reason of a failure |
 | `Effect.catchReasons("SignerError", { InsufficientFunds, FeeTooLow })` | several reasons of a failure |
 | `Effect.catch(handler)` | all that is left |
+
+A tag the program cannot fail with does not compile: `not assignable to type 'never'`, says TypeScript.
+
+Fail with [a class of your own](/guides/amounts/#2-write-the-program). A plain `new Error()` hides the tags of all the
+others.
 
 ## 3. Wire it
 
@@ -118,12 +125,13 @@ RPC_URL=https://… PRIVATE_KEY=0x… node main.ts
 Token 1 is not yours
 ```
 
-The second line is empty: there is no token 20,000. The third was found before anything was signed.
+The second line is empty: there is no token 20,000. With a key, the third is found before anything is signed. For a
+wallet, [simulate first](/guides/simulation/).
 
 ## Variations
 
-**Skip a contract that refuses.** In a list of tokens, one may be paused, broken, or no token at all. `Call.contractTags`
-are the tags of the contract, so a node that does not answer is still a failure:
+**Skip a contract that refuses.** In a list, one may be no token at all. `Call.contractTags` are the failures that come
+from a contract. A node that does not answer is still a failure:
 
 ```ts
 import { Effect } from "effect";
@@ -133,6 +141,34 @@ const symbol = (token: Address.Address) =>
   Erc20(token)
     .symbol()
     .pipe(Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)));
+```
+
+**A script that ends with a sentence.** The app itself can fail to start: a variable that is missing, a URL that is
+wrong. Catch after `Effect.provide`, and you have those too:
+
+```ts title="main.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const Node = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("RPC_URL")),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+await Call.blockNumber.pipe(
+  Effect.andThen(Effect.log),
+  Effect.provide(Node),
+  Effect.catch(({ message }) =>
+    Effect.sync(() => {
+      console.error(message);
+      process.exitCode = 1;
+    }),
+  ),
+  Effect.runPromise,
+);
+// Transport.httpFromEnv has no URL for Ethereum (chain 1):
+// the variable RPC_URL is not set, or is empty
 ```
 
 **From a server to the page.** `Err.schema` writes a failure as JSON, and reads it back as the same class. There,

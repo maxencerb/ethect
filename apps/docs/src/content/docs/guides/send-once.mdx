@@ -42,7 +42,8 @@ export interface Order {
   readonly price: bigint;
 }
 
-export const LOOK = "This may be paid. Look at the activity of your wallet";
+export const LOOK =
+  "This may be paid. Refuse the request still open in your wallet, then look at its activity";
 
 /** Gives the sentence to show. */
 export const pay = ({ id, token, shop, price }: Order) =>
@@ -53,13 +54,17 @@ export const pay = ({ id, token, shop, price }: Order) =>
     Effect.as("Paid"),
     Effect.catchTags({
       SignerRejected: () => Effect.succeed(""),
+      TxReverted: () => Effect.succeed("Not paid. Do you have enough?"),
       TxLost: ({ pending }) =>
         Effect.succeed(pending ? "On its way. Click again to follow it" : LOOK),
     }),
     Effect.catch((error) => Effect.succeed(error.message)),
   );
 
-/** They looked in their wallet, and it is not there: the next click signs. */
+/**
+ * They refused what was open, and it is not
+ * in their wallet: the next click signs.
+ */
 export const notThere = ({ id }: Order) => Tx.forget(id);
 ```
 
@@ -134,7 +139,7 @@ npm run dev
 Click on Pay, reload the page while the wallet asks, and click on Pay again. No second window opens, and the page says:
 
 ```text
-This may be paid. Look at the activity of your wallet
+This may be paid. Refuse the request still open in your wallet, then look at its activity
 ```
 
 Try the others. The wallet asks once in each:
@@ -214,6 +219,7 @@ const payOut = ({ id, to, value }: Payout) =>
 export const payAll = Effect.fnUntraced(function* (
   payouts: ReadonlyArray<Payout>,
 ) {
+  // what was signed has "Sent" in its text
   const kept = (payout: Payout) => String(read(payout.id) ?? "");
   const signed = payouts.filter((one) => kept(one).includes('"Sent"'));
   const begun = payouts.filter((one) => kept(one) && !signed.includes(one));
@@ -276,7 +282,7 @@ next payment. It then costs its gas alone.
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `TxLost` with no `pending` | a wallet was asked, and nobody knows what it did | the person looks, then `Tx.forget` |
+| `TxLost` with no `pending` | a wallet was asked, and nobody knows what it did | the person refuses what is still open and looks, then `Tx.forget`. A yes to the open request after that is a second payment |
 | `TxLost` with a `pending` | it was sent, and nobody says how it ended | call it again with the same key |
 | `TxUnsupported`, reason `OtherCalls` | another payment was sent under this key | give each payment its own key. `sent` is the first one |
 | `TxOnceError` | the store could not be read or written. Nothing was sent | serve the page over https, or look at the database |

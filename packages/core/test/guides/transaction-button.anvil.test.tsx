@@ -26,6 +26,7 @@ const FILES = [
   "state.ts",
   "next.ts",
   "use-steps.tsx",
+  "Steps.tsx",
   "DepositButton.tsx",
   "Page.tsx",
 ];
@@ -85,7 +86,7 @@ const open = Effect.fnUntraced(function* ({
 });
 
 const BOTH = "approve + deposit";
-const LOOK = "Look at the activity of your wallet";
+const LOOK = "Refuse what your wallet still shows";
 
 const batches = Effect.gen(function* () {
   const { first, page, prompts, shares, steps } = yield* open({ atomic: "supported" });

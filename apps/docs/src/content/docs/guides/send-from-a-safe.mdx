@@ -26,24 +26,26 @@ export const USDC = {
 export const usdc = Erc20(USDC.address);
 ```
 
-With the symbol and the decimals, an owner reads an amount instead of a number of units.
+With the symbol and the decimals, an owner reads an amount in place of units.
 
 ## 2. Write the programs
 
-**Propose** signs as one owner, and leaves the payment to the others. The signed payment goes in a file first. A second
-run finds that file and proposes the same payment, whatever you type. The Safe runs it once.
+**Propose** tries the payment as the Safe: one it has no money for stops there. Then it signs as one owner, and keeps
+the signed payment in a file. A second run finds the file and proposes the same payment, which the Safe runs once.
 
 ```ts title="propose.ts"
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Console, Effect } from "effect";
-import { type Address, Amount } from "@ethect/core";
+import { type Address, Amount, Tx } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 import { TREASURY, USDC, usdc } from "./treasury.ts";
 
 const prepare = (invoice: string, to: Address.Address, typed: string) =>
   Effect.gen(function* () {
     const amount = yield* Amount.parse(typed, USDC.decimals);
-    return yield* Safe.prepare(TREASURY, [usdc.transfer(to, amount)], {
+    const calls = [usdc.transfer(to, amount)];
+    yield* Tx.simulate(calls, { from: TREASURY });
+    return yield* Safe.prepare(TREASURY, calls, {
       nonce: yield* Safe.nextNonce(TREASURY), // after everything that waits
       note: invoice, // the other owners read it
     });
@@ -65,8 +67,7 @@ export const propose = (invoice: string, to: Address.Address, typed: string) =>
   });
 ```
 
-Send your mail or your chat message where it prints. After a lost answer the owners may hear of a payment twice, which is
-better than never.
+Send your mail or chat message where it prints. After a lost answer, the owners may hear of a payment twice.
 
 **Sign** is for the next owner, who reads what waits before anything is signed.
 

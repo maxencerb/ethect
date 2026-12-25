@@ -190,18 +190,21 @@ Type 'Sender' is not assignable to type 'never'.
 | It says | You provide |
 | --- | --- |
 | `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/), the node. In a program with several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
+| `HttpClient` | `FetchHttpClient.layer`, of `effect/http`, after the node: it asks over HTTP |
 | `Sender`, `Signer` | [`Signer.privateKeyFromEnv(name)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
 | `Subscriptions` | a node that pushes: [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain |
+| `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the node: it opens the socket |
 | `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/), which `Transport.on` picks from |
 | `Connection`, `Wallets` | [`Connection.page({ wallets: Wallets.browser })`](/reference/connection/page/), the wallets of a page and the signer of the connected one |
-| `Once` | [`Tx.Once.page`](/reference/tx/send-once/#txonce) in a page, `Tx.Once.stored` in a program: what `Tx.sendOnce` sent |
 | `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
-| `Scope` | nothing: pipe the program to `Effect.scoped` |
 
+- **`Once`** is [`Tx.Once.page`](/reference/tx/send-once/#txonce) in a page, and `Tx.Once.stored` in a program.
+- **`Scope`** is no layer: pipe the program to `Effect.scoped`.
 - **Several are missing**: the line above has them all. Add one, and read the next.
 - **`unknown`** is most often a write that nobody sends. Pipe it to `Tx.send`.
 - **The order counts.** A layer takes what it needs from the ones provided after it.
-- **On a `ManagedRuntime`**, the line ends with what the runtime has, in place of `never`.
+
+On a `ManagedRuntime`, the line ends with what the runtime has, in place of `never`.
 
 ## Run it once
 

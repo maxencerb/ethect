@@ -160,7 +160,7 @@ anvil("guides/send-errors", (it) => {
     assert.strictEqual(yield* prompts, 1);
   }).pipe(Effect.scoped);
 
-  const LOOK = "Look at the activity of your wallet: this may be paid";
+  const LOOK = "This may be paid. Refuse the request still open in your wallet";
   const looks = Effect.gen(function* () {
     // it never answers
     yield* Effect.gen(function* () {
@@ -192,12 +192,12 @@ anvil("guides/send-errors", (it) => {
     }).pipe(Effect.scoped);
   });
 
-  /** More than the account has: the node of the wallet mines it, and it reverts. */
+  /** More than the account has: it is found before the wallet is asked. */
   const reverts = Effect.gen(function* () {
-    const { page, paid } = yield* visit({ price: 5000n });
+    const { page, paid, prompts } = yield* visit({ price: 5000n });
     yield* page.click("Pay");
-    yield* page.shows("You can try again");
-    assert.strictEqual(yield* paid, 0n);
+    yield* page.shows("The contract refused this. Do you have enough?");
+    assert.deepStrictEqual([yield* prompts, yield* paid], [0, 0n]);
   }).pipe(Effect.scoped);
 
   /** It looks or waits when something may have been sent, and only then. */

@@ -4,7 +4,7 @@ description: Say which node a program asks. A public one to try, your own from t
 ---
 
 A program reads and sends through a node: a server that follows the chain. You name it in one place, and the program
-does not change. You need `@ethect/core` and `effect`.
+does not change. You need [`@ethect/core` and `effect`](/getting-started/installation/).
 
 ## 1. Try with a public node
 
@@ -30,7 +30,10 @@ node main.ts
 ```
 
 No URL is given, so the chain names the node: for `mainnet` it is `https://ethereum.reth.rs/rpc`, which somebody else
-runs. They see what you ask, and may refuse when you ask a lot. The hover of each chain says whose node it is.
+runs. They see what you ask, and may refuse when you ask a lot.
+
+`FetchHttpClient.layer` is the HTTP client, over `fetch`. You choose it: [undici, a proxy or one of
+yours](/reference/transport/http/#another-client) goes in its place.
 
 ## 2. Give your own
 
@@ -72,21 +75,24 @@ export const Node = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
-When the first node does not answer, the second one is asked, and the first one is left alone for 30 seconds. A payment
-signed with a key may reach both: it is paid once.
+When the first node does not answer, the second is asked, and the first rests for 30 seconds. A payment signed with a
+key may reach both: it is paid once.
 
 ## Another way to reach it
 
-| You have | Write | Take it for |
-| --- | --- | --- |
-| an `https://` URL | `Transport.http(url)` | almost everything |
-| a `wss://` URL | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | events and blocks, pushed as they come |
-| a node on this machine | [`Transport.ipc()`](/reference/transport/ipc/) | an indexer beside its node |
-| the wallet of a user | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | reads with no node of yours |
+| You have | Write | Provide | Take it for |
+| --- | --- | --- | --- |
+| an `https://` URL | `Transport.http(url)` | `FetchHttpClient.layer` | almost everything |
+| a `wss://` URL | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | `Socket.layerWebSocketConstructorGlobal` | events and blocks, pushed as they come |
+| a node on this machine | [`Transport.ipc()`](/reference/transport/ipc/) | `NodeSocket.layerNet({ path })` | an indexer beside its node |
+| the wallet of a user | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | nothing | reads with no node of yours |
+
+`Socket` is in `effect/socket`, `NodeSocket` in `@effect/platform-node`.
+[The compiler names](/guides/effect-essentials/#the-compiler-names-what-is-missing) the one you forget.
 
 ## Variations
 
-**A key in a header.** Some providers want the key there, and not in the URL. No log shows it.
+**A key in a header.** Some providers want it there, and not in the URL:
 
 ```ts
 import { Config, Effect, Layer } from "effect";

@@ -64,7 +64,8 @@ node balance.ts
 | `Effect.gen(function* () { … })` | an `async` function that has not started |
 | `yield*` | its `await` |
 | `Transport.layer(mainnet)` | the node to ask |
-| `Effect.provide(…)` | gives the program what it needs, here the node |
+| `FetchHttpClient.layer` | how it is asked: over HTTP, with `fetch` |
+| `Effect.provide(…)` | gives the program what it needs: the node, then what the node needs |
 | `Effect.runPromise` | starts the program, and gives a promise |
 | `a.pipe(f, g)` | `g(f(a))`, in the order you read it |
 
@@ -119,7 +120,7 @@ console.log(await program.pipe(Effect.provide(Local), Effect.runPromise));
 ```
 
 `Tx.send` signs one ether, sends it, and waits until it is in a block. A send needs two things, a node and somebody
-who signs: `Layer.merge` gives both.
+who signs: `Layer.merge` gives both. The HTTP client is for the node, as before.
 
 ```sh
 PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 node send.ts
@@ -135,7 +136,7 @@ This is the first key that `anvil` prints. Everybody has it: never send it real 
 
 | You read | What happened | What to do |
 | --- | --- | --- |
-| `Service not found: @ethect/core/…` | the program needs something that nobody gave | run `npx tsc`, and look its last line up in [this table](/guides/effect-essentials/#the-compiler-names-what-is-missing) |
+| `Service not found: @ethect/core/…`, or `effect/HttpClient` | the program needs something that nobody gave | run `npx tsc`, and look its last line up in [this table](/guides/effect-essentials/#the-compiler-names-what-is-missing) |
 | `TransportError: … ECONNREFUSED 127.0.0.1:8545` | `anvil` is not running | start it |
 | `SignerError: There is no private key` | `PRIVATE_KEY` is not set | put it before `node`, on the same line |
 | `Cannot find module '…/pay'`, with a program of another guide | Node wants the whole name of a file | import `"./pay.ts"` |

@@ -6,7 +6,7 @@ description: Show what a deposit would do before anyone signs it. The shares it 
 import { Trace } from '~/components/docs';
 
 Say what a deposit would do before anyone signs it: what the person gives, what they get, or why it would fail. You
-need `@ethect/core` and `effect`, and the address of an account. No key, and nothing is sent.
+need [`@ethect/core` and `effect`](/getting-started/installation/), and the address of an account. No key, and nothing is sent.
 
 ## 1. Define
 
@@ -158,7 +158,7 @@ export const send = (amount: bigint) =>
   Effect.gen(function* () {
     const calls = deposit(amount, yield* Signer.address);
     yield* Tx.simulate(calls); // it stops here, before a wallet opens
-    return yield* Tx.send(calls);
+    return yield* Tx.send(calls, { timeout: "2 minutes" });
   }).pipe(
     Effect.as("Deposited"),
     Effect.catchReason("TxReverted", "AllCapsReached", () =>
@@ -166,6 +166,9 @@ export const send = (amount: bigint) =>
     ),
   );
 ```
+
+It needs somebody who signs, beside the node: [a key](/guides/transactions/#3-wire-it) in a script, or [the wallet of a
+page](/guides/wallet-selection/).
 
 The chain moves between the two. For a swap, put the least you accept in the call itself: only the contract can hold a
 price.

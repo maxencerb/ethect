@@ -100,6 +100,9 @@ import { Tx } from "@ethect/core";
 import type { Deposit } from "./deposit";
 import { keyOf, type State } from "./state";
 
+const FOLLOW = "On its way, or open in your wallet. Click again to follow it";
+const LOOK = "Refuse what your wallet still shows, then look at its activity";
+
 export const next = (deposit: Deposit, state: State) => {
   const { rows, at } = state;
   const calls = rows[at]!;
@@ -117,8 +120,8 @@ export const next = (deposit: Deposit, state: State) => {
       SignerRejected: () => show({}), // they said no themselves
       TxLost: ({ pending, reason: { _tag } }) =>
         pending && (_tag === "TimedOut" || _tag === "Unanswered")
-          ? show({ say: "On its way. Click again to follow it" })
-          : show({ say: "Look at the activity of your wallet", unsure: true }),
+          ? show({ say: FOLLOW })
+          : show({ say: LOOK, unsure: true }),
     }),
     // the wallet does not take them as one after all: nothing was sent
     Effect.catchIf(
@@ -172,15 +175,30 @@ export function useSteps(deposit: Deposit) {
 ```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import type { Deposit } from "./deposit";
 import { useConnection } from "./ethect";
-import type { State } from "./state";
-import { useSteps } from "./use-steps";
+import { Steps } from "./Steps";
 
-export function DepositButton({ id, amount }: Omit<Deposit, "me">) {
+interface Props extends Omit<Deposit, "me"> {
+  /** They want another deposit, once this one is over. */
+  readonly onNew: () => void;
+}
+
+export function DepositButton({ id, amount, onNew }: Props) {
   const connection = useConnection();
   if (connection._tag !== "Connected") return <p>Connect a wallet first</p>;
   const [me] = connection.accounts;
   // another account, or another deposit, starts from its first step
-  return <Steps key={`${id} ${me}`} deposit={{ id, amount, me }} />;
+  const deposit = { id, amount, me };
+  return <Steps key={`${id} ${me}`} deposit={deposit} onNew={onNew} />;
+}
+```
+```tsx title="Steps.tsx" uses="guides/wallet-selection/ethect.tsx"
+import type { Deposit } from "./deposit";
+import type { State } from "./state";
+import { useSteps } from "./use-steps";
+
+interface Props {
+  readonly deposit: Deposit;
+  readonly onNew: () => void;
 }
 
 /** "approve + deposit": the calls name themselves. */
@@ -189,7 +207,7 @@ const label = (calls: State["rows"][number]) =>
     .map(({ data }) => (typeof data === "object" ? data.fn.name : "send"))
     .join(" + ");
 
-function Steps({ deposit }: { deposit: Deposit }) {
+export function Steps({ deposit, onNew }: Props) {
   const { rows, at, say, unsure, busy, click, forget } = useSteps(deposit);
   const row = rows[at];
   return (
@@ -204,6 +222,9 @@ function Steps({ deposit }: { deposit: Deposit }) {
         {row ? label(row) : "Deposit"}
       </button>
       {unsure && <button onClick={forget}>It is not there</button>}
+      <button onClick={onNew} disabled={busy || unsure}>
+        New deposit
+      </button>
     </>
   );
 }
@@ -221,8 +242,11 @@ export function Page() {
   return (
     <>
       <WalletPicker />
-      <DepositButton id={id} amount={100_000_000n} />
-      <button onClick={() => setId(renew())}>New deposit</button>
+      <DepositButton
+        id={id}
+        amount={100_000_000n}
+        onNew={() => setId(renew())}
+      />
     </>
   );
 }
