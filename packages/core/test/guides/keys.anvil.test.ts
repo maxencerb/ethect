@@ -132,6 +132,15 @@ anvil("guides/keys", (it) => {
     }),
   );
 
+  it.effect("phrase.ts: a variable that is not set is a ConfigError, and is named", () =>
+    Effect.gen(function* () {
+      const Key = yield* keyOfPage("phrase.ts");
+      const failure = yield* Signer.address.pipe(Effect.provide(Key), environment({}), Effect.flip);
+      assert.strictEqual(failure._tag, "ConfigError");
+      assert.include(failure.message, "MNEMONIC");
+    }),
+  );
+
   it.effect.each([
     { variables: {}, reason: "MissingKey" },
     { variables: { PRIVATE_KEY: "" }, reason: "MissingKey" },
