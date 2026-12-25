@@ -60,7 +60,7 @@ import type { Handle, Pending, Reverts, Sendable, Transactions, WaitOptions } fr
 import { checkedDepth } from "./wait/depth.ts";
 import { type Ended, follow } from "./wait/follow.ts";
 import { idle } from "./wait/idle.ts";
-import { isLongPast, placeOf } from "./wait/proof.ts";
+import { isFinal, placeOf } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
 import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
@@ -216,7 +216,7 @@ const heard = Effect.fnUntraced(function* (
     const said = before.replaced?.by === by ? before.replaced : undefined;
     const replaced: Replaced = { by, sign: seen(said?.sign, now) };
     if (!isSure(replaced.sign, now, REPLACED)) {
-      const isOver = by !== undefined && !said && (yield* isLongPast(by, confirmations));
+      const isOver = by !== undefined && !said && (yield* isFinal(by, confirmations));
       return isOver ? [{}, [status]] : [{ replaced }, []];
     }
     if (by === undefined) return [{}, [status]];
