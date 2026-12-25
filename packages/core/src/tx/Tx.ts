@@ -26,6 +26,7 @@ import type * as BlockOverride from "../rpc/shapes/execution/BlockOverride.ts";
 import type * as StateOverride from "../rpc/shapes/execution/StateOverride.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
+import type { Signed } from "../signer/Signer.ts";
 import { Broadcast as broadcast } from "../signer/local/broadcast.ts";
 import { GasMargin as gasMargin } from "../signer/local/gasMargin.ts";
 import type * as Transport from "../transport/service.ts";
@@ -165,6 +166,22 @@ export interface PlanOptions {
   readonly batch?: "auto" | "atomic" | "never";
   /** The sending account. Default the signer's first. */
   readonly from?: Address.Address;
+}
+
+/**
+ * What is done with each transaction once it is signed, and before its bytes leave: a key of the
+ * options of {@link send}, {@link submit}, {@link speedUp} and {@link cancel}. A program that saves
+ * them here can say after a crash what may have been sent, and send the same bytes again: they are
+ * mined once.
+ *
+ * When it fails, that transaction is not sent, its nonce is free again, and the send fails with the
+ * same failure. After others of a list went out, that is a {@link Partial}, which says which.
+ *
+ * It takes a signer that signs here, one with a key. A wallet sends by itself: the send fails with
+ * {@link Unsupported}, reason `Signing`, before anything is asked.
+ */
+export interface OnSigned<E = never, R = never> {
+  readonly onSigned?: (signed: Signed) => Effect.Effect<unknown, E, R>;
 }
 
 /** What a step is submitted with. */

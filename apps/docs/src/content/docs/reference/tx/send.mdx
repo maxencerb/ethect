@@ -341,6 +341,14 @@ estimate. One set for every transaction, or a list with one set per call, in the
 calls. A nonce, authorizations and blobs are [of one transaction](/reference/tx/submit/#txfields).
 Piped: [`Tx.fields`](/reference/tx/options/#fields).
 
+### options.onSigned (optional)
+
+- **Type:** `(signed: Signer.Signed) => Effect<unknown, E, R>`
+
+Has each transaction once it is signed, and before its bytes leave:
+[save it there](/reference/tx/storing/#before-it-leaves). When it fails, that transaction is not sent.
+It takes a signer with a key: see [`Tx.submit`](/reference/tx/submit/#optionsonsigned-optional).
+
 ## Behavior
 
 `Tx.send` is a loop over the three other functions, and one rule.

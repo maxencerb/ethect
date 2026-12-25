@@ -223,7 +223,8 @@ Ether alone has no function: its call is written out, `Tx.send({ to, value })`.
 
 ## Keys only
 
-Four keys have no piped form: they change what comes back, or name one request. `mode` of
+Five keys have no piped form: they change what comes back, or are for one request. `onSigned` of
+[`Tx.send`](/reference/tx/send/#optionsonsigned-optional) and the three others that send, `mode` of
 [`Call.all`](/reference/call/all/), `errors` of [`Tx.wait`](/reference/tx/wait/), `id` of
 [`Tx.submit`](/reference/tx/submit/), `method` of [`Tx.simulate`](/reference/tx/simulate/).
 

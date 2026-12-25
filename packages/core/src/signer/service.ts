@@ -52,6 +52,12 @@ export class Sender extends Context.Service<
       chainId: number,
     ) => Effect.Effect<Capabilities, SignerError>;
     /**
+     * Whether the transactions of an account are signed here, and handed to `onSigned` before they
+     * leave. A signer that sends what it signs by itself, such as a wallet, leaves it out: a send
+     * that asks for `onSigned` then fails with `Tx.Unsupported`, and nothing is asked of it.
+     */
+    readonly signsHere?: (account: Address.Address) => Effect.Effect<boolean, SignerError>;
+    /**
      * Signs the calls as one and hands them to the network. Calls arrive encoded: a signer never
      * sees an ABI.
      *
@@ -79,6 +85,11 @@ export class Sender extends Context.Service<
           nonce: number,
         ) => Effect.Effect<Authorization.Authorization, SignerRejected | SignerError>;
       };
+      /**
+       * Run with each transaction once it is signed, and before its bytes leave. When it fails,
+       * they never do, and that is the failure. Given only to a signer that `signsHere`.
+       */
+      readonly onSigned?: (signed: Signed) => Effect.Effect<void, SignerError>;
     }) => Effect.Effect<
       Tx.Pending,
       | SignerRejected
@@ -106,6 +117,8 @@ export class Sender extends Context.Service<
       readonly chainId: number;
       readonly fields: Tx.Fields & { readonly nonce: number; readonly gas: bigint };
       readonly replaces: ReadonlyArray<Hash.Hash>;
+      /** As that of `submit`. */
+      readonly onSigned?: (signed: Signed) => Effect.Effect<void, SignerError>;
     }) => Effect.Effect<
       Hash.Hash | undefined,
       SignerRejected | TxUnsupported | SignerError | Transport.Error,
