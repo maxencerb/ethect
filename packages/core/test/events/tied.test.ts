@@ -656,6 +656,52 @@ describe("Ev.pages on a node that does not have the pages it was given", () => {
     }),
   );
 
+  it.effect.each([
+    ["a reorg of the blocks just read", 20, 0, 21],
+    ["a reorg deeper than the pages", 70, 80, 71],
+    ["another chain, longer", 399, 0, 500],
+    ["another chain, longer, after many pages", 479, 80, 600],
+    ["another chain, shorter", 479, 80, 5],
+  ] as const)(
+    "the ends of the last page saved are enough to go on: %s",
+    ([, depth, blocks, more]) =>
+      Effect.gen(function* () {
+        const node = MockNode.make({ length: 400 });
+        const store = storing();
+        const run = Effect.fnUntraced(function* () {
+          const running = yield* noting(
+            pages({ fromBlock: 1n, after: store.ends(), maxRange: 200 }).pipe(
+              Stream.tap((page) => Effect.sync(() => store.save(page))),
+            ),
+          );
+          yield* caughtUp(node, store);
+          return running;
+        });
+        yield* Effect.gen(function* () {
+          const one = yield* run();
+          for (let block = 0; block < blocks; block++) {
+            node.emit();
+            yield* poll;
+          }
+          yield* caughtUp(node, store);
+          yield* one.stop;
+          const ends = store.ends();
+          // the first block that was read, then the ends of the last pages
+          assert.deepStrictEqual(ends[0], { toBlock: 1n, hash: node.chain.at(1).hash });
+          assert.isAtMost(ends.length, 64);
+          const last = one.seen.at(-1)!;
+          assert.deepStrictEqual(ends.at(-1), { toBlock: last.toBlock, hash: last.hash });
+
+          node.reorg(depth, 0);
+          for (let block = 0; block < more; block++) node.emit();
+          const two = yield* run();
+          yield* two.stop;
+          assert.isTrue(two.seen[0]!.replaces);
+          assert.deepStrictEqual(store.logs(), onChain(node));
+        }).pipe(over(node));
+      }),
+  );
+
   /** Pages saved while a chain goes on, then slept through, with a reorg of the last blocks. */
   const slept = (depth: number, blocks: number) =>
     Effect.gen(function* () {

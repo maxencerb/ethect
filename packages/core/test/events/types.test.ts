@@ -98,10 +98,13 @@ describe("types of the events of a chain", () => {
       readonly hash: Hash.Hash;
       readonly replaces: boolean;
       readonly head: bigint;
+      readonly ends: ReadonlyArray<Ev.Cursor>;
       readonly events: ReadonlyArray<Transfer>;
     }>();
-    // what was read by an earlier run is any page, or what was kept of it
-    expectTypeOf<Ev.Page<typeof Transfer>>().toExtend<Ev.Cursor>();
+    // what a page says to go on from is what `after` takes, as it is
+    expectTypeOf<Ev.Page<typeof Transfer>["ends"]>().toEqualTypeOf<
+      NonNullable<Ev.PagesOptions<typeof Transfer>["after"]>
+    >();
     expectTypeOf(
       Ev.pages(Transfer, { after: [{ toBlock: 4n, hash: "0x12" as Hash.Hash }], maxRange: 500 }),
     ).toEqualTypeOf(pages);

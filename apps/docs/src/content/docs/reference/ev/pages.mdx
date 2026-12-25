@@ -52,8 +52,7 @@ transport out.
 
 ### A page
 
-A page is a range of blocks, the events in it, and the hash of its last block. `toBlock` and
-`hash` are an `Ev.Cursor`: what to save to go on from there.
+A page is a range of blocks, the events in it, and what to save to go on from there.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -62,6 +61,7 @@ A page is a range of blocks, the events in it, and the hash of its last block. `
 | `hash` | [`Hash.Hash`](/reference/primitives/hash/) | the hash of block `toBlock` |
 | `replaces` | `boolean` | whether a reorg replaced blocks of the pages before: see [the rule](#a-page-that-replaces) |
 | `head` | `bigint` | the latest block of the chain when the page was read, or the last `"safe"` or `"finalized"` one with such `confirmations` |
+| `ends` | `ReadonlyArray<Ev.Cursor>` | what [`after`](#optionsafter-optional) takes to go on from here. The first block that was read, then where the last pages end, this one last: 64 at most, each a `{ toBlock, hash }` |
 | `events` | `ReadonlyArray<Ev.Of<E>>` | the events of these blocks, in the order of the chain |
 
 A range that holds no event is a page too, with no events: where to go on moves all the same.
@@ -71,9 +71,8 @@ caught up when `toBlock` is `head`.
 
 ### Stop and start again
 
-Save where each page ends, and give it back as `after`. The pages go on after the last one you
-saved. If a reorg replaced it, they go back to the last one still on the chain. `fromBlock` is
-only for the first run.
+Save `page.ends` with the events of the page, and give it back as `after`. The pages go on after
+the last one you saved. If a reorg replaced it, they go back to the last one still on the chain.
 
 ```ts
 import { Effect, Schedule, Stream } from "effect";
@@ -82,12 +81,10 @@ import { Erc20, Ev, type Address } from "@ethect/core";
 const { Transfer } = Erc20;
 
 declare const store: {
-  /** Saves the events of a page and where it ends, together. */
+  /** Saves the events of a page and its `ends`, in one transaction. */
   readonly save: (page: Ev.Page<typeof Transfer>) => Effect.Effect<void>;
-  /** Where the last pages end, 64 at most: none on the first run. */
+  /** The `ends` of the last page saved: an empty list on the first run. */
   readonly ends: Effect.Effect<ReadonlyArray<Ev.Cursor>>;
-  /** Forgets the events and the ends. */
-  readonly empty: Effect.Effect<void>;
 };
 
 const index = (address: Address.Address) =>
@@ -98,24 +95,30 @@ const index = (address: Address.Address) =>
     ),
   ).pipe(
     Stream.runForEach(store.save),
-    // another chain: nothing that was saved holds
-    Effect.tapErrorTag("EvReplaced", () => store.empty),
     Effect.retry(Schedule.spaced("10 seconds")),
   );
 ```
 
-`after` is read when the stream is made. `Stream.unwrap` makes it again at each retry, from what
-is saved by then. What happens when a reorg came meanwhile is in
-[`after`](#optionsafter-optional).
+- **`ends` is whole each time**: one row, which each page writes over. JSON has no `bigint`: write
+  `toBlock` as text.
+- **Give the `fromBlock` of the first run at each run.** When the chain is another one, the pages
+  start again there, and the first one replaces all that was saved.
+- **`after` is read when the stream is made.** `Stream.unwrap` makes it again at each retry, from
+  what is saved by then.
+
+A store with no transaction takes two writes. Write the events first, then `ends`, and delete what is
+stored from `fromBlock` on at every page. A page that was cut in between comes again, and is
+written over.
 
 ### Replaced
 
-`Ev.Replaced`, with the tag `EvReplaced`, says that none of the pages that are remembered is on the
-chain any more. It is another chain, such as a node of development that started again, or a reorg
-deeper than the pages follow.
+`Ev.Replaced`, with the tag `EvReplaced`, says that none of the blocks in `after` is on the chain any
+more, and that nobody can say how much of what was saved before them is wrong. It is another chain, or
+a reorg deeper than the pages follow.
 
-Events saved before those pages may be wrong too, and no retry changes it: forget all that was saved,
-and start again. Its `message` says so.
+With the `ends` of a page and the `fromBlock` of the first run it does not come: the pages start
+again at `fromBlock`. It comes with no `fromBlock`, or with a list of ends of your own that does not
+hold the first block. No retry changes it: forget all that was saved, and start again.
 
 ### A page that replaces
 
@@ -136,15 +139,12 @@ type Stored = {
 };
 
 /** What is stored once a page is saved. */
-const saved = (
-  { events, ends }: Stored,
-  page: Ev.Page<typeof Transfer>,
-): Stored => ({
+const saved = ({ events }: Stored, page: Ev.Page<typeof Transfer>): Stored => ({
   events: [
     ...events.filter((event) => event.log.blockNumber < page.fromBlock),
     ...page.events,
   ],
-  ends: [...ends.filter((end) => end.toBlock < page.fromBlock), page],
+  ends: page.ends,
 });
 ```
 
@@ -236,23 +236,19 @@ The last block of the last page. The stream ends there.
 - **Type:** `ReadonlyArray<Ev.Cursor>`, each `{ toBlock, hash }`
 - **Default:** none: the pages start at `fromBlock`
 
-Pages of an earlier run, in any order. The pages go on after the last one that is still on the
-chain.
+The `ends` of the last page that was saved, as they are. The pages go on after the last one that is
+still on the chain.
 
 | The chain, since the last page | The first page |
 | --- | --- |
 | went on | starts at the block after the last page |
 | replaced the last pages | starts at the block after the last page that is still there. [The rule](#a-page-that-replaces) replaces the others |
-| replaced all of them, and `fromBlock` is less than 64 blocks before the oldest | starts at `fromBlock`: everything is read again |
-| replaced all of them, over 16 blocks or more | none: the stream fails with [`Ev.Replaced`](#replaced). What was saved before them may be of another chain too |
-| replaced all of them, over fewer blocks | starts 64 blocks before the oldest one |
+| replaced every page in `ends`, and not the first block | starts at the block after the first one |
+| is another one | starts at `fromBlock`: everything is read again |
 | is behind the last page | none until the node has caught up. After 60 seconds the stream fails |
 
-- **Give the ends of the last 64 pages.** A reorg then reads no more than what changed, and a
-  node of development that started again is found out at once. Of more than 64, the oldest and
-  the 63 highest are looked at.
-- **The last page alone says less.** After a reorg it goes back 64 blocks, and cannot tell another
-  chain from a reorg.
+**A shorter list says less.** With the last page alone, a reorg takes the pages 64 blocks back, and
+another chain is taken for a reorg: events of both are then in the store.
 
 ### options.maxRange (optional)
 
@@ -343,7 +339,7 @@ not. A range that a node had no time for is asked for in halves.
 | [`RpcError`](/reference/errors/rpc-error/) | the node refused one block that is on the chain, and still did after 60 seconds. At once when it does not have the method, or is over its rate |
 | [`TransportError`](/reference/errors/transport-error/) | a request failed. Over a socket too: a request made while it reconnects fails |
 | `TransportError` | the node still does not have the end of the last page after 60 seconds. The message says where both are: the node is behind, or it is another chain |
-| [`Ev.Replaced`](#replaced) | none of the pages that are remembered is on the chain any more, and what was saved before them may be wrong too. Start again from an empty store |
+| [`Ev.Replaced`](#replaced) | none of the blocks in `after` is on the chain any more, and what was saved before them may be wrong too. Start again from an empty store |
 | `TransportError` | the node does not have a block it was asked for by number |
 | `TransportError` | `confirmations` is `"safe"` or `"finalized"`, and the node gives no such block |
 
@@ -364,7 +360,7 @@ One service is asked: the `Transport`. The blocks come from
   <Phase when="`Ev.pages(events, { fromBlock, confirmations })`">
     <Request to="program">`cursor = fromBlock`</Request>
   </Phase>
-  <Phase when="with pages in `after`">
+  <Phase when="with the ends in `after`">
     <Request to="node" method="eth_getBlockByNumber(toBlock, false)">the end of the last page, then of the one before, until one has the hash that was saved. A block the node does not have yet is asked for again</Request>
     <Request to="program">`cursor` is the block after it</Request>
   </Phase>
@@ -384,7 +380,7 @@ One service is asked: the `Transport`. The blocks come from
         <Request to="node" method="eth_getBlockByNumber(n, false)">each block that the stream of blocks did not give: does it follow the one before?</Request>
         <Request to="node" method="eth_getLogs({ address, topics, blockHash })" repeat="one request per block, together" />
       </Case>
-      <Request to="program">emits `{ fromBlock: cursor, toBlock: end, hash, head, events }`</Request>
+      <Request to="program">emits `{ fromBlock: cursor, toBlock: end, hash, replaces, head, ends, events }`</Request>
       <Request to="program">`cursor = end + 1`</Request>
     </Case>
   </Phase>
@@ -396,7 +392,7 @@ One service is asked: the `Transport`. The blocks come from
 | replaces blocks a page covered | `cursor` goes back to the first block that changed |
 | replaces blocks no page covered yet | nothing: they were not deep enough |
 | has a parent that was never given | `eth_getBlockByNumber(cursor - 1)`, and the ends of the pages before while the hash differs |
-| is below the last page saved | `eth_getBlockByNumber` for the oldest page: another hash, and it is another chain. The same one, and the last page is asked for after 250 ms, 500 ms, then each second, for 60 seconds: the node is behind |
+| is below the last page saved | `eth_getBlockByNumber` for the first block that was read, then for the page after it: another hash, and it is another chain. The same one, and the last page is asked for after 250 ms, 500 ms, then each second, for 60 seconds: the node is behind |
 | was replaced before its block was read | `eth_getBlockByNumber(n)` after the node refused the block: another hash, so no page |
 | has a block the node that was asked does not have yet | `eth_getBlockByNumber(n)` after the refusal: the same hash, so its logs are asked for again after 250 ms, 500 ms, then each second, for 60 seconds. None at that height is waited for as long |
 

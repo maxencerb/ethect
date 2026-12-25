@@ -267,10 +267,17 @@ export const reading = (
         const [oldest, last] = [ends[0]!, ends.at(-1)!];
         const now = yield* byNumber(last.number);
         if (now !== undefined) return now;
+        const isNew = (head: Block.Head | undefined) =>
+          head !== undefined && ends.every(({ hash }) => hash !== head.hash);
         const below = yield* arrived(oldest.number);
-        const isOther = below !== undefined && ends.every(({ hash }) => hash !== below.hash);
+        const isOther = isNew(below);
         const from = startOver();
         if (isOther && (from === undefined || from === first)) return undefined;
+        // two chains may have the first block of all in common: the end after it says so then
+        const second = ends[1];
+        if (from === first && second !== undefined && isNew(yield* byNumber(second.number))) {
+          return undefined;
+        }
         const came = below === undefined ? undefined : yield* arrived(last.number);
         if (came !== undefined || isOther) return came;
         return yield* isBehind(`${names.last} ${last.number}`);
