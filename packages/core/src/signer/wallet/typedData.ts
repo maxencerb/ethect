@@ -21,22 +21,42 @@ export const chainOf = ({ domain }: TypedData): number | undefined => {
 };
 
 /**
+ * How many values the text has at most: some 10 MB of it. JSON writes an object in each place it
+ * is in, and the digest reads it once: 60 arrays, each twice in the next, would be 2^60 of them.
+ */
+const MOST = 2 ** 20;
+
+/** Counts values, and throws past the most there are. */
+const counter = () => {
+  let values = 0;
+  return () => {
+    if (++values > MOST) throw new Error(`There are more than ${MOST} values`);
+  };
+};
+
+/**
  * A value of `type` as a wallet is given it: every address in it in its EIP-55
  * form, as every address is written, and the rest as it is. The value is one
  * the digest took, so it ends, and each of its addresses is valid.
  */
-const written = (types: Types, type: string, value: unknown): unknown => {
+const written = (
+  types: Types,
+  type: string,
+  value: unknown,
+  count: ReturnType<typeof counter>,
+): unknown => {
+  count();
   if (Object.hasOwn(types, type)) {
     if (!Predicate.isReadonlyObject(value)) return value;
     const struct: Record<string, unknown> = { ...value };
     for (const { name, type: of } of types[type]!) {
-      if (Object.hasOwn(value, name)) struct[name] = written(types, of, value[name]);
+      if (Object.hasOwn(value, name)) struct[name] = written(types, of, value[name], count);
     }
     return struct;
   }
   const of = ARRAY_REGEXP.exec(type)?.[1];
   if (of !== undefined) {
-    return Array.isArray(value) ? value.map((item) => written(types, of, item)) : value;
+    return Array.isArray(value) ? value.map((item) => written(types, of, item, count)) : value;
   }
   return type === "address" && Predicate.isString(value)
     ? Result.match(Address.makeResult(value), {
@@ -63,19 +83,26 @@ export const toJson = (data: TypedData): Result.Result<string, string> =>
       Result.try({
         try: () => {
           const { domain, message, primaryType, types } = data;
+          const read = counter();
+          const wrote = counter();
           const declared = Object.hasOwn(types, "EIP712Domain")
             ? types
             : { EIP712Domain: domainType(domain).fields, ...types };
           return JSON.stringify(
             {
-              domain: written(declared, "EIP712Domain", domain),
+              domain: written(declared, "EIP712Domain", domain, read),
               // typed data whose primary type is the domain hashes no message
               message:
-                primaryType === "EIP712Domain" ? message : written(declared, primaryType, message),
+                primaryType === "EIP712Domain"
+                  ? message
+                  : written(declared, primaryType, message, read),
               primaryType,
               types: declared,
             },
-            (_, value) => (typeof value === "bigint" ? value.toString() : value),
+            (_, value) => {
+              wrote(); // a field that the types do not declare is written, and was not read
+              return typeof value === "bigint" ? value.toString() : value;
+            },
           );
         },
         catch: () => "it cannot be written as JSON",

@@ -38,6 +38,22 @@ const fail = (message: string) => Result.fail(new TypedDataError({ message }));
 const refused = (problem: string, path = ""): Encoded => Result.fail({ path, problem });
 
 /**
+ * The same encoder, for structs and arrays: an object met again has the word it had. A value can
+ * hold one object in many places, which `structuredClone` keeps: 60 arrays, each twice in the next,
+ * would be followed 2^60 times.
+ */
+const once = (encode: Encoder): Encoder => {
+  const words = new Map<unknown, Encoded>();
+  return (value, depth) => {
+    const known = words.get(value);
+    if (known !== undefined) return known;
+    const word = encode(value, depth);
+    if (Result.isSuccess(word)) words.set(value, word);
+    return word;
+  };
+};
+
+/**
  * Hashes values of the declared types.
  *
  * It stops at the first value that is refused: one that contains itself twice would be followed
@@ -51,9 +67,9 @@ const hasher = (types: Types) => {
     const known = encoders.get(type);
     if (known !== undefined) return known;
     const made = Object.hasOwn(types, type)
-      ? structOf(type)
+      ? once(structOf(type))
       : ARRAY_REGEXP.test(type)
-        ? arrayOf(type)
+        ? once(arrayOf(type))
         : elementaryOf(type);
     encoders.set(type, made);
     return made;
