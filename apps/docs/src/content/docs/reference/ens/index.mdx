@@ -217,7 +217,7 @@ And it is bounded:
 | --- | --- |
 | a gateway's URL | `https`, with a domain name. An IP address, or a name with no dot, only when [`hosts`](#only-some-gateways) names it |
 | redirects | none is followed. The message names the host it leads to |
-| requests on their way at once, for all the lookups of the layer | 16 |
+| requests on their way at once, for all the lookups of the layer | 16. A request that the server stopped, as Cloudflare Workers do with a visitor that is gone, counts for 10 seconds |
 | lookups a read follows one after the other | 4 |
 | requests one lookup makes, whatever it is told to ask | 256 |
 | time a gateway has to answer, its body included | 10 seconds |
