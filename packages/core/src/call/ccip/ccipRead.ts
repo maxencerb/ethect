@@ -1,5 +1,4 @@
 import { Effect, Layer, Result } from "effect";
-import * as HttpClient from "effect/http/HttpClient";
 import * as Revert from "../../contract/Revert.ts";
 import { servers } from "../../internal/http.ts";
 import { TransportError } from "../../errors/TransportError.ts";
@@ -35,7 +34,6 @@ type Answer = Result.Result<Hex.Hex, Revert.Unknown>;
  * ```ts
  * const Reads = Call.ccipRead({ hosts: ["prices.example.com"] }).pipe(
  *   Layer.provideMerge(Transport.layer(mainnet)),
- *   Layer.provide(FetchHttpClient.layer),
  * )
  * ```
  *
@@ -45,20 +43,20 @@ type Answer = Result.Result<Hex.Hex, Revert.Unknown>;
  * others have their values.
  *
  * ```text
- * service   gives Call.Reader; needs Call.Reader, the reader it wraps, and HttpClient
+ * service   gives Call.Reader; needs Call.Reader, the reader it wraps
  * RPC       what the reader sends, and once more per lookup, for the call back. Four lookups a
  *           read at most
- * HTTP      GET or POST to the URLs the contract names, in order, until one answers
+ * HTTP      GET or POST to the URLs the contract names, in order, until one answers: with the
+ *           `fetch` of the platform
  * ```
  */
 export const ccipRead = (
   options: Call.CcipRead = {},
-): Layer.Layer<Call.Reader, never, Call.Reader | HttpClient.HttpClient> =>
+): Layer.Layer<Call.Reader, never, Call.Reader> =>
   Layer.effect(Reader)(
     Effect.gen(function* () {
       const inner = yield* Reader;
-      const client = yield* HttpClient.HttpClient;
-      const { follow } = following(inner, yield* servers(client, options.hosts));
+      const { follow } = following(inner, yield* servers(options.hosts));
 
       const call: Call.Reader["call"] = (request) =>
         Effect.catchTag(inner.call(request), "RevertUnknown", (revert) =>

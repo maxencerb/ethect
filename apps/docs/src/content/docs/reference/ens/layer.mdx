@@ -166,13 +166,12 @@ const Names = Ens.layer({
 
 ## Returns
 
-`Layer<Ens.Ens, never, Transport.Transport | Call.Reader | HttpClient>`
+`Layer<Ens.Ens, never, Transport.Transport | Call.Reader>`
 
 A layer that provides [the service](/reference/ens/#the-service). It needs a
-[`Transport`](/reference/transport/), which becomes the transport of the names, a
-[`Call.Reader`](/reference/call/reader/), which reads them, and Effect's `HttpClient`, which
-the gateways of offchain names and the metadata of NFT avatars are asked with.
-[`Transport.layer`](/reference/transport/layer/) gives the first two, and so does
+[`Transport`](/reference/transport/), which becomes the transport of the names, and a
+[`Call.Reader`](/reference/call/reader/), which reads them.
+[`Transport.layer`](/reference/transport/layer/) gives the two, and so does
 [`Transport.fromChains`](/reference/transport/chains/#fromchains) beside `Transport.chains`. `Ens.layer`
 itself cannot fail to be built.
 
@@ -235,8 +234,9 @@ metadata is followed only without `hosts`: Arweave's gateway answers with one.
 
 <Trace />
 
-Two services are asked: the [`Transport`](/reference/transport/) the layer was given, through
-[`Call.Reader`](/reference/call/reader/), and the `HttpClient`.
+The [`Transport`](/reference/transport/) the layer was given is asked, through
+[`Call.Reader`](/reference/call/reader/). The gateways of offchain names and the metadata of NFT
+avatars are asked with the `fetch` of the platform.
 
 <Requests>
   <Phase when="`Ens.layer(options)`">
@@ -246,13 +246,13 @@ Two services are asked: the [`Transport`](/reference/transport/) the layer was g
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data }, "latest")'>through the `Transport`</Request>
   </Phase>
   <Phase when="an offchain name">
-    <Request to="other" label="HttpClient" method="GET or POST">to the gateway the name's resolver names</Request>
+    <Request to="other" label="fetch" method="GET or POST">to the gateway the name's resolver names</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: resolver, data: the call back }, "latest")'>through the `Transport`</Request>
   </Phase>
   <Phase when="an avatar that is an NFT">
     <Request to="node" label="Transport" method="eth_chainId">once if the transport has no known chain</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: the contract of the token, data }, "latest")'>through the `Transport`</Request>
-    <Request to="other" label="HttpClient" method="GET">of the token's metadata</Request>
+    <Request to="other" label="fetch" method="GET">of the token's metadata</Request>
   </Phase>
 </Requests>
 

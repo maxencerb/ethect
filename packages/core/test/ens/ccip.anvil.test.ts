@@ -94,11 +94,8 @@ anvil("offchain lookups on a node", (it) => {
           headers: undefined,
         },
       );
-      // what the client says of the body, and nothing of the program
-      assert.deepStrictEqual(Object.keys(request!.headers).toSorted(), [
-        "content-length",
-        "content-type",
-      ]);
+      // what the body is, and nothing of the program
+      assert.deepStrictEqual(Object.keys(request!.headers), ["content-type"]);
     }),
   );
 

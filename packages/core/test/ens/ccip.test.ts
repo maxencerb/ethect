@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Redacted } from "effect";
-import { FetchHttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   decodeAbiParameters,
@@ -273,13 +273,10 @@ describe("an offchain lookup", () => {
       yield* Effect.provide(Ens.text("a.eth", "url"), ens.layer).pipe(
         Effect.withSpan("the program"),
       );
-      // the same client, asked by the program itself in a span, says which trace it is in
-      yield* http.client
-        .execute(HttpClientRequest.get("https://elsewhere.test"))
-        .pipe(Effect.withSpan("the program"));
-      const [ours, theirs] = http.requests;
-      assert.deepStrictEqual(ours!.headers, {});
-      assert.containsAllKeys(theirs!.headers, ["traceparent", "b3"]);
+      assert.deepStrictEqual(
+        http.requests.map(({ headers }) => headers),
+        [{}],
+      );
     }),
   );
 });
@@ -321,29 +318,15 @@ describe("what fetch is told of a lookup", () => {
       return FakeHttp.json({ data: text("from elsewhere") });
     });
 
-  it.effect("no cookie and no redirect, whatever the client of the program says", () =>
+  it.effect("no cookie and no redirect", () =>
     Effect.gen(function* () {
       const asked: Array<RequestInit> = [];
-      const mine = {
-        credentials: "include",
-        redirect: "follow",
-        headers: { "x-app": "1" },
-      } as const;
-      const layer = FetchHttpClient.layer.pipe(
-        Layer.provide(redirecting(asked)),
-        Layer.provideMerge(Layer.succeed(FetchHttpClient.RequestInit)(mine)),
-      );
-      const ens = names(lookup(["https://gateway.test/{data}"]), { layer });
-      const error = yield* Ens.text("a.eth", "url").pipe(
-        Effect.provide(ens.layer),
-        Effect.provide(layer),
-        Effect.flip,
-      );
+      const ens = names(lookup(["https://gateway.test/{data}"]), { layer: redirecting(asked) });
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
       assert.deepStrictEqual(
         asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
         [{ credentials: "omit", redirect: "error" }],
       );
-      assert.notProperty(asked[0]!.headers, "x-app");
       assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
