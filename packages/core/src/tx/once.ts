@@ -93,6 +93,7 @@ import { besideSend, isUnsent } from "./unsent.ts";
 import { settled } from "./wait.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { knownOf } from "./wait/known.ts";
+import { placed } from "./wait/proof.ts";
 
 type Service = Once["Service"];
 type Needs = Sender | Transport.Transport;
@@ -437,10 +438,9 @@ const ownOf = Effect.fnUntraced(function* (
 ) {
   // a signer that signs here says the nonce. The fees of a wallet are its own
   if (pending._tag !== "Transactions" || pending.nonces === undefined) return;
-  const replacedBy = receipts.find(
-    ({ transactionHash }) => !pending.hashes.includes(transactionHash),
-  )?.transactionHash;
-  if (replacedBy === undefined) return;
+  const other = receipts.find(({ transactionHash }) => !pending.hashes.includes(transactionHash));
+  if (other === undefined) return;
+  const replacedBy = other.transactionHash;
   const taker = yield* ask(getTransactionByHash(replacedBy));
   if (taker === null) {
     return yield* new TransportError({
@@ -450,6 +450,8 @@ const ownOf = Effect.fnUntraced(function* (
   }
   const mark = "maxFeePerGas" in taker ? Mark.read(taker) : undefined;
   if (mark === undefined || mark === Mark.of(key)) return;
+  // a success is proven by nobody, and this one is a failure here: the calls are signed again
+  yield* placed(other);
   const reason = { _tag: "Replaced" } as const;
   const transaction = pending.hashes[0]!;
   return yield* new TxDropped({ reason, transaction, replacedBy, receipts: [] });

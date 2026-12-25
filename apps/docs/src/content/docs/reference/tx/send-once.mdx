@@ -305,7 +305,8 @@ somebody has to look.
 
 A payment was signed and never left. Another one, to the same person and of the same amount, may then take its
 nonce. The first one fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped), its key is free, and the
-next call pays it.
+next call pays it. When the chain does not have the block of the other one, after a reorg, nothing is over:
+the failure is a `Tx.Lost`, and the key stays.
 
 The fees say which payment a transaction is. When you give none, the last digits of both come from the key:
 
