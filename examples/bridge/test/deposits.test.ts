@@ -24,7 +24,9 @@ describe.concurrent("deposits", () => {
     const ether = await app.run(Call.balance(alice).pipe(Transport.on(l2)));
     expect(ether).toBe(10_001n * ETHER + ETHER / 2n);
   });
+});
 
+describe.runIf(process.env["NIGHT"]).concurrent("deposits, at night", () => {
   test("moves a token of 6 decimals, with an approval first", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await fill(app, l2.name, "USDC", "12.345678");
@@ -85,6 +87,7 @@ describe.concurrent("deposits", () => {
     await move(app, l2.name);
     await app.approve();
     await expect(step(app)).toContainText("Arrived");
+    await app.faster(10);
     // Its transaction is undone, and its nonce is used by another one.
     const { alice } = app.world.accounts;
     await app.run(
