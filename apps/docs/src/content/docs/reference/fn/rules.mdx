@@ -37,7 +37,7 @@ const needsApproval = (
 and its definition gives it no rule. To give a rule to a function inside its
 contract, so that `Token(USDC).allowance(…)` follows it, use
 [`Contract.rules`](/reference/contract/rules/). Every place a rule can go:
-[Give a function a rule](/guides/caching/#give-a-function-a-rule).
+[Which rule wins](/reference/call/caching/#which-rule-wins).
 
 ### A function that writes and leaves nothing behind
 
@@ -107,6 +107,8 @@ Fn.rules(Erc20.transfer, { cache: { timeToLive: 0 } });
 
 A rule is the `cache` of a [definition](/reference/fn/view/#definitioncache-optional), and takes
 what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup: the lookup is the read.
+It needs a version of `effect` where `Cache.makeWith` ends at once, as 4.2.2 does. On another, a read
+that keeps answers dies with a defect that says so.
 
 | `timeToLive` | What it means |
 | --- | --- |

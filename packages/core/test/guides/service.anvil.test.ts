@@ -39,8 +39,8 @@ anvil("guides/service", (it) => {
   it.effect("its methods need nothing, and fail with the error of the app", () =>
     Effect.gen(function* () {
       const { Savings, SavingsLive } = yield* programs<Guide>("guides/service", [
-        "Savings.ts",
-        "SavingsLive.ts",
+        "savings.ts",
+        "savings-live.ts",
       ]);
       const { alice, token, vault } = yield* setup;
       yield* Erc20(token).approve(vault, 1000n).pipe(Tx.send);

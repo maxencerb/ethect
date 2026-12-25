@@ -1,85 +1,45 @@
 ---
-title: Use a seed phrase
-description: Send from the accounts of a seed phrase, or mnemonic. Make a new phrase, check one a user types, and find the account of another wallet.
+title: Give a script its key
+description: Read a private key from the environment, from a file with a password, or from a seed phrase, or sign with a KMS. A key is never in a log.
 ---
 
-import { Phase, Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-Send from the accounts of a seed phrase, the mnemonic a wallet asks you to write down. One
-phrase holds as many accounts as you want. A path, such as `m/44'/60'/0'/0/0`, says which one.
+A script that sends needs a key. Each way below gives the same thing, a layer called `Key`, so you can change your
+mind later and nothing else moves. You need [`@ethect/core` and `effect`](/getting-started/installation/).
 
-```ts title="accounts.ts"
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Signer, Transport, Tx } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { Mnemonic } from "@ethect/core/mnemonic";
-import { english } from "@ethect/core/mnemonic/english";
+:::caution[A key is all of its account]
+Whoever reads it can take everything, for good. Give a script an account of its own, with what the job needs.
+:::
 
-// The phrase and the URL of the node are secrets:
-// both are read from the environment.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const phrase = yield* Mnemonic.make(
-      yield* Config.Redacted("MNEMONIC"),
-      english,
-    );
-    return Layer.merge(
-      Mnemonic.signer(phrase, { paths: [Mnemonic.path(0), Mnemonic.path(1)] }),
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+## 1. From the environment
 
-const program = Effect.gen(function* () {
-  const [first, second] = yield* Signer.accounts;
-  // The first account sends when nothing says: here, it funds the second.
-  yield* Tx.send({ to: second!, value: 10n ** 16n });
-  // `from` picks another one.
-  return yield* Tx.send({ to: first!, value: 10n ** 15n }, { from: second! });
-});
+```ts title="whoami.ts"
+import { Effect } from "effect";
+import { Signer } from "@ethect/core";
 
-const receipt = await program.pipe(Effect.provide(Script), Effect.runPromise);
+const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const program = Signer.address.pipe(Effect.provide(Key));
+console.log(await Effect.runPromise(program));
 ```
 
-- **The phrase is every key.** Whoever reads it has all its accounts, for good. Keep it in a
-  secret store, or in a `.env` that git ignores, never in the code. On a local node use anvil's
-  own phrase, `test test test test test test test test test test test junk`. It is public: send
-  nothing real to it.
-- **`Mnemonic.make`** checks the words before any key is derived. A phrase with a mistake stops
-  there. The failure gives the position of the wrong word, never the word.
-- **`Mnemonic.signer`** works wherever [`Signer.privateKey`](/reference/signer/private-key/)
-  does. It has one account per path.
-- **The word list is an import.** A program ships the languages it names: `english` is
-  6.6 kB gzipped, and there are [nine others](/reference/mnemonic/#the-word-lists).
+Put the key in a file that git ignores, and not in the command: a shell keeps its history.
 
-## Make a new phrase
-
-```ts title="new.ts"
-import { Console, Effect, Redacted } from "effect";
-import { Mnemonic } from "@ethect/core/mnemonic";
-import { english } from "@ethect/core/mnemonic/english";
-
-const create = Effect.gen(function* () {
-  const phrase = yield* Mnemonic.generate(english); // or { words: 24 }
-  // A phrase is a secret: logged as it is, it prints `<redacted:mnemonic>`.
-  // It is taken out here, once, for the person who writes it down.
-  yield* Console.log(Redacted.value(phrase));
-  return phrase;
-});
+```sh
+echo .env >> .gitignore
+node --env-file=.env whoami.ts
 ```
 
-Run this on your own machine. In CI or on a server, what is printed stays in the logs.
+```text
+0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266
+```
 
-An account for a test or for one job needs no phrase:
-[`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey) is a new key.
+That is the account that pays. Check it before you send. In CI, the variable is a secret of the runner.
 
-## The key Foundry already keeps
+## 2. From a file with a password
 
-`cast wallet import deployer --interactive` puts a key in a file that a password opens. A script
-can take it from there, and no key is in the environment. [`Keystore.decrypt`](/reference/keystore/#decrypt)
-opens the file, and Effect reads it and asks for the password.
+`cast wallet import deployer --interactive` of Foundry keeps a key in a file that a password opens. The key is then in
+no variable. `npm install @effect/platform-node` reads the file and asks for the password.
 
 ```ts title="deployer.ts"
 import { NodeServices } from "@effect/platform-node";
@@ -87,62 +47,154 @@ import { Config, Effect, FileSystem, Layer } from "effect";
 import { Prompt } from "effect/cli";
 import { Keystore, Signer } from "@ethect/core";
 
-// The signer of the script, from a file.
-export const Deployer = Layer.unwrap(
+// KEYSTORE is the full path of the file: /home/you/.foundry/keystores/deployer
+export const Key = Layer.unwrap(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const home = yield* Config.String("HOME");
-    const file = yield* fs.readFileString(
-      `${home}/.foundry/keystores/deployer`,
-    );
+    const file = yield* fs.readFileString(yield* Config.String("KEYSTORE"));
     const password = yield* Prompt.run(
-      Prompt.Password({ message: "Password of deployer" }),
+      Prompt.Password({ message: "Password" }),
     );
-    const key = yield* Keystore.decrypt(file, password);
-    return Signer.privateKey(key);
+    return Signer.privateKey(yield* Keystore.decrypt(file, password));
   }),
 ).pipe(Layer.provide(NodeServices.layer));
 ```
 
-Give it to the script in place of the key of the environment:
+Files of geth and ethers open the same way. This prints the account, to check it before you send:
 
-```ts
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { Deployer } from "./deployer";
+```ts title="main.ts"
+import { Effect } from "effect";
+import { Signer } from "@ethect/core";
+import { Key } from "./deployer.ts"; // or "./phrase.ts", or "./treasury.ts"
 
-export const Script = Layer.merge(
-  Deployer,
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const program = Signer.address.pipe(Effect.provide(Key));
+console.log(await Effect.runPromise(program));
 ```
 
-A file of geth or of ethers opens the same way. A wrong password fails the layer with
-`KeystoreError`, before anything is sent: its `reason` is `WrongPassword`.
+```sh
+KEYSTORE=$HOME/.foundry/keystores/deployer node main.ts
+```
+
+An env file does not know `$HOME` or `~`: write the whole path there.
+
+## 3. From a seed phrase
+
+One phrase holds many accounts, and a path says which. `Mnemonic.path(0)` is the first one of MetaMask and Foundry.
+
+```ts title="phrase.ts"
+import { Config, Effect, Layer } from "effect";
+import { Mnemonic } from "@ethect/core/mnemonic";
+import { english } from "@ethect/core/mnemonic/english";
+
+export const Key = Layer.unwrap(
+  Effect.gen(function* () {
+    const words = yield* Config.Redacted("MNEMONIC");
+    const phrase = yield* Mnemonic.make(words, english);
+    return Mnemonic.signer(phrase, {
+      paths: [Mnemonic.path(0), Mnemonic.path(1)],
+    });
+  }),
+);
+```
+
+The first account sends, unless [`Tx.from`](/reference/tx/options/#from) names another. A Ledger uses
+[other paths](/reference/mnemonic/private-key/#which-account-is-at-which-path).
+
+## 4. From a KMS
+
+The KMS of AWS or Google holds the key and signs with it: your program never has it. It answers in a format called DER.
+`Signature.fromDer` reads a signature in that format. A public key is the last 65 bytes of its answer:
+
+```ts title="treasury.ts"
+import { Effect, Layer } from "effect";
+import { Address, Hex, Signature, Signer } from "@ethect/core";
+
+/** Your client of the KMS, for one key. */
+declare const kms: {
+  publicKey(): Promise<Uint8Array>;
+  sign(digest: Uint8Array): Promise<Uint8Array>;
+};
+
+const sign = (digest: Hex.Hex) =>
+  Hex.toBytes(digest).pipe(
+    Effect.flatMap((bytes) => Effect.tryPromise(() => kms.sign(bytes))),
+    Effect.flatMap(Signature.fromDer),
+    Effect.mapError(
+      () =>
+        new Signer.Error({
+          reason: { _tag: "Disconnected" },
+          message: "The KMS did not sign",
+        }),
+    ),
+  );
+
+export const Key = Layer.unwrap(
+  Effect.gen(function* () {
+    const der = yield* Effect.tryPromise(() => kms.publicKey());
+    const address = yield* Address.fromPublicKey(Hex.fromBytes(der.slice(-65)));
+    return Signer.fromSign({ address, sign });
+  }),
+);
+```
+
+Create the key on the curve `secp256k1`. Any other fails here, before anything is signed.
+
+## Which one
+
+| | Take it for | Who can read the key |
+| --- | --- | --- |
+| Environment | CI, a server, a first try | your program, and who sees its variables |
+| File | a person who runs a script by hand | your program, once the password is typed |
+| Seed phrase | several accounts from one secret | your program: it has every account |
+| KMS | an account that holds real money | nobody |
+
+## What keeps it out of the logs
+
+A key is a `Redacted` of Effect. It prints as `<redacted>`, in a log, in JSON and in a failure, and only
+`Redacted.value` opens it. `Signer.privateKey` does that for the time of a signature.
+
+```ts
+import { Config, Effect } from "effect";
+import { Signer } from "@ethect/core";
+
+const Key = Effect.gen(function* () {
+  const key = yield* Config.Redacted("PRIVATE_KEY");
+  yield* Effect.log(key); // <redacted>
+  return Signer.privateKey(key);
+});
+
+// @ts-expect-error a key that is a string does not compile
+Signer.privateKey("0xac09…");
+```
+
+It protects nothing outside of your program: a shell, a `.env` that is committed, or a runner that prints its
+variables.
+
+## When it fails
+
+Nothing is sent: the layer fails before the program starts.
+
+| Failure | What happened |
+| --- | --- |
+| `SignerError`, reason `MissingKey` | the variable is not set, or is empty. The message names it |
+| `SignerError`, reason `InvalidKey` | what is there is no key. The message does not repeat it |
+| `ConfigError` | `MNEMONIC` or `KEYSTORE` is not set. The message names it |
+| `PlatformError`, reason `NotFound` | there is no file at `KEYSTORE` |
+| `KeystoreError` | `WrongPassword`, or the file is no keystore |
+| `MnemonicError` | "Word 3 of 12 is not in the English word list". The word itself is not shown |
 
 ## Under the hood
 
+From twelve words to two accounts that send, and what a wrong word stops:
+
 <Trace />
 
-Nothing about the phrase is sent anywhere. Keys are derived and used in your program. The node
-sees addresses and signed bytes.
+Nothing about a phrase or a key is sent anywhere: [`Signer.privateKey`](/reference/signer/private-key/#under-the-hood)
+signs in your program.
 
-<Requests>
-  <Phase when="building `Mnemonic.signer`">
-    <Request to="program">the words are looked up and their checksum compared</Request>
-    <Request to="program">the seed is made, about 5 ms, then a key per path</Request>
-  </Phase>
-  <Phase when="each `Tx.send`">
-    <Request to="node" method="eth_getBlockByNumber, eth_maxPriorityFeePerGas, eth_estimateGas">the fees and the gas, unless they are set</Request>
-    <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time for each account: then its own counter is the truth</Request>
-    <Request to="program">the key of `from` signs, here</Request>
-    <Request to="node" method="eth_sendRawTransaction" gives="a hash">the signed bytes</Request>
-    <Request to="node" method="eth_getTransactionReceipt">until the transaction is in a block</Request>
-  </Phase>
-</Requests>
+## Next
 
-See [`Mnemonic.signer`](/reference/mnemonic/signer/) for every option,
-[`Mnemonic.privateKey`](/reference/mnemonic/private-key/) for the key alone, and
-[Send transactions](/guides/transactions/) for what comes after.
+- [Send a transaction](/guides/transactions/): what to do with `Key`
+- [`Mnemonic.generate`](/reference/mnemonic/generate/) and
+  [`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey): make a new one
+- [`SignOnly`](/reference/sign-only/): a key that signs, in a program that must not send

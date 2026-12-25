@@ -30,6 +30,12 @@ export const redirects = {
   "reference/fn/decode": "reference/fn/decode-output",
   "reference/fn/encode": "reference/fn/encode-call",
   "reference/fn/is": "reference/fn/is-fn",
+  "reference/signing": "reference/sign-only",
+  "reference/signing/connected": "reference/sign-only/connected",
+  "reference/signing/from-sign": "reference/sign-only/from-sign",
+  "reference/signing/make": "reference/sign-only/make",
+  "reference/signing/private-key": "reference/sign-only/private-key",
+  "reference/signing/wallet": "reference/sign-only/wallet",
 };
 
 /** @param {URL} file */

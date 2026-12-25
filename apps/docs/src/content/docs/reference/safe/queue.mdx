@@ -62,8 +62,12 @@ proposed or looked for.
 
 - **The key goes to `https://api.safe.global` only**, and is never written: in no failure, no log and no
   span.
+- **A page that is left open asks.** [`Safe.changes`](/reference/safe/status/#changes) makes 240 requests an hour by
+  default for each transaction it follows, and 60 with an `interval` of a minute.
+- **What was executed is in the queue no more.** For the payments of last week, read the `Transfer`
+  [events](/reference/ev/logs/) of the token.
 - **In a page, do not set the key.** Whatever is in a page is public. Give [`SafeQueue.at`](#at) a route
-  of your server that adds it, such as [`server.ts`](/guides/send-from-a-safe/#in-a-page).
+  of your server that adds it, such as [`server.ts`](#in-a-page).
 
 ## at
 
@@ -100,6 +104,43 @@ absolute.
 - **A header and a secret URL are never written**: in no failure, no log and no span.
 - **Safe's Transaction Service is another one**, with one address for each chain, and `SafeQueue.at` does
   not speak to it. If it is the only one you run, write [a queue of your own](#a-queue-of-your-own).
+
+### In a page
+
+Whatever is in a page is public, so the API key of Safe's service stays on your server. The page asks a route of yours,
+with `SafeQueue.at("/safe")`, and the route adds the key:
+
+```ts title="server.ts"
+// Any server that takes a `Request` and
+// gives a `Response`: the route is /safe/*
+const QUEUE = "https://api.safe.global/queue";
+const TRANSACTIONS = "/api/v1/multisig-transactions";
+
+export async function safeQueue(
+  request: Request,
+  apiKey: string,
+): Promise<Response> {
+  const { pathname, search } = new URL(request.url);
+  const path = pathname.replace(/^\/safe/, "");
+  if (!path.startsWith(TRANSACTIONS))
+    return new Response(null, { status: 404 });
+  // Check your own session here first: every request counts for your key.
+  const answer = await fetch(`${QUEUE}${path}${search}`, {
+    method: request.method,
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      "content-type": "application/json",
+    },
+    ...(request.method === "POST" && { body: await request.text() }),
+  });
+  // how long to wait after a 429
+  const reset = answer.headers.get("x-ratelimit-reset");
+  return new Response(answer.body, {
+    status: answer.status,
+    headers: reset === null ? {} : { "x-ratelimit-reset": reset },
+  });
+}
+```
 
 ## stored
 

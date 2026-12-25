@@ -23,7 +23,7 @@ const Payer = Layer.merge(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
-  const to = yield* Address.make("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+  const to = yield* Address.make("0x…"); // who is paid
   const receipt = yield* Tx.send({ to, value: Amount.ether / 1_000n });
   yield* Effect.log(`paid in block ${receipt.blockNumber}`);
 
@@ -164,8 +164,8 @@ const pay = <A, E>(call: Call.Call<A, E>) =>
   });
 ```
 
-[Send once, never twice](/guides/send-once/) says what to keep, and when it is safe to ask for a
-signature again. What the signer does with a send that was cut is in
+[Never pay twice](/guides/send-once/) gives each payment a key, so that asking again signs nothing.
+What the signer does with a send that was cut is in
 [its nonces](/reference/signer/nonces/#a-send-that-is-cut).
 
 ## Returns

@@ -26,9 +26,7 @@ const chainId = await Eth.chainId().pipe(
 // 31337, and the node is gone when the promise settles
 ```
 
-When a test reads a function with a rule, `Erc20.decimals` for one, or deploys twice at one
-address, give each test a memory of its own: see
-[What a test keeps](/guides/testing/#what-a-test-keeps).
+Tests that share a node, or deploy at one address: see [What a test keeps](#what-a-test-keeps).
 
 ## Functions
 
@@ -235,6 +233,30 @@ few requests put it back.
   script that reuses nodes does not end by itself.
 - **anvil 1.9 to 1.11** was checked. The node is known by what it logs: one that logs nothing is
   replaced after two seconds.
+
+## What a test keeps
+
+Two tests that deploy on a fresh node get the same address: the same deployer, the same nonce. The
+`decimals` that one of them read is not given to the other, since a memory belongs to its transport here.
+
+- **Only a function with a [rule](/reference/fn/rules/) is kept**: `Erc20.decimals`, `symbol` and `name` have
+  one. A `balanceOf` is asked at each read.
+- **`Call.caching(false)`** beside the transport turns the cache off for a test.
+- **A test that changes the chain under a token**, with [`Anvil.setCode`](/rpc/anvil/state/) or
+  [`Anvil.reset`](/rpc/anvil/fork/), still reads what it kept: pipe
+  [`Call.fresh`](/reference/call/options/#fresh) on that read.
+- **`mainnet.pipe(Transport.http(url))` shares the memory of mainnet**, also when `url` is a fork. Use
+  `AnvilNode.http(mainnet)`, or [`Call.caching({ shared: false })`](/reference/call/caching/#where-a-memory-lives).
+- **A test of the memory itself** gives its own `Call.caching({})`, and counts the requests.
+
+## The time of a test
+
+| A test | Does |
+| --- | --- |
+| with a node | keeps the real clock, with `excludeTestServices: true` of `@effect/vitest`. A node is a process: under a test clock its answers never arrive |
+| that mines its own blocks | sets [`Block.Interval`](/reference/block/), `Effect.provideService(Block.Interval, "10 millis")`. Over HTTP a new block is looked for every four seconds at first |
+| with no node | runs under the test clock. A `window` given to `Call.batching` waits for `TestClock.adjust` |
+| that sends with the JSON-RPC methods | uses `Eth.sendTransactionSync`. `eth_sendTransaction` answers before the block is mined |
 
 ## Unlike a public chain
 

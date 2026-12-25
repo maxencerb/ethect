@@ -12,9 +12,9 @@ import { announcing } from "../wallets/app.ts";
 import { asked, type Ethect, ethect, eventually, last, reasonOf } from "./ethect.ts";
 import { server } from "./visitors.ts";
 
-// The guide `guides/ssr`, run without React and without a browser: its `ethect.tsx`, which is the
-// file of the picker, its `page.tsx` and its `server.ts`, as the page has them. The
-// wallet is a `TestWallet` over the anvil of the harness, and `document` is a cookie jar.
+// What `guides/ssr` says of the cookie and of the wallet, over several visits, without React: the files
+// of the page are run by `ssr.test.tsx`. The wallet is a `TestWallet` over the anvil of the harness,
+// and `document` is a cookie jar. Then a server of two chains, `visitors.ts`, on nodes that answer.
 //
 // A test runs in Node, where there is no `window`: `Wallets.browser` is here what it is on a
 // server.
@@ -52,9 +52,9 @@ const loaded = (
   reconnectTimeout?: "100 millis",
 ) => ethect(wallets, { document, ...(reconnectTimeout && { reconnectTimeout }) });
 
-// --- `page.tsx` ----------------------------------------------------------------------------
+// --- what a page shows ----------------------------------------------------------------------------
 
-/** What `Account` shows for a state: the text of its paragraph. */
+/** What it shows for a state. */
 const shown = (connection: Connection.State) => {
   switch (connection._tag) {
     case "Connected": // the wallet says so
@@ -67,7 +67,7 @@ const shown = (connection: Connection.State) => {
 };
 
 /**
- * `Page`, on the server: what `Account` renders with first, there and in the browser.
+ * What a page renders with first, on the server and in the browser.
  * `cookies` is the `Cookie` header of the request, or `null` when it has none.
  */
 const initialOf = (cookies: string | null) => Connection.fromCookie(cookies);
@@ -79,13 +79,13 @@ const requestOf = (cookies: string | undefined) =>
     cookies === undefined ? {} : { headers: { cookie: cookies } },
   );
 
-/** `Account`, mounted in a browser: every render of it, as text. */
+/** The page in a browser: every render of it, as text. */
 const account = (app: Ethect, initial: Connection.State) => {
   const connection = app.useConnection(initial);
   return { connection, texts: () => connection.renders.map(shown) };
 };
 
-// --- `server.ts` -----------------------------------------------------------------------------
+// --- `visitors.ts` -----------------------------------------------------------------------------
 
 /** Every request of a server, by the node it goes to. */
 type Sent = Array<{ readonly url: string; readonly method: string }>;
@@ -170,7 +170,7 @@ anvil("guide: render on the server", (it) => {
       const { alice, wallet, document } = yield* visited;
       const before = yield* asked(wallet);
 
-      // `Page`: the first render comes from the cookie alone.
+      // The first render comes from the cookie alone.
       const initial = initialOf(document.cookie);
       assert.deepStrictEqual(initial, {
         _tag: "Reconnecting",
@@ -382,7 +382,7 @@ anvil("guide: render on the server", (it) => {
     }),
   );
 
-  it.effect("server.ts: nodes for the life of the server, and a visitor for each request", () =>
+  it.effect("visitors.ts: nodes for the life of the server, and a visitor for each request", () =>
     Effect.gen(function* () {
       const [alice, bob] = TestSigner.accounts;
       const [one, two] = yield* Effect.all(

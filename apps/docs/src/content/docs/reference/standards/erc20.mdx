@@ -22,7 +22,7 @@ import { Address, Call, Erc20, Ev, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
@@ -169,9 +169,7 @@ answer, as OpenZeppelin's `SafeERC20` does.
 import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDT = Address.makeUnsafe("0xdAC17F958D2ee523a2206206994597C13D831ec7");
-const SPENDER = Address.makeUnsafe(
-  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-);
+const SPENDER = Address.makeUnsafe("0x…"); // the contract that takes them
 
 const approval = (me: Address.Address, amount: bigint) =>
   Tx.simulate(
@@ -211,9 +209,7 @@ import { Effect } from "effect";
 import { Address, Erc20, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const SPENDER = Address.makeUnsafe(
-  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-);
+const SPENDER = Address.makeUnsafe("0x…"); // the contract that takes them
 
 const approveOnce = (owner: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
@@ -326,7 +322,7 @@ export const App = Layer.merge(Transport.layer(mainnet), Caching).pipe(
 ```
 
 A test that deploys a token again at one address, on a chain of the same id, reads what was kept
-for the first one: see [Testing](/guides/testing/#what-a-test-keeps).
+for the first one: see [What a test keeps](/reference/testing/anvil-node/#what-a-test-keeps).
 
 ## Events
 

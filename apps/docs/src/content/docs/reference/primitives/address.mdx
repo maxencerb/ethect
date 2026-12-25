@@ -501,8 +501,27 @@ The messages of ethect:
   does not show to what is copied: a space of no width, `U+200B`, or one that does not break,
   `U+00A0`. The Cyrillic “а” looks like the letter a, and is given as `“а” (U+0430)`.
 - **Spaces around it are not taken off.** Trim what a person typed before you give it to `make`.
-- **An address copied from Safe\{Wallet}** has its chain before it, `eth:0x…`:
-  [An app inside Safe\{Wallet}](/guides/inside-a-safe/#an-address-copied-from-safewallet) reads it.
+- **An address copied from Safe\{Wallet}** has the short name of its chain before it, `eth:0x…`. Check the name, and take
+  it off:
+
+  ```ts
+  import { Result } from "effect";
+  import { Address } from "@ethect/core";
+
+  /**
+   * What a person pasted, for an app on Ethereum.
+   * A failure has a `message` to show.
+   */
+  export const pasted = (text: string) => {
+    const [address = "", chain = "eth"] = text.trim().split(":").toReversed();
+    if (chain !== "eth")
+      return Result.fail({
+        message: `This address is for the network "${chain}"`,
+      });
+    return Address.makeResult(address);
+  };
+  ```
+
 - [`Address.schema`](#schema) refuses the same texts with a `SchemaError`, whose message has these
   words.
 

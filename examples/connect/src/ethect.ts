@@ -1,7 +1,7 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { SafeApp } from "@ethect/core/safe";
@@ -54,9 +54,7 @@ const Every = Wallets.all([
 ]);
 
 /** The page has all of these, and signs with the wallet that is connected, also after a reload. */
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Every),
+const App = Connection.page({ wallets: Every }).pipe(
   Layer.provideMerge(Remote),
   Layer.provideMerge(Network),
   Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),

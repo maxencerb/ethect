@@ -79,7 +79,7 @@ export const metamask: Extension = {
   differs: {
     capabilities: {
       because:
-        "The first batch asks the user to upgrade their account. The wallet names only the chains it batches on.",
+        "The first batch asks the user to upgrade their account. It says `atomic` for the chains it batches on, and for no other.",
       facts: { atomic: "ready", names: ["atomic", "auxiliaryFunds"], everyChain: false },
     },
     batchReverts: {

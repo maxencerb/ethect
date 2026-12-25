@@ -1,209 +1,219 @@
 ---
-title: Send fast
-description: A bot that reacts to a block with a transaction in the next one. Set every field so that a send is one request, sign everything first, and send through a relay.
+title: Land in the next block
+description: A bot that answers each new block with a transaction in the next one. Every field is set ahead, so that a send is one request.
 ---
 
-import { Phase, Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-A bot that sees a block and has its transaction in the next one. Each new block is the
-trigger, and sending is one request.
+A bot that sees a block, and has its transaction in the next one. You need [`@ethect/core` and `effect`](/getting-started/installation/). To try it for
+free, you need [Foundry](https://getfoundry.sh); to run it for real, a node with a `wss://` URL and a key with ether.
+
+## 1. Define
+
+The contract keeps a number, and when it was written:
+
+```solidity title="Oracle.sol"
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.0;
+
+contract Oracle {
+    uint256 public value;
+    uint256 public updatedAt;
+
+    // For a try: anybody can call it.
+    function set(uint256 next) external {
+        value = next;
+        updatedAt = block.timestamp;
+    }
+}
+```
+
+When you leave a field out, the signer asks the node for it before it signs. With the gas and the fees set, it asks
+nothing:
+
+```ts title="oracle.ts"
+import { Abi, Address, Amount } from "@ethect/core";
+
+const Oracle = Abi.parse([
+  "function set(uint256 next)",
+  "function updatedAt() view returns (uint256)",
+]);
+
+// Your contract. A new anvil puts its first one here.
+export const oracle = Oracle(
+  Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
+);
+
+export const fields = {
+  gas: 80_000n, // the first write takes 65,831, and the next ones 31,631
+  maxFeePerGas: 50n * Amount.gwei, // the most you pay per gas, tip included
+  maxPriorityFeePerGas: 2n * Amount.gwei, // the tip
+};
+```
+
+One send costs `gas * maxFeePerGas` at most: here 0.004 ether, or 29 ether in a day of blocks.
+
+## 2. Write the program
+
+`Tx.submit` signs and sends, and does not wait. With the gas set, nobody checked the call either: what was sent can
+still revert. This looks at it, beside the bot:
+
+```ts title="follow.ts"
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+
+/** Says what became of a transaction. The bot does not wait for it. */
+export const follow = (pending: Tx.Pending) =>
+  Tx.wait(pending, { timeout: "2 minutes" }).pipe(
+    Effect.matchEffect({
+      onSuccess: ([receipt]) => Effect.log(`mined in ${receipt?.blockNumber}`),
+      onFailure: (error) =>
+        Effect.logWarning(`${error._tag}: ${error.message}`),
+    }),
+    Effect.forkDetach,
+  );
+```
+
+`Block.refresh` runs an effect at each new block:
 
 ```ts title="bot.ts"
-import { Effect, Layer, Result, Stream } from "effect";
+import { Effect, Result, Stream } from "effect";
+import { Block, Tx } from "@ethect/core";
+import { follow } from "./follow.ts";
+import { fields, oracle } from "./oracle.ts";
+
+const update = Block.refresh((head) =>
+  Effect.gen(function* () {
+    const pending = yield* Tx.submit(oracle.set(head.number), { fields });
+    yield* follow(pending);
+    return `block ${head.number}: sent ${Tx.id(pending)}`;
+  }),
+);
+
+export const bot = update.pipe(
+  Stream.runForEach(
+    Result.match({
+      onSuccess: (line) => Effect.log(line),
+      // the bot goes on: the next block is another try
+      onFailure: (error) =>
+        Effect.logWarning(`${error._tag}: ${error.message}`),
+    }),
+  ),
+);
+```
+
+After a node was away, the same block can come twice. Send what is safe to send twice, as here, or
+[compare its hash](/reference/block/#refresh).
+
+## 3. Wire it
+
+Over a WebSocket the node pushes its blocks:
+
+```ts title="main.ts"
+import { Effect, Layer } from "effect";
 import { Socket } from "effect/socket";
-import {
-  Abi,
-  Address,
-  Block,
-  Fn,
-  type Hash,
-  Signer,
-  Transport,
-  Tx,
-  type _,
-} from "@ethect/core";
+import { Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
+import { bot } from "./bot.ts";
 
-// function set(uint256 next): what the bot writes
-// at every block, and the contract it is on
-const set = Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256] });
-const ORACLE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
-
-// A WebSocket pushes each new block.
-// The key signs here, and counts its own nonces.
-const Bot = Layer.merge(
+const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
-// Every field set: nothing is estimated.
-// After the first send, nothing is asked.
-const fields = {
-  gas: 60_000n,
-  maxFeePerGas: 50n * 10n ** 9n, // the most you pay per gas, base fee included
-  maxPriorityFeePerGas: 2n * 10n ** 9n,
-};
-
-let sentAt: Hash.Hash | undefined;
-
-// From the second block on, one request: eth_sendRawTransaction.
-const bot = Block.refresh((head) =>
-  Effect.gen(function* () {
-    // the same block may come again after a failure: send once for it
-    if (head.hash === sentAt) return head.number;
-    sentAt = head.hash;
-    yield* Tx.submit(set(head.number).at(ORACLE), { fields });
-    return head.number;
-  }),
-).pipe(
-  Stream.runForEach(
-    Result.match({
-      onSuccess: (block) => Effect.log(`sent at block ${block}`),
-      // The bot goes on: the next block is another try.
-      onFailure: (error) => Effect.logWarning(error.message),
-    }),
-  ),
-);
-
-await bot.pipe(Effect.provide(Bot), Effect.runPromise);
+await bot.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-- **[`Block.refresh`](/reference/block/#refresh)** runs an effect at the latest block at once,
-  then at each new one. What each run ended with is a `Result`, a success or a failure, so one
-  send that fails does not stop the bot. `Stream.runForEach` is a `for await` loop over them.
-- **The same block can come twice.** When the node fails and is back before a new block, the
-  effect runs at its latest block again. The bot compares `head.hash`, so it sends once.
-- **`Tx.submit`** signs and sends, and does not wait for a receipt. `Tx.send` would hold the
-  bot until the transaction is mined. A script that needs the receipt gets it in one request, with
-  [`Tx.sync`](/reference/tx/sync/).
-- **`Bot`** is what the program runs with: a signer over your key, and a node. Both secrets
-  come from the environment.
+## Run it
 
-The bot here writes a number at every block. A keeper, an oracle or a liquidation has the
-same shape: read at `head`, decide, submit.
+Leave a node open in one terminal. It is the chain of `mainnet`, with a block every 2 seconds and no money in it:
 
-## Set every field
+```sh
+anvil --chain-id 1 --block-time 2
+```
 
-A field you leave out is asked of the node before the transaction is signed. Each one you
-set is a request less.
+In a second one, put the contract there, then start the bot. The key is the one of anvil's first account, which
+everybody has:
 
-| A send needs | Asked of the node | Not asked when |
-| --- | --- | --- |
-| the chain | `eth_chainId`, once per node | the transport was given for a chain, with [`Transport.layer`](/reference/transport/layer/) or under [`Transport.on`](/reference/transport/chains/#on) |
-| the fees | `eth_getBlockByNumber("latest")` and `eth_maxPriorityFeePerGas` | `maxFeePerGas` and `maxPriorityFeePerGas` are set |
-| the contract | `eth_getCode`, once per contract | it was called before, or the call is raw bytes: see below |
-| the gas | `eth_estimateGas`. For several calls, one `eth_simulateV1` | `gas` is set |
-| the nonce | `eth_getTransactionCount` | the fees and the gas are set, and the account sent before: the signer counts |
-| the send | `eth_sendRawTransaction` | never: it is the one request left |
+```sh
+PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+forge create Oracle.sol:Oracle --broadcast --private-key $PRIVATE_KEY
+WS_URL=ws://127.0.0.1:8545 PRIVATE_KEY=$PRIVATE_KEY node main.ts
+```
 
-With nothing set, a send is five requests, and seven the first time. With the gas and the fees
-set it is one, and four the first time.
+```text
+[07:22:10.149] INFO (#1): block 2: sent 0x5184b9815f4c2b8a48429b74c178fbe82845b0e8a4b09407e19fb2321cf883e0
+[07:22:11.676] INFO (#1): block 3: sent 0xaeadf4a7fd47c5189038c4590b25ff9a276d8714bdfc043d2f04e35d9167e4f8
+[07:22:11.677] INFO (#60): mined in 3
+[07:22:13.670] INFO (#1): block 4: sent 0xa6cd1b7d8065f522f1d24cd109391f2589df20aee7bf0a058cc3004232f5c55e
+[07:22:13.671] INFO (#92): mined in 4
+```
 
-- **`maxFeePerGas` is a cap, not a price.** You pay the base fee of the block plus your tip,
-  and never more than the cap. A cap below the base fee leaves the transaction
-  stuck: [speed it up, or cancel it](/reference/tx/speed-up/).
-- **Leave the nonce to the signer.** It counts without asking: see
-  [How nonces are managed](/guides/nonces/). With `Signer.Nonces.pipelined`, several sends of
-  one block leave together.
-- **Leave room in a gas limit you set.** It is used as it is. One that is left out is the
-  estimate and [a fifth more](/reference/tx/gas-margin/), and reads the latest block for it when
-  the fees are set.
-- **What the node forgot is found after a send.** Every ten seconds at most, the count is read
-  once the transaction is out: a reorg may have lost an earlier one, and yours waits behind it.
-  The signer [sends it again](/reference/signer/nonces/#what-the-node-forgets).
-- **The first send to a contract asks whether it is there.** If your first send has to be fast,
-  submit the bytes that `Call.encode(call)` gives: they are not checked.
-- **A gas limit that is set is not checked.** A call that would revert is no longer found
-  before it is sent: it is mined, reverts, and costs its gas.
+What block 2 triggered was mined in block 3. To run it for real, give the URL of your node, your key and your contract.
 
-## The trigger
+## Variations
 
-The blocks are those of [`Block.watch`](/reference/block/#watch), pushed over a WebSocket and
-polled over HTTP: the line is the same. A reorg
-is not hidden. Each block says what it follows, in `parentHash`:
+**Read, then decide.** Read at the block that woke the bot, by its hash: a reorg cannot change the answer.
 
-| The `parentHash` of a block is the hash of | The block | A bot |
-| --- | --- | --- |
-| the block given before it | is the next block | acts |
-| an earlier block that was given | starts a reorg: the blocks given after that one are replaced | acts again: what it sent in the replaced blocks may be gone |
-| no block that was given | came after blocks the bot skipped, or after a deep reorg | reads its state again before it acts |
+```ts title="when.ts"
+import { Effect } from "effect";
+import { Block, Call, Tx } from "@ethect/core";
+import { follow } from "./follow.ts";
+import { fields, oracle } from "./oracle.ts";
 
-- **Read at the block that triggered you.** A read piped into
-  [`Call.block({ blockHash: head.hash })`](/reference/call/options/#block) is the state your
-  transaction is decided on, whatever a reorg does next.
-- **A bot slower than the chain skips blocks.** When a run ends, the next one is at the newest
-  block. `Block.watch` gives every block, and would have it act on old ones.
-- **A node that goes away does not stop it.** It runs again at the newest block once the node is
-  back.
+export const update = Block.refresh((head) =>
+  Effect.gen(function* () {
+    const last = yield* oracle
+      .updatedAt()
+      .pipe(Call.block({ blockHash: head.hash }));
+    const age = head.timestamp - last;
+    if (age < 60n) return `block ${head.number}: ${age} s old`;
+    const pending = yield* Tx.submit(oracle.set(head.number), { fields });
+    yield* follow(pending);
+    return `block ${head.number}: sent ${Tx.id(pending)}`;
+  }),
+);
+```
 
-## Every signature first
-
-Two calls that depend on each other, such as an approval and a deposit, cannot be estimated
-one by one: the second fails until the first is mined. Measure both ahead of time, then sign
-and send them in a row.
+**Two calls that depend on each other.** The second cannot be measured before the first is mined. Measure both ahead,
+then send them in a row, one request each. They are two transactions: the second can land when the first reverted.
 
 ```ts title="both.ts"
 import { Effect } from "effect";
-import { type Address, type Call, Tx } from "@ethect/core";
+import { Tx, type Address, type Call } from "@ethect/core";
 
-type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
-type Fees = {
-  readonly maxFeePerGas: bigint;
-  readonly maxPriorityFeePerGas: bigint;
-};
+type Calls = ReadonlyArray<Call.Write<unknown, unknown>>;
 
-/**
- * Ahead of time: a gas limit for each call,
- * the second measured after the first.
- */
-export const measure = (calls: Calls, me: Address.Address) =>
+/** Ahead of time: a gas limit for each, the second measured after the first. */
+export const measure = (calls: Calls, from: Address.Address) =>
   Effect.map(
-    Tx.simulate(calls, { from: me, method: "simulateV1" }),
+    Tx.simulate(calls, { from, method: "simulateV1" }),
     ({ gas }) => gas,
   );
 
-/**
- * When it matters: all are signed and sent,
- * with nonces in a row. One request per call.
- */
-export const fire = (calls: Calls, gas: ReadonlyArray<bigint>, fees: Fees) =>
+/** When it matters. */
+export const fire = (
+  calls: Calls,
+  gas: ReadonlyArray<bigint>,
+  fees: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
+) =>
   Tx.submit(calls, { fields: gas.map((limit) => ({ ...fees, gas: limit })) });
 ```
 
-`fire` is one request per call, and gives one hash per call.
-[`Tx.wait`](/reference/tx/wait/) gives the receipts afterwards, for all of them at once. Left
-to `Tx.send(calls)`, the same two calls take four requests more: two for the fees, the count of the
-account, and one `eth_simulateV1`. The two transactions are not atomic: the second can be mined
-when the first reverted.
-
-## A limit
-
-With every field set, the most one send costs is `gas * maxFeePerGas`: 0.003 ether for the bot
-above. Lower the cap to pay less. When you have time to ask first,
-[`Tx.estimate`](/reference/tx/estimate/#send-at-that-price) gives that number for any call.
-
-On Optimism, Base and similar rollups, a fee for writing to Ethereum comes on top.
-
-## A relay
-
-A local signer hands its signed bytes to `Tx.Broadcast`. By default that is
-`eth_sendRawTransaction` on your node. Replace it to send through a private relay.
+**Through a relay.** The signed bytes go to the relay alone, and all the rest is asked of your node. Provide `ViaRelay`
+beside the signer.
 
 ```ts title="relay.ts"
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { type Hex, Transport, Tx } from "@ethect/core";
+import { Transport, Tx, type Hex } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const Relay = Transport.layer(
-  mainnet.pipe(Transport.http("https://relay.example")),
+  mainnet.pipe(Transport.httpFromEnv("RELAY_URL")),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-/**
- * Signed bytes go to the relay, which is built once.
- * Provide it beside your signer.
- */
 export const ViaRelay = Layer.effect(Tx.Broadcast)(
   Effect.map(Layer.build(Relay), (relay) => ({
     send: (raw: Hex.Hex) =>
@@ -212,66 +222,28 @@ export const ViaRelay = Layer.effect(Tx.Broadcast)(
 );
 ```
 
-The nonce is still counted on your node, and the receipt is still awaited there. Only the
-bytes go to the relay. A relay may give up on a transaction and not say so: give the wait
-[a timeout](/reference/tx/broadcast/#when-the-relay-gives-up), then send again at its nonce.
+A relay may never have it mined, and not say so: [limit the wait](/reference/tx/broadcast/#when-the-relay-gives-up).
+Your node is still asked for the code of the contract, so it learns which one you call.
 
-**Your node learns which contract you call.** It is asked for the code of that contract before the
-first send, and the relay does not have the transaction yet. To keep it to yourself, submit the
-bytes that `Call.encode(call)` gives.
+## When it fails
 
-A relay that takes a bundle wants the signed transactions, not a send.
-`Signer.signTransaction` signs and sends nothing.
-
-```ts title="bundle.ts"
-import { Effect } from "effect";
-import { type Call, Signer, type Tx } from "@ethect/core";
-
-/** Two transactions, signed and not sent: what `eth_sendBundle` takes. */
-export const bundle = (
-  first: Call.Call<unknown>,
-  second: Call.Call<unknown>,
-  fields: Tx.Fields,
-) =>
-  Effect.gen(function* () {
-    const one = yield* Signer.signTransaction(first, { fields });
-    // Signing takes no nonce: without this, both would carry the same one.
-    const two = yield* Signer.signTransaction(second, {
-      fields: { ...fields, nonce: one.nonce + 1 },
-    });
-    return [one.raw, two.raw];
-  });
-```
-
-The counter does not know what you sent elsewhere. Once the bundle is mined, the next send
-finds "nonce too low", or reads the count beside its fees. It goes on after the bundle.
+| In the log | What happened | What to do |
+| --- | --- | --- |
+| `TxNoContract` at each block | there is no contract at that address on that chain. Nothing is sent | correct the address |
+| `SignerError` at each block | the account cannot hold `gas * maxFeePerGas`, or the cap is under the base fee. Nothing is sent | add ether, or raise the cap |
+| `TxLost`, two minutes after a send | the cap is too low, and the later ones wait behind it | [`Tx.speedUp`](/reference/tx/speed-up/) the first one: `follow` has its `pending` |
+| "cannot be reached", once, then nothing | the node is away, and the bot waits. A line says when [it is back](/reference/transport/reconnecting/#in-the-log) | nothing: the bot goes on |
 
 ## Under the hood
 
+The first block asks what the bot does not know yet. From the second on, a send is one request:
+
 <Trace />
 
-Two services are asked. The `Signer` signs in your program. The `Transport` gives the blocks,
-and takes the bytes unless `Tx.Broadcast` says otherwise.
+[Every field](/reference/tx/submit/#every-field-set) and what it saves is in the reference.
 
-<Requests>
-  <Phase when="`Block.refresh`, over a WebSocket">
-    <Request to="node" method="eth_chainId">once, before the first subscription: the node serves the configured chain</Request>
-    <Request to="node" method='eth_subscribe("newHeads")'>once: then each block is pushed</Request>
-    <Request to="node" method='eth_getBlockByNumber("latest", false)'>once the node has the subscription: no block is lost</Request>
-  </Phase>
-  <Phase when="`Tx.submit(call, { fields: { gas, maxFeePerGas, maxPriorityFeePerGas } })`">
-    <Request to="node" method='eth_getCode(ORACLE, "pending")'>the first time: is there a contract?</Request>
-    <Request to="node" method='eth_getTransactionCount(from, "pending")'>the first time</Request>
-    <Request to="program">the transaction is signed, in your program</Request>
-    <Request to="node" method="eth_sendRawTransaction(raw)">through `Tx.Broadcast`</Request>
-    <Request to="node" method='eth_getTransactionCount(from, "pending")'>after the send, every ten seconds at most: did the node forget one?</Request>
-  </Phase>
-  <Phase when="`Tx.wait(pending)`">
-    <Request to="node" method="eth_getTransactionReceipt(hash)" repeat="then at each new block, until it is in one">asked first</Request>
-  </Phase>
-</Requests>
+## Next
 
-Over HTTP the default poll interval is half the block time, between 250 ms and 4 s. Set
-[`Block.Interval`](/reference/block/#interval) to ask more often. The fields are on
-[`Tx.submit`](/reference/tx/submit/#txfields), the blocks on
-[`Block`](/reference/block/), and the bytes on [`Tx.Broadcast`](/reference/tx/broadcast/).
+- [Send many at once](/guides/nonces/): more than one transaction for a block
+- [`Tx.sync`](/reference/tx/sync/): the receipt in the answer to the send
+- [`Signer.signTransaction`](/reference/signer/sign-transaction/#several-in-a-row): a bundle for a block builder

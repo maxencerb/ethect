@@ -111,7 +111,7 @@ library works with it unchanged.
 - **A user who leaves takes the window along.** The tab they close or reload holds Safe\{Wallet} too:
   what they had not signed is gone. What they had signed is in the queue, where
   [`Safe.waiting`](/reference/safe/waiting/) finds it: see
-  [the guide](/guides/inside-a-safe/#show-who-has-signed).
+  [the guide](/guides/inside-a-safe/#2-write-the-program).
 
 ### What was signed
 
@@ -137,6 +137,8 @@ library works with it unchanged.
   than yours. Both are refused before the owner is asked.
 - **A deployment is refused**, with `TxUnsupported` `Creation`: a Safe calls contracts, and
   creates none. Call a factory contract.
+- **[`Tx.fields`](/reference/tx/options/#fields) are refused**, with `TxUnsupported`: Safe\{Wallet} decides the gas and
+  the fees. It takes no note either. A program that [sends from a Safe](/guides/send-from-a-safe/) can set one.
 
 ## Under the hood
 

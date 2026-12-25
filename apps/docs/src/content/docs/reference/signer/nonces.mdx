@@ -206,8 +206,26 @@ A `Tx.wait` for the lost transaction ends too. Once the refusal lasts two minute
 
 Your send fails with a `Signer.Error` whose `reason` is `MissingNonce`, and nothing was sent. The
 reason has the `nonce` that is missing. Another program sent a transaction there and the node lost
-it, or you set a nonce too high. Send something at it, as
-[How nonces are managed](/guides/nonces/#when-it-goes-wrong) does.
+it, or you set a nonce too high. Send something at it:
+
+```ts
+import { Effect } from "effect";
+import { type Address, type Call, Tx } from "@ethect/core";
+
+/**
+ * Sends a call. A nonce that is missing below it
+ * is taken first, by nothing sent to yourself.
+ */
+const pay = (me: Address.Address, call: Call.Call<unknown, unknown>) =>
+  Tx.submit(call).pipe(
+    Effect.catchReason("SignerError", "MissingNonce", ({ nonce }) =>
+      Effect.andThen(
+        Tx.submit({ to: me }, { fields: { nonce } }),
+        Tx.submit(call),
+      ),
+    ),
+  );
+```
 
 When another program on the same key sent the missing one, ask that program first: it may be about
 to send it again.
@@ -297,6 +315,15 @@ use another key to send many at once.
 
 An authorization that went out is good until the account sends again, also after its transaction
 was cancelled: the cancel takes `n`, and the authorization is for `n + 1`.
+
+## An account that sends blobs
+
+Nodes hold transactions with [blobs](/guides/blobs/) and transactions without for the same account
+one kind at a time. The other kind waits until the first is mined. Use a key for blobs alone.
+
+**Keep the default, `serial`, for that key.** With `pipelined`, a node that refuses one of them for
+good may hold the later ones. They then wait: the empty transaction that fills the hole has no
+blobs, so the node does not take it.
 
 ## reset
 

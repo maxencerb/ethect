@@ -5,12 +5,12 @@ description: Send a token, ether or several calls, and wait until they are in a 
 
 import { Files, SendPlan, Trace } from '~/components/docs';
 
-Send USDC to somebody, and know when it has arrived. You need `@ethect/core` and `effect`, a node, and an account
+Send USDC to somebody, and know when it has arrived. You need [`@ethect/core` and `effect`](/getting-started/installation/), a node, and an account
 that holds the token.
 
 :::caution[This sends real money]
-To try it for free, start with [Quick start](/getting-started/quick-start/): the same functions, on a copy of
-Ethereum on your machine.
+To try it for free, start with [Quick start](/getting-started/quick-start/): the same functions, on a test node on
+your machine.
 :::
 
 ## 1. Define
@@ -23,7 +23,7 @@ export const usdc = Erc20(
 );
 ```
 
-For a contract of your own, write its functions with [`Abi.parse`](/guides/contracts/#1-define).
+For a contract of your own, write its functions with [`Abi.parse`](/guides/contracts/#variations).
 
 ## 2. Write the program
 
@@ -33,7 +33,7 @@ and waits until it is in a block.
 ```ts title="pay.ts"
 import { Effect } from "effect";
 import { Amount, Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { usdc } from "./usdc.ts";
 
 /** Sends an amount a person typed, such as "1.5". */
 export const pay = (to: Address.Address, typed: string) =>
@@ -57,7 +57,7 @@ import { Config, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { pay } from "./pay";
+import { pay } from "./pay.ts";
 
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
@@ -110,7 +110,7 @@ transaction per call: the first can land and the second fail, unless you [batch 
 ```ts
 import { Effect } from "effect";
 import { Erc4626, Signer, Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { usdc } from "./usdc.ts";
 
 const deposit = (vault: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
@@ -127,7 +127,7 @@ const deposit = (vault: Address.Address, amount: bigint) =>
 ```ts
 import { Effect } from "effect";
 import { Erc20, Ev, Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { usdc } from "./usdc.ts";
 
 const received = (to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
@@ -139,24 +139,24 @@ const received = (to: Address.Address, amount: bigint) =>
 **One step at a time.** `Tx.send` is three functions in a row. Call them yourself to show the steps, to store what
 was sent, or to limit how long you wait:
 
-<SendPlan />
-
 ```ts title="submit.ts"
 import { Effect } from "effect";
 import { Tx, type Address } from "@ethect/core";
-import { usdc } from "./usdc";
+import { usdc } from "./usdc.ts";
 
 export const quick = (to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
     const pending = yield* Tx.submit(usdc.transfer(to, amount)); // sent
     yield* Effect.log(Tx.toJson(pending)); // keep it, to wait again later
-    return yield* Tx.wait(pending).pipe(Effect.timeout("2 minutes"));
+    return yield* Tx.wait(pending, { timeout: "2 minutes" });
   });
 ```
 
-:::caution[Limit the wait, never the send]
-A time limit around `Tx.send` can cut it after the transaction has left. Your program then says that it failed, and
-the money still goes. Put the limit on `Tx.wait`, as above.
+<SendPlan />
+
+:::caution[Give the limit as an option]
+`Tx.send` takes `{ timeout: "2 minutes" }` too, and says [`TxLost`](/reference/tx/failures/#txlost) when something may
+have left. An `Effect.timeout` around it says only that the time is over, and the money may still go.
 :::
 
 ## When it fails
@@ -165,10 +165,10 @@ the money still goes. Put the limit on `Tx.wait`, as above.
 | --- | --- | --- |
 | `SignerRejected` | the user said no. Nothing was sent | let them click again |
 | `TxReverted` | the contract refused. With a key it is found before anything is sent | show `message`. `reason` is [the error of the contract](/guides/errors/) |
-| `SignerError` | no wallet, another chain, not enough ether | show `message`: [Failed sends](/guides/send-errors/) has a sentence for each |
+| `SignerError` | no wallet, another chain, not enough ether. Nothing was sent | show `message`: [Failed sends](/guides/send-errors/) has a sentence for each |
 | `RpcError`, `TransportError` | the node did not answer. Nothing was sent | send again |
 | `TxDropped` | another transaction took its place | it is over: send again if it is still wanted |
-| `TxLost`, `TxPartial` | it may have been sent, or a part of the list was | do not send again before you [know what was sent](/guides/send-once/) |
+| `TxLost`, `TxPartial` | it may have been sent, or a part of the list was | do not send again before you [know what was sent](/guides/send-errors/#when-it-fails) |
 
 [Every failure](/reference/tx/failures/) has its fields in the reference.
 

@@ -53,6 +53,13 @@ export const Tuned = Layer.merge(
 | the reader and the transport | a contract's read, [`Call.raw`](/reference/call/raw/), [`Call.all`](/reference/call/all/), the [reads of the state](/reference/call/state/), [`Ens.layer()`](/reference/ens/layer/) |
 | the transport alone | [`Tx.send`](/reference/tx/send/) and the other verbs of `Tx`, plain requests such as [`Eth.getBalance`](/rpc/eth/get-balance/), [`Signature.verify`](/reference/signature/verify/) |
 
+The other parts a program can replace have a default, and no type asks for them:
+[`Tx.Broadcast`](/reference/tx/broadcast/) is how signed bytes go out,
+[`Tx.GasMargin`](/reference/tx/gas-margin/) how much gas a key adds,
+[`Signer.Nonces`](/reference/signer/nonces/) how it hands out nonces,
+[`Ev.Source`](/reference/ev/source/) how events arrive, and
+[`Block.Interval`](/reference/block/#interval) how often a node that cannot push is asked.
+
 ### The rules on any reader
 
 What is kept is decided in the read every reader shares, in front of how a request leaves. A

@@ -26,7 +26,7 @@ const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
 });
 ```
 
-The guide has [the text to show](/walletconnect/guides/show-a-request/#what-to-show) for each kind of question.
+The guide has [the text to show](/walletconnect/guides/show-a-request/) for each kind of question.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -169,7 +169,7 @@ Does the work, and tells the app: its result, which is JSON, or its [`Refusal`](
 gives `null`.
 
 - **Once.** ethect writes down that the work begins, then does it. A wallet that closes in the middle does not
-  start it again. Until the work is done it keeps no hash: [keep a list](/walletconnect/guides/wallet/#keep-a-list-of-what-was-done)
+  start it again. Until the work is done it keeps no hash: [keep a list](#keep-a-list-of-what-was-done)
   for the user to look at.
 - **First answer wins.** A second answer does nothing, even from another tab. It waits until the first one is done or
   the request is over, and gives `false`. Where a page has no Web Locks, such as over plain http, it gives `false`
@@ -205,6 +205,79 @@ const answer = (request: Wallet.Request) =>
     ),
   );
 ```
+
+### Keep a list of what was done
+
+An app sends its user to your wallet to look, so the wallet needs something to show. Write a line before the work, and
+each hash before it leaves:
+
+```ts
+import { Effect } from "effect";
+import { Hash, type Hex, Tx } from "@ethect/core";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+// Your list, in a store that outlives the wallet.
+// Each is done once it is written.
+declare const began: (request: Wallet.Request) => Effect.Effect<void>;
+declare const leaves: (
+  request: Wallet.Request,
+  hash: Hash.Hash,
+) => Effect.Effect<void>;
+
+/** In place of `Wallet.answer(request)`. */
+export const answer = (request: Wallet.Request) =>
+  request.answerWith(
+    Effect.gen(function* () {
+      const broadcast = yield* Tx.Broadcast;
+      yield* began(request);
+      const send = (raw: Hex.Hex) =>
+        // The hash of the signed bytes is the hash of the transaction.
+        Hash.keccak256Hex(raw).pipe(
+          Effect.orDie,
+          // The same bytes can leave twice: keep one line for a hash.
+          Effect.tap((hash) => leaves(request, hash)),
+          Effect.andThen(broadcast.send(raw)),
+        );
+      return yield* Wallet.handle(request).pipe(
+        Effect.provideService(Tx.Broadcast, { send }),
+      );
+    }),
+  );
+```
+
+At the next start, [`Tx.wait(hash)`](/reference/tx/wait/) says what became of each one.
+[`activity.ts`](https://github.com/maxencerb/ethect/blob/main/examples/wallet/src/activity.ts) of the example wallet is
+such a list. A smart account sends by its bundler, and not through `Tx.Broadcast`: there, the line that says it began is
+all there is.
+
+### A method of your own
+
+Name it in the offer, next to those of [`Wallet.methods`](/walletconnect/wallet/#methods), and do it with
+`answerWith`:
+
+```ts
+import { Effect } from "effect";
+import { Signer } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+const approve = Effect.fnUntraced(function* ({ approve }: Wallet.Proposal) {
+  const accounts = yield* Signer.accounts;
+  const methods = [...Wallet.methods, "wallet_watchAsset"];
+  return yield* approve({ chains: [mainnet], accounts, methods });
+});
+
+declare const addToken: (
+  params: unknown,
+) => Effect.Effect<boolean, Wallet.Refusal>;
+
+const answer = (request: Wallet.Request) =>
+  request.method === "wallet_watchAsset"
+    ? request.answerWith(addToken(request.params))
+    : Wallet.answer(request);
+```
+
+To refuse, fail with `new Wallet.Refusal({ code: 4001, message: "The user refused" })`.
 
 ## handle
 

@@ -93,7 +93,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
 ```
 
 Each test has its own node and its own answers: see
-[What a test keeps](/guides/testing/#what-a-test-keeps).
+[What a test keeps](/reference/testing/anvil-node/#what-a-test-keeps).
 
 The wallet is made inside the test, over the test's node, and sends through it for as long as it is
 used. In a script, provide the transport once, around the whole program. `wallet.provider` goes
@@ -537,7 +537,7 @@ const inThePage = Effect.gen(function* () {
 | `icon` | a grey wallet | An image, as a data URI. |
 
 Where there is no `window`, it does nothing. A file that loads it in development, and a test that
-drives the page: [A wallet for development and Playwright](/guides/browser-wallet/).
+drives the page: [Test a page in a real browser](/guides/browser-wallet/).
 
 ## Profiles
 

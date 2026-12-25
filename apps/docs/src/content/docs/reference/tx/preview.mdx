@@ -240,6 +240,9 @@ Told apart by `_tag`. Each has the `token`, and the `spender` who may take it.
 | `Tx.Approval.Nft` | `"Nft"` | `id` | that id of an ERC-721 |
 | `Tx.Approval.All` | `"All"` | | all the account has in the contract, what comes later too: every NFT of an ERC-721, every id of an ERC-1155 or an ERC-6909, the balance of an ERC-777 |
 
+An `amount` above `2n ** 255n` is what an app asks for to mean "any amount". Say that, and not a number
+of 60 digits.
+
 With `metadata: true` the type of `approvals` is `ReadonlyArray<Tx.Approval.Described>`:
 
 | Type | Adds |

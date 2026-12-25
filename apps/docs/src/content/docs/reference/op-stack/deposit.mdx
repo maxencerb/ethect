@@ -96,7 +96,7 @@ allows it first: `Erc20(token).approve(chain.opStack.l1StandardBridge, amount)`.
 If the two addresses are not the same token, the deposit is lost. Read
 [`MintableErc20(remoteToken).remoteToken()`](/reference/op-stack/mintable-erc20/) on the L2
 before you send: it says which token of Ethereum it stands for. The guide has
-[the whole program](/guides/bridge/#deposit-a-token).
+[the whole program](/guides/bridge/#variations).
 
 A token with a bridge of its own does not go through this one. USDC on Base is one: its issuer
 moves it.

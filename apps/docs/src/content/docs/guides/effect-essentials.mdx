@@ -1,29 +1,27 @@
 ---
-title: Effect essentials
-description: The five things to know about Effect to use ethect. A program is a description, yield* reads a step, a failure is a value in the type, what a program needs is provided, and it runs once at the edge.
+title: Effect basics
+description: The five ideas of Effect behind every program of ethect, each beside the async code you already write, and what to provide when the compiler names a missing service.
 ---
 
-import { Request, Requests, Trace } from '~/components/docs';
+import { Trace } from '~/components/docs';
 
-ethect is built on [Effect](https://effect.website). You need five ideas from it, and each has
-a counterpart in the `async` code you already write. The example reads a balance, sends a
-transfer and handles one failure: the five are numbered in it.
+ethect is built on [Effect](https://effect.website). Five ideas are enough to read this site, and you know each of them
+from `async` code. This program pays somebody in USDC, and uses all five:
 
 ```ts title="pay.ts"
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+import { Effect } from "effect";
+import { Address, Erc20, Signer, Tx } from "@ethect/core";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const usdc = Erc20(
+  Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+);
 
 // 1. A description: calling `pay` sends nothing.
-const pay = (amount: bigint) =>
+export const pay = (to: Address.Address, amount: bigint) =>
   Effect.gen(function* () {
-    // 2. `yield*` is `await`: a read, then a send.
-    const balance = yield* Erc20(USDC).balanceOf(yield* Signer.address);
-    const receipt = yield* Erc20(USDC).transfer(TO, amount).pipe(Tx.send);
+    // 2. `yield*` runs a step and gives its value.
+    const balance = yield* usdc.balanceOf(yield* Signer.address);
+    const receipt = yield* usdc.transfer(to, amount).pipe(Tx.send);
     return `Sent in block ${receipt.blockNumber}. You had ${balance}`;
   }).pipe(
     // 3. A failure is a value, caught by its tag.
@@ -31,206 +29,203 @@ const pay = (amount: bigint) =>
       Effect.succeed("The token refused the transfer"),
     ),
   );
+```
 
-// 4. What the program needs: a node, and someone who signs.
+```ts title="main.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { pay } from "./pay.ts";
+
+// 4. What the program needs: a node, and somebody who signs.
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-// 5. It runs here, once, and gives a `Promise`.
-const message = await pay(1_000_000n).pipe(
+const friend = Address.makeUnsafe("0x…"); // who is paid
+
+// 5. It runs here, once: 1000000n is 1 USDC.
+const message = await pay(friend, 1_000_000n).pipe(
   Effect.provide(Script),
   Effect.runPromise,
 );
+console.log(message);
 ```
 
-| Step | With promises | With Effect |
-| --- | --- | --- |
-| 1 | the request leaves when you call the function | the request leaves when you run the program |
-| 2 | `async function`, `await` | `Effect.gen(function* () { … })`, `yield*` |
-| 3 | `try { … } catch (error) { … }` | `Effect.catchTag("TxReverted", (error) => …)` |
-| 4 | a `client` object passed around | a node and a signer, provided once with `Effect.provide` |
-| 5 | the promise is already running | `Effect.runPromise`, once, where the program ends |
+Write an address in `friend`, and run it on a copy of Ethereum first, where the money is not real.
+[Foundry](https://getfoundry.sh) makes one, which answers as `mainnet` does. Leave it open in a terminal.
+
+```sh
+anvil --fork-url https://ethereum.reth.rs/rpc
+```
+
+In a second one, give 5 USDC to the first account of the copy, which answers `null`. Then pay with the key of that
+account, which everybody has:
+
+```sh
+cast rpc anvil_dealERC20 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 \
+  0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 5000000
+RPC_URL=http://127.0.0.1:8545 \
+  PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
+  node main.ts
+```
+
+```text
+Sent in block 26705474. You had 5000000
+```
+
+With the URL of your own node and a key of yours, the same file pays on Ethereum: nothing in it changes.
+
+The five ideas, beside what you write today:
+
+| With promises | With Effect |
+| --- | --- |
+| `async function () { … }`, which starts when you call it | `Effect.gen(function* () { … })`, which starts when you run it |
+| `await step` | `yield* step` |
+| `catch (error) { … }` | `Effect.catchTag("TxReverted", (error) => …)` |
+| a `client` you pass around | `Effect.provide(…)`, once |
+| the call itself | `Effect.runPromise(program)`, once |
+| `Promise.all([a, b])` | `Effect.all([a, b], { concurrency: "unbounded" })` |
+| `Promise.all(list.map(f))` | `Effect.forEach(list, f, { concurrency: "unbounded" })` |
+| `await fetch(url)`, a promise of another library | `yield* Effect.tryPromise(() => fetch(url))` |
 
 ## A program is a description
-
-`Erc20(token)` is the token at its address. `balanceOf(a)` on it gives a value that describes
-the read: the function, its argument and the address. Nothing is asked, and the description can
-run once, twice, or never. `Effect.gen` is the `async` function of Effect, and `yield*` is its
-`await`: it runs a step and gives its result.
 
 ```ts
 import { Effect } from "effect";
 import { Erc20, type Address } from "@ethect/core";
 
-const richer = (
-  token: Address.Address,
-  a: Address.Address,
-  b: Address.Address,
-) =>
-  Effect.gen(function* () {
-    // Each is a bigint: `yield*` ran the read. The two reads run in order.
-    const balanceA = yield* Erc20(token).balanceOf(a);
-    const balanceB = yield* Erc20(token).balanceOf(b);
-    return balanceA > balanceB ? a : b;
+const received = (token: Address.Address, owner: Address.Address) => {
+  const balance = Erc20(token).balanceOf(owner); // asks nothing
+  return Effect.gen(function* () {
+    const before = yield* balance; // asks the node
+    yield* Effect.sleep("1 minute");
+    return (yield* balance) - before; // asks it again
   });
+};
 ```
 
-- **A `Promise` is work already under way.** An `Effect` is the work itself, which is why it
-  can be retried, timed out or cancelled.
-- **`Effect.all([a, b], { concurrency: "unbounded" })` is `Promise.all`.** Reads started
-  together leave as one request: see [Read many things at once](/guides/contracts/).
-- **A `Stream` is to many values what an `Effect` is to one.**
-  [Events](/guides/events/#live) are streams.
+A promise is work under way. An effect is the work itself, so it can run twice, have a time limit, or be cancelled.
+`await` on an effect runs nothing, and gives the effect back.
 
 ## A failure is in the type
 
-An `Effect` has three type parameters: what it succeeds with, what it can fail with, and what
-it needs. A failure is a value with a `_tag`. Handling one removes it from the type, so the
-compiler tells you what is left.
+No effect throws. A failure is a value with a `_tag` and a `message`, and one that you handle leaves the type:
 
 ```ts
 import { Effect } from "effect";
-import { Erc20, Tx, type Address } from "@ethect/core";
+import { Amount, Tx, type Address } from "@ethect/core";
 
-const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Erc20(token)
-    .transfer(to, amount)
-    .pipe(
-      Tx.send,
-      Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
-      // one failure, by its tag
-      Effect.catchTag("TxReverted", () =>
-        Effect.succeed("The token refused the transfer"),
-      ),
-      // several at once
-      Effect.catchTags({
-        SignerRejected: () => Effect.succeed("You refused in the wallet"),
-        TransportError: () => Effect.succeed("The node did not answer"),
-      }),
-    );
-// Effect<string, TxDropped | TxLost | TxUnsupported | …, Sender | Transport>
+const tip = (to: Address.Address) =>
+  Tx.send({ to, value: Amount.ether / 100n }).pipe(
+    Effect.as("Sent"),
+    Effect.catchTags({
+      TxReverted: ({ message }) => Effect.succeed(message),
+      SignerRejected: () => Effect.succeed("You said no in the wallet"),
+    }),
+  );
+// Effect<string, SignerError | TxDropped | TxLost | …, Sender | Transport>
 ```
 
-- **`.pipe(a, b, c)`** applies `a`, then `b`, then `c` to the value on its left.
-- **A failure nobody handled** rejects the promise of `Effect.runPromise` with the error value
-  itself.
-- **Every failure of the library**, and the custom errors of a contract, are in
-  [Errors](/guides/errors/).
+One that nobody handled rejects the promise of `Effect.runPromise`. For a failure of your own, declare a class:
 
-## What it needs is provided
+```ts
+import { Data, Effect } from "effect";
+import { Call, type Address } from "@ethect/core";
 
-The third type parameter is what a program needs: a `Transport` and the `Call.Reader` that
-runs reads over it to read, and the `Sender` of a signer as well to send. Neither is an argument. `Effect.provide` gives them once, where the
-program runs.
+class NoEther extends Data.TaggedError("NoEther")<{
+  readonly owner: Address.Address;
+}> {}
+
+const spendable = (owner: Address.Address) =>
+  Effect.gen(function* () {
+    const wei = yield* Call.balance(owner);
+    if (wei === 0n) return yield* new NoEther({ owner });
+    return wei;
+  });
+// Effect<bigint, NoEther | Call.Error, Call.Reader | Transport>
+```
+
+Do not fail with a plain `Error`. Every other failure is an `Error` too, so the type would say `Error`, and no longer
+name them.
+
+## What it needs is in the type
+
+A program names no node and no key. A **layer** is a value that says how to build one of them, or both. You provide it
+where the program runs:
 
 ```ts
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Address, Erc20, Transport, Tx } from "@ethect/core";
+import { Amount, Call, Transport, Tx, type Address } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
-
-const read = Erc20(USDC).balanceOf(TO);
-// Effect<bigint, …, Call.Reader | Transport>
-
-const send = Erc20(USDC).transfer(TO, 1_000_000n).pipe(Tx.send);
-// Effect<Receipt, …, Sender | Transport>
-
-// A layer builds services. This one builds
-// the `Transport` and its reader.
 const Node = Transport.layer(mainnet).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
-const balance = await read.pipe(Effect.provide(Node), Effect.runPromise);
-// @ts-expect-error a send needs a Signer too:
-// with a node alone it does not compile
-send.pipe(Effect.provide(Node), Effect.runPromise);
+const read = (owner: Address.Address) =>
+  Call.balance(owner).pipe(Effect.provide(Node), Effect.runPromise);
+
+const send = (to: Address.Address) =>
+  Tx.send({ to, value: Amount.ether }).pipe(
+    Effect.provide(Node),
+    // @ts-expect-error a send needs somebody who signs too
+    Effect.runPromise,
+  );
 ```
 
-- **The program names no URL and no key.** The same program runs over HTTP, a WebSocket or a
-  wallet: see [Choose a transport](/guides/transports/).
-- **`privateKeyFromEnv` and `httpFromEnv`**, in `pay.ts`, read a key and a URL from the environment
-  when the layer is built. Both are secrets: neither is ever a plain string.
-- **`Layer.merge(a, b)`** is both layers, and `Layer.provide` gives a layer what it needs.
+The same program then runs with a key in a script, with the wallet of a user in a page, and on a local node in a test.
 
 ### The compiler names what is missing
 
-A program that lacks something does not compile where it runs, at `Effect.runPromise`. The last
-line of the error names a service:
+The last line of the error is a name to look up here:
 
-```txt wrap
-Type 'Transport' is not assignable to type 'never'
+```text
+Type 'Sender' is not assignable to type 'never'.
 ```
 
-Run without a type check, the program stops with `Service not found: @ethect/core/Transport`. On a
-`ManagedRuntime`, the line ends with what the runtime holds in place of `never`.
-
-| The error says | You provide |
+| It says | You provide |
 | --- | --- |
-| `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/): the node. In a program that holds several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
-| `Subscriptions` | [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain: a transport that can push |
-| `HttpClient` | `FetchHttpClient.layer`, after the transport |
-| `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the transport |
-| `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/): the nodes `Transport.on` picks from |
-| `Sender`, `Signer` | [`Signer.privateKey(key)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
-| `Connection` | [`Connection.remembered()`](/reference/connection/remembered/), or [`Connection.layer()`](/reference/connection/layer/) in a test |
-| `Wallets` | [`Wallets.browser`](/reference/wallets/), after the connection |
+| `Reader`, `Transport` | [`Transport.layer(chain)`](/reference/transport/layer/), the node. In a program with several, [`Transport.on(chain)`](/reference/transport/chains/#on) picks one |
+| `HttpClient` | `FetchHttpClient.layer`, of `effect/http`, after the node: it asks over HTTP |
+| `Sender`, `Signer` | [`Signer.privateKeyFromEnv(name)`](/reference/signer/private-key/), or [another signer](/reference/signer/) |
+| `Subscriptions` | a node that pushes: [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain |
+| `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the node: it opens the socket |
+| `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/), which `Transport.on` picks from |
+| `Connection`, `Wallets` | [`Connection.page({ wallets: Wallets.browser })`](/reference/connection/page/), the wallets of a page and the signer of the connected one |
 | `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
-| `Scope` | nothing: pipe the program to `Effect.scoped` |
-| `unknown` | nothing: fix the error above it first, most often a write without `Tx.send` |
 
-- **A write without `Tx.send`** is a call that is not sent. Under `yield*` it has an error of its own:
-  `Type 'Write<…>' must have a '[Symbol.iterator]()' method that returns an iterator`.
-- **Order matters.** A layer gets what it needs from the layers provided after it:
-  `program.pipe(Effect.provide(Ens.layer()), Effect.provide(Transport.layer(chain)))`. In the other
-  order, the names still lack their `Transport`.
-- **One at a time.** That line names one service of several, and the line above it lists them:
-  `Type 'Sender | Transport'`. Add a layer, and read the next one.
+- **`Once`** is [`Tx.Once.page`](/reference/tx/send-once/#txonce) in a page, and `Tx.Once.stored` in a program.
+- **`Scope`** is no layer: pipe the program to `Effect.scoped`.
+- **Several are missing**: the line above has them all. Add one, and read the next.
+- **`unknown`** is most often a write that nobody sends. Pipe it to `Tx.send`.
+- **The order counts.** A layer takes what it needs from the ones provided after it.
 
-## Run it at the edge
+On a `ManagedRuntime`, the line ends with what the runtime has, in place of `never`.
 
-`Effect.runPromise` turns a program that needs nothing more into a `Promise`. Call it once,
-where your code meets the outside.
+## Run it once
 
-| Your code is | It runs |
-| --- | --- |
-| a script | with `Effect.runPromise`, once, at the end of the file |
-| an app that runs effects from event handlers | on a `ManagedRuntime` built once: see [the setup of the wallet picker](/guides/wallet-selection/#the-setup) |
-| a server | on a `ManagedRuntime` built once, with what belongs to a visitor provided for each request: see [Render on the server](/guides/ssr/#reading-on-the-server) |
-| a test | with `it.effect` of `@effect/vitest`: see [Testing](/guides/testing/) |
+- **A script** ends with `Effect.runPromise`.
+- **A page or a server** makes one [`ManagedRuntime`](/guides/wallet-selection/) and runs everything on it.
+- **A test** is an [`it.effect`](/guides/testing/).
 
-A layer is built where it is provided. Provide the transport once, around the whole program:
-two runs that each provide it build two connections.
+Provide the node around the whole program. Over a WebSocket, two runs that each provide it open two sockets.
 
 ## Under the hood
 
+Follow `pay`, from the description to the message:
+
 <Trace />
 
-Effect sends nothing by itself. The requests of `pay.ts` are those of the two lines that reach
-a node.
+With a key, a transfer that the token refuses is found before anything is sent. A wallet is asked at once, and few of
+them say that a call will fail: [check first](/reference/tx/send/#with-a-wallet-check-first).
 
-<Requests>
-  <Request to="program">`pay(1_000_000n)`: nothing, a description</Request>
-  <Request to="program">`Effect.provide(Script)`: nothing, the layers are built when the program runs</Request>
-  <Request to="program">`Effect.runPromise`: the program starts</Request>
-  <Request to="program">`Signer.address`: nothing, the address is computed from the key</Request>
-  <Request to="node" method="eth_call">the read: `balanceOf(me)` at `USDC`</Request>
-  <Request to="node" method="eth_getCode">`Tx.send`: is there a contract at `USDC`? Once per contract</Request>
-  <Request to="node">the fees of `transfer(TO, amount)`</Request>
-  <Request to="node" method="eth_estimateGas" />
-  <Request to="node" method="eth_sendRawTransaction" />
-  <Request to="node" method="eth_getTransactionReceipt" repeat="then at each block until it is mined">asked first</Request>
-  <Request to="program">`Effect.catchTag`: nothing, it runs only when the send has failed</Request>
-</Requests>
+## Next
 
-A transfer the token refuses fails while its gas is estimated: nothing was sent, and the
-program gives its message.
-
-- [Write to a contract](/guides/transactions/) walks through a complete USDC transfer.
-- [Errors](/guides/errors/): every failure, and how to catch one by its tag or by its reason.
-- [Choose a transport](/guides/transports/): which layer to provide, and where.
+- [Read contracts](/guides/contracts/): one value, then many in one request
+- [Send a transaction](/guides/transactions/): a token, ether, several calls
+- [Handle errors](/guides/errors/): the errors of a contract, by their name
+- [Choose a node](/guides/transports/): which layer to provide

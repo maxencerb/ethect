@@ -102,7 +102,7 @@ const deposit = (
     ],
     done: "The result is “You declined to sign”. No transaction was broadcast.",
     link: "Error handling",
-    href: "/guides/errors/#catch-by-tag",
+    href: "/guides/errors/#2-write-the-program",
   },
   {
     id: "retry",
@@ -135,7 +135,7 @@ const balance = (me: Address.Address) =>
     ],
     done: "The third read returns `2000000000000000000n` wei (2 ETH). The policy allows at most two retries and only applies to this read.",
     link: "Retry policy",
-    href: "/guides/errors/#the-node-not-the-contract",
+    href: "/guides/transports/#when-a-node-fails",
   },
   {
     id: "watch",

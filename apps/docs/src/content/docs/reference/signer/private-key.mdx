@@ -28,7 +28,7 @@ const Script = Layer.merge(
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 // Signed with the key, sent, and waited for: the receipt of the transfer.
 const receipt = await Tx.send({ to: TO, value: 10n ** 15n }).pipe(

@@ -65,7 +65,7 @@ import { mainnet } from "@ethect/core/chains";
 
 // The token at its address.
 const usdc = Erc20(Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"));
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // whom you pay
 
 const program = Effect.gen(function* () {
   // A read is an effect: `yield*` runs it.
@@ -114,8 +114,8 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 The documentation is at [ethect.dev](https://ethect.dev): a guide per thing to do, a reference
 of every module, and a page per JSON-RPC method. Five pages to start with:
 
-- [Quick start](https://ethect.dev/getting-started/quick-start/): read from a local node, then
-  send it a transaction.
+- [Quick start](https://ethect.dev/getting-started/quick-start/): read a balance from
+  Ethereum, then send a transaction to a node on your machine.
 - [Read contracts](https://ethect.dev/guides/contracts/): one value, then many in one request.
 - [Send a transaction](https://ethect.dev/guides/transactions/): a token, ether or several calls,
   with a key or the wallet of a user.

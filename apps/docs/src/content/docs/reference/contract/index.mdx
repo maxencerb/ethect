@@ -424,8 +424,7 @@ const assets = onlyOn(1).pipe(Effect.andThen(Vault(VAULT).totalAssets()));
 
 Reading [`Call.chainId`](/reference/call/state/) waits for the check of a transport given for a
 chain, and asks nothing after it. Any other is asked once, `eth_chainId`, and the answer is kept. A wallet given for no
-chain is asked each time: its user can move it. [Several chains](/guides/multi-chain/#say-the-chain) has the same lines in an app on two
-chains.
+chain is asked each time: its user can move it. In an app on two chains, [`Transport.on`](/guides/multi-chain/) says the chain.
 
 ## Behavior
 

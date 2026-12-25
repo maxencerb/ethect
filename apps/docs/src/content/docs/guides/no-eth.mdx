@@ -1,105 +1,144 @@
 ---
-title: When a user has no ETH
-description: Every transaction costs ETH, and a person who holds only USDC cannot send any. Pay the gas for them, through their wallet or with a passkey, and say it before they click when nobody can.
+title: Pay the gas of your users
+description: Every transaction costs ether, and a person who holds only USDC cannot send any. Three ways to pay the gas for them, which one to take, and the first one whole.
 ---
 
-import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Files, Trace } from '~/components/docs';
 
-A person has 100 USDC and no ETH. They click "Pay", and their wallet refuses: the network takes its
-fee in ETH. Somebody else can pay that fee. This is what "gasless" and "sponsored" mean: the
-transaction still costs gas, and the person does not pay it.
+A person has 100 USDC and no ether, and the network takes its fee in ether. A *paymaster* pays that fee for them. It is a
+service where you have an account: Pimlico, Alchemy and Coinbase have one.
 
-A *paymaster* pays it: a service you have an account at. Some wallets can ask one. You say where it is
-when you send:
+| Who pays you | Take | Their address |
+| --- | --- | --- |
+| a person whose [wallet takes a paymaster](/guides/what-wallets-do/) | this page | the one they have |
+| a person with no wallet | [a passkey](/guides/smart-accounts/) | a new one |
+| a program that has a key | [`SmartAccount.simple7702`](/reference/erc4337/smart-account/simple7702/) | the one of the key |
+
+You need the app of [Connect a wallet](/guides/wallet-selection/), a server where people [sign in](/guides/sign-in/), and
+the URL of your paymaster on Base.
+
+## 1. Define
+
+The wallet asks your server who pays, at a URL that you give it. It sends no cookie of your site, so the URL has a
+*ticket*: a random text that stands for one account, for an hour.
+
+```ts title="tickets.ts"
+// On your server, at /api/sponsor.
+import type { Address } from "@ethect/core";
+
+// Yours: the account of who is signed in, if somebody is.
+declare const accountOfSession: (
+  request: Request,
+) => Promise<Address.Address | undefined>;
+
+const HOUR = 60 * 60 * 1000;
+// in memory: several servers need a store that they share
+const tickets = new Map<string, { account: Address.Address; until: number }>();
+
+/** Your page asks for a ticket. */
+export const GET = async (request: Request) => {
+  const account = await accountOfSession(request);
+  if (!account) return new Response(null, { status: 401 });
+  const ticket = crypto.randomUUID();
+  tickets.set(ticket, { account, until: Date.now() + HOUR });
+  return new Response(ticket);
+};
+
+export const accountOfTicket = (ticket: string | null) => {
+  const found = tickets.get(ticket ?? "");
+  return found && found.until > Date.now() ? found.account : undefined;
+};
+```
+
+## 2. Write the program
+
+The payment names the URL. A wallet that takes no paymaster fails here, and sends nothing.
+
+```ts title="pay.ts"
+import { Address, Erc20, Tx } from "@ethect/core";
+
+/** USDC on Base. */
+const usdc = Erc20(
+  Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"),
+);
+const SHOP = Address.makeUnsafe("0x…"); // your shop
+
+/** 40 USDC to the shop. */
+export const pay = (sponsor: string) =>
+  Tx.send(usdc.transfer(SHOP, 40_000_000n), {
+    capabilities: { paymasterService: { url: sponsor } },
+  });
+```
+
+## 3. Wire it
+
+The button has a ticket before anybody clicks. The route checks it, and asks your paymaster.
 
 <Files>
 ```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Effect } from "effect";
-import type { Address } from "@ethect/core";
 import { run } from "./ethect";
 import { pay } from "./pay";
 
-/** `sponsor` comes from your server with the page: see `sponsor.ts`. */
-type Props = { shop: Address.Address; price: bigint; sponsor: string };
-
-export function PayButton({ shop, price, sponsor }: Props) {
+export function PayButton() {
+  const [ticket, setTicket] = useState("");
   const [text, setText] = useState("");
 
-  const click = Effect.gen(function* () {
-    setText("Confirm in your wallet");
-    yield* pay(shop, price, sponsor);
-    setText("Paid, and the network fee is on us");
-  }).pipe(Effect.catch((error) => Effect.sync(() => setText(error.message))));
+  useEffect(() => {
+    void fetch("/api/sponsor").then(async (answer) => {
+      if (answer.ok) setTicket(await answer.text());
+    });
+  }, []);
 
+  const click = () => {
+    setText("Confirm in your wallet");
+    void run(
+      pay(`${location.origin}/api/sponsor?ticket=${ticket}`).pipe(
+        Effect.match({
+          onSuccess: () => setText("Paid, and the network fee is on us"),
+          onFailure: ({ message }) => setText(message),
+        }),
+      ),
+    );
+  };
+
+  if (ticket === "") return <p>Sign in to pay.</p>;
   return (
     <>
-      <button onClick={() => run(click)}>Pay with USDC</button>
+      <button onClick={click}>Pay 40 USDC</button>
       <p>{text}</p>
     </>
   );
 }
 ```
-```ts title="pay.ts"
-import { Address, Erc20, Tx } from "@ethect/core";
-
-const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
-
-/**
- * A payment in USDC. The wallet asks the service at `sponsor` to pay the gas.
- */
-export const pay = (shop: Address.Address, price: bigint, sponsor: string) =>
-  Tx.send(Erc20(USDC).transfer(shop, price), {
-    capabilities: {
-      // a wallet that cannot do this fails, and nothing is sent
-      paymasterService: { url: sponsor },
-    },
-  });
-```
 ```ts title="sponsor.ts"
-// On your server, at /api/sponsor. The wallet asks it, and not your page.
-import { Address } from "@ethect/core";
+// On your server, at /api/sponsor. Let other sites call it (CORS): some
+// wallets are a web page.
 import { base } from "@ethect/core/chains";
+import { accountOfTicket } from "./tickets";
 
-/** Of your paymaster service: the URL with your key, and what you pay for. */
-declare const SERVICE_URL: string;
-const policy = { sponsorshipPolicyId: "sp_example" };
-
-/** Yours: a random text you keep for one account, for a few minutes. */
-declare const newTicket: (account: Address.Address) => Promise<string>;
-/**
- * Yours: the account it was made for. Nothing when it is unknown or too old.
- */
-declare const accountOf: (
-  ticket: string | null,
-) => Promise<Address.Address | undefined>;
-
-/** The `sponsor` of the button, for the account that is signed in. */
-export const sponsorFor = async (account: Address.Address) =>
-  `https://example.com/api/sponsor?ticket=${await newTicket(account)}`;
+const asks = ["pm_getPaymasterStubData", "pm_getPaymasterData"]; // ERC-7677
+const chain = `0x${base.id.toString(16)}`;
+const policy = { sponsorshipPolicyId: "sp_example" }; // of your service
 
 export const POST = async (request: Request) => {
   const body = await request.json().catch(() => null);
   const { id = null, method, params } = body ?? {};
-  // What a wallet reads: a number, and words it can show.
+  // what a wallet reads: a number, and words it can show
   const refuse = (code: number, message: string) =>
     Response.json({ jsonrpc: "2.0", id, error: { code, message } });
-
-  // The two questions of ERC-7677.
-  const asks = ["pm_getPaymasterStubData", "pm_getPaymasterData"];
   if (!asks.includes(method)) return refuse(-32601, "Not served here");
 
-  // For the account of the ticket, and for no other.
   const [operation, entryPoint] = Array.isArray(params) ? params : [];
   const ticket = new URL(request.url).searchParams.get("ticket");
-  const account = await accountOf(ticket);
+  const account = accountOfTicket(ticket);
   if (String(operation?.sender).toLowerCase() !== account)
     return refuse(-32501, "The network fee of this is not on us");
 
-  // The chain and the policy are yours, whatever the wallet says.
-  const chain = `0x${base.id.toString(16)}`;
+  // your chain and your policy, whatever the wallet says
   const paid = [operation, entryPoint, chain, policy];
-  const answer = await fetch(SERVICE_URL, {
+  const answer = await fetch(process.env.SERVICE_URL!, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id, method, params: paid }),
@@ -112,156 +151,53 @@ export const POST = async (request: Request) => {
 ```
 </Files>
 
-The `ethect.tsx` of the button is the one of
-[Let the user pick a wallet](/guides/wallet-selection/#the-setup).
+:::caution[Whoever has a ticket spends your money]
+In the policy of your service, limit the gas, how often it is paid and for which contracts.
+:::
 
-- **The wallet asks the URL, and not your page.** No cookie of your site comes with it, so the URL
-  itself says who it is for. That is what the ticket is.
-- **The key of the service stays on your server.** Never give the wallet the URL that holds it.
-- **A wallet that is a web page asks from its own site.** Let other sites call this route: the browser
-  calls that CORS.
-- **Any call works.** Replace the transfer by a deposit, or by a list of calls.
+## Run it
 
-## Who can pay
+- **On your server**, `/api/sponsor` is the `GET` of `tickets.ts` and the `POST` of `sponsor.ts`.
+- **In the page**, put `<PayButton />` under `<WalletPicker />`, and write `base` for `mainnet`.
 
-What the person has decides it.
+Connect [Coinbase Wallet](/guides/coinbase-wallet/), which takes a paymaster. With 40 USDC on Base and no ether, click:
 
-| They have | Who pays | What you write |
+```text
+Confirm in your wallet
+Paid, and the network fee is on us
+```
+
+### With no service
+
+A wallet has to ask a real one. With a key, [try it on your machine](/reference/testing/test-paymaster/#with-a-key).
+
+## Variations
+
+**Say it before they click.** Ask [who can pay](/reference/tx/estimate/#who-can-pay). When nobody can, show the
+ether that is missing.
+
+**Let them pay when you cannot.** With `optional: true` beside `url`, a wallet that takes no paymaster sends all the same,
+and the person pays. Say so before they click.
+
+## When it fails
+
+| Failure | What happened | What to do |
 | --- | --- | --- |
-| a wallet that takes a paymaster | you | the button above |
-| no wallet yet | you, or they do in USDC | [an account with a passkey](#somebody-with-no-wallet) |
-| a wallet that takes none | nobody | [what they need, before they click](#say-it-before-they-click) |
-| a key in your program, that [delegates](/guides/batch-from-a-key/) | you | [a server that sends the delegation](/guides/batch-from-a-key/#pay-for-another-account). What the account does next is not paid |
-
-[Coinbase's passkey wallet](/guides/coinbase-wallet/) takes a paymaster. Of the four extensions ethect
-is [tested against](/guides/what-wallets-do/), Ambire says that it does. MetaMask, Rabby and Rainbow
-do not say it.
-
-## Say it before they click
-
-Few wallets tell your page that an account is short of ETH. Most show it in their own window, and the
-person closes it. So ask before: does this wallet take a paymaster, and can this account pay?
-
-```ts title="way.ts"
-import { Effect, Schema } from "effect";
-import { type Address, Call, Signer, Tx } from "@ethect/core";
-
-type Payment = Call.Call<unknown, unknown>;
-
-const isSupported = Schema.is(
-  Schema.Struct({ supported: Schema.Literal(true) }),
-);
-
-/** Who can pay the gas. It asks for no signature, and sends nothing. */
-export const way = (payment: Payment, me: Address.Address) =>
-  Effect.gen(function* () {
-    // What the wallet can do on the chain of the app.
-    const { all } = yield* Signer.capabilities();
-    if (isSupported(all.paymasterService)) return { who: "you" } as const;
-
-    // Also for an account that has nothing.
-    const { fee, maxFee } = yield* Tx.estimate(payment, { from: me });
-    const needed = maxFee + (payment.value ?? 0n);
-    const missing = needed - (yield* Call.balance(me));
-    if (missing > 0n) return { who: "nobody", missing } as const;
-    return { who: "them", fee } as const;
-  });
-```
-
-| `who` | Show |
-| --- | --- |
-| `"you"` | the button, and "No network fee" |
-| `"them"` | the button of [a plain send](/guides/transactions/), and the `fee` in ETH |
-| `"nobody"` | no button. "To pay from this wallet, you need 0.00002 ETH on Base", with the amount of `missing`, rounded up: fees move |
-
-[`Amount.format(missing, 18)`](/reference/primitives/amount/) writes that amount. **Name the chain:**
-ETH they have on Ethereum does not pay on Base.
-
-The USDC in that wallet cannot leave it without some ETH, not even to another account of theirs. If
-theirs is still at an exchange, offer the account of the next section: they send the USDC there, and
-never need ETH.
-
-## Somebody with no wallet
-
-Give them an account of your app, owned by a passkey: a finger or a face, and nothing to install. A
-paymaster pays for each send, the first one included.
-
-```ts title="passkey.ts"
-import { Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Address, Erc20, Transport, Tx } from "@ethect/core";
-import { base } from "@ethect/core/chains";
-import { Bundler, Passkey } from "@ethect/core/erc4337";
-import { Paymaster, SmartAccount } from "@ethect/core/erc4337";
-
-const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
-
-const accountOf = (passkey: Passkey.Credential) => {
-  // Your server, which adds the key of the service.
-  const service = base.pipe(Transport.http(`${location.origin}/api/gas`));
-  return SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
-    Layer.provide([
-      Passkey.browser,
-      Paymaster.layer(service),
-      Bundler.layer(service),
-    ]),
-    Layer.provideMerge(Transport.layer(base)),
-    Layer.provide(FetchHttpClient.layer),
-  );
-};
-
-/** Once they are signed in. Keep what it gives until they sign out. */
-export const open = (passkey: Passkey.Credential) => {
-  const app = ManagedRuntime.make(accountOf(passkey));
-  return {
-    // The same send as anywhere else.
-    pay: (shop: Address.Address, price: bigint) =>
-      app.runPromise(Tx.send(Erc20(USDC).transfer(shop, price))),
-    signOut: () => app.dispose(),
-  };
-};
-```
-
-[Gasless deposits and passkeys](/guides/smart-accounts/) has the rest: how the passkey is made and
-kept, the route `/api/gas`, and what happens when a passkey is lost.
-
-**They can pay the gas themselves, in USDC.** Some services take a token: name it in the
-[`context`](/reference/erc4337/paymaster/#layer) of `Paymaster.layer`, and have the account approve
-their contract in the same send. The app
-[`gasless`](https://github.com/maxencerb/ethect/tree/main/examples/gasless) does both, with the most
-it can cost shown before the person agrees.
-
-## Before you pay for others
-
-- **Whoever has the URL spends your money.** Give a ticket to people who are
-  [signed in](/guides/sign-in/), for one account and a few minutes.
-- **Set limits in the policy of your service:** how much gas, how often, and which contracts. The
-  route above checks whose account it is, and not what it calls.
-- **Count the gas in the price.** [`Tx.estimate`](/reference/tx/estimate/) gives it in ETH. An account
-  that is a contract uses more gas than a key.
-- **The service can refuse, or be down.** With `optional: true` beside the `url`, a wallet that takes
-  no paymaster still sends, and the person pays. Say so before they click.
-- **A second click can pay twice.** You pay the gas of both, and they pay both prices: see
-  [Send once, never twice](/guides/send-once/).
+| `TxUnsupported` | the wallet takes no paymaster. Nothing was sent | say what is missing, or offer [an account with a passkey](/guides/smart-accounts/) |
+| `SignerRejected` | the person said no. Nothing was sent | let them click again |
+| `TxReverted` | the token refused, such as for too little USDC | show `message` |
+| `TxLost` | the wallet failed and does not say more, as when your route refused | look at the log of your route, and [know what was sent](/guides/send-errors/#when-it-fails) before they pay again |
 
 ## Under the hood
 
+The wallet that asks your route, the account with a passkey, and the person whom nobody can pay for:
+
 <Trace />
 
-<Requests>
-  <Phase when="the page, `way`">
-    <Request to="wallet" method="wallet_getCapabilities">does it take a `paymasterService` on this chain?</Request>
-  </Phase>
-  <Phase when="the click, `pay`">
-    <Request to="wallet" method="wallet_sendCalls">the transfer, and the URL of your route</Request>
-  </Phase>
-  <Phase when="the wallet, on its own">
-    <Request to="other" label="your server" method="pm_getPaymasterStubData">who will pay? The wallet counts the gas with that answer</Request>
-    <Request to="other" label="your server" method="pm_getPaymasterData">the service signs that it pays. The person confirms, and the wallet sends</Request>
-  </Phase>
-  <Phase when="then">
-    <Request to="wallet" method="wallet_getCallsStatus" repeat="then at each new block">until the payment is in a block</Request>
-  </Phase>
-</Requests>
+[`Tx.send`](/reference/tx/send/#under-the-hood) has each request.
 
-See [`Tx.send`](/reference/tx/send/#under-the-hood) for every request.
+## Next
+
+- [Pay with a passkey](/guides/smart-accounts/): for a person with no wallet
+- [They pay the gas in USDC](/reference/erc4337/#pay-the-gas-in-a-token), with no ether either
+- [What each wallet does](/guides/what-wallets-do/) with a paymaster

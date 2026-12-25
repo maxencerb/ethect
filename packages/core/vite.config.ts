@@ -298,8 +298,9 @@ export default defineConfig({
     plugins: [effectByModule, pureDefinitions, namespaces(gathering)],
   },
   test: {
-    // The integration tests reach a real node: they have a command of their own.
-    exclude: ["**/node_modules/**", "**/dist/**", "test/integration/**"],
+    // The integration tests reach a real node: they have a command of their own. `test/.pages` has the
+    // files of the guides while a test runs them, test files among them.
+    exclude: ["**/node_modules/**", "**/dist/**", "test/integration/**", "test/.pages/**"],
     // Several suites run side by side on one machine, each with its own anvils: under that
     // load the default 5 seconds is too short for a test, and for a hook, that is not slow alone.
     // A CI runner has two cores, where the same test takes three times as long.

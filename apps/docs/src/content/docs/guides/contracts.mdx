@@ -1,182 +1,119 @@
 ---
 title: Read contracts
-description: Read one value of a contract, then many in one request with Effect.all, Effect.forEach or Call.all. The example adds up what an account holds in dollars.
+description: Read one value of a contract, then many in one request, with Call.all, Effect.all or Effect.forEach.
 ---
 
 import Portfolio from '~/components/motion/Portfolio.astro';
 
-Add up what an account holds, in dollars: its ether at the price of the moment, and its stablecoins. You need
-`@ethect/core` and `effect`, from [Installation](/getting-started/installation/). No key: reading is free.
+Read what an account holds of three tokens, in one request. You need [`@ethect/core` and `effect`](/getting-started/installation/). No key: reading is free.
 
 ## 1. Define
 
-A contract is the functions you call. Take a standard, or write the signatures as Solidity does.
+A contract is its functions, at an address. Those of a token are built in:
 
-```ts title="contracts.ts"
-import { Abi, Address, Erc20 } from "@ethect/core";
+```ts title="tokens.ts"
+import { Address, Erc20 } from "@ethect/core";
 
 export const usdc = Erc20(
   Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
 );
-
-const Feed = Abi.parse([
-  "function decimals() view returns (uint8)",
-  "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
-]);
-// The price of one ether in dollars, by Chainlink.
-export const etherInDollars = Feed(
-  Address.makeUnsafe("0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"),
+export const usdt = Erc20(
+  Address.makeUnsafe("0xdAC17F958D2ee523a2206206994597C13D831ec7"),
+);
+export const dai = Erc20(
+  Address.makeUnsafe("0x6B175474E89094C44Da98b954EedeAC495271d0F"),
 );
 ```
 
-`Erc20`, `Erc721`, `Erc1155` and `Erc4626` are built in. With the JSON of a compiler, use
-[`Abi.fromJson`](/reference/abi/from-json/) in place of `Abi.parse`.
-
 ## 2. Write the program
 
-One read is a function call. It gives an effect, and `yield*` gives its value:
+One read is a function call, `usdc.balanceOf(owner)`. There are three ways to make many.
 
-```ts title="one.ts"
-import { Effect } from "effect";
-import type { Address } from "@ethect/core";
-import { usdc } from "./contracts";
+**`Call.all`** takes reads. Use it for values you show together: they are all of one block.
 
-const hasDollars = (owner: Address.Address) =>
-  Effect.gen(function* () {
-    const units = yield* usdc.balanceOf(owner); // 1500000n is 1.5 USDC
-    return units > 0n;
+```ts title="balances.ts"
+import { Call, type Address } from "@ethect/core";
+import { dai, usdc, usdt } from "./tokens.ts";
+
+export const balances = (owner: Address.Address) =>
+  Call.all({
+    usdc: usdc.balanceOf(owner), // 1500000n is 1.5 USDC
+    usdt: usdt.balanceOf(owner),
+    dai: dai.balanceOf(owner),
   });
 ```
 
-For many reads there are three ways. **`Effect.all`** takes effects of any kind, by name:
+**`Effect.all`** takes any effects. Use it when one of them is more than a read, such as a program of yours or a
+request to your server.
 
 ```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
-import { etherInDollars, usdc } from "./contracts";
+import { dai, usdc } from "./tokens.ts";
 
-const both = (owner: Address.Address) =>
+const balances = (owner: Address.Address) =>
   Effect.all(
-    { units: usdc.balanceOf(owner), round: etherInDollars.latestRoundData() },
+    {
+      usdc: usdc.balanceOf(owner),
+      hasDai: Effect.map(dai.balanceOf(owner), (units) => units > 0n),
+    },
     { concurrency: "unbounded" },
   );
 ```
 
-**`Effect.forEach`** does the same thing for each item of a list:
+**`Effect.forEach`** runs a small program for each item of a list. Here a second read needs the answer of the first:
 
-```ts
+```ts title="vaults.ts"
 import { Effect } from "effect";
-import { Erc20, type Address } from "@ethect/core";
+import { Erc4626, type Address } from "@ethect/core";
 
-const balances = (
+/** What each vault would give back, in units of its token. */
+export const redeemable = (
   owner: Address.Address,
-  tokens: ReadonlyArray<Address.Address>,
+  vaults: ReadonlyArray<Address.Address>,
 ) =>
-  Effect.forEach(tokens, (token) => Erc20(token).balanceOf(owner), {
-    concurrency: "unbounded",
-  });
-```
-
-**`Call.all`** takes reads only, and always reads them at one block:
-
-```ts
-import { Call, type Address } from "@ethect/core";
-import { usdc } from "./contracts";
-
-const holdings = (owner: Address.Address) =>
-  Call.all({ wei: Call.balance(owner), units: usdc.balanceOf(owner) });
-```
-
-| | `Effect.all`, `Effect.forEach` | `Call.all` |
-| --- | --- | --- |
-| Take it for | whole programs, each with its own steps | values that have to agree with each other |
-| Requests | one for the reads that leave together. Without `concurrency`, one per read | one |
-| Block | the same for the reads of one request | the same for all |
-| One read fails | catch it on that read, or all fail | all fail, or [each has its result](/reference/call/all/#each-call-with-its-own-outcome) |
-
-The program uses them all. An old price is worth nothing, so the feed is read at one block with the time of that
-block:
-
-```ts title="price.ts"
-import { BigDecimal, Data, Effect } from "effect";
-import { Call } from "@ethect/core";
-import { etherInDollars } from "./contracts";
-
-export class OldPrice extends Data.TaggedError("OldPrice")<{
-  readonly seconds: bigint;
-}> {}
-
-export const etherPrice = Effect.gen(function* () {
-  const { decimals, round, now } = yield* Call.all({
-    decimals: etherInDollars.decimals(),
-    round: etherInDollars.latestRoundData(),
-    now: Call.timestamp,
-  });
-  const seconds = now - round.updatedAt;
-  // This feed moves once an hour at least.
-  if (seconds > 4_000n) return yield* new OldPrice({ seconds });
-  return BigDecimal.make(round.answer, decimals);
-});
-```
-
-The rest is asked at the same time, and added up. `BigDecimal` is Effect's own: it adds 6 decimals to 18 with no
-rounding.
-
-```ts title="worth.ts"
-import { BigDecimal, Effect } from "effect";
-import { Call, Erc20, type Address } from "@ethect/core";
-import { etherPrice } from "./price";
-
-const held = (owner: Address.Address, token: Address.Address) =>
-  Call.all([Erc20(token).balanceOf(owner), Erc20(token).decimals()]).pipe(
-    Effect.map(([units, decimals]) => BigDecimal.make(units, decimals)),
+  Effect.forEach(
+    vaults,
+    (vault) =>
+      Effect.gen(function* () {
+        const shares = yield* Erc4626(vault).balanceOf(owner);
+        if (shares === 0n) return 0n;
+        return yield* Erc4626(vault).convertToAssets(shares);
+      }),
+    { concurrency: "unbounded" },
   );
-
-/** What `owner` holds, in dollars: its ether, and tokens worth one dollar. */
-export const worth = (
-  owner: Address.Address,
-  stablecoins: ReadonlyArray<Address.Address>,
-) =>
-  Effect.gen(function* () {
-    const { price, wei, dollars } = yield* Effect.all(
-      {
-        price: etherPrice,
-        wei: Call.balance(owner),
-        dollars: Effect.forEach(stablecoins, (token) => held(owner, token), {
-          concurrency: "unbounded",
-        }),
-      },
-      { concurrency: "unbounded" },
-    );
-    const ether = BigDecimal.multiply(BigDecimal.make(wei, 18), price);
-    return BigDecimal.sumAll([ether, ...dollars]);
-  });
 ```
+
+When each item is one read, take `Call.all(list.map(…))`.
+
+Reads that leave together are one request. `redeemable` sends two, for any number of vaults: the shares, then the
+amounts. Without `concurrency`, each read is a request of its own.
+
+| | `Call.all` | `Effect.all`, `Effect.forEach` |
+| --- | --- | --- |
+| Block | the same for all | the same for the reads that leave together |
+| One read fails | all fail, or [each has its result](/reference/call/all/#each-call-with-its-own-outcome) | all fail, or catch it on that read |
 
 ## 3. Wire it
 
 The program says what it reads. A transport says where:
 
 ```ts title="main.ts"
-import { BigDecimal, Effect } from "effect";
+import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
-import { worth } from "./worth";
+import { balances } from "./balances.ts";
 
 const OWNER = Address.makeUnsafe("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-const STABLECOINS = [
-  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", // USDC, 6 decimals
-  "0xdAC17F958D2ee523a2206206994597C13D831ec7", // USDT, 6 decimals
-  "0x6B175474E89094C44Da98b954EedeAC495271d0F", // DAI, 18 decimals
-].map(Address.makeUnsafe);
 
-const dollars = await worth(OWNER, STABLECOINS).pipe(
-  Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
-  Effect.runPromise,
+console.log(
+  await balances(OWNER).pipe(
+    Effect.provide(Transport.layer(mainnet)),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.runPromise,
+  ),
 );
-console.log(BigDecimal.format(BigDecimal.round(dollars, { scale: 2 })));
 ```
 
 A chain alone asks one of its public nodes, which is enough to try. For your own, pass
@@ -189,47 +126,74 @@ node main.ts
 ```
 
 ```text
-9784.47
+{ usdc: 55400364n, usdt: 352290488n, dai: 14372082162212001768n }
 ```
 
-Ten values, in one `eth_call`.
+USDC and USDT have 6 decimals, DAI has 18. [Amounts](/guides/amounts/) shows them as text, and adds them up.
 
 ## Variations
 
-**At a block of the past.** An option piped on a program reaches every read in it. The node has to keep that
-block.
+**A contract of your own.** Write the signatures as Solidity does. With the JSON of a compiler, use
+[`Abi.fromJson`](/reference/abi/from-json/).
 
 ```ts
-import { Call, type Address } from "@ethect/core";
-import { usdc } from "./contracts";
+import { Abi, Address } from "@ethect/core";
 
-const before = (owner: Address.Address) =>
-  usdc.balanceOf(owner).pipe(Call.block(21_000_000n));
+const Steth = Abi.parse([
+  "function getTotalPooledEther() view returns (uint256)",
+  "function sharesOf(address account) view returns (uint256)",
+]);
+const steth = Steth(
+  Address.makeUnsafe("0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84"),
+);
+
+const staked = steth.getTotalPooledEther(); // in wei, all of Lido
 ```
 
-**A list anyone can add to.** One address may be no token. Give that read an answer of its own, and the others
-stay:
+**One row per token.** `Call.all` takes lists and records, nested as you like. The answer has the same shape.
 
 ```ts
-import { Effect } from "effect";
-import { Erc20, type Address } from "@ethect/core";
+import { Call, Erc20, type Address } from "@ethect/core";
 
-const balances = (
+const rows = (owner: Address.Address, tokens: ReadonlyArray<Address.Address>) =>
+  Call.all(
+    tokens.map((token) => ({
+      symbol: Erc20(token).symbol(),
+      units: Erc20(token).balanceOf(owner),
+    })),
+  );
+```
+
+**A list anyone can add to.** One address may be no token. With `mode: "result"` each balance is a `Result`: the value, or
+why that token gave none. When the node does not answer, the whole read fails: nobody takes that for an empty account.
+
+```ts title="known.ts"
+import { Call, Erc20, type Address } from "@ethect/core";
+
+export const known = (
   owner: Address.Address,
   tokens: ReadonlyArray<Address.Address>,
 ) =>
-  Effect.forEach(
-    tokens,
-    (token) => Effect.option(Erc20(token).balanceOf(owner)),
-    { concurrency: "unbounded" },
+  Call.all(
+    tokens.map((token) => Erc20(token).balanceOf(owner)),
+    { mode: "result" },
   );
+```
+
+**At a block of the past.** Piped on a program, it reaches every read in it. The node has to keep that block.
+
+```ts
+import { Call, type Address } from "@ethect/core";
+import { balances } from "./balances.ts";
+
+const before = (owner: Address.Address) =>
+  balances(owner).pipe(Call.block(21_000_000n));
 ```
 
 ## When it fails
 
 | Failure | What happened | What to do |
 | --- | --- | --- |
-| `OldPrice` | your own check: the feed is late | show no total |
 | `RevertReason`, `RevertUnknown`, or an error you wrote in `Abi.parse` | the function refused | show its `message` |
 | `AbiError` | no contract at this address, or one that answers another type | check the address, the chain and the signature |
 | `TransportError`, `RpcError` | the node did not answer, or refused. It was asked again already | show "try again" |
@@ -244,7 +208,7 @@ Reads that leave together go as one `eth_call`, by Multicall3. This is 500 token
 
 ## Next
 
-- [Amounts](/guides/amounts/): show `1500000n` as 1.5
-- [Cache reads](/guides/caching/): `decimals` was asked once, for good
+- [Amounts](/guides/amounts/): show `1500000n` as 1.5, and add tokens up in dollars
+- [Cache reads](/guides/caching/): what is asked once, for good
 - [Watch events](/guides/events/): follow what changes
 - [Send a transaction](/guides/transactions/): call a function that writes

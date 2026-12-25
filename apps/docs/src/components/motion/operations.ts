@@ -1499,7 +1499,7 @@ export const operations = {
           api: 'Tx.sendOnce(transfer, { key: "invoice-7" })',
           moves: [
             ["Store", "invoice-7", "Kept", "asked"],
-            ["store", "Unanswered", "Error", "Tx.Lost", true],
+            ["store", "Unanswered", "Error", "TxLost", true],
           ],
         },
         names: ["Read", "Stop"],
@@ -1507,8 +1507,8 @@ export const operations = {
           ["Service", "Return `asked`: no answer of the wallet was kept.", "Tx.Once"],
           [
             "Program",
-            "Fail with `Tx.Lost`. A person looks in the wallet, and `Tx.forget` frees the key.",
-            "Tx.Lost",
+            "Fail with `TxLost`. A person looks in the wallet, and `Tx.forget` frees the key.",
+            "TxLost",
           ],
         ],
       },
@@ -1880,7 +1880,7 @@ export const operations = {
           ["Node", "Say that this one is in a block. It took the nonce.", "Nonce taken"],
           [
             "Program",
-            "`Tx.wait` fails with `Tx.Dropped`, reason `Cancelled`. Nothing was paid.",
+            "`Tx.wait` fails with `TxDropped`, reason `Cancelled`. Nothing was paid.",
             "Cancelled",
           ],
         ],

@@ -116,8 +116,16 @@ export const warning = Effect.gen(function* () {
 | `afterProof` (optional) | `Duration` | how long after its proof a withdrawal can be finalised, at most, when nobody disputes the claim. Absent when the last claims do not say when they end |
 
 The time before the proof is not in it. A claim is about a block of the L2, and Ethereum knows the
-number of that block, not its time. The guide has [what was measured](/guides/bridge/#how-long-it-takes),
-and once a withdrawal is started its [status](/reference/op-stack/withdrawal/status/) says when.
+number of that block, not its time. Once a withdrawal is started its
+[status](/reference/op-stack/withdrawal/status/) says when. In December 2026 we measured:
+
+| The wait | Base | OP Mainnet, Unichain |
+| --- | --- | --- |
+| until it can be proved | 40 to 60 minutes | 25 to 90 minutes |
+| until it can be finalised | 5 days after the claim was made, and at least 1 after the proof | 7 days after the proof |
+
+So prove early: on OP Mainnet the days start with the proof. On Base, a claim that two proof systems agree on is settled
+after 1 day instead of 5. The chains decide, and can change it: show what is read instead of a number of your own.
 
 ## of
 
@@ -243,6 +251,20 @@ const finish = (withdrawal: Withdrawal.Withdrawal, proof: Withdrawal.Proof) =>
     ),
   );
 ```
+
+### What it costs
+
+The last two steps are paid on Ethereum, at its price of gas on that day. Two withdrawals of December 2026, run on the
+contracts of Ethereum, used:
+
+| | Base, a token | OP Mainnet, ether over the bridge |
+| --- | --- | --- |
+| Prove | 414,404 gas | 422,304 gas |
+| Finalise | 284,988 gas | 310,147 gas |
+
+The account needs more than that to finalise: the portal wants gas in reserve for the call it makes, and what is not used
+comes back. The limit estimated for the one of OP Mainnet was 1,101,500. [`Tx.estimate`](/reference/tx/estimate/) says it
+on the day.
 
 ### Whether it arrived
 
@@ -370,8 +392,9 @@ say the rest:
 | the first transaction | [`Tx.submit`](/reference/tx/submit/) gave it | [`Tx.wait`](/reference/tx/wait/) gives its receipt, and `Withdrawal.of` the withdrawal |
 | the step on its way on Ethereum | the same | if the status still asks for that step, wait for the one you kept before you sign another |
 
-[`Tx.toJson`](/reference/tx/storing/#txtojson) writes both. The guide has
-[the whole program](/guides/bridge/#follow-it), for a button and for a server.
+[`Tx.toJson`](/reference/tx/storing/#txtojson) writes both. [The guide](/guides/bridge/#withdraw) keeps
+the hash of the first one alone. That is enough for one program at a time: stopped while its proof is
+on the way, it may prove a second time, and the wait starts over once.
 
 :::caution[Never prove twice]
 The portal takes a second proof of the same account, and its wait starts over: on OP Mainnet, 7 more

@@ -42,7 +42,7 @@ below leave the transport out.
 :::caution[It does not price a smart account]
 The number is that of a transaction signed by a key. The operation of a
 [smart account](/guides/smart-accounts/) takes more gas, and somebody else may pay for it:
-[show what it costs](/guides/smart-accounts/#show-what-it-costs) another way.
+[show what it costs](/reference/erc4337/user-operation/prepare/) another way.
 :::
 
 ### What the number leaves out
@@ -75,6 +75,34 @@ const cost = (
   );
 ```
 
+### Who can pay
+
+A wallet may take [a paymaster of yours](/guides/no-eth/). When it takes none, the account needs ether. Ask both before
+the person clicks:
+
+```ts title="way.ts"
+import { Effect, Schema } from "effect";
+import { type Address, Call, Signer, Tx } from "@ethect/core";
+
+const isSupported = Schema.is(
+  Schema.Struct({ supported: Schema.Literal(true) }),
+);
+
+/** Who can pay the gas. Nobody is asked to sign. */
+export const way = (call: Call.Call<unknown, unknown>, me: Address.Address) =>
+  Effect.gen(function* () {
+    const { all } = yield* Signer.capabilities();
+    if (isSupported(all.paymasterService)) return { who: "you" } as const;
+
+    // answers for an account that has nothing too
+    const { fee, maxFee } = yield* Tx.estimate(call, { from: me });
+    const missing = maxFee - (yield* Call.balance(me)); // in wei
+    return missing > 0n
+      ? ({ who: "nobody", missing } as const)
+      : ({ who: "them", fee } as const);
+  });
+```
+
 ### Send at that price
 
 `fields` holds the gas limits and the fee caps `maxFee` is counted with. Given to the send, they
@@ -93,7 +121,7 @@ const sendUnder = (call: Call.Call<unknown, unknown>, limit: bigint) =>
   });
 ```
 
-The send then estimates nothing. [Amounts](/guides/amounts/#send-everything) sends all an
+The send then estimates nothing. [Amounts](/guides/amounts/#variations) sends all an
 account has.
 
 ### The gas limit alone

@@ -1,82 +1,67 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { type Address, Erc20, Signer, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Address, type Call, Erc20, type Signer, type Transport } from "../../src/index.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
+import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
+import { printed, programs } from "../harness/page.ts";
 import { Alice } from "../signer/local/kit.ts";
-import { quickly, setup } from "../tx/kit.ts";
+import { quickly, sendNow, setup } from "../tx/kit.ts";
 
-// The programs of `guides/effect-essentials`, run as the page has them. Only what surrounds
-// them differs: the node is the one of the harness, the key is anvil's first, and the token
-// is the fixture, of which the first account holds a thousand.
+// The files of `guides/effect-essentials`, taken from the page, with a token at the address of USDC.
+// What the page says of them: nothing is asked before `pay` runs, a transfer that the token refuses
+// is never sent, and `main.ts` prints the block and the balance.
 
-// --- the page ---------------------------------------------------------------------------------
+interface Guide {
+  readonly pay: (
+    to: Address.Address,
+    amount: bigint,
+  ) => Effect.Effect<
+    string,
+    unknown,
+    Signer.Signer | Signer.Sender | Call.Reader | Transport.Transport
+  >;
+}
 
-/** `pay.ts`. The page writes the token and the recipient as constants: here they are given. */
-const payment = (USDC: Address.Address, TO: Address.Address) => {
-  // 1. A description: calling `pay` sends nothing.
-  const pay = (amount: bigint) =>
-    Effect.gen(function* () {
-      // 2. `yield*` is `await`: a read, then a send.
-      const balance = yield* Erc20(USDC).balanceOf(yield* Signer.address);
-      const receipt = yield* Erc20(USDC).transfer(TO, amount).pipe(Tx.send);
-      return `Sent in block ${receipt.blockNumber}. You had ${balance}`;
-    }).pipe(
-      // 3. A failure is a value, caught by its tag.
-      Effect.catchTag("TxReverted", () => Effect.succeed("The token refused the transfer")),
-    );
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
-  return pay;
-};
-
-/** "A program is a description". */
-const richer = (token: Address.Address, a: Address.Address, b: Address.Address) =>
-  Effect.gen(function* () {
-    // Each is a bigint: `yield*` ran the read. The two reads run in order.
-    const balanceA = yield* Erc20(token).balanceOf(a);
-    const balanceB = yield* Erc20(token).balanceOf(b);
-    return balanceA > balanceB ? a : b;
-  });
-
-/** "A failure is in the type". */
-const pay = (token: Address.Address, to: Address.Address, amount: bigint) =>
-  Erc20(token)
-    .transfer(to, amount)
-    .pipe(
-      Tx.send,
-      Effect.map((receipt) => `Sent in block ${receipt.blockNumber}`),
-      // one failure, by its tag
-      Effect.catchTag("TxReverted", () => Effect.succeed("The token refused the transfer")),
-      // several at once
-      Effect.catchTags({
-        SignerRejected: () => Effect.succeed("You refused in the wallet"),
-        TransportError: () => Effect.succeed("The node did not answer"),
-      }),
-    );
-
-// --- what surrounds it ------------------------------------------------------------------------
+const page = Effect.gen(function* () {
+  const { alice, bob, token } = yield* setup;
+  yield* Anvil.setCode(USDC, yield* Eth.getCode(token));
+  yield* sendNow(alice, Token(USDC).mint(alice, 1000n));
+  const { pay } = yield* programs<Guide>("guides/effect-essentials", ["pay.ts"]);
+  return { pay, alice, bob, held: Erc20(USDC).balanceOf(bob) };
+});
 
 const methods = (counting: ReturnType<typeof Counting.make>) =>
   counting.requests.map((request) => request.method);
 
-const balanceOf = (token: Address.Address, owner: Address.Address) => Erc20(token).balanceOf(owner);
-
 anvil("guides/effect-essentials", (it) => {
-  it.effect("pay.ts: a description sends nothing, then a read and a send, in that order", () =>
+  it.effect("main.ts prints what the page says", () =>
     Effect.gen(function* () {
-      const { alice, bob, token } = yield* setup;
+      const { alice, bob, held } = yield* page;
+      yield* sendNow(alice, Token(USDC).mint(alice, 4_999_000n));
+      const lines = yield* printed("guides/effect-essentials", ["pay.ts", "main.ts"], (code) =>
+        code.replace(`"0x…"`, `"${bob}"`),
+      );
+      assert.deepStrictEqual(lines, [`Sent in block ${yield* Eth.blockNumber()}. You had 5000000`]);
+      assert.strictEqual(yield* held, 1_000_000n);
+    }),
+  );
+
+  it.effect("a description asks nothing, then a read and a send, in that order", () =>
+    Effect.gen(function* () {
+      const { pay, bob, held } = yield* page;
       const counting = Counting.make();
-      // 1. Built, and not run: nothing was asked of the node.
-      const program = payment(token, bob)(400n).pipe(counting.provide);
+      const program = pay(bob, 400n).pipe(counting.provide);
       assert.deepStrictEqual(methods(counting), []);
 
       const message = yield* program;
       assert.strictEqual(message, `Sent in block ${yield* Eth.blockNumber()}. You had 1000`);
-      assert.strictEqual(yield* balanceOf(token, bob), 400n);
-      assert.strictEqual(yield* balanceOf(token, alice), 600n);
-      // The read is the first request, the send comes after it, and the receipt last.
+      assert.strictEqual(yield* held, 400n);
       const sent = methods(counting);
+      // the address of a key is computed: the balance is the first request
       assert.strictEqual(sent[0], "eth_call");
       assert.isBelow(sent.indexOf("eth_estimateGas"), sent.indexOf("eth_sendRawTransaction"));
       assert.isBelow(
@@ -86,49 +71,18 @@ anvil("guides/effect-essentials", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("the address of a key is computed: no request", () =>
-    Effect.gen(function* () {
-      const { alice } = yield* setup;
-      const counting = Counting.make();
-      assert.strictEqual(yield* Signer.address.pipe(counting.provide), alice);
-      assert.deepStrictEqual(methods(counting), []);
-    }).pipe(Effect.provide(Alice)),
-  );
-
   it.effect("a transfer the token refuses is the message of the handler, and nothing is sent", () =>
     Effect.gen(function* () {
-      const { alice, bob, token } = yield* setup;
+      const { pay, alice, bob, held } = yield* page;
       const before = yield* Eth.getTransactionCount(alice, "pending");
       const counting = Counting.make();
-      const message = yield* payment(token, bob)(2000n).pipe(counting.provide);
+      const message = yield* pay(bob, 2000n).pipe(counting.provide);
       assert.strictEqual(message, "The token refused the transfer");
       // it failed while its gas was estimated
       assert.include(methods(counting), "eth_estimateGas");
       assert.notInclude(methods(counting), "eth_sendRawTransaction");
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
-      assert.strictEqual(yield* balanceOf(token, bob), 0n);
-    }).pipe(Effect.provide(Alice), quickly),
-  );
-
-  it.effect("a description of a read runs as often as it is yielded", () =>
-    Effect.gen(function* () {
-      const { alice, bob, token } = yield* setup;
-      const counting = Counting.make();
-      const program = richer(token, alice, bob);
-      assert.strictEqual(yield* program.pipe(counting.provide), alice);
-      // the two steps ran in order: two reads
-      assert.deepStrictEqual(methods(counting), ["eth_call", "eth_call"]);
-      // the same description, run again
-      assert.strictEqual(yield* richer(token, bob, alice), alice);
-      assert.strictEqual(yield* program, alice);
-    }),
-  );
-
-  it.effect("a failure handled by its tag is a message, and a send that passes is its block", () =>
-    Effect.gen(function* () {
-      const { bob, token } = yield* setup;
-      assert.strictEqual(yield* pay(token, bob, 2000n), "The token refused the transfer");
-      assert.strictEqual(yield* pay(token, bob, 1n), `Sent in block ${yield* Eth.blockNumber()}`);
+      assert.strictEqual(yield* held, 0n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 });

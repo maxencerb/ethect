@@ -35,8 +35,49 @@ const sponsor = (authorization: Authorization.Authorization) =>
 A chain passes over an authorization it does not take. The transaction is mined, says
 `"success"`, and the account runs no code. `check` finds it first.
 
-A server that anyone can call pays once for each authorization:
-[Pay for another account](/guides/batch-from-a-key/#pay-for-another-account) shows how.
+### Pay once
+
+A server that anyone can call gets the same request many times before the first is mined. It pays
+once for each account and nonce:
+
+```ts title="server.ts"
+import { Data, Effect, Schema } from "effect";
+import { Address, Delegation, Tx } from "@ethect/core";
+import { Authorization } from "@ethect/core/rpc";
+
+class AlreadyPaid extends Data.TaggedError("AlreadyPaid")<{}> {}
+
+const Json = Schema.fromJsonString(Authorization.schema);
+
+/** What you paid for: the account that signed, and its nonce. */
+const paid = new Set<string>();
+
+export const sponsor = (body: string) =>
+  Effect.gen(function* () {
+    const authorization = yield* Schema.decodeEffect(Json)(body);
+    // Who signed, that it is still good, and for the contract you pay for.
+    const account = yield* Delegation.check(authorization, {
+      delegate: Delegation.simple7702.address,
+    });
+    // The same request may come many times before the first is mined.
+    const key = `${account} ${authorization.nonce}`;
+    if (paid.has(key)) return yield* new AlreadyPaid();
+    paid.add(key);
+    // An empty transaction: it only carries the signature.
+    yield* Tx.send(
+      { to: Address.zero },
+      { fields: { authorizationList: [authorization] } },
+    ).pipe(Effect.tapError(() => Effect.sync(() => paid.delete(key))));
+    return yield* Delegation.get(account);
+  });
+```
+
+The body is what the account made with
+[`Signer.signAuthorization`](/reference/signer/sign-authorization/#usage). With several servers, keep
+`paid` in your database, where the key is unique.
+
+**You pay for the delegation, not for what the account does next.** It still needs ether to send its
+batches, or [a paymaster](/reference/erc4337/smart-account/simple7702/).
 
 ### Say why
 

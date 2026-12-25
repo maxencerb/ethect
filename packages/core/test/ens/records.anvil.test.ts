@@ -85,17 +85,13 @@ const signed =
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provide([names, TestSigner.layer({ accounts: [account] })]));
 
-/** What the files of the page export. */
+/** What the file of the page exports. */
 interface Guide {
-  readonly mayEdit: (
+  readonly update: (
     name: string,
-    account: Address.Address,
-  ) => Effect.Effect<boolean, unknown, Ens.Ens | Transport.Transport>;
-  readonly setUrl: (
-    name: string,
-    url: string,
+    text: Record<string, string>,
   ) => Effect.Effect<
-    Option.Option<string>,
+    string,
     unknown,
     Ens.Ens | Transport.Transport | Signer.Signer | Signer.Sender
   >;
@@ -117,26 +113,31 @@ anvil("the records of a name", (it) => {
     }),
   );
 
-  it.effect("the guide: who may edit is known with nothing sent, and then the url is written", () =>
+  it.effect("the guide: all in one transaction for who may, and nothing sent for who may not", () =>
     Effect.gen(function* () {
-      const { mayEdit, setUrl } = yield* programs<Guide>("guides/ens-update", [
-        "mayEdit.ts",
-        "update.ts",
-      ]);
+      const { update } = yield* programs<Guide>("guides/ens-update", ["update.ts"]);
       const { alice, bob, names } = yield* setup;
+      const sent = Eth.getTransactionCount(alice, "latest");
+      const before = yield* sent;
       const block = yield* Eth.blockNumber();
-      const may = (name: string, account: Address.Address) =>
-        mayEdit(name, account).pipe(Effect.provide(names));
-      assert.deepStrictEqual(
-        // the third name has no resolver: nobody may
-        yield* Effect.all([may("alice.eth", alice), may("alice.eth", bob), may("bob.eth", bob)]),
-        [true, false, false],
-      );
+      const text = { url: "https://alice.example", "com.github": "alice" };
+      const refused = yield* update("alice.eth", text).pipe(signed(bob, names));
+      assert.strictEqual(refused, `${bob} cannot change alice.eth`);
+      // this name has no resolver: nobody may
+      const nobody = yield* update("bob.eth", text).pipe(signed(bob, names));
+      assert.strictEqual(nobody, `${bob} cannot change bob.eth`);
       assert.strictEqual(yield* Eth.blockNumber(), block);
-      assert.deepStrictEqual(
-        yield* setUrl("alice.eth", "https://alice.example").pipe(signed(alice, names)),
-        Option.some("https://alice.example"),
+
+      assert.strictEqual(
+        yield* update("alice.eth", text).pipe(signed(alice, names)),
+        "alice.eth is updated",
       );
+      assert.strictEqual(yield* sent, before + 1);
+      const read = Effect.forEach(["url", "com.github"], (key) => Ens.text("alice.eth", key));
+      assert.deepStrictEqual(yield* read.pipe(Effect.provide(names)), [
+        Option.some("https://alice.example"),
+        Option.some("alice"),
+      ]);
     }),
   );
 

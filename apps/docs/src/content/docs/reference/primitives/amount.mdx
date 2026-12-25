@@ -60,7 +60,8 @@ const units = Amount.parse("0.25", 18).pipe(
 Nothing is rounded. Zeros at the end do not count: `"1.500"` is read for a token with 1 decimal.
 
 The point is always the decimal mark. A German who writes `1.234` for 1234 gets 1.234 tokens:
-[show what you read](/guides/amounts/#while-a-person-types) beside the field.
+[show what you read](/guides/amounts/#variations) beside the field. A comma is refused, since `1,500` is
+1.5 in French and 1500 in English.
 
 Decimals that are no whole number from 0 to 255 fail too, with `InvalidDecimals`, whatever the
 text. A token list with a missing field gives `undefined`, or `NaN` once it is read as a number.
@@ -152,7 +153,8 @@ const money = new Intl.NumberFormat("en", {
 const shown = money.format(Amount.format(1_234_509_999n, 6)); // "1,234.50"
 ```
 
-[Other languages](/guides/amounts/#thousands-and-other-languages) are the first argument.
+Another language is the first argument, and `undefined` is the one of the browser. Set
+`maximumFractionDigits` in every case: left out, 3 digits are kept, and rounded up as well as down.
 
 ### The value of several tokens
 
@@ -176,6 +178,9 @@ const total = (holdings: ReadonlyArray<Holding>) =>
     ),
   );
 ```
+
+`BigDecimal.divide` gives an `Option`: none when you divide by zero. Use `BigDecimal.round` before
+`BigDecimal.format`, which writes an exponent from sixteen digits after the point on, such as `1e-18`.
 
 ## schema
 
@@ -227,7 +232,8 @@ const fees = Tx.fields({
 ## maxUint256
 
 The largest `uint256`, as Solidity's `type(uint256).max`. As an allowance it never runs out in
-practice: see [An allowance without a limit](/guides/amounts/#an-allowance-without-a-limit).
+practice, so the contract that has it can move all you hold until you revoke it. Approve the amount
+you need when you can.
 
 ## Error
 

@@ -24,7 +24,7 @@ const Script = Layer.merge(
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who is paid
 
 const program = Effect.gen(function* () {
   // { raw, hash, nonce, from, chainId }
@@ -59,6 +59,55 @@ const signThenSend = (call: Call.Call<unknown>) =>
 ```
 
 To read what was signed, use [`Transaction.parse`](/reference/transaction/parse/).
+
+### A batch, now or later
+
+A script that pays people signs the batch, writes it down, and only then sends it. Whatever stops the
+script, the next run sends the same bytes, and they can be mined once.
+
+```ts title="payroll.ts"
+import { Effect } from "effect";
+import { Call, Delegation, Signer, Tx } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
+
+/**
+ * Signs the calls as one transaction, and sends nothing. Keep what it gives.
+ */
+export const sign = (calls: Calls) =>
+  Effect.gen(function* () {
+    const me = yield* Signer.address;
+    const data = yield* Delegation.simple7702.encode(
+      yield* Effect.forEach(calls, Call.encode),
+    );
+    return yield* Signer.signTransaction({ to: me, data }).pipe(
+      Tx.delegate(Delegation.simple7702.address),
+    );
+  });
+
+/** Sends what was kept, and waits for its block. Run it again after a crash. */
+export const settle = (signed: Signer.Signed, calls: Calls) =>
+  Effect.gen(function* () {
+    yield* Eth.sendRawTransaction(signed.raw).pipe(
+      // "already known", or "nonce too low"
+      // once it is mined: the wait says which
+      Effect.catchTag("RpcError", (error) => Effect.logWarning(error.message)),
+    );
+    const [receipt] = yield* Tx.wait(Tx.fromSigned(signed), { calls });
+    return receipt;
+  });
+```
+
+- **What `sign` gives is text and numbers.** `JSON.stringify` writes it, to a file or a row.
+- **`Tx.delegate` replaces any other contract** of the account. Ask
+  [`Delegation.get`](/reference/delegation/get/) first when the account is in a wallet too.
+- **The wait sends nothing again.** A node can forget a transaction: the wait then ends in a
+  [`TxLost`](/reference/tx/failures/#txlost). Run `settle` again, and read its warning: it says why the
+  node did not take the transaction.
+
+[`Tx.sendOnce`](/reference/tx/send-once/) keeps the signed bytes for you, in a table of yours:
+[a server](/guides/send-once/#on-a-server) shows it.
 
 ### Every field set
 

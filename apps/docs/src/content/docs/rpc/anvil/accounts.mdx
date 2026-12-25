@@ -49,6 +49,8 @@ const sent = Effect.gen(function* () {
 - **Returns:** `null`.
 - While it is impersonated, the account is in the list
   [`Eth.accounts`](/rpc/eth/accounts/) returns.
+- **It signs no message.** The node has no key for it. A test of a login or of a signed order takes one of
+  the ten accounts of `anvil`.
 
 ## stopImpersonatingAccount
 

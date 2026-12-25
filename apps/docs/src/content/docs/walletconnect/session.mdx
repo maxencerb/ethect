@@ -97,6 +97,8 @@ Any other error of the wallet is given as it is. In the last two rows,
   signed and sent. Do not send again before the user has looked.
 - **The app was asleep or offline:** when it is back, it reads what waits at the relay before it says that
   no answer came.
+- **The page was closed or loaded again while the phone was asked:** the answer has nobody to come to, and it may be
+  signed and sent. Ask the user to keep the page open.
 :::
 
 ### Give the phone less time
@@ -188,6 +190,10 @@ Follow `changes` in a page that shows who is connected.
 The same list now, and again each time a session is made, changed or ended. It waits for no code of an
 earlier page: a session that comes of one is in the next list. If the store cannot be read,
 that is logged, and the stream goes on with the sessions this program knows.
+
+Two tabs share their sessions through the store. A change or an end that the wallet says reaches both, and so does a
+`disconnect` in one of them. A session made in one is in the other the next time it reads `sessions`. A switch of chain
+made by the app stays in its tab, and a page that opens starts on the last one.
 
 ## How it ends
 

@@ -1,9 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { ConfigProvider, Context, Effect, Layer, Option } from "effect";
 import { afterEach, vi } from "vite-plus/test";
-import type { Bundler, Paymaster } from "../../src/erc4337.ts";
-import { EntryPoint } from "../../src/erc4337.ts";
+import { Bundler, EntryPoint, SmartAccount } from "../../src/erc4337.ts";
 import {
   Abi,
   type Address,
@@ -18,102 +17,65 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { AnvilNode, TestBundler } from "../../src/testing.ts";
+import { AnvilNode, TestBundler, TestPaymaster } from "../../src/testing.ts";
 import { InsufficientBalance, Nft, Probe, Token } from "../contract/definitions.ts";
 import { delegateOf } from "../delegation/kit.ts";
-import { usual } from "../erc4337/delegated.ts";
-import { between } from "../erc4337/kit.ts";
-import { charging } from "../erc4337/sponsor.ts";
-import * as BotCode from "../fixtures/contracts/BotAccount.ts";
-import * as GaslessCode from "../fixtures/contracts/GaslessAccount.ts";
 import * as MyCode from "../fixtures/contracts/MyAccount.ts";
 import * as NftCode from "../fixtures/contracts/Nft.ts";
 import * as PlainCode from "../fixtures/contracts/PlainAccount.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
-import * as TestTokenCode from "../fixtures/contracts/TestToken.ts";
-import * as TokenCode from "../fixtures/contracts/Token.ts";
-import * as VaultCode from "../fixtures/contracts/Vault.ts";
-import { simple7702 } from "../fixtures/delegates.ts";
+import { basic } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import { initCode } from "../harness/entryPoints.ts";
-import { filesOf, programs } from "../harness/page.ts";
+import { environment, filesOf, programs } from "../harness/page.ts";
 import { Alice, alice, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { quickly, sendNow } from "../tx/kit.ts";
+import {
+  type App,
+  money,
+  owner,
+  page,
+  running,
+  type Sent,
+  type Services,
+  USDC,
+} from "./ownAccount.ts";
 
-// `guides/your-own-account`: every file the page shows is run as the page has it, on a node where
-// the contracts are deployed. The addresses it names are those of the fixtures, which are the
-// contracts of the page.
+// `guides/your-own-account`: every file the page shows is run as the page has it. The contract is the
+// one of the fixtures, which is the one of the page.
 
 const PAGE = "guides/your-own-account";
-const artifacts = {
-  MyAccount: MyCode.creation,
-  BotAccount: BotCode.creation,
-  GaslessAccount: GaslessCode.creation,
-  PlainAccount: PlainCode.creation,
-  TestToken: TestTokenCode.creation,
-};
 
-/** Files of the page. The node of the test stands for mainnet. */
-const page = <Exports>(...names: ReadonlyArray<string>) =>
-  programs<Exports>(
-    PAGE,
-    names,
-    `export { anvil, anvil as mainnet } from "../../../src/chains.ts";`,
-    artifacts,
-  );
+/** Where the contract of the page is, compiled as the fixtures are: what `deploy.ts` prints. */
+const MINE = "0x15b59e9720d1e387b0997abbf64d186df74f88a9" as Address.Address;
 
-type Sent<A> = Effect.Effect<A, unknown, Signer.Sender | Signer.Signer | Transport.Transport>;
-
-interface Own {
-  readonly Mine: Delegation.Delegate;
-  readonly deployment: Deploy.Deterministic<unknown>;
-}
-interface Bot extends Own {
-  readonly BotAccount: (at: Address.Address) => {
-    readonly limit: (key: Address.Address, token: Address.Address, perDay: bigint) => Call.Call;
-    readonly left: (key: Address.Address, token: Address.Address) => Effect.Effect<bigint, unknown>;
-  };
-}
-
-const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" as Address.Address;
-const VAULT = "0xbeef01735c132ada46aa9aa4c54623caa92a64cb" as Address.Address;
-
-/** A token where the page has USDC, a thousand of it for the owner, and a vault over it. */
-const money = Effect.gen(function* () {
-  yield* Anvil.setCode(USDC, yield* Eth.getCode(yield* deploy(TokenCode)));
-  yield* Anvil.setCode(VAULT, yield* Eth.getCode(yield* deploy(VaultCode, USDC, 10n ** 12n)));
-  yield* sendNow(alice.address, { to: USDC, data: Token.mint(alice.address, 1_000_000_000n) });
-});
-
-/** The signer of the page, over the key of anvil's first account. */
-const running = (delegate: Delegation.Delegate) => Alice.pipe(Delegation.batching(delegate));
-
-/** The contract of a page, deployed as the page does, and the signer of its owner. */
-const owned = <Module extends Own>(...names: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const module = yield* page<Module>(...names);
-    yield* Tx.send(module.deployment).pipe(Effect.provide(Alice));
-    return { ...module, Owner: running(module.Mine) };
-  });
-
-const owner = alice.address;
 const as = (account: typeof alice) => Effect.provide(Signer.privateKey(keyOf(account)));
 
-// The test of the page is a test file: it gives its suites to this one.
-await Effect.runPromise(Effect.scoped(page("bot-account.ts", "account.test.ts")));
+/** The contract of the page on the chain, and the signer of its owner. */
+const owned = Effect.gen(function* () {
+  const { contract } = yield* page<App>(PAGE, ["app.ts"]);
+  yield* Tx.send(contract).pipe(Effect.provide(Alice));
+  const Mine = Delegation.erc7821(yield* Deploy.address(contract));
+  return { Mine, Owner: running(Mine) };
+});
 
-describe("the contracts of guides/your-own-account", () => {
+// The test of the page is a test file: it gives its suite to this one. Its node is its own.
+await Effect.runPromise(
+  Effect.scoped(
+    programs(PAGE, ["app.ts", "account.test.ts"], undefined, { MyAccount: MyCode.creation }),
+  ),
+);
+
+describe("the contracts of the pages", () => {
   const words = (source: string) => source.replaceAll(/\s+/g, "");
   it.effect.each([
-    "MyAccount",
-    "BotAccount",
-    "PlainAccount",
-    "GaslessAccount",
-    "TestToken",
-  ] as const)("%s is the one that is deployed here", (name) =>
+    ["MyAccount", PAGE],
+    ["BotAccount", "guides/bot-key"],
+    ["PlainAccount", "reference/delegation/batching"],
+  ] as const)("%s is the one that is deployed here", ([name, where]) =>
     Effect.promise(async () => {
-      const shown = (await filesOf(PAGE)).get(`${name}.sol`);
+      const shown = (await filesOf(where)).get(`${name}.sol`);
       const source = new URL(`../../contracts/test/${name}.sol`, import.meta.url);
       assert.strictEqual(words(shown!), words(await readFile(source, "utf8")));
     }),
@@ -122,32 +84,30 @@ describe("the contracts of guides/your-own-account", () => {
 
 anvil("guides/your-own-account: the programs one runs", (it) => {
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
-  it.effect("deploy.ts, then deposit.ts twice", () =>
+  it.effect("the contract once, then two people paid at once, twice", () =>
     Effect.gen(function* () {
-      yield* money;
-      vi.stubEnv("RPC_URL", (yield* AnvilNode.AnvilNode).httpUrl);
-      vi.stubEnv("PRIVATE_KEY", alice.hex);
+      yield* environment({ PRIVATE_KEY: alice.hex });
       const printed: Array<string> = [];
       vi.spyOn(console, "log").mockImplementation((line) => void printed.push(line));
-      const run = (...names: ReadonlyArray<string>) =>
-        page<Own>("my-account.ts", "script.ts", ...names);
+      const run = (...names: ReadonlyArray<string>) => page(PAGE, ["app.ts", ...names]);
 
-      const { Mine } = yield* run("deploy.ts");
-      assert.deepStrictEqual(printed, [Mine.address]);
+      yield* run("deploy.ts");
+      assert.deepStrictEqual(printed, [MINE]);
       const nonce = yield* Eth.getTransactionCount(owner, "latest");
       yield* run("deploy.ts");
-      assert.deepStrictEqual(printed, [Mine.address, Mine.address]);
+      assert.deepStrictEqual(printed, [MINE, MINE]);
       assert.strictEqual(yield* Eth.getTransactionCount(owner, "latest"), nonce);
 
-      // the first batch delegates, and the second carries nothing
-      yield* run("deposit.ts");
-      yield* run("deposit.ts");
-      const sent = yield* Effect.forEach(printed.slice(2), (hash) =>
-        Eth.getTransactionReceipt(hash as Hash.Hash),
+      const held = Effect.forEach([bob, carol], ({ address }) => Eth.getBalance(address, "latest"));
+      const before = yield* held;
+      // the first payment delegates, and the second carries nothing
+      yield* run("pay.ts", "main.ts");
+      yield* run("pay.ts", "main.ts");
+      const sent = yield* Effect.forEach(printed.slice(2), (line) =>
+        Eth.getTransactionReceipt(line.slice("Paid: ".length) as Hash.Hash),
       );
       assert.deepStrictEqual(
         sent.map((receipt) => [receipt?.status, receipt?.type]),
@@ -156,118 +116,21 @@ anvil("guides/your-own-account: the programs one runs", (it) => {
           ["success", "eip1559"],
         ],
       );
-      assert.strictEqual(yield* delegateOf(owner), Mine.address);
-      assert.strictEqual(yield* Token(VAULT).balanceOf(owner), 200_000_000n);
-    }).pipe(quickly),
-  );
-});
-
-anvil("guides/your-own-account: a second key", (it) => {
-  const files = ["bot-account.ts", "allow.ts", "bot.ts", "move.ts"];
-  interface Files extends Bot {
-    readonly allow: (bot: Address.Address) => Sent<ReadonlyArray<Tx.Receipt>>;
-    readonly pay: (owner: Address.Address, to: Address.Address, amount: bigint) => Sent<string>;
-    readonly move: (
-      bot: Address.Address,
-      usdc: Address.Address,
-    ) => Effect.Effect<
-      Tx.Receipt,
-      unknown,
-      Signer.Signer | Signer.Sender | Signer.Authorizer | Transport.Transport
-    >;
-  }
-  const [bot, shop] = [bob.address, carol.address];
-
-  it.effect("spends its limit each day, and nothing once the owner stopped", () =>
-    Effect.gen(function* () {
-      yield* money;
-      const { allow, pay, Owner, BotAccount } = yield* owned<Files>(...files);
-      const before = yield* Eth.getBalance(bot, "latest");
-      const receipts = yield* allow(bot).pipe(Effect.provide(Owner));
+      assert.strictEqual(yield* delegateOf(owner), MINE);
       assert.deepStrictEqual(
-        receipts.map(({ type }) => type),
-        ["eip7702"],
+        yield* held,
+        before.map((wei) => wei + 2n * 10n ** 18n),
       );
-      assert.strictEqual((yield* Eth.getBalance(bot, "latest")) - before, 10n ** 16n);
 
-      const spend = (amount: bigint) => pay(owner, shop, amount).pipe(as(bob));
-      assert.strictEqual(yield* spend(60_000_000n), "Paid");
-      const nonce = yield* Eth.getTransactionCount(bot, "latest");
-      assert.strictEqual(yield* spend(41_000_000n), "Not sent: 40000000 left for today");
-      assert.strictEqual(yield* Eth.getTransactionCount(bot, "latest"), nonce);
-      assert.strictEqual(yield* spend(40_000_000n), "Paid");
-      assert.strictEqual(yield* spend(1n), "Not sent: 0 left for today");
-      yield* Anvil.increaseTime(86_400);
-      yield* Anvil.mine();
-      assert.strictEqual(yield* spend(100_000_000n), "Paid");
-      assert.strictEqual(yield* Token(USDC).balanceOf(shop), 200_000_000n);
-
-      // a key without a limit
-      const stranger = yield* Effect.flip(pay(owner, shop, 1n).pipe(as(carol)));
-      assert.instanceOf(stranger, Tx.Reverted);
-      assert.propertyVal(stranger.reason, "_tag", "NoLimit");
-
-      // under another contract, which takes any call and does nothing
-      yield* Anvil.setCode(simple7702.address, simple7702.code);
-      yield* Delegation.set(simple7702.address).pipe(Effect.provide(Owner));
-      assert.strictEqual(yield* spend(1n), "Not paid");
-      const none = Tx.send(BotAccount(owner).limit(bot, USDC, 0n)).pipe(Effect.provide(Owner));
-      assert.strictEqual((yield* Effect.flip(none))._tag, "TxUnsupported");
-
-      yield* Delegation.revoke.pipe(Effect.provide(Owner));
-      assert.instanceOf(yield* Effect.flip(spend(1n)), Tx.NoContract);
-      // what the contract stored is still there the day the account runs it again
-      yield* Delegation.set((yield* page<Own>("bot-account.ts")).Mine.address).pipe(
-        Effect.provide(Owner),
+      // under another contract, a payment is refused until the account is told to move
+      yield* Delegation.set(yield* deploy(PlainCode)).pipe(Effect.provide(Alice));
+      const { pay } = yield* page<{
+        readonly pay: (people: ReadonlyArray<Address.Address>, each: bigint) => Sent<unknown>;
+      }>(PAGE, ["pay.ts"]);
+      const refused = yield* Effect.flip(pay([bob.address, carol.address], 1n)).pipe(
+        Effect.provide(running(Delegation.erc7821(MINE))),
       );
-      yield* Anvil.increaseTime(86_400);
-      yield* Anvil.mine();
-      assert.strictEqual(yield* BotAccount(owner).left(bot, USDC), 100_000_000n);
-      yield* none;
-      assert.strictEqual(yield* BotAccount(owner).left(bot, USDC), 0n);
-    }).pipe(quickly),
-  );
-
-  it.effect("an account that ran another version moves to this one when it is told to", () =>
-    Effect.gen(function* () {
-      yield* money;
-      const old = yield* owned<Own>("my-account.ts");
-      yield* Tx.send([{ to: shop, value: 1n }, { to: shop }]).pipe(Effect.provide(old.Owner));
-      assert.strictEqual(yield* delegateOf(owner), old.Mine.address);
-
-      // not before the new version is on the chain
-      const { move, Mine } = yield* page<Files>(...files);
-      const early = yield* Effect.flip(move(bot, USDC)).pipe(Effect.provide(running(Mine)));
-      assert.instanceOf(early, Tx.NoContract);
-      assert.strictEqual(yield* delegateOf(owner), old.Mine.address);
-
-      const { allow, Owner, BotAccount } = yield* owned<Files>(...files);
-      const left = BotAccount(owner).left(bot, USDC);
-      yield* Effect.gen(function* () {
-        const refused = yield* Effect.flip(allow(bot));
-        assert.propertyVal(refused, "_tag", "TxUnsupported");
-        yield* allow(bot).pipe(Tx.delegate(Mine.address));
-        assert.strictEqual(yield* delegateOf(owner), Mine.address);
-        assert.strictEqual(yield* left, 100_000_000n);
-        yield* move(bot, USDC);
-        assert.strictEqual(yield* left, 50_000_000n);
-      }).pipe(Effect.provide(Owner));
-    }).pipe(quickly),
-  );
-
-  it.effect("a call that reverts takes the others back, and says why", () =>
-    Effect.gen(function* () {
-      yield* money;
-      const { Owner } = yield* owned<Files>(...files);
-      const calls = [Token(USDC).transfer(shop, 1n), Token(USDC).transfer(shop, 2_000_000_000n)];
-      const error = yield* Effect.flip(Tx.send(calls, { batch: "atomic" })).pipe(
-        Effect.provide(Owner),
-      );
-      assert(error._tag === "TxReverted");
-      assert.instanceOf(error.reason, InsufficientBalance);
-      // the contract gives the error of the call, and not its place
-      assert.strictEqual(error.call, undefined);
-      assert.strictEqual(yield* Token(USDC).balanceOf(shop), 0n);
+      assert.propertyVal(refused, "_tag", "TxUnsupported");
     }).pipe(quickly),
   );
 });
@@ -303,7 +166,7 @@ anvil("guides/your-own-account: what each feature asks of the contract", (it) =>
 
   it.effect("MyAccount receives what a key receives, and answers for its signature", () =>
     Effect.gen(function* () {
-      const { Mine } = yield* owned<Own>("my-account.ts");
+      const { Mine } = yield* owned;
       yield* Delegation.set(Mine.address).pipe(Effect.provide(Alice));
       assert.deepStrictEqual(yield* received, ["success", "success", takesAll(true)]);
 
@@ -331,10 +194,34 @@ anvil("guides/your-own-account: what each feature asks of the contract", (it) =>
     }).pipe(quickly),
   );
 
+  it.effect("a call that reverts takes the others back, and says why", () =>
+    Effect.gen(function* () {
+      yield* money;
+      const { Owner } = yield* owned;
+      const calls = [
+        Token(USDC).transfer(carol.address, 1n),
+        Token(USDC).transfer(carol.address, 2_000_000_000n),
+      ];
+      const error = yield* Effect.flip(Tx.send(calls, { batch: "atomic" })).pipe(
+        Effect.provide(Owner),
+      );
+      assert(error._tag === "TxReverted");
+      assert.instanceOf(error.reason, InsufficientBalance);
+      // the contract gives the error of the call, and not its place
+      assert.strictEqual(error.call, undefined);
+      assert.strictEqual(yield* Token(USDC).balanceOf(carol.address), 0n);
+    }).pipe(quickly),
+  );
+
   it.effect("a batch function of its own, that says which call failed", () =>
     Effect.gen(function* () {
       yield* money;
-      const { Mine, Owner } = yield* owned<Own>("plain-account.ts");
+      const { Mine: shown } = yield* programs<{ readonly Mine: Delegation.Delegate }>(
+        "reference/delegation/batching",
+        ["plain-account.ts"],
+      );
+      const Mine = { ...shown, address: yield* deploy(PlainCode) };
+      const Owner = running(Mine);
       const give = (amount: bigint) =>
         Tx.send(
           [Token(USDC).transfer(bob.address, 1n), Token(USDC).transfer(bob.address, amount)],
@@ -361,64 +248,79 @@ anvil("guides/your-own-account: what each feature asks of the contract", (it) =>
   );
 });
 
-anvil("guides/your-own-account: gas paid by someone else", (it) => {
-  interface Files extends Own {
-    readonly Gasless: Layer.Layer<
-      Signer.Signer | Signer.Sender,
-      Signer.Error,
-      | Signer.Signer
-      | Signer.Authorizer
-      | Bundler.Bundler
-      | Paymaster.Paymaster
-      | Transport.Transport
-    >;
-  }
+/** Entry point 0.9, where OpenZeppelin's `Account` has it. */
+const entryPoint = Effect.gen(function* () {
+  const { address } = yield* TestBundler.deployEntryPoint("0.9", initCode("0.9"));
+  yield* Anvil.setCode(EntryPoint.v09.address, yield* Eth.getCode(address));
+});
 
-  it.effect("the same programs, by an account that has no ether", () =>
+anvil("guides/your-own-account: gas paid by someone else", (it) => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.effect("the same calls, from an account that has no ether", () =>
     Effect.gen(function* () {
       yield* money;
-      const { address } = yield* TestBundler.deployEntryPoint("0.9", initCode("0.9"));
-      const { entryPoint } = usual["0.9"];
-      yield* Anvil.setCode(entryPoint.address, yield* Eth.getCode(address));
-      const { Gasless, deployment, Mine } = yield* page<Files>("gasless-account.ts", "gasless.ts");
-      yield* Tx.send(deployment).pipe(as(carol));
-      const { paymaster, layer } = yield* charging(entryPoint, USDC);
-      yield* sendNow(owner, { to: USDC, data: Token.approve(paymaster, 10n) });
-      yield* Anvil.setBalance(owner, 0n);
-      const App = Gasless.pipe(Layer.provide([Alice, layer]));
-
-      const { BotAccount, allow, pay } = yield* page<
-        Bot & {
-          readonly allow: (bot: Address.Address) => Sent<unknown>;
-          readonly pay: (...args: ReadonlyArray<unknown>) => Sent<string>;
-        }
-      >("bot-account.ts", "allow.ts", "bot.ts");
+      yield* entryPoint;
+      // the environment of the process is the one of another suite, which runs meanwhile
+      const settings = ConfigProvider.layer(
+        ConfigProvider.fromEnv({
+          env: {
+            RPC_URL: (yield* AnvilNode.AnvilNode).httpUrl,
+            PRIVATE_KEY: alice.hex,
+            SERVICE_URL: "http://127.0.0.1:1",
+          },
+        }),
+      );
       const operations: Array<boolean> = [];
-      const recorded = between((request) => (method, params) => {
+      const node = yield* Effect.context<Transport.Transport>();
+      const bundler = yield* Layer.build(TestBundler.layer()).pipe(
+        Effect.provideContext(node),
+        Effect.map(Context.get(Bundler.Bundler)),
+      );
+      const { request } = bundler.transport;
+      const recorded: typeof request = (method, params) => {
         if (method === "eth_sendUserOperation") {
           const [operation] = params as readonly [{ readonly eip7702Auth?: unknown }];
           operations.push(operation.eip7702Auth !== undefined);
         }
         return request(method, params);
-      });
-      yield* Effect.gen(function* () {
-        const without = Tx.send([
-          BotAccount(owner).limit(bob.address, USDC, 100_000_000n),
-          Token(USDC).transfer(carol.address, 3n),
-        ]);
-        yield* without;
-        yield* without;
-        assert.strictEqual(yield* Eth.getBalance(owner, "latest"), 0n);
-        // the program of the page gives ether to the bot, which the account has not
-        assert.instanceOf(yield* Effect.flip(allow(bob.address)), Tx.Reverted);
-        yield* Anvil.setBalance(owner, 10n ** 16n);
-        yield* allow(bob.address);
-        assert.strictEqual(yield* Eth.getBalance(owner, "latest"), 0n);
-      }).pipe(Effect.provide(App), recorded, Effect.provide(TestBundler.layer()));
-      assert.deepStrictEqual(operations, [true, false, false]);
+      };
+      const service = {
+        bundler: Layer.succeed(Bundler.Bundler)(
+          Object.assign(bundler, {
+            transport: Object.assign(bundler.transport, { request: recorded }),
+          }),
+        ),
+        paymaster: TestPaymaster.layer().pipe(Layer.provide(Layer.succeedContext(node))),
+      };
+      vi.stubGlobal("service", service);
+      const { Mine } = yield* owned;
+      const { Sponsored } = yield* page<{ readonly Sponsored: Layer.Layer<Services, unknown> }>(
+        "reference/erc4337/smart-account/simple7702",
+        ["sponsored.ts"],
+        (code) =>
+          code
+            .replace(/0x5FbDB2315678afecb367f032d93F642f64180aa3/, Mine.address)
+            .replace("Bundler.layer(service)", "globalThis.service.bundler")
+            .replace("Paymaster.layer(service)", "globalThis.service.paymaster"),
+      );
+      const give = (amount: bigint) =>
+        Tx.send(
+          [Token(USDC).transfer(bob.address, amount), Token(USDC).transfer(bob.address, 1n)],
+          {
+            batch: "atomic",
+          },
+        );
+      yield* Anvil.setBalance(owner, 0n);
+      yield* Effect.andThen(give(3n), give(4n)).pipe(
+        Effect.provide(Layer.provide(Sponsored, settings)),
+      );
+      assert.strictEqual(yield* Token(USDC).balanceOf(bob.address), 9n);
+      assert.strictEqual(yield* Eth.getBalance(owner, "latest"), 0n);
+      assert.deepStrictEqual(operations, [true, false]);
       assert.strictEqual(yield* delegateOf(owner), Mine.address);
-      assert.strictEqual(yield* Token(USDC).balanceOf(carol.address), 6n);
-      assert.strictEqual(yield* pay(owner, carol.address, 5_000_000n).pipe(as(bob)), "Paid");
 
       // its key still sends for itself, and stops
       yield* Anvil.setBalance(owner, 10n ** 18n);
@@ -426,21 +328,34 @@ anvil("guides/your-own-account: gas paid by someone else", (it) => {
       assert.isTrue(Option.isNone(yield* Delegation.get(owner)));
     }).pipe(quickly),
   );
+});
 
-  it.effect("the version without `validateUserOp` is refused, and nothing is sent", () =>
+anvil("guides/your-own-account: contracts that are refused", (it) => {
+  it.effect("sends nothing where nobody deployed the contract", () =>
     Effect.gen(function* () {
       yield* money;
-      const { address } = yield* TestBundler.deployEntryPoint("0.9", initCode("0.9"));
-      yield* Anvil.setCode(EntryPoint.v09.address, yield* Eth.getCode(address));
-      const { SmartAccount } = yield* Effect.promise(() => import("../../src/erc4337.ts"));
-      const { Mine } = yield* owned<Own>("my-account.ts");
+      const calls = [Token(USDC).transfer(bob.address, 1n), Token(USDC).transfer(bob.address, 1n)];
+      const refused = yield* Effect.flip(Tx.send(calls, { batch: "atomic" })).pipe(
+        Effect.provide(running(Delegation.erc7821(MINE))),
+      );
+      assert.propertyVal(refused, "_tag", "TxUnsupported");
+      assert.strictEqual(yield* delegateOf(owner), undefined);
+    }).pipe(quickly),
+  );
+
+  it.effect("a contract without `validateUserOp` is refused, and nothing is sent", () =>
+    Effect.gen(function* () {
+      yield* money;
+      yield* entryPoint;
+      yield* Anvil.setCode(basic.address, basic.code);
       const App = SmartAccount.signer(
-        SmartAccount.eip7702(Mine, { entryPoint: EntryPoint.v09 }),
+        SmartAccount.eip7702(Delegation.erc7821(basic.address), { entryPoint: EntryPoint.v09 }),
       ).pipe(Layer.provide([Alice, TestBundler.layer()]));
       const error = yield* Effect.flip(Tx.send(Token(USDC).transfer(bob.address, 1n))).pipe(
         Effect.provide(App),
       );
       assert.strictEqual(error._tag, "SignerError");
+      assert.include(error.message, "reverted while it checked the operation");
       assert.strictEqual(yield* delegateOf(owner), undefined);
     }).pipe(quickly),
   );

@@ -7,22 +7,27 @@
  *   code says what the mark shows, with the word "marked": "The marked line is what sends.";
  * - the exact requests of a function (`<Requests>`) are in the reference. A guide has a picture,
  *   one sentence, and the link;
+ * - no two files of a page, of any page of the site, have names that differ by case or by extension
+ *   alone: `signIn.ts` and `SignIn.tsx` are one file on macOS and on Windows, or one import;
  * - no two pages of the site have the same title, and no other page has the label of a guide;
  * - the label of a guide is three words at most, and a group of guides seven pages at most.
+ *
+ * On every page of the site, a program that can run on a real chain pays nobody whose key is public,
+ * as those of anvil's accounts are: whoever copies it with money would lose it. It leaves the
+ * address to its reader, `Address.makeUnsafe("0x…")`, and says whose it is. So do the READMEs of the
+ * repository, of its packages and of its examples.
  *
  * A page a reader looks things up in ({@link LOOKUP}) may be longer, and may have more tables. Its
  * paragraphs and its code have the same budgets as the others.
  *
- * {@link NOT_YET} lists the pages that are older than these rules. A page that is written again
- * leaves the list: the script fails until it does.
- *
  *   bun run check:guides                   # every guide
- *   bun run check:guides guides/errors     # what a page breaks, also when it is in the list
+ *   bun run check:guides guides/errors     # what one page breaks
  *   bun run check:guides --sizes           # the sizes of every guide
  *
  * It needs no build of the packages.
  */
 
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,59 +61,8 @@ const LOOKUP = new Set([
   "rpc/guides/values",
 ]);
 
-/** Pages older than these rules. */
-const NOT_YET = new Set([
-  "concepts/how-it-works",
-  "getting-started/bundle-size",
-  "getting-started/coming-from-viem",
-  "getting-started/installation",
-  "getting-started/quick-start",
-  "getting-started/why-ethect",
-  "guides/amounts",
-  "guides/batch-from-a-key",
-  "guides/blobs",
-  "guides/bridge",
-  "guides/browser-wallet",
-  "guides/caching",
-  "guides/coinbase-wallet",
-  "guides/deploy",
-  "guides/effect-essentials",
-  "guides/errors",
-  "guides/events",
-  "guides/fast-sending",
-  "guides/indexer",
-  "guides/inside-a-safe",
-  "guides/keys",
-  "guides/multi-chain",
-  "guides/no-eth",
-  "guides/nonces",
-  "guides/send-errors",
-  "guides/send-from-a-safe",
-  "guides/send-once",
-  "guides/sign-in",
-  "guides/simulation",
-  "guides/smart-accounts",
-  "guides/ssr",
-  "guides/testing",
-  "guides/transaction-button",
-  "guides/transports",
-  "guides/wallet-selection",
-  "guides/what-wallets-do",
-  "guides/your-own-account",
-  "rpc/guides/batching",
-  "rpc/guides/calling-methods",
-  "rpc/guides/custom-methods",
-  "rpc/guides/subscriptions",
-  "rpc/guides/values",
-  "rpc/guides/wallets",
-  "walletconnect/guides/picker",
-  "walletconnect/guides/relay",
-  "walletconnect/guides/sessions",
-  "walletconnect/guides/show-a-request",
-  "walletconnect/guides/wallet",
-]);
-
 const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const args = process.argv.slice(2);
 const filters = args.filter((arg) => !arg.startsWith("--"));
 
@@ -193,6 +147,35 @@ const readOf = (block: Block): number =>
 const marksOf = (meta: string): string | undefined =>
   /(?:^|\s)(\{[\d,\s-]+\})/.exec(meta.replace(/[\w-]+=(\{[^}]*\}|"[^"]*")/g, " "))?.[1];
 
+/** The files a page shows, by the line of the first fence of each, and those it takes from another. */
+function filesOf(source: string): Map<string, number> {
+  const files = new Map<string, number>();
+  source.split("\n").forEach((text, at) => {
+    const meta = /^\s*`{3,}\S*\s+(.*)$/.exec(text)?.[1] ?? "";
+    const title = /\btitle=(["'])(.*?)\1/.exec(meta)?.[2];
+    const taken = [...meta.matchAll(/\buses=(["'])(.*?)\1/g)].flatMap((use) =>
+      use[2]!.split(/[\s,]+/).map((path) => path.slice(path.lastIndexOf("/") + 1)),
+    );
+    for (const name of [title, ...taken])
+      if (name && /^\S+\.\w+$/.test(name) && !files.has(name)) files.set(name, at + 1);
+  });
+  return files;
+}
+
+/** The files of a page that a reader cannot have beside each other, or cannot import apart. */
+function twinsOf(slug: string, source: string): string[] {
+  const found: string[] = [];
+  const seen = new Map<string, string>();
+  for (const [name, line] of filesOf(source)) {
+    // `./savings` finds a `.ts` or a `.tsx`, and never the `Savings.sol` beside it
+    const key = name.replace(/\.[mc]?[jt]sx?$/, "").toLowerCase();
+    const twin = seen.get(key);
+    if (twin) found.push(`${slug}.mdx:${line}  ${name} is one name with ${twin}. Rename one`);
+    else seen.set(key, name);
+  }
+  return found;
+}
+
 // ── the budgets ──────────────────────────────────────────────────────────────
 
 function broken(slug: string, source: string): string[] {
@@ -252,6 +235,32 @@ function broken(slug: string, source: string): string[] {
   return found;
 }
 
+// ── who is paid ──────────────────────────────────────────────────────────────
+
+/** The accounts of anvil after the first, that examples pay. */
+const PUBLIC =
+  /0x(70997970|3C44CdDd|90F79bf6|15d34AAf|9965507D|976EA740|14dC7996|23618e81|a0Ee7A14)\w+/i;
+/** On the chain `anvil`, or from its first account: whoever has money has no key for that one. */
+const LOCAL = /\banvil\b|0xf39Fd6e5/i;
+/** What sends, or signs what somebody else can send. */
+const SENDS =
+  /\bTx\.(send|sendOnce|submit|sync)\b|\b(sendTransaction|walletSendTransaction|sendCalls|signTransaction|writeContract)\(|\bDeposit\./;
+
+/** The programs of a page that pay an account whose key is public. A guide has files: any may. */
+function givenAway(slug: string, source: string, file = `${slug}.mdx`): string[] {
+  const found: string[] = [];
+  for (const { 1: code, index } of source.matchAll(/^```tsx?.*\n([\s\S]*?)^```$/gm)) {
+    const paid = PUBLIC.exec(code!)?.[0];
+    if (paid === undefined || LOCAL.test(code!)) continue;
+    if (!isGuide(slug) && !SENDS.test(code!)) continue;
+    const line = source.slice(0, index).split("\n").length;
+    found.push(
+      `${file}:${line}  pays ${paid}, whose key is public. Write Address.makeUnsafe("0x…"), and whose it is`,
+    );
+  }
+  return found;
+}
+
 // ── the names ────────────────────────────────────────────────────────────────
 
 interface Row {
@@ -308,6 +317,16 @@ const pages = new Map<string, string>();
 for (const file of files)
   pages.set(file.replace(/(\/index)?\.mdx$/, ""), await readFile(join(contentDir, file), "utf8"));
 
+/** The READMEs of the repository, of its packages and of its examples. */
+const readmes = async () => {
+  const under = await Promise.all(
+    ["packages", "examples"].map(async (dir) =>
+      (await readdir(join(repoRoot, dir))).map((name) => `${dir}/${name}/README.md`),
+    ),
+  );
+  return ["README.md", ...under.flat().sort()].filter((file) => existsSync(join(repoRoot, file)));
+};
+
 const guides = [...pages].filter(
   ([slug]) => isGuide(slug) && (filters.length === 0 || filters.some((f) => slug.includes(f))),
 );
@@ -335,20 +354,18 @@ if (filters.length === 0) {
       ),
     ),
   );
-  for (const slug of NOT_YET)
-    if (!pages.has(slug))
-      problems.push(`check-guides.ts  NOT_YET has ${slug}, and no page is there`);
 }
-for (const [slug, source] of guides) {
-  const found = broken(slug, source);
-  if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);
-  else if (found.length === 0)
-    problems.push(`${slug}.mdx  keeps every rule now. Take it out of NOT_YET in check-guides.ts`);
-}
+for (const [slug, source] of pages)
+  if (filters.length === 0 || filters.some((filter) => slug.includes(filter)))
+    problems.push(...givenAway(slug, source));
+if (filters.length === 0)
+  for (const readme of await readmes())
+    problems.push(...givenAway(readme, await readFile(join(repoRoot, readme), "utf8"), readme));
+for (const [slug, source] of guides)
+  problems.push(...broken(slug, source), ...twinsOf(slug, source));
 
 if (problems.length > 0) {
   console.error(`${problems.join("\n")}\n\n${problems.length} to fix, for the form of the guides.`);
   process.exit(1);
 }
-const waiting = guides.filter(([slug]) => NOT_YET.has(slug)).length;
-console.log(`${guides.length - waiting} guide(s) keep the form, ${waiting} to write again.`);
+console.log(`${guides.length} guide(s) keep the form.`);

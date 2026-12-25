@@ -348,8 +348,9 @@ guide [Send blobs](/guides/blobs/) has the whole program.
 - **A chain whose node gives no blob fee fails with `Signing`**, and none of the calls goes out.
   Some chains without blobs, such as Base, give one: there, the node refuses the transaction itself.
 - **The blobs are not in what `Tx.submit` gives.** Its `fields` have their names and their fee.
-  Give the sidecar again to [replace the transaction](/guides/blobs/#when-it-is-stuck).
+  Give the sidecar again to [replace the transaction](/reference/tx/speed-up/#blobs).
 - **A deployment cannot carry blobs.** It fails with `Creation`.
+- **A transaction carries blobs or authorizations**, one of the two.
 
 ## Behavior
 

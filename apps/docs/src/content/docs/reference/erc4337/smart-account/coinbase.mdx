@@ -33,7 +33,7 @@ the dialog of the browser.
 import { Layer } from "effect";
 import { Passkey, SmartAccount } from "@ethect/core/erc4337";
 
-const accountOf = (passkey: Passkey.Credential) =>
+const passkeyAccount = (passkey: Passkey.Credential) =>
   SmartAccount.sponsored(SmartAccount.coinbasePasskey(passkey)).pipe(
     Layer.provide(Passkey.browser),
   );

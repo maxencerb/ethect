@@ -31,12 +31,10 @@ In a page, `Tx.Once.page` is all it takes. Build the runtime once, for the whole
 ```ts title="runtime.ts"
 import { Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Connection, Signer, Transport, Tx, Wallets } from "@ethect/core";
+import { Connection, Transport, Tx, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.browser),
+const App = Connection.page({ wallets: Wallets.browser }).pipe(
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.merge(Tx.Once.page),
   Layer.provide(FetchHttpClient.layer),

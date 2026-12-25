@@ -41,8 +41,8 @@ const review = Effect.fnUntraced(function* (safe: Address.Address) {
 ```
 
 An owner who agrees goes on with [`Safe.sign`](/reference/safe/sign/).
-[Sign what somebody else proposed](/guides/send-from-a-safe/#sign-what-somebody-else-proposed) has the
-whole of it, from a link to the execution.
+[Send from a Safe](/guides/send-from-a-safe/#2-write-the-programs) has the whole of it, from the proposal to the
+execution.
 
 ## Returns
 
@@ -113,6 +113,9 @@ own from the other fields.
 | `"Call"` | any other call | `UNKNOWN call to 0xbad0…, with 1 ether. Its data: 0x…` | the same |
 | `"Delegatecall"` | the code of another contract, run as the Safe itself | `DANGER: the code of 0xbad0… runs as the Safe itself, and can take all it has. Its data: 0x…` | the same |
 | `"Refund"` | what the Safe pays beside its calls | `REFUND: the Safe also pays 0xbad0…, up to 500250000 units of the token 0xA0b8…` | a [`Safe.Refund`](#saferefund) |
+
+Three kinds of line deserve a second look before anybody signs: `UNKNOWN`, `DANGER`, and a call to the Safe itself. The
+last one changes who controls it: `addOwnerWithThreshold`, `changeThreshold`, `enableModule`, `setGuard`.
 
 The arguments are typed by the name:
 

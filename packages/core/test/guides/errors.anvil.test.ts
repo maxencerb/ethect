@@ -5,13 +5,12 @@ import {
   Abi,
   type Address,
   Call,
-  Contract,
   Erc20,
-  Erc721,
   Err,
   type Hex,
   Signer,
-  Transport,
+  type Transport,
+  TransportError,
   Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -20,55 +19,59 @@ import { Nft as NftFixture } from "../contract/definitions.ts";
 import * as NftCode from "../fixtures/contracts/Nft.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
+import { programs } from "../harness/page.ts";
 import { Alice } from "../signer/local/kit.ts";
 import { quickly, sendNow } from "../tx/kit.ts";
 
-// The program of `guides/errors`, run as the page has it. Only what surrounds it differs: the
-// node is the one of the harness, the key is anvil's first, and the NFT is the fixture.
+// The files of `guides/errors`, taken from the page, over the NFT of the fixtures, whose errors have
+// other names. And three programs of the reference, that the guide links to.
 
-// --- the page ---------------------------------------------------------------------------------
+const REFUSED = "ERC721NonexistentToken";
 
-// ERC-721 declares no error. This adds the one the collection reverts with.
-const Nft = Contract.extend(Erc721, Abi.parse(["error ERC721NonexistentToken(uint256 tokenId)"]));
+interface Guide {
+  readonly ownerOf: (tokenId: bigint) => Effect.Effect<Address.Address | undefined, Call.Error>;
+  readonly give: (
+    to: Address.Address,
+    tokenId: bigint,
+  ) => Effect.Effect<string, never, Signer.Signer | Signer.Sender | Transport.Transport>;
+  readonly moonbirds: {
+    readonly ownerOf: (tokenId: bigint) => Effect.Effect<Address.Address, { _tag: string }>;
+  };
+  readonly write: (failure: unknown) => Effect.Effect<unknown>;
+  readonly read: (data: unknown) => Effect.Effect<{ readonly _tag: string; message: string }>;
+}
 
-// In a read, the error of the contract is the failure itself.
-const ownerOf = (nft: Address.Address, tokenId: bigint) =>
-  Nft(nft)
-    .ownerOf(tokenId)
-    .pipe(Effect.catchTag("ERC721NonexistentToken", () => Effect.succeed(undefined)));
-
-// In a send, the failure is `TxReverted`, and the error of the contract is its `reason`.
-const give = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
-  Effect.gen(function* () {
-    const me = yield* Signer.address;
-    const receipt = yield* Nft(nft).transferFrom(me, to, tokenId).pipe(Tx.send);
-    return `Sent in block ${receipt.blockNumber}`;
-  }).pipe(
-    Effect.catchReason("TxReverted", "ERC721NonexistentToken", (reason) =>
-      Effect.succeed(`Token ${reason.tokenId} does not exist`),
-    ),
+const guide = (nft: Address.Address) =>
+  programs<Guide>(
+    "guides/errors",
+    ["nft.ts", "owner-of.ts", "give.ts", "wire.ts"],
+    undefined,
+    {},
+    (code) =>
+      code
+        .replace(/0x2358\w{36}/, nft)
+        .replace("OwnerQueryForNonexistentToken()", `${REFUSED}(uint256 tokenId)`)
+        .replace(
+          "TransferFromIncorrectOwner()",
+          "ERC721IncorrectOwner(address a, uint256 b, address c)",
+        )
+        .replace("OwnerQueryForNonexistentToken", REFUSED)
+        .replace("TransferFromIncorrectOwner", "ERC721IncorrectOwner"),
   );
 
-// Every failure has a `_tag` and a `message`: one line turns what is left into text.
-const giveMessage = (nft: Address.Address, to: Address.Address, tokenId: bigint) =>
-  give(nft, to, tokenId).pipe(
-    Effect.catchTag("SignerRejected", () => Effect.succeed("You refused to sign")),
-    Effect.catch((error) => Effect.succeed(`${error._tag}: ${error.message}`)),
-  );
-
-// "Skip a contract that refuses"
+// `Call.contractTags`, of `reference/call`
 const holding = (token: Address.Address, owner: Address.Address) =>
   Call.all({
     symbol: Erc20(token).symbol(),
     units: Erc20(token).balanceOf(owner),
   }).pipe(Effect.catchTag(Call.contractTags, () => Effect.succeed(undefined)));
 
-// "Find the read that failed"
+// "Find the read that failed", of `reference/call`
 const symbolOf = Effect.fn("symbolOf")(function* (token: Address.Address) {
   return yield* Erc20(token).symbol();
 });
 
-// "An error inside an error"
+// "An error inside an error", of `reference/err/decode`
 const Router = Abi.parse([
   "function execute(bytes commands, bytes[] inputs) payable",
   "error ExecutionFailed(uint256 commandIndex, bytes message)",
@@ -87,15 +90,6 @@ const swap = (router: Address.Address, commands: Hex.Hex, inputs: ReadonlyArray<
         );
       }),
     );
-
-// "The node, not the contract"
-const quick = (nft: Address.Address, tokenId: bigint) =>
-  ownerOf(nft, tokenId).pipe(
-    // A read is asked again while its node is away: here it is not.
-    Effect.provideService(Transport.Retries, { while: () => false }),
-    // A node has 30 seconds to answer: here it has 2.
-    Effect.provideService(Transport.Timeout, "2 seconds"),
-  );
 
 // --- what surrounds it ------------------------------------------------------------------------
 
@@ -169,52 +163,60 @@ anvil("guides/errors", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("in a read, the error of the contract is caught by its tag", () =>
+  it.effect("owner-of.ts: the error of the contract is caught by its tag", () =>
     Effect.gen(function* () {
       const { alice, nft } = yield* minted;
-      assert.strictEqual(yield* ownerOf(nft, 1n), alice);
-      assert.isUndefined(yield* ownerOf(nft, 42n));
-      // asked once, with two seconds for it
-      assert.strictEqual(yield* quick(nft, 1n), alice);
-      assert.isUndefined(yield* quick(nft, 42n));
+      const { ownerOf } = yield* guide(nft);
+      assert.strictEqual(yield* ownerOf(1n), alice);
+      assert.isUndefined(yield* ownerOf(42n));
     }),
   );
 
-  it.effect("in a send, it is the reason of TxReverted, and nothing was sent", () =>
+  it.effect("give.ts: it is the reason of TxReverted, and nothing was sent", () =>
     Effect.gen(function* () {
       const { alice, bob, nft } = yield* minted;
+      const { give, ownerOf } = yield* guide(nft);
       const before = yield* Eth.getTransactionCount(alice, "pending");
-      assert.strictEqual(yield* give(nft, bob, 42n), "Token 42 does not exist");
+      // token 2 is Bob's
+      assert.strictEqual(yield* give(alice, 2n), "Token 2 is not yours");
+      // an error the program does not catch by its name has a message
+      assert.match(yield* give(bob, 42n), /^transferFrom\(.+, 42\) at 0x\w+ reverted: ERC721Nonex/);
       assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), before);
-      assert.match(yield* give(nft, bob, 1n), /^Sent in block \d+$/);
-      assert.strictEqual(yield* ownerOf(nft, 1n), bob);
+      assert.strictEqual(yield* give(bob, 1n), "Sent");
+      assert.strictEqual(yield* ownerOf(1n), bob);
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("a revert the signatures do not declare keeps its tag and has a message", () =>
-    Effect.gen(function* () {
-      const { alice, nft } = yield* minted;
-      // Token 2 is not the sender's: the NFT reverts with ERC721IncorrectOwner, which the
-      // three signatures of the page do not declare.
-      const text = yield* giveMessage(nft, alice, 2n);
-      assert.match(
-        text,
-        /^TxReverted: transferFrom\(.+, 2\) at 0x\w+ reverted with data no declared/,
-      );
-    }).pipe(Effect.provide(Alice), quickly),
-  );
-
-  it.effect("a user who refuses is `SignerRejected`, caught by its tag", () =>
+  it.effect("give.ts: a user who refuses", () =>
     Effect.gen(function* () {
       const { alice, bob, nft } = yield* minted;
-      const wallet = yield* TestWallet.make({
-        accounts: [alice],
-        approve: () => Effect.succeed(false),
-      });
-      const text = yield* giveMessage(nft, bob, 1n).pipe(
-        Effect.provide(Signer.wallet(wallet.provider)),
-      );
+      const { give } = yield* guide(nft);
+      const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const text = yield* give(bob, 1n).pipe(Effect.provide(Signer.wallet(wallet.provider)));
       assert.strictEqual(text, "You refused to sign");
     }).pipe(quickly),
+  );
+
+  it.effect("wire.ts: a failure is read back as it was, through JSON", () =>
+    Effect.gen(function* () {
+      const { nft } = yield* minted;
+      const { moonbirds, read, write } = yield* guide(nft);
+      const there = Effect.fnUntraced(function* (failure: unknown) {
+        const text = JSON.stringify(yield* write(failure));
+        return yield* read(JSON.parse(text));
+      });
+      const refused = yield* Effect.flip(moonbirds.ownerOf(42n));
+      const back = yield* there(refused);
+      assert.strictEqual(back._tag, REFUSED);
+      assert.strictEqual(back.constructor, refused.constructor);
+      // a revert that no error of the contract declares, and a node that is away
+      const others = [
+        yield* Effect.flip(Erc20(nft).decimals()),
+        new TransportError.TransportError({ reason: { _tag: "Unreachable" }, message: "Away" }),
+      ];
+      for (const failure of others) {
+        assert.strictEqual((yield* there(failure))._tag, failure._tag);
+      }
+    }),
   );
 });

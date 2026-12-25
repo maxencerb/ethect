@@ -3,7 +3,7 @@ title: TestPaymaster
 description: A paymaster for tests. A contract on the anvil of the test pays for the operations of a smart account, and the test says which ones it refuses.
 ---
 
-import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A [`Paymaster`](/reference/erc4337/paymaster/) for tests. A contract on the anvil of the test pays for
 the operations, and the test says which ones it refuses. It needs no service and no key.
@@ -58,6 +58,55 @@ layer(Chain, { excludeTestServices: true })("a sponsor", (it) => {
 ```
 
 With `TestPaymaster.layer()`, it pays: the account needs no ETH.
+
+### With a key
+
+The account of [`simple7702`](/reference/erc4337/smart-account/simple7702/) pays 40 USDC on a copy of Base, and never holds
+ETH. No service is asked:
+
+<Files>
+```sh title="Terminal"
+anvil --fork-url https://mainnet.base.org # in another terminal
+
+npm init -y && npm pkg set type=module
+npm install @ethect/core@alpha effect
+PRIVATE_KEY=0x$(openssl rand -hex 32) node try-key.ts
+```
+```ts title="try-key.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Address, Call, Erc20, Signer, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { SmartAccount } from "@ethect/core/erc4337";
+import { Anvil } from "@ethect/core/rpc";
+import { TestBundler, TestPaymaster } from "@ethect/core/testing";
+
+const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+const SHOP = Address.makeUnsafe("0x000000000000000000000000000000000000b0b0");
+const local = base.pipe(Transport.http("http://127.0.0.1:8545"));
+
+const Account = SmartAccount.sponsored(SmartAccount.simple7702()).pipe(
+  Layer.provide([
+    Signer.privateKeyFromEnv("PRIVATE_KEY"),
+    TestPaymaster.layer(),
+    TestBundler.layer(),
+  ]),
+  Layer.provideMerge(Transport.layer(local)),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const program = Effect.gen(function* () {
+  const me = yield* Signer.address;
+  yield* Anvil.dealERC20(me, USDC, 40_000_000n);
+  const { transactionHash } = yield* Tx.send(
+    Erc20(USDC).transfer(SHOP, 40_000_000n),
+  );
+  return { transactionHash, ether: yield* Call.balance(me) };
+});
+
+console.log(await program.pipe(Effect.provide(Account), Effect.runPromise));
+```
+</Files>
 
 ## Returns
 

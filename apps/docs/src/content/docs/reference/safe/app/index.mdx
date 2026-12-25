@@ -13,18 +13,21 @@ they ask nothing and wait for nothing, and the wallets of the browser are listed
 ```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
 
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
+const App = Connection.page({
+  wallets: Wallets.all([SafeApp.wallets, Wallets.browser]),
+}).pipe(
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(base)),
   Layer.provide(FetchHttpClient.layer),
 );
 ```
+
+With [`Signer.connected`](/reference/signer/connected/) in the place of `Connection.page`, you write
+[the three layers of a page](/reference/safe/app/layer/#with-the-layers-written-out) yourself.
 
 **What is sent is a proposal.** `Tx.submit` answers when this owner has signed: keep what it gives, and
 show [`SafeApp.changes`](/reference/safe/app/status/#changes) until the others have. `Tx.send` waits for
@@ -47,6 +50,9 @@ the receipt, which can take them days.
 | [`SafeApp.Options`](/reference/safe/app/layer/#parameters) | type | `origins` and `timeout`, of the layer. |
 | [`SafeApp.Info`](/reference/safe/app/info/#returns) | type | A [`Safe.Info`](/reference/safe/#safeinfo), with `readOnly`. |
 | [`SafeApp.Balance`](/reference/safe/app/info/#safeappbalance) | type | What a Safe has of one token. |
+
+A Safe that comes over WalletConnect, or another smart account, needs none of these layers: see
+[One call of a contract account](/reference/signer/wallet/#one-call-of-a-contract-account).
 
 The entry point is separate from `@ethect/core`, so an app that is never opened in a Safe ships none
 of it. The two layers and `SafeApp.changes` add 19 kB to an app that lists several sources of wallets

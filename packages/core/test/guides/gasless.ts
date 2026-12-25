@@ -22,6 +22,8 @@ import { programs } from "../harness/page.ts";
 import { sendNow } from "../tx/kit.ts";
 
 export const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+/** Who is paid. The pages leave the address to their reader. */
+export const SHOP = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const Node = Leased.layer({ args: ["--chain-id", String(base.id)] });
 const Base = Transports.http(base).pipe(Layer.provideMerge(Node));
@@ -119,8 +121,12 @@ export const served = Effect.gen(function* () {
   return { origin, asked, routes };
 });
 
-/** Files of a page, whose `base` is read from the anvil of the test. */
-export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
+/** Files of a page, whose `base` is read from the anvil of the test, and what a test changes in them. */
+export const edited = <Guide>(
+  edit: (code: string) => string,
+  page: string,
+  ...names: ReadonlyArray<string>
+) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
     return yield* programs<Guide>(
@@ -129,5 +135,18 @@ export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
       `import * as Chain from "../../../src/chain/Chain.ts";
      import { base as real } from "../../../src/chains.ts";
      export const base = Chain.make({ ...real, rpc: { http: [${JSON.stringify(httpUrl)}] } });`,
+      {},
+      (code) => edit(code.replace(`"0x…"`, `"${SHOP}"`)),
     );
   });
+
+/** The same, as they are. */
+export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
+  edited<Guide>((code) => code, page, ...names);
+
+/**
+ * The route of a real app, in `reference/erc4337/paymaster`, on a server that knows its people:
+ * `accountOfSession` is a global that the test gives.
+ */
+export const route = <Guide>() =>
+  guide<Guide>("reference/erc4337/paymaster", "gas.ts", "policy.ts");

@@ -17,7 +17,7 @@ const Script = Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
 ```
 
 [`Tx.send`](/reference/tx/send/) of a list is now one transaction. Add `batch: "atomic"` to
-refuse anything else. The guide [Batch from a key](/guides/batch-from-a-key/) has the whole
+refuse anything else. The guide [Approve and act in one transaction](/guides/batch-from-a-key/) has the whole
 program, and what to know before you choose a contract.
 
 With a browser wallet you need none of this: `Tx.send` batches through the wallet.

@@ -14,6 +14,7 @@
       "@ethect/core/Chain": ["../core/src/chain/Chain.ts"],
       "@ethect/core/Connection": ["../core/src/wallets/Connection.ts"],
       "@ethect/core/Eip1193": ["../core/src/transport/Eip1193.ts"],
+      "@ethect/core/Erc20": ["../core/src/standards/Erc20.ts"],
       "@ethect/core/Hex": ["../core/src/primitives/Hex.ts"],
       "@ethect/core/RpcError": ["../core/src/errors/RpcError.ts"],
       "@ethect/core/Signature": ["../core/src/crypto/Signature.ts"],

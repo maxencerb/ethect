@@ -1,190 +1,60 @@
 import { NodeServices } from "@effect/platform-node";
-import { assert, it, layer } from "@effect/vitest";
+import { assert, layer } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 import {
-  Abi,
   type Address,
   Block,
-  Contract,
+  type Call,
   Deploy,
-  Eip1193,
   Erc20,
-  type Hex,
-  Signer,
+  type Signer,
+  type Transport,
   Tx,
 } from "../../src/index.ts";
-import { Anvil, Eth } from "../../src/rpc.ts";
-import { AnvilNode, MockProvider, TestSigner, TestWallet } from "../../src/testing.ts";
+import { Anvil } from "../../src/rpc.ts";
+import { AnvilNode, TestSigner } from "../../src/testing.ts";
 import * as NftCode from "../fixtures/contracts/Nft.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
+import { programs } from "../harness/page.ts";
 
-// The test file of `guides/testing`, as the page has it: the layers are the page's own, not
-// those of this repo's harness. Only the imports differ, and the token, which is the fixture
-// one of `contracts/test/`.
+// `guides/testing` on a node, and what the reference pages say of a test. The test files of the pages
+// are loaded as the pages have them: their tests are given to Vitest here.
 
-// What is tested: a payment. It names no wallet and no node.
-const pay = (to: Address.Address) =>
-  Tx.send({ to, value: 1n }).pipe(
-    Effect.as("paid" as const),
-    Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)),
+const load = (page: string, files: ReadonlyArray<string>) =>
+  programs(page, files).pipe(Effect.scoped, Effect.runPromise);
+
+await load("guides/testing", ["app.ts", "app.anvil.test.ts"]);
+await load("reference/testing/profiles", ["split.test.ts"]);
+
+const Node = AnvilNode.http().pipe(
+  Layer.provideMerge(AnvilNode.layer({ reuse: true })),
+  Layer.provide(NodeServices.layer),
+);
+const Unattended = TestSigner.layer({ unattended: true });
+
+interface Guide {
+  readonly tokenFor: (
+    owner: Address.Address,
+  ) => Effect.Effect<
+    Pick<ReturnType<typeof Erc20>, "balanceOf">,
+    unknown,
+    Call.Reader | Signer.Sender | Signer.Signer | Transport.Transport
+  >;
+}
+
+layer(Node, { buildPerTest: true, excludeTestServices: true })("guides/testing", (it) => {
+  it.effect("token.ts: a contract of the reader, deployed by the test", () =>
+    Effect.gen(function* () {
+      const [alice, bob] = TestSigner.accounts;
+      const { tokenFor } = yield* programs<Guide>("guides/testing", ["token.ts"], undefined, {
+        Token: TokenCode.creation,
+      });
+      const token = yield* tokenFor(alice);
+      assert.strictEqual(yield* token.balanceOf(alice), 5n);
+      assert.strictEqual(yield* token.balanceOf(bob), 0n);
+    }).pipe(Effect.provide(Unattended)),
   );
-
-// A fresh anvil, and an HTTP transport that reaches it wherever it listens. Each test keeps
-// its own answers: a node made for one test is not the node of the next.
-const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
-const Http = AnvilNode.http();
-const Chain = Layer.provideMerge(Http, Node);
-
-layer(Chain, { buildPerTest: true, excludeTestServices: true })(
-  "guides/testing: a payment",
-  (it) => {
-    it.effect("is sent when the user approves", () =>
-      Effect.gen(function* () {
-        const [alice, bob] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({ accounts: [alice] });
-        const outcome = yield* pay(bob).pipe(Effect.provide(Signer.wallet(wallet.provider)));
-        assert.strictEqual(outcome, "paid");
-        assert.strictEqual(yield* Eth.getBalance(bob, "latest"), 10n ** 22n + 1n);
-      }),
-    );
-
-    it.effect("is not sent when the user refuses", () =>
-      Effect.gen(function* () {
-        const [alice, bob] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({
-          accounts: [alice],
-          approve: () => Effect.succeed(false),
-        });
-        const outcome = yield* pay(bob).pipe(Effect.provide(Signer.wallet(wallet.provider)));
-        assert.strictEqual(outcome, "refused");
-        assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 0);
-      }),
-    );
-  },
-);
-
-// --- Wallets as they are -------------------------------------------------------------
-
-// What the button does: plan, then a signature and a wait for each step.
-const split = (friends: ReadonlyArray<Address.Address>) =>
-  Effect.gen(function* () {
-    const calls = friends.map((to) => ({ to, value: 1n }));
-    for (const step of yield* Tx.plan(calls)) {
-      yield* Tx.wait(yield* Tx.submit(step)); // the wallet prompts at the submit
-    }
-  });
-
-layer(Chain, { buildPerTest: true, excludeTestServices: true })(
-  "guides/testing: the split button",
-  (it) => {
-    it.effect("works with each wallet", () =>
-      Effect.gen(function* () {
-        for (const like of Object.values(TestWallet.profiles)) {
-          const [alice, bob, carol] = TestSigner.accounts;
-          const wallet = yield* TestWallet.make({ accounts: [alice], like });
-          const before = yield* Eth.getBalance(carol, "latest");
-          yield* split([bob, carol]).pipe(Effect.provide(Signer.wallet(wallet.provider)));
-          assert.strictEqual(yield* Eth.getBalance(carol, "latest"), before + 1n);
-        }
-      }),
-    );
-
-    it.effect("works with an Ambire that is locked", () =>
-      Effect.gen(function* () {
-        const [alice, bob, carol] = TestSigner.accounts;
-        const wallet = yield* TestWallet.make({
-          accounts: [alice],
-          like: TestWallet.profiles.ambire,
-          silent: ["wallet_getCapabilities"], // it waits for a password nobody types
-        });
-        const signer = Signer.wallet(wallet.provider, { capabilitiesTimeout: "1 second" });
-        // no answer within 1 s: one signature per payment
-        yield* split([bob, carol]).pipe(Effect.provide(signer));
-        assert.strictEqual(yield* Eth.getBalance(carol, "latest"), 10n ** 22n + 1n);
-        // it was asked, and is still waiting for the password
-        const asked = (yield* wallet.requests).map((request) => request.method);
-        assert.include(asked, "wallet_getCapabilities");
-        assert.notInclude(asked, "wallet_sendCalls");
-      }),
-    );
-  },
-);
-
-// --- A contract of your own on the test chain --------------------------------------
-
-// ERC-20 is built in. This adds what the token of the test has more: anyone mints.
-const Token = Contract.extend(Erc20, Abi.parse(["function mint(address to, uint256 value)"]));
-
-/** In a test: a token of its own on the test's chain, with five units for `owner`. */
-const staged = (bytecode: string, owner: Address.Address) =>
-  Effect.gen(function* () {
-    const deployToken = Deploy.parse(["constructor()"], bytecode);
-    const token = yield* deployToken().pipe(Tx.send, Effect.flatMap(Deploy.deployed));
-    yield* Token(token).mint(owner, 5n).pipe(Tx.send);
-    return token; // its address: `Token.balanceOf(owner)` read there is 5n
-  }).pipe(Effect.provide(TestSigner.layer({ unattended: true })));
-
-/** A payment, then a reorg that takes it back. Gives what the node says of it afterwards. */
-const takenBack = (to: Address.Address) =>
-  Effect.gen(function* () {
-    const receipt = yield* Tx.send({ to, value: 1n });
-    yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
-    return yield* Eth.getTransactionReceipt(receipt.transactionHash); // null
-  });
-
-layer(Chain, { buildPerTest: true, excludeTestServices: true })(
-  "guides/testing: the chain",
-  (it) => {
-    it.effect(
-      "a contract of your own is deployed from its creation code, written to and read",
-      () =>
-        Effect.gen(function* () {
-          const [alice, bob] = TestSigner.accounts;
-          const token = yield* staged(TokenCode.creation, alice);
-          const balanceOf = (owner: Address.Address) => Token(token).balanceOf(owner);
-          assert.strictEqual(yield* balanceOf(alice), 5n);
-          assert.strictEqual(yield* balanceOf(bob), 0n);
-        }),
-    );
-
-    it.effect("state is staged with the Anvil namespace: an account the node has no key for", () =>
-      Effect.gen(function* () {
-        const [alice] = TestSigner.accounts;
-        const whale = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045" as Address.Address;
-        yield* Anvil.setBalance(whale, 10n ** 18n);
-        yield* Anvil.impersonateAccount(whale);
-        const receipt = yield* Tx.send({ to: alice, value: 1n }, { from: whale }).pipe(
-          Effect.provide(TestSigner.layer({ accounts: [whale], unattended: true })),
-        );
-        assert.strictEqual(receipt.from, whale);
-      }),
-    );
-
-    it.effect("a reorg takes a payment back: its receipt is gone, and the block is another", () =>
-      Effect.gen(function* () {
-        const [, bob] = TestSigner.accounts;
-        const receipt = yield* Tx.send({ to: bob, value: 1n }).pipe(
-          Effect.provide(TestSigner.layer({ unattended: true })),
-        );
-        assert.strictEqual(yield* Eth.getBalance(bob, "latest"), 10n ** 22n + 1n);
-
-        yield* AnvilNode.reorg(1); // the last block is replaced by an empty one
-
-        const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
-        assert.notStrictEqual(block?.hash, receipt.blockHash);
-        assert.isNull(yield* Eth.getTransactionReceipt(receipt.transactionHash));
-        assert.strictEqual(yield* Eth.getBalance(bob, "latest"), 10n ** 22n);
-
-        // `reorg.ts`, as the page has it: the payment, the reorg, and what the node says after
-        const after = yield* takenBack(bob).pipe(
-          Effect.provide(TestSigner.layer({ unattended: true })),
-        );
-        assert.isNull(after);
-        assert.strictEqual(yield* Eth.getBalance(bob, "latest"), 10n ** 22n);
-      }),
-    );
-  },
-);
+});
 
 // --- What a test keeps ----------------------------------------------------------
 
@@ -193,32 +63,26 @@ const first = (bytecode: string) =>
   Deploy.parse(["constructor()"], bytecode)().pipe(
     Tx.send,
     Effect.flatMap(Deploy.deployed),
-    Effect.provide(TestSigner.layer({ unattended: true })),
+    Effect.provide(Unattended),
   );
 
 // In order: the second test deploys another contract at the address the first one used.
-layer(Chain, { buildPerTest: true, excludeTestServices: true })(
-  "guides/testing: what a test keeps",
-  (it) => {
-    let address: Address.Address | undefined;
-    it.effect("a token is read, and its symbol is kept for good", () =>
-      Effect.gen(function* () {
-        address = yield* first(TokenCode.creation);
-        assert.strictEqual(yield* Erc20(address).symbol(), "TEST");
-      }),
-    );
-    it.effect("another contract at that address, on the next anvil, reads its own", () =>
-      Effect.gen(function* () {
-        const nft = yield* first(NftCode.creation);
-        // on the same address only when the test before ran: its anvil is gone
-        if (address !== undefined) assert.strictEqual(nft, address);
-        assert.strictEqual(yield* Erc20(nft).symbol(), "TNFT");
-      }),
-    );
-  },
-);
-
-layer(Chain, { buildPerTest: true, excludeTestServices: true })("guides/testing: blocks", (it) => {
+layer(Node, { buildPerTest: true, excludeTestServices: true })("what a test keeps", (it) => {
+  let address: Address.Address | undefined;
+  it.effect("a token is read, and its symbol is kept for good", () =>
+    Effect.gen(function* () {
+      address = yield* first(TokenCode.creation);
+      assert.strictEqual(yield* Erc20(address).symbol(), "TEST");
+    }),
+  );
+  it.effect("another contract at that address, in the next test, reads its own", () =>
+    Effect.gen(function* () {
+      const nft = yield* first(NftCode.creation);
+      // on the same address only when the test before ran
+      if (address !== undefined) assert.strictEqual(nft, address);
+      assert.strictEqual(yield* Erc20(nft).symbol(), "TNFT");
+    }),
+  );
   it.effect("a test that mines its own blocks asks for them often", () =>
     Effect.gen(function* () {
       const [, bob] = TestSigner.accounts;
@@ -228,29 +92,6 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })("guides/testing:
       yield* Anvil.mine(1);
       const [receipt] = yield* Fiber.join(waiting);
       assert.strictEqual(receipt?.status, "success");
-    }).pipe(
-      Effect.provide(TestSigner.layer({ unattended: true })),
-      Effect.provideService(Block.Interval, "10 millis"),
-    ),
+    }).pipe(Effect.provide(Unattended), Effect.provideService(Block.Interval, "10 millis")),
   );
 });
-
-// --- Under a test clock ------------------------------------------------------------
-
-it.effect("guides/testing: under a test clock, a read waits for no clock", () =>
-  Effect.gen(function* () {
-    // A node that is no process: a provider that answers what it is told.
-    const provider = MockProvider.make([
-      MockProvider.handler(Eth.chainId, () => Effect.succeed(1)),
-      MockProvider.handler(Eth.call, () => Effect.succeed(`0x${"0".repeat(63)}7` as Hex.Hex)),
-    ]);
-    const token = `0x${"11".repeat(20)}` as Address.Address;
-    const balance = yield* Token(token)
-      .balanceOf(`0x${"22".repeat(20)}` as Address.Address)
-      .pipe(
-        // the provider as the transport, and the reader that batches: the one layer gives both
-        Effect.provide(Eip1193.layer(provider)),
-      );
-    assert.strictEqual(balance, 7n);
-  }),
-);

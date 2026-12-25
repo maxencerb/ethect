@@ -3,7 +3,7 @@ title: Delegation.batching
 description: A signer with a key that sends several calls as one transaction, all or nothing when the send says so. The account runs the code of a contract to do it, and delegates to it in the first batch.
 ---
 
-import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Case, Files, Phase, Request, Requests, Trace } from '~/components/docs';
 
 A signer with a key that sends several calls as one transaction, all or nothing when the send
 says `batch: "atomic"`.
@@ -125,10 +125,38 @@ Check two things before you name a contract, since its code can move everything 
 - **Type:** `Delegation.Delegate`
 
 A contract, and how it is told to run several calls. Write one for a contract with a batch
-function of its own. [Write your own smart account](/guides/your-own-account/) goes from the Solidity
-to its tests.
+function of its own, as this one:
 
-```ts
+<Files>
+```solidity title="PlainAccount.sol"
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+/// An account with a batch function of its own, and no library.
+contract PlainAccount {
+    struct Call {
+        address to;
+        uint256 value;
+        bytes data;
+    }
+
+    error OnlyTheAccount();
+    error ExecuteError(uint256 index, bytes reason);
+
+    receive() external payable {}
+
+    /// Runs every call, or none of them.
+    function executeBatch(Call[] calldata calls) external payable {
+        if (msg.sender != address(this)) revert OnlyTheAccount();
+        for (uint256 i = 0; i < calls.length; i++) {
+            (bool ok, bytes memory reason) =
+                calls[i].to.call{value: calls[i].value}(calls[i].data);
+            if (!ok) revert ExecuteError(i, reason);
+        }
+    }
+}
+```
+```ts title="plain-account.ts"
 import { type _, Abi, Address, Delegation, Fn } from "@ethect/core";
 
 const executeBatch = Fn.payable<[calls: _]>()("executeBatch", {
@@ -139,11 +167,16 @@ const executeBatch = Fn.payable<[calls: _]>()("executeBatch", {
   ],
 });
 
-const Mine: Delegation.Delegate = {
+export const Mine: Delegation.Delegate = {
   address: Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
   encode: (calls) => Fn.encodeCall(executeBatch(calls)),
 };
 ```
+</Files>
+
+A batch that reverts with this `ExecuteError` says [which call failed](/reference/tx/failures/#txreverted),
+in `error.call`. This contract takes no NFT and answers for no signature:
+[Write your own smart account](/guides/your-own-account/) has one that does, and says what each part is for.
 
 | Field | Type | Holds |
 | --- | --- | --- |
@@ -314,5 +347,11 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
   </Phase>
 </Requests>
 
-The gas is [asked twice](/guides/batch-from-a-key/#under-the-hood) to notice a node that
-ignores the authorization.
+The gas is asked twice to notice a node that ignores the authorization: it gives the same answer
+twice. On a test chain, an approval and a deposit used this much gas:
+
+| Sent as | Gas used |
+| --- | --- |
+| two transactions | 151,541 |
+| the first batch | 130,064 |
+| the next batch | 68,932 |

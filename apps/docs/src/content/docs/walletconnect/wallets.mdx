@@ -11,20 +11,18 @@ your page shows [the code](#code).
 ## Usage
 
 ```ts
-import { Layer } from "effect";
-import { Connection, Signer, Wallets } from "@ethect/core";
+import { Connection, Wallets } from "@ethect/core";
 import { WalletConnect } from "@ethect/walletconnect";
 
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
-);
+const App = Connection.page({
+  wallets: Wallets.all([Wallets.browser, WalletConnect.wallets]),
+});
 // It needs `WalletConnect`: provide `WalletConnect.layer`,
 // which has the chains of the app.
 ```
 
-[The guide](/walletconnect/guides/picker/) has the whole file, and the component that shows
-the code.
+[The guide](/walletconnect/guides/picker/) has the whole page, with the component that
+shows the code.
 
 ## Returns
 
