@@ -222,6 +222,7 @@ anvil("A payment is made once", (it) => {
       Effect.gen(function* () {
         const { token } = yield* setup;
         const node = yield* Transport.Transport;
+        const clock = yield* Clock.Clock;
         const { operations, provide } = recorded();
         const { said, layer } = warnings();
         yield* Effect.gen(function* () {
@@ -230,8 +231,10 @@ anvil("A payment is made once", (it) => {
           const other = Tx.send(Token(token).transfer(bob, 1n)).pipe(
             Effect.provide(Owned()),
             Effect.provideService(Transport.Transport, node),
+            // on the clock of the payment, the pauses of this wait would use up its two minutes
+            Effect.provideService(Clock.Clock, clock),
             Effect.orDie,
-            // the clock is hurried: the time of the answer may be over before this one is mined
+            // that clock is hurried: the time of the answer may be over before this one is mined
             Effect.uninterruptible,
           );
           let sent = 0;
