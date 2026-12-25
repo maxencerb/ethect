@@ -191,7 +191,7 @@ const written = await update("alice.eth", "https://alice.example").pipe(
 
 :::caution[Send on mainnet]
 The names keep their own transport, and `Tx.send` uses the one of your app. On another chain
-there is no resolver at that address: the transaction succeeds and writes nothing. In an app
+there is no resolver at that address, and `Tx.send` fails with `TxNoContract`. In an app
 of several chains, pipe [`Transport.on(mainnet)`](/guides/multi-chain/) after `Tx.send`.
 :::
 
