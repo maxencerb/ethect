@@ -124,6 +124,37 @@ describe("CoinbaseWallet: a second request for one click", { concurrent: true },
     }),
   );
 
+  for (const [how, [method, params], code] of [
+    ["disconnect", pay, 4001],
+    ["cancel", sign, 4001],
+    ["the end of the layer", pay, 4900],
+  ] as const) {
+    it.effect(`${how}, while ${method} waits for the first window to go: nothing is asked`, () =>
+      Effect.gen(function* () {
+        const wallet = yield* scripted({ answer: yes });
+        const scope = yield* Scope.make();
+        const app = yield* Scope.provide(wallet.page(), scope);
+        yield* app.ask(...connect);
+        yield* TestClock.adjust("170 millis");
+        wallet.browser.blocks = true;
+        const asking = yield* Effect.forkChild(Effect.flip(app.ask(method, params)), {
+          startImmediately: true,
+        });
+        yield* TestClock.adjust("1 millis");
+        // the click on the button of the app that says so: a window would open
+        wallet.browser.blocks = false;
+        if (how === "disconnect") yield* app.disconnect;
+        else if (how === "cancel") yield* app.cancel;
+        else yield* Scope.close(scope, Exit.void);
+        const error = yield* Fiber.join(asking);
+        assert.strictEqual(error.code, code);
+        if (how === "disconnect") assert.deepStrictEqual(error.data, { sent: false });
+        assert.strictEqual(wallet.windows.length, 1);
+        assert.strictEqual(wallet.heard.length, 1);
+      }),
+    );
+  }
+
   it.live("an answer and the end of its window in one turn: the answer is what counts", () =>
     Effect.gen(function* () {
       const wallet = yield* scripted({ answer: yes, after: (window) => window.leave() });

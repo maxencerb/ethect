@@ -10,6 +10,7 @@
  *                                                            the page shows once a wallet is asked
  *   asked for again while it opens                           the same window, once it is there
  *   given up while it opens                                  closed as soon as it is there
+ *   given up while it waits for the first one to go          fails, and none opens
  *   it has answered all it was asked                         the wallet keeps it 200 ms for another
  *                                                            request, then closes it. It is used again
  *                                                            for 150 ms. Later, another one opens. The
@@ -196,6 +197,8 @@ export const make = Effect.fnUntraced(function* (options: {
   let current: Opened | undefined;
   let waiting: Waiting | undefined;
   let opening: Opening | undefined;
+  /** What waits for a window to go is given up with this. */
+  let leaving = Deferred.makeUnsafe<never, Failure>();
 
   /** Whoever waits for a window gets this one, or the reason there is none. */
   const settle = (exit: Exit.Exit<Opened, Failure>) =>
@@ -206,10 +209,12 @@ export const make = Effect.fnUntraced(function* (options: {
       return SubscriptionRef.set(blocked, Option.none());
     });
 
-  /** Whoever waits for a window, or for the one that opens now, gets none. */
+  /** Whoever waits for a window, for the one that opens now, or for one to go, gets none. */
   const stop = (failure: Failure) =>
     Effect.suspend(() => {
       if (opening !== undefined) opening.stopped = failure;
+      Deferred.doneUnsafe(leaving, Effect.fail(failure));
+      leaving = Deferred.makeUnsafe();
       return settle(Exit.fail(failure));
     });
 
@@ -391,9 +396,9 @@ export const make = Effect.fnUntraced(function* (options: {
 
   /** Waits for a window that has answered to go. One that does not is there for the next request. */
   const leave = (window: Opened) =>
-    Effect.andThen(
-      Effect.timeoutOption(window.over, LEAVING),
-      Effect.sync(() => void (window.stays = true)),
+    Effect.suspend(() => Effect.raceFirst(Deferred.await(leaving), window.over)).pipe(
+      Effect.timeoutOption(LEAVING),
+      Effect.andThen(Effect.sync(() => void (window.stays = true))),
     );
 
   /** Whether a window still hears what it is asked now. */
