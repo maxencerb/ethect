@@ -55,9 +55,9 @@ export interface Options {
    * - One that was asked for something that is not put back (an impersonation, a block timer, a
    *   pause, `Anvil.loadState`, `Anvil.reset`), or that no longer answers, is stopped, and the test
    *   gets another. So is one whose test ended while a request that is no read had no answer, over
-   *   {@link http} or {@link webSocket}. So is one started with an argument other than `--chain-id`, `--hardfork`,
-   *   `--auto-impersonate`, `--accounts`, `--balance`, `--mnemonic`, `--gas-limit`, `--number`,
-   *   `--timestamp`, `--network` or `--steps-tracing`: a fork is started for each test.
+   *   {@link http} or {@link webSocket}. So is one started with an argument other than `--chain-id`,
+   *   `--hardfork`, `--auto-impersonate`, `--accounts`, `--balance`, `--mnemonic`, `--gas-limit`,
+   *   `--number`, `--timestamp`, `--network` or `--steps-tracing`: a fork is started for each test.
    * - Block 0 keeps the time its node started at.
    * - The nodes stop with the process, or the worker of the test runner. They keep it open: a script
    *   that uses this does not end by itself.

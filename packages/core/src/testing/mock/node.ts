@@ -190,9 +190,10 @@ const waiting = (
  * chain.
  *
  * It mines each transaction in a block of its own as it comes, at a base fee of 1 gwei that never
- * moves. Its blocks have the time of the machine, under a `TestClock` too. Its accounts are `TestSigner.accounts`, unlocked. It knows only the code of accounts:
- * `eth_getCode` of any other address is refused, and so are blobs, delegations, the state of an
- * older block, logs and signatures.
+ * moves. Its blocks have the time of the machine, under a `TestClock` too. Its accounts are
+ * `TestSigner.accounts`, unlocked. It knows only the code of accounts: `eth_getCode` of any other
+ * address is refused, and so are blobs, delegations, the state of an older block, logs and
+ * signatures.
  *
  * Each call makes a new chain. Give its handlers to one provider.
  */
