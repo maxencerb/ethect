@@ -144,6 +144,11 @@ export interface Counter {
   readonly taken: Map<number, Kept | undefined>;
   /** All that is on its way. */
   readonly going: Set<Going>;
+  /**
+   * How many sends change the code of the account while batches may wait: until they are over, what
+   * takes several nonces goes above all of them. `delegation/turns.ts` says when.
+   */
+  rising: number;
   /** The turns at each nonce, for as long as a send has or awaits one: see {@link inTurn}. */
   readonly turns: Map<number, { readonly turn: Semaphore.Semaphore; asked: number }>;
   /** The first nonce above all that is known to be mined, unless the chain went back. */
@@ -193,6 +198,7 @@ export const of = (
         handed: new Map(),
         taken: new Map(),
         going: new Set(),
+        rising: 0,
         turns: new Map(),
         floor: 0,
         closed: 0,
@@ -399,7 +405,8 @@ const free = (counter: Counter, count: number, from = counter): number => {
     !isCut(from, nonce) &&
     (nonce >= from.next || from.holes.includes(nonce));
   const isAll = (nonce: number) => span(nonce, count).every(isFree);
-  let nonce = Math.min(from.holes.find(isAll) ?? from.next, from.next);
+  const hole = count > 1 && counter.rising > 0 ? undefined : from.holes.find(isAll);
+  let nonce = Math.min(hole ?? from.next, from.next);
   while (!isAll(nonce)) nonce++;
   return nonce;
 };
@@ -550,7 +557,7 @@ const unsure = (counter: Counter, nonce: number): ReadonlyArray<Known> => {
 };
 
 /** What the node may have at a nonce, of what was sent there from here. */
-const allAt = (counter: Counter, nonce: number): ReadonlyArray<Known> =>
+export const allAt = (counter: Counter, nonce: number): ReadonlyArray<Known> =>
   once([...counter.cut.filter((cut) => cut.nonce === nonce), ...knownAt(counter, nonce)]);
 
 /** The hashes of what the node may have at a nonce, of what was sent there from here. */
