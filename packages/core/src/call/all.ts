@@ -95,18 +95,19 @@ const outcomesOf = (
     }),
   );
 
-/** What `Call.all` takes: a call that reads, or a list or a record of them, nested as you like. */
+/** What `Call.all` takes: a list or a record of calls that read, nested as you like. */
 export type Calls =
-  | View<any, any, any>
-  | Raw
-  | ReadonlyArray<Calls>
-  | { readonly [key: string]: Calls };
+  | ReadonlyArray<View<any, any, any> | Raw | Calls>
+  | { readonly [key: string]: View<any, any, any> | Raw | Calls };
+
+// The first line of each type is for `Calls` itself, whose shape has no end: it is told from `{}`,
+// which `Calls` fits as well, by a number, which fits `{}` alone.
 
 /**
  * What `Call.all` gives for `C`: the same shape, with the answer of each call in its place. Where
  * nothing is known of `C` but that it is `Calls`, `unknown`.
  */
-export type Answers<C> = [Calls] extends [C]
+export type Answers<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0]
   ? unknown
   : C extends View<infer A, any, any>
     ? A
@@ -115,7 +116,7 @@ export type Answers<C> = [Calls] extends [C]
       : { readonly [K in keyof C]: Answers<C[K]> };
 
 /** What `Call.all` gives for `C` in `mode: "result"`: each call has a `Result` in its place. */
-export type Outcomes<C> = [Calls] extends [C]
+export type Outcomes<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0]
   ? unknown
   : C extends View<infer A, infer E, infer F>
     ? Result.Result<A, E | F | Revert.Revert | AbiError>
@@ -124,7 +125,7 @@ export type Outcomes<C> = [Calls] extends [C]
       : { readonly [K in keyof C]: Outcomes<C[K]> };
 
 /** The errors the calls of `C` declare, at any depth: what `Call.all` fails with, beside `Call.Error`. */
-export type Failures<C> = [Calls] extends [C]
+export type Failures<C> = [Calls, [number] extends [C] ? 1 : 0] extends [C, 0]
   ? unknown
   : C extends View<any, infer E, infer F>
     ? E | F
@@ -210,17 +211,20 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * Its types are written with public names alone, no helper of `src/internal/`:
  * a program that exports what this gives has to be able to name it.
  */
-export const all: {
-  /** `mode: "result"`: each call has its own outcome, and one that reverts fails nothing. */
-  <const C extends Calls>(
-    calls: C,
-    options: ReadOptions & { readonly mode: "result" },
-  ): Effect.Effect<Outcomes<C>, Transport.Error, Transport.Transport | Reader>;
-  <const C extends Calls>(
-    calls: C,
-    options?: ReadOptions,
-  ): Effect.Effect<Answers<C>, Failures<C> | ReadError, Transport.Transport | Reader>;
-} = (
+export const all: <const C extends Calls, M extends "result" | undefined = undefined>(
+  calls: C,
+  options?: ReadOptions & {
+    /** Gives each call its own outcome: one that reverts fails nothing. */
+    readonly mode?: M;
+  },
+) => Effect.Effect<
+  // the shape is said here and not by `Answers<C>`: over any list, a function knows it is a list
+  M extends "result"
+    ? { readonly [K in keyof C]: Outcomes<C[K]> }
+    : { readonly [K in keyof C]: Answers<C[K]> },
+  M extends "result" ? Transport.Error : Failures<C> | ReadError,
+  Transport.Transport | Reader
+> = (
   calls: unknown,
   options?: ReadOptions & { readonly mode?: "result" | undefined },
 ): Effect.Effect<any, any, Transport.Transport | Reader> => {

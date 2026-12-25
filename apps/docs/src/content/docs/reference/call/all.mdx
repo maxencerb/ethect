@@ -193,6 +193,18 @@ const stamped = <const C extends Call.Calls>(calls: C) =>
   Call.all({ calls, block: Call.blockNumber });
 ```
 
+Over a list, the answer is a list too.
+
+```ts
+import { Effect } from "effect";
+import { Call } from "@ethect/core";
+
+const sum = <const C extends ReadonlyArray<Call.View<bigint>>>(calls: C) =>
+  Effect.map(Call.all(calls), (values) =>
+    values.reduce((total: bigint, value) => total + value, 0n),
+  );
+```
+
 ### With the state of the chain
 
 The [state of the chain](/reference/call/state/) is a call like any other. Read here, the
@@ -281,7 +293,8 @@ A function over any calls names them with three types, where `C` is the type of 
 
 ### calls
 
-- **Type:** `Call.Calls`: a `Call.View<A, E>`, a `Call.Raw`, or a list or a record of `Call.Calls`
+- **Type:** `Call.Calls`: a list or a record. Each entry is a `Call.View<A, E>`, a `Call.Raw`, or
+  `Call.Calls`
 
 Calls that read, `Erc20(token).balanceOf(owner)`, [raw bytes](/reference/call/raw/),
 and the [state of the chain](/reference/call/state/). A call of a function that writes is not
@@ -349,9 +362,8 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
   batches for any function: both places get the answer. A function with no rule on
   `Call.direct` is asked twice.
 - **The first failure fails the whole**, in the order the calls are written, whatever their
-  depth. A revert is decoded with
-  the errors of the call that reverted, its own function's even when it shares the answer of
-  another call or of a kept revert.
+  depth. A revert is decoded with the errors of the call that reverted, its own function's even
+  when it shares the answer of another call or of a kept revert.
 - **In `mode: "result"`, a call that cannot be encoded fails alone too**, with an `AbiError`,
   and the others are read.
 - **A failure of the node is not an outcome of a call.** It fails the whole in both modes. A
@@ -359,7 +371,10 @@ keeps nothing: [`Call.uncached`](/reference/call/options/#uncached).
   one that is down fails its own call.
 - **Nothing is asked for no call.** `Call.all([])` gives `[]`.
 - **What is no call is refused before anything is asked.** The types refuse it. A program that
-  silenced them dies with an `Error` that says which entry it is.
+  silenced them dies with an `Error` that says which entry it is. A `Map`, or an instance of a
+  class, is no record.
+- **The calls are those given.** A list changed after `Call.all(list)`, while the node answers,
+  changes nothing.
 - **A reader that does not batch gets the calls concurrently.** With
   [`Call.direct`](/reference/call/reader/#callall-on-it), each call is a request of its own,
   each at the block said. At a tag that moves, as `"latest"`, two calls can be read at two

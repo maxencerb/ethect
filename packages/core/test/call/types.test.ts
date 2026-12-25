@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import type { Effect, Layer, Result } from "effect";
+import { Effect, type Layer, type Result } from "effect";
 import {
   Abi,
   type AbiError,
@@ -277,6 +277,27 @@ describe("the types of Call.all", () => {
     >();
   });
 
+  it("is given bare to a combinator, with a list and with a record", () => {
+    const reads = Effect.succeed({ rows: [{ height: Call.blockNumber }] });
+    expectTypeOf(reads.pipe(Effect.flatMap(Call.all))).toEqualTypeOf<
+      Effect.Effect<{ readonly rows: ReadonlyArray<{ readonly height: bigint }> }, ReadError, Needs>
+    >();
+    const list = Effect.succeed([Call.blockNumber]);
+    expectTypeOf(list.pipe(Effect.flatMap(Call.all))).toEqualTypeOf<
+      Effect.Effect<ReadonlyArray<bigint>, ReadError, Needs>
+    >();
+  });
+
+  it("fails with what any read does where a record is empty, at any depth", () => {
+    expectTypeOf(Call.all({})).toEqualTypeOf<Effect.Effect<{}, ReadError, Needs>>();
+    expectTypeOf(Call.all({ rows: [], extra: {} })).toEqualTypeOf<
+      Effect.Effect<{ readonly rows: readonly []; readonly extra: {} }, ReadError, Needs>
+    >();
+    expectTypeOf(Call.all({ extra: {} }, { mode: "result" })).toEqualTypeOf<
+      Effect.Effect<{ readonly extra: {} }, Transport.Error, Needs>
+    >();
+  });
+
   it("is written over any calls in a function of the program's own", () => {
     const titled = <const C extends Call.Calls>(title: string, calls: C) =>
       Call.all({ calls, height: Call.blockNumber }).pipe((read) => ({ title, read }));
@@ -286,9 +307,23 @@ describe("the types of Call.all", () => {
       readonly height: bigint;
     }>();
     expectTypeOf<Effect.Error<typeof read>>().toEqualTypeOf<NonexistentToken | ReadError>();
+    // over a list, it gets a list
+    const summed = <const C extends ReadonlyArray<Call.View<bigint>>>(calls: C) =>
+      Effect.map(Call.all(calls), (found) => found.reduce((sum: bigint, one) => sum + one, 0n));
+    expectTypeOf(summed([Call.blockNumber])).toEqualTypeOf<
+      Effect.Effect<bigint, ReadError, Needs>
+    >();
+    const stamped = <const C extends ReadonlyArray<Call.View<any, any, any>>>(calls: C) =>
+      Effect.map(Call.all([Call.blockNumber, ...calls]), ([block, ...found]) => ({ block, found }));
+    expectTypeOf<Effect.Success<ReturnType<typeof stamped>>["block"]>().toEqualTypeOf<bigint>();
+    const counted = <const C extends ReadonlyArray<Call.Calls>>(calls: C) =>
+      Effect.map(Call.all(calls, { mode: "result" }), (found) => found.length);
+    expectTypeOf(counted([])).toEqualTypeOf<Effect.Effect<number, Transport.Error, Needs>>();
     // calls made at run time, of a shape no type says
     const unknown = (calls: Call.Calls) => Call.all(calls);
-    expectTypeOf<Effect.Success<ReturnType<typeof unknown>>>().toEqualTypeOf<unknown>();
+    expectTypeOf<Effect.Success<ReturnType<typeof unknown>>>().toEqualTypeOf<
+      ReadonlyArray<unknown> | { readonly [key: string]: unknown }
+    >();
     const listed = (calls: ReadonlyArray<Call.Calls>) => Call.all(calls, { mode: "result" });
     expectTypeOf<Effect.Success<ReturnType<typeof listed>>>().toEqualTypeOf<
       ReadonlyArray<unknown>
