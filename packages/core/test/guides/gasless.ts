@@ -5,7 +5,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { NodeServices } from "@effect/platform-node";
 import { Effect, Layer, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base } from "../../src/chains.ts";
@@ -18,14 +17,13 @@ import { AnvilNode, MockProvider, TestBundler, TestPasskey } from "../../src/tes
 import { Token } from "../contract/definitions.ts";
 import { setup } from "../erc4337/kit.ts";
 import { sponsor } from "../erc4337/sponsor.ts";
+import * as Leased from "../harness/leased.ts";
 import { programs } from "../harness/page.ts";
 import { sendNow } from "../tx/kit.ts";
 
 export const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 
-const Node = AnvilNode.layer({ args: ["--chain-id", String(base.id)] }).pipe(
-  Layer.provide(NodeServices.layer),
-);
+const Node = Leased.layer({ args: ["--chain-id", String(base.id)] });
 const Base = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
     Transport.layer(base.pipe(Transport.http(httpUrl))),
