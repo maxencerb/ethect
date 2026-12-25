@@ -38,13 +38,12 @@ the `WebSocket` of your platform.
 </Tabs>
 
 - **`effect`** is version 4, from 4.2.2.
-- **ES modules** only: `"type": "module"` in `package.json`.
+- **ES modules** only: `npm pkg set type=module` writes it in your `package.json`.
 - **It runs** in browsers, Node, Bun and Deno. Its tests run on Node.
-- **Its types** are checked with TypeScript 7, `bun check` and tsrs.
 
 ## 2. Set TypeScript up
 
-Four options for a new project. A `tsconfig.json` you have needs `"strict": true`, and `bundler` or `nodenext` as its
+Four options for a new project, with TypeScript 7. A `tsconfig.json` you have needs `"strict": true`, and `bundler` or `nodenext` as its
 `moduleResolution`.
 
 ```json title="tsconfig.json"
@@ -58,8 +57,8 @@ Four options for a new project. A `tsconfig.json` you have needs `"strict": true
 }
 ```
 
-The guides import a file as `"./usdc"`, as Bun and bundlers read it. Node wants the name of the file: write
-`"./usdc.ts"` there.
+Node wants the whole name of a file you import: `"./usdc.ts"`. Bun and bundlers also take `"./usdc"`, as the guides for
+a page in the browser write it.
 
 ## 3. Check it
 
@@ -104,20 +103,10 @@ Each of these is a feature of its own, and a program that does not import it doe
 | `@ethect/core/op-stack` | [deposits to an L2, and withdrawals](/guides/bridge/) |
 | `@ethect/walletconnect` | [the wallet on a phone](/walletconnect/guides/connect/). A package to install |
 
-## Variations
-
-**A node on the same machine.** A socket file is the one transport that needs a package more, for Node:
-
-```sh
-npm install @effect/platform-node
-```
-
-[`Transport.ipc`](/reference/transport/ipc/) shows the program.
-
 ## Bundle size
 
-A program ships what it calls: one `eth_getBalance` is 52.4 kB gzipped, four fifths of them Effect. With esbuild,
-import each module by its path: see [Bundle size](/getting-started/bundle-size/).
+A program ships what it calls: one `eth_getBalance` is 52.4 kB gzipped, four fifths of them Effect.
+[Bundle size](/getting-started/bundle-size/) has the other sizes, and what to do when esbuild builds your page.
 
 ## Next
 

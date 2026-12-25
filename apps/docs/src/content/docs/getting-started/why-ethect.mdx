@@ -33,17 +33,16 @@ something does not compile.
 
 ## A program names no node and no key
 
-They come from outside, where it runs. Here `pay` runs on a copy of Ethereum:
+They come from outside, where it runs. Here `pay` runs on a copy of Ethereum, on your machine:
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
 import { Address, Signer, Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
-import { pay } from "./pay";
+import { pay } from "./pay.ts";
 
 const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
 export const Real = Layer.merge(Key, Transport.layer(mainnet));
-// anvil --fork-url https://ethereum.reth.rs/rpc --chain-id 31337
 const Copy = Layer.merge(Key, Transport.layer(anvil));
 
 const friend = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
@@ -54,7 +53,26 @@ const receipt = await pay(friend, 1_000_000n).pipe(
 console.log(receipt.status);
 ```
 
-Provide `Real` in its place, and the same line pays 1 USDC on Ethereum. In a page, the wallet of the user takes the
+[Foundry](https://getfoundry.sh) makes the copy. Leave it open in one terminal:
+
+```sh
+anvil --fork-url https://ethereum.reth.rs/rpc --chain-id 31337
+```
+
+In a second one, give 5 USDC to its first account, which answers `null`. Then pay with the key of that account, which
+everybody has:
+
+```sh
+cast rpc anvil_dealERC20 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 \
+  0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 5000000
+PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 node main.ts
+```
+
+```text
+success
+```
+
+Provide `Real` in place of `Copy`, with a key of yours, and the same line pays 1 USDC on Ethereum. In a page, the wallet of the user takes the
 place of the key.
 
 ## Reads leave together
@@ -100,6 +118,8 @@ connect, sign and send in a real browser: [here is how they differ](/guides/what
 
 - **You do not want Effect.** Every read and every send is an effect. [Five ideas](/guides/effect-essentials/) are
   enough, and you need them.
+- **Every kilobyte of your page counts.** One read is 52.4 kB gzipped, most of it Effect:
+  [Bundle size](/getting-started/bundle-size/).
 - **You need an API that no longer moves.** This one is in alpha.
 - **You want hooks for React.** The table above says what to write in their place.
 

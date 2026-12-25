@@ -8,7 +8,9 @@
  * only declares, `declare const`, is a global that the test gives.
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { vi } from "@effect/vitest";
 import { Effect, type Scope } from "effect";
+import { AnvilNode } from "../../src/testing.ts";
 
 const test = new URL("../", import.meta.url);
 const pages = new URL("../../../apps/docs/src/content/docs/", test);
@@ -76,4 +78,41 @@ export const programs = <Exports>(
       Promise.all(files.map(({ name }) => import(new URL(name, folder).href))),
     );
     return Object.assign({}, ...modules) as Exports;
+  });
+
+/** The key the pages give in their commands: the first of anvil. */
+const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+
+const local = (url: string) => `
+  import { Chain } from "../../../src/index.ts";
+  export const anvil = Chain.make({
+    id: 31337,
+    name: "Anvil",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpc: { http: ["${url}"] },
+    blockTime: "10 millis",
+  });
+  export const mainnet = anvil;`;
+
+/**
+ * What the files `names` of a page print, run whole as `node` runs them: they answer as they load.
+ * Every chain they import is the anvil of the test, `RPC_URL` is its URL, and `PRIVATE_KEY` is the
+ * key of its first account.
+ */
+export const printed = (page: string, names: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const { httpUrl } = yield* AnvilNode.AnvilNode;
+    const lines: Array<unknown> = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(line));
+    vi.stubEnv("PRIVATE_KEY", KEY);
+    vi.stubEnv("RPC_URL", httpUrl);
+    yield* programs(page, names, local(httpUrl)).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          log.mockRestore();
+          vi.unstubAllEnvs();
+        }),
+      ),
+    );
+    return lines;
   });
