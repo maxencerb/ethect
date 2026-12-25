@@ -8,7 +8,23 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 
 ## Usage
 
-```ts {7-10,16-18}
+```ts
+import { Abi, Fn } from "@ethect/core";
+
+// function deposit() payable
+const deposit = Fn.payable("deposit");
+
+// function totalSupply() view returns (uint256)
+const totalSupply = Fn.view("totalSupply", { outputs: Abi.uint256 });
+```
+
+What a function takes and returns is left out when there is none.
+
+### With the names of its inputs
+
+A call of its own names the inputs, for the hover of who calls the function.
+
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
@@ -17,7 +33,7 @@ import { mainnet } from "@ethect/core/chains";
 // function balanceOf(address owner) view returns (uint256)
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -33,21 +49,20 @@ const balance = await balanceOf(USER)
   );
 ```
 
-A definer is called three times: with the names of the inputs as a type argument, with no
-argument, then with the name and the definition. The examples below leave the transport out.
+Without names, `Fn.view("balanceOf", { … })` takes the same arguments, shown as `args_0`. The
+examples below leave the transport out.
 
 ### Several returned values
 
 `outputs` takes the values a function returns by name. The result is an object of them.
 
-```ts {6-13,19}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn } from "@ethect/core";
 
 // function getReserves() view
 //   returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: {
     reserve0: Abi.uint112,
     reserve1: Abi.uint112,
@@ -65,12 +80,29 @@ const ethPrice = Effect.gen(function* () {
 });
 ```
 
+Values without a name are a list, in the order of the function.
+
+```ts
+import { Effect } from "effect";
+import { Abi, Address, Fn } from "@ethect/core";
+
+// function getSlot() view returns (uint160, int24)
+const getSlot = Fn.view("getSlot", { outputs: [Abi.uint160, Abi.int24] });
+
+const POOL = Address.makeUnsafe("0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640");
+
+const tick = Effect.gen(function* () {
+  const [, tick] = yield* getSlot().at(POOL);
+  return tick;
+});
+```
+
 ### A struct
 
-A struct is one value. Give it as `output`, or among the `inputs`: a plain struct is an object,
+A struct is one value. Give it as `outputs`, or among the `inputs`: a plain struct is an object,
 and an [`Abi.Class`](/reference/abi/class/) comes back as an instance of the class.
 
-```ts {4-16,19-22,29}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn, type Hex, type _ } from "@ethect/core";
 
@@ -91,7 +123,7 @@ class Position extends Abi.Class<Position>("Position")({
 // function position(bytes32 id, address user) view returns (Position memory)
 const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
-  output: Position,
+  outputs: Position,
 });
 
 const MORPHO = Address.makeUnsafe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
@@ -108,7 +140,7 @@ const isEmpty = (market: Hex.Hex) =>
 `errors` takes the [custom errors](/reference/err/make/) the function reverts with. A call of
 it then fails with them as typed failures, in a read and in a send.
 
-```ts {4-6,12,20-22}
+```ts
 import { Effect, Option } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
@@ -119,7 +151,7 @@ class NonexistentToken extends Err.make("ERC721NonexistentToken", {
 // function ownerOf(uint256 tokenId) view returns (address)
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 
@@ -144,9 +176,8 @@ A function that reads the chain: `view` in Solidity. Its data at an address is a
 import { Abi, Fn } from "@ethect/core";
 
 // function totalAssets() view returns (uint256)
-const totalAssets = Fn.view()("totalAssets", {
-  inputs: [],
-  output: Abi.uint256,
+const totalAssets = Fn.view("totalAssets", {
+  outputs: Abi.uint256,
 });
 ```
 
@@ -161,7 +192,7 @@ import { Abi, Fn, type _ } from "@ethect/core";
 // function mulDiv(uint256 x, uint256 y, uint256 d) pure returns (uint256)
 const mulDiv = Fn.pure<[x: _, y: _, d: _]>()("mulDiv", {
   inputs: [Abi.uint256, Abi.uint256, Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 ```
 
@@ -169,8 +200,10 @@ const mulDiv = Fn.pure<[x: _, y: _, d: _]>()("mulDiv", {
 
 A function that writes, and takes no ether: neither `view` nor `payable` in Solidity. Its data
 at an address is a call to send, `approve(spender, amount).at(token).pipe(Tx.send)`
-([`Tx.send`](/reference/tx/send/)). It is no effect: `yield*` refuses it. A nonpayable function
-that runs a swap and undoes it with a revert it catches, as a quoter does, is read once
+([`Tx.send`](/reference/tx/send/)). It is no effect: `yield*` refuses it, and TypeScript says that
+`Type 'Write<…>' must have a '[Symbol.iterator]()' method`. Pipe `Tx.send` on the call.
+
+A nonpayable function that runs a swap and undoes it with a revert it catches, as a quoter does, is read once
 [`Fn.rules`](/reference/fn/rules/#a-function-that-writes-and-leaves-nothing-behind) says it has
 no side effects.
 
@@ -180,7 +213,7 @@ import { Abi, Fn, type _ } from "@ethect/core";
 // function approve(address spender, uint256 amount) returns (bool)
 const approve = Fn.nonpayable<[spender: _, amount: _]>()("approve", {
   inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
+  outputs: Abi.bool,
 });
 ```
 
@@ -189,11 +222,11 @@ const approve = Fn.nonpayable<[spender: _, amount: _]>()("approve", {
 A function that writes and takes ether: `payable` in Solidity. The ether is the call's, not
 an argument: [`Tx.value`](/reference/tx/options/), in wei, piped on the call.
 
-```ts {4,7-10}
+```ts
 import { Fn, Tx, type Address } from "@ethect/core";
 
 // function deposit() payable
-const deposit = Fn.payable()("deposit", { inputs: [] });
+const deposit = Fn.payable("deposit");
 
 const wrap = (weth: Address.Address) => [
   deposit()
@@ -206,7 +239,7 @@ const wrap = (weth: Address.Address) => [
 Of the functions, only a payable one's call takes a value: a call of any other function
 does not compile with one.
 
-```ts {7-8}
+```ts
 import { Abi, Fn, Tx, type Address, type _ } from "@ethect/core";
 
 const approve = Fn.nonpayable<[spender: _]>()("approve", {
@@ -228,7 +261,7 @@ The function: called with its arguments, it gives its [data](/reference/fn/#its-
 | --- | --- |
 | `Name` | the name, as a literal |
 | `Args` | its arguments, under the names you gave |
-| `A` | what it returns: the type of `output`, an object of `outputs`, or `void` |
+| `A` | what it returns: the value of `outputs`, an object or a list of them, or `void` |
 | `E` | the instances of `errors` |
 | `M` | the mutability of the definer |
 
@@ -241,26 +274,26 @@ The function: called with its arguments, it gives its [data](/reference/fn/#its-
 The name of the function, as the contract has it. The selector is hashed from it and from the
 types of the inputs.
 
-### definition.inputs
+### definition.inputs (optional)
 
 - **Type:** `ReadonlyArray<Abi.Type<any>>`
 
-The [Solidity types](/reference/abi/types/) of the arguments, in order. An empty array for a
-function that takes none.
-
-### definition.output (optional)
-
-- **Type:** `Abi.Type<A>`
-
-The type of the one value the function returns, a struct included. Without `output` and
-without `outputs`, it returns `void`.
+The [Solidity types](/reference/abi/types/) of the arguments, in order. Left out, the
+function takes none.
 
 ### definition.outputs (optional)
 
-- **Type:** `Abi.Fields`
+- **Type:** `Abi.Type<any> | Abi.Fields | ReadonlyArray<Abi.Type<any>>`
 
-The types of several returned values, by name, in the order the function returns them. It
-takes over `output` when both are given.
+What the function returns. Left out, it returns `void`.
+
+| `outputs` | A read gives |
+| --- | --- |
+| a type: `Abi.uint256` | its value |
+| types by name: `{ reserve0: Abi.uint112, … }` | an object of the values |
+| a list of types: `[Abi.uint112, Abi.uint112]` | a list of the values, of one value too |
+
+Names and lists follow the order the function returns them in.
 
 ### definition.errors (optional)
 
@@ -278,14 +311,13 @@ It takes what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup
 read. A program reads the function as it would without it: the reader follows the rule. Only
 `Fn.view` and `Fn.pure` take it.
 
-```ts {8,16-19}
+```ts
 import { Exit } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
 // what never changes says so: asked once per token and chain
-const decimals = Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+const decimals = Fn.view("decimals", {
+  outputs: Abi.uint8,
   cache: { timeToLive: "Infinity" },
 });
 
@@ -293,7 +325,7 @@ const decimals = Fn.view()("decimals", {
 // is there for good. No pool yet: not kept
 const getPool = Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
   inputs: [Abi.address, Abi.address, Abi.uint24],
-  output: Abi.address,
+  outputs: Abi.address,
   cache: {
     timeToLive: (exit) =>
       Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0,
@@ -324,13 +356,13 @@ The most gas one call of the function takes. The reader that batches counts it a
 holds no more calls than that. A function whose call runs long, a quote that simulates a swap,
 says it so that a hundred of them do not pass the gas a node gives one `eth_call`.
 
-```ts {7}
+```ts
 import { Abi, Fn, type _ } from "@ethect/core";
 
 // a lens that walks every market of a protocol
 const positions = Fn.view<[user: _]>()("positions", {
   inputs: [Abi.address],
-  output: Abi.array(Abi.uint256),
+  outputs: Abi.array(Abi.uint256),
   gas: 5_000_000n,
 });
 ```
@@ -359,9 +391,9 @@ crosses none.
 - **A definition that is not one fails where it is used.** An input that is no Solidity type,
   or a returned value named by a number, fails every encoding or decoding with an
   [`AbiError`](/reference/errors/abi-error/) that says why.
-- **Several returned values are not a tuple.** `outputs: { a, b }` reads two values, as
-  `returns (A a, B b)` writes them. One `output` that is an
-  [`Abi.tuple`](/reference/abi/tuple/) or a struct reads one value.
+- **A struct is a type, several values are not.** `outputs: Abi.struct({ a, b })` reads one
+  value, as `returns (Pair pair)` writes it. `outputs: { a, b }` reads two, as
+  `returns (A a, B b)`. Solidity encodes them apart, so take the one your function has.
 - **The names are for you.** They are not sent, and they are not part of the signature.
 - **One name, one function.** Two functions of one name with other inputs are two definitions,
   under two keys of your own.

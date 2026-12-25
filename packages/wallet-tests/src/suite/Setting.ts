@@ -4,7 +4,6 @@
  */
 import { type Address, type Call, Chain, Transport } from "@ethect/core";
 import { Context, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 
 /** A node, and the chain it is on. */
 export interface Node {
@@ -53,6 +52,4 @@ export const chainOf = ({ id, url }: Node): Chain.Chain =>
 export const reach = (
   node: Node,
 ): Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain> =>
-  Transport.layer(chainOf(node).pipe(Transport.http(node.url))).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  );
+  Transport.layer(chainOf(node).pipe(Transport.http(node.url)));

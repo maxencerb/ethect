@@ -7,7 +7,7 @@ Decodes what a function returned, from the bytes a node answered a call with.
 
 ## Usage
 
-```ts {17-20}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -15,7 +15,7 @@ import { Eth } from "@ethect/core/rpc";
 // function balanceOf(address owner) view returns (uint256)
 const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
@@ -40,11 +40,10 @@ the bytes as they came.
 
 A function defined with `outputs` decodes to an object of them.
 
-```ts {12}
+```ts
 import { Abi, Fn, type Hex } from "@ethect/core";
 
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: {
     reserve0: Abi.uint112,
     reserve1: Abi.uint112,
@@ -61,8 +60,8 @@ const reserves = (data: Hex.Hex) => Fn.decode(getReserves, data);
 
 `Effect<A, AbiError | F>`
 
-What the function returns, as its definition types it: the value of `output`, an object of
-`outputs`, or `void`. It needs no service: no node is asked. `F` is what the
+What the function returns, as the `outputs` of its definition type it: a value, an object,
+a list, or `void`. It needs no service: no node is asked. `F` is what the
 [types of your own](/reference/abi/#abimaporfail) of its outputs fail with, `never` when it has none.
 
 ## Parameters

@@ -9,11 +9,10 @@ itself, which an application that already uses Effect pays once.
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
 | Effect alone: the same request written with `Schema` and `HttpClient` | 131.8 kB | 43.7 kB |
-| ethect: `Address`, `Transport.bare`, `mainnet` and one `Eth.getBalance` | 184.6 kB | 62.9 kB |
-| ethect, the same request on `Transport.layer` | 230.3 kB | 79.6 kB |
+| ethect: `Address`, `Transport.bare`, `mainnet` and one `Eth.getBalance` | 152.9 kB | 52.4 kB |
+| ethect, the same request on `Transport.layer` | 199.1 kB | 69.4 kB |
 
-Each row is one program: a single `eth_getBalance` over HTTP with `FetchHttpClient`, bundled
-for the browser and minified with rolldown, on `effect` 4.2.2.
+Each row is one program: a single `eth_getBalance` over HTTP, bundled for the browser and minified with rolldown, on `effect` 4.2.2.
 
 With rolldown the form of the import makes no difference. [esbuild](#with-esbuild) needs an
 import per module.
@@ -28,11 +27,11 @@ A program ships what it names around its transport:
 
 | Added to `Transport.http` | Minified | Gzipped |
 | --- | --- | --- |
-| [`Transport.fallback`](/reference/transport/fallback/) over two URLs | 20.4 kB | 7.2 kB |
+| [`Transport.fallback`](/reference/transport/fallback/) over two URLs | 28.9 kB | 10.0 kB |
 | a [`Transport.wrap`](/reference/transport/wrap/) | 0.9 kB | 0.3 kB |
-| [`Transport.measured`](/reference/transport/measured/) | 6.4 kB | 2.3 kB |
-| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 10.7 kB | 3.7 kB |
-| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 15.2 kB | 5.3 kB |
+| [`Transport.measured`](/reference/transport/measured/) | 6.4 kB | 2.4 kB |
+| a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | 18.3 kB | 6.3 kB |
+| [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | 23.0 kB | 7.9 kB |
 
 The last two follow what a transport pushes, which a program over HTTP does not ship
 otherwise. Around `Transport.webSocket` they add 1.1 kB and 4.3 kB.
@@ -68,15 +67,15 @@ A page that lists the wallets, connects one, follows a balance at each block and
 
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
-| the page, written on the DOM | 362.6 kB | 126.6 kB |
+| the page, written on the DOM | 340.8 kB | 119.6 kB |
 | React and `react-dom` alone: a button that counts | 217.7 kB | 67.0 kB |
-| the page in React | 581.0 kB | 193.2 kB |
+| the page in React | 559.2 kB | 186.3 kB |
 
 - **Vite warns past 500 kB.** It counts one file, minified and not gzipped. The page in React is
   over, and nothing is wrong with it. Raise the limit with `build.chunkSizeWarningLimit`,
   or load what a visitor needs after a click with `import()`: it is then a file of its own.
-- **Effect's HTTP client brings modules a page does not name**, such as `NetAddress`, `Cookies`
-  and `Dns`. They are in the row of Effect alone, in the first table, too.
+- **Effect's HTTP client is not in it.** A program ships it when it names it, as one with
+  [`Transport.httpClient`](/reference/transport/http/#httpclient) does.
 
 ## With esbuild
 
@@ -101,8 +100,8 @@ const balance = Eth.getBalance(ADDRESS, "latest").pipe(
 | The first two programs, with esbuild 0.28.2 | Minified |
 | --- | --- |
 | Effect alone, imported from the entry points | 416.8 kB |
-| ethect on `Transport.bare`, imported from the entry points | 328.2 kB |
-| ethect on `Transport.bare`, each module from its own path | 187.1 kB, 65.3 kB gzipped |
+| ethect on `Transport.bare`, imported from the entry points | 332.1 kB |
+| ethect on `Transport.bare`, each module from its own path | 155.5 kB, 54.8 kB gzipped |
 
 The options are `--bundle --minify --format=esm --platform=browser`. The modules of
 `@ethect/core` import each module of Effect from its own path already.

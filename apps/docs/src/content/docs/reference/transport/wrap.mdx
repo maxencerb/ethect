@@ -263,7 +263,7 @@ const audited = Transport.wrap({
 const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), audited),
 );
-// Layer<Transport, Transport.UnknownChain, HttpClient | Audit>
+// Layer<Transport, Transport.UnknownChain, Audit>
 
 declare const AuditLive: Layer.Layer<Audit>;
 const Provided = Base.pipe(Layer.provide(AuditLive));
@@ -285,7 +285,7 @@ declare const logged: Transport.Wrap;
 const chains = [mainnet, base.pipe(Transport.webSocket("wss://base.example"))];
 
 const Chains = Transport.chains(chains.map(logged));
-// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains>
 ```
 
 The list says what each of its transports needs, in a variable and after `map`: see

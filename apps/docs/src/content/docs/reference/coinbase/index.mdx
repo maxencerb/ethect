@@ -53,7 +53,7 @@ const connect = Effect.gen(function* () {
 
 ## layer
 
-- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, KeyValueStore | HttpClient>`
+- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, KeyValueStore>`
 
 ```ts {6-12}
 import { base, mainnet } from "@ethect/core/chains";
@@ -82,18 +82,17 @@ const Coinbase = CoinbaseWallet.layer({
 `url` has to be on `https`, or on localhost: over `http`, anyone on the network could answer in place of
 the wallet. A request to another address fails, and opens nothing.
 
-It needs two services of Effect.
+It needs one service of Effect.
 
 | Service | Is used for |
 | --- | --- |
 | `KeyValueStore` | the session: the keys of the page, the account, the chain. With [`Wallets.storage`](/reference/wallets/#storage), a reload finds them. With `KeyValueStore.layerMemory`, a reload forgets them |
-| `HttpClient` | what the popup does not answer: the status of a batch, and every read |
 
 Building the layer opens nothing and sends nothing.
 
 ## onPopup
 
-- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, Popup | KeyValueStore | HttpClient>`
+- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, Popup | KeyValueStore>`
 
 The same wallet over the [`Popup`](/reference/coinbase/popup/) in context. A test gives the one of
 [`TestCoinbase`](/reference/testing/test-coinbase/).
@@ -222,7 +221,7 @@ under the same name.
 | `eth_requestAccounts` without an account, `wallet_connect` | the popup |
 | signing, sending, `wallet_sendCalls`, `wallet_showCallsStatus` | the popup |
 | any other chain, `wallet_watchAsset`, `wallet_grantPermissions`, `wallet_addSubAccount` | the popup |
-| `wallet_getCallsStatus`, and every other method | the node the wallet named for the chain, over the `HttpClient` |
+| `wallet_getCallsStatus`, and every other method | the node the wallet named for the chain, with `fetch` |
 
 The same connection asked twice at once, by a double click, is one request. Both get its answer.
 
@@ -286,11 +285,11 @@ named with their nodes, and what the wallet can do.
   <Phase when="while the popup is open">
     <Request to="program">looks every 500 ms whether it is still there</Request>
     <Case when="it went away before it loaded">
-      <Request to="other" label="HttpClient" method="HEAD">this page, to read its `Cross-Origin-Opener-Policy`</Request>
+      <Request to="other" label="fetch" method="HEAD">this page, to read its `Cross-Origin-Opener-Policy`</Request>
     </Case>
   </Phase>
   <Phase when="a request the popup does not answer">
-    <Request to="node" label="HttpClient" method="POST">to the node the wallet named for the chain</Request>
+    <Request to="node" label="fetch" method="POST">to the node the wallet named for the chain</Request>
   </Phase>
 </Requests>
 

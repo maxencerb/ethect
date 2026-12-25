@@ -47,26 +47,24 @@ To connect wallets on a phone, or to make a wallet that apps connect to, also in
 
 ## What each transport needs
 
-A transport takes its network access from a layer you provide, which is how one library runs
-on every platform.
-
 | Transport | Provide |
 | --- | --- |
-| [`Transport.http`](/reference/transport/http/) | an `HttpClient`: `FetchHttpClient.layer`, from `effect/http` |
-| [`Transport.webSocket`](/reference/transport/web-socket/) | a `WebSocketConstructor`: `Socket.layerWebSocketConstructorGlobal`, from `effect/socket` |
+| [`Transport.http`](/reference/transport/http/) | nothing: it uses the global `fetch` |
+| [`Transport.webSocket`](/reference/transport/web-socket/) | nothing: it uses the global `WebSocket` |
 | [`Transport.ipc`](/reference/transport/ipc/) | a `Socket`: `NodeSocket.layerNet({ path })`, from `@effect/platform-node` |
 | [`Transport.eip1193`](/reference/transport/eip1193/) | nothing |
 
-The first two ship with `effect` and use the global `fetch` and `WebSocket`. IPC needs the
-platform package:
+Browsers, Node 22 and later, Bun and Deno have both globals. IPC needs the platform package:
 
 ```sh
 npm install @effect/platform-node
 ```
 
 `@effect/platform-node` also has an HTTP client built on undici (`NodeHttpClient.layerUndici`)
-and a WebSocket constructor built on the `ws` package (`NodeWS.layerWebSocketConstructor`), for
-when you want them instead of the globals.
+and a WebSocket constructor built on the `ws` package (`NodeWS.layerWebSocketConstructor`).
+[`Transport.httpClient`](/reference/transport/http/#httpclient) and
+[`Transport.WebSocketConstructor`](/reference/transport/web-socket/#websocketconstructor) take them
+in place of the globals.
 
 ## Verify the setup
 
@@ -130,7 +128,7 @@ import { AnvilNode, MockProvider } from "@ethect/core/testing";
 
 ## Bundle size
 
-A program ships what it calls: one `eth_getBalance` is 62.9 kB gzipped, 43.7 kB of them Effect.
+A program ships what it calls: one `eth_getBalance` is 52.4 kB gzipped, four fifths of them Effect.
 With esbuild, import each module by its path: see [Bundle size](/getting-started/bundle-size/).
 
 ## Next steps

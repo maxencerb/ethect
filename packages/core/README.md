@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm version" src="https://img.shields.io/npm/v/@ethect/core/alpha?label=npm&color=794db6"></a>
   <a href="https://www.npmjs.com/package/@ethect/core"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@ethect/core?color=794db6"></a>
-  <a href="https://github.com/maxencerb/ethect/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/ci.yml?branch=main&label=CI"></a>
+  <a href="https://github.com/maxencerb/ethect/actions/workflows/release.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/release.yml?branch=main&label=CI"></a>
   <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/core?color=794db6">
   <a href="https://github.com/maxencerb/ethect/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/core?color=794db6"></a>
   <a href="https://ethect.dev"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
@@ -50,16 +50,15 @@ signer is decided where the program runs.
 npm install @ethect/core@alpha effect
 ```
 
-It needs `effect` 4.2.2 or later, and it is ESM only. The library uses no Node API: what
-depends on the platform comes from the layers you provide, such as `FetchHttpClient.layer`.
+It needs `effect` 4.2.2 or later, and it is ESM only. The library uses no Node API:
+it asks nodes with the `fetch` and the `WebSocket` that browsers, Node, Bun and Deno have.
 
 ## A program
 
 Read a balance of USDC, and send half of it.
 
 ```ts
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer } from "effect";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -76,13 +75,10 @@ const program = Effect.gen(function* () {
 });
 
 // A key and a node, both read from the environment as secrets.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(Signer.privateKey(key), Transport.layer(mainnet.pipe(Transport.http(url))));
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
 
 const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
