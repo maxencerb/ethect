@@ -12,8 +12,8 @@ out, for a program that reads no contract.
 | One balance over HTTP | Minified | Gzipped | ethect adds, minified | ethect adds, gzipped |
 | --- | --- | --- | --- | --- |
 | Effect alone: the same request with `Schema` and `HttpClient` | 131.8 kB | 43.6 kB | | |
-| ethect, on `Transport.bare` | 186.3 kB | 63.7 kB | 54.5 kB | 20.1 kB |
-| ethect, on `Transport.layer` | 232.7 kB | 80.8 kB | 100.9 kB | 37.2 kB |
+| ethect, on `Transport.bare` | 186.4 kB | 63.7 kB | 54.5 kB | 20.1 kB |
+| ethect, on `Transport.layer` | 232.8 kB | 80.9 kB | 100.9 kB | 37.2 kB |
 
 Every size here is for a browser, minified with rolldown, the bundler of Vite, on `effect` 4.2.2.
 
@@ -23,9 +23,9 @@ This page lists the wallets, connects one, follows a balance at each block and w
 
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
-| the page, with no framework | 379.7 kB | 133.0 kB |
+| the page, with no framework | 379.8 kB | 133.1 kB |
 | React and `react-dom` alone: a button that counts | 217.7 kB | 67.0 kB |
-| the page in React | 598.0 kB | 199.6 kB |
+| the page in React | 598.1 kB | 199.7 kB |
 
 Vite warns when a file is over 500 kB, minified and not gzipped. The page in React is, and nothing is wrong with it:
 raise `build.chunkSizeWarningLimit`, or [load a part later](#load-it-later).
@@ -102,16 +102,16 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 | the word list, `english` | does so | 13.2 kB | 6.9 kB |
 | [`@ethect/walletconnect`](/walletconnect/guides/connect/) | connects browser wallets and sends | 115.3 kB | 43.6 kB |
 | `@ethect/walletconnect` | only connects browser wallets | 166.7 kB | 61.7 kB |
-| [`Transport.fallback`](/reference/transport/fallback/) over two URLs | uses `Transport.http` | 21.5 kB | 7.6 kB |
+| [`Transport.fallback`](/reference/transport/fallback/) over two URLs | uses `Transport.http` | 21.4 kB | 7.5 kB |
 | a [`Transport.wrap`](/reference/transport/wrap/) | uses `Transport.http` | 0.9 kB | 0.3 kB |
-| [`Transport.measured`](/reference/transport/measured/) | uses `Transport.http` | 6.4 kB | 2.3 kB |
+| [`Transport.measured`](/reference/transport/measured/) | uses `Transport.http` | 6.4 kB | 2.4 kB |
 | a [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) | uses `Transport.http` | 10.6 kB | 3.7 kB |
 | [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | uses `Transport.http` | 15.1 kB | 5.3 kB |
 
 A program on `Transport.webSocket` already has the code of subscriptions: there, the last two add 1.2 kB and 4.4 kB.
 
-[A wallet](/walletconnect/guides/wallet/) that sends with a key is 141.4 kB gzipped, and 196.6 kB once apps can
-connect to it: 55.2 kB more.
+[A wallet](/walletconnect/guides/wallet/) that sends with a key is 141.4 kB gzipped, and 197.1 kB once apps can
+connect to it: 55.7 kB more.
 
 ### Import each module, with esbuild
 
@@ -130,8 +130,8 @@ export const hasEther = (account: Address.Address) =>
 | The programs of the first table, with esbuild 0.28.2 | Minified |
 | --- | --- |
 | Effect alone, from its entry points | 416.8 kB |
-| ethect on `Transport.bare`, from the entry points | 343.1 kB |
-| ethect on `Transport.bare`, each module from its own path | 188.7 kB, 66.3 kB gzipped |
+| ethect on `Transport.bare`, from the entry points | 344.3 kB |
+| ethect on `Transport.bare`, each module from its own path | 188.8 kB, 66.3 kB gzipped |
 
 The options are `--bundle --minify --format=esm --platform=browser`.
 

@@ -11,18 +11,18 @@ client and the actions one by one. "viem" is the client its documentation starts
 
 | Size, kB gzipped            |  ethect | viem small |    viem | ethers |     ox |                  its package |
 | --------------------------- | ------: | ---------: | ------: | -----: | -----: | ---------------------------: |
-| read a balance              |    80.8 |       32.5 |    89.9 |   91.8 |  \*2.5 |                              |
+| read a balance              |    80.9 |       32.5 |    89.9 |   91.8 |  \*2.5 |                              |
 | read a contract, typed      |    87.1 |       36.7 |    90.1 |   91.9 | \*17.9 |                              |
-| read twenty tokens          |    85.1 |     \*35.4 |    90.7 |   92.6 |        |                              |
+| read twenty tokens          |    85.2 |     \*35.4 |    90.7 |   92.6 |        |                              |
 | resolve a name              |   110.2 |     \*61.3 |   116.3 |   91.8 |        |                              |
 | watch events                |    97.0 |     \*24.8 |    90.4 |   92.5 |        |                              |
 | send from a key             |   141.4 |     \*43.6 |   100.2 |  123.0 |        |                              |
-| deploy a contract           |   147.5 |     \*46.8 |   100.3 |  123.4 |        |                              |
+| deploy a contract           |   147.6 |     \*46.8 |   100.3 |  123.4 |        |                              |
 | send with `window.ethereum` |   106.3 |     \*35.3 |    96.5 |   92.4 |        |                              |
-| list wallets, connect, send |   129.7 |            |         |        |        |          \*63.8, @wagmi/core |
+| list wallets, connect, send |   129.8 |            |         |        |        |          \*63.8, @wagmi/core |
 | sign in (SIWE)              |    53.5 |     \*10.3 |    66.5 |        |        |          286.1, siwe, ethers |
 | a sponsored smart account   |   158.2 |            | \*105.0 |        |        |  107.6, permissionless, viem |
-| a passkey account           |   129.9 |            | \*109.4 |        |        |                              |
+| a passkey account           |   130.0 |            | \*109.4 |        |        |                              |
 | propose to a Safe           | \*134.0 |            |         |        |        | 332.8, protocol-kit, api-kit |
 | a WalletConnect session     | \*115.5 |            |         |        |        |           131.2, sign-client |
 | recover who signed          |    25.0 |            |    17.6 | \*16.7 |   22.9 |                              |
