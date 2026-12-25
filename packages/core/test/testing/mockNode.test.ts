@@ -387,6 +387,10 @@ describe("MockProvider.read", () => {
       assert.strictEqual(yield* usdc.decimals(), 6);
       const failure = yield* Effect.flip(Erc20(bob).decimals());
       assert.include(failure.message, `no handler answers 0x313ce567 at ${bob}`);
+      assert.include(failure.message, "MockProvider.read");
+      const none = yield* Effect.flip(Eth.chainId());
+      assert.include(none.message, "Unsupported method eth_chainId");
+      assert.include(none.message, "MockProvider.node()");
       const merged = yield* Effect.flip(Call.all([usdc.decimals(), usdc.symbol()]));
       assert.include(merged.message, `no handler answers 0x95d89b41 at ${USDC}`);
     }).pipe(on(MockProvider.read(Erc20.decimals, () => Effect.succeed(6), { at: USDC }))),
