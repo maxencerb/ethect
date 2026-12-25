@@ -129,7 +129,7 @@ Every field is optional, and `{}` is the reader `Transport.layer` gives, with a 
 - **Type:** `Duration.Input`
 - **Default:** `0`
 
-How long a group waits for more reads, from the first one. `0` waits only for the reads issued
+How long reads wait for others, from the first one, whatever its block. `0` waits only for the reads issued
 together: those issued before the program waits for anything. The group leaves a microtask
 later, and no clock is read. A read alone leaves as soon as the code that issued it is done.
 
