@@ -3,6 +3,7 @@
  *
  * ```text
  * Signer.connected(options)                  signs and sends with the connected wallet
+ *   or SignOnly.connected(options)           signs with it, for `SignOnly.page`
  *   Connection.remembered(remember)          which wallet is connected, also after a reload
  *   or Connection.layer() with `false`       which one is, until the page closes
  *     wallets                                which wallets there are
@@ -17,6 +18,24 @@ import type { Wallets } from "../service.ts";
 import { layer } from "./layer.ts";
 import { remembered } from "./remembered.ts";
 import type { Connection } from "./service.ts";
+
+/** The connection of a page over its wallets, and the wallets. */
+export const connecting = <E, R>({
+  reconnectTimeout,
+  remember = true,
+  wallets,
+}: {
+  readonly wallets: Layer.Layer<Wallets, E, R>;
+  readonly remember?: boolean | CookieOptions;
+  readonly reconnectTimeout?: Duration.Input;
+}): Layer.Layer<Connection | Wallets, E, R> => {
+  const waits = reconnectTimeout === undefined ? {} : { reconnectTimeout };
+  const connection =
+    remember === false
+      ? layer(waits)
+      : remembered({ ...(remember === true ? undefined : remember), ...waits });
+  return Layer.provideMerge(connection, wallets);
+};
 
 /**
  * Layer: the wallets of a page. It lists them, connects the one the user picks, and signs and sends
@@ -51,12 +70,5 @@ export const page = <E = never, R = never>(
      */
     readonly reconnectTimeout?: Duration.Input;
   },
-): Layer.Layer<Signer | Sender | Connection | Wallets, E, R> => {
-  const { reconnectTimeout, remember = true, wallets, ...signing } = options;
-  const waits = reconnectTimeout === undefined ? {} : { reconnectTimeout };
-  const connection =
-    remember === false
-      ? layer(waits)
-      : remembered({ ...(remember === true ? undefined : remember), ...waits });
-  return connected(signing).pipe(Layer.provideMerge(connection), Layer.provideMerge(wallets));
-};
+): Layer.Layer<Signer | Sender | Connection | Wallets, E, R> =>
+  Layer.provideMerge(connected(options), connecting(options));

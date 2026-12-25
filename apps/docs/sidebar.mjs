@@ -354,6 +354,7 @@ export const parts = [
               { label: "make", slug: "reference/sign-only/make" },
               { label: "wallet", slug: "reference/sign-only/wallet" },
               { label: "connected", slug: "reference/sign-only/connected" },
+              { label: "page", slug: "reference/sign-only/page" },
             ],
           },
           { label: "Typed data", badge: "TypedData", slug: "reference/signer/typed-data" },

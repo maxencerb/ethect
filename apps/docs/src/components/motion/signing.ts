@@ -360,6 +360,49 @@ export const signing = {
       },
     ],
   },
+  "reference/sign-only/page": {
+    question: "What does a page that signs in do with its wallets?",
+    paths: [
+      {
+        label: "Next visit",
+        summary: "Find the wallet of the last visit, then sign with it.",
+        demo: {
+          api: "SignOnly.page({ wallets })",
+          moves: [
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "State", "Connected"],
+            ["Wallet", "personal_sign", "Signature", "0x5a5a…1b"],
+          ],
+        },
+        names: ["Ask", "Connect", "Sign"],
+        steps: [
+          [
+            "Wallet",
+            "The one the cookie remembers answers `eth_accounts` without a prompt.",
+            "eth_accounts",
+          ],
+          ["Program", "Become `Connected`.", "State: Connected"],
+          ["Wallet", "Ask its user to sign the message. Nothing is sent.", "personal_sign"],
+        ],
+      },
+      {
+        label: "remember: false",
+        summary: "Read no cookie, and ask no wallet before a click.",
+        demo: {
+          api: "SignOnly.page({ wallets, remember: false })",
+          moves: [
+            ["store", "MetaMask, Rabby", "Wallets", "2"],
+            ["store", "{}", "State", "Disconnected"],
+          ],
+        },
+        names: ["List", "Start"],
+        steps: [
+          ["Program", "Build the `wallets`: the browser lists what is installed.", "Wallets"],
+          ["Program", "Start as `Disconnected`, and wait for a click.", "Connection.layer()"],
+        ],
+      },
+    ],
+  },
   "reference/sign-only/private-key": {
     question: "How does one key sign both values without a node?",
     paths: [

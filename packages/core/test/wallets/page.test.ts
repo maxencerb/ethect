@@ -1,7 +1,7 @@
 import { assert, describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { Connection, Signer, Wallets } from "../../src/index.ts";
+import { Connection, Signer, SignOnly, Wallets } from "../../src/index.ts";
 import { alice, asked, gives, node, wallet as scripted, wire } from "../signer/wallet/scripted.ts";
 import { listed, turn, until } from "./app.ts";
 
@@ -158,5 +158,52 @@ describe("Connection.page", () => {
     >();
     // @ts-expect-error a page says which wallets it lists
     void (() => Connection.page({ remember: false }));
+  });
+});
+
+describe("SignOnly.page", () => {
+  it.effect("connects the wallet the user picks, signs with it, and finds it again", () =>
+    Effect.gen(function* () {
+      yield* browser;
+      const provider = willing();
+      const signed = yield* Effect.provide(
+        Effect.tap(onPick, turn),
+        SignOnly.page({ wallets: Wallets.of([listed("one", provider)]) }),
+      );
+      assert.strictEqual(signed, signature);
+      const again = willing();
+      yield* Effect.provide(
+        until("Connected"),
+        SignOnly.page({ wallets: Wallets.of([listed("one", again)]) }),
+      );
+      assert.deepStrictEqual(asked(again), ["eth_accounts", "eth_chainId"]);
+    }),
+  );
+
+  it.effect("keeps nothing with `remember: false`, and moves no wallet with `fail`", () =>
+    Effect.gen(function* () {
+      const written = yield* browser;
+      const wallets = Wallets.of([listed("one", willing())]);
+      const refused = yield* Effect.gen(function* () {
+        const [wallet] = yield* Wallets.get;
+        yield* Connection.connect(wallet!);
+        return yield* Effect.flip(
+          Signer.signTypedData({
+            domain: { chainId: 10 },
+            types: { Mail: [{ name: "contents", type: "string" }] },
+            primaryType: "Mail",
+            message: { contents: "Hello" },
+          }),
+        );
+      }).pipe(Effect.provide(SignOnly.page({ wallets, remember: false, onWrongChain: "fail" })));
+      assert.strictEqual(refused._tag === "SignerError" && refused.reason._tag, "ChainMismatch");
+      assert.deepStrictEqual(written, []);
+    }),
+  );
+
+  it("gives no service that sends", () => {
+    expectTypeOf(SignOnly.page({ wallets: Wallets.browser })).toEqualTypeOf<
+      Layer.Layer<Signer.Signer | Connection.Connection | Wallets.Wallets>
+    >();
   });
 });

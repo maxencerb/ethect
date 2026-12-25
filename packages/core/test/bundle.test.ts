@@ -534,6 +534,15 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notInclude(giving, "wants you to sign in");
   });
 
+  it("a page that signs in ships nothing that sends, and a key ships no page", async () => {
+    const using = (name: string) =>
+      bundled(`import { SignOnly } from ${entry("index")}; console.log(${name});`);
+    const page = await using("SignOnly.page");
+    assert.include(page, "wallet_switchEthereumChain");
+    assert.notInclude(page, "eth_sendTransaction");
+    assert.notInclude(await using("SignOnly.privateKey"), "eth_accounts");
+  });
+
   it("a program ships Effect's Cache when it reads, and the store when it gives one", async () => {
     // Effect bundled too: the cache is found by its own TypeId, whichever module of Effect brings it
     const cache = `"~effect/Cache"`;
