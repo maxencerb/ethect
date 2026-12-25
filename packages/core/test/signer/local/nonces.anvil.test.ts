@@ -1,4 +1,3 @@
-import { NodeServices } from "@effect/platform-node";
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Logger } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -19,6 +18,7 @@ import { anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import { chain } from "../../harness/chains.ts";
 import * as Counting from "../../harness/counting.ts";
+import * as Leased from "../../harness/leased.ts";
 import {
   Alice,
   alice,
@@ -259,7 +259,7 @@ anvil("the nonces of a local signer", (it) => {
 
   it.effect("one key on two anvils of one chain: a counter each", () =>
     Effect.gen(function* () {
-      const other = yield* AnvilNode.make();
+      const other = yield* Leased.make();
       const onOther = Effect.provide(
         Transport.layer(local.pipe(Transport.http(other.httpUrl))).pipe(
           Layer.provide(FetchHttpClient.layer),
@@ -274,14 +274,14 @@ anvil("the nonces of a local signer", (it) => {
       yield* receipts(there).pipe(onOther);
       assert.strictEqual(yield* mined(alice.address), 3);
       assert.strictEqual(yield* mined(alice.address).pipe(onOther), 1);
-    }).pipe(Effect.scoped, Effect.provide([Alice, NodeServices.layer])),
+    }).pipe(Effect.scoped, Effect.provide(Alice)),
   );
 });
 
 anvil("Tx.Broadcast", (it) => {
   it.effect("given as a layer: the bytes go where it says, and the rest to the node", () =>
     Effect.gen(function* () {
-      const other = yield* AnvilNode.make();
+      const other = yield* Leased.make();
       const relay = Transport.layer(local.pipe(Transport.http(other.httpUrl))).pipe(
         Layer.provide(FetchHttpClient.layer),
       );
@@ -303,7 +303,7 @@ anvil("Tx.Broadcast", (it) => {
       const there = Effect.provide(relay);
       yield* receipts(pending).pipe(there);
       assert.strictEqual(yield* mined(alice.address).pipe(there), 1);
-    }).pipe(Effect.scoped, Effect.provide([Alice, NodeServices.layer])),
+    }).pipe(Effect.scoped, Effect.provide(Alice)),
   );
 
   it.effect("two processes on one key: a send goes on after what the other one sent", () =>
@@ -342,7 +342,7 @@ anvil("one key on several chains", (it) => {
   it.effect("signs for the chain of each transport, with a counter each", () =>
     Effect.gen(function* () {
       const node = yield* AnvilNode.AnvilNode;
-      const other = yield* AnvilNode.make({ args: ["--chain-id", "31338"] });
+      const other = yield* Leased.make({ args: ["--chain-id", "31338"] });
       const chains = Transport.chains([
         local.pipe(Transport.http(node.httpUrl)),
         chain(31338).pipe(Transport.http(other.httpUrl)),
@@ -367,7 +367,7 @@ anvil("one key on several chains", (it) => {
         { nonce: 1, chainId: 31338 },
         { nonce: 1, chainId: ANVIL },
       ]);
-    }).pipe(Effect.scoped, Effect.provide([Alice, NodeServices.layer])),
+    }).pipe(Effect.scoped, Effect.provide(Alice)),
   );
 });
 

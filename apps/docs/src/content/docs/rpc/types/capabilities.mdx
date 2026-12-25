@@ -86,5 +86,5 @@ Decoded, `head.number` is `60n` and `logs.deleteStrategy.retentionBlocks` is `23
   the node does not send them. Test them with `!== undefined`.
 - **Block numbers are `bigint`.** `head.number`, `oldestBlock` and `retentionBlocks` are sent
   as quantities. See [values on the wire](/rpc/guides/values/).
-- **Not served by anvil.** anvil 1.9 does not know `eth_capabilities`: the call fails with an
+- **Not served by anvil.** anvil 1.11 does not know `eth_capabilities`: the call fails with an
   `RpcError` whose reason is `MethodNotFound`.

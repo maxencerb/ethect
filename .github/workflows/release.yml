@@ -68,7 +68,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache: false
-      - uses: changesets/action/version@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+      - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           # `changeset version`, then the lockfile again: bun.lock records the version of each
           # workspace package, and `--frozen-lockfile` refuses one that is behind
@@ -103,7 +103,7 @@ jobs:
       - uses: ./.github/actions/foundry
         if: steps.plan.outputs.todo == 'true'
         with:
-          version: v1.9.0 # the same as ci.yml
+          version: v1.11.0 # the same as ci.yml
           cache: false
 
       - name: Everything CI runs, on what is about to be published
@@ -117,7 +117,7 @@ jobs:
       # `vp run` is given the variables Vite Task knows, and CHANGESETS_OUTPUT is not one.
       - id: publish
         if: steps.plan.outputs.todo == 'true'
-        uses: changesets/action/publish@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           script: node packages/core/scripts/publish.ts
           create-github-releases: true
