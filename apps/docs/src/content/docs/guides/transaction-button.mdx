@@ -156,6 +156,7 @@ export function useSteps(deposit: Deposit) {
     if (Exit.isSuccess(exit)) setState(exit.value);
     setBusy(false);
   };
+  // once: another deposit is another component, by its `key` in the next file
   useEffect(() => void go(start(deposit)), []);
 
   return {
