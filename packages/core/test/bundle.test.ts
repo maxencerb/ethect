@@ -146,6 +146,36 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.match(await over("httpClient"), client);
   });
 
+  it("a program over HTTP ships the batches of a transport it gives a URL, and only then", async () => {
+    const over = (chain: string) =>
+      bundled(`import { Transport } from ${entry("index")}; import { mainnet } from ${entry("chains")};
+        console.log(Transport.layer(${chain}));`);
+    // what gives each call of a batch its own answer
+    const batches = "byId.get(";
+    assert.notInclude(await over("mainnet"), batches);
+    const given = await over(`mainnet.pipe(Transport.http("https://node.example"))`);
+    assert.include(given, batches);
+    // the name and password of a URL take no encoder of Effect's
+    assert.notMatch(given, /from "effect\/encoding\/Base64"/);
+  });
+
+  it("a page on a wallet ships no PubSub", async () => {
+    const code = await bundled(`import { Eip1193 } from ${entry("index")};
+      console.log(Eip1193.layer(globalThis.ethereum));`);
+    assert.include(code, "eth_subscription");
+    assert.notMatch(code, /from "effect\/PubSub"/);
+  });
+
+  it("a program that sends ships the Schemas of its failures when it names one, and only then", async () => {
+    const sending = (more: string) =>
+      bundled(`import { Effect } from "effect"; import { Tx } from ${entry("index")};
+        console.log(Tx.send({}), ${more});`);
+    // what a failure nobody can say for sure is written with
+    const schemas = 'inconclusive", "unanswered';
+    assert.notInclude(await sending("0"), schemas);
+    assert.include(await sending("Tx.Reverted.schema([])"), schemas);
+  });
+
   it("an application ships a constant and no error class beside it, even one that is a Schema", async () => {
     // A module as the package writes one: a constant, and an error class that is its own Schema.
     // The base of the class reads `Schema.String` and `Schema.Literals`: marked pure, the call

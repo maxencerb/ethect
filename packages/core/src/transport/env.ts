@@ -2,6 +2,7 @@ import { Effect, Layer, Redacted } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { variable } from "../internal/variable.ts";
 import { called, type Connector, connect, named, nowhereFor } from "./connector.ts";
+import { batched } from "./batched.ts";
 import { fetching, over, schemes as httpSchemes } from "./http.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 import type { HttpOptions, SocketOptions } from "./Transport.ts";
@@ -68,7 +69,7 @@ export const httpFromEnv = (name: string, options: HttpOptions = {}): Connector 
       verb: "Transport.httpFromEnv",
       schemes: httpSchemes,
       starts: /^(?:https?:\/)?\//i,
-      transport: (url) => over(url, options, fetching),
+      transport: (url) => over(url, options, fetching, batched),
     },
     options.timeout,
   );

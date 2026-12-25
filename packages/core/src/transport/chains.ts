@@ -36,7 +36,7 @@ export class Chains extends Context.Service<
  */
 export const publicly = (chain: Chain.Any): Connected => {
   const [url] = chain.rpc.http;
-  if (url !== undefined) return Http.http(url)(chain);
+  if (url !== undefined) return Http.publicly(url)(chain);
   return nowhere(
     chain,
     `${called(chain)} has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))`,
