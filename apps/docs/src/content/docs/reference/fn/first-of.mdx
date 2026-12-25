@@ -15,7 +15,7 @@ The asset under a wrapper has four names: `asset()` under an ERC-4626 vault, `un
 under a Compound market, `UNDERLYING_ASSET_ADDRESS()` under an Aave token, `token()` under a
 Yearn v2 vault. Each wrapper reverts with no data on the other three.
 
-```ts {14-19,22}
+```ts
 import { Abi, Fn, type Address } from "@ethect/core";
 
 // ERC-4626
@@ -59,7 +59,7 @@ three programs side by side.
 `ask: "inTurn"` asks the next function only after the one before gave no answer: fewer calls
 when the first ones usually answer, one request for each function tried.
 
-```ts {6}
+```ts
 import { Abi, Fn } from "@ethect/core";
 
 const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
@@ -78,7 +78,7 @@ that one: `underlying() at 0x… reverted without data: …`. To read "no answer
 a value, wrap it in [`Fn.optional`](/reference/fn/optional/): `None` where every function
 reverted with no data or answered no bytes, as at an address with no code.
 
-```ts {6}
+```ts
 import { Abi, Fn } from "@ethect/core";
 
 const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
@@ -93,7 +93,7 @@ export const underlyingOrNone = Fn.optional(Fn.firstOf([asset, underlying]));
 contracts and two reads: a read is an effect, and Effect's own `Effect.firstSuccessOf` takes
 them as they are. Nothing is remembered, and a failure of the node moves on too.
 
-```ts {19}
+```ts
 import { BigDecimal, Effect } from "effect";
 import { Abi, Contract, Fn, type Address, type Transport } from "@ethect/core";
 
@@ -135,7 +135,7 @@ ways: each takes the arguments of the first, and no other. Types of the same Typ
 that check: a `uint256` beside a `uint128`, both `bigint`. A value out of the narrower one's range
 fails the read at run time.
 
-```ts {6,8}
+```ts
 import { Abi, Erc20, Fn } from "@ethect/core";
 
 const asset = Fn.view()("asset", { inputs: [], output: Abi.address });

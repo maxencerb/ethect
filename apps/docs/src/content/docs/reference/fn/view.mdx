@@ -8,7 +8,7 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 
 ## Usage
 
-```ts {7-10,16-18}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
@@ -40,7 +40,7 @@ argument, then with the name and the definition. The examples below leave the tr
 
 `outputs` takes the values a function returns by name. The result is an object of them.
 
-```ts {6-13,19}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn } from "@ethect/core";
 
@@ -70,7 +70,7 @@ const ethPrice = Effect.gen(function* () {
 A struct is one value. Give it as `output`, or among the `inputs`: a plain struct is an object,
 and an [`Abi.Class`](/reference/abi/class/) comes back as an instance of the class.
 
-```ts {4-16,19-22,29}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn, type Hex, type _ } from "@ethect/core";
 
@@ -108,7 +108,7 @@ const isEmpty = (market: Hex.Hex) =>
 `errors` takes the [custom errors](/reference/err/make/) the function reverts with. A call of
 it then fails with them as typed failures, in a read and in a send.
 
-```ts {4-6,12,20-22}
+```ts
 import { Effect, Option } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
@@ -189,7 +189,7 @@ const approve = Fn.nonpayable<[spender: _, amount: _]>()("approve", {
 A function that writes and takes ether: `payable` in Solidity. The ether is the call's, not
 an argument: [`Tx.value`](/reference/tx/options/), in wei, piped on the call.
 
-```ts {4,7-10}
+```ts
 import { Fn, Tx, type Address } from "@ethect/core";
 
 // function deposit() payable
@@ -206,7 +206,7 @@ const wrap = (weth: Address.Address) => [
 Of the functions, only a payable one's call takes a value: a call of any other function
 does not compile with one.
 
-```ts {7-8}
+```ts
 import { Abi, Fn, Tx, type Address, type _ } from "@ethect/core";
 
 const approve = Fn.nonpayable<[spender: _]>()("approve", {
@@ -278,7 +278,7 @@ It takes what Effect's `Cache.make` and `Cache.makeWith` take, except the lookup
 read. A program reads the function as it would without it: the reader follows the rule. Only
 `Fn.view` and `Fn.pure` take it.
 
-```ts {8,16-19}
+```ts
 import { Exit } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
@@ -324,7 +324,7 @@ The most gas one call of the function takes. The reader that batches counts it a
 holds no more calls than that. A function whose call runs long, a quote that simulates a swap,
 says it so that a hundred of them do not pass the gas a node gives one `eth_call`.
 
-```ts {7}
+```ts
 import { Abi, Fn, type _ } from "@ethect/core";
 
 // a lens that walks every market of a protocol

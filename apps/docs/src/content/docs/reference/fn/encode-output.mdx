@@ -10,7 +10,7 @@ Encodes what a function returns, as a node would answer it. Use it in a test tha
 
 ## Usage
 
-```ts {11-13}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -41,7 +41,7 @@ A gateway of offchain lookups answers with it too. For a test that reads several
 
 A function defined with `outputs` takes an object of them, as a read of it gives.
 
-```ts {8}
+```ts
 import { Abi, Fn } from "@ethect/core";
 
 const getReserves = Fn.view()("getReserves", {

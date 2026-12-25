@@ -11,7 +11,7 @@ otherwise. A revert with data and a failure of the node are still failures.
 
 ## Usage
 
-```ts {5,9-11}
+```ts
 import { Effect, Option } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 
@@ -35,7 +35,7 @@ A duration keeps a `Some` and never a `None`: an address with no code yet answer
 and is asked again at its next read. A rule `(exit) => …` is given the `Option` and decides for
 both.
 
-```ts {6-11}
+```ts
 import { Effect, Exit, Option } from "effect";
 import { Erc20, Fn, type Address } from "@ethect/core";
 

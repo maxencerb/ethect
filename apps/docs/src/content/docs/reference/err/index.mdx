@@ -7,7 +7,7 @@ Custom errors of a contract. Each one is a tagged error class, decoded from reve
 caught by its tag. A function that declares an error fails with it as a typed failure, in a
 read and in a send.
 
-```ts {5-7,13,21-23}
+```ts
 import { Effect, Option } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 

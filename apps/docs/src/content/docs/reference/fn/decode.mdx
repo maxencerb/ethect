@@ -7,7 +7,7 @@ Decodes what a function returned, from the bytes a node answered a call with.
 
 ## Usage
 
-```ts {17-20}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -40,7 +40,7 @@ the bytes as they came.
 
 A function defined with `outputs` decodes to an object of them.
 
-```ts {12}
+```ts
 import { Abi, Fn, type Hex } from "@ethect/core";
 
 const getReserves = Fn.view()("getReserves", {

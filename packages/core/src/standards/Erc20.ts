@@ -8,6 +8,9 @@
  * It declares no error. The standard has none: a token reverts with its own,
  * and `Contract.extend(Erc20, …)` adds them.
  *
+ * `name`, `symbol` and `decimals` are asked once per token and chain, and kept for as long as the
+ * program runs. A read past what is kept: `Erc20(token).symbol().pipe(Call.uncached)`.
+ *
  * `name` and `symbol` read both shapes tokens answer: a `string`, and text in 32
  * bytes, as MKR and SAI answer. A program reads any token one way. `Tx.simulate` gives
  * `true` for a `transfer`, an `approve` or a `transferFrom` that returned nothing, as USDT's do.
@@ -28,9 +31,9 @@ import { text32 } from "./internal/text32.ts";
 // way. A string is tried first: it is two words at least, so 32 bytes never decode as one.
 const text = oneOf(string, text32);
 
-// What never changes says so: each is asked once per token and chain, and kept for good.
 /**
  * The token's name: a `string`, or text in 32 bytes as MKR answers (`"Maker"`), read as a string.
+ * Asked once per token and chain, then kept for as long as the program runs.
  */
 export const name = Fn.view()("name", {
   inputs: [],
@@ -40,6 +43,7 @@ export const name = Fn.view()("name", {
 
 /**
  * The token's symbol: a `string`, or text in 32 bytes as MKR answers (`"MKR"`), read as a string.
+ * Asked once per token and chain, then kept for as long as the program runs.
  */
 export const symbol = Fn.view()("symbol", {
   inputs: [],
@@ -47,6 +51,10 @@ export const symbol = Fn.view()("symbol", {
   cache: { timeToLive: "Infinity" },
 });
 
+/**
+ * How many decimals an amount of the token has: 6 for USDC. Asked once per token and chain, then
+ * kept for as long as the program runs.
+ */
 export const decimals = Fn.view()("decimals", {
   inputs: [],
   output: uint8,

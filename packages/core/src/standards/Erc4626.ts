@@ -44,7 +44,10 @@ export {
   transferFrom,
 };
 
-// The token of a vault never changes: asked once per vault and chain, and kept for good.
+/**
+ * The token a vault holds. Asked once per vault and chain, then kept for as long as the program
+ * runs.
+ */
 export const asset = Fn.view()("asset", {
   inputs: [],
   output: address,

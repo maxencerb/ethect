@@ -8,7 +8,7 @@ arguments.
 
 ## Usage
 
-```ts {14}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
@@ -37,7 +37,7 @@ calldata to another: it asks no node, and a program that uses it alone ships no 
 
 A failure is a value. It names the function, the argument and why.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Abi, Fn, type Address, type _ } from "@ethect/core";
 
@@ -72,7 +72,7 @@ its arguments picked.
 
 A payable function takes no `{ value }`: the value of a call is not in its calldata.
 
-```ts {4}
+```ts
 import { Fn } from "@ethect/core";
 
 const deposit = Fn.payable()("deposit", { inputs: [] });

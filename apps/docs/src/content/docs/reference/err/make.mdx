@@ -8,7 +8,7 @@ failures caught by their tag.
 
 ## Usage
 
-```ts {6-10,16,24-26}
+```ts
 import { Effect } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
@@ -46,7 +46,7 @@ it.
 
 An instance holds the fields, the tag, and a `message` that writes the error with its values.
 
-```ts {10-13}
+```ts
 import { Abi, Err, type Address } from "@ethect/core";
 
 class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
@@ -71,7 +71,7 @@ instance a revert decodes to.
 The class says the signature of the error, and the selector hashed from it: the four bytes
 its revert data starts with.
 
-```ts {9,12}
+```ts
 import { Abi, Err } from "@ethect/core";
 
 class InsufficientBalance extends Err.make("ERC20InsufficientBalance", {
@@ -126,7 +126,7 @@ query or of a command. An error is written as its tag and its fields, each
 [by its Solidity type](/reference/err/schema/#how-a-field-is-written), and read back as an
 instance of your class. Its message no longer says the read.
 
-```ts {10}
+```ts
 import { Schema } from "effect";
 import { Abi, Err } from "@ethect/core";
 
@@ -156,7 +156,7 @@ The name of the error in the contract.
 The [Solidity types](/reference/abi/types/) of the fields, by name, in the order the contract
 declares them. The names are yours: only the order and the types are in the selector.
 
-```ts {4}
+```ts
 import { Abi, Err } from "@ethect/core";
 
 // @ts-expect-error a field is named by a Solidity identifier
