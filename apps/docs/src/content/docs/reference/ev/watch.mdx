@@ -231,8 +231,10 @@ reads `Block.Retry` itself, or ends.
 - **A new connection reads what was missed**, from the last block that is still on the chain. An
   event that a reorg replaced meanwhile comes again with `log.removed`, then the events of the new
   blocks.
-- **A chain that is replaced from its first block is given again.** A node of development that
-  started again, for example: each event comes back with `log.removed`, then the new ones come.
+- **A chain that is replaced from its first block is given again**: each event comes back with
+  `log.removed`, then the new ones come. It is so for a node of development that started again.
+- **A node that says nothing of it is found out by its next event.** After `anvil_reset` the socket
+  stays open. An event at or below a block that holds another one has the blocks read again.
 
 ### Several nodes behind one URL
 

@@ -60,6 +60,10 @@ The logs given in the last 256 blocks are remembered, and up to 320. When a new 
 filter or a head finds that a reorg went further down, the stream fails: what was given there
 cannot be taken back. It is an [`Ev.Replaced`](/reference/ev/pages/#replaced).
 
+A node may replace its blocks and tell of the new logs alone, as after `anvil_reset`. A new log at
+or below the block of one that was given, in another block, says so. The source then subscribes or
+installs a filter again, and reads what changed, as on a new connection.
+
 Forcing a source chooses where that chain starts. `Ev.filter` never subscribes, and
 `Ev.polling` neither subscribes nor installs a filter.
 

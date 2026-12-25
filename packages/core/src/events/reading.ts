@@ -137,9 +137,9 @@ export interface Range extends Logs {
 const kept = (ends: Blocks): Blocks =>
   ends.length <= remembered ? ends : [ends[0]!, ...ends.slice(1 - remembered)];
 
-/** The ends to go on from, oldest first. */
-const latestOf = (after: Blocks): Blocks =>
-  kept([...after].sort((a, b) => (a.number < b.number ? -1 : a.number > b.number ? 1 : 0)));
+/** Blocks in the order of their heights. */
+export const inOrder = (blocks: Blocks): Blocks =>
+  [...blocks].sort((a, b) => (a.number < b.number ? -1 : a.number > b.number ? 1 : 0));
 
 /** What was read of some blocks: their logs, the hash of the last one, and the first one. */
 interface Read {
@@ -181,7 +181,7 @@ export const reading = (
     // What it goes on from when a node failed, and all of this runs again:
     let pace = node?.pace ?? Pace.starting(most);
     /** Where the last pages end. The next one starts after the last of them. */
-    let ends = latestOf(after);
+    let ends = kept(inOrder(after));
     /** The last block of what was given: with a page from a block up to it on, that is over. */
     let covered = ends.at(-1)?.number;
     /**
