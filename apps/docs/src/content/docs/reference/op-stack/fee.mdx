@@ -139,7 +139,7 @@ It reads four fields that a chain of the OP Stack adds to a
   <Phase when="`Fee.estimate(calls, { from })`">
     <Request to="node" method="eth_estimateGas">the gas. For several calls, `eth_simulateV1`. Asked again with a balance when the account cannot pay</Request>
     <Request to="node" method="eth_getBlockByNumber, eth_maxPriorityFeePerGas">together with it: the price</Request>
-    <Request to="node" method="eth_getTransactionCount">the nonce</Request>
+    <Request to="node" method="eth_getTransactionCount">together with the gas: the nonce</Request>
     <Request to="program">writes the bytes of each transaction</Request>
     <Request to="node" method="eth_call">`getL1Fee(bytes)` and `getOperatorFee(gas)` of the [oracle](/reference/op-stack/gas-price-oracle/) for each, in one request</Request>
   </Phase>

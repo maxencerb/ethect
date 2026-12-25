@@ -23,11 +23,11 @@ export interface Account {
 }
 
 /** One namespace as it was approved: these accounts, for these methods, with these events. */
-export interface Grant {
+export type Grant = {
   readonly accounts: ReadonlyArray<Account>;
   readonly methods: ReadonlyArray<string>;
   readonly events: ReadonlyArray<string>;
-}
+};
 
 /** As it is kept in a store. */
 export const Grant: Schema.Codec<Grant, unknown> = Schema.Struct({

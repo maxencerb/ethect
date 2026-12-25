@@ -261,6 +261,17 @@ describe("Connection.reconnect, with SafeApp.wallets", () => {
       }).pipe(Effect.provide(app(around()))),
   );
 
+  it.effect("connects a Safe that says no more than which one it is", () =>
+    Effect.gen(function* () {
+      const [state] = yield* reconnected;
+      assert.deepInclude(state, { wallet: "safe", accounts: [safe], chainId: 1 });
+    }).pipe(
+      Effect.provide(
+        app(around(SITE, { getSafeInfo: () => ({ safeAddress: info.safeAddress, chainId: 1 }) })),
+      ),
+    ),
+  );
+
   it.effect("fails to connect a Safe that says nothing that can be read", () =>
     Effect.gen(function* () {
       const [wallet] = yield* Wallets.get;

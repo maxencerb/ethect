@@ -13,6 +13,7 @@
  * | `sign`              | an owner, the node     | hashes its fields again, then asks for a signature     |
  * | `propose`           | the queue              | leaves it to the other owners                          |
  * | `waiting`           | the queue, the node    | what the owners still have to sign or execute          |
+ * | `get`               | the queue, the node    | the transaction of a hash, executed or not             |
  * | `execute`           | whoever pays, the node | runs it, with the signatures it has                    |
  * | `status`, `changes` | the queue, the node    | where it stands                                        |
  */
@@ -35,6 +36,7 @@ import type { Contract as SafeContract } from "./contract.ts";
 import * as Create from "./create.ts";
 import * as Describe from "./describe.ts";
 import * as Execute from "./execute.ts";
+import * as Find from "./find.ts";
 import * as Handle from "./handle.ts";
 import * as Hashes from "./hash.ts";
 import * as Json from "./json.ts";
@@ -94,6 +96,12 @@ export type Status =
   | (Progress & { readonly _tag: "Confirming" })
   /** Signed by enough owners. Someone has to execute it, once those before it are. */
   | (Progress & { readonly _tag: "Confirmed" })
+  /**
+   * The Safe has used its nonce, and the node does not say yet with what: it was executed, or
+   * another was in its place. Nobody has to sign or execute it. One of the next three follows, ten
+   * blocks later at most when the logs of the node are complete.
+   */
+  | (Progress & { readonly _tag: "NonceUsed" })
   /** Executed, in the transaction `hash`. */
   | (Progress & { readonly _tag: "Executed"; readonly hash: Hash.Hash })
   /**
@@ -204,6 +212,13 @@ export const prepare: <const Calls extends ReadonlyArray<Call.Call<any, any, any
 export const rejection: (transaction: Transaction) => Effect.Effect<Transaction, SafeError> =
   Transactions.rejection;
 
+/** A token a program knows: what makes its units an amount a person reads. */
+export type Token = {
+  readonly address: Address.Address;
+  readonly symbol: string;
+  readonly decimals: number;
+};
+
 /**
  * What a transaction does and pays, for whoever is about to sign it. Each entry has a `text`: a
  * program that prints them all hides nothing.
@@ -212,12 +227,16 @@ export const rejection: (transaction: Transaction) => Effect.Effect<Transaction,
  * contracts given, each at its address, and those of the Safe itself. A call to anything else has
  * no `name`. When somebody asked for a refund, it is the last entry.
  *
+ * `tokens` are those whose amounts are said with their symbol too, after the units: `5000000 = 5
+ * USDC`. Give the ones your program lists: a token says of itself whatever it likes.
+ *
  * It asks nothing, and never fails: a call whose bytes are not exactly what its function writes
  * has no name either.
  */
 export const describe: <const Known extends ReadonlyArray<object> = readonly []>(
   transaction: Pick<Transaction, "safe" | "calls" | "fields">,
   contracts?: Known,
+  options?: { readonly tokens?: ReadonlyArray<Token> },
 ) => ReadonlyArray<Described<Known[number] | Contracts.Bound<typeof SafeContract>>> =
   Describe.describe as never;
 
@@ -300,14 +319,37 @@ export const sign: (
   Signer.Signer | Call.Reader | Transport.Transport
 > = Sign.sign;
 
+/** The handle of a transaction that was proposed, and what the queue did with it. */
+export type Proposed = Tx.Handle & {
+  /** `"Unchanged"` when the queue had it already, with these signatures: nobody has to be told. */
+  readonly queued: SafeQueue.Queued;
+};
+
 /**
  * Leaves a transaction and its signatures to the other owners. One that the queue has already gets
- * the signatures that are new. It gives what `Tx.wait` and {@link status} take, also when the
- * answer of the queue was lost: a failure says that the queue does not have it.
+ * the signatures that are new: `queued` says which it was. It gives what `Tx.wait` and
+ * {@link status} take, also when the answer of the queue was lost: a failure says that the queue
+ * does not have it.
  */
 export const propose: (
   transaction: Transaction,
-) => Effect.Effect<Tx.Handle, SafeError | SafeQueueError, SafeQueue.SafeQueue> = Propose.propose;
+) => Effect.Effect<Proposed, SafeError | SafeQueueError, SafeQueue.SafeQueue> = Propose.propose;
+
+/**
+ * The transaction of a hash, executed or not: the one a link names, or a line of a journal. The
+ * queue is asked, then the node: what the Safe executed is read from the transaction that executed
+ * it, after every queue has let go of it. What is found has the hash, computed again.
+ *
+ * {@link status} then says where it stands. One that neither has fails with `NotFound`.
+ */
+export const get: (
+  safe: Address.Address,
+  safeTxHash: Hash.Hash,
+) => Effect.Effect<
+  Transaction,
+  SafeError | SafeQueueError | Transport.Error,
+  SafeQueue.SafeQueue | Call.Reader | Transport.Transport
+> = Find.get;
 
 /**
  * What the owners of a Safe still have to sign or execute, by nonce. Each is hashed again: a queue

@@ -9,10 +9,11 @@ export const changes = SafeApp.changes;
 export const signedTypedData = SafeApp.signedTypedData;
 export const mistake = (error: SafeApp.Error) => error.reason;
 
-export const queue = SafeQueue.layer();
+export const queue = SafeQueue.hosted();
 export const signer = Safe.signer;
 export const account = Safe.info;
 export const waiting = Safe.waiting;
+export const get = Safe.get;
 export const sign = Safe.sign;
 export const propose = Safe.propose;
 export const execute = Safe.execute;

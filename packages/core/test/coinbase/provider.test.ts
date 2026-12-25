@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Effect, Fiber, Layer, Schedule, Stream } from "effect";
+import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
 import { alice, bob, HASH, wire } from "../signer/wallet/scripted.ts";
@@ -450,7 +450,9 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
 
       const shown: Array<string | undefined> = [];
       yield* Effect.forkChild(
-        Stream.runForEach(app.blocked, (blocked) => Effect.sync(() => shown.push(blocked?.method))),
+        Stream.runForEach(app.blocked, (blocked) =>
+          Effect.sync(() => shown.push(Option.getOrUndefined(blocked)?.method)),
+        ),
       );
       yield* until(() => shown.length === 1);
       yield* coinbase.block(true);
@@ -497,12 +499,14 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
   );
 });
 
-describe("CoinbaseWallet.blocked", () => {
+describe("CoinbaseWallet.blocked", { concurrent: true }, () => {
   /** What a page shows for a blocked popup, and every value it was given. */
   const showing = Effect.fnUntraced(function* (app: Effect.Success<ReturnType<typeof page>>) {
     const seen: Array<CoinbaseWallet.Blocked | undefined> = [];
     const fiber = yield* Effect.forkChild(
-      Stream.runForEach(app.blocked, (blocked) => Effect.sync(() => void seen.push(blocked))),
+      Stream.runForEach(app.blocked, (blocked) =>
+        Effect.sync(() => void seen.push(Option.getOrUndefined(blocked))),
+      ),
     );
     yield* until(() => seen.length > 0);
     return { seen, fiber };

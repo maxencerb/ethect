@@ -170,6 +170,36 @@ export const pack = (approvals: ReadonlyArray<Approval>): Result.Result<Hex.Hex,
 };
 
 /**
+ * What `pack` wrote, read back as confirmations. An approval on chain, or by the sending, is left
+ * out: it is no signature. The contract reads its owners in order, and so ends the list here.
+ */
+export const unpack = (bytes: Hex.Hex, packed: Hex.Hex): ReadonlyArray<Safe.Confirmation> => {
+  const digits = packed.slice(2);
+  const found: Array<Safe.Confirmation> = [];
+  // the bytes of the contracts start where the first of them says
+  let end = digits.length;
+  let last = "";
+  for (let at = 0; at + 130 <= end; at += 130) {
+    const part = `0x${digits.slice(at, at + 130)}` as Hex.Hex;
+    const v = part.slice(130);
+    const isKey = v !== "00" && v !== "01";
+    const owner = isKey
+      ? Result.getOrUndefined(ofKey(bytes, part))?.owner
+      : (`0x${part.slice(26, 66)}` as Address.Address);
+    if (owner === undefined || owner <= last) break;
+    last = owner;
+    if (isKey) found.push({ owner, signature: part });
+    if (v !== "00") continue;
+    const start = Number(`0x${part.slice(66, 130)}`) * 2;
+    const length = Number(`0x${digits.slice(start, start + 64) || "0"}`) * 2;
+    end = Math.min(end, start);
+    const signature = `0x${digits.slice(start + 64, start + 64 + length)}` as Hex.Hex;
+    found.push({ owner, signature, contract: true });
+  }
+  return found;
+};
+
+/**
  * A signature as another tool writes it, read as a confirmation: 65 bytes of a key, or what `pack`
  * writes for one contract, or the bytes of a contract alone. `undefined` for an approval on chain:
  * the chain says it.

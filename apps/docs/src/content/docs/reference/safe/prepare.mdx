@@ -11,7 +11,7 @@ before it is signed, or to give it a note.
 
 ## Usage
 
-```ts {11-19}
+```ts
 import { Effect } from "effect";
 import { type Address, Erc20 } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
@@ -86,7 +86,7 @@ owners sign it as any transaction.
 Safe's service can also delete a proposal. That does not cancel it: whoever kept the signatures can
 still execute it. Only another transaction with its nonce does.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Safe } from "@ethect/core/safe";
 

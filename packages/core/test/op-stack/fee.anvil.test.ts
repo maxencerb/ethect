@@ -23,6 +23,7 @@ import { deploy } from "../harness/deploy.ts";
 import * as Counting from "../harness/counting.ts";
 import { sendNow } from "../tx/kit.ts";
 import { alice, answering, bob, local } from "./kit.ts";
+import { through } from "./requests.ts";
 
 // What a transaction would cost, asked of the real GasPriceOracle of Base and of viem.
 
@@ -135,6 +136,37 @@ local(
     assert.deepStrictEqual(fee.fields, [fields]);
     assert.strictEqual(fee.execution, 63_000n);
   }).pipe(Transport.on(base)),
+);
+
+local(
+  "the nonce is asked beside the gas, and the oracle as soon as the price is known",
+  Effect.gen(function* () {
+    // the trip of a request comes after those of all that was answered when it was asked
+    let answered = 0;
+    const trips: Record<string, number> = {};
+    const estimate = (calls: ReadonlyArray<Call.Encoded>) =>
+      Fee.estimate(calls, { from: alice.address }).pipe(
+        Transport.on(base),
+        through(({ method, ask }) =>
+          Effect.suspend(() => {
+            const trip = (trips[method] = answered + 1);
+            // long enough for the others of its trip to leave
+            return Effect.tap(Effect.delay(ask, "50 millis"), () =>
+              Effect.sync(() => (answered = Math.max(answered, trip))),
+            );
+          }),
+        ),
+      );
+    const pay = { to: bob.address, data: "0x", value: 1n } as Call.Encoded;
+    yield* estimate([pay]);
+    assert.deepStrictEqual(trips, {
+      eth_getBlockByNumber: 1,
+      eth_estimateGas: 1,
+      eth_getTransactionCount: 1,
+      eth_maxPriorityFeePerGas: 2,
+      eth_call: 3,
+    });
+  }),
 );
 
 local(

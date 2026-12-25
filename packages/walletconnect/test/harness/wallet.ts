@@ -52,6 +52,8 @@ export interface Paired {
   readonly ask: (method: string, params: object) => Effect.Effect<unknown, unknown>;
   /** Sends an event to the app: nobody answers one. */
   readonly event: (name: string, data: unknown, chainId?: string) => Effect.Effect<void>;
+  /** The person disconnects in the wallet. */
+  readonly end: Effect.Effect<void>;
   readonly answer: (
     request: Messages.Request,
     outcome: Result.Result<unknown, { readonly code?: number; readonly message: string }>,
@@ -147,6 +149,9 @@ export const scan = (
               Effect.orDie(
                 channel.tell(room, "wc_sessionEvent", { event: { name, data }, chainId }),
               ),
+            end: Effect.orDie(
+              channel.tell(room, "wc_sessionDelete", { code: 6000, message: "User disconnected." }),
+            ),
             next: Effect.gen(function* () {
               const request = yield* Queue.take(inbox);
               if (request.method !== "wc_sessionRequest") {

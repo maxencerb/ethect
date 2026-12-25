@@ -14,7 +14,7 @@ const pay = (value: bigint) => ({ to: nobody, value });
 
 /** The queue of a service that plays Safe's. */
 const over = (service: ReturnType<typeof Service.make>) =>
-  SafeQueue.layer().pipe(Layer.provide(service.layer));
+  SafeQueue.hosted().pipe(Layer.provide(service.layer));
 
 anvil("A Safe and the queue of its service", (it) => {
   it.effect.each(Safes.versions)(

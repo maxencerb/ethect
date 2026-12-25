@@ -315,6 +315,7 @@ export const useConnection = (initial: Connection.State) =>
 ```
 ```tsx title="Asking.tsx"
 import type { ReactNode } from "react";
+import { Option } from "effect";
 import type { Wallets } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -332,8 +333,12 @@ export function Asking({
   wallet: Wallets.Wallet;
   connecting: boolean;
 }) {
-  const code = useStream(WalletConnect.code, undefined);
-  const blocked = useStream(CoinbaseWallet.blocked, undefined);
+  const code = Option.getOrUndefined(
+    useStream(WalletConnect.code, Option.none()),
+  );
+  const blocked = Option.getOrUndefined(
+    useStream(CoinbaseWallet.blocked, Option.none()),
+  );
 
   // A phone cannot scan its own screen: a link opens the app of a wallet.
   if (code && isPhone) {

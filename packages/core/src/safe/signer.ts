@@ -274,6 +274,7 @@ const build = Effect.fnUntraced(function* (
   const waiting = Effect.fnUntraced(function* (
     { id }: Tx.Handle,
     of: Sent,
+    isUsed: boolean,
   ): Effect.fn.Return<Tx.Handle.Status, SignerError | Transport.Error, Transport.Transport> {
     const { execution, safeTxHash } = of;
     const pending = { _tag: "Pending" } as const;
@@ -284,6 +285,12 @@ const build = Effect.fnUntraced(function* (
         Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
       );
       if (!(yield* isGone(id, QUEUE, isThere))) return pending;
+      if (isUsed) {
+        return yield* new SignerError({
+          reason: { _tag: "UnknownBatch" },
+          message: `The queue does not have the transaction ${safeTxHash} of ${safe}, and the Safe has used its nonce ${of.nonce}. The node does not say yet whether it was with this one: look at the Safe before you pay again`,
+        });
+      }
       return yield* new SignerError({
         reason: { _tag: "UnknownBatch" },
         message: `The queue does not have the transaction ${safeTxHash} of ${safe}, and the Safe did not run it. Submit the same calls with Tx.fields({ nonce: ${of.nonce} }): it is the same transaction, which can run once`,
@@ -323,7 +330,8 @@ const build = Effect.fnUntraced(function* (
     const found = yield* outcome(sent.value);
     // what was sent did come to nothing, also when someone can execute it again
     const ended = found._tag === "Open" ? found.sent : found;
-    if (ended === undefined) return yield* waiting(handle, sent.value);
+    const isUsed = found._tag === "Open" && found.isUsed === true;
+    if (ended === undefined) return yield* waiting(handle, sent.value, isUsed);
     asked.delete(handle.id);
     switch (ended._tag) {
       case "Executed":

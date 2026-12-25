@@ -97,9 +97,9 @@ describe("SafeApp.layer", () => {
 
   it.effect("does nothing on a server, and in a page of its own", () =>
     Effect.gen(function* () {
-      assert.strictEqual(yield* Effect.provide(now, SafeApp.layer()), "other");
+      assert.deepStrictEqual(yield* Effect.provide(now, SafeApp.layer()), { _tag: "Outside" });
       const page = yield* opened;
-      assert.strictEqual(yield* Effect.provide(now, SafeApp.layer()), "other");
+      assert.deepStrictEqual(yield* Effect.provide(now, SafeApp.layer()), { _tag: "Outside" });
       assert.strictEqual(page.listenerCount("message"), 0);
     }),
   );
@@ -120,7 +120,7 @@ describe("SafeApp.layer", () => {
         const { id } = parent.posted[0]!.message;
         receive(page, { source: parent, origin: SITE, data: { id, success: true, data: {} } });
         yield* turn;
-        assert.deepStrictEqual(states, ["asking", "safe"]);
+        assert.deepStrictEqual(states, [{ _tag: "Asking" }, { _tag: "Safe" }]);
       }).pipe(Effect.provide(context));
       yield* Scope.close(scope, Exit.void);
       assert.strictEqual(page.listenerCount("message"), 0);

@@ -129,19 +129,21 @@ can take too long, and the popup is then refused.
 button: a click on it opens the popup, and the request goes on.
 
 ```tsx title="PopupButton.tsx"
+import { Option } from "effect";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { run, useStream } from "./ethect";
 
 export function PopupButton() {
-  const blocked = useStream(CoinbaseWallet.blocked, undefined);
+  const blocked = useStream(CoinbaseWallet.blocked, Option.none());
 
-  if (!blocked) return null;
+  if (Option.isNone(blocked)) return null;
   return (
     <p>
-      <button onClick={() => void run(blocked.open)}>
+      {blocked.value.message}
+      <button onClick={() => void run(blocked.value.open)}>
         Continue in Coinbase Wallet
       </button>
-      <button onClick={() => void run(blocked.cancel)}>Cancel</button>
+      <button onClick={() => void run(blocked.value.cancel)}>Cancel</button>
     </p>
   );
 }

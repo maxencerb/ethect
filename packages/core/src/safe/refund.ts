@@ -30,20 +30,19 @@ const CALLING = 250_000n;
  * What the Safe pays beside its calls, at most. The calls of a transaction with a `gasPrice` have
  * `safeTxGas` and no more, so the gas that is paid back has a bound.
  */
-export const refundOf = ({
-  baseGas,
-  gasPrice,
-  gasToken,
-  refundReceiver,
-  safeTxGas,
-}: Safe.Fields): Safe.Refund | undefined => {
+export const refundOf = (
+  { baseGas, gasPrice, gasToken, refundReceiver, safeTxGas }: Safe.Fields,
+  /** The units of a token as a person reads them, when the token is known. */
+  read?: (token: Address.Address, units: bigint) => string | undefined,
+): Safe.Refund | undefined => {
   if (gasPrice === 0n) return undefined;
   const atMost = (safeTxGas + baseGas + CALLING) * gasPrice;
   const isCoin = gasToken === Address.zero;
   const isWhoever = refundReceiver === Address.zero;
+  const named = isCoin ? undefined : read?.(gasToken, atMost);
   const amount = isCoin
     ? ether(atMost)
-    : `${atMost} units of the token ${Address.checksum(gasToken)}`;
+    : `${atMost} units of the token ${Address.checksum(gasToken)}${named === undefined ? "" : ` = ${named}`}`;
   const receiver = isWhoever ? "whoever executes this" : Address.checksum(refundReceiver);
   return {
     _tag: "Refund",

@@ -1,6 +1,16 @@
 /** What the tests of a Safe share: its owners, who are anvil's accounts, and a contract to call. */
 import { Effect, Layer, Redacted } from "effect";
-import { Abi, type Address, Contract, Err, Fn, type Hex, Signer, type _ } from "../../src/index.ts";
+import {
+  Abi,
+  type Address,
+  Call,
+  Contract,
+  Err,
+  Fn,
+  type Hex,
+  Signer,
+  type _,
+} from "../../src/index.ts";
 import { Safe } from "../../src/safe.ts";
 import { accounts } from "../crypto/keys.ts";
 
@@ -54,6 +64,29 @@ export const as =
   (account: Account) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provide(effect, signerOf(account));
+
+/** `execTransaction` with the signatures a transaction has, for anyone to send by hand. */
+export const bytesOf = Effect.fnUntraced(function* ({
+  safe,
+  fields,
+  confirmations,
+}: Safe.Transaction) {
+  const { to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver } =
+    fields;
+  const call = Safe.Contract(safe).execTransaction(
+    to,
+    value,
+    data,
+    operation === "call" ? 0 : 1,
+    safeTxGas,
+    baseGas,
+    gasPrice,
+    gasToken,
+    refundReceiver,
+    yield* Safe.pack(confirmations),
+  );
+  return (yield* Call.encode(call)).data;
+});
 
 /** An address nobody has the key of. */
 export const nobody = `0x${"0d".repeat(20)}` as Address.Address;

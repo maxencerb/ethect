@@ -142,6 +142,33 @@ export const find = (hash: Hash.Hash) =>
   }).pipe(Transport.on(base));
 ```
 
+## MessagePassed
+
+The [event](/reference/ev/) that the L2 writes for each withdrawal. When the hash of the first
+transaction is lost, [`Ev.logs`](/reference/ev/logs/) finds the withdrawals of an account:
+
+```ts
+import { Effect } from "effect";
+import { type Address, Ev, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { Withdrawal } from "@ethect/core/op-stack";
+
+export const findAll = (sender: Address.Address, fromBlock: bigint) =>
+  Effect.gen(function* () {
+    const found = yield* Ev.logs(Withdrawal.MessagePassed, {
+      args: { sender },
+      fromBlock,
+    });
+    const logs = found.map(({ log }) => log);
+    return yield* Withdrawal.of(base, { logs });
+  }).pipe(Transport.on(base));
+```
+
+For a token, and for ether over the bridge, the `sender` is the messenger of the L2, whoever started
+it: `0x4200000000000000000000000000000000000007`. Look for that one, and keep those whose
+[`describe`](#describe) has the `from` you want. Start from a block near the day: a wide range
+is asked in pieces, one request each.
+
 ## describe
 
 - **Type:** `(withdrawal: Withdrawal.Withdrawal) => Withdrawal.Moved`
@@ -335,119 +362,32 @@ const write = (user: string, withdrawal: Withdrawal.Withdrawal) =>
 
 ## After a restart
 
-A withdrawal lasts longer than the program that started it. Two things are kept: the first
-transaction, and the step that is on its way on Ethereum. The two chains say the rest.
+A withdrawal lasts longer than the program that started it. Two things are kept, and the two chains
+say the rest:
 
-Both are kept as soon as they are sent, with [`Tx.submit`](/reference/tx/submit/). A page that closes
-before the transaction is in a block still finds it.
+| Keep | As soon as | Then |
+| --- | --- | --- |
+| the first transaction | [`Tx.submit`](/reference/tx/submit/) gave it | [`Tx.wait`](/reference/tx/wait/) gives its receipt, and `Withdrawal.of` the withdrawal |
+| the step on its way on Ethereum | the same | if the status still asks for that step, wait for the one you kept before you sign another |
 
-```ts title="visit.ts"
-import { Effect, Option } from "effect";
-import { type Address, Transport, Tx } from "@ethect/core";
-import { base, mainnet } from "@ethect/core/chains";
-import { Withdrawal } from "@ethect/core/op-stack";
-
-// a row of a database does as well
-const keep = (key: string, pending: Tx.Pending) =>
-  localStorage.setItem(key, Tx.toJson(pending));
-const kept = (key: string) => Tx.fromJson(localStorage.getItem(key));
-
-/** Day 1, on Base. */
-export const start = (to: Address.Address, value: bigint) =>
-  Effect.gen(function* () {
-    keep("first", yield* Tx.submit(Withdrawal.ether({ to, value })));
-  }).pipe(Transport.on(base));
-
-/** The withdrawal of the first transaction, read on Base. */
-const started = (first: Tx.Pending) =>
-  Effect.gen(function* () {
-    const receipts = yield* Tx.wait(first);
-    const logs = receipts.flatMap((receipt) => receipt.logs);
-    return yield* Withdrawal.of(base, { logs });
-  }).pipe(Transport.on(base));
-
-/** The step that is due, on Ethereum. */
-const due = (withdrawal: Withdrawal.Withdrawal, status: Withdrawal.Status) => {
-  switch (status._tag) {
-    case "ReadyToProve":
-      return Withdrawal.prove(withdrawal, status.games).pipe(
-        Transport.on(base),
-      );
-    case "ReadyToFinalize":
-      return Effect.succeed(Withdrawal.finalize(withdrawal, status.proof));
-    default:
-      return Effect.succeed(undefined);
-  }
-};
-
-/**
- * Waits for a step. One that reverted is over too:
- * the status says what is due then.
- */
-const settle = (step: Tx.Pending) =>
-  Tx.wait(step).pipe(
-    Effect.catchIf(Tx.isOutcome, () => Effect.void),
-    Effect.andThen(Effect.sync(() => localStorage.removeItem("step"))),
-  );
-
-/** Any day after: goes on from where the last visit stopped. */
-export const visit = Effect.gen(function* () {
-  const first = kept("first");
-  if (Option.isNone(first)) return undefined;
-  const [withdrawal] = yield* started(first.value);
-  if (withdrawal === undefined) return undefined;
-
-  // before the status, which does not know what is on its way
-  const step = kept("step");
-  if (Option.isSome(step)) yield* settle(step.value);
-
-  const status = yield* Withdrawal.status(withdrawal);
-  const call = yield* due(withdrawal, status);
-  if (call === undefined) return status;
-  const pending = yield* Tx.submit(call);
-  keep("step", pending);
-  yield* settle(pending);
-  return yield* Withdrawal.status(withdrawal);
-}).pipe(Transport.on(mainnet));
-```
+[`Tx.toJson`](/reference/tx/storing/#txtojson) writes both. The guide has
+[the whole program](/guides/bridge/#follow-it), for a button and for a server.
 
 :::caution[Never prove twice]
 The portal takes a second proof of the same account, and its wait starts over: on OP Mainnet, 7 more
-days. So wait for the step you kept before you ask for the status.
+days. A step that no node has any more is
+[sent again at its nonce](/reference/tx/failures/#sent-again-at-its-nonce).
 :::
 
 The first transaction is read again at each visit, and not the withdrawal alone. When the L2 moves
 it to another block, the visit has the new one.
-
-A button calls `visit`. A server repeats it, with a key that has ether on Ethereum:
-
-```ts title="server.ts"
-import { Effect, Schedule } from "effect";
-import { visit } from "./visit";
-
-export const serve = visit.pipe(
-  Effect.tapError((error) => Effect.logWarning(error.message)),
-  // a node that is away, or claims that are false: the next turn asks again
-  Effect.catchIf(
-    (error) => error._tag !== "WithdrawalUndone",
-    () => Effect.void,
-  ),
-  Effect.repeat({
-    schedule: Schedule.spaced("10 minutes"),
-    until: (status) => status?._tag === "Finalized",
-  }),
-);
-```
-
-A crash while the transaction is being sent, before its hash is known, keeps nothing. The guide
-[Send once, never twice](/guides/send-once/) closes that gap.
 
 ## Behavior
 
 - **There is no deadline.** A withdrawal can be proved and finalised at any time after. Nobody does
   it for you: one that is ready and forgotten stays in the portal.
 - **Nothing is kept for you.** See [after a restart](#after-a-restart). Lost data is found again with
-  [`of`](#of), from the hash of the first transaction.
+  [`of`](#of), from the hash of the first transaction, or [without it](#messagepassed).
 - **A smart account can start one.** `status` and `finalize` do not ask who signs, so another
   account can do the last two steps.
 

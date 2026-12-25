@@ -4,8 +4,10 @@
  * it was made, and a chain may have moved to another one since.
  *
  * ```text
- * the latest games          Factory.gameAtIndex, then what each one is about. One about a
- *                           time that is still to come is no claim of anything: left out
+ * the latest games          Factory.gameAtIndex, then whether the portal trusts each and what
+ *                           it is about. Anyone can make one of a type nobody trusts, or about
+ *                           a time that is still to come: those are left out
+ *   hardly any is left      Factory.findLatestGames too, which goes further back
  *   none is late enough     → none, and when one should be, from the pace of the type trusted now
  *   every one is            an older game may be settled sooner. Looked for only when it is the
  *                           game that is waited for, and not the age of the proof: the first
@@ -66,23 +68,53 @@ const PAGE = 20;
 /** How many games are given at most, and how many of each end of a page are looked at. */
 const GIVEN = 5;
 
-/** The claims of the games from `start` down, the newest first. A game that has none is left out. */
-const page = Effect.fnUntraced(function* ({ factory }: Portal, start: bigint) {
+/**
+ * The claims of games, in their order. One whose type the portal did not trust has none, nor one
+ * about a time that is still to come: anyone can make both, for next to nothing.
+ */
+const claimsOf = Effect.fnUntraced(function* (
+  { registry, now }: Portal,
+  games: ReadonlyArray<Games.Listed>,
+) {
   const claims = yield* Effect.forEach(
-    yield* Games.listed(factory, start, PAGE),
+    games,
     (game) => {
       const { l2SequenceNumber, rootClaim } = Games.Game(game.address);
+      const trusted = Games.Registry(registry).isGameRespected(game.address);
       return Effect.map(
-        all([l2SequenceNumber(), rootClaim()], { mode: "result" }),
-        ([sequence, root]): ReadonlyArray<Claim> =>
-          Result.isSuccess(sequence) && Result.isSuccess(root)
-            ? [{ ...game, sequence: sequence.success, root: root.success }]
-            : [],
+        all([trusted, l2SequenceNumber(), rootClaim()], { mode: "result" }),
+        (read): ReadonlyArray<Claim> => {
+          const claim = Result.all(read);
+          if (Result.isFailure(claim)) return [];
+          const [isTrusted, sequence, root] = claim.success;
+          const isPast = !Games.isSuper(game.type) || sequence <= now;
+          return isTrusted && isPast ? [{ ...game, sequence, root }] : [];
+        },
       );
     },
     { concurrency: "unbounded" },
   );
   return claims.flat();
+});
+
+/** The claims of the games from `start` down, the newest first. */
+const page = (portal: Portal, start: bigint) =>
+  Effect.flatMap(Games.listed(portal.factory, start, PAGE), (games) => claimsOf(portal, games));
+
+/**
+ * The claims of the latest games. When others left hardly any in the page, those of the type that
+ * is trusted now are looked for further back, before anything is concluded from there being none.
+ */
+const latestClaims = Effect.fnUntraced(function* (portal: Portal, gameType: number, count: bigint) {
+  if (count === 0n) return [];
+  const claims = yield* page(portal, count - 1n);
+  if (claims.length >= GIVEN || count <= PAGE) return claims;
+  const known = new Set(claims.map(({ index }) => index));
+  const further = yield* Games.latestOf(portal.factory, gameType, count - 1n, PAGE);
+  const others = further.filter(({ index }) => !known.has(index));
+  return [...claims, ...(yield* claimsOf(portal, others))].sort((a, b) =>
+    Number(b.index - a.index),
+  );
 });
 
 /** How many games of the list are looked at together in a search. */
@@ -199,13 +231,10 @@ export const candidates = Effect.fnUntraced(function* (
   const { factory, now, maturity } = portal;
   /** What a game of a type has to be about, at least. */
   const target = (type: number) => (Games.isSuper(type) ? timestamp : blockNumber);
-  /** The games that can be true: anyone can make one about a time that is still to come. */
-  const past = (claims: ReadonlyArray<Claim>) =>
-    claims.filter(({ type, sequence }) => !Games.isSuper(type) || sequence <= now);
   const lateEnough = (claims: ReadonlyArray<Claim>) =>
     claims.filter(({ type, sequence }) => sequence >= target(type));
 
-  const recent = count === 0n ? [] : past(yield* page(portal, count - 1n));
+  const recent = yield* latestClaims(portal, gameType, count);
   const covering = lateEnough(recent);
   if (covering.length === 0) {
     const pace = recent.filter(({ type }) => type === gameType);
@@ -215,14 +244,13 @@ export const candidates = Effect.fnUntraced(function* (
   const sound = [...(yield* atEnds(portal, chainId, covering))];
   const newest = sound[0];
 
-  // The withdrawal is older than every game that was read: there may be older ones, settled sooner.
-  // They are of use only when the game is what is waited for: the age of the proof is the same with
-  // any.
+  // The oldest game that was read is late enough: there may be older ones, settled sooner. They
+  // are of use only when the game is what is waited for: the age of the proof is the same with any.
   const proofDecides = sound.some(({ moment }) => moment === now + maturity + 1n);
-  const mayBeOlder = count > PAGE && recent.at(-1)!.createdAt > timestamp;
+  const mayBeOlder = count > PAGE && covering.at(-1) === recent.at(-1);
   if (mayBeOlder && !proofDecides) {
     const last = (yield* firstSince(factory, count, timestamp)) + BigInt(PAGE) - 1n;
-    const older = lateEnough(past(yield* page(portal, last < count ? last : count - 1n)));
+    const older = lateEnough(yield* page(portal, last < count ? last : count - 1n));
     const known = new Set(covering.map(({ index }) => index));
     const others = older.filter(({ index }) => !known.has(index));
     sound.push(...(yield* atEnds(portal, chainId, others)));

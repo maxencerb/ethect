@@ -19,7 +19,7 @@ const Network = Transport.layer(
 const Around = SafeApp.layer(VITE_SAFE_ORIGIN ? { origins: [VITE_SAFE_ORIGIN] } : {});
 
 /** What waits for the owners of a Safe. */
-const Waiting = SafeQueue.layer(VITE_SAFE_SERVICE ? { url: VITE_SAFE_SERVICE } : {});
+const Waiting = VITE_SAFE_SERVICE ? SafeQueue.at(VITE_SAFE_SERVICE) : SafeQueue.hosted();
 
 const App = Signer.connected().pipe(
   // The Safe is connected with no click. In a tab, the wallet of the last visit is, with no prompt.

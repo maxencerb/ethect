@@ -33,6 +33,8 @@ export const portalLog = recorded[1]!.receipt.logs[0] as Log;
 
 const uint = (value: bigint, size: number) => Hex.padStart(`0x${value.toString(16)}`, size);
 
+let place = 0;
+
 /** The log of another deposit to Base, with 90,000 gas. */
 export const deposited = (
   from: Address.Address,
@@ -59,6 +61,8 @@ export const deposited = (
   );
   return {
     ...portalLog,
+    // each is another log of its block
+    logIndex: (place += 1),
     topics: [event, Hex.padStart(from, 32), Hex.padStart(to, 32), version] as Log["topics"],
     data: encodeAbiParameters(parseAbiParameters("bytes"), [packed]),
   };

@@ -24,7 +24,8 @@ import type * as Safe from "./Safe.ts";
 import { byKey } from "./signatures.ts";
 import { of } from "./transaction.ts";
 
-const Stored = Schema.Struct({
+/** What a queue holds of a transaction, as JSON. */
+export const Row = Schema.Struct({
   safe: Address.wireSchema,
   chainId: Count,
   safeTxHash: Hash.schema,
@@ -47,9 +48,13 @@ const Stored = Schema.Struct({
       contract: optional(Schema.Boolean),
     }),
   ),
-  since: Schema.Struct({ block: Quantity.schema, nonce: Count }),
   note: optional(Schema.String),
   origin: optional(Schema.Struct({ name: Schema.String, url: optional(Schema.String) })),
+});
+
+const Stored = Schema.Struct({
+  ...Row.fields,
+  since: Schema.Struct({ block: Quantity.schema, nonce: Count }),
 });
 
 const Text = Schema.fromJsonString(Stored);
