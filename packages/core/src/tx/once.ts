@@ -22,6 +22,12 @@
  *                                 the node has them not, are sent again. The operation of a smart
  *                                 account too, "Asked" or "Sent", when no bundler has it
  *     of other calls              → TxUnsupported OtherCalls
+ *   "Reverted"                    a Safe is asked first: its owner signed, and that can still run
+ *     somebody executed it        it is waited for, as what was sent
+ *     its nonce is free           the same one is signed and sent again, at that nonce: one of them runs.
+ *                                 What is there stays until it was sent
+ *     another one took its nonce  it can never run, once that one is deep enough: these are signed anew
+ *     nobody can say              → TxLost Unanswered
  *   "Unsigned"                    nothing was sent, and whoever wrote it may still be about to. Each
  *                                 signs, and one of them finds it there: the others take what that one sent
  *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With what was
@@ -35,7 +41,8 @@
  *                                 a handle are written beside it, and the node gives them then
  *   of the same call, under       two payments alike took one nonce, and the other one was mined. The
  *   another key                   fees of what was mined say it: internal/mark.ts. → TxDropped
- *   nothing of it was made        → TxReverted, TxDropped. It is removed
+ *   nothing of it was made        → TxReverted, TxDropped. It is removed. Of a Safe that says that it can
+ *                                 still run, "Reverted" takes its place: internal/runs.ts
  *   anything else                 it stays
  *
  * with a `timeout`                one limit for the plan, the signer and the wait together
@@ -71,6 +78,7 @@ import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
 import { Resends } from "../internal/resends.ts";
+import { Runs } from "../internal/runs.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
@@ -98,7 +106,7 @@ import { placed } from "./wait/proof.ts";
 
 type Service = Once["Service"];
 type Needs = Sender | Transport.Transport;
-type Refusal = Failure<unknown> | TxOnceError;
+type Refusal = Failure<unknown> | TxOnceError | TransportUnknownChain;
 
 /** The options, with what is left of the time limit in the place of the limit. */
 interface Asked extends Omit<SendOnceOptions, "timeout" | "onSent"> {
@@ -117,6 +125,8 @@ interface Sent {
   readonly mined?: ReadonlyArray<Hash.Hash> | undefined;
   /** Its signer was asked for it, and did not say that it sent it. */
   readonly isAsked?: boolean;
+  /** It reverted, and could still run then. */
+  readonly isReverted?: boolean;
 }
 
 /** What is left of a time limit that begins here, each time it is asked. */
@@ -187,12 +197,42 @@ const read = (
   if (kept?._tag === "Unsigned") return Effect.undefined;
   if (kept?.sent === undefined) return Effect.fail(unsure(key));
   if (kept.calls !== contents) return Effect.fail(otherCalls(key, kept.sent));
-  return Effect.succeed({
-    text,
-    pending: kept.sent,
-    ...(kept._tag === "Sent" ? { raw: kept.raw, mined: kept.mined } : { isAsked: true }),
-  });
+  const { _tag, sent: pending } = kept;
+  if (_tag === "Reverted") return Effect.succeed({ text, pending, isReverted: true });
+  const more = _tag === "Sent" ? { raw: kept.raw, mined: kept.mined } : { isAsked: true };
+  return Effect.succeed({ text, pending, ...more });
 };
+
+/** It was sent, and nobody answers: not a failure that says nothing was. */
+const unanswered = (pending: Pending, cause: NonNullable<TxLost["cause"]>) =>
+  new TxLost({ reason: { _tag: "Unanswered" }, pending, receipts: [], cause });
+
+/**
+ * What to do of a transaction of a Safe that reverted, and that anybody could still execute then: a
+ * nonce to send it again at, "never" to sign another one, or "sent" to wait for it as for any other.
+ */
+const standing = Effect.fnUntraced(function* (key: string, pending: Pending) {
+  let runs: Runs | undefined;
+  const { _tag } = yield* onChain(pending.chainId, `What was sent for "${key}"`, "ask for it").pipe(
+    Effect.andThen(Sender.use(({ status }) => status(pending as Handle))),
+    Effect.provideService(Runs, (id, now) => {
+      if (id === (pending as Handle).id) runs = now;
+    }),
+    Effect.mapError((error) =>
+      error._tag === "TransportUnknownChain" ? error : unanswered(pending, error),
+    ),
+  );
+  if (typeof runs === "number") return runs;
+  if (_tag === "Dropped" && runs === "never") return runs;
+  if (_tag === "Included" || _tag === "Pending" || runs === "never") return "sent";
+  return yield* unanswered(
+    pending,
+    new SignerError({
+      reason: { _tag: "UnknownBatch" },
+      message: `What was sent for "${key}" reverted, and something took its nonce since. Nobody can say yet whether it was the same payment, executed by somebody else: ask again in a few blocks`,
+    }),
+  );
+});
 
 /** Claims the key and asks the signer, or gives what was sent under it. */
 const asking = Effect.fnUntraced(function* (
@@ -202,9 +242,10 @@ const asking = Effect.fnUntraced(function* (
   signsHere: boolean,
   restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
 ): Effect.fn.Return<Sent, Refusal | Overtaken, Needs | Scope.Scope> {
-  const { key, left, contents: calls, ...options } = asked;
+  const { key, left, contents: calls, ...given } = asked;
   const id = Hex.fromBytes(yield* randomBytes(32)) as Hash.Hash;
-  const mark = Kept.toJson({ _tag: signsHere ? "Unsigned" : "Asked", id, calls });
+  const asks = Kept.toJson({ _tag: "Asked", id, calls });
+  const mark = signsHere ? Kept.toJson({ _tag: "Unsigned", id, calls }) : asks;
   /** What may be under the key of what was written or read here: a write that failed may be there. */
   let there: ReadonlyArray<string> = [mark];
   /** Puts a text in the place of what is there. */
@@ -220,8 +261,10 @@ const asking = Effect.fnUntraced(function* (
       }
       return false;
     });
+  /** What is there when this one sent nothing: what reverted, while it can still run. */
+  let rest: string | undefined;
   // what was not written, or was freed by another one, is free
-  const free = Effect.ignore(patiently(put(undefined)));
+  const free = Effect.suspend(() => Effect.ignore(patiently(put(rest))));
 
   // whoever has the key may have it sent after this one gave up
   const claiming = Effect.andThen(leaves("unnamed"), once.claim(key, mark));
@@ -232,10 +275,27 @@ const asking = Effect.fnUntraced(function* (
     Effect.onError(() => free),
   );
   // a store that writes twice what it did not hear of finds its own
+  let options = given;
   if (found !== undefined && found !== mark) {
     const sent = yield* read(asked, found);
-    if (sent !== undefined) return sent;
+    if (sent !== undefined && !sent.isReverted) return sent;
     there = [found];
+    if (sent !== undefined) {
+      const { pending } = sent;
+      const now = yield* limited(standing(key, pending), yield* left, () =>
+        Effect.fail(timedOut({ left: pending, receipts: [] })),
+      ).pipe(restore);
+      if (now === "sent") return sent;
+      if (now !== "never") {
+        // the same transaction of the Safe, and one of the two can run: what is there stays until
+        // this one is sent
+        rest = found;
+        signsHere = false;
+        options = { ...given, from: pending.from, fields: { nonce: now } };
+      } else if (!(yield* Effect.onError(patiently(put(mark)), () => free))) {
+        return yield* new Overtaken();
+      }
+    }
   }
   /** Whoever wrote that they are about to sign may still do: that this one sent nothing says little. */
   const told: typeof besideSend = there[0] === mark ? identity : besideSend;
@@ -256,13 +316,13 @@ const asking = Effect.fnUntraced(function* (
   let isAsked = false;
   /** Whether this was cut before that. What still runs of it, in a fiber of its own, asks nobody. */
   let isCut = false;
-  const naming = (sent: Handle) => Kept.toJson({ _tag: "Asked", id, calls, sent });
+  const naming = (sent: Handle) => rest ?? Kept.toJson({ _tag: "Asked", id, calls, sent });
   /** A handle is there before what it names leaves: a program that stops finds it again. */
   const name = (sent: Handle) => later(key, put(naming(sent)));
   /** What is there of a signer that names nothing. */
-  let unnamed = mark;
-  /** Whether the signer named what is there. */
-  let isNamed = false;
+  let unnamed = asks;
+  /** Whether what is there has a name. */
+  let isNamed = rest !== undefined;
   const keeps = (sent: Left) =>
     Effect.suspend(() => {
       if (typeof sent !== "string" && sent._tag === "Handle") {
@@ -283,7 +343,13 @@ const asking = Effect.fnUntraced(function* (
       ),
     );
   // a signer of a program names nothing: it was given the id of the batch
-  if (!signsHere && step.atomic && step.calls.length > 1 && !isOurs(yield* Sender)) {
+  if (
+    rest === undefined &&
+    !signsHere &&
+    step.atomic &&
+    step.calls.length > 1 &&
+    !isOurs(yield* Sender)
+  ) {
     const { from, chainId } = step;
     const batch: Handle = { _tag: "Handle", kind: "eip5792", id, from, chainId };
     unnamed = naming(batch);
@@ -308,11 +374,11 @@ const asking = Effect.fnUntraced(function* (
     sent._tag === "Transactions" && sent.hashes.some((hash) => hash === signed)
       ? Effect.void
       : later(key, put(Kept.toJson({ _tag: "Sent", calls, sent })));
-  /** What is there goes when nothing was sent. Of what was not kept, nothing left. */
+  /** What was written goes when nothing was sent. Of what was not kept, nothing left. */
   const refused = (error: { readonly _tag: string }) =>
     // a wallet that answers late says of a revert what it says to `Tx.submit`, which explains it
     isUnsent(error) || error._tag === "TxOnceError" || error._tag === "EstimateReverted"
-      ? later(key, Effect.as(put(undefined), true))
+      ? later(key, Effect.as(put(rest), true))
       : Effect.void;
   const late = Deferred.await(answer).pipe(Effect.tap(write), Effect.tapError(refused));
   const timeout = yield* left;
@@ -502,6 +568,9 @@ const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pend
  * sent, or when all of it reverted or was dropped. After a {@link TxLost} with a wallet, somebody
  * looks in it, then {@link forget} frees the key.
  *
+ * What reverted from a Safe whose owner signed it can still be executed, by anybody. The next call asks the
+ * Safe first: it gives that payment, or sends the same transaction of the Safe again. Only one can run.
+ *
  * With a key of the program, what is signed is kept before it leaves: a program that stopped, wherever
  * it did, finds its payment, and sends the same bytes again when the node has them not. So it is with the
  * operation of a smart account, when its bundler has it not.
@@ -550,6 +619,8 @@ export const sendOnce: <
   const sent = yield* alone(once, { ...options, left, contents }, input);
   const { isAsked = false, mined, pending, text } = sent;
   const { from, chainId } = pending;
+  /** Whether what reverted can still run, as its signer said last. */
+  let runs: Runs = "never";
   const waiting = onChain(chainId, `What was sent for "${key}"`, "wait for it").pipe(
     Effect.andThen(again(sent)),
     Effect.andThen(
@@ -557,6 +628,9 @@ export const sendOnce: <
     ),
     // a smart account gives its operation to a bundler that has it not
     Effect.andThen(Effect.provideService(settled(pending, { calls }, options), Resends, true)),
+    Effect.provideService(Runs, (id, now) => {
+      if (pending._tag === "Handle" && id === pending.id) runs = now;
+    }),
     Effect.tap((receipts) => ownOf(key, pending, receipts)),
     Effect.catchTag("TxLost", (lost) =>
       mined === undefined || lost.reason._tag !== "UnknownBatch"
@@ -574,29 +648,24 @@ export const sendOnce: <
     ({ receipts }) => Effect.fail(timedOut({ left: pending, receipts })),
   ).pipe(
     Effect.mapError((error) => {
-      // it was sent, and nobody answers any more: not a failure that says nothing was
       if (
         error._tag === "RpcError" ||
         error._tag === "TransportError" ||
         error._tag === "SignerError"
       ) {
-        return new TxLost({
-          reason: { _tag: "Unanswered" },
-          pending,
-          receipts: [],
-          cause: error,
-        });
+        return unanswered(pending, error);
       }
       return error instanceof TxReverted
         ? about(lone(error, calls.length === 1), calls[error.call ?? -1])
         : error;
     }),
     // another one may have freed it, and paid again: that is not touched
-    Effect.tapError((error) =>
-      isUndone(error, pending)
-        ? later(key, Effect.as(once.swap(key, text, undefined), true))
-        : Effect.void,
-    ),
+    Effect.tapError((error) => {
+      if (!isUndone(error, pending)) return Effect.void;
+      const reverted = Kept.toJson({ _tag: "Reverted", calls: contents, sent: pending });
+      const now = runs === "never" ? undefined : reverted;
+      return later(key, Effect.as(once.swap(key, text, now), true));
+    }),
   );
   if (pending._tag === "Handle") {
     // the receipt of an operation is a part of one of its bundler: its signer alone tells which
@@ -614,7 +683,8 @@ export const sendOnce: <
  *
  * It waits for a wallet that is being asked now, in this tab or another one, and leaves what that one
  * sends: `Tx.Once.page` and `Tx.Once.stored` can. Over `Tx.Once.make` nobody waits. What was sent is not
- * forgotten: it may still be mined, and `Tx.cancel` takes its place.
+ * forgotten: it may still be mined, and `Tx.cancel` takes its place. Nor is what reverted from a Safe and
+ * can still run: the next call asks the Safe, and needs nobody.
  *
  * ```text
  * service   Tx.Once
@@ -628,7 +698,7 @@ export const forget: (key: string) => Effect.Effect<void, TxOnceError, Once> = E
     const mark = Kept.toJson({ _tag: "Unsigned", id, calls: id });
     const there = yield* once.claim(key, mark);
     const kept = there === undefined ? undefined : Option.getOrUndefined(Kept.fromJson(there));
-    if (there === undefined || (kept !== undefined && kept._tag !== "Sent")) {
+    if (there === undefined || kept?._tag === "Unsigned" || kept?._tag === "Asked") {
       yield* once.swap(key, there ?? mark, undefined);
     }
   },
