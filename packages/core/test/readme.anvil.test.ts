@@ -1,4 +1,4 @@
-import { NodeServices, NodeSocket } from "@effect/platform-node";
+import { NodeSocket } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -17,16 +17,16 @@ import {
 } from "../src/index.ts";
 import { Eth, Method } from "../src/rpc.ts";
 import { AnvilNode, MockProvider } from "../src/testing.ts";
+import * as Leased from "./harness/leased.ts";
 import { alice, keyOf } from "./signer/local/kit.ts";
 import { setup } from "./tx/kit.ts";
 
 // The program of the README, run as written against a real node. Only the node, the key and
 // the token differ: an anvil started for the test, its first key, and the fixture token.
-const Anvil = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
 const withAnvil = <A, E>(
   body: (node: AnvilNode.AnvilNode["Service"]) => Effect.Effect<A, E>,
 ): Effect.Effect<A, E | AnvilNode.AnvilError> =>
-  AnvilNode.AnvilNode.use(body).pipe(Effect.provide(Anvil));
+  AnvilNode.AnvilNode.use(body).pipe(Effect.provide(Leased.layer()));
 
 // anvil's second account. An address written in the source is checked when the file loads.
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
