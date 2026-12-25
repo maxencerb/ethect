@@ -25,7 +25,7 @@ import type { Resolving } from "./resolving.ts";
 
 export { EnsError as Error };
 export { EACUnauthorizedAccountRoles } from "./records.ts";
-export type { Records, Resolver } from "./records.ts";
+export type { Changes, Records, Resolver } from "./records.ts";
 
 type Lookup<A> = Effect.Effect<Option.Option<A>, EnsError | Transport.Error>;
 
@@ -163,6 +163,8 @@ export const resolver = (
  * ```ts
  * const records = yield* Ens.records("alice.eth")
  * yield* Tx.send(records.setText("url", "https://alice.example"))
+ * // several, in one transaction
+ * yield* Tx.send(records.set({ text: { url: "https://alice.example", "com.github": "alice" } }))
  * ```
  *
  * It fails with an `EnsError` `Resolver` for a name that has no resolver, and for one whose

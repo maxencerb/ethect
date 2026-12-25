@@ -75,6 +75,12 @@ export const supportsInterface = Fn.view<[id: _]>()("supportsInterface", {
   output: Abi.bool,
 });
 
+/** Several calls of a resolver in one. Asked with none, it says whether the resolver has it. */
+export const multicall = Fn.view<[calls: _]>()("multicall", {
+  inputs: [Abi.array(Abi.bytes)],
+  output: Abi.array(Abi.bytes),
+});
+
 /** The primary name of an address on the chain of a coin type, checked to resolve back to it. */
 export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("reverseWithGateways", {
   inputs: [Abi.bytes, Abi.uint256, Abi.array(Abi.string)],

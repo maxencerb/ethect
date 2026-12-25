@@ -10,6 +10,7 @@ export const resolver = Ens.resolver("vitalik.eth");
 export const written = Effect.map(Ens.records("vitalik.eth"), (records) =>
   records.setText("url", "x"),
 );
+export const several = Effect.map(Ens.records("vitalik.eth"), (records) => records.set({}));
 export const nameOf = (user: Parameters<typeof Ens.name>[0]) => Ens.name(user);
 export const addressesOf = <const Names extends ReadonlyArray<string>>(names: Names) =>
   Effect.all(names.map((name) => Ens.address(name)));

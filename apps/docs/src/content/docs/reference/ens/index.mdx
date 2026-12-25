@@ -23,6 +23,7 @@ allows. The import is `@ethect/core/ens`, an entry point of its own.
 | --- | --- | --- |
 | write a text record | [`records.setText(key, value)`](/reference/ens/records/) | a call, for `Tx.send` |
 | change the address it points to | [`records.setAddress(address)`](/reference/ens/records/) | a call, for `Tx.send` |
+| write several, in one transaction | [`records.set({ address, text })`](/reference/ens/records/#several-records) | calls, for `Tx.send` |
 | write a record of another kind | [`Ens.resolver(name)`](/reference/ens/resolver/) | the contract that keeps the records |
 
 `records` is what [`Ens.records(name)`](/reference/ens/records/) gives. A name is registered, renewed and

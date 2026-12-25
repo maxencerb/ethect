@@ -28,6 +28,19 @@ const update = (name: string, url: string) =>
     return { url: yield* Ens.text(name, "url"), address: yield* Ens.address(name) };
   });
 
+/** Writes several records at once, and reads them back. */
+const write = (name: string, changes: Ens.Changes) =>
+  Effect.gen(function* () {
+    const records = yield* Ens.records(name);
+    const receipts = yield* Tx.send(records.set(changes));
+    return {
+      receipts: receipts.length,
+      address: yield* Ens.address(name),
+      url: yield* Ens.text(name, "url"),
+      github: yield* Ens.text(name, "com.github"),
+    };
+  });
+
 /** ENS on the node, `alice.eth` managed by the second account, and the third who has nothing. */
 const setup = Effect.gen(function* () {
   const [, alice, bob] = (yield* Eth.accounts()) as [
@@ -148,6 +161,35 @@ anvil("the records of a name", (it) => {
     }),
   );
 
+  it.effect("several records are one transaction, and one of them refused writes none", () =>
+    Effect.gen(function* () {
+      const { alice, bob, names } = yield* setup;
+      const text = { url: "https://alice.example", "com.github": "alice" };
+      const before = yield* Eth.getTransactionCount(alice, "latest");
+      const read = yield* write("alice.eth", { address: bob, text }).pipe(signed(alice, names));
+      assert.deepStrictEqual(read, {
+        receipts: 1,
+        address: Option.some(bob),
+        url: Option.some(text.url),
+        github: Option.some("alice"),
+      });
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), before + 1);
+
+      const refused = yield* write("alice.eth", { text: { url: "b", avatar: "b" } }).pipe(
+        signed(bob, names),
+        Effect.flip,
+      );
+      assert.strictEqual(refused._tag, "TxReverted");
+      // what is no text ends before anything is signed
+      const wrong = yield* write("alice.eth", { text: { url: "c", avatar: 5 as never } }).pipe(
+        signed(alice, names),
+        Effect.flip,
+      );
+      assert.strictEqual(wrong._tag, "AbiError");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), before + 1);
+    }),
+  );
+
   it.effect(
     "a name whose resolver has no function to write with fails, and says so, before any call",
     () =>
@@ -158,7 +200,7 @@ anvil("the records of a name", (it) => {
         const found = yield* Ens.resolver("alice.eth").pipe(Effect.provide(names));
         assert.deepStrictEqual(
           found,
-          Option.some({ address: offchain, takes: "nothing" } as const),
+          Option.some({ address: offchain, takes: "nothing", multicall: false } as const),
         );
         const error = yield* Ens.records("alice.eth").pipe(Effect.provide(names), Effect.flip);
         assert.strictEqual(error._tag, "EnsError");
@@ -183,12 +225,34 @@ anvil("the records of a name of ENSv2", (it) => {
     Effect.gen(function* () {
       const { alice, names, resolver } = yield* onPermissioned;
       const found = yield* Ens.resolver("alice.eth").pipe(Effect.provide(names));
-      assert.deepStrictEqual(found, Option.some({ address: resolver, takes: "name" } as const));
+      assert.deepStrictEqual(
+        found,
+        Option.some({ address: resolver, takes: "name", multicall: true } as const),
+      );
       const read = yield* update("Alice.eth", "https://alice.example").pipe(signed(alice, names));
       assert.deepStrictEqual(read, {
         url: Option.some("https://alice.example"),
         address: Option.some(alice),
       });
+    }),
+  );
+
+  it.effect("several records are one transaction there too, refused with the same error", () =>
+    Effect.gen(function* () {
+      const { alice, bob, names } = yield* onPermissioned;
+      const changes = { address: bob, text: { url: "a", "com.github": "b" } };
+      const read = yield* write("alice.eth", changes).pipe(signed(alice, names));
+      assert.deepStrictEqual(read, {
+        receipts: 1,
+        address: Option.some(bob),
+        url: Option.some("a"),
+        github: Option.some("b"),
+      });
+      const refused = yield* write("alice.eth", changes).pipe(signed(bob, names), Effect.flip);
+      assert.strictEqual(refused._tag, "TxReverted");
+      const { reason } = refused as Tx.Reverted;
+      assert.instanceOf(reason, Ens.EACUnauthorizedAccountRoles);
+      assert.strictEqual(reason.account, bob);
     }),
   );
 
@@ -222,7 +286,7 @@ anvil("a name of ENSv1, seen through ENSv2", (it) => {
       );
       assert.strictEqual(theirs.toLowerCase(), relay);
       const found = yield* Ens.resolver("alice.eth").pipe(Effect.provide(names));
-      const behind = { address: v1.publicResolver, takes: "node" } as const;
+      const behind = { address: v1.publicResolver, takes: "node", multicall: true } as const;
       assert.deepStrictEqual(found, Option.some(behind));
       const read = yield* update("alice.eth", "https://alice.example").pipe(signed(alice, names));
       assert.deepStrictEqual(read, {
@@ -247,8 +311,8 @@ anvil("Ens.resolver", (it) => {
         (name) => Ens.resolver(name).pipe(Effect.provide(names)),
       );
       assert.deepStrictEqual(found, [
-        Option.some({ address: publicResolver, takes: "node" } as const),
-        Option.some({ address: publicResolver, takes: "node" } as const),
+        Option.some({ address: publicResolver, takes: "node", multicall: true } as const),
+        Option.some({ address: publicResolver, takes: "node", multicall: true } as const),
         Option.none(),
         Option.none(),
       ]);
