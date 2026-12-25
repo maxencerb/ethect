@@ -268,7 +268,7 @@ counted with that limit, and one that is too low is found in its block.
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Signing` | a `type` that carries no authorization with `Tx.delegate`, blobs with an authorization, or names of blobs without their `sidecar` |
 | [`Signer.Error`](/reference/signer/#failures) | `Unknown` | fields that do not go together: a tip above `maxFeePerGas`, or a `gasPrice` with `Tx.delegate` |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Creation` | a deployment that carries authorizations or blobs, those of `Tx.delegate` included |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Gas` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock. And on Monad, whose answer measures nothing |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Gas` | several calls, on a node without `eth_simulateV1`: Avalanche, Scroll, Linea, Celo, zkSync, Rootstock. And on Monad, whose answer measures nothing. Or `Tx.delegate`, or a state override, on a node that measures no gas with one, such as Scroll's |
 | [`Signer.Error`](/reference/signer/#failures) | `InsufficientFunds` | the account cannot pay, on a node that takes no override |
 | [`Signer.Error`](/reference/signer/#failures) | `Unauthorized`, `Disconnected` | no `from`, and the signer gives no account |
 | [`AbiError`](/reference/abi/error/) | | an argument is not a value its type takes |

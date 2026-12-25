@@ -44,5 +44,5 @@ yield* Tx.wait(pending);
 - A deployment in a batch was written as a payment to the zero address, and its ether was lost.
 - A send that was interrupted, as by `Effect.timeout`, blocked the next ones of the account, or had them end as `Tx.Lost`.
 - `Delegation.batching` sent calls one by one without a word when the node was behind. It asks again twice, and the log says why.
-- On a chain without EIP-7702, `Tx.send` of several calls with `Delegation.batching` failed. It sends them one by one, and `batch: "atomic"` fails with `Tx.Unsupported`.
+- On a chain without EIP-7702, such as Avalanche, or whose node cannot measure the batch, such as Scroll, `Tx.send` of several calls with `Delegation.batching` failed. It sends them one by one, and `batch: "atomic"` fails with `Tx.Unsupported`.
 - The first batch on a chain takes one round trip less, and `Tx.wait` of an operation one request less.

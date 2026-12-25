@@ -15,7 +15,9 @@
  *   what that call gave, with its index when the delegate says it.
  *
  * A delegate that a chain does not have is no failure: `Delegation.batching` looks for its code
- * before an account delegates to it. It has to be on Ethereum, and to run where it is.
+ * before an account delegates to it. It has to be on Ethereum, and to run where it is. Nor is a
+ * chain without EIP-7702, which has contracts and no account that delegates to them: its node runs
+ * the code of such an account as it is written, and finds no opcode in it.
  */
 import { Effect } from "effect";
 import { decodeErrorResult, encodeFunctionData, multicall3Abi, parseAbi } from "viem";
@@ -25,7 +27,7 @@ import { opened, SUPPORTS, YES } from "../src/delegation/batch.ts";
 import * as Delegation from "../src/delegation/Delegation.ts";
 import type { Address } from "../src/primitives/Address.ts";
 import type { Hex } from "../src/primitives/Hex.ts";
-import { type Answer, ask, hostOf, nodeOf, nodesOf } from "./nodes.ts";
+import { type Answer, ask, hex, hostOf, nodeOf, nodesOf } from "./nodes.ts";
 
 /** Each delegate, and which call of a batch reverted, as it says it. */
 const delegates = [
@@ -60,6 +62,9 @@ const reasonOf = (data: Hex): string => {
   }
 };
 
+/** What a node of the kind of Geth says where no account delegates. */
+const NONE_DELEGATES = "opcode 0xef not defined";
+
 /** What is wrong with a delegate that is on the chain of a node, or `undefined`. */
 const problem = async (
   { delegate, call }: (typeof delegates)[number],
@@ -67,7 +72,8 @@ const problem = async (
   url: string,
 ): Promise<string | undefined> => {
   const state = {
-    [account]: { code: Delegation.toCode(delegate.address), balance: "0xde0b6b3a7640000" },
+    // Monad takes nothing from an account that delegates once it has less than 10 MON
+    [account]: { code: Delegation.toCode(delegate.address), balance: hex(100n * 10n ** 18n) },
   };
   const run = (data: Hex) =>
     ask(url, "eth_call", [{ from: account, to: account, data }, "latest", state]);
@@ -115,8 +121,11 @@ const verify = async (chain: Chain): Promise<ReadonlyArray<Line>> => {
       if (code.value === "0x")
         return { text: `${label}is not on this chain`, failed: chain.id === chains.mainnet.id };
       const wrong = await problem(known, multicall3, url);
-      return wrong === undefined
-        ? { text: `${label}runs a batch at ${hostOf(url)}`, failed: false }
+      if (wrong === undefined) {
+        return { text: `${label}runs a batch at ${hostOf(url)}`, failed: false };
+      }
+      return wrong.includes(NONE_DELEGATES)
+        ? { text: `${label}is there, on a chain where no account delegates`, failed: false }
         : { text: `${label}WRONG at ${hostOf(url)}: ${wrong}`, failed: true };
     }),
   );

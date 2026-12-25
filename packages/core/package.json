@@ -171,6 +171,7 @@
     "check": "vp check",
     "verify:chains": "node scripts/verify-chains.ts",
     "verify:delegates": "node scripts/verify-delegates.ts",
+    "verify:sends": "node scripts/verify-sends.ts",
     "prepublishOnly": "vp run build"
   },
   "dependencies": {

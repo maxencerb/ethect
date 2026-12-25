@@ -251,6 +251,15 @@ nothing. So it delegates too:
 - **The pending says so.** [`Tx.Transactions`](/reference/tx/wait/#txtransactions) has one hash
   and `atomic: true`, and [`Tx.wait`](/reference/tx/wait/) reads which call reverted.
 
+### From a chain to another
+
+- **A chain without EIP-7702**, such as Avalanche or HyperEVM: the calls go one by one. With
+  `batch: "atomic"`, nothing is sent.
+- **A node that cannot measure the first batch**, such as the public one of Scroll: the same. Set the
+  `gas`, or use another node.
+- **On Monad, an account that delegates keeps 10 MON.** A call that leaves it with less reverts, until
+  [`Delegation.revoke`](/reference/delegation/set/#revoke).
+
 ### On anvil
 
 - **A new chain has no contract to delegate to.** Put it there with
@@ -269,7 +278,7 @@ transaction per call. A call sent alone fails with it. It also fails as the sign
 | --- | --- | --- |
 | `Tx.Unsupported` | `Atomic` | the calls cannot be one transaction: see above |
 | `Tx.Unsupported` | `Atomic` | the contract is not on this chain, or does not say that it runs batches |
-| `Tx.Unsupported` | `Atomic` | the node ignored the authorization in its estimate. Set `gas`, or use another node |
+| `Tx.Unsupported` | `Atomic` | the node ignored the authorization in its estimate, or takes no state to pretend with it. Set `gas`, or use another node |
 | `Tx.Unsupported` | `Atomic` | no account delegates on this chain: it does not have EIP-7702 |
 | `Tx.Reverted` | | a call would revert. With `simple7702`, `call` says which |
 | `Tx.Reverted` | | with `undone`: the batch was mined and [ran nothing](#a-batch-that-ran-nothing) |

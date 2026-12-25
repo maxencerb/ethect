@@ -844,6 +844,17 @@ const dropping = Effect.updateService(Transport.Transport, (inner) =>
   }),
 );
 
+/** A node that answers this for a call to measure on a state that is pretended. */
+const unpretending = (code: number, message: string) =>
+  Effect.updateService(Transport.Transport, (inner) =>
+    Transport.Transport.of({
+      request: (method, params) =>
+        method === "eth_estimateGas" && (params as ReadonlyArray<unknown>).length > 2
+          ? Effect.fail(RpcError.fromWire({ code, message }))
+          : inner.request(method, params),
+    }),
+  );
+
 /** The authorization bob signs next. */
 const again = Effect.map(signedByBob(basic.address), (signed) => ({ authorizationList: [signed] }));
 
@@ -899,6 +910,36 @@ anvil("the gas of a transaction that authorizes", (it) => {
       }).pipe(old);
       assert.strictEqual(set.length, 2);
     }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect.each([
+    // Scroll has EIP-7702, and its node takes two params
+    [-32602, "too many arguments, want at most 2", /no gas on a state that is pretended/],
+    // Avalanche does not have it, and its node runs the code of such an account as it is written
+    [-32000, "invalid opcode: opcode 0xef not defined", /no account delegates on this chain/],
+  ] as const)("is not known where the node says %i %s: calls go one by one", ([code, says, why]) =>
+    Effect.gen(function* () {
+      const kit = yield* chain;
+      const counter = Counting.make();
+      const node = unpretending(code, says);
+      const batch = Tx.send(deposit(kit, 10n), { batch: "atomic" });
+      const delegating = Tx.send(pay).pipe(Tx.delegate(simple7702.address));
+      const refused = yield* Effect.flip(batch.pipe(node, counter.provide));
+      assert.strictEqual(refused._tag === "TxUnsupported" && refused.reason._tag, "Atomic");
+      const alone = yield* Effect.flip(delegating.pipe(node, counter.provide));
+      assert.strictEqual(alone._tag === "TxUnsupported" && alone.reason._tag, "Gas");
+      for (const { message } of [refused, alone]) {
+        assert.match(message, why);
+        assert.include(message, says);
+      }
+      assert.strictEqual(counter.count("eth_sendRawTransaction"), 0);
+      const receipts = yield* Tx.send(deposit(kit, 10n)).pipe(node);
+      assert.deepStrictEqual(
+        receipts.map(({ type }) => type),
+        ["eip1559", "eip1559"],
+      );
+      assert.strictEqual(yield* delegateOf(alice.address), undefined);
+    }).pipe(Effect.provide(Batching), quickly),
   );
 
   it.effect("and a batch is not sent on such a node: its calls may go one by one", () =>
