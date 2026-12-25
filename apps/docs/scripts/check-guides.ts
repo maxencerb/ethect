@@ -66,7 +66,6 @@ const NOT_YET = new Set([
   "getting-started/why-ethect",
   "guides/amounts",
   "guides/batch-from-a-key",
-  "guides/bridge",
   "guides/browser-wallet",
   "guides/caching",
   "guides/coinbase-wallet",
