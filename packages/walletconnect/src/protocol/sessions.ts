@@ -160,6 +160,8 @@ export const make = <A extends Kept>(options: {
   readonly schema: Schema.Codec<A, unknown>;
   /** What the other side asks, beside what every session answers. */
   readonly receive: (session: Session<A>, request: Messages.Request) => Effect.Effect<void>;
+  /** Called with what `wc_sessionDelete` says, before the session is forgotten. */
+  readonly deleted?: (session: Session<A>, request: Messages.Request) => void;
   /** Called with the id of an answer to what was asked in another tab of this side. */
   readonly answered?: (session: Session<A>, id: Messages.Id) => Effect.Effect<void>;
   /** Called as soon as a record changed, and with nothing once the session is over. */
@@ -252,6 +254,7 @@ export const make = <A extends Kept>(options: {
         case "wc_sessionPing":
           return reply(session, request, Result.succeed(true));
         case "wc_sessionDelete":
+          options.deleted?.(session, request);
           return forget(session);
         case "wc_sessionExtend":
           return Effect.gen(function* () {
