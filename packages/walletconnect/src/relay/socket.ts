@@ -312,7 +312,9 @@ export const make = (
           yield* topic.given.await;
         }
         for (const { unread } of topic.inboxes) {
-          for (const { read } of [...unread]) yield* Deferred.await(read);
+          // those there are now: more may come meanwhile
+          const deliveries = [...unread];
+          for (const { read } of deliveries) yield* Deferred.await(read);
         }
       });
 
