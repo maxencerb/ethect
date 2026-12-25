@@ -116,7 +116,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("in a Safe, at night", () => {
     app: devnet,
     inSafe,
   }) => {
-    const seen = await inSafe({ threshold: 2, speed: 20 });
+    const seen = await inSafe({ threshold: 2 });
     await devnet.run(seen.safe.batchNext);
     await list(seen.app).fill(LIST);
     await propose(seen.app).click();

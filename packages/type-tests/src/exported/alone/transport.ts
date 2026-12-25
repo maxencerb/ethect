@@ -91,8 +91,8 @@ export const Stubborn = Layer.succeed(Transport.Retries, { schedule: Schedule.re
 export const settings = Effect.all([Transport.Retries, Transport.Timeout]);
 export const patiently = <A, E, R>(
   self: Effect.Effect<A, E, R>,
-  { when = Transport.isTransient, ...rest }: Transport.Retries = {},
-) => self.pipe(Effect.provideService(Transport.Retries, { when, ...rest }));
+  { while: isWorthIt = Transport.isTransient, ...rest }: Transport.Retries = {},
+) => self.pipe(Effect.provideService(Transport.Retries, { while: isWorthIt, ...rest }));
 export const Unknown = Schema.Union([Err.schema(Transport.UnknownChain)]);
 export const orUnknown = <const S extends Schema.Top>(schema: S) =>
   Schema.Union([schema, Err.schema(Transport.UnknownChain)]);

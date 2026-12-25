@@ -103,10 +103,13 @@ const either = Transport.fallback([http, webSocket]);
 expectType<Same<typeof either, Transport.Connector<never, Pushing>>>();
 const calls = Transport.fallback([http, batched], { cooldown: "10 seconds" });
 expectType<Same<typeof calls, typeof http>>();
-Transport.fallback([http, own], { when: (error) => error._tag === "TransportError" });
-Transport.fallback([http, own], { when: Transport.isNodeFailure, cooldown: 0 });
+Transport.fallback([http, own], { while: (error) => error._tag === "TransportError" });
+Transport.fallback([http, own], { while: Transport.isNodeFailure, cooldown: 0 });
 expectType<
-  Same<Parameters<Transport.When>[0], RpcError.RpcError | TransportError.TransportError>
+  Same<
+    Parameters<typeof Transport.isNodeFailure>[0],
+    RpcError.RpcError | TransportError.TransportError
+  >
 >();
 // @ts-expect-error a member is a transport for a chain to come, and no layer
 Transport.fallback([http, pushing]);

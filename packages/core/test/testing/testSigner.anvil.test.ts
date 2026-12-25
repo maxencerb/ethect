@@ -212,6 +212,7 @@ anvil("TestSigner: one transaction per call", (it) => {
   it.effect("sends the authorizations of another account, and delegates to nothing itself", () =>
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
+      yield* Anvil.setCode(simple7702.address, simple7702.code);
       const authorization = yield* Signer.signAuthorization(simple7702.address).pipe(
         Effect.provide(SignOnly.privateKey(keyOf(Bob))),
       );

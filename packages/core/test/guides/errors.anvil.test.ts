@@ -92,7 +92,7 @@ const swap = (router: Address.Address, commands: Hex.Hex, inputs: ReadonlyArray<
 const quick = (nft: Address.Address, tokenId: bigint) =>
   ownerOf(nft, tokenId).pipe(
     // A read is asked again while its node is away: here it is not.
-    Effect.provideService(Transport.Retries, { when: () => false }),
+    Effect.provideService(Transport.Retries, { while: () => false }),
     // A node has 30 seconds to answer: here it has 2.
     Effect.provideService(Transport.Timeout, "2 seconds"),
   );
