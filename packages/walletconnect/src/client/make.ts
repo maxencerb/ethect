@@ -497,9 +497,9 @@ export const make = (
         const ended = Effect.andThen(hidden, Effect.ignore(codes.remove(room.topic)));
         const giveUp = Effect.flatMap(Deferred.interrupt(outcome), (first) =>
           first
-            ? Effect.andThen(
-                Effect.andThen(hidden, keep({ ...waiting, givenUp: true })),
-                close(waiting),
+            ? hidden.pipe(
+                Effect.andThen(keep({ ...waiting, givenUp: true })),
+                Effect.andThen(close(waiting)),
               )
             : Effect.void,
         );

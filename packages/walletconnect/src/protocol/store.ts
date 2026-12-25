@@ -18,8 +18,8 @@
  *
  * One record is written at a time, and a session is read again before it is written, under a lock of
  * the tabs, so two of them that share a store do not undo each other. Without Web Locks nothing keeps
- * two programs apart that write the same store at once. A record holds the key of its session, as text: whoever reads
- * the store can use the session.
+ * two programs apart that write the same store at once. A record holds the key of its session, as
+ * text: whoever reads the store can use the session.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
