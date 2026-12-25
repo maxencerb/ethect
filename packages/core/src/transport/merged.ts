@@ -123,12 +123,13 @@ export const merged =
             checking({ index, name: nodes[index]!.name, request: request(index) }, here),
           );
           const send = strategy(list);
-          return (request: Request) =>
-            Effect.flatMap(OfOne, (question) =>
-              question?.method === request.method
-                ? askEach(list, request, question)
-                : send(request),
+          return (request: Request) => {
+            // the route is asked where a request goes once, as the request is made
+            const sent = send(request);
+            return Effect.flatMap(OfOne, (question) =>
+              question?.method === request.method ? askEach(list, request, question) : sent,
             );
+          };
         };
         return {
           request: members((index) => {
