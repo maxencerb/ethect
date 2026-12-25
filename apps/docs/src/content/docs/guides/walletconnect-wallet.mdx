@@ -557,8 +557,7 @@ const test = Effect.gen(function* () {
 }).pipe(Effect.scoped, Effect.provide(BothSides));
 ```
 
-Still to provide: `Signer.privateKey(key)`, `Transport.chains([anvil])` and `FetchHttpClient.layer`. No node is
-needed to sign a message.
+Still to provide: `Signer.privateKey(key)` and `Transport.chains([anvil])`. No node is needed to sign a message.
 
 ## What it was tried with
 

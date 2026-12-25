@@ -107,10 +107,10 @@ export const Local = Call.ccipRead({ hosts: ["localhost:8787"] });
 
 ## Returns
 
-`Layer<Call.Reader, never, Call.Reader | HttpClient>`
+`Layer<Call.Reader, never, Call.Reader>`
 
-A reader that follows the lookups of the [`Call.Reader`](/reference/call/reader/) it is given.
-`HttpClient` is Effect's, and asks the servers.
+A reader that follows the lookups of the [`Call.Reader`](/reference/call/reader/) it is given. The
+servers are asked with the `fetch` of the platform.
 
 ## Parameters
 
@@ -136,8 +136,8 @@ What a server is sent:
 | does not | `POST` of `{ "data", "sender" }`, as JSON |
 
 `sender` is the contract, and `data` the bytes it asks with. Nothing else is added: no cookie, and
-no trace header. What your `HttpClient` adds to every request, it adds here: do not give it the
-one that carries a key.
+no trace header. What a [`fetch` you give](/reference/transport/http/#a-fetch-of-your-own) adds to
+every request, it adds here: do not give it one that carries a key.
 
 | Bound | Value |
 | --- | --- |
@@ -214,7 +214,7 @@ has no `cause`: leave it out.
 
 <Trace />
 
-The reader below is asked first. The `HttpClient` is asked only when a contract says so.
+The reader below is asked first. A server is asked only when a contract says so.
 
 <Requests>
   <Phase when="a read">
@@ -223,7 +223,7 @@ The reader below is asked first. The `HttpClient` is asked only when a contract 
   </Phase>
   <Phase when="it reverts with `OffchainLookup(sender, urls, callData, callbackFunction, extraData)`">
     <Request to="program">`sender` has to be the contract that was called</Request>
-    <Request to="other" label="HttpClient" method="GET or POST">to each of `urls` in order, until one answers</Request>
+    <Request to="other" label="fetch" method="GET or POST">to each of `urls` in order, until one answers</Request>
     <Request to="node" label="Call.Reader" method="eth_call({ to: contract, data }, block)">`callbackFunction(response, extraData)`</Request>
     <Case when="it reverts with `OffchainLookup` again">the same, four lookups in all</Case>
   </Phase>

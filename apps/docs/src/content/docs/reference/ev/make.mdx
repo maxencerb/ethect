@@ -8,7 +8,7 @@ decoded logs of the event.
 
 ## Usage
 
-```ts {4-8,12,13}
+```ts
 import { Abi, Ev, type Tx } from "@ethect/core";
 
 // event Transfer(address indexed from, address indexed to, uint256 value)
@@ -37,7 +37,7 @@ Mark a field with [`Abi.indexed`](/reference/abi/indexed/) when the contract dec
 `indexed`. An indexed field is read from a topic of the log, the others from its data, and a
 filter can only match the indexed ones.
 
-```ts {6-7}
+```ts
 import { Abi, Ev } from "@ethect/core";
 
 // event Deposit(address indexed sender,
@@ -60,7 +60,7 @@ A topic is one word. A `string`, `bytes`, an array or a struct does not fit in o
 Solidity stores the hash of its value. Such a field is the hash, typed as
 [`Hex.Hex`](/reference/primitives/hex/).
 
-```ts {5,10}
+```ts
 import { Abi, Ev, type Hex } from "@ethect/core";
 
 // event NameRegistered(string indexed name, address owner)
@@ -83,7 +83,7 @@ of them.
 The class says the signature of the event, and the topic hashed from it: the first topic of
 every log of the event.
 
-```ts {9-10}
+```ts
 import { Abi, Ev } from "@ethect/core";
 
 class Transfer extends Ev.make("Transfer", {
@@ -120,12 +120,13 @@ A class. An instance holds the fields of the event, its `_tag`, and `log`: where
 
 The name of the event in the contract.
 
-### fields
+### fields (optional)
 
 - **Type:** `Abi.Fields`
 
 The [Solidity types](/reference/abi/types/) of the fields, by name, in the order the contract
 declares them. The names are yours: only the order, the types and which are indexed matter.
+Left out, the event has none: `Ev.make("Ping")`.
 
 ## The log of an event
 

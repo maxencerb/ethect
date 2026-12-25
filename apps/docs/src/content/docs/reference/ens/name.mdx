@@ -126,7 +126,7 @@ The `Transport` of [the layer](/reference/ens/layer/) is asked, through
     <Request to="program" label="normalise">the name is kept when it is its own normal form. No request</Request>
   </Phase>
   <Phase when="a name kept on another chain: the `eth_call` reverts with `OffchainLookup`">
-    <Request to="other" label="HttpClient" method="GET or POST">to the gateway the resolver names</Request>
+    <Request to="other" label="fetch" method="GET or POST">to the gateway the resolver names</Request>
     <Request to="node" label="Call.Reader" method='eth_call({ to: UniversalResolver, data: the call back }, "latest")' />
   </Phase>
 </Requests>

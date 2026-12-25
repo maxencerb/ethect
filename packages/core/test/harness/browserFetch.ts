@@ -11,7 +11,7 @@ const itsOwn = ["content-length", "host", "connection"];
 const nodeAllows = ["content-type", "authorization", "user-agent"];
 
 /**
- * The HTTP client of a page, in front of a node on another origin. The page asks the node
+ * The `fetch` of a page, in front of a node on another origin. The page asks the node
  * for permission to send the headers of a request, as a browser does, and one that `allows`
  * leaves out fails the request before it is sent. `sent` holds the headers of the others.
  */
@@ -35,9 +35,6 @@ export const make = (
   };
   return {
     sent,
-    layer: Layer.provide(
-      FetchHttpClient.layer,
-      Layer.succeed(FetchHttpClient.Fetch)(fetch as typeof globalThis.fetch),
-    ),
+    layer: Layer.succeed(FetchHttpClient.Fetch)(fetch as typeof globalThis.fetch),
   };
 };

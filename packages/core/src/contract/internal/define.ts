@@ -4,7 +4,14 @@ import type * as Fn from "../Fn.ts";
 import { Data } from "./bound.ts";
 import { type Definition, type Rules, TypeId } from "./function.ts";
 import { merge } from "../../internal/merge.ts";
-import { selectorOf, signatureOf } from "./signature.ts";
+import { Signature } from "./signature.ts";
+
+/** What a function is made of, as it is written: the rest is worked out. */
+interface Written extends Omit<Definition, "rules" | "known"> {
+  readonly rules?: Rules | undefined;
+  /** What a node knows it by, for a copy of a function. Without it, its name and its inputs. */
+  readonly known?: Definition["known"];
+}
 
 /**
  * The function `name`, of one mutability: called with arguments, it gives its data. Its own
@@ -14,17 +21,18 @@ import { selectorOf, signatureOf } from "./signature.ts";
 export const define = <M extends Fn.Mutability>(
   mutability: M,
   name: string,
-  { rules, ...definition }: Omit<Definition, "rules"> & { readonly rules?: Rules | undefined },
+  definition: Written,
 ): Fn.Fn<string, any, any, any, M, any> => {
-  const signature = signatureOf(name, definition.inputs);
-  const held: Definition = { ...definition, rules: rules ?? Object.freeze({}) };
+  const known = definition.known ?? new Signature(name, definition.inputs);
+  const held: Definition = { ...definition, known, rules: definition.rules ?? Object.freeze({}) };
   const self = Object.assign(
     (...args: ReadonlyArray<unknown>): Fn.Data<unknown, unknown, M, unknown> =>
       new Data(self, args),
-    { signature, selector: selectorOf(signature), mutability, [TypeId]: held },
+    { signature: known.text, mutability, [TypeId]: held },
   ) as unknown as Fn.Fn<string, any, any, any, M, any>;
   // `name` and `length` are a function's own, and not writable: they are defined, not assigned
   Object.defineProperties(self, {
+    selector: { get: () => known.selector, enumerable: true },
     name: { value: name },
     length: { value: definition.inputs.length },
   });

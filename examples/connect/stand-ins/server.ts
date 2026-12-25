@@ -133,7 +133,7 @@ export const layer = (url: string, knownAs?: `ws://${string}`) => {
       ),
       Layer.provide(Relay.webSocket({ url: knownAs ?? address })),
       Layer.provide(
-        Layer.succeed(Socket.WebSocketConstructor)(
+        Layer.succeed(Transport.WebSocketConstructor)(
           (to) => new WebSocket(to.replace(knownAs ?? address, address)),
         ),
       ),

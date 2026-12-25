@@ -199,6 +199,7 @@ export const firstOf = (
   };
 
   return define("view", first.name, {
+    known: first[TypeId].known,
     inputs,
     outputs: { ...first[TypeId].outputs, decode, encode },
     errors,

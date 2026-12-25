@@ -549,7 +549,7 @@ Option.match(first, {
 Everything in the HTML is public. `Page` is the whole list of what is sent, so a secret has to be
 written there to leave.
 
-- **Read the URL of a node with `Config.Redacted`.** Encoding `Page` with a `Redacted` where it says
+- **Read the URL of a node with `Transport.httpFromEnv`, or as a `Redacted`.** Encoding `Page` with a `Redacted` where it says
   `Schema.String` fails, and no page is sent. Do not write `Schema.Redacted` in `Page`: it is the one
   way to encode the value.
 - **A field that `Page` does not name is not written**, even when the object has it.
