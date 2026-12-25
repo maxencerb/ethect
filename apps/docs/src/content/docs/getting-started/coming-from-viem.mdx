@@ -202,7 +202,7 @@ this table.
 
 | viem or wagmi | ethect |
 | --- | --- |
-| wagmi `createConfig({ chains, transports, connectors })` | four layers, built once: a transport, or [`Transport.chains`](/reference/transport/chains/) for several chains, [`Wallets.browser`](/reference/wallets/#browser), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/). [The setup](/guides/wallet-selection/#the-setup) has them in one file |
+| wagmi `createConfig({ chains, transports, connectors })` | four layers, built once: a transport, or [`Transport.chains`](/reference/transport/chains/) for several chains, [`Wallets.browser`](/reference/wallets/#browser), [`Connection.layer`](/reference/connection/layer/), [`Signer.connected`](/reference/signer/connected/). [The setup](/guides/wallet-selection/#3-wire-it) has them in one file |
 | wagmi `useConnectors`, `injected()` | [`Wallets.changes`](/reference/wallets/#changes): the wallets that announce themselves (EIP-6963) |
 | wagmi `baseAccount()`, and `coinbaseWallet()` for the passkey wallet | [`CoinbaseWallet.wallets`](/reference/coinbase/#wallets), from `@ethect/core/coinbase`: see [Coinbase Wallet with a passkey](/guides/coinbase-wallet/) |
 | wagmi `walletConnect({ projectId, metadata })` | [`WalletConnect.wallets`](/walletconnect/wallets/), of `@ethect/walletconnect`: see [Connect with WalletConnect](/walletconnect/guides/connect/). There is no modal: your page draws the code that [`WalletConnect.code`](/walletconnect/wallets/#code) gives |
@@ -223,7 +223,7 @@ this table.
 | viem `getAddresses` | [`Signer.accounts`](/reference/signer/accounts/) |
 | viem `custom(window.ethereum)` | [`Signer.wallet(provider)`](/reference/signer/wallet/) to sign, [`Transport.eip1193(provider)`](/reference/transport/eip1193/) to read through it: see [Talk to a wallet directly](/rpc/guides/wallets/) |
 | wagmi `useWriteContract`, `useWaitForTransactionReceipt`, `useSendCalls` | `Tx.plan`, `Tx.submit` and `Tx.wait` behind one button: see [A button with steps](/guides/transaction-button/) |
-| wagmi `useReadContract` and the other hooks | none: there is no React package. [A stream becomes state in a few lines](/guides/wallet-selection/#the-setup) |
+| wagmi `useReadContract` and the other hooks | none: there is no React package. [A stream becomes state in a few lines](/guides/wallet-selection/#3-wire-it) |
 
 ## Smart accounts
 

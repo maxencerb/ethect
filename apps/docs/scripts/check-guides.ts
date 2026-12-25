@@ -92,7 +92,6 @@ const NOT_YET = new Set([
   "guides/testing",
   "guides/transaction-button",
   "guides/transports",
-  "guides/wallet-selection",
   "guides/what-wallets-do",
   "guides/your-own-account",
   "rpc/guides/batching",

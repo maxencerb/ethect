@@ -116,7 +116,7 @@ export const starts = [
 export const limits = [
   {
     what: "A React package",
-    so: "The hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#the-setup) of the wallet picker.",
+    so: "The hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#3-wire-it) of the wallet picker.",
   },
   {
     what: "Connectors for the SDK of a wallet",

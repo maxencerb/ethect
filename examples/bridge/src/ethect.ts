@@ -1,5 +1,5 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
-import { type Chain, Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { type Chain, Connection, Transport, Wallets } from "@ethect/core";
 import { ethereum, l2 } from "./chains.ts";
 
 /** A chain at your node, or at its public one: ten seconds of silence are no answer. */
@@ -12,11 +12,14 @@ const Network = Transport.chains([
   at(l2, import.meta.env["VITE_L2_RPC_URL"]),
 ]);
 
-/** The wallets that are installed, and the one of the last visit: a cookie remembers it. */
-const Wallet = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
+/**
+ * The wallets that are installed, and the signer of the one that is connected. A cookie remembers it
+ * for the next visit.
+ */
+const Wallet = Connection.page({ wallets: Wallets.browser });
 
-/** The page has all of these, and signs with the wallet that is connected. */
-const App = Signer.connected().pipe(Layer.provideMerge(Wallet), Layer.provideMerge(Network));
+/** The page has all of these. */
+const App = Layer.merge(Wallet, Network);
 export type Services = Layer.Success<typeof App>;
 
 const runtime = ManagedRuntime.make(App);
