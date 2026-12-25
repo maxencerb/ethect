@@ -90,6 +90,13 @@ export const of: (fields: Tx.Fields, market: Market) => Asked<Fees> = Effect.fnU
 
 const gwei = (wei: bigint) => `${Number(wei) / 1e9} gwei`;
 
+/** Refuses a `fee` above the `limit`. `set`: the program gave it, and can give a lower one. */
+export const tooHigh = (fee: bigint, limit: bigint, set: boolean): SignerError =>
+  new SignerError({
+    reason: { _tag: "FeeTooHigh", fee, limit },
+    message: `A unit of gas takes ${gwei(fee)}, and the limit is ${gwei(limit)}: nothing was signed. ${set ? "Lower the fee" : "Send it later"}, or raise the limit`,
+  });
+
 /**
  * The fees that were picked, with the mark of a key, and under the `limit` of a send.
  *
@@ -119,12 +126,7 @@ export const within = Effect.fnUntraced(function* <A extends Fees, E, R>(
     const pays = own ?? picked.gasPrice ?? 0n;
     let fee = pays > now ? pays : now;
     if (marks) fee = marks({ maxFeePerGas: fee || 1n, maxPriorityFeePerGas: 0n }).maxFeePerGas;
-    if (fee > limit) {
-      return yield* new SignerError({
-        reason: { _tag: "FeeTooHigh", fee, limit },
-        message: `A unit of gas takes ${gwei(fee)}, and the limit is ${gwei(limit)}: nothing was signed. ${fee === own ? "Lower the fee" : "Send it later"}, or raise the limit`,
-      });
-    }
+    if (fee > limit) return yield* tooHigh(fee, limit, fee === own);
     if (cap !== undefined && set.maxFeePerGas === undefined) {
       picked = {
         ...picked,

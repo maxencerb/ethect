@@ -188,6 +188,8 @@ now, it is what the node suggests. A node takes a replacement only for enough mo
   gave the `fees`, you get the refusal: `ReplacementUnderpriced`.
 - **`limit` is the most you pay for a unit of gas**, tip included. A raise that is over it pays the
   limit. When the limit is less than a tenth more, nothing is sent.
+- **`fees` of your own are never lowered.** Above the `limit` they fail with `Signer.Error` `FeeTooHigh`, and
+  nothing is signed.
 - **There is no `limit` unless you give one**, or [`Tx.limit`](/reference/tx/options/#limit) is around it. Ten presses, one after the other, multiply the fees by
   3.25.
 - **A payment under a key keeps its last digits.** They [say which payment it is](/reference/tx/send-once/#two-payments-alike),
@@ -279,7 +281,8 @@ waited for. `Tx.wait` follows what cannot be replaced, too.
 | `Tx.Unsupported` | `Replacement` | `Tx.cancel` alone, when [the account delegates](/reference/tx/submit/#authorizations) in the transaction: it takes two nonces, and an empty one takes one. `Tx.speedUp` can send it again |
 | `Tx.Unsupported` | `Replacement` | the signer in context cannot: a wallet, or [`TestSigner`](/reference/testing/test-signer/) |
 | `Tx.Unsupported` | `InvalidOption` | the `timeout` is no duration. Nothing was asked |
-| [`Signer.Error`](/reference/signer/#failures) | `ReplacementUnderpriced` | a tenth more is over the `limit`, or the node asks for more |
+| [`Signer.Error`](/reference/signer/#failures) | `FeeTooHigh` | the `fees` you gave are above the `limit`, or above that of [`Tx.limit`](/reference/tx/options/#limit). Nothing was signed |
+| `Signer.Error` | `ReplacementUnderpriced` | a tenth more is over the `limit`, or the node asks for more |
 | `Signer.Error` | `InsufficientFunds` | the account cannot pay the new fees |
 | `Signer.Error` | `Unauthorized`, `ChainMismatch` | the signer does not hold the account, or the transport is on another chain |
 | [`Signer.Rejected`](/reference/signer/) | | whoever holds the key said no |

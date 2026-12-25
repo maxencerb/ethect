@@ -63,7 +63,7 @@ export const timeout = (limit: Duration.Input) => said({ timeout: limit });
  * `Tx.send`, `Tx.estimate`, `Tx.speedUp` and `Tx.cancel`. `Signer.signTransaction` inside keeps it too.
  *
  * With a base fee above it nothing is signed, and the send fails with a `Signer.Error` `FeeTooHigh`.
- * So it does for a fee of `fields` that is above it. It says nothing of the amount of gas, of what
+ * So it does for a fee of `fields`, or of the `fees` of a `Tx.speedUp`, that is above it. It says nothing of the amount of gas, of what
  * blobs cost, or of what an L2 charges for its data on Ethereum.
  *
  * It takes a signer that picks its fees here: a key, or a smart account. With a wallet the send fails

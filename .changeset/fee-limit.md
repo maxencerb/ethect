@@ -4,6 +4,12 @@
 
 **A send takes a `limit`: the most it pays for a unit of gas. While gas costs more, nothing is signed.**
 
+**What breaks**
+
+| Before | Now |
+| --- | --- |
+| [`Tx.speedUp(pending, { fees, limit })`](https://ethect.dev/reference/tx/speed-up/#the-fees), and `Tx.cancel`, paid the `limit` when the `fees` were above it | `Signer.Error`, reason `FeeTooHigh`: nothing is signed. Leave out `fees`, and the raise is held under the `limit` |
+
 **New**
 
 - **[`Tx.limit(wei)`](https://ethect.dev/reference/tx/options/#limit)**, and the key `limit` of `Tx.send`, `Tx.submit`, `Tx.sendOnce` and `Tx.estimate`. Piped around a program, it holds for `Tx.speedUp`, `Tx.cancel` and `Signer.signTransaction` inside too.

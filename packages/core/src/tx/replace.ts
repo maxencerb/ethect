@@ -279,8 +279,9 @@ const replacing = (
  * Sends what waits to be mined again, with more fees, at the same nonce: one of the two is mined.
  * What is mined already is left alone.
  *
- * Each fee is an eighth higher, or what the node suggests now if that is more. After a
- * {@link cancel}, it is the cancellation that is sped up.
+ * Each fee is an eighth higher, or what the node suggests now if that is more, and never above the
+ * `limit`. `fees` of your own that are above it fail with a `Signer.Error` `FeeTooHigh`: nothing is
+ * signed. After a {@link cancel}, it is the cancellation that is sped up.
  */
 export const speedUp: <E = never, R = never>(
   pending: Pending,
@@ -299,6 +300,9 @@ export const speedUp: <E = never, R = never>(
  * Sends an empty transaction in the place of what waits to be mined. It is a race: `Tx.wait` of
  * the pending it gives says which one was mined. It gives the receipts of the calls, or fails with
  * `Tx.Dropped`, reason `Cancelled`.
+ *
+ * It pays what a {@link speedUp} pays, under the same `limit`: `fees` above it fail with a
+ * `Signer.Error` `FeeTooHigh`.
  */
 export const cancel: <E = never, R = never>(
   pending: Pending,

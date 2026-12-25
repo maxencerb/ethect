@@ -262,11 +262,15 @@ export interface WaitOptions<
 
 /** What {@link speedUp} and {@link cancel} pay, and how long they may take. */
 export interface ReplaceOptions {
-  /** The most paid for a unit of gas, tip included, in wei. No limit by default. See {@link limit}. */
+  /**
+   * The most paid for a unit of gas, tip included, in wei. No limit by default. A raise that is
+   * picked here is held under it. See {@link limit}.
+   */
   readonly limit?: bigint;
   /**
    * The fees to pay. One that is not given is raised by an eighth. By default both are, and are
-   * what the node suggests when that is more.
+   * what the node suggests when that is more. One that is above the `limit` fails with a
+   * `Signer.Error` `FeeTooHigh`: nothing is signed.
    */
   readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
   /**

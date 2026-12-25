@@ -153,6 +153,37 @@ describe("Tx.limit", { concurrent: true }, () => {
     }).pipe(Tx.limit(limit), Effect.provide(Alice), node.provide);
   });
 
+  it.effect.each([
+    ["speedUp", { maxFeePerGas: 30n * gwei }],
+    ["speedUp", { maxPriorityFeePerGas: 30n * gwei }],
+    ["cancel", { maxFeePerGas: 30n * gwei, maxPriorityFeePerGas: 2n * gwei }],
+    ["cancel", { gasPrice: 30n * gwei }],
+  ] as const)("Tx.%s with fees of its own above it: nothing is signed", ([verb, fees]) => {
+    const node = market();
+    const limit = 25n * gwei;
+    const signed: Array<string> = [];
+    const onSigned = ({ raw }: Signer.Signed) => Effect.sync(() => signed.push(raw));
+    return Effect.gen(function* () {
+      const first = yield* Tx.submit(payment);
+      const refusals = yield* Effect.all([
+        Effect.flip(Tx[verb](first, { fees, limit, onSigned })),
+        Effect.flip(Tx[verb](first, { fees, onSigned }).pipe(Tx.limit(limit))),
+      ]);
+      for (const refusal of refusals) {
+        assert.instanceOf(refusal, Signer.Error);
+        assert.deepStrictEqual(refusal.reason, { _tag: "FeeTooHigh", fee: 30n * gwei, limit });
+        assert.include(refusal.message, "Lower the fee");
+        // the payment is still out
+        assert.isFalse(Tx.isUnsent(refusal));
+      }
+      assert.deepStrictEqual([signed.length, node.taken.length], [0, 1]);
+      // at the limit they are paid, as they are
+      const own = { maxFeePerGas: limit, maxPriorityFeePerGas: 2n * gwei };
+      yield* Tx[verb](first, { fees: own, limit });
+      assert.deepInclude(node.taken[1], { cap: limit, tip: 2n * gwei });
+    }).pipe(Effect.provide(Alice), node.provide);
+  });
+
   it.effect("with the base fee above it, neither an estimate nor a signature is given", () => {
     const node = market();
     return Effect.gen(function* () {

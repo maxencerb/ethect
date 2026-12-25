@@ -7,7 +7,8 @@
  *
  * the fees given       as they are. One that is not is an eighth higher than it was
  * none given           each an eighth higher and 1 wei, or what the node suggests if that is more
- * over the limit       the limit. When it is no tenth more, nothing is sent
+ * one given is over the limit     `FeeTooHigh`: what was given is never changed
+ * one picked here is over it      the limit. When it is no tenth more, nothing is sent
  * ```
  *
  * The mark of a payment under a key stays in the fees that are picked here, `internal/mark.ts`, unless
@@ -16,7 +17,7 @@
 import { Effect } from "effect";
 import * as Mark from "../../internal/mark.ts";
 import { SignerError } from "../../signer/errors.ts";
-import type * as Market from "../../signer/local/fees.ts";
+import * as Market from "../../signer/local/fees.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type { Fields, ReplaceOptions } from "../Tx.ts";
 
@@ -95,6 +96,10 @@ export const raise: (
   else {
     const now = yield* suggested(isLegacy, market);
     next = { cap: most(higher(old.cap), now.cap), tip: most(higher(old.tip), now.tip) };
+  }
+  const own = fees?.maxFeePerGas ?? fees?.gasPrice ?? fees?.maxPriorityFeePerGas;
+  if (limit !== undefined && own !== undefined && own > limit) {
+    return yield* Market.tooHigh(own, limit, true);
   }
   if (limit !== undefined && next.cap > limit) {
     if (limit < lowest(old.cap)) {

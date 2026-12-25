@@ -144,7 +144,7 @@ const whenCheap = (call: Call.Call<unknown, unknown>) =>
 | --- | --- |
 | the node suggests a cap above it | pays the limit at the most, and its tip is not above it |
 | the base fee of the latest block is above it | fails with [`Signer.Error`](/reference/signer/#failures) `FeeTooHigh`, and nothing is signed |
-| a fee in `fields` is above it | the same |
+| a fee in `fields` is above it, or in the `fees` of `Tx.speedUp` and `Tx.cancel` | the same |
 | a transaction with a `gasPrice`, on a chain with no base fee or with `type: "legacy"` | the same when the suggested price is above it: all of a `gasPrice` is paid |
 | a wallet or a [Safe](/reference/safe/signer/) sends | fails with `Tx.Unsupported` `Signing`, and nobody is asked |
 

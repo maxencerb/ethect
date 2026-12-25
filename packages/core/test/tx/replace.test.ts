@@ -1237,7 +1237,14 @@ describe("the fees of a replacement", { concurrent: true }, () => {
     ["a cap given under the tip", was, { fees: { maxFeePerGas: 9n } }, silent, [9n, 9n]],
     ["the tip given", was, { fees: { maxPriorityFeePerGas: 95n } }, silent, [95n, 95n]],
     ["a gas price given, for both", was, { fees: { gasPrice: 99n } }, silent, [99n, 99n]],
-    ["given, and over the limit", was, { fees: { gasPrice: 99n }, limit: 92n }, silent, [92n, 92n]],
+    ["given, and at the limit", was, { fees: { gasPrice: 99n }, limit: 99n }, silent, [99n, 99n]],
+    [
+      "the tip given, and the other one held under the limit",
+      was,
+      { fees: { maxPriorityFeePerGas: 9n }, limit: 89n },
+      silent,
+      [89n, 9n],
+    ],
   ] as const)("%s", ([, old, options, node, [maxFeePerGas, maxPriorityFeePerGas]]) =>
     Effect.gen(function* () {
       const next = yield* raise(old, options, node);
@@ -1253,6 +1260,19 @@ describe("the fees of a replacement", { concurrent: true }, () => {
   ] as const)("of a gas price: %s", ([, options, node, gasPrice]) =>
     Effect.gen(function* () {
       assert.deepStrictEqual(yield* raise({ gasPrice: 80n }, options, node), { gasPrice });
+    }).pipe(onChain(1)),
+  );
+
+  it.effect.each([
+    ["the cap", was, { maxFeePerGas: 99n }],
+    ["the tip", was, { maxPriorityFeePerGas: 99n }],
+    ["the gas price", { gasPrice: 80n }, { gasPrice: 99n }],
+    ["the cap, too low for a node as well", { ...was, maxFeePerGas: 200n }, { maxFeePerGas: 99n }],
+  ] as const)("%s given, over the limit: it is never lowered", ([, old, fees]) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(raise(old, { fees, limit: 92n }, silent));
+      assert(error._tag === "SignerError");
+      assert.deepStrictEqual(error.reason, { _tag: "FeeTooHigh", fee: 99n, limit: 92n });
     }).pipe(onChain(1)),
   );
 
