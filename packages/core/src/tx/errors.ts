@@ -427,6 +427,7 @@ export const isOutcome = <E>(
  * - `Creation`: a deployment, which goes in no batch and takes no capability.
  * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
  *   a wallet sent.
+ * - `Confirmations`: a depth that is no whole number of at least 1. Nothing was waited for either.
  * - `OtherCalls`: other calls were sent under the key of a `Tx.sendOnce`. They are `sent`.
  *
  * `Atomic`, `UpgradeRejected` and `Gas` say "not together": each call may still go alone,
@@ -443,6 +444,7 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
     | { readonly _tag: "Simulation" }
     | { readonly _tag: "Creation" }
     | { readonly _tag: "Replacement" }
+    | { readonly _tag: "Confirmations" }
     | {
         readonly _tag: "OtherCalls";
         /** What was sent under the key: `Tx.wait` takes it. */

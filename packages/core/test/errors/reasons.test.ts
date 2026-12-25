@@ -134,6 +134,7 @@ failure<Tx.Unsupported>(
     Simulation: bare,
     Creation: bare,
     Replacement: bare,
+    Confirmations: bare,
     OtherCalls: [[{ sent: batch }]],
   },
   Err.schema(Tx.Unsupported),

@@ -1121,15 +1121,42 @@ describe("Tx.wait: when it looks", { concurrent: true }, () => {
     }),
   );
 
-  it.effect("a number of confirmations below one is one: a receipt is enough", () =>
-    Effect.gen(function* () {
-      const node = scriptedNode();
-      node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
-      for (const confirmations of [0, -3, Number.NaN]) {
-        const got = yield* Tx.wait(A, { confirmations }).pipe(node.provide);
-        assert.strictEqual(got.transactionHash, A);
-      }
-    }),
+  it.effect.each([0, -3, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    "%s confirmations are none: nothing is asked, signed or written",
+    (confirmations) =>
+      Effect.gen(function* () {
+        const node = scriptedNode();
+        node.state.receipts.set(A, receipt(A, node.chain.wireAt()));
+        const writes: Array<string> = [];
+        const once = Tx.Once.make({
+          claim: (key) => Effect.sync(() => void writes.push(key)),
+          swap: () => Effect.succeed(true),
+        });
+        // a signer that is asked nothing: it has no answer
+        const signer = scripted({});
+        const call = { to: bob, value: 1n };
+        const pending: Tx.Transactions = {
+          _tag: "Transactions",
+          hashes: [A],
+          from: alice,
+          chainId: 1,
+        };
+        const refused = yield* Effect.all([
+          Effect.flip(Tx.wait(A, { confirmations })),
+          Effect.flip(Tx.wait(pending, { confirmations })),
+          Effect.flip(Tx.wait(pending).pipe(Tx.confirmations(confirmations))),
+          Effect.flip(Tx.send(call, { confirmations })),
+          Effect.flip(Tx.send(call).pipe(Tx.confirmations(confirmations))),
+          Effect.flip(Tx.sendOnce(call, { key: "a", confirmations })),
+        ]).pipe(node.provide, signer.provide, Effect.provide(once));
+        for (const error of refused) {
+          assert(error._tag === "TxUnsupported");
+          assert.deepStrictEqual(error.reason, { _tag: "Confirmations" });
+          assert.include(error.message, String(confirmations));
+        }
+        assert.deepStrictEqual([node.asked, writes], [[], []]);
+        assert.lengthOf(signer.asked.submits, 0);
+      }),
   );
 
   it.effect('a node that has no "finalized" block yet: the wait goes on until it has', () =>

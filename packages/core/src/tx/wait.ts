@@ -50,12 +50,13 @@ import { Sender } from "../signer/service.ts";
 import type { TransportUnknownChain } from "../transport/unknownChain.ts";
 import type * as Transport from "../transport/service.ts";
 import { type Known, type Source, reverted } from "./declared.ts";
-import { changed, TxDropped, TxLost, type TxReverted } from "./errors.ts";
+import { changed, TxDropped, TxLost, type TxReverted, type TxUnsupported } from "./errors.ts";
 import { limited, timedOut } from "./limited.ts";
 import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
 import { isCalls } from "./plan.ts";
 import type { Handle, Pending, Reverts, Sendable, Transactions, WaitOptions } from "./Tx.ts";
+import { checkedDepth } from "./wait/depth.ts";
 import { type Ended, follow } from "./wait/follow.ts";
 import { isLongPast, placeOf } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
@@ -473,6 +474,7 @@ export const wait: {
     | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
     | TxDropped
     | TxLost
+    | TxUnsupported
     | Transport.Error,
     Transport.Transport
   >;
@@ -487,6 +489,7 @@ export const wait: {
     | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
     | TxDropped
     | TxLost
+    | TxUnsupported
     | TransportUnknownChain
     | Transport.Error,
     Transport.Transport
@@ -502,6 +505,7 @@ export const wait: {
     | TxReverted<InstanceType<Errors[number]> | Reverts<Calls>>
     | TxDropped
     | TxLost
+    | TxUnsupported
     | TransportUnknownChain
     | SignerError
     | Transport.Error,
@@ -512,7 +516,13 @@ export const wait: {
     pending: Pending,
   ): Effect.Effect<
     ReadonlyArray<Receipt.Receipt>,
-    TxReverted<never> | TxDropped | TxLost | TransportUnknownChain | SignerError | Transport.Error,
+    | TxReverted<never>
+    | TxDropped
+    | TxLost
+    | TxUnsupported
+    | TransportUnknownChain
+    | SignerError
+    | Transport.Error,
     Sender | Transport.Transport
   >;
 } = (pending: Hash.Hash | Pending, given: Options = {}): Effect.Effect<any, any, any> =>
@@ -526,16 +536,18 @@ export const wait: {
         onChain(pending.chainId, "What was submitted", "wait for it"),
         settled(pending, source, options),
       );
-      return limited(waiting, options.timeout, ({ receipts }) =>
+      const waited = limited(waiting, options.timeout, ({ receipts }) =>
         Effect.fail(timedOut({ left: pending, receipts })),
       );
+      return Effect.andThen(checkedDepth(options.confirmations), waited);
     }
     // A hash from anywhere: one transaction, which is no call of a list, and on no chain it says.
     const waiting = follow([{ hash: pending }], options.confirmations).pipe(
       Effect.flatMap((ended) => judged(ended, source, () => ({}))),
       Effect.map(([receipt]) => receipt),
     );
-    return limited(waiting, options.timeout, ({ receipts }) =>
+    const waited = limited(waiting, options.timeout, ({ receipts }) =>
       Effect.fail(new TxLost({ reason: { _tag: "TimedOut" }, transaction: pending, receipts })),
     );
+    return Effect.andThen(checkedDepth(options.confirmations), waited);
   });

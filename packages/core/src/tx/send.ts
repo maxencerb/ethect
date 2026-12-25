@@ -52,6 +52,7 @@ import type {
   Step,
 } from "./Tx.ts";
 import { settled } from "./wait.ts";
+import { checkedDepth } from "./wait/depth.ts";
 
 /** The options of a send, whatever its `onSigned` fails with and needs. */
 type Asked = SendOptions & OnSigned<unknown, any>;
@@ -271,6 +272,7 @@ export const send: <
   given?: Asked,
 ): Effect.fn.Return<any, unknown, Needs> {
   const options: Asked = merge(yield* Options, given);
+  yield* checkedDepth(options.confirmations);
   const at: At = { step: undefined, first: 0, receipts: [] };
   const sending = limited(run(options, input, at), options.timeout, (reached) => {
     const { step, first, receipts } = at;

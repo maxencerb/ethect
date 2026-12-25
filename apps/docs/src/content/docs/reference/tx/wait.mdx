@@ -222,12 +222,12 @@ const outcome = (pending: Tx.Pending) =>
 
 ## Returns
 
-`Effect<Receipt, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.Error, Transport>` for a hash.
+`Effect<Receipt, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.Error, Transport>` for a hash.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Transport.Error, Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Transport.Error, Transport>`
 for a `Tx.Transactions`.
 
-`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
+`Effect<ReadonlyArray<Receipt>, Tx.Reverted<E> | Tx.Dropped | Tx.Lost | Tx.Unsupported | Transport.UnknownChain | Signer.Error | Transport.Error, Sender | Transport>`
 for a `Tx.Pending`, which may be a handle.
 
 The [receipts](/rpc/types/receipt/), all of transactions that succeeded. `E` is the errors
@@ -250,8 +250,11 @@ How deep the transactions must be.
 
 | Value | Deep enough when |
 | --- | --- |
-| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1`, or less, is any block |
+| a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1` is any block |
 | `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
+
+A number that is no whole number of at least 1 fails with a
+[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Confirmations`, before anything is asked.
 
 ### options.timeout (optional)
 

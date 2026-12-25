@@ -61,6 +61,7 @@ import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
 import type { Failure, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
 import { settled } from "./wait.ts";
+import { checkedDepth } from "./wait/depth.ts";
 import { knownOf } from "./wait/known.ts";
 
 type Service = Once["Service"];
@@ -380,6 +381,7 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
   const once = yield* Once;
   const { timeout, ...options } = merge<SendOnceOptions>(yield* Options, given);
   const { key } = options;
+  yield* checkedDepth(options.confirmations);
   const left = yield* leftOf(timeout);
   const contents = yield* Kept.contentsOf(calls);
   const sent = yield* alone(once, { ...options, left, contents }, input);

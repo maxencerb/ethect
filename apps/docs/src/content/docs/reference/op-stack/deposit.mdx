@@ -217,10 +217,10 @@ export const carry = (receipt: Tx.Receipt) =>
 
 ## wait
 
-- **Type:** `(deposits: Tx.Transactions, options?: Tx.WaitOptions) => Effect<ReadonlyArray<Receipt>, Tx.Reverted | Deposit.Missing | Deposit.Undelivered | Transport.UnknownChain | Transport.Error, Transport>`
+- **Type:** `(deposits: Tx.Transactions, options?: Tx.WaitOptions) => Effect<ReadonlyArray<Receipt>, Tx.Reverted | Deposit.Missing | Deposit.Undelivered | Tx.Unsupported | Transport.UnknownChain | Transport.Error, Transport>`
 
 Waits for the deposits to be in a block of the L2, and gives their receipts. The options are
-those of [`Tx.wait`](/reference/tx/wait/#parameters): `confirmations` and `errors`.
+those of [`Tx.wait`](/reference/tx/wait/#parameters).
 
 It works as `Tx.wait`, and never fails with `TxDropped` nor `TxLost`: a deposit is in a block of
 Ethereum, so the L2 includes it, however long its node says nothing of the hash.
