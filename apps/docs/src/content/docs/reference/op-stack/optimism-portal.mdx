@@ -8,7 +8,7 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 The contract on Ethereum where the deposits of an OP Stack chain go in and its withdrawals come
 out. Each chain has its own, at `chain.opStack.portal`.
 
-```ts {9-13}
+```ts
 import { Effect } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -106,7 +106,7 @@ an older portal, for instance.
 The classes and the types are in the module of the contract:
 `import * as OptimismPortal from "@ethect/core/op-stack/OptimismPortal"`.
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import { type Address, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";

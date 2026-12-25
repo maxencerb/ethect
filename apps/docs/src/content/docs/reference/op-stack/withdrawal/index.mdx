@@ -9,7 +9,7 @@ Ether, ERC-20 tokens and calls, from a chain of the OP Stack to Ethereum. A with
 transactions over several days. Between them you keep a `Withdrawal`, which is plain data. The last
 two are sent on Ethereum, and their gas is paid there.
 
-```ts {9,11,17}
+```ts
 import { Effect } from "effect";
 import { type Address, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -97,7 +97,7 @@ minted the token and burns it, so it needs no allowance.
 How long the withdrawals of `chain` take, for a page that says it before one is started. It is read
 on Ethereum, in the portal and in its last five claims.
 
-```ts {8}
+```ts
 import { Duration, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -149,7 +149,7 @@ export const find = (hash: Hash.Hash) =>
 What a withdrawal moves. No node is asked. The `sender`, the `target` and the `value` of a token's
 withdrawal say nothing of the token: it is a call inside the call, which this reads.
 
-```ts {9,13}
+```ts
 import type { Address } from "@ethect/core";
 import { Withdrawal } from "@ethect/core/op-stack";
 
@@ -201,7 +201,7 @@ The call that finalises a withdrawal, for Ethereum. `proof` is the one of a
 Anyone can send it, with the proof of anyone. What it gives goes to the target of the
 withdrawal.
 
-```ts {8-12}
+```ts
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import { Withdrawal } from "@ethect/core/op-stack";
@@ -229,7 +229,7 @@ says `"Ether"` for the first two rows.
 | a token, or ether sent over the bridge | [`undelivered`](/reference/op-stack/withdrawal/status/#undelivered) of a `Finalized` status. The event says `success: true` | [`Withdrawal.retry`](#retry) hands it over |
 | a message to the portal, or to the messenger of Ethereum | `success: false` in the event | nothing makes the call again, and its ether is lost |
 
-```ts {14,16-17}
+```ts
 import { Effect } from "effect";
 import { Ev, Transport, type Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -260,7 +260,7 @@ over the bridge. It takes the [`undelivered`](/reference/op-stack/withdrawal/sta
 `Finalized` status. No node is asked. Anyone can send the call, and what it gives goes to who the
 withdrawal was for.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -319,7 +319,7 @@ one whose call was edited: `hash` is computed again, and has to be the same.
 The schema of a withdrawal, for a field of data of your own. Encoded, a `bigint` is a hex
 quantity and an address is in its EIP-55 form.
 
-```ts {5-8,11}
+```ts
 import { Schema } from "effect";
 import { Withdrawal } from "@ethect/core/op-stack";
 

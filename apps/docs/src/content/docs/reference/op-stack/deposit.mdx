@@ -9,7 +9,7 @@ Ether, ERC-20 tokens and calls, from Ethereum to a chain of the OP Stack. Each i
 [`Tx.send`](/reference/tx/send/) takes on Ethereum. The receipt says which transaction of the L2
 it becomes.
 
-```ts {9-11,13}
+```ts
 import { Effect } from "effect";
 import { type Address, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
@@ -62,7 +62,7 @@ sent to the wrong one is lost.
 
 With `data`, the deposit is a call made on the L2. Its options are a `Deposit.Message`.
 
-```ts {8-10}
+```ts
 import { type Address, type Hex, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Deposit } from "@ethect/core/op-stack";
@@ -184,7 +184,7 @@ once they are there. No node is asked.
 An L2 derives them itself, so a page rarely needs them. A local chain that plays the L2 does. It is
 given the bytes, as an anvil started with `--network optimism` takes them:
 
-```ts {8-10}
+```ts
 import { Effect } from "effect";
 import type { Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -229,7 +229,7 @@ succeeded there. The bridge on Ethereum still holds the token, and the messenger
 for as long as it takes. `TransportUnknownChain` is of the program, which waits on another chain
 than the L2: no loop ends it.
 
-```ts {8-13}
+```ts
 import { Effect, Schedule } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -263,7 +263,7 @@ The call that asks again for what the L2 did not give, for the L2: a token, or e
 bridge. It takes the failure of [`Deposit.wait`](#wait), and reads on the L2 the transaction that
 failed. Anyone can send the call, and what it gives goes to who the deposit was for.
 
-```ts {10-11}
+```ts
 import { Effect } from "effect";
 import { Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";

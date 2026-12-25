@@ -10,7 +10,7 @@ step needs, or when to come back.
 
 ## Usage
 
-```ts {37}
+```ts
 import { DateTime, Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -121,7 +121,7 @@ Nothing says that it is true until it is settled, and
 | --- | --- | --- |
 | `index` | `bigint` | its place in the list of the factory |
 | `address` | `Address` | the contract of the game |
-| `type` | `number` | its kind. It changes when a chain moves to another proof system |
+| `type` | `number` | its kind. It changes when a chain moves to another proof system, and the games of a list can then be of two |
 | `root` | `Hash` | the state it claims for the chain of the withdrawal |
 | `at` | `{ _tag: "Block", number }` or `{ _tag: "Timestamp", timestamp }` | what the claim is about: a block of the L2, or its last block at a time |
 | `finalizableAt` (optional) | `DateTime.Utc` | when a withdrawal proved now with it could be finalised, if nobody disputes it. Absent during a dispute |
@@ -177,9 +177,10 @@ The status as a stream: the first one, then each that differs from the one befor
 `Finalized`. It asks again every minute, or at each `interval`. `submitter` is the one of `status`.
 
 `readAt` moves with the clock and, on OP Mainnet, so does the `finalizableAt` of a game. That alone
-is no new status: `ReadyToProve` comes once, and again when the games change.
+is no new status: `ReadyToProve` comes once, and again when the games change. A new `until` is one:
+once a game should be settled and is not, it moves at each interval.
 
-```ts {11}
+```ts
 import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { optimism } from "@ethect/core/chains";
@@ -216,6 +217,9 @@ stays where it is. A server repeats [a visit](/reference/op-stack/withdrawal/#af
 - **Somebody has to settle the game** once its time is over. Whoever runs the chain does, and
   anyone can. Until then the status stays `ChallengePeriod`, and `until` moves on with the clock.
 - **The clock is the one of Ethereum**: the time of its last block, which is `readAt`.
+- **A `Finalized` that was just read can be undone** by a reorganization of Ethereum, as any last
+  block. `Withdrawal.status(withdrawal).pipe(Call.block("finalized"))` reads it 15 to 20 minutes
+  behind, where nothing is undone.
 
 ## Errors
 
