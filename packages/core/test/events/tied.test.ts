@@ -3,6 +3,7 @@ import { Effect, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
+import { cases } from "../harness/night.ts";
 import * as MockNode from "./mockNode.ts";
 import { onChain, random, storing } from "./store.ts";
 import { it, noting, over, poll, until } from "./unit.ts";
@@ -91,7 +92,7 @@ describe("the pages are tied to each other", () => {
 
   it.effect("reorgs at any moment of a backfill leave no log of a dead chain, and lose none", () =>
     Effect.gen(function* () {
-      for (let seed = 1; seed <= 100; seed++) {
+      for (let seed = 1; seed <= cases({ day: 100, night: 1_000 }); seed++) {
         const draw = random(seed);
         const node = MockNode.make({ length: 1 });
         const length = 20 + Math.floor(draw() * 20);
@@ -136,7 +137,7 @@ describe("the pages are tied to each other", () => {
 
   it.effect("nodes a few blocks apart behind one URL lose no log, and end no stream", () =>
     Effect.gen(function* () {
-      for (let seed = 1; seed <= 20; seed++) {
+      for (let seed = 1; seed <= cases({ day: 20, night: 300 }); seed++) {
         const draw = random(seed);
         const node = MockNode.make({ length: 1 });
         for (let block = 1; block <= 20; block++) node.emit();

@@ -4,6 +4,7 @@ import { Block, Ev, RpcError, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as Gateway from "./gateway.ts";
+import { cases } from "../harness/night.ts";
 import * as MockNode from "./mockNode.ts";
 import { allOf, random, wrongIn } from "./store.ts";
 import { inMemory, it, noting, over, poll } from "./unit.ts";
@@ -73,10 +74,11 @@ const run = (
  * How many blocks each node is behind. With 8 blocks read by their hash, and not 16, a
  * subscription loses events in seeds 61 and 96 of the last ones.
  */
+const some = Array.from({ length: cases({ day: 7, night: 150 }) }, (_, index) => 1 + index);
 const gateways = [
-  { lags: [0, 1, 2], seeds: [1, 2, 3, 4, 5, 6, 7, 8] },
-  { lags: [0, 2, 5], seeds: [1, 2, 3, 4, 5, 6, 7, 8] },
-  { lags: [0, 3, 8], seeds: [1, 2, 3, 4, 5, 6, 61, 96] },
+  { lags: [0, 1, 2], seeds: some },
+  { lags: [0, 2, 5], seeds: some },
+  { lags: [0, 3, 8], seeds: [...new Set([...some, 61, 96])] },
 ];
 
 describe("Ev.watch over nodes a few blocks apart behind one URL", () => {

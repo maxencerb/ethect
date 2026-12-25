@@ -3,6 +3,7 @@ import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Ev, Transport } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
+import { cases } from "../harness/night.ts";
 import * as MockNode from "./mockNode.ts";
 import { onChain, random, storing } from "./store.ts";
 import { inMemory, it, over } from "./unit.ts";
@@ -134,8 +135,8 @@ describe("an indexer behind a gateway whose nodes are up to five seconds apart",
   it.effect("saves every log of the chain once, over reorgs, crashes and late saves", () =>
     Effect.gen(function* () {
       // The first four lose logs when what a deep reorg replaced is read again by number.
-      const seeds = [152, 228, 416, 429, ...Array.from({ length: 26 }, (_, index) => 1 + index)];
-      for (const seed of seeds) {
+      const some = Array.from({ length: cases({ day: 26, night: 500 }) }, (_, index) => 1 + index);
+      for (const seed of new Set([152, 228, 416, 429, ...some])) {
         const { saved, chain } = yield* run(seed).pipe(inMemory);
         assert.deepStrictEqual(saved, chain, `seed ${seed}`);
       }
