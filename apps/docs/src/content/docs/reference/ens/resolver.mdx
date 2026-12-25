@@ -10,7 +10,7 @@ one, [`Ens.records`](/reference/ens/records/) gives the calls.
 
 ## Usage
 
-```ts {9}
+```ts
 import { Effect, Layer, Option } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -30,7 +30,7 @@ const found = await Effect.gen(function* () {
 A resolver keeps more than text and one address: a content hash, an address per chain. Write
 its function, and give it the name as the resolver takes it.
 
-```ts {5-7,14-15}
+```ts
 import { Effect, Option } from "effect";
 import { Abi, type Hex, Tx } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";

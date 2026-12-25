@@ -1,6 +1,6 @@
 /**
- * ENS names: a name to an address and back, text records and avatars, through
- * the Universal Resolver.
+ * ENS names, read and changed: a name to an address and back, text records and avatars, through
+ * the Universal Resolver, and the calls that write them.
  */
 import { Context, Effect, Layer, type Option } from "effect";
 import * as Call from "../call/Call.ts";
@@ -133,15 +133,20 @@ export const namehash = (name: string): Effect.Effect<Hex.Hex, EnsError> =>
 
 /**
  * ENS through its Universal Resolver, on the chain of the transport it is given.
- * Offchain names and avatars are fetched with the `fetch` of the platform. Its
- * reads go through the `Call.Reader` it is built with (`Transport.layer` gives
- * one), at the latest block: the read options piped around a lookup do not
- * reach them.
+ *
+ * **A lookup also asks the servers a name points to**, with the `fetch` of the platform: a name
+ * such as `jesse.base.eth` keeps its records on a server its owner chose, and an avatar can be on
+ * another. Each sees the name asked for and the IP address. `hosts` names the only ones to ask.
+ *
+ * Its reads go through the `Call.Reader` it is built with (`Transport.layer` gives one), at the
+ * latest block: the read options piped around a lookup do not reach them.
  *
  * ```text
  * service   needs Transport and Call.Reader; gives Ens
  * RPC       eth_call to the Universal Resolver, through the reader. An NFT avatar: also
  *           eth_chainId, and the token's URI read the same way
+ * HTTP      a GET or a POST to the gateway an offchain name is kept on, and a GET of the
+ *           metadata of an NFT avatar
  * ```
  */
 export const layer = (

@@ -1,50 +1,91 @@
 ---
 title: ENS names (Ens)
-description: ENS names, from the @ethect/core/ens entry point. A name to an address and back, text records and avatars, and the calls that write a record.
+description: Read an ENS name and change it. A name to an address and back, text records and avatars, and the calls that write them.
 ---
 
-ENS names: a name to an address and back, text records and avatars, and the calls that
-[write a record](/reference/ens/records/). The import is `@ethect/core/ens`, an entry point of its
-own. [The layer](/reference/ens/layer/) takes a transport of its own, to a mainnet node: ENS lives
-on mainnet, whatever chain your app reads.
-A lookup that finds nothing gives `Option.none`: it is not a failure.
+A name such as `alice.eth` points to an address, and keeps records beside it: a site, an avatar, an
+account on another service. A name is read by anyone, and changed by the accounts its resolver
+allows. The import is `@ethect/core/ens`, an entry point of its own.
 
-```ts {7}
+### Read a name
+
+| To know | Call | Gives |
+| --- | --- | --- |
+| the address a name points to | [`Ens.address(name)`](/reference/ens/address/) | `Option<Address>` |
+| the name of an address, checked to point back | [`Ens.name(address)`](/reference/ens/name/) | `Option<string>` |
+| a text record: `url`, `com.github` | [`Ens.text(name, key)`](/reference/ens/text/) | `Option<string>` |
+| the avatar, as a URL an image loads | [`Ens.avatar(name)`](/reference/ens/avatar/) | `Option<string>` |
+
+### Change a name
+
+| To | Call | Gives |
+| --- | --- | --- |
+| write a text record | [`records.setText(key, value)`](/reference/ens/records/) | a call, for `Tx.send` |
+| change the address it points to | [`records.setAddress(address)`](/reference/ens/records/) | a call, for `Tx.send` |
+| write a record of another kind | [`Ens.resolver(name)`](/reference/ens/resolver/) | the contract that keeps the records |
+
+`records` is what [`Ens.records(name)`](/reference/ens/records/) gives. A name is registered, renewed and
+given a resolver in the ENS app, not here.
+
+### The rest
+
+| Export | Is |
+| --- | --- |
+| [`Ens.layer(options?)`](/reference/ens/layer/) | what every function above runs with, but for the next two |
+| [`Ens.normalize(name)`](/reference/ens/normalize/) | the one spelling of a name |
+| [`Ens.namehash(name)`](/reference/ens/normalize/#namehash) | the hash the contracts of ENSv1 know a name by |
+| [`Ens.Error`](#failures) | what each of them fails with: a name that cannot be asked about, a resolver that misbehaves, a gateway that fails |
+| [`Ens.EACUnauthorizedAccountRoles`](/reference/ens/records/#eacunauthorizedaccountroles) | what a resolver of ENSv2 reverts with when the account may not write |
+| [`Ens.Ens`](#the-service) | the service, for a test or another naming system |
+
+## Read
+
+ENS lives on Ethereum, whatever chain your app reads: the names get a node of their own. A lookup
+that finds nothing gives `Option.none`, which is no failure.
+
+```ts
 import { Effect, Layer, Option } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-// A mainnet node, for the names alone.
 const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
 
 const program = Effect.gen(function* () {
-  const address = yield* Ens.address("vitalik.eth"); // Option<Address>
+  const address = yield* Ens.address("vitalik.eth");
   if (Option.isNone(address)) return "no address";
-  // Option<string>, checked to point back
-  const name = yield* Ens.name(address.value);
   const url = yield* Ens.text("vitalik.eth", "url");
-  const avatar = yield* Ens.avatar("vitalik.eth"); // a URL an <img> can load
-  return { address: address.value, name, url, avatar };
+  const avatar = yield* Ens.avatar("vitalik.eth");
+  return { address: address.value, url, avatar };
 });
 
 const found = await program.pipe(Effect.provide(Names), Effect.runPromise);
 ```
 
-| Export | Kind | Description |
-| --- | --- | --- |
-| [`Ens.layer(options?)`](/reference/ens/layer/) | layer | ENS through its Universal Resolver, on the chain of the transport it is given. It needs the transport and a reader, which [`Transport.layer`](/reference/transport/layer/) gives. |
-| [`Ens.address(name, options?)`](/reference/ens/address/) | function | The address a name points to. |
-| [`Ens.name(address, options?)`](/reference/ens/name/) | function | The primary name of an address, checked to point back to it. |
-| [`Ens.text(name, key)`](/reference/ens/text/) | function | A text record of a name. |
-| [`Ens.avatar(name)`](/reference/ens/avatar/) | function | The avatar of a name, as a URL. |
-| [`Ens.records(name)`](/reference/ens/records/) | function | The calls that write the records of a name, `Ens.Records`, for `Tx.send`. |
-| [`Ens.resolver(name)`](/reference/ens/resolver/) | function | The resolver of a name, `Ens.Resolver`: its address, and how it takes a record. |
-| [`Ens.normalize(name)`](/reference/ens/normalize/) | function | The one spelling of a name. |
-| [`Ens.namehash(name)`](/reference/ens/normalize/#namehash) | function | The node of a name: the hash the contracts of ENSv1 know it by. |
-| [`Ens.EACUnauthorizedAccountRoles`](/reference/ens/records/#eacunauthorizedaccountroles) | error | What a resolver of ENSv2 reverts with when the account may not write. |
-| [`Ens.Ens`](#the-service) | service | A naming system: the four lookups, and the resolver of a name. |
-| [`Ens.Error`](#failures) | error | A name that cannot be asked about, a resolver that misbehaves, or a gateway that fails. |
+**A lookup can ask other servers than your node.** A name may keep its records on a server its owner
+chose, and the lookup asks it: see [offchain names](#offchain-names). [`hosts`](#only-some-gateways)
+names the only ones to ask.
+
+## Change
+
+A record is changed by a transaction on Ethereum, signed by an account that manages the name.
+
+```ts
+import { Effect, Layer } from "effect";
+import { Signer, Transport, Tx } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+
+const App = Layer.merge(
+  Ens.layer(),
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+).pipe(Layer.provideMerge(Transport.layer(mainnet)));
+
+const receipt = await Effect.gen(function* () {
+  const records = yield* Ens.records("alice.eth");
+  return yield* Tx.send(records.setText("url", "https://alice.example"));
+}).pipe(Effect.provide(App), Effect.runPromise);
+```
 
 ## A name is normalised first
 
@@ -100,7 +141,7 @@ well have an address.
 
 `Ens.Error` is a tagged error: its `_tag` is `"EnsError"`, and the tag of its `reason` says which kind.
 
-```ts {7-18}
+```ts
 import { Effect, Option } from "effect";
 import { Ens } from "@ethect/core/ens";
 
@@ -185,7 +226,7 @@ And it is bounded:
 
 `hosts` names the only servers that are asked, for the names and for the metadata of an NFT avatar.
 
-```ts {7}
+```ts
 import { Layer } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -223,7 +264,7 @@ the module itself later, when somebody types a name, with
 `Ens.Ens` is a service with the four lookups, and the resolver of a name. `Ens.layer` provides
 ENS. A test, or another naming system, provides its own.
 
-```ts {6-15}
+```ts
 import { Effect, Layer, Option } from "effect";
 import { Address } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";

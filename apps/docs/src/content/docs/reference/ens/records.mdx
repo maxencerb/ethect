@@ -13,7 +13,7 @@ A content hash, or an address on another chain, is written
 
 ## Usage
 
-```ts {15}
+```ts
 import { Effect, Layer } from "effect";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -39,7 +39,7 @@ The examples below leave the layers out.
 A list of calls is sent as one list: [one signature or several](/reference/tx/send/#several-calls),
 as the signer can.
 
-```ts {7-11}
+```ts
 import { Effect } from "effect";
 import { Signer, Tx } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
@@ -60,7 +60,7 @@ With a key, `Tx.send` finds out before it sends anything. In front of a wallet, 
 [`Tx.simulate`](/reference/tx/simulate/) on the calls first. A resolver of ENSv2 says why it
 refuses, one of ENSv1 does not.
 
-```ts {8-12}
+```ts
 import { Effect } from "effect";
 import { Tx } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
