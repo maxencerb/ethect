@@ -17,6 +17,7 @@ import { Token } from "../contract/definitions.ts";
 import { setup } from "../erc4337/kit.ts";
 import { sponsor } from "../erc4337/sponsor.ts";
 import * as Leased from "../harness/leased.ts";
+import * as Transports from "../harness/transports.ts";
 import { programs } from "../harness/page.ts";
 import { sendNow } from "../tx/kit.ts";
 
@@ -25,7 +26,7 @@ export const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA029
 export const SHOP = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
 const Node = Leased.layer({ args: ["--chain-id", String(base.id)] });
-const Base = AnvilNode.http(base).pipe(Layer.provideMerge(Node));
+const Base = Transports.http(base).pipe(Layer.provideMerge(Node));
 /** An anvil that is Base, a bundler that sends at once, and the passkeys of a person. */
 export const World = Layer.merge(TestBundler.layer(), TestPasskey.layer()).pipe(
   Layer.provideMerge(Base),

@@ -401,10 +401,7 @@ anvil("a local signer signs a transaction", (it) => {
   );
 });
 
-/** The pauses between two looks are short, and the 2 s a look may take stay as they are. */
-const looking: typeof anvil = (name, suite) => anvil(name, suite, { longest: 1_000 });
-
-looking("Signer.signTransaction looks before it signs, as Tx.submit does", (it) => {
+anvil("Signer.signTransaction looks before it signs, as Tx.submit does", (it) => {
   const NOWHERE = `0x${"9b".repeat(20)}` as Address.Address;
   const transfer = { to: NOWHERE, data: Token.transfer(bob.address, 5n) };
 

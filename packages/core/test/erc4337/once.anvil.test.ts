@@ -24,6 +24,7 @@ import { fromLayer } from "../../src/transport/connector.ts";
 import { Token } from "../contract/definitions.ts";
 import { hurriedAnvil as anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
+import { jump } from "../harness/hurry.ts";
 import {
   aheadOfTime,
   aLook,
@@ -44,7 +45,6 @@ import {
   deployed,
   funded,
   giving,
-  hurried,
   key,
   Mine,
   overOnce,
@@ -182,7 +182,7 @@ anvil("A payment is made once", (it) => {
       );
       yield* Effect.gen(function* () {
         const me = yield* funded;
-        const handle = yield* hurried(Tx.submit(giving(token, me)));
+        const handle = yield* jump(Tx.submit(giving(token, me)));
         yield* TestBundler.bundle;
         yield* Tx.wait(handle);
       }).pipe(Effect.provide([Mine(), layer]), losing);
@@ -222,7 +222,6 @@ anvil("A payment is made once", (it) => {
       Effect.gen(function* () {
         const { token } = yield* setup;
         const node = yield* Transport.Transport;
-        const clock = yield* Clock.Clock;
         const { operations, provide } = recorded();
         const { said, layer } = warnings();
         yield* Effect.gen(function* () {
@@ -231,11 +230,7 @@ anvil("A payment is made once", (it) => {
           const other = Tx.send(Token(token).transfer(bob, 1n)).pipe(
             Effect.provide(Owned()),
             Effect.provideService(Transport.Transport, node),
-            // on the clock of the payment, the pauses of this wait would use up its two minutes
-            Effect.provideService(Clock.Clock, clock),
             Effect.orDie,
-            // that clock is hurried: the time of the answer may be over before this one is mined
-            Effect.uninterruptible,
           );
           let sent = 0;
           const overtaken = between((request) => (method, params) => {
@@ -245,7 +240,7 @@ anvil("A payment is made once", (it) => {
             if (sent > 1) return answered(-32500, "AA25 invalid account nonce");
             return request(method, params).pipe(Effect.andThen(other), Effect.andThen(silence));
           });
-          const pending = yield* hurried(Tx.submit(Token(token).transfer(bob, 4n))).pipe(
+          const pending = yield* jump(Tx.submit(Token(token).transfer(bob, 4n))).pipe(
             Effect.provide(Mine()),
             provide,
             overtaken,
@@ -291,7 +286,7 @@ anvil("A payment is made once", (it) => {
         const { said, layer } = warnings();
         yield* Effect.gen(function* () {
           const { pay } = yield* ready(token);
-          const pending = yield* hurried(Tx.submit(pay));
+          const pending = yield* jump(Tx.submit(pay));
           assert.strictEqual((yield* Tx.wait(pending)).length, 1);
           assert(pending._tag === "Handle");
           assert.strictEqual(said.length, 1);
@@ -318,7 +313,7 @@ anvil("A payment is made once", (it) => {
       const { said, layer } = warnings();
       yield* Effect.gen(function* () {
         const { pay } = yield* ready(token);
-        const [pending, took] = yield* hurried(
+        const [pending, took] = yield* jump(
           Effect.gen(function* () {
             const start = yield* Clock.currentTimeMillis;
             const pending = yield* Tx.submit(pay);
@@ -361,7 +356,7 @@ anvil("A payment is made once", (it) => {
           const deployed = yield* Tx.submit(giving(token, me, 0n));
           yield* TestBundler.bundle;
           yield* Tx.wait(deployed);
-          const pending = yield* hurried(Tx.submit(Token(token).transfer(bob, 4n)));
+          const pending = yield* jump(Tx.submit(Token(token).transfer(bob, 4n)));
           assert.strictEqual(sent, 3);
           assert.strictEqual(yield* statusOf(pending), "Pending");
           yield* TestBundler.bundle;
@@ -410,7 +405,7 @@ anvil("A payment is made once", (it) => {
       });
       yield* Effect.gen(function* () {
         const { pay } = yield* ready(token);
-        const pending = yield* hurried(Tx.submit(pay));
+        const pending = yield* jump(Tx.submit(pay));
         // nobody has it, and nobody can say so: it stays pending, and is not signed again
         assert.strictEqual(yield* statusOf(pending), "Pending");
         assert.strictEqual(sent, 3);
@@ -433,7 +428,7 @@ anvil("A payment is made once", (it) => {
         });
         yield* Effect.gen(function* () {
           const { pay } = yield* ready(token);
-          const pending = yield* hurried(Tx.submit(pay));
+          const pending = yield* jump(Tx.submit(pay));
           const clock = aheadOfTime();
           const waiting = yield* Effect.forkChild(clock.provide(Effect.flip(Tx.wait(pending))));
           // its two minutes begin when the first answer is read: the second look comes after that
@@ -1433,7 +1428,7 @@ anvil("A send that is cut while the bundler has its operation", (it) => {
         const me = yield* funded;
         yield* cut(giving(token, me), () => mute.says.taken === 1);
         mute.says.isMute = false;
-        const error = yield* Effect.flip(hurried(Tx.submit(giving(token, me, 1n))));
+        const error = yield* Effect.flip(jump(Tx.submit(giving(token, me, 1n))));
         assert.strictEqual(
           error.message,
           `The account ${me} is not there yet: its first operation, ${mute.says.hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
@@ -1454,7 +1449,7 @@ anvil("A send that is cut while the bundler has its operation", (it) => {
         const pay = giving(token, yield* funded);
         yield* cut(pay, () => mute.says.taken === 1);
         mute.says.isMute = false;
-        const error = yield* Effect.flip(hurried(Tx.submit(pay)));
+        const error = yield* Effect.flip(jump(Tx.submit(pay)));
         assert.include(error.message, "was not sent");
         isHeld = false;
         const pending = yield* Tx.submit(pay);
