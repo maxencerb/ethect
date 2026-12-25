@@ -159,8 +159,9 @@ nothing for seven seconds, and goes on.
 
 - **What was ended never goes on**, whenever its answer comes. Two sends never have the same nonce.
 - **A signer that is slow keeps its turn.** A person who takes ten minutes to approve is still there.
-- **With [`pipelined`](#pipelined), what left above that nonce meanwhile waits** for the next send, which
-  takes it. With `gap: "fill"` too: nobody else notices.
+- **With [`pipelined`](#pipelined), what left above that nonce meanwhile waits.** A send that comes later
+  takes the nonce, with `gap: "fill"` too. The one that notices has to last seven seconds, as `Tx.send`
+  does. When all only `Tx.submit`, one notices once every place is taken.
 - **A nonce that your program set is given to nobody else.** What is sent after it waits, or fails with
   [`MissingNonce`](#a-missing-nonce). Send at that nonce again to go on.
 - **It is about one runtime.** A Worker runs in several places at once, each with a counter of its own:

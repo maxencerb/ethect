@@ -6,6 +6,6 @@
 
 The next payment now notices within seven seconds, and goes on. A nonce that nothing was sent at is free again, and what may have left is asked of the node by its hash. The payment that was stopped never goes on, so two of them never have the same nonce. A signer that is only slow keeps its turn.
 
-With `Signer.Nonces.pipelined`, what was sent above the free nonce meanwhile waits for the next payment, which takes it.
+With `Signer.Nonces.pipelined`, what was sent above the free nonce meanwhile waits for a later payment, which takes it. The empty transaction of `gap: "fill"` now takes one of the places of `inFlight` while it is on its way.
 
 The same goes for `Safe.signer`, and for the first operation of a smart account.
