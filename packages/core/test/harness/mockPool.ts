@@ -32,7 +32,7 @@ export type Fate = "taken" | "lost" | "never" | (string & {}) | RpcError.RpcErro
 /** Who sends: anvil's first account. */
 const sender = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
 
-const receiptOf = (hash: Hash.Hash, block: MockChain.WireBlock) => ({
+const receiptOf = (hash: Hash.Hash, block: MockChain.WireBlock, isMade: boolean) => ({
   transactionHash: hash,
   transactionIndex: "0x0",
   blockHash: block.hash,
@@ -43,7 +43,7 @@ const receiptOf = (hash: Hash.Hash, block: MockChain.WireBlock) => ({
   gasUsed: "0x5208",
   logs: [],
   logsBloom: "0x",
-  status: "0x1",
+  status: isMade ? "0x1" : "0x0",
 });
 
 export const make = (chainId = 31337) => {
@@ -152,8 +152,12 @@ export const make = (chainId = 31337) => {
     }
   };
 
-  /** Puts a transaction in the last block, by its hash alone: for a signer that makes hashes up. */
-  const include = (hash: Hash.Hash) => void receipts.set(hash, receiptOf(hash, chain.wireAt()));
+  /**
+   * Puts a transaction in the last block, by its hash alone: for a signer that makes hashes up. It
+   * reverted when it is not `isMade`.
+   */
+  const include = (hash: Hash.Hash, isMade = true) =>
+    void receipts.set(hash, receiptOf(hash, chain.wireAt(), isMade));
   /** A block, with all of the pool that can be in it. */
   const mine = () => {
     chain.mine();

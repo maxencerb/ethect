@@ -287,6 +287,7 @@ export const parts = [
             items: [
               { label: "Overview", slug: "reference/tx" },
               { label: "send", slug: "reference/tx/send" },
+              { label: "sendOnce", slug: "reference/tx/send-once" },
               { label: "confirmations, value, …", slug: "reference/tx/options" },
               { label: "sync", slug: "reference/tx/sync" },
               { label: "plan", slug: "reference/tx/plan" },
