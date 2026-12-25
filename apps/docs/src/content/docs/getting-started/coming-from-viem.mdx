@@ -248,7 +248,7 @@ is no second client: a smart account is a signer, so what sends is `Tx.send`. Th
 | viem | ethect | What differs |
 | --- | --- | --- |
 | `parseUnits("1.5", 6)` | [`Amount.parse("1.5", 6)`](/reference/primitives/amount/#parse) | A digit too many or a minus sign fails. viem rounds the first and reads the second |
-| `parseEther("1.5")` | `Amount.parse("1.5", 18)` | The same. In your source: [`3n * Amount.ether / 2n`](/reference/primitives/amount/#ether) |
+| `parseEther("1.5")` | `Amount.parse("1.5", 18)` | The same. In your source: [`Amount.parseUnsafe("1.5", 18)`](/reference/primitives/amount/#parseunsafe) |
 | `parseGwei("2")` | [`2n * Amount.gwei`](/reference/primitives/amount/#gwei) | For text a person typed, `Amount.parse(typed, 9)` |
 | `formatUnits(1500000n, 6)`, `formatEther(wei)` | [`Amount.format(1500000n, 6)`](/reference/primitives/amount/#format), `Amount.format(wei, 18)` | `{ digits: 2 }` keeps two digits, and never rounds up |
 | `maxUint256` | [`Amount.maxUint256`](/reference/primitives/amount/#maxuint256) | |
@@ -269,6 +269,10 @@ is no second client: a smart account is a signer, so what sends is `Tx.send`. Th
 | `keccak256(toBytes(text))` | [`Hash.keccak256Utf8(text)`](/reference/primitives/hash/#keccak256utf8) | |
 | `stringToHex`, `hexToString` | [`Hex.fromUtf8`](/reference/primitives/hex/#fromutf8), [`Hex.toUtf8`](/reference/primitives/hex/#toutf8) | Bytes that are not valid UTF-8 fail. viem replaces them |
 | `toBytes(hex)`, `bytesToHex` | [`Hex.toBytes`](/reference/primitives/hex/#tobytes), [`Hex.fromBytes`](/reference/primitives/hex/#frombytes) | |
+| `numberToHex(value, { size, signed })` | [`Hex.fromBigInt`](/reference/primitives/hex/#frombigint) | The options have the same names. The size counts bytes, 1 to 32 |
+| `hexToBigInt(hex, { signed })` | [`Hex.toBigInt`](/reference/primitives/hex/#tobigint) | `"0x"`, which an address with no code answers, is `0n`. viem throws |
+| `numberToBytes(value, { size })` | `Hex.fromBigInt`, then [`Hex.toBytes`](/reference/primitives/hex/#tobytes) | |
+| `stringToHex(text, { size: 32 })` | `Hex.padEnd(Hex.fromUtf8(text), 32)` | A longer text is left as it is. viem throws |
 | `pad(hex, { size: 32 })`, with `dir: "right"` | [`Hex.padStart(hex, 32)`, `Hex.padEnd(hex, 32)`](/reference/primitives/hex/#padstart-and-padend) | A longer value is left as it is. viem throws |
 | `slice(hex, 0, 4)` | [`Hex.slice(hex, 0, 4)`](/reference/primitives/hex/#slice) | A start past the end gives `"0x"`. viem throws |
 | `trim(hex)`, with `dir: "right"` | [`Hex.trimStart(hex)`, `Hex.trimEnd(hex)`](/reference/primitives/hex/#trimstart-and-trimend) | Zeros alone give `"0x"`. viem gives `"0x00"` |

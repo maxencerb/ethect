@@ -7,7 +7,7 @@ The Solidity types that hold one value, and what each one is in TypeScript.
 
 ## Usage
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { Abi, Address } from "@ethect/core";
 
@@ -47,7 +47,7 @@ A value that fails its check fails the encoding with an
 `Abi.address` is an `address`. Its values are [`Address.Address`](/reference/primitives/address/):
 validated, and always lowercase.
 
-```ts {5}
+```ts
 import { Abi, Address } from "@ethect/core";
 
 const OWNER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
@@ -74,7 +74,7 @@ A plain string is a type error. Decoding gives the address in lowercase: call
 
 `Abi.bytes` is a `bytes`: any number of bytes, as hex. `"0x"` is none.
 
-```ts {4}
+```ts
 import { Abi } from "@ethect/core";
 
 // @ts-expect-error hex starts with 0x
@@ -94,7 +94,7 @@ Bytes of a fixed length, from 1 to 32. A value has exactly that many bytes.
 | 17 to 24 | `Abi.bytes17`, `Abi.bytes18`, `Abi.bytes19`, `Abi.bytes20`, `Abi.bytes21`, `Abi.bytes22`, `Abi.bytes23`, `Abi.bytes24` |
 | 25 to 32 | `Abi.bytes25`, `Abi.bytes26`, `Abi.bytes27`, `Abi.bytes28`, `Abi.bytes29`, `Abi.bytes30`, `Abi.bytes31`, `Abi.bytes32` |
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 
@@ -121,7 +121,7 @@ Every size Solidity has: a multiple of 8, from 8 to 256.
 | 152 to 192 | `Abi.uint152`, `Abi.uint160`, `Abi.uint168`, `Abi.uint176`, `Abi.uint184`, `Abi.uint192` | `Abi.int152`, `Abi.int160`, `Abi.int168`, `Abi.int176`, `Abi.int184`, `Abi.int192` | `bigint` |
 | 200 to 256 | `Abi.uint200`, `Abi.uint208`, `Abi.uint216`, `Abi.uint224`, `Abi.uint232`, `Abi.uint240`, `Abi.uint248`, `Abi.uint256` | `Abi.int200`, `Abi.int208`, `Abi.int216`, `Abi.int224`, `Abi.int232`, `Abi.int240`, `Abi.int248`, `Abi.int256` | `bigint` |
 
-```ts {4-5,8-9}
+```ts
 import { Effect } from "effect";
 import { Abi } from "@ethect/core";
 

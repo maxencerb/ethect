@@ -51,6 +51,10 @@ export const parseResult = (text: string, decimals: number): Result.Result<bigin
   const refused = (reason: AmountError["reason"], message: string) =>
     Result.fail(new AmountError({ reason, value: text, message }));
   if (!isDecimals(decimals)) return refused({ _tag: "InvalidDecimals" }, noDecimals(decimals));
+  // a number out of a JSON body: it may have lost digits already
+  if (typeof text !== "string") {
+    return refused({ _tag: "NotANumber" }, `Expected an amount as text, got ${typed(text)}`);
+  }
   const trimmed = text.trim();
   if (trimmed === "") return refused({ _tag: "Empty" }, "Expected an amount, got no text");
   const [, sign, whole = "", written = ""] = WRITTEN.exec(trimmed) ?? [];
@@ -88,6 +92,14 @@ export const parse = (text: string, decimals: number): Effect.Effect<bigint, Amo
   Effect.fromResult(parseResult(text, decimals));
 
 /**
+ * The units of an amount written in the source, such as the most a program may spend: read as
+ * {@link parse} reads it. What is no amount **throws** the `Amount.Error`, when the module loads.
+ * Text a person typed goes through {@link parse}.
+ */
+export const parseUnsafe = (text: string, decimals: number): bigint =>
+  Result.getOrThrow(parseResult(text, decimals));
+
+/**
  * Units as decimal text: `1500000n` at 6 decimals is `"1.5"`. There is no exponent, no zero at
  * the end and no separator, so `Intl.NumberFormat` takes it as it is, for the thousands of a
  * language. That one keeps 3 digits after the point and rounds, up as well as down, unless it is
@@ -97,8 +109,8 @@ export const parse = (text: string, decimals: number): Effect.Effect<bigint, Amo
  * than they hold, and a negative amount is shown closer to zero than it is. Below one, they count
  * from the first digit that is not zero: with one digit or more, `"0"` is said of zero alone.
  *
- * It never fails: with decimals that are no whole number from 0 to 255 it gives `"NaN"`, which no
- * reader takes for an amount.
+ * It never fails: with units that are no `bigint`, or decimals that are no whole number from 0 to
+ * 255, it gives `"NaN"`, which no reader takes for an amount.
  */
 export const format = (
   units: bigint,
@@ -106,7 +118,7 @@ export const format = (
   options?: { readonly digits?: number },
 ): `${number}` => {
   // the type is that of a text `Number` reads: the one it has for no number is not in it
-  if (!isDecimals(decimals)) return "NaN" as `${number}`;
+  if (typeof units !== "bigint" || !isDecimals(decimals)) return "NaN" as `${number}`;
   const kept = options?.digits;
   const digits = (units < 0n ? -units : units).toString().padStart(decimals + 1, "0");
   const point = digits.length - decimals;

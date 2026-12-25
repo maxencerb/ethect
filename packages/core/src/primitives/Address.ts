@@ -20,7 +20,7 @@ import * as Bytes from "../crypto/bytes.ts";
 import * as Rlp from "../crypto/Rlp.ts";
 import * as Bounded from "../internal/bounded.ts";
 import * as Plain from "../internal/plain.ts";
-import { LONGEST, typed } from "../internal/quoted.ts";
+import { LONGEST, quoted, textOf, typed } from "../internal/quoted.ts";
 import type { Hash } from "./Hash.ts";
 import * as Hex from "./Hex.ts";
 
@@ -31,7 +31,7 @@ export type Address = Hex.Hex & Brand.Brand<"Address">;
 export type ChecksumAddress = Hex.Hex & Brand.Brand<"ChecksumAddress">;
 
 /** A string that is not an address, or whose mixed case is not a valid EIP-55 checksum. */
-export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")<{
+class AddressError extends Data.TaggedError("AddressError")<{
   /**
    * What is wrong with it:
    *
@@ -56,6 +56,8 @@ export class InvalidAddressError extends Data.TaggedError("InvalidAddressError")
    */
   readonly message: string;
 }> {}
+
+export { AddressError as Error };
 
 /**
  * The checksums last computed, by lowercase address: as many as viem keeps, the oldest dropped
@@ -123,9 +125,9 @@ const named = (character: string): string => {
 const DISGUISED = /^.{0,3}?([^ -~]).{0,2}[0-9a-fA-F]{8}/u;
 
 /** Why a value {@link read} refused is no address. */
-const refusal = (value: unknown): InvalidAddressError => {
-  const because = (reason: InvalidAddressError["reason"], message: string) =>
-    new InvalidAddressError({ reason, value: value as string, message });
+const refusal = (value: unknown): AddressError => {
+  const because = (reason: AddressError["reason"], message: string) =>
+    new AddressError({ reason, value: value as string, message });
   // What is no text is named by its type: turning any value into text can throw.
   if (typeof value !== "string") {
     return because(
@@ -173,23 +175,23 @@ const refusal = (value: unknown): InvalidAddressError => {
 export const isAddress = (u: unknown): u is Hex.Hex => read(u) !== undefined;
 
 /** Pure variant of {@link make}, for callers that compose `Result`s. */
-export const makeResult = (value: string): Result.Result<Address, InvalidAddressError> => {
+export const makeResult = (value: string): Result.Result<Address, AddressError> => {
   const address = read(value);
   return address === undefined ? Result.fail(refusal(value)) : Result.succeed(address as Address);
 };
 
 /** Validates an address and normalizes it to its canonical lowercase form. */
-export const make = (value: string): Effect.Effect<Address, InvalidAddressError> =>
+export const make = (value: string): Effect.Effect<Address, AddressError> =>
   Effect.fromResult(makeResult(value));
 
 /**
  * The address of a constant written in the source: validated as {@link make}
  * validates it, and in lowercase. What is no address **throws** the
- * {@link InvalidAddressError}, so that a typo stops the program when the module
+ * {@link AddressError}, so that a typo stops the program when the module
  * loads, before anything is sent to it.
  *
- * It is the one function that throws, and only for that: an address a user
- * typed, a server sent or a file holds goes through {@link make}.
+ * It is for that alone: an address a user typed, a server sent or a file holds
+ * goes through {@link make}.
  */
 export const makeUnsafe = (value: string): Address => Result.getOrThrow(makeResult(value));
 
@@ -208,17 +210,18 @@ export const equals = (self: Address, that: Address): boolean => self === that;
 export const zero = "0x0000000000000000000000000000000000000000" as Address;
 
 /** The bytes of who creates a contract. */
-const creatorOf = (from: Address): Effect.Effect<Uint8Array, InvalidAddressError> => {
+const creatorOf = (from: Address): Effect.Effect<Uint8Array, AddressError> => {
   const creator = Bytes.sized(from, 20);
   return creator === undefined ? Effect.fail(refusal(from)) : Effect.succeed(creator);
 };
 
 /** The 32 bytes of a salt or of a hash, which `name` says. */
-const wordOf = (name: string, value: Hex.Hex): Effect.Effect<Uint8Array, Hex.InvalidHexError> => {
+const wordOf = (name: string, value: Hex.Hex): Effect.Effect<Uint8Array, Hex.Error> => {
   const word = Bytes.sized(value, 32);
   return word === undefined
     ? Effect.fail(
-        new Hex.InvalidHexError({
+        new Hex.Error({
+          reason: { _tag: Hex.isHex(value) ? "Length" : "Characters" },
           value,
           message: `Expected 32 bytes in ${name}, got ${typed(value)}`,
         }),
@@ -237,15 +240,15 @@ export const fromCreate = ({
 }: {
   readonly from: Address;
   readonly nonce: number;
-}): Effect.Effect<Address, InvalidAddressError> =>
+}): Effect.Effect<Address, AddressError> =>
   Effect.flatMap(creatorOf(from), (creator) =>
     Number.isSafeInteger(nonce) && nonce >= 0
       ? Effect.succeed(addressOf(Rlp.encode([creator, Bytes.fromUint(BigInt(nonce))])))
       : Effect.fail(
-          new InvalidAddressError({
+          new AddressError({
             reason: { _tag: "Nonce" },
-            value: `${nonce}`,
-            message: `Expected a nonce, a whole number from 0, got ${nonce}`,
+            value: textOf(nonce),
+            message: `Expected a nonce, a whole number from 0, got ${quoted(nonce)}`,
           }),
         ),
   );
@@ -265,7 +268,7 @@ export const fromCreate2 = ({
   readonly from: Address;
   readonly salt: Hex.Hex;
   readonly initCodeHash: Hash;
-}): Effect.Effect<Address, InvalidAddressError | Hex.InvalidHexError> =>
+}): Effect.Effect<Address, AddressError | Hex.Error> =>
   Effect.map(
     Effect.all([creatorOf(from), wordOf("salt", salt), wordOf("initCodeHash", initCodeHash)]),
     (parts) => addressOf(Bytes.concat([CREATE2, ...parts])),

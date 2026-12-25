@@ -58,7 +58,7 @@ describe("Message", () => {
   it("refuses raw bytes that are not hex", () => {
     for (const raw of ["0xzz", "hello", ""]) {
       const failure = ok(Result.flip(Message.digest({ raw: raw as Hex.Hex })));
-      assert.strictEqual(failure._tag, "InvalidHexError");
+      assert.strictEqual(failure._tag, "HexError");
     }
   });
 });

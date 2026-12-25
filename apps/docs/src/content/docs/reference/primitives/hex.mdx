@@ -1,13 +1,13 @@
 ---
 title: Hex
-description: A 0x-prefixed hexadecimal string, the wire format of every byte value in Ethereum JSON-RPC. The module has the type, its schemas, the conversions to and from bytes and text, and the ways to pad, cut and trim a value.
+description: A 0x-prefixed hexadecimal string, the wire format of every byte value in Ethereum JSON-RPC. The module has the type, its schemas, the conversions to and from bytes, text and numbers, and the ways to pad, cut and trim a value.
 ---
 
 A `0x`-prefixed hexadecimal string, the wire format of every byte value in Ethereum JSON-RPC.
-The module has the type, its schemas, the conversions to and from bytes and text, and the ways
-to pad, cut and trim a value.
+The module has the type, its schemas, the conversions to and from bytes, text and numbers, and the
+ways to pad, cut and trim a value.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -25,6 +25,9 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Hex`](#hex) | type | A `0x`-prefixed hexadecimal string. |
+| [`make`](#make) | function | Validates a string and gives it in lowercase, as an `Effect`. |
+| [`makeResult`](#makeresult) | function | The same, as a `Result`. |
+| [`makeUnsafe`](#makeunsafe) | function | The same for a constant written in the source. It throws on what is no hex. |
 | [`isHex`](#ishex) | function | Whether a value is a `0x`-prefixed hexadecimal string. |
 | [`schema`](#schema) | schema | Any `0x`-prefixed hexadecimal string. |
 | [`sized`](#sized) | function | A schema for exactly a number of bytes. |
@@ -35,6 +38,10 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`fromUtf8`](#fromutf8) | function | Encodes a string as UTF-8, in hex. |
 | [`toUtf8`](#toutf8) | function | Reads the bytes as UTF-8 text, as an `Effect`. |
 | [`toUtf8Result`](#toutf8result) | function | The same, as a `Result`. |
+| [`fromBigInt`](#frombigint) | function | Writes a number, with a size and a sign when asked, as an `Effect`. |
+| [`fromBigIntResult`](#frombigintresult) | function | The same, as a `Result`. |
+| [`toBigInt`](#tobigint) | function | Reads a number, with a sign when asked, as an `Effect`. |
+| [`toBigIntResult`](#tobigintresult) | function | The same, as a `Result`. |
 | [`size`](#size) | function | The number of bytes a hex string represents. |
 | [`concat`](#concat) | function | Joins hex strings into one. |
 | [`slice`](#slice) | function | Takes some of the bytes. |
@@ -42,13 +49,13 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`trimStart`, `trimEnd`](#trimstart-and-trimend) | function | Removes the zero bytes of one side. |
 | [`Check`](#check) | reference | How the hex of a node's answers is checked: `"shape"` or `"strict"`. |
 | [`withCheck`](#withcheck) | function | Checks the hex of every answer inside an effect one way. |
-| [`InvalidHexError`](#invalidhexerror) | error | What `toBytes`, `toUtf8` and `Address.fromCreate2` fail with. |
+| [`Error`](#error) | error | What this module, `Hash.make` and `Address.fromCreate2` fail with. Its `_tag` is `"HexError"`. |
 
 ## Hex
 
 The type: `` `0x${string}` ``.
 
-```ts {3-4}
+```ts
 import type { Hex } from "@ethect/core";
 
 // transfer(address,uint256)
@@ -58,11 +65,47 @@ const selector: Hex.Hex = "0xa9059cbb";
 The type only says that the string starts with `0x`. It does not check the characters or the
 length: [`isHex`](#ishex) and the schemas do.
 
+## make
+
+Validates hex that comes from outside, such as the calldata a person pasted.
+
+```ts
+import { Effect } from "effect";
+import { Abi, Hex } from "@ethect/core";
+
+const amountOf = (pasted: string) =>
+  Effect.gen(function* () {
+    const data = yield* Hex.make(pasted.trim());
+    return yield* Abi.decode(Abi.uint256, data);
+  });
+```
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Effect<Hex.Hex, Hex.Error>`, in lowercase. An odd number of digits passes, since a
+  number is hex too. What reads bytes, such as `Abi.decode`, refuses it.
+- **32 bytes** are [`Hash.make`](/reference/primitives/hash/#make), which counts them.
+
+## makeResult
+
+The same validation as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Result<Hex.Hex, Hex.Error>`.
+
+## makeUnsafe
+
+The hex of a constant written in the source, such as a bytecode. **It throws** when the text is no
+hex, as the file loads.
+
+- **Parameters:** `value` (`string`).
+- **Returns:** `Hex.Hex`, in lowercase.
+- **Throws:** the [`Hex.Error`](#error) that `make` fails with.
+
 ## isHex
 
 Tells whether a value is a `0x`-prefixed hexadecimal string.
 
-```ts {3-5}
+```ts
 import { Hex } from "@ethect/core";
 
 const yes = Hex.isHex("0xAbC"); // true
@@ -79,7 +122,7 @@ const no = Hex.isHex("abc"); // false
 The schema of any `0x`-prefixed hexadecimal string. Methods use it for calldata, code and other
 byte values.
 
-```ts {4}
+```ts
 import { Schema } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -98,7 +141,7 @@ const bad = decode("0xzz"); // fails: Expected a 0x-prefixed hex string
 
 Makes a schema for exactly `size` bytes of hex, such as a 32-byte hash or a 4-byte selector.
 
-```ts {4}
+```ts
 import { Schema } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -115,10 +158,9 @@ const short = Schema.decodeUnknownEffect(Selector)("0x123456");
 
 ## matching
 
-Makes a schema for the hex strings a regular expression matches. `schema` and `sized` are built
-with it.
+Makes a schema for the hex strings a regular expression matches.
 
-```ts {4-7}
+```ts
 import { Schema } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -143,7 +185,7 @@ const odd = Schema.decodeUnknownEffect(Bytes)("0x123");
 
 Encodes bytes as a lowercase hex string.
 
-```ts {3}
+```ts
 import { Hex } from "@ethect/core";
 
 const hex = Hex.fromBytes(new Uint8Array([0, 255, 16, 171])); // "0x00ff10ab"
@@ -156,7 +198,7 @@ const hex = Hex.fromBytes(new Uint8Array([0, 255, 16, 171])); // "0x00ff10ab"
 
 Decodes a hex string into bytes.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -168,20 +210,20 @@ const program = Effect.gen(function* () {
 ```
 
 - **Parameters:** `hex` (`string`).
-- **Returns:** `Effect<Uint8Array, Hex.InvalidHexError>`.
+- **Returns:** `Effect<Uint8Array, Hex.Error>`.
 
 An odd number of digits is read with a zero in front, as a number is: `"0x123"` is the two
 bytes `01 23`, which is also what [`size`](#size) counts.
 
 It fails as a value when the string has no `0x` prefix or a character that is not hex.
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
 const length = Hex.toBytes("0xzz").pipe(
   Effect.map((bytes) => bytes.length),
-  Effect.catchTag("InvalidHexError", () => Effect.succeed(0)),
+  Effect.catchTag("HexError", () => Effect.succeed(0)),
 );
 ```
 
@@ -189,7 +231,7 @@ const length = Hex.toBytes("0xzz").pipe(
 
 The same parser as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4}
+```ts
 import { Result } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -199,14 +241,14 @@ const bytes = Result.isSuccess(result) ? result.success : new Uint8Array();
 ```
 
 - **Parameters:** `hex` (`string`).
-- **Returns:** `Result<Uint8Array, Hex.InvalidHexError>`. `toBytes` is this function lifted
+- **Returns:** `Result<Uint8Array, Hex.Error>`. `toBytes` is this function lifted
   into an `Effect`.
 
 ## fromUtf8
 
 Encodes a string as UTF-8 and returns the bytes as hex.
 
-```ts {3}
+```ts
 import { Hex } from "@ethect/core";
 
 const message = Hex.fromUtf8("hello"); // "0x68656c6c6f"
@@ -221,7 +263,7 @@ const message = Hex.fromUtf8("hello"); // "0x68656c6c6f"
 Reads the bytes as UTF-8 text: a message a wallet asks to sign, the input of a transaction that
 carries a note.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Hex } from "@ethect/core";
 
@@ -231,7 +273,7 @@ const program = Effect.gen(function* () {
 ```
 
 - **Parameters:** `hex` (`Hex.Hex`).
-- **Returns:** `Effect<string, Hex.InvalidHexError>`. Bytes that are not valid UTF-8 fail.
+- **Returns:** `Effect<string, Hex.Error>`. Bytes that are not valid UTF-8 fail.
   They are never replaced by `�`.
 - **A `bytes32` that holds text** ends with zeros. Remove them first:
   `Hex.toUtf8(Hex.trimEnd(word))`.
@@ -241,13 +283,74 @@ const program = Effect.gen(function* () {
 The same as a `Result`, for code that is not inside an `Effect`.
 
 - **Parameters:** `hex` (`Hex.Hex`).
-- **Returns:** `Result<string, Hex.InvalidHexError>`.
+- **Returns:** `Result<string, Hex.Error>`.
+
+## fromBigInt
+
+Writes a number as hex. With a `size` it fills that many bytes, as a `uint` of Solidity does.
+
+```ts
+import { Effect } from "effect";
+import { Hex } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const chain = yield* Hex.fromBigInt(8453n); // "0x2105"
+  const id = yield* Hex.fromBigInt(8453n, { size: 4 }); // "0x00002105"
+  const tick = yield* Hex.fromBigInt(-60n, { size: 3, signed: true });
+  // "0xffffc4", as an int24
+  return Hex.concat(id, tick);
+});
+```
+
+- **Parameters:** `value` (`bigint`), then `options`.
+- **`options.size`** (`number`, optional): how many bytes, from 1 to 32. Without it the number has
+  the digits it needs, which can be odd: `"0x1b4"`. Give a size to what you join or hash.
+- **`options.signed`** (`boolean`, optional): writes an `int` rather than a `uint`. It needs a size,
+  whose first bit is the sign.
+- **Returns:** `Effect<Hex.Hex, Hex.Error>`. A number that does not fit fails with the reason
+  `OutOfRange`: `256 does not fit in uint8`. Nothing is cut.
+
+For a `number`, write `BigInt(count)`. For bytes, give the hex to [`toBytes`](#tobytes).
+
+## fromBigIntResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `value` and `options`, as above.
+- **Returns:** `Result<Hex.Hex, Hex.Error>`.
+
+## toBigInt
+
+Reads the number hex writes: a storage slot, a word of a log, the data a node gave.
+
+```ts
+import { Effect } from "effect";
+import { Hex } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const units = yield* Hex.toBigInt("0x1b4"); // 436n
+  const tick = yield* Hex.toBigInt("0xffffc4", { signed: true }); // -60n
+  return { units, tick };
+});
+```
+
+- **Parameters:** `hex` (`Hex.Hex`), then `options`.
+- **`options.signed`** (`boolean`, optional): the first bit of its bytes is the sign. Keep the zeros
+  in front: `0xff` is `-1n`, and `0x00ff` is `255n`.
+- **Returns:** `Effect<bigint, Hex.Error>`. `"0x"` is `0n`. What is no hex fails.
+
+## toBigIntResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `hex` and `options`, as above.
+- **Returns:** `Result<bigint, Hex.Error>`.
 
 ## size
 
 Returns the number of bytes a hex string represents.
 
-```ts {3}
+```ts
 import { Hex } from "@ethect/core";
 
 const bytes = Hex.size("0x00ff10ab"); // 4
@@ -260,7 +363,7 @@ const bytes = Hex.size("0x00ff10ab"); // 4
 
 Joins hex strings into one.
 
-```ts {3-4}
+```ts
 import { Hex } from "@ethect/core";
 
 // a selector followed by one 32-byte argument
@@ -274,7 +377,7 @@ const data = Hex.concat("0xa9059cbb", `0x${"00".repeat(32)}`);
 
 Takes the bytes from one position to another, as `Array.slice` does.
 
-```ts {5-6}
+```ts
 import { Hex } from "@ethect/core";
 
 const parts = (data: Hex.Hex) => ({
@@ -293,7 +396,7 @@ const parts = (data: Hex.Hex) => ({
 
 `Hex.padStart` puts zero bytes before a value, up to a size. `Hex.padEnd` puts them after.
 
-```ts {3-4}
+```ts
 import { Hex } from "@ethect/core";
 
 const word = Hex.padStart("0x01", 32); // "0x0000…0001", as a number is stored
@@ -310,7 +413,7 @@ const text = Hex.padEnd(Hex.fromUtf8("MKR"), 32);
 `Hex.trimStart` removes the zero bytes a value starts with. `Hex.trimEnd` removes those it ends
 with.
 
-```ts {3-4}
+```ts
 import { Hex } from "@ethect/core";
 
 const small = Hex.trimStart("0x00000100"); // "0x0100"
@@ -332,7 +435,7 @@ or `"strict"`, and it is `"shape"` when nothing provides one.
 | other bytes: calldata, code, a signature | a string that starts with `0x` | the same, and every character is a hex digit |
 | a quantity | every digit is read | every digit is read |
 
-```ts {6-8,11}
+```ts
 import { Effect, Layer } from "effect";
 import { Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -370,7 +473,7 @@ const fast = Eth.getBlockReceipts("latest").pipe(Hex.withCheck("shape"));
 
 Checks the hex of every answer decoded inside an effect one way.
 
-```ts {5}
+```ts
 import { Hex } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
@@ -395,13 +498,19 @@ const receipt = (hash: Hex.Hex) =>
 - **A subscription.** What it pushes follows the check of the effect that runs the stream.
   To give one to the stream itself: `Stream.provideService(stream, Hex.Check, "strict")`.
 
-## InvalidHexError
+## Error
 
-The error `toBytes`, `toUtf8` and their `Result` forms fail with.
+`Hex.Error` is the error every function of this module fails with. So do
+[`Hash.make`](/reference/primitives/hash/#make) and
+[`Address.fromCreate2`](/reference/primitives/address/#fromcreate2).
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `_tag` | `"InvalidHexError"` | the tag `Effect.catchTag` matches |
+| `_tag` | `"HexError"` | the tag `Effect.catchTag` matches |
+| `reason` | `Characters` | it does not start with `0x`, or a character after that is no hex digit |
+| | `Length` | it is hex, of another number of bytes than what it is for: a hash has 32 |
+| | `NotText` | of `toUtf8` alone: the bytes are no UTF-8 |
+| | `OutOfRange` | of `fromBigInt` alone: the number does not fit. `value` is its digits |
 | `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it |
 
@@ -428,5 +537,5 @@ text, and so does the error printed as an object, with `console.log` or `JSON.st
   arguments in the case each came in.
 - **Whole bytes.** `slice`, `padStart`, `padEnd` and the two trims count bytes. An odd number of
   digits is read with a zero in front, as `toBytes` does.
-- **Two kinds of failure.** `toBytes` fails with an `InvalidHexError`. A schema fails with a
+- **Two kinds of failure.** `toBytes` fails with a `HexError`. A schema fails with a
   `SchemaError`, which a method reports as a `CodecError`.

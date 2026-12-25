@@ -94,8 +94,9 @@ describe("Hex: text", () => {
     Effect.gen(function* () {
       for (const hex of ["0xff", "0xc3", "0xzz"] as const) {
         const error = yield* Effect.flip(Hex.toUtf8(hex));
-        assert.strictEqual(error._tag, "InvalidHexError");
+        assert.strictEqual(error._tag, "HexError");
         assert.strictEqual(error.value, hex);
+        assert.strictEqual(error.reason._tag, hex === "0xzz" ? "Characters" : "NotText");
       }
       assert.include((yield* Effect.flip(Hex.toUtf8("0xff"))).message, "Expected UTF-8 bytes");
     }),
@@ -111,10 +112,19 @@ describe("Hash.keccak256Hex", () => {
     }),
   );
 
+  it.effect("says what is wrong with a hash: its characters, or how many there are", () =>
+    Effect.gen(function* () {
+      const reasonOf = (text: string) =>
+        Effect.map(Effect.flip(Hash.make(text)), ({ reason }) => reason._tag);
+      assert.strictEqual(yield* reasonOf("0x1234"), "Length");
+      assert.strictEqual(yield* reasonOf(`0x${"zz".repeat(32)}`), "Characters");
+    }),
+  );
+
   it.effect("fails on what is no hex", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(Hash.keccak256Hex("0xnope"));
-      assert.strictEqual(error._tag, "InvalidHexError");
+      assert.strictEqual(error._tag, "HexError");
     }),
   );
 });
