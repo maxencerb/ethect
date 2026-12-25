@@ -97,7 +97,7 @@ export const walletconnect = {
         steps: [
           ["Program", "Read the key in the code. Its hash names a mailbox.", "Wallet.pair"],
           ["Service", "Give the proposal the app left there.", "wc_sessionPropose"],
-          ["Program", "Show the app, and ask.", "Wallet.proposals"],
+          ["Program", "Show the app, and ask.", "Wallet.run"],
           ["Program", "Agree on a key, and write the session.", "proposal.approve"],
           ["Service", "Tell the app its accounts, chains and methods.", "wc_sessionSettle"],
         ],

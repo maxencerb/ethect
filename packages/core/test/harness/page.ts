@@ -2,10 +2,11 @@
  * The programs of a documentation page, run as the page has them.
  *
  * A fence titled with a file name is a file: it is written beside the others of its page, in a
- * folder of this process that is removed after, and imported. What it imports from
- * `@ethect/core` is the source of the library, and the artifact of a contract, that the compiler
- * of the reader writes in `out/`, is one the test gives. Nothing else changes in it: what a page
- * only declares, `declare const`, is a global that the test gives.
+ * folder of this process that is removed after, and imported. What it imports from `@ethect/core` is
+ * the source of the library. So is what it imports from `@ethect/walletconnect`: the tests of that
+ * package run its pages, and there both packages share one source of the core. The artifact of a
+ * contract, that the compiler of the reader writes in `out/`, is one the test gives. Nothing else
+ * changes in it: what a page only declares, `declare const`, is a global that the test gives.
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { vi } from "@effect/vitest";
@@ -25,6 +26,9 @@ export const filesOf = async (page: string) => {
   }
   return files;
 };
+
+/** From the folder of a page. */
+const walletconnect = "../../../../walletconnect/src/";
 
 /** How many times a page was written here: a module is loaded once per path. */
 let written = 0;
@@ -67,9 +71,14 @@ export const programs = <Exports>(
         .replaceAll(`"@ethect/core/chains"`, `"./chains.ts"`)
         .replaceAll(`"@ethect/core"`, `"../../../src/index.ts"`)
         .replaceAll(/"@ethect\/core\/([\w-]+)"/g, `"../../../src/$1.ts"`)
+        .replaceAll(
+          /"@ethect\/walletconnect(?:\/([\w-]+))?"/g,
+          (_, entry = "index") => `"${walletconnect}${entry}.ts"`,
+        )
         .replaceAll(/from "\.\.\/out\/\w+\.sol\/(\w+\.json)"/g, `from "./$1"`)
         .replaceAll(
-          /from "\.\/([\w-]+)"/g,
+          // a file for Node names its extension: `./pay.ts`
+          /from "\.\/([\w-]+)(?:\.tsx?)?"/g,
           (_, name: string) => `from "./${siblings.get(name) ?? `${name}.ts`}"`,
         );
       yield* Effect.promise(() => write(name, here));

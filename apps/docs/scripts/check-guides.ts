@@ -63,11 +63,6 @@ const NOT_YET = new Set([
   "guides/send-once",
   "guides/simulation",
   "guides/transaction-button",
-  "walletconnect/guides/picker",
-  "walletconnect/guides/relay",
-  "walletconnect/guides/sessions",
-  "walletconnect/guides/show-a-request",
-  "walletconnect/guides/wallet",
 ]);
 
 const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
