@@ -37,7 +37,7 @@ run finds that file and proposes the same payment, whatever you type. The Safe r
 
 ```ts title="propose.ts"
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
 import { type Address, Amount } from "@ethect/core";
 import { Safe } from "@ethect/core/safe";
 import { TREASURY, USDC, usdc } from "./treasury.ts";
@@ -59,10 +59,16 @@ export const propose = (invoice: string, to: Address.Address, typed: string) =>
       writeFileSync(file, Safe.toJson(signed));
     }
     const signed = yield* Safe.fromJson(readFileSync(file, "utf8"));
-    yield* Safe.propose(signed);
+    const { queued } = yield* Safe.propose(signed);
+    // "Added", "Signed", or "Unknown" when an answer was lost
+    if (queued !== "Unchanged")
+      yield* Console.log(`Tell the owners that ${invoice} waits`);
     return signed.safeTxHash; // what the owners sign, and no transaction yet
   });
 ```
+
+Send your mail or your chat message where it prints. After a lost answer the owners may hear of a payment twice, which is
+better than never.
 
 **Sign** is for the next owner, who reads what waits before anything is signed.
 
@@ -157,6 +163,11 @@ One owner proposes:
 ```sh
 export RPC_URL=https://… PRIVATE_KEY=0x…
 node main.ts propose invoice-1207 0x90F79bf6EB2c4f870365E785982E1f101E93b906 1500.5
+```
+
+```text
+Tell the owners that invoice-1207 waits
+0x16d348e0a3918d69fe2f12b9f0d5f121d5b6f568b44603efce50d730e34190bd
 ```
 
 Another one reads what waits, with their own key:

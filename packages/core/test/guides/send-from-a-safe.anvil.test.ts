@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert } from "@effect/vitest";
-import { ConfigProvider, Effect, Fiber, Layer } from "effect";
+import { ConfigProvider, Console, Effect, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   type Address,
@@ -81,6 +81,14 @@ const opened = Effect.gen(function* () {
   return { safe, service, Queue, invoice: join(folder, "1207"), ...guide };
 });
 
+/** What a program prints, its log aside. */
+const printed = Effect.fnUntraced(function* <A, E, R>(program: Effect.Effect<A, E, R>) {
+  const lines: Array<string> = [];
+  const log = (line: string) => void lines.push(line);
+  yield* program.pipe(Effect.provideService(Console.Console, { ...console, log }));
+  return lines.filter((line) => !/^(\[|The queue of)/.test(line));
+});
+
 const balanceOf = (account: Address.Address) => Erc20(USDC).balanceOf(account);
 
 anvil("guides/send-from-a-safe", (it) => {
@@ -136,6 +144,40 @@ anvil("guides/send-from-a-safe", (it) => {
         const hash = yield* run;
         assert.strictEqual((yield* waiting)[0], `#0 ${hash}`);
       }).pipe(as(alice), Effect.provide(Queue));
+    }).pipe(quickly),
+  );
+
+  it.effect("the owners are told when an answer was lost, and once when none is", () =>
+    Effect.gen(function* () {
+      const { Queue, invoice, propose } = yield* opened;
+      const told = [`Tell the owners that ${invoice} waits`];
+      const run = printed(propose(invoice, nobody, "20").pipe(as(alice)));
+      // the service keeps the payment, and its answer is lost
+      const Deaf = SafeQueue.SafeQueue.pipe(
+        Effect.map((queue) => ({
+          ...queue,
+          put: (entry: SafeQueue.Entry) =>
+            Effect.andThen(
+              queue.put(entry),
+              Effect.fail(
+                new SafeQueue.Error({
+                  reason: { _tag: "Unavailable" },
+                  message: "It did not answer",
+                  mayHaveIt: true,
+                }),
+              ),
+            ),
+        })),
+        Layer.effect(SafeQueue.SafeQueue),
+        Layer.provide(Queue),
+      );
+      assert.deepStrictEqual(yield* Effect.provide(run, Deaf), told);
+      assert.deepStrictEqual(yield* Effect.provide(run, Queue), []);
+      const other = printed(propose(`${invoice}-b`, nobody, "20").pipe(as(alice)));
+      assert.deepStrictEqual(yield* Effect.provide(other, Queue), [
+        `Tell the owners that ${invoice}-b waits`,
+      ]);
+      assert.deepStrictEqual(yield* Effect.provide(other, Queue), []);
     }).pipe(quickly),
   );
 
