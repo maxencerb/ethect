@@ -7,15 +7,17 @@
  *
  * the fees given       as they are. One that is not is an eighth higher than it was
  * none given           each an eighth higher and 1 wei, or what the node suggests if that is more
- * over the limit       the limit. When it is no tenth more, nothing is sent
+ * one given is over the limit     `FeeTooHigh`: what was given is never changed
+ * one picked here is over it      the limit. When it is no tenth more, nothing is sent
  * ```
  *
- * The mark of a payment under a key stays in the fees that are picked here: `internal/mark.ts`.
+ * The mark of a payment under a key stays in the fees that are picked here, `internal/mark.ts`, unless
+ * the limit leaves no room for one a node takes.
  */
 import { Effect } from "effect";
 import * as Mark from "../../internal/mark.ts";
 import { SignerError } from "../../signer/errors.ts";
-import type * as Market from "../../signer/local/fees.ts";
+import * as Market from "../../signer/local/fees.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import type { Fields, ReplaceOptions } from "../Tx.ts";
 
@@ -63,16 +65,17 @@ const given = (old: Fees, fees: NonNullable<ReplaceOptions["fees"]>): Fees => {
   return { cap: cap ?? most(higher(old.cap), tip), tip };
 };
 
-/** Fees that were picked here, with the mark of those they replace: not above a limit. */
+/** Fees that were picked here, with the mark of those they replace, when a node takes them so. */
 const kept = (
   old: Market.Fees,
-  next: Market.Fees & { readonly maxFeePerGas: bigint },
+  next: { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigint },
+  { cap, tip }: Fees,
   limit: bigint | undefined,
 ): Market.Fees => {
   const mark = Mark.read(old);
   if (mark === undefined) return next;
-  const marked = Mark.write(mark, next);
-  return limit !== undefined && marked.maxFeePerGas > limit ? next : marked;
+  const marked = Mark.write(mark, next, limit);
+  return marked.maxFeePerGas < cap || marked.maxPriorityFeePerGas < tip ? next : marked;
 };
 
 /** The fees that replace those of a transaction, as fields of the same kind. */
@@ -94,6 +97,10 @@ export const raise: (
     const now = yield* suggested(isLegacy, market);
     next = { cap: most(higher(old.cap), now.cap), tip: most(higher(old.tip), now.tip) };
   }
+  const own = fees?.maxFeePerGas ?? fees?.gasPrice ?? fees?.maxPriorityFeePerGas;
+  if (limit !== undefined && own !== undefined && own > limit) {
+    return yield* Market.tooHigh(own, limit, "own");
+  }
   if (limit !== undefined && next.cap > limit) {
     if (limit < lowest(old.cap)) {
       return yield* new SignerError({
@@ -105,7 +112,8 @@ export const raise: (
   }
   if (isLegacy) return { gasPrice: next.cap };
   const raised = { maxFeePerGas: next.cap, maxPriorityFeePerGas: next.tip };
-  return fees === undefined ? kept(sent, raised, limit) : raised;
+  const needed = { cap: lowest(old.cap), tip: lowest(old.tip) };
+  return fees === undefined ? kept(sent, raised, needed, limit) : raised;
 });
 
 /**
@@ -124,5 +132,5 @@ export const raiseMore = Effect.fnUntraced(function* (
   const next = most(cap, base + tip);
   return limit !== undefined && next > limit
     ? undefined
-    : kept(refused, { maxFeePerGas: next, maxPriorityFeePerGas: tip }, limit);
+    : kept(refused, { maxFeePerGas: next, maxPriorityFeePerGas: tip }, { cap: next, tip }, limit);
 });

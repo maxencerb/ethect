@@ -38,6 +38,25 @@ describe("the mark of a key in the fees", () => {
     },
   );
 
+  it.prop(
+    "is not above a limit that has room for it",
+    [Fee, Fee, Fee, Schema.String],
+    ([base, picked, room, key]) => {
+      const mark = Mark.of(key);
+      // the least cap with a mark over a base fee is the least limit there is
+      const free = { maxFeePerGas: base + 1n, maxPriorityFeePerGas: 0n };
+      const limit = Mark.write(mark, free).maxFeePerGas + room;
+      const wanted = { maxFeePerGas: limit, maxPriorityFeePerGas: picked < limit ? picked : limit };
+      const fees = Mark.write(mark, wanted, limit);
+      const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = fees;
+      assert.strictEqual(Mark.read(fees), mark);
+      assert.isTrue(cap <= limit && cap > limit - 2n ** 24n && cap >= base);
+      assert.isTrue(tip >= 0n && tip <= cap);
+      const other = Mark.write((mark + 1n) % 2n ** 16n, wanted, limit);
+      assert.notStrictEqual(other.maxPriorityFeePerGas, tip);
+    },
+  );
+
   it("is in no fees that somebody else picked", () => {
     const gwei = 10n ** 9n;
     for (let tip = 0n; tip < 100n; tip++) {
@@ -85,6 +104,12 @@ describe("the mark of a key in the fees", () => {
       const limit = raised.maxFeePerGas! - 1n;
       const under = yield* raise(sent, { limit }, node);
       assert.isTrue(under.maxFeePerGas! <= limit);
+      assert.strictEqual(Mark.read(under), Mark.of("payout-7"));
+      assert.isTrue(under.maxFeePerGas! * 10n >= sent.maxFeePerGas * 11n);
+      // the least a node takes is the limit: no other cap is under it
+      const least = (sent.maxFeePerGas * 11n + 9n) / 10n;
+      const last = yield* raise(sent, { limit: least }, node);
+      assert.strictEqual(last.maxFeePerGas, least);
     }).pipe(onChain(1)),
   );
 });

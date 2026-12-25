@@ -214,7 +214,8 @@ const fromTreasury = (
 
 ### A time limit
 
-Nothing times out by itself. `timeout` is a limit on the whole send, the prompt of a wallet included.
+A send waits for as long as it takes. Only a question to a phone over [WalletConnect](/walletconnect/session/) ends by
+itself, after 15 minutes. `timeout` is a limit on the whole send, the prompt of a wallet included.
 
 ```ts
 import { Effect } from "effect";
@@ -382,6 +383,14 @@ How deep each transaction must be before its receipt is given. See
 
 How long the send may take: [a time limit](#a-time-limit). Piped:
 [`Tx.timeout`](/reference/tx/options/#timeout).
+
+### options.limit (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** no limit
+
+The most to pay for a unit of gas, tip included. While gas costs more, nothing is signed:
+`Signer.Error` `FeeTooHigh`. Piped: [`Tx.limit`](/reference/tx/options/#limit), which says all of it.
 
 ### options.sync (optional)
 

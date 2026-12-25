@@ -5,6 +5,7 @@ import {
   type Address,
   type Call,
   Delegation,
+  type Hash,
   type Hex,
   Signer,
   SignOnly,
@@ -186,6 +187,30 @@ anvil("TestSigner: one transaction per call", (it) => {
       assert.strictEqual(mined.type === "eip1559" && mined.chainId, ANVIL);
       assert.strictEqual(mined.type === "eip1559" && mined.maxFeePerGas, parsed.maxFeePerGas);
     }).pipe(Effect.provide(Plain)),
+  );
+
+  it.effect("is mined under a limit, one call or several as one", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const limit = 10n ** 9n;
+      yield* Anvil.setNextBlockBaseFeePerGas(limit / 2n);
+      yield* Anvil.mine(1);
+      const gift = call(bob, "0x", 1n);
+      const one = yield* Effect.provide(submit(alice, [gift], { limit }), Plain);
+      const both = yield* Effect.scoped(
+        Effect.provide(submit(alice, [gift, gift], { limit }), Batching),
+      );
+      const hashes = [
+        ...(one._tag === "Transactions" ? one.hashes : []),
+        ...(both._tag === "Handle" ? [both.id as Hash.Hash] : []),
+      ];
+      assert.lengthOf(hashes, 2);
+      for (const hash of hashes) {
+        const sent = yield* Eth.getTransactionByHash(hash);
+        assert.isTrue(sent?.type === "eip1559" && sent.maxFeePerGas <= limit);
+        assert.strictEqual((yield* Eth.getTransactionReceipt(hash))?.status, "success");
+      }
+    }),
   );
 
   it.effect("refuses a transaction of blobs, and sends nothing", () =>

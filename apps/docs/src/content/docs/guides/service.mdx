@@ -123,6 +123,8 @@ It prints what the account holds, such as `0n`.
 
 **A service that only reads.** Leave the signer out: `Needs` is `Call.Reader`, and `main.ts` needs no key.
 
+**While gas is dear.** `Tx.limit(30n * Amount.gwei)` after `Tx.send` signs nothing above 30 gwei for a unit of gas.
+
 **In a test.** Give another layer. No node runs, and no contract is deployed:
 
 ```ts title="savings.test.ts"

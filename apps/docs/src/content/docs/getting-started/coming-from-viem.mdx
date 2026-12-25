@@ -135,7 +135,7 @@ A receipt here is always a success: a transaction that reverts is a failure.
 | `sendTransactionSync`, `writeContractSync` | [`Tx.send(call).pipe(Tx.sync())`](/reference/tx/sync/)<br />For a key in your program. Said once, it holds for every send of a program |
 | `waitForTransactionReceipt({ hash })` | [`Tx.wait(hash)`](/reference/tx/wait/)<br />A reverted transaction is a failure, `TxReverted`, with its reason. viem gives a receipt with `status: "reverted"`, and leaves the reason to you |
 | `getTransactionReceipt({ hash })` | [`Tx.receipt(hash)`](/reference/tx/receipt/)<br />An `Option`: none when it is in no block, where viem throws. A reverted transaction is `TxReverted` |
-| its `timeout`, 180 seconds by default | `Tx.wait(hash, { timeout: "3 minutes" })`, and the same on `Tx.send`<br />Nothing times out by itself |
+| its `timeout`, 180 seconds by default | `Tx.wait(hash, { timeout: "3 minutes" })`, and the same on `Tx.send`<br />There is none by default |
 | its `onReplaced` | [how the wait ends](/reference/tx/wait/#when-another-transaction-takes-the-nonce)<br />Sped up: the receipt of the new one. Cancelled or replaced: a failure, `TxDropped` |
 | `prepareTransactionRequest` | nothing to call<br />`Tx.submit` estimates what you did not set in [`fields`](/reference/tx/submit/#txfields) |
 | `estimateGas` or `estimateContractGas`, then `estimateFeesPerGas` | [`Tx.estimate(calls)`](/reference/tx/estimate/)<br />The cost in wei, and the `fields` to send with. It takes several calls, and works when the account cannot pay |

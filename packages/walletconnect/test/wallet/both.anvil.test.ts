@@ -199,6 +199,35 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
       }),
     );
 
+    it.effect("send nothing while gas costs more than the limit around the wallet", () =>
+      Effect.gen(function* () {
+        const anvil = yield* Anvil;
+        const limit = 2_000_000_000n;
+        yield* Wallet.unattended({ chains: [anvil] }).pipe(
+          Tx.limit(limit),
+          Effect.provide(Signer.privateKey(KEY)),
+          Effect.forkScoped,
+        );
+        const { approval, uri } = yield* WalletConnect.connect();
+        yield* Wallet.pair(uri);
+        const session = yield* approval;
+        const pay = Tx.send({ to: bob, value: 5n }).pipe(Effect.provide(session.signer));
+
+        yield* AnvilRpc.setNextBlockBaseFeePerGas(5n * limit);
+        yield* AnvilRpc.mine();
+        const before = yield* Eth.getBalance(bob);
+        const { message } = yield* Effect.flip(pay);
+        assert.include(message, "gas costs more than the wallet pays");
+        assert.strictEqual(yield* Eth.getBalance(bob), before);
+
+        yield* AnvilRpc.setNextBlockBaseFeePerGas(limit / 2n);
+        yield* AnvilRpc.mine();
+        const { transactionHash } = yield* pay;
+        const paid = yield* Eth.getTransactionByHash(transactionHash);
+        assert.isTrue(paid?.type === "eip1559" && paid.maxFeePerGas <= limit);
+      }),
+    );
+
     it.effect("agree on what was not sent, and on what nobody can say", () =>
       Effect.gen(function* () {
         const anvil = yield* Anvil;

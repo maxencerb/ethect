@@ -90,6 +90,18 @@ carries is taken as it is.
 
 The account that signs.
 
+### options.timeout (optional)
+
+- **Type:** a `Duration` input, such as `"2 minutes"`
+- **Default:** no limit
+
+How long the person has to sign. A browser wallet may still show its prompt
+after that, and a signature given there reaches nobody: see
+[a time limit](/reference/signer/sign-message/#a-time-limit).
+
+`"120"` is no duration: `"120 seconds"` is. With one that is none, nobody is asked, and it fails with
+`Signer.Error`, reason `Unknown`.
+
 ## Behavior
 
 - **The types are checked before anything is signed.** Every type a field has is declared or
@@ -109,8 +121,9 @@ The account that signs.
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
+| `Signer.Error` | `TimedOut` | the `timeout` was over before anybody signed |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
-| `Signer.Error` | `Unknown` | the data cannot be hashed: `message` says which type or field |
+| `Signer.Error` | `Unknown` | the data cannot be hashed: `message` says which type or field. Or `timeout` is no duration |
 | `Signer.Error` | `InvalidKey` | what signed for a local signer is not the key of its address |
 
 ## Under the hood

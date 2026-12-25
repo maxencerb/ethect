@@ -86,8 +86,11 @@ in: the phone is asked nothing.
 
 ### A time limit
 
-A person may never answer: the phone is in a bag, or the prompt is behind another window. Nothing
-times out by itself. `timeout` is the time they have to sign.
+A person may never answer: the phone is in a bag, or the prompt is behind another window. `timeout` is the
+time they have to sign.
+
+Without one, a browser wallet waits for as long as they take. A question to a phone over
+[WalletConnect](/walletconnect/session/) ends after 15 minutes, with a `Signer.Error` `Unknown`.
 
 ```ts
 import { Effect } from "effect";

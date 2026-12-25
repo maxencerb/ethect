@@ -9,6 +9,7 @@ export const connected = Signer.connected();
 export const account = Signer.address;
 export const accounts = Signer.accounts;
 export const signed = Signer.signMessage("hello");
+export const { signMessage, signTypedData } = Signer;
 export const capabilities = Signer.capabilities();
 // the signers that only sign
 export const localAlone = SignOnly.privateKey(key);

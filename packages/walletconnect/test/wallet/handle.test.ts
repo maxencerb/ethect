@@ -19,8 +19,13 @@ import { block, hash, receipt, scripted } from "../harness/signing.ts";
 
 const { alice, bob } = Phone;
 
-/** A wallet that answers all that is asked, with a signer a test writes. */
-const answering = (script: Parameters<typeof scripted>[0], offer: Partial<Wallet.Offer> = {}) =>
+/** A wallet that answers all that is asked, with a signer a test writes, and what is said around it. */
+const answering = (
+  script: Parameters<typeof scripted>[0],
+  offer: Partial<Wallet.Offer> = {},
+  around: <E, R>(wallet: Effect.Effect<void, E, R>) => Effect.Effect<void, E, R> = (wallet) =>
+    wallet,
+) =>
   Effect.gen(function* () {
     const reached = yield* Phone.reached(
       offer,
@@ -28,6 +33,7 @@ const answering = (script: Parameters<typeof scripted>[0], offer: Partial<Wallet
     );
     const { layer, submitted } = scripted(script);
     yield* Stream.runForEach(reached.wallet.requests, Wallet.answer).pipe(
+      around,
       Effect.provide(Layer.merge(layer, Layer.succeed(Wallet.Wallet)(reached.wallet))),
       Effect.forkScoped,
     );
@@ -295,6 +301,16 @@ describe("a signer that does not do it", () => {
       true,
     ],
     [
+      "gas costs more than its limit",
+      new Signer.Error({
+        reason: { _tag: "FeeTooHigh", fee: 9n, limit: 7n },
+        message: "9 wei, marker",
+      }),
+      -32603,
+      true,
+      "The gas costs more than the wallet pays",
+    ],
+    [
       "it was cut off",
       new Signer.Error({ reason: { _tag: "Disconnected" }, message: "Gone." }),
       -32603,
@@ -406,6 +422,57 @@ describe("a signer that does not do it", () => {
       assert.lengthOf(logged, 1);
       assert.include(logged[0], "limited by (address) try later");
       assert.notInclude(logged[0], "marker");
+    }),
+  );
+});
+
+describe("a limit said around the wallet", () => {
+  const pay = { from: alice, to: bob, value: "0x5" };
+  /** Each way an app has a transaction signed. */
+  const ways = [
+    ["eth_sendTransaction", [pay]],
+    ["eth_signTransaction", [pay]],
+    ["wallet_sendCalls", [{ id: "mine", calls: [pay] }]],
+  ] as const;
+  /** A signer of this kind under a limit of 7 wei, and the limits it was given. */
+  const under = Effect.fnUntraced(function* (picksFees?: Signer.Sender["Service"]["picksFees"]) {
+    const given: Array<bigint | undefined> = [];
+    const { ask, session, wallet } = yield* answering(
+      {
+        submit: ({ limit }) => (given.push(limit), sent("1")),
+        signTransaction: (from, _call, _fields, limit) =>
+          Effect.sync(() => {
+            given.push(limit);
+            return { raw: "0x02", hash: hash("1"), nonce: 0, from, chainId: 1 };
+          }),
+        ...(picksFees && { picksFees }),
+      },
+      {},
+      // what an app wants of its transaction is not said by the wallet
+      (wallet) => wallet.pipe(Tx.limit(7n), Tx.from(bob), Tx.fields({ nonce: 3 })),
+    );
+    return { ask, given, batch: wallet.batches.get(session, "mine") };
+  });
+
+  it.effect("is given to a signer that picks its fees, whatever the app asks", () =>
+    Effect.gen(function* () {
+      const { ask, given } = yield* under((account) => Effect.succeed(account === alice));
+      for (const [method, params] of ways) yield* ask(method, params);
+      assert.deepStrictEqual(given, [7n, 7n, 7n]);
+    }),
+  );
+
+  it.effect("is not dropped by a signer that cannot keep it: it is not asked", () =>
+    Effect.gen(function* () {
+      for (const picksFees of [undefined, () => Effect.succeed(false)]) {
+        const { ask, batch, given } = yield* under(picksFees);
+        for (const [method, params] of ways) {
+          assert.strictEqual((yield* Effect.flip(ask(method, params))).code, 4200, method);
+        }
+        assert.lengthOf(given, 0);
+        // the app may ask for them again
+        assert.isUndefined(yield* batch);
+      }
     }),
   );
 });

@@ -1,11 +1,30 @@
 import { layer, type Vitest } from "@effect/vitest";
-import { Layer } from "effect";
+import { Effect, Layer, Logger } from "effect";
 import type { Call, Transport } from "../../src/index.ts";
 import type { AnvilNode } from "../../src/testing.ts";
 import { hurried } from "./hurry.ts";
 import * as Transports from "./transports.ts";
 
 type Suite<R> = (it: Vitest.MethodsNonLive<R | AnvilNode.AnvilNode>) => void;
+
+/**
+ * What a test logs, until it is over. A send that was cut goes on for ten seconds, to know what became
+ * of it, and test files share a process: its last word would be printed in the test of another file,
+ * and be taken for a line of the program that one runs.
+ */
+const UntilItIsOver = Logger.layer([
+  Effect.map(
+    Effect.acquireRelease(
+      Effect.sync(() => ({ isOver: false })),
+      (test) => Effect.sync(() => void (test.isOver = true)),
+    ),
+    (test) =>
+      Logger.make<unknown, void>((said) => {
+        if (!test.isOver) Logger.defaultLogger.log(said);
+      }),
+  ),
+  Logger.tracerLogger,
+]);
 
 // Every test builds its layer anew, so it has an anvil and a connection of its
 // own: nothing a test does to the chain can reach another test. The clock is
@@ -17,11 +36,14 @@ const suites = <R>(
   options?: AnvilNode.Options,
 ) => {
   for (const [transport, transportLayer] of Object.entries(transports)) {
-    layer(Layer.provideMerge(transportLayer, Transports.node(options)), {
-      buildPerTest: true,
-      excludeTestServices: true,
-      concurrent: true,
-    })(`${name} (${transport})`, suite);
+    layer(
+      Layer.provideMerge(transportLayer, Transports.node(options)).pipe(Layer.merge(UntilItIsOver)),
+      {
+        buildPerTest: true,
+        excludeTestServices: true,
+        concurrent: true,
+      },
+    )(`${name} (${transport})`, suite);
   }
 };
 

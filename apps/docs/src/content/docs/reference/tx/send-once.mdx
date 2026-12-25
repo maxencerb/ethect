@@ -343,6 +343,14 @@ The fees say which payment a transaction is. When you give none, the last digits
 `Tx.speedUp` keeps these digits, unless you give it the `fees` or its `limit` has no room for them. One other
 key in 65,536 has the same ones.
 
+A [`limit`](/reference/tx/options/#limit) keeps them too, and needs room for them: give one that is 0.017 gwei
+above the base fee, or more. With less, the call may fail with `Signer.Error` `FeeTooHigh`, whose `fee` is the
+least limit that works. Its key is free.
+
+**The limit is for what a call signs: bytes under the key already leave at the fee they have.** That fee is in
+the `fields` of what `onSent` is given. To stop them, run
+[`Tx.cancel`](/reference/tx/speed-up/#txcancel) without a limit: it pays a tenth more, at the least.
+
 **Without them, two payments alike may be one: both keys give one receipt, and one is never paid.** It is so:
 
 - with fees of your own in `fields`, and on a chain that has a gas price and no base fee;

@@ -16,7 +16,13 @@ import { merge } from "../internal/merge.ts";
 
 const none: SendOptions = {};
 
-/** What was said of sending, around whoever sends. */
+/**
+ * Reference: what was said of sending, around whoever sends, for a sending verb of one's own over
+ * `Signer.Sender`. The verbs of `Tx` read it themselves, each the keys of its step.
+ *
+ * It holds what was piped, and gives none of it to a signer. A `limit` goes to one whose
+ * `picksFees` says yes: another one would send at any price.
+ */
 export const Options: Context.Reference<SendOptions> = Context.Reference<SendOptions>(
   "@ethect/core/Tx/Options",
   { defaultValue: () => none },
@@ -57,6 +63,24 @@ export const sync = (within: Duration.Input = "5 seconds") => said({ sync: withi
  * key sent. An `Effect.timeout` around a send says none of that.
  */
 export const timeout = (limit: Duration.Input) => said({ timeout: limit });
+
+/**
+ * Option: the most a send inside pays for a unit of gas, tip included, in wei. The key `limit` of
+ * `Tx.send`, `Tx.estimate`, `Tx.speedUp` and `Tx.cancel`. `Signer.signTransaction` inside keeps it
+ * too.
+ *
+ * With a base fee above it nothing new is signed, and the send fails with a `Signer.Error`
+ * `FeeTooHigh`. So does a fee above it that the program gave, in `fields` or in the `fees` of a
+ * `Tx.speedUp`. A raise with no `fees` is held under the limit, and may wait there.
+ *
+ * It is for what a call signs: bytes that `Tx.sendOnce` kept from an earlier call leave at the fee
+ * they have. `Tx.cancel` without a limit takes their place.
+ *
+ * It says nothing of the amount of gas, of what blobs cost, or of what an L2 charges for its data on
+ * Ethereum. It takes a signer that picks its fees here: a key, or a smart account. With a wallet the
+ * send fails with `Tx.Unsupported`, and nothing is asked of it.
+ */
+export const limit = (wei: bigint) => said({ limit: wei });
 
 /**
  * Option: how the calls sent inside are grouped into signatures: the key `batch` of `Tx.send` and

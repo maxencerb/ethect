@@ -40,7 +40,7 @@ describe("Siwe.signIn with a time limit", () => {
       yield* TestClock.adjust("1 second");
       const error = yield* Fiber.join(signing);
       assert.deepInclude(error, { _tag: "SignerError", reason: { _tag: "TimedOut" } });
-      assert.include(error.message, "The wallet may still ask");
+      assert.include(error.message, "The wallet may still show its prompt");
       assert.deepStrictEqual(asked.at(-1), ["personal_sign", 120_000]);
     }),
   );

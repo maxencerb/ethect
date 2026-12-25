@@ -14,6 +14,9 @@ type Calls = ReadonlyArray<Call.Call<any, any>>;
 export const steps = Tx.plan([write, paid]);
 export const stepOfOne = Tx.plan(write, { batch: "never", from: user });
 
+// what is piped around a verb of one's own
+export const said = Effect.map(Tx.Options, (options) => options);
+
 // one signature: calls, or a step
 export const submitted = Tx.submit(write);
 export const together = Tx.submit([write, paid], { id: "0x1d" });

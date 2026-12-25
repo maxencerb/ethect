@@ -23,9 +23,9 @@ This page lists the wallets, connects one, follows a balance at each block and w
 
 | What is bundled | Minified | Gzipped |
 | --- | --- | --- |
-| the page, with no framework | 380.2 kB | 133.3 kB |
+| the page, with no framework | 380.3 kB | 133.3 kB |
 | React and `react-dom` alone: a button that counts | 217.7 kB | 67.0 kB |
-| the page in React | 598.6 kB | 199.8 kB |
+| the page in React | 598.7 kB | 199.9 kB |
 
 Vite warns when a file is over 500 kB, minified and not gzipped. The page in React is, and nothing is wrong with it:
 raise `build.chunkSizeWarningLimit`, or [load a part later](#load-it-later).
@@ -70,8 +70,8 @@ export const login = (message: string, key: Redacted.Redacted<string>) =>
 
 | One message signed with a key | Minified | Gzipped |
 | --- | --- | --- |
-| `SignOnly.privateKey(key)` | 104.9 kB | 36.6 kB |
-| `Signer.privateKey(key)` | 250.7 kB | 87.6 kB |
+| `SignOnly.privateKey(key)` | 109.5 kB | 38.1 kB |
+| `Signer.privateKey(key)` | 252.3 kB | 88.3 kB |
 
 ### Load it later
 
@@ -98,9 +98,9 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 
 | Added | To a program that already | Minified | Gzipped |
 | --- | --- | --- | --- |
-| [`Mnemonic.make` and `Mnemonic.signer`](/guides/keys/) | sends with a key | 10.4 kB | 4.1 kB |
-| the word list, `english` | does so | 13.2 kB | 6.9 kB |
-| [`@ethect/walletconnect`](/walletconnect/guides/connect/) | connects browser wallets and sends | 115.3 kB | 43.6 kB |
+| [`Mnemonic.make` and `Mnemonic.signer`](/guides/keys/) | sends with a key | 10.5 kB | 4.1 kB |
+| the word list, `english` | does so | 13.2 kB | 7.0 kB |
+| [`@ethect/walletconnect`](/walletconnect/guides/connect/) | connects browser wallets and sends | 115.4 kB | 43.6 kB |
 | `@ethect/walletconnect` | only connects browser wallets | 166.7 kB | 61.7 kB |
 | [`Transport.fallback`](/reference/transport/fallback/) over two URLs | uses `Transport.http` | 21.4 kB | 7.5 kB |
 | a [`Transport.wrap`](/reference/transport/wrap/) | uses `Transport.http` | 0.9 kB | 0.3 kB |
@@ -110,8 +110,8 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 
 A program on `Transport.webSocket` already has the code of subscriptions: there, the last two add 1.2 kB and 4.4 kB.
 
-[A wallet](/walletconnect/guides/wallet/) that sends with a key is 142.6 kB gzipped, and 198.3 kB once apps can
-connect to it: 55.7 kB more.
+[A wallet](/walletconnect/guides/wallet/) that sends with a key is 143.0 kB gzipped, and 199.2 kB once apps can
+connect to it: 56.2 kB more.
 
 ### Import each module, with esbuild
 

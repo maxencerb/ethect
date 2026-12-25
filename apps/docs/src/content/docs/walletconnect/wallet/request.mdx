@@ -157,6 +157,9 @@ It never fails: a refusal or a failure of the signer is what the app is told. Re
 as the app waits. The call ends after 5 seconds. Show [`Relay.changes`](/walletconnect/relay/#changes) beside it, so that
 nobody reads "done" as "the app knows": `Wallet.layer` gives the relay it takes.
 
+**A [`Tx.limit`](/reference/tx/options/#limit) around the wallet holds** for every transaction it signs. It is the
+only option read there: the app says the rest. A signer that keeps none is not asked, and the app is told `4200`.
+
 **Two tabs send one after the other**, for one account on one chain. Two that asked the node at once would take the
 same nonce, and two equal payments would be one. A payment that waits for the other tab until its request is over is
 not sent, and the app is told so.
@@ -340,7 +343,8 @@ Effect, so a program can `yield*` it.
 | found that a call would revert | `3`, with the revert data, as a node says it |
 | `Signer.Error`: `InsufficientFunds`, `GasTooLow`, `FeeTooLow`, `ReplacementUnderpriced` | `-32000`, and which of the four, in the words of a node |
 | `Signer.Error`: `Unauthorized`, `UnknownChain`, `ChainMismatch` | `4100`, `4901`, `4901` |
-| any other failure | `-32603`, with `{ sent: false }` as its `data` |
+| `Signer.Error`: `FeeTooHigh` | `-32603`, with `{ sent: false }` as its `data`, and to ask again later. The limit is not told |
+| any other failure | `-32603`, with `{ sent: false }` too |
 | [`Tx.Lost`](/reference/tx/failures/) | `-32603`: "It may have been sent: look in the wallet before you ask again" |
 
 **An app reads that nothing was sent only when it is certain.** With `Tx.Lost`, nobody can say whether the

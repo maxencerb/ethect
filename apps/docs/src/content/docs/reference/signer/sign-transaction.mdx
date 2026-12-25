@@ -168,6 +168,7 @@ const upgrading = (call: Call.Call<unknown>, me: Address.Address) =>
 | --- | --- |
 | [`Tx.from`](/reference/tx/options/#from) | yes: the account that signs. `options.from` wins |
 | [`Tx.fields`](/reference/tx/options/#fields) | yes: its fields. A list has one set, for the one call. `options.fields` wins |
+| [`Tx.limit`](/reference/tx/options/#limit) | yes: its fees are under it, or nothing is signed |
 | [`Tx.delegate`](/reference/tx/options/#delegate) | yes: the account delegates in it, and it takes two nonces. Its gas is measured with the new code |
 | [`Tx.capabilities`](/reference/tx/options/#capabilities) | no: one that is not `optional` fails with `Tx.Unsupported` |
 | `Tx.confirmations`, `Tx.batch` | no: one transaction is signed, and nothing is sent |
@@ -286,6 +287,7 @@ Signs for an address that has [no contract yet](#a-contract-that-the-bundle-depl
 | `Signer.Rejected` | | the user refused in the wallet, or on the device |
 | `Signer.Error` | `Unauthorized` | the signer does not hold `from`, or holds no account |
 | `Signer.Error` | `Unknown` | a field cannot be serialised, such as a tip above its cap |
+| `Signer.Error` | `FeeTooHigh` | a unit of gas costs more than the limit of `Tx.limit` |
 | `Signer.Error` | `InsufficientFunds` | the account cannot pay, found while the gas is estimated |
 | `AbiError` | | the call cannot be encoded |
 | `Tx.NoContract` | | [there is no contract](/reference/tx/failures/#txnocontract) where the call goes, or at the address `Tx.delegate` names |

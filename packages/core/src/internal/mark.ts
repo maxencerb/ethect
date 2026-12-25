@@ -12,15 +12,17 @@
  *
  * written   when the library picks both fees. Each is the least that ends so and is not below what was
  *           picked: 65,535 wei more for a unit of gas at the most, and 0.017 gwei more in the cap,
- *           which is paid only when the base fee doubles
+ *           which is paid only when the base fee doubles. Under a limit that is in the way, the cap is
+ *           the greatest that ends so and is not above it: a mark is never left out for a limit
  * kept      by `Tx.speedUp`, when it picks the fees: the payment is the same one     tx/replace/raise.ts
  * read      of what took the nonce of a payment under a key                                tx/once.ts
  * ```
  *
  * A payment is stored, and may be read by a later version: how a mark is made does not change.
  */
-import { Context, Effect } from "effect";
+import { Context } from "effect";
 import * as Hash from "../primitives/Hash.ts";
+import { smaller } from "./bigint.ts";
 
 /** The fees of a transaction, or of an operation. */
 interface Fees {
@@ -51,26 +53,28 @@ export const read = ({ maxFeePerGas, maxPriorityFeePerGas }: Fees): bigint | und
   return maxFeePerGas % CAP === beside(mark) ? mark : undefined;
 };
 
-/** Fees with a mark. Where gas is free they are left as they are, and so is a `gasPrice`. */
-export const write = <A extends Fees>(mark: bigint, fees: A): A => {
+/**
+ * Fees with a mark, and a cap that is not above the `limit`. Where gas is free they are left as they
+ * are, and so is a `gasPrice`. Whoever gives a limit has seen that it has room for a mark.
+ */
+export const write = <A extends Fees>(mark: bigint, fees: A, limit?: bigint): A => {
   const { maxFeePerGas: cap, maxPriorityFeePerGas: tip } = fees;
   if (!cap || tip === undefined) return fees;
-  const maxPriorityFeePerGas = ending(tip, mark, TIP);
-  const maxFeePerGas = ending(cap + maxPriorityFeePerGas - tip, beside(mark), CAP);
+  let maxPriorityFeePerGas = ending(tip, mark, TIP);
+  let maxFeePerGas = ending(cap + maxPriorityFeePerGas - tip, beside(mark), CAP);
+  if (limit !== undefined && maxFeePerGas > limit) {
+    maxFeePerGas = ending(limit - CAP + 1n, beside(mark), CAP);
+    const most = ending(maxFeePerGas - TIP + 1n, mark, TIP);
+    maxPriorityFeePerGas = smaller(maxPriorityFeePerGas, most);
+  }
   return { ...fees, maxFeePerGas, maxPriorityFeePerGas };
 };
 
-/** How the signers of this library mark the fees they pick. Only `Tx.sendOnce` sets it. */
-export const Marking: Context.Reference<(<A extends Fees>(fees: A) => A) | undefined> =
-  Context.Reference<(<A extends Fees>(fees: A) => A) | undefined>("@ethect/core/Tx/Marking", {
-    defaultValue: () => undefined,
-  });
+/** What writes the mark of one key, as {@link write} does. */
+export type Marks = <A extends Fees>(fees: A, limit?: bigint) => A;
 
-/** The fees that were picked, marked when none of them was given. */
-export const marked = <A extends Fees, E, R>(
-  given: Fees,
-  picked: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E, R> =>
-  given.maxFeePerGas !== undefined || given.maxPriorityFeePerGas !== undefined
-    ? picked
-    : Effect.flatMap(Marking, (mark) => (mark === undefined ? picked : Effect.map(picked, mark)));
+/** How the signers of this library mark the fees they pick. Only `Tx.sendOnce` sets it. */
+export const Marking: Context.Reference<Marks | undefined> = Context.Reference<Marks | undefined>(
+  "@ethect/core/Tx/Marking",
+  { defaultValue: () => undefined },
+);

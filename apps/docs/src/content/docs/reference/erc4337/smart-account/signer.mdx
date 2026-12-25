@@ -166,6 +166,8 @@ of the operation. [`Tx.wait`](/reference/tx/wait/) ends in one of these ways:
 - **`fields` takes three**: `gas` is the limit of the calls, `maxFeePerGas` and `maxPriorityFeePerGas`
   the price of the operation. Any other is refused. With a list of them, `Tx.send` sends one operation
   per call.
+- **[`Tx.limit`](/reference/tx/options/#limit) is for `maxFeePerGas`.** Nothing is signed while the base fee is above
+  it. A bundler may refuse an operation whose fee is low.
 
 ## Errors
 
@@ -174,6 +176,7 @@ Nothing was sent when `submit` fails, whatever the error. You can send again.
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Error` | `Unknown` | the operation was refused: [`UserOperation.reasonOf`](/reference/erc4337/user-operation/reason-of/) says why |
+| `Signer.Error` | `FeeTooHigh` | a unit of gas costs more than the `limit` |
 | `Signer.Error` | `ChainMismatch` | the node, the bundler and the calls are not on one chain |
 | `Signer.Error` | `Unauthorized` | `from` is not the smart account. When the layer is built: the owner is not one of the account's |
 | `Signer.Rejected` | | the person closed the dialog of their passkey |

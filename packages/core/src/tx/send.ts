@@ -186,7 +186,7 @@ interface At {
 /** Each step in turn: one is signed once the one before it is in a block. */
 const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
   const signer = yield* Sender;
-  yield* checked(signer, options.onSigned, sender(signer, options.from));
+  yield* checked(signer, options, sender(signer, options.from));
   const { receipts } = at;
   const of = isCalls(input) ? input.length : 1;
   const miscounts = miscounted(options.fields, of);
@@ -249,7 +249,7 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  *
  * It is `plan`, then `submit` and `wait` for each signature. Its options are its second argument, or
  * piped after it: `Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`,
- * `Tx.sync`, `Tx.timeout`. The argument wins. `onSigned` has each signed transaction before it
+ * `Tx.limit`, `Tx.sync`, `Tx.timeout`. The argument wins. `onSigned` has each signed transaction before it
  * leaves, to save it: it is an argument alone.
  *
  * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:

@@ -8,6 +8,7 @@ import { lone } from "../internal/beside.ts";
 import { blobbed, listed, ofEach, set, uncreatable } from "../internal/fields.ts";
 import { type Failure, unmeasured } from "../internal/halts.ts";
 import { leaves, own } from "../internal/limit.ts";
+import { Marking } from "../internal/mark.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -18,6 +19,8 @@ import type * as TransactionRequest from "../rpc/shapes/execution/TransactionReq
 import { SignerError } from "../signer/errors.ts";
 import { Reverted } from "../signer/Estimate.ts";
 import { irreplaceable } from "../signer/irreplaceable.ts";
+import { feesOf } from "../signer/local/drafts.ts";
+import { market } from "../signer/local/fees.ts";
 import { type Both, both, type Sender, type Signer } from "../signer/service.ts";
 import { isRefusal } from "../signer/refusals.ts";
 import { unanswered } from "../signer/unanswered.ts";
@@ -119,6 +122,19 @@ const gasOf = (
         }),
       );
 
+/**
+ * The fields of each transaction, with the fees a signer with a key picks under this limit, or its
+ * `FeeTooHigh`. Without a limit the node picks them.
+ */
+const priced = Effect.fnUntraced(function* (fields: ReadonlyArray<Tx.Fields>, limit?: bigint) {
+  if (limit === undefined) return fields;
+  const suggested = yield* market;
+  const mark = yield* Marking;
+  return yield* Effect.forEach(fields, (one) =>
+    Effect.map(feesOf(one, suggested, limit, mark), (fees) => ({ ...one, ...fees })),
+  );
+});
+
 /** The node was asked to send: what is no refusal is no answer. */
 const sending = <A, R>(asked: Effect.Effect<A, Error, R>) =>
   Effect.mapError(Effect.andThen(leaves("unnamed"), asked), (cause) =>
@@ -204,6 +220,7 @@ const service = (
     chainId: number,
     calls: ReadonlyArray<Call.Encoded>,
     fields?: Tx.Fields | ReadonlyArray<Tx.Fields>,
+    limit?: bigint,
   ) =>
     Effect.gen(function* () {
       if (atomic === "unsupported") {
@@ -214,7 +231,8 @@ const service = (
       }
       const refused = listed(fields);
       if (refused !== undefined) return yield* refused;
-      const shared = set(fields as Tx.Fields | undefined);
+      const [first] = yield* priced([(fields as Tx.Fields | undefined) ?? {}], limit);
+      const shared = set(first);
       const batch = calls.flatMap(({ to, ...call }) => (to === undefined ? [] : [{ to, ...call }]));
       if (batch.length < calls.length) return yield* creation();
       const request = { ...Batch.request(from, batch), ...shared };
@@ -238,8 +256,18 @@ const service = (
     sender: {
       accounts: held,
       capabilities: () => Effect.succeed({ atomic, unattended, all: {} }),
+      picksFees: () => Effect.succeed(true),
       submit: own(
-        ({ calls, atomic: together, from, chainId, capabilities, fields: given, delegate }) =>
+        ({
+          calls,
+          atomic: together,
+          from,
+          chainId,
+          capabilities,
+          fields: given,
+          limit,
+          delegate,
+        }) =>
           Effect.gen(function* () {
             if (delegate !== undefined) {
               return yield* unsupported(
@@ -266,8 +294,8 @@ const service = (
               .find(Predicate.isNotUndefined);
             if (refused !== undefined) return yield* refused;
             return calls.length > 1 && together
-              ? yield* asOne(from, chainId, calls, given)
-              : yield* each(from, chainId, calls, fields);
+              ? yield* asOne(from, chainId, calls, given, limit)
+              : yield* each(from, chainId, calls, yield* priced(fields, limit));
           }),
       ),
       replace: irreplaceable("test it with `Signer.privateKey`, on anvil"),

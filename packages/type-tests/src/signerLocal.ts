@@ -106,7 +106,7 @@ Signer.fromSign({ address: treasury, sign: kmsSign }, { nonces: shared });
 const signing = Effect.gen(function* () {
   const text = yield* Signer.signMessage("hello");
   const bytes = yield* Signer.signMessage({ raw: "0xdeadbeef" }, { from: treasury });
-  const typed = yield* Signer.signTypedData(permit);
+  const typed = yield* Signer.signTypedData(permit, { timeout: "2 minutes" });
   const signed = yield* Signer.signTransaction(call, { fields: { gas: 80_000n } });
   // what was signed is sent by whoever likes
   const hash = yield* Eth.sendRawTransaction(signed.raw);
@@ -120,6 +120,8 @@ expectType<
 >();
 // @ts-expect-error raw bytes are hex
 Signer.signMessage({ raw: "hello" });
+// @ts-expect-error a number in a text is no duration
+Signer.signMessage("hello", { timeout: "120" });
 
 // --- signing alone: a signer of `SignOnly` ---------------------------------------------------
 // a login signed in a backend: nothing that sends is in the program

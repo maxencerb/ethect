@@ -98,6 +98,12 @@ failure<Signer.Error>(
     MissingNonce: [[{ nonce: 0 }], [{ nonce: 7 }]],
     InsufficientFunds: bare,
     FeeTooLow: bare,
+    FeeTooHigh: [
+      [
+        { fee: 31n, limit: 30n },
+        { fee: "31", limit: "30" },
+      ],
+    ],
     GasTooLow: bare,
     AlreadyKnown: bare,
     ReplacementUnderpriced: bare,
