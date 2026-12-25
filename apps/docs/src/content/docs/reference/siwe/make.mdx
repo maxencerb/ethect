@@ -10,7 +10,7 @@ cannot hold, before anyone is asked to sign.
 
 ## Usage
 
-```ts {7-13}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -33,28 +33,37 @@ it signed.
 
 ### Every field
 
-```ts {14-18}
-import { DateTime, Effect } from "effect";
+```ts
+import { DateTime } from "effect";
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
 
-const program = (address: Address.Address, nonce: string) =>
-  Effect.gen(function* () {
-    const now = yield* DateTime.now;
-    return yield* Siwe.make({
-      domain: "app.example.com",
-      address,
-      uri: "https://app.example.com/login",
-      chainId: 1,
-      nonce,
-      scheme: "https",
-      statement: "I accept the Terms of Service: https://app.example.com/tos",
-      issuedAt: now,
-      expirationTime: DateTime.add(now, { minutes: 10 }),
-      resources: ["https://app.example.com/tos"],
-    });
+// What your server gives before the user signs.
+interface Given {
+  readonly nonce: string;
+  readonly now: DateTime.Utc;
+}
+
+const program = (address: Address.Address, { nonce, now }: Given) =>
+  Siwe.make({
+    domain: "app.example.com",
+    address,
+    uri: "https://app.example.com/login",
+    chainId: 1,
+    nonce,
+    scheme: "https",
+    statement: "I accept the Terms of Service: https://app.example.com/tos",
+    issuedAt: now,
+    expirationTime: DateTime.add(now, { minutes: 10 }),
+    notBefore: now,
+    requestId: "login-42",
+    resources: ["https://app.example.com/tos"],
   });
 ```
+
+**Take `expirationTime` and `notBefore` from your server's time.** The server holds the message to its
+own clock. With the time of a device whose clock is wrong, it refuses a user who did nothing wrong. Most apps leave
+both out: the nonce already has a lifetime.
 
 ## Returns
 
@@ -100,7 +109,7 @@ The [message](/reference/siwe/parse/#message): the fields, and the `text` a wall
 `Siwe.Malformed` is a tagged error: its `_tag` is `"SiweMalformed"`. It has the `field` that is
 wrong, and a `message` that says what the field is made of.
 
-```ts {15-17}
+```ts
 import { Effect } from "effect";
 import type { Address } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";

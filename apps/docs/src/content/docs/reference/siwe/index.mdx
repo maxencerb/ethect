@@ -10,7 +10,7 @@ message that names your site and holds a nonce, and a server checks it. The impo
 `@ethect/core/siwe`. To add it to an app, start with
 [the guide](/guides/sign-in/).
 
-```ts {9-14,23,25}
+```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -92,7 +92,7 @@ To ask for permissions in the same signature, see [`Recap`](/reference/siwe/reca
 A sign-in is two strings: the text that was signed, and the signature. It is plain data, sent
 as JSON. `Siwe.signedSchema` reads it where it enters your server.
 
-```ts {5}
+```ts
 import { Effect, Schema } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 

@@ -10,7 +10,7 @@ A nonce for one sign-in: 32 random characters, kept by your server until it is u
 
 ## Usage
 
-```ts {5,8}
+```ts
 import { Effect, ManagedRuntime } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -35,7 +35,7 @@ signing in asks for another. Expired nonces are removed when a new one is made. 
 **Build it once.** Each time the layer is built, it starts with no nonce. Provided anew in each
 request, it refuses every sign-in.
 
-```ts {3}
+```ts
 import { Siwe } from "@ethect/core/siwe";
 
 const Nonces = Siwe.noncesInMemory({ lifetime: "5 minutes" });

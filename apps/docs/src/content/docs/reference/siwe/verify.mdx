@@ -10,7 +10,7 @@ is used up.
 
 ## Usage
 
-```ts {15}
+```ts
 import { Effect, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -37,7 +37,7 @@ Build `Server` once, for the life of the server: the nonces are kept in it. The
 
 Every refusal is a `SiweRefused` with the rule as its `reason`.
 
-```ts {6-13}
+```ts
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -82,7 +82,7 @@ can hold anything else.
 
 A [ReCap](/reference/siwe/recap/) adds its own sentences to the statement. Expect them as well:
 
-```ts {7-9}
+```ts
 import { Effect } from "effect";
 import { Recap, Siwe } from "@ethect/core/siwe";
 
@@ -100,8 +100,8 @@ const verify = (signed: Siwe.Signed, recap: Recap.Recap) =>
 
 `Effect<Siwe.Message, Siwe.Malformed | Siwe.Refused | Siwe.NoncesError | Transport.Error, Siwe.Nonces | Transport.Transport>`
 
-The [message](/reference/siwe/parse/#message). `address` is who signed in, and `chainId` the
-chain of the session.
+The [message](/reference/siwe/parse/#message). `address` is who signed in, in lowercase as every
+address the library gives. `chainId` is the chain of the session.
 
 ## Parameters
 
@@ -129,6 +129,12 @@ missing from a session never means "any account".
 :::caution[The domain comes from your settings]
 Never read it from the request: a sender can put any domain there. It is what stops a signature
 made for another site.
+:::
+
+:::caution[It does not know which browser sent the message]
+Another site can have a visitor's browser send a sign-in of its own, and the visitor is then in
+somebody else's account. Refuse a request whose `Origin` is not your site, as the
+[guide](/guides/sign-in/) does.
 :::
 
 ## Behavior
@@ -175,7 +181,7 @@ it.
 | `Chain` | it is for another chain than `chainId`. Or no key signed it, and your node is on another chain than the message, so a contract cannot be asked |
 | `NotYetValid` | the time is before its `notBefore` |
 | `Expired` | the time is at its `expirationTime`, or past it |
-| `Signature` | the account did not sign this text |
+| `Signature` | the key of the account did not sign this text, and no contract at the address says it did |
 | `Nonce` | the nonce was used already, is too old, or was never given |
 
 ## Errors
