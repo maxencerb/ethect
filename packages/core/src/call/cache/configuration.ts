@@ -149,22 +149,28 @@ export type Keep = (
  *
  * One entry per answer kept, under the key a store has, `<chain id>:<key of the read>`: the
  * answer encoded back, as hex, so that a bigint never travels (the bytes the contract answered,
- * except through an `Abi.oneOf` read by a type that is not its first), and when it ends, in the
- * milliseconds of the clock (since 1970 on the default one), absent for never.
+ * except through an `Abi.oneOf` read by a type that is not its first), when its node was asked, and
+ * when it ends, in the milliseconds of the clock (since 1970 on the default one). No `until`: never.
+ * No `at`: it is not known, and counts as asked when it is taken.
  */
 export interface Dehydrated {
-  readonly [key: string]: { readonly answer: string; readonly until?: number };
+  readonly [key: string]: {
+    readonly answer: string;
+    readonly at?: number;
+    readonly until?: number;
+  };
 }
 
 /**
  * How a lookup takes what was hydrated under its key: given the memory, the read, how its bytes
- * decode, and the lookup's fiber, whose clock says the time. The value served, or `undefined`
+ * decode, the rule it is kept by, and the lookup's fiber, whose clock says the time. The value served, or `undefined`
  * for the store and the node.
  */
 export type Take = (
   memory: Memory,
   pending: Pending,
   decode: (bytes: Hex.Hex) => Result.Result<unknown, Failed>,
+  timeToLive: TimeToLive | undefined,
   fiber: Fiber.Fiber<unknown, unknown>,
 ) => Effect.Effect<unknown> | undefined;
 
@@ -177,12 +183,19 @@ export interface Hydrated {
   readonly take: Take;
 }
 
+/** How old an answer is, in the clock's milliseconds. */
+export interface Age {
+  /** When the node was asked: a rule counts from there. */
+  readonly at: number;
+  /** When it ends at the latest, whatever the rule here: a server's rule may be shorter. */
+  readonly until?: number | undefined;
+}
+
 /**
- * When the answer a lookup gives ends at the latest, in the clock's milliseconds, by the fiber of
- * the lookup: said by who serves an answer older than the lookup, `Call.hydrate` or a store. The memory
- * keeps it as the rule says, and never past it.
+ * The age of what each lookup gives, by its fiber. A lookup says that it asks now, and who serves an
+ * older answer in it says its own: a store, `Call.hydrate`, a read that was asked aside.
  */
-export const ends = new WeakMap<Fiber.Fiber<unknown, unknown>, number>();
+export const ages = new WeakMap<Fiber.Fiber<unknown, unknown>, Age>();
 
 /** Where the memories of a program are, each held as long as the rules object of its function. */
 export interface Registry {

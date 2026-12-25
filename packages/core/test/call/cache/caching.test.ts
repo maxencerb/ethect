@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cache, Cause, Context, Duration, Effect, Exit, Layer } from "effect";
+import { Cache, Cause, Context, Duration, Effect, Exit, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { Abi, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
 import { Caching } from "../../../src/call/cache/configuration.ts";
@@ -24,8 +24,8 @@ const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
   });
 
 /** A fake node given as chain 10, as `Transport.layer` gives a transport for a chain. */
-const onChain = () => {
-  const node = FakeNode.make();
+const onChain = (options?: FakeNode.Options) => {
+  const node = FakeNode.make(options);
   register(node.transport, chain(10, { contracts: multicall3(0n) }));
   return node;
 };
@@ -244,6 +244,33 @@ describe("what a memory is", () => {
         yield* Guarded(TOKEN).echo(1n).pipe(node.provide);
         assert.strictEqual(ran(node), 1);
       }),
+  );
+});
+
+describe("how old an answer is", () => {
+  it.effect("counts from when the node was asked, in the memory and in a store", () =>
+    Effect.gen(function* () {
+      const slow = onChain({
+        before: (method) => (method === "eth_call" ? Effect.sleep("25 seconds") : Effect.void),
+      });
+      const kept = recording();
+      const layer = Call.caching({ store: Effect.succeed(kept.store) });
+      const read = echo({ timeToLive: "1 minute" })(1n)
+        .at(TOKEN)
+        .pipe(Effect.provide(layer), slow.provide);
+      const first = yield* Effect.forkChild(read);
+      yield* TestClock.adjust("25 seconds");
+      yield* Fiber.join(first);
+      assert.deepStrictEqual([...kept.entries.values()], [`0:${FakeNode.word(1n)}`]);
+      yield* TestClock.adjust("34 seconds");
+      yield* read;
+      assert.strictEqual(ran(slow), 1);
+      yield* TestClock.adjust("1 second");
+      const second = yield* Effect.forkChild(read);
+      yield* TestClock.adjust("25 seconds");
+      yield* Fiber.join(second);
+      assert.strictEqual(ran(slow), 2);
+    }),
   );
 });
 

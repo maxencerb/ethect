@@ -151,6 +151,7 @@ export const Page = Schema.fromJsonString(
         Schema.String,
         Schema.Struct({
           answer: Schema.String,
+          at: Schema.optionalKey(Schema.Number),
           until: Schema.optionalKey(Schema.Number),
         }),
       ),
@@ -575,7 +576,8 @@ One plain object, which `JSON.stringify` takes. 20 tokens are 1.2 kB gzipped. Se
 
 ## When an answer ends
 
-Each entry carries its own end, `until`, in milliseconds on the server's clock. An answer kept for
+Each entry carries when its node was asked, `at`, and its own end, `until`, in milliseconds on
+the server's clock. An answer kept for
 good has none.
 
 | On the server | In what is sent | In the browser |

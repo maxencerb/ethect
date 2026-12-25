@@ -7,27 +7,29 @@
  *           its chain holds unexpired or has on its way removed, and those that ended; none
  *           read
  * a lookup  of a memory that is sent, before the store: the entry under its key taken out,
- *           served when it has time left and its bytes decode, else dropped; dropped by a
- *           fresh read
- * kept      as the rule keeps the answer, and never past the entry's end
+ *           served when it has time left, by its own end and by the rule here, and its bytes
+ *           decode, else dropped; dropped by a fresh read
+ * kept      as the rule keeps the answer since its node was asked, and never past the entry's
+ *           end
  * ```
  */
 import { Clock, Effect, Result } from "effect";
 import type * as Hex from "../../primitives/Hex.ts";
-import { Caching, type Dehydrated, ends, type Hydrated } from "./configuration.ts";
+import { lifeOf } from "./memory.ts";
+import { ages, Caching, type Dehydrated, type Hydrated } from "./configuration.ts";
 
 /**
  * What was hydrated into one registry, and how a lookup takes an entry: out of it, whatever
  * follows. A fresh read drops it. Else it is served when it has time left on the clock of the
- * lookup's fiber and its bytes decode with the function read; it is dropped otherwise, and the
- * lookup goes on. Served, it is kept as the rule keeps it, and never past the entry's `until`
- * (`ends`).
+ * lookup's fiber, by its own end and by the rule here, and its bytes decode with the function
+ * read; it is dropped otherwise, and the lookup goes on. Served, it is kept as the rule keeps it from the time its node was asked, and
+ * never past the entry's `until`.
  */
 const taking = (): Hydrated => {
   const entries = new Map<string, unknown>();
   return {
     entries,
-    take: (memory, pending, decode, fiber) => {
+    take: (memory, pending, decode, timeToLive, fiber) => {
       // a memory that is not shared by chain, or stands alone, never looks
       if (memory.chainId === undefined) return undefined;
       const { key } = pending;
@@ -37,19 +39,24 @@ const taking = (): Hydrated => {
       entries.delete(where);
       if (pending.fresh) return undefined;
       // as it was given: what is no object has no `answer`, and is dropped below
-      const { answer, until } = Object(entry) as {
+      const { answer, at, until } = Object(entry) as {
         readonly answer?: unknown;
+        readonly at?: unknown;
         readonly until?: unknown;
       };
       if (typeof answer !== "string") return undefined;
-      if (
-        until !== undefined &&
-        !(typeof until === "number" && until > fiber.getRef(Clock.Clock).currentTimeMillisUnsafe())
-      )
+      const now = fiber.getRef(Clock.Clock).currentTimeMillisUnsafe();
+      // asked at a time to come: this clock is behind the server's, by that much at least
+      const behind = typeof at === "number" ? Math.max(0, at - now) : 0;
+      if (until !== undefined && !(typeof until === "number" && until - behind > now))
         return undefined;
       const decoded = decode(answer as Hex.Hex);
       if (Result.isFailure(decoded)) return undefined;
-      if (until !== undefined) ends.set(fiber, until);
+      const asked = typeof at === "number" ? at - behind : now;
+      // too old for the rule here. One that keeps nothing serves it once
+      const life = lifeOf(timeToLive, decoded.success);
+      if (life > 0 && asked + life <= now) return undefined;
+      ages.set(fiber, { at: asked, until: until === undefined ? undefined : until - behind });
       return Effect.succeed(decoded.success);
     },
   };
@@ -68,14 +75,17 @@ const taking = (): Hydrated => {
  * and a value that is no object gives none.
  *
  * Nothing else is checked when it is given. An entry is taken once, by the first read of its
- * key whose lookup runs, and decoded then with that read's function: one that has ended, has
+ * key whose lookup runs, and decoded then with that read's function: one that has ended, is older
+ * than the program's rule for it, has
  * not the shape of an entry, or whose bytes do not decode is dropped, and the node is asked. A
  * read that is fresh drops it and asks the node. A read that runs no lookup leaves it where it
  * is: `Call.uncached`, `Call.caching(false)`, `Call.rule(fn, false)`. A memory that is not
  * shared by chain never looks: one under `Call.caching({ shared: false })`, of a transport given
  * for no chain or for a `local` chain as anvil, of `Fn.firstOf`. An entry served is kept as the
- * program's rule keeps that answer from now, and never past its `until`, on the clock of the
- * program: a rule that keeps nothing for it serves it once. It is never written to a store.
+ * program's rule keeps that answer from its `at`, when the server's node was asked, and never past
+ * its `until`, on the clock of the program. One asked at a time to come shows a clock behind the
+ * server's: both times are brought back by the difference. A rule that keeps nothing for the
+ * answer serves it once. It is never written to a store.
  *
  * A hydrated answer counts as the node's: hydrate what your own server made.
  *

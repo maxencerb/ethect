@@ -9,7 +9,8 @@
  * left out       a read on its way, a kept revert, at a block hash (Call.dehydrate only), a
  *                memory not shared by chain, Fn.firstOf, a value that does not encode back
  *                to itself, or whose encoding throws
- * an entry       <chain id>:<key>: { answer: the bytes as hex, until: expiresAt, if any }
+ * an entry       <chain id>:<key>: { answer: the bytes as hex, at: when its node was asked,
+ *                until: expiresAt, if any }
  * one key twice  a function and its twin by Fn.rules: the earlier end wins
  * ```
  */
@@ -18,7 +19,7 @@ import { encodeParameters } from "../../abi/codec/parameters.ts";
 import { decodeOutput, type Outputs, TypeId } from "../../contract/internal/function.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { Options } from "../read.ts";
-import { Caching, type Dehydrated, type Memory, type Note } from "./configuration.ts";
+import { ages, Caching, type Dehydrated, type Memory, type Note } from "./configuration.ts";
 
 /**
  * The bytes a value could have been decoded from, by its function's outputs: as its types
@@ -71,13 +72,19 @@ const put = (
     }
   });
   if (answer === undefined) return;
+  const at = ages.get(fiber)?.at;
   const where = `${memory.chainId}:${key}`;
   const before = into[where];
   if (
     before === undefined ||
     (expiresAt !== undefined && (before.until === undefined || expiresAt < before.until))
   )
-    into[where] = expiresAt === undefined ? { answer } : { answer, until: expiresAt };
+    into[where] = {
+      answer,
+      // none for an answer the program set
+      ...(at !== undefined && { at }),
+      ...(expiresAt !== undefined && { until: expiresAt }),
+    };
 };
 
 /**
@@ -91,8 +98,8 @@ const put = (
  * bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its
  * first. An answer is sent only when those bytes decode back to it with its function: a browser
  * decodes an entry with whatever definition reads its key, so both sides read with the same
- * definitions. Each entry holds when the answer ends, in the clock's milliseconds, absent for
- * never. A function and its twin by `Fn.rules` share a key: the earlier end is sent.
+ * definitions. Each entry holds when its node was asked and when the answer ends, in the clock's
+ * milliseconds, the end absent for never. A function and its twin by `Fn.rules` share a key: the earlier end is sent.
  *
  * Left out: an answer at a block hash, as a store leaves it (`Call.recorded` gives those), a kept
  * revert, a read on its way, an answer under `Call.caching({ shared: false })` or of a transport

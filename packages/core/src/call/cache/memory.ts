@@ -41,7 +41,7 @@ import { type Kept, Keeping } from "../../transport/keeping.ts";
 import { Transport } from "../../transport/service.ts";
 import type { Reader, Request } from "../Call.ts";
 import { patienceOf } from "../patience.ts";
-import { Caching, ends } from "./configuration.ts";
+import { ages, Caching } from "./configuration.ts";
 import type { Configuration, Memory, Pending as Asked, TimeToLive } from "./configuration.ts";
 
 type Node = Transport;
@@ -71,6 +71,10 @@ export const isForever = (rule: TimeToLive | undefined): boolean => {
 export const keeps = (rule: TimeToLive | undefined): rule is TimeToLive =>
   rule !== undefined &&
   (typeof rule === "function" || !Duration.isZero(Duration.fromInputUnsafe(rule)));
+
+/** The milliseconds a rule keeps an answer for. */
+export const lifeOf = (rule: TimeToLive | undefined, value: unknown): number =>
+  Duration.toMillis(Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value))));
 
 /** What the rule gives an exit: a duration keeps an answer, never a failure. */
 export const ruled = (
@@ -262,7 +266,13 @@ const make = (
     // what was hydrated, for a memory that is sent; then a store for a shared memory, unless
     // the program's rule says none; `keep` asks whether the rule can keep an answer
     return (
-      configuration.registry.hydrated?.take(memory, pending, decode, fiber) ||
+      configuration.registry.hydrated?.take(
+        memory,
+        pending,
+        decode,
+        !blockless && atSettled(pending.key) ? atHash : timeToLive,
+        fiber,
+      ) ||
       (chainId !== undefined && rule.store && keep?.(pending, node, decode, timeToLive, fiber)) ||
       Effect.flatMap(node, (bytes) => fromCodec(decode(bytes)))
     );
@@ -279,10 +289,10 @@ const make = (
       const pending = readIn(fiber, key);
       const answered = pending?.answered;
       if (answered !== undefined) {
-        const until = ends.get(answered.by);
-        if (until !== undefined) ends.set(fiber, until);
+        ages.set(fiber, ages.get(answered.by)!);
         return answered.exit;
       }
+      ages.set(fiber, { at: fiber.getRef(Clock.Clock).currentTimeMillisUnsafe() });
       asking.set(fiber, transportOf(fiber));
       const keep = fiber.getRef(Caching).keep;
       // none: a program's own `Cache.get` on `Call.cacheOf`, which says how to read a key
@@ -322,15 +332,15 @@ const make = (
     // asked in the fiber of the lookup, or of `Cache.set`
     timeToLive: (exit, key) => {
       const fiber = Fiber.getCurrent()!;
-      const until = ends.get(fiber);
       const time = lasting(exit, key);
-      // an answer that was older than the lookup ends no later than it says
-      return until === undefined
-        ? time
-        : Duration.min(
-            Duration.fromInputUnsafe(time),
-            Duration.millis(until - fiber.getRef(Clock.Clock).currentTimeMillisUnsafe()),
-          );
+      const age = ages.get(fiber);
+      // set by a program: it counts from now
+      if (age === undefined) return time;
+      const { at, until = Infinity } = age;
+      const end = Math.min(at + Duration.toMillis(Duration.fromInputUnsafe(time)), until);
+      return end === Infinity
+        ? Duration.infinity
+        : Duration.millis(Math.max(0, end - fiber.getRef(Clock.Clock).currentTimeMillisUnsafe()));
     },
   });
 

@@ -400,7 +400,7 @@ describe("what Call.hydrate is given", () => {
   );
 });
 
-describe("how long a hydrated answer is kept: as the rule keeps it from now, never past its until", () => {
+describe("how long a hydrated answer is kept: as the rule keeps it since its node was asked, never past its until", () => {
   /** When the browser's memory of `fn` ends the answer under `key`; `None` when none is kept. */
   const endOf = (fn: Fn.Any, key: string) =>
     Effect.map(Call.cacheOf(fn), (cache) =>
@@ -423,6 +423,44 @@ describe("how long a hydrated answer is kept: as the rule keeps it from now, nev
       yield* TestClock.adjust("11 seconds");
       assert.strictEqual(yield* browser.run(minute(7n).at(AT)), 99n);
       assert.strictEqual(browser.since().calls, 1);
+    }),
+  );
+
+  it.effect("a rule of the browser counts from when the server's node was asked", () =>
+    Effect.gen(function* () {
+      const browser = browserOf();
+      const where = yield* browser.run(keyOf);
+      const read = browser.run(minute(7n).at(AT));
+      yield* TestClock.adjust("1 hour");
+      const now = 3_600_000;
+      // sent by a server that keeps it for an hour, or for good
+      for (const until of [{ until: now + 60_000 }, {}]) {
+        // 40 seconds old: 20 are left
+        const entry = { answer: FakeNode.word(7), at: now - 40_000, ...until };
+        yield* browser.run(Call.hydrate({ [where]: entry }));
+        const [again] = yield* Call.recorded(read);
+        assert.deepStrictEqual(again, { [where]: { ...entry, until: now + 20_000 } });
+        yield* browser.run(Effect.flatMap(Call.cacheOf(minute), Cache.invalidateAll));
+        assert.strictEqual(browser.since().calls, 0);
+        // a minute old: the node is asked
+        yield* browser.run(Call.hydrate({ [where]: { ...entry, at: now - 60_000 } }));
+        assert.strictEqual(yield* read, 99n);
+        assert.strictEqual(browser.since().calls, 1);
+        yield* browser.run(Effect.flatMap(Call.cacheOf(minute), Cache.invalidateAll));
+      }
+    }),
+  );
+
+  it.effect("a browser whose clock is behind keeps it no longer than the server would", () =>
+    Effect.gen(function* () {
+      const browser = browserOf();
+      const where = yield* browser.run(keyOf);
+      const hour = 3_600_000;
+      // asked just now, an hour ahead of the browser's clock: 30 seconds to live
+      const entry = { answer: FakeNode.word(7), at: hour, until: hour + 30_000 };
+      yield* browser.run(Call.hydrate({ [where]: entry }));
+      const [again] = yield* Call.recorded(browser.run(minute(7n).at(AT)));
+      assert.deepStrictEqual(again, { [where]: { ...entry, at: 0, until: 30_000 } });
     }),
   );
 
@@ -472,7 +510,7 @@ describe("how long a hydrated answer is kept: as the rule keeps it from now, nev
         for (let steps = 0; steps < 60; steps++) {
           const browser = browserOf();
           const where = yield* browser.run(keyOf);
-          const entry = { [where]: { answer: FakeNode.word(7), until: 30_000 } };
+          const entry = { [where]: { answer: FakeNode.word(7), at: 0, until: 30_000 } };
           yield* browser.run(Call.hydrate(entry));
           const read = minute(7n).at(AT);
           const later = Effect.repeat(Effect.yieldNow, { times: steps }).pipe(Effect.andThen(read));

@@ -210,7 +210,7 @@ describe("a value that does not come back the same", () => {
         Effect.andThen(Effect.all([wrapped().at(AT), plain(5n).at(AT)]), Call.dehydrate),
       );
       const key = yield* Call.keyOf(plain(5n).at(AT));
-      assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
+      assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5), at: 0 } });
     }),
   );
 
@@ -222,7 +222,7 @@ describe("a value that does not come back the same", () => {
       );
       assert.deepStrictEqual(result, [{ value: 5n }, 5n]);
       const key = yield* Call.keyOf(plain(5n).at(AT));
-      assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
+      assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5), at: 0 } });
     }),
   );
 
@@ -247,7 +247,7 @@ describe("a value that does not come back the same", () => {
           Effect.andThen(Effect.all([shifted().at(AT), plain(5n).at(AT)]), Call.dehydrate),
         );
         const key = yield* Call.keyOf(plain(5n).at(AT));
-        assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
+        assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5), at: 0 } });
       }),
   );
 
@@ -261,7 +261,7 @@ describe("a value that does not come back the same", () => {
         );
         assert.deepStrictEqual(result, [5n, 5n]);
         const key = yield* Call.keyOf(plain(5n).at(AT));
-        assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5) } });
+        assert.deepStrictEqual(sent, { [`10:${key}`]: { answer: FakeNode.word(5), at: 0 } });
       }),
   );
 });
@@ -316,7 +316,7 @@ describe("where there is no WeakRef", () => {
       const { decimals, sent, recorded } = yield* outcome;
       assert.strictEqual(decimals, 6);
       assert.deepStrictEqual(sent, {});
-      assert.deepStrictEqual(Object.values(recorded), [{ answer: FakeNode.word(6) }]);
+      assert.deepStrictEqual(Object.values(recorded), [{ answer: FakeNode.word(6), at: 0 }]);
     }),
   );
 

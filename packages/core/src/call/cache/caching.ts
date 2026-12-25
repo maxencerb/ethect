@@ -9,7 +9,6 @@ import {
   Context,
   Duration,
   Effect,
-  Exit,
   Layer,
   Result,
   type Scope,
@@ -30,15 +29,15 @@ import type { Reader as ReaderOf, ReadOptions, Request, View } from "../Call.ts"
 import { Options } from "../read.ts";
 import { Reader } from "../Reader.ts";
 import {
+  ages,
   Caching as Configured,
   type Configuration,
-  ends,
   type FunctionCaching,
   type Keep,
   registry,
   type Store,
 } from "./configuration.ts";
-import { isForever, keeps, keyOf as keyIn, memoryOf, ruled, ruleOf } from "./memory.ts";
+import { isForever, keeps, keyOf as keyIn, lifeOf, memoryOf, ruleOf } from "./memory.ts";
 
 /**
  * The program's rule for one function, made with `Call.rule`: what `functions` of `Call.caching`
@@ -124,18 +123,20 @@ const keeping =
     if (!keeps(rule)) return undefined;
     const where = `${memory.chainId}:${key}`;
     const now = () => fiber.getRef(Clock.Clock).currentTimeMillisUnsafe();
-    const lasting = (value: unknown) => Duration.fromInputUnsafe(ruled(rule, Exit.succeed(value)));
     const asked = Effect.suspend(() => {
       const at = now();
+      ages.set(fiber, { at });
       return Effect.flatMap(node, (bytes) =>
         Effect.flatMap(Effect.fromResult(decode(bytes)), (value) => {
-          const time = lasting(value);
+          const life = lifeOf(rule, value);
           return Effect.withFiber((current) =>
             // nobody could say of which chain the answer is: it is given, and not kept
-            Duration.isZero(time) || current.getRef(Keeping)?.doubted
+            life === 0 || current.getRef(Keeping)?.doubted
               ? Effect.succeed(value)
               : Effect.as(
-                  survived(Effect.suspend(() => store.set(where, `${at}:${bytes}`, time))),
+                  survived(
+                    Effect.suspend(() => store.set(where, `${at}:${bytes}`, Duration.millis(life))),
+                  ),
                   value,
                 ),
           );
@@ -149,10 +150,9 @@ const keeping =
       if (bytes === undefined || !(Number(at) <= now())) return asked;
       const found = decode(bytes as Hex.Hex);
       if (Result.isFailure(found)) return asked;
-      const until = Number(at) + Duration.toMillis(lasting(found.success));
       // too old for the rule of this read
-      if (until <= now()) return asked;
-      if (until < Infinity) ends.set(fiber, until);
+      if (Number(at) + lifeOf(rule, found.success) <= now()) return asked;
+      ages.set(fiber, { at: Number(at) });
       return Effect.succeed(found.success);
     });
   };

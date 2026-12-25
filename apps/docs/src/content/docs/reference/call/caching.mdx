@@ -41,9 +41,12 @@ export const App = Layer.mergeAll(
 | The read | Its answer |
 | --- | --- |
 | of a function with no rule | asked now |
-| under a duration | that old at most, taken from a [store](#the-store) too. After a write of your own, read with [`Call.fresh`](/reference/call/options/#fresh) |
-| under `"Infinity"` | as old as the process, at any block: a proxy that changes its `symbol` is not noticed |
+| under a duration | that old at most, counted from when the node was asked. So it is when it comes from a [store](#the-store), or was [sent by a server](/reference/call/dehydrate/). After a write of your own, read with [`Call.fresh`](/reference/call/options/#fresh) |
+| under `"Infinity"` | as old as the process, or as what a store or a sent page holds, at any block: a proxy that changes its `decimals` is not noticed |
 | at a [block hash](#at-a-block-hash) | what the contract answers at that block, always |
+
+The age is told by the clock of the machine. One that is set back while the program runs makes what
+the memory holds older by as much.
 
 ### On any reader
 

@@ -81,16 +81,18 @@ import type { Call } from "@ethect/core";
 // the keys are shortened here
 export const sent: Call.Dehydrated = {
   // decimals() of USDC, kept for good:
-  // the word the contract answered, and no end
+  // the word the contract answered, when, and no end
   "1:0xa0b8…eb48:0x313ce567": {
     answer:
       "0x0000000000000000000000000000000000000000000000000000000000000006",
+    at: 1797422420000,
   },
   // allowance(me, spender), kept a minute:
-  // 2500000n as its 32 bytes, and when it ends
+  // 2500000n as its 32 bytes, when it was asked, and when it ends
   "1:latest:0xa0b8…eb48:0xdd62ed3e…": {
     answer:
       "0x00000000000000000000000000000000000000000000000000000000002625a0",
+    at: 1797422420000,
     until: 1797422480000,
   },
 };
@@ -100,6 +102,7 @@ export const sent: Call.Dehydrated = {
 | --- | --- |
 | the key | the chain id, then the [key of the read](/reference/call/cache/#keyof): `<chain id>:<block>:<address>:<calldata>`, with no block for an answer kept for `"Infinity"`, and `:<from>` at the end for a read with a sender. A store has the same key |
 | `answer` | the answer encoded back, as hex: the bytes the contract answered, except through an `Abi.oneOf` read by a type that is not its first. A `None` of [`Fn.optional`](/reference/fn/optional/) is `0x`, and so is the answer of a function with no outputs |
+| `at` | when the node was asked, on the same clock. The rule of the browser counts from there. Absent for an answer the program put there itself, with `Cache.set` |
 | `until` | when the answer ends, in milliseconds on the clock of the server: since 1970 on the default clock. Absent for an answer kept for good |
 
 - **A bigint never travels.** The bytes do, and the browser decodes them with its own function at
@@ -277,11 +280,11 @@ Nothing else is checked when it is given: an entry is looked at by the read that
 - **An entry is taken once.** The first read of its key whose lookup runs takes it out, after
   the memory and before the store and the node. Its bytes are decoded then, with the function of
   that read.
-- **It is served while it has time.** Its `until` is read on the clock of the program. An entry
-  past it is dropped, and the node is asked. One without `until` is served at any time.
-- **Served, it is kept as the program's rule keeps that answer from now, and never past its
-  `until`.** The earlier of the two ends it. A rule that keeps nothing for that value, or
-  `capacity: 0`, serves it once.
+- **It is served while it has time.** It ends at its `until`, or when the program's rule keeps no
+  answer asked at its `at`: the earlier of the two. Past it, it is dropped, and the node is asked.
+- **Served, it is kept until that end.** A rule that keeps nothing for that value, or `capacity: 0`,
+  serves it once.
+- **One with no `at` counts from now**, as if its node had been asked when it is taken.
 - **An entry that is not of its shape, or whose bytes do not decode, is dropped.** The node is
   asked, and the read does not fail.
 - **A fresh read drops it.** [`Call.fresh`](/reference/call/options/#fresh) asks the node and
@@ -309,11 +312,12 @@ itself travels. Never hydrate what a visitor can write.
 
 - **With one rule on both sides and clocks that agree**, the answer ends when the server's would
   have.
-- **A shorter rule in the browser wins.**
+- **A shorter rule in the browser wins**, counted from when the server's node was asked.
 - **A rule that keeps nothing for that value serves it once.**
 - **At a block hash, or under `"Infinity"`**, the rule keeps it for good: only `until` can end it.
-- **A browser whose clock is behind** keeps an answer at most its own rule's time. One whose
-  clock is ahead drops the entries that have an end, and asks.
+- **A browser whose clock is behind** finds an entry asked at a time to come. It counts as asked now,
+  and is kept no longer than the rule from there. One whose clock is ahead drops the entries sooner,
+  and asks.
 
 ## At build time
 
@@ -361,7 +365,7 @@ Several chains go in one value: the chain id is in each key, and two values merg
 
 | Type | Is |
 | --- | --- |
-| `Call.Dehydrated` | `{ readonly [key: string]: { readonly answer: string; readonly until?: number } }`: what is sent, keyed by chain and read |
+| `Call.Dehydrated` | `{ readonly [key: string]: { readonly answer: string; readonly at?: number; readonly until?: number } }`: what is sent, keyed by chain and read |
 
 ## Behavior
 
@@ -392,7 +396,7 @@ whose memory misses looks there before the store.
     <Request to="program">the entries held by key, none decoded. No request</Request>
   </Phase>
   <Phase when="`yield* Erc20(USDC).decimals()`, the first read of its key">
-    <Request to="program" label="memory">a miss. The entry under `1:<key>` taken out, decoded with `decimals`, kept as its rule keeps it and never past its `until`. No request</Request>
+    <Request to="program" label="memory">a miss. The entry under `1:<key>` taken out, decoded with `decimals`, kept as its rule keeps it since its `at`, and never past its `until`. No request</Request>
   </Phase>
   <Phase when="a read with no entry, or past its `until`">
     <Request to="node" label="Call.Reader" method="eth_call({ to, data }, block)">the store, then the node, as with nothing hydrated</Request>
