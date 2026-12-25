@@ -125,7 +125,7 @@ describe("a seed phrase stays secret", () => {
       const crypto = {
         subtle: globalThis.crypto.subtle,
         getRandomValues: (into: Uint8Array) => (into.set(made), into),
-      } as Crypto;
+      } as unknown as Crypto;
       const { value: phrase, left } = yield* residue(
         Effect.provideService(Mnemonic.generate(english), WebCrypto.WebCrypto, crypto),
       );

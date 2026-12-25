@@ -1,0 +1,86 @@
+---
+title: Signature.fromDer
+description: Reads a signature in DER, the form a KMS answers in, and gives the 64 bytes that Signer.fromSign takes.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Reads a signature in DER, and gives the 64 bytes, `r ‖ s`, that
+[`Signer.fromSign`](/reference/signer/from-sign/) takes. A KMS, such as the one of AWS or of
+Google, answers in DER.
+
+## Usage
+
+```ts
+import { Effect } from "effect";
+import { Hex, Signature, Signer, type Address } from "@ethect/core";
+
+/** Your KMS client: it signs a digest, and answers in DER. */
+declare const kms: {
+  sign(digest: Uint8Array): Promise<Uint8Array>;
+};
+
+const treasury = (address: Address.Address) =>
+  Signer.fromSign({
+    address,
+    sign: (digest) =>
+      Effect.gen(function* () {
+        const bytes = yield* Hex.toBytes(digest);
+        const der = yield* Effect.tryPromise(() => kms.sign(bytes));
+        return yield* Signature.fromDer(der);
+      }).pipe(
+        Effect.mapError(
+          () =>
+            new Signer.Error({
+              reason: { _tag: "Disconnected" },
+              message: "The KMS did not sign",
+            }),
+        ),
+      ),
+  });
+```
+
+## Returns
+
+`Effect<Hex.Hex, Signature.Error>`
+
+64 bytes: `r`, then `s`, each made 32 bytes long. DER does not say which of two keys signed, so
+[64 bytes](/reference/signature/#64-bytes) are not enough for `recover*`. `Signer.fromSign` and
+`verify*` know the address, and take them.
+
+## Parameters
+
+### der
+
+- **Type:** `Hex.Hex | Uint8Array`
+
+The signature, as bytes or as hex.
+
+## fromDerResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `der`, as above.
+- **Returns:** `Result<Hex.Hex, Signature.Error>`.
+
+## Behavior
+
+- **Each signature has one writing, and any other is refused**: a byte after it, a number with a
+  zero too many or with its first bit set, a size written in more bytes than it takes.
+- **An `s` in the upper half of the order is given as it is.** A KMS signs with either.
+  `Signer.fromSign` puts it in the lower half, the only one a node takes.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| `Signature.Error` | the bytes are no signature in DER |
+| `Signature.Error` | its `r` or its `s` is zero, or not below the order of the curve |
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: two numbers are read, and written side by side</Request>
+</Requests>

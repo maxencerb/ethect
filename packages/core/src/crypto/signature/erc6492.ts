@@ -3,9 +3,9 @@
  * with, and the signature the account takes once it is there, then `6492` sixteen times.
  */
 import { Result } from "effect";
-import { decodeParameters } from "../abi/codec/parameters.ts";
-import { address, bytes } from "../abi/types/hex.ts";
-import * as Hex from "../primitives/Hex.ts";
+import { decodeParameters } from "../../abi/codec/parameters.ts";
+import { address, bytes } from "../../abi/types/hex.ts";
+import * as Hex from "../../primitives/Hex.ts";
 
 const END = "6492".repeat(16);
 
