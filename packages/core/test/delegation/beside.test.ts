@@ -81,7 +81,7 @@ const node = ({ mines = true, measures = "1 second" }: Options = {}) => {
 
 const fees = { maxFeePerGas: 2n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n };
 const Pipelined = Signer.privateKey(keyOf(alice), {
-  nonces: Signer.Nonces.pipelined({ inFlight: 4 }),
+  nonces: Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" }),
 }).pipe(Delegation.batching(Delegation.simple7702));
 /** Two payments as one transaction, whose gas is measured. */
 const batch = Tx.submit(
