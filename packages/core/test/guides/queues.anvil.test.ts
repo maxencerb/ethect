@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Array, Config, ConfigProvider, Effect, Layer, Redacted, Result } from "effect";
+import { Config, ConfigProvider, Effect, Layer, Redacted, Result } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Address, Tx } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -23,50 +23,6 @@ const Guarded = Layer.unwrap(
       headers: { authorization: Redacted.make(`Bearer ${Redacted.value(token)}`) },
     }),
   ),
-);
-
-// --- "A queue of your own" ----------------------------------------------------------------------
-
-// `mayHaveIt`: a `put` that failed may have kept some of the signatures.
-const failed = ({ message }: { message: string }) =>
-  new SafeQueue.Error({ reason: { _tag: "Unavailable" }, message, mayHaveIt: true });
-
-const Stored = Layer.effect(SafeQueue.SafeQueue)(
-  Effect.gen(function* () {
-    const store = yield* KeyValueStore.KeyValueStore;
-
-    const under = Effect.fnUntraced(function* (start: string) {
-      const keys = (yield* store.keys).filter((key) => key.startsWith(start));
-      const rows = yield* Effect.forEach(keys, (key) =>
-        Effect.flatMap(store.get(key), (text = "") => Safe.fromJson(text)),
-      );
-      return Object.values(Array.groupBy(rows, (row) => row.safeTxHash)).map((signed) => ({
-        ...signed[0],
-        confirmations: signed.flatMap((row) => row.confirmations),
-      }));
-    }, Effect.mapError(failed));
-
-    return {
-      put: Effect.fnUntraced(function* (entry) {
-        for (const one of entry.confirmations) {
-          // `toJson` writes a whole transaction, and an entry is one without `calls` and `since`:
-          // nothing is lost by leaving them empty. They are read again from the entry and the Safe.
-          const row = { ...entry, confirmations: [one], calls: [], since: { block: 0n, nonce: 0 } };
-          const key = `${entry.chainId}/${entry.safe}/${entry.safeTxHash}/${one.owner}`;
-          yield* store.set(key, Safe.toJson(row));
-        }
-        return "Unknown" as const; // it does not look at what was there
-      }, Effect.mapError(failed)),
-      waiting: ({ chainId, safe }) => under(`${chainId}/${safe}/`),
-      get: Effect.fnUntraced(function* ({ chainId, safe, safeTxHash }) {
-        const [found] = yield* under(`${chainId}/${safe}/${safeTxHash}/`);
-        return (
-          found ??
-          (yield* new SafeQueue.Error({ reason: { _tag: "NotFound" }, message: safeTxHash }))
-        );
-      }),
-    };
-  }),
 );
 
 anvil("reference/safe/queue", (it) => {
@@ -133,7 +89,7 @@ anvil("reference/safe/queue", (it) => {
         const none = { safe, chainId: 31337, safeTxHash: `0x${"00".repeat(32)}` } as const;
         const missing = yield* Effect.result(queue.get(none));
         assert.isTrue(Result.isFailure(missing) && missing.failure.reason._tag === "NotFound");
-      }).pipe(Effect.provide(Stored), Effect.provide(KeyValueStore.layerMemory));
+      }).pipe(Effect.provide(SafeQueue.stored), Effect.provide(KeyValueStore.layerMemory));
     }).pipe(quickly),
   );
 });

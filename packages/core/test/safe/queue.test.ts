@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { DateTime, Effect, Fiber, type Layer, Redacted, Tracer } from "effect";
+import { DateTime, Effect, Fiber, Layer, Redacted, Tracer } from "effect";
+import { KeyValueStore } from "effect/persistence";
 import { TestClock } from "effect/testing";
 import { getAddress, hashTypedData } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
@@ -654,28 +655,119 @@ describe("The queue of a service", () => {
   );
 });
 
-describe("SafeQueue.memory", () => {
-  it.effect("keeps the transactions of each Safe on each chain, with every signature", () =>
+describe("A queue with no service", () => {
+  it.effect.each([
+    ["memory", SafeQueue.memory],
+    ["stored", SafeQueue.stored.pipe(Layer.provide(KeyValueStore.layerMemory))],
+  ] as const)(
+    "keeps the transactions of each Safe on each chain, with every signature: %s",
+    ([, layer]) =>
+      Effect.gen(function* () {
+        const it = yield* SafeQueue.SafeQueue;
+        const origin = { name: "App", url: "https://example.com" };
+        const all = yield* signedBy([alice, bob], {}, { note: "Rent", origin });
+        const { calls: _calls, since: _since, confirmations: _all, ...entry } = all;
+        const [first, second] = all.confirmations as [Safe.Confirmation, Safe.Confirmation];
+        const others = [
+          { ...all, safe: contract },
+          { ...all, chainId: 10 },
+        ];
+        expect(yield* it.put({ ...all, confirmations: [] })).toBe("Added");
+        expect((yield* it.get(all)).confirmations).toEqual([]);
+        expect(yield* it.put({ ...all, confirmations: [first] })).toBe("Signed");
+        expect(yield* it.put({ ...all, confirmations: [second] })).toBe("Signed");
+        expect(yield* it.put(all)).toBe("Unchanged");
+        const { confirmations, ...kept } = yield* it.get(all);
+        expect(kept).toMatchObject(entry);
+        expect(confirmations).toHaveLength(2);
+        expect(confirmations).toEqual(expect.arrayContaining([first, second]));
+        for (const other of others) {
+          expect(yield* it.waiting(other)).toEqual([]);
+          expect(yield* Effect.flip(it.get(other))).toMatchObject({ reason: { _tag: "NotFound" } });
+          yield* it.put(other);
+          expect(yield* it.waiting(other)).toHaveLength(1);
+        }
+        expect(yield* it.waiting(all)).toHaveLength(1);
+        // a false signature under the name of an owner takes the place of none
+        const false_ = { owner: first.owner, signature: second.signature };
+        expect(yield* it.put({ ...all, confirmations: [false_] })).toBe("Signed");
+        expect((yield* it.get(all)).confirmations).toEqual(expect.arrayContaining([first, false_]));
+      }).pipe(Effect.provide(layer)),
+  );
+});
+
+describe("SafeQueue.stored", () => {
+  /** Runs an effect with the queue over a store, and gives it the store. */
+  const over = <A, E, R>(
+    effect: (store: KeyValueStore.KeyValueStore) => Effect.Effect<A, E, R>,
+    change: Partial<KeyValueStore.KeyValueStore> = {},
+  ) =>
     Effect.gen(function* () {
-      const it = yield* SafeQueue.SafeQueue;
-      const all = yield* signedBy([alice, bob]);
-      const [first, second] = all.confirmations as [Safe.Confirmation, Safe.Confirmation];
-      const others = [
-        { ...all, safe: contract },
-        { ...all, chainId: 10 },
-      ];
-      expect(yield* it.put({ ...all, confirmations: [first] })).toBe("Added");
-      expect(yield* it.put({ ...all, confirmations: [second] })).toBe("Signed");
-      expect(yield* it.put(all)).toBe("Unchanged");
-      expect((yield* it.get(all)).confirmations).toEqual([first, second]);
-      for (const other of others) {
-        expect(yield* it.waiting(other)).toEqual([]);
-        expect(yield* Effect.flip(it.get(other))).toMatchObject({ reason: { _tag: "NotFound" } });
-        yield* it.put(other);
-        expect(yield* it.waiting(other)).toHaveLength(1);
-      }
-      expect(yield* it.waiting(all)).toHaveLength(1);
-    }).pipe(Effect.provide(SafeQueue.memory)),
+      const store = yield* KeyValueStore.KeyValueStore;
+      const changed = Layer.succeed(KeyValueStore.KeyValueStore, { ...store, ...change });
+      return yield* effect(store).pipe(
+        Effect.provide(SafeQueue.stored.pipe(Layer.provide(changed))),
+      );
+    }).pipe(Effect.provide(KeyValueStore.layerMemory));
+  const full = () =>
+    Effect.fail(new KeyValueStore.KeyValueStoreError({ method: "any", message: "It is full" }));
+
+  it.effect("outlives the program, and leaves alone what is not its own", () =>
+    over((store) =>
+      Effect.gen(function* () {
+        yield* store.set("another", "thing");
+        const transaction = yield* signedBy([alice], { value: 2n ** 255n });
+        yield* Safe.propose(transaction);
+        const again = SafeQueue.stored.pipe(
+          Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore, store)),
+        );
+        const found = yield* getting(transaction).pipe(Effect.provide(again));
+        expect(found).toMatchObject({
+          fields: transaction.fields,
+          confirmations: transaction.confirmations,
+        });
+        // a folder names a file with it: 255 characters at most
+        const [key] = (yield* store.keys).filter((key) => key !== "another");
+        expect(encodeURIComponent(key!).length).toBeLessThan(191);
+      }),
+    ),
+  );
+
+  it.effect("says that a row cannot be read, and hides no payment", () =>
+    over((store) =>
+      Effect.gen(function* () {
+        const transaction = yield* signedBy([alice]);
+        yield* Safe.propose(transaction);
+        const [key] = yield* store.keys;
+        yield* store.set(`${key!}0`, "{}");
+        for (const asked of [
+          getting(transaction),
+          queue.use((it) => it.waiting({ safe, chainId: 1 })),
+        ]) {
+          const refused = yield* Effect.flip(asked as Effect.Effect<unknown, SafeQueue.Error>);
+          expect(refused).toMatchObject({
+            reason: { _tag: "Unreadable" },
+            cause: { _tag: "CodecError" },
+          });
+          expect(refused.message).toContain(key!);
+        }
+      }),
+    ),
+  );
+
+  it.effect("says whether a store that fails may have it", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const put = queue.use((it) => it.put(transaction));
+      const unread = yield* Effect.flip(over(() => put, { keys: full() }));
+      expect(unread).toMatchObject({ reason: { _tag: "Unavailable" } });
+      expect(unread).not.toHaveProperty("mayHaveIt");
+      const unwritten = yield* Effect.flip(over(() => put, { set: full }));
+      expect(unwritten).toMatchObject({ reason: { _tag: "Unavailable" }, mayHaveIt: true });
+      expect(unwritten.message).toContain("It is full");
+      const proposed = yield* over(() => Safe.propose(transaction), { set: full });
+      expect(proposed.queued).toBe("Unknown");
+    }),
   );
 });
 

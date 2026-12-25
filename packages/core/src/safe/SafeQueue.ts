@@ -6,17 +6,20 @@
  * | --------- | -------------------------------- | ------------------------------------------- |
  * | `hosted`  | the service of Safe{Wallet}      | Safe, and anybody who asks for this Safe    |
  * | `at`      | a service of your own, at a URL  | whoever runs it, and those it lets ask      |
+ * | `stored`  | a store of the program           | whoever reads that store                    |
  * | `memory`  | this program, and gone with it   | nobody else                                 |
  *
  * Nothing a queue says is trusted: `Safe.waiting` and `Safe.status` hash each transaction again,
  * and check each signature. The functions of `Safe` are what a program calls.
  */
 import type { DateTime, Layer, Redacted } from "effect";
+import type * as KeyValueStore from "effect/persistence/KeyValueStore";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import * as Http from "./queue/http.ts";
 import * as Memory from "./queue/memory.ts";
 import type { SafeQueue } from "./queue/service.ts";
+import * as Stored from "./queue/stored.ts";
 import type * as Safe from "./Safe.ts";
 
 export { SafeQueueError as Error } from "../internal/safeError.ts";
@@ -94,3 +97,13 @@ export const at: (
  * gone with it.
  */
 export const memory: Layer.Layer<SafeQueue> = Memory.memory;
+
+/**
+ * A store of the program, Effect's `KeyValueStore`: a table of your database, a folder, the storage
+ * of a page. Whoever reads that store sees the proposals, and nobody else: the owners have to use
+ * the same one, and Safe{Wallet} shows nothing of it.
+ *
+ * It has a row for each signature, and what was executed stays in it. It lists every key of the
+ * store to find those of a Safe: give it one of its own.
+ */
+export const stored: Layer.Layer<SafeQueue, never, KeyValueStore.KeyValueStore> = Stored.stored;

@@ -35,6 +35,7 @@ export const whenInside = <A, E, R>(program: Effect.Effect<A, E, R>) =>
 export const queue = SafeQueue.hosted({ apiKey: Redacted.make("a key"), origin: { name: "App" } });
 export const ownQueue = SafeQueue.at("/safe", { headers: { "x-app": "App" } });
 export const inMemory = SafeQueue.memory;
+export const inStore = SafeQueue.stored;
 export const signerOf = (safe: Parameters<typeof Safe.signer>[0]) =>
   Safe.signer(safe).pipe(Layer.provide(queue));
 export const proposing = Safe.proposer;

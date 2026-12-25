@@ -13,6 +13,7 @@ import {
 import { base } from "@ethect/core/chains";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 import { Effect, Layer, type Option, type Redacted, Stream } from "effect";
+import type { KeyValueStore } from "effect/persistence";
 import { expectType, type Same } from "./assert.js";
 
 declare const safe: Address.Address;
@@ -52,6 +53,12 @@ expectType<Same<Extract<Layer.Success<typeof Bot>, Signer.Sender>, Signer.Sender
 // --- the queue ---
 expectType<Same<ReturnType<typeof SafeQueue.hosted>, Layer.Layer<SafeQueue.SafeQueue>>>();
 expectType<Same<ReturnType<typeof SafeQueue.at>, Layer.Layer<SafeQueue.SafeQueue>>>();
+expectType<
+  Same<
+    typeof SafeQueue.stored,
+    Layer.Layer<SafeQueue.SafeQueue, never, KeyValueStore.KeyValueStore>
+  >
+>();
 expectType<Same<typeof SafeQueue.memory, Layer.Layer<SafeQueue.SafeQueue>>>();
 // @ts-expect-error a key is a secret, and is given as one
 SafeQueue.hosted({ apiKey: "a key" });

@@ -1,6 +1,6 @@
 ---
 title: The queue of a Safe (SafeQueue)
-description: Where the transactions of a Safe wait for its owners, and who sees them. The service of Safe{Wallet}, a service of your own at its URL, a queue of your own in a database, or the memory of a program.
+description: Where the transactions of a Safe wait for its owners, and who sees them. The service of Safe{Wallet}, a service of your own at its URL, a table of your database, or the memory of a program.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -16,6 +16,7 @@ anything is on chain. The name of each layer says whose server it is.
 | --- | --- | --- |
 | [`SafeQueue.hosted(options?)`](#hosted) | the service of Safe\{Wallet} | Safe, and anybody who asks the service for this Safe. The owners find them in Safe\{Wallet} |
 | [`SafeQueue.at(url, options?)`](#at) | a service that you run | whoever runs it, and those it lets ask |
+| [`SafeQueue.stored`](#stored) | a store of your program, such as a table of your database | whoever reads that store |
 | [`SafeQueue.memory`](#memory) | the memory of this program | nobody else |
 
 ```ts
@@ -38,7 +39,7 @@ The module also has these:
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`SafeQueue.SafeQueue`](#the-service) | service | A queue: `put`, `get` and `waiting`. |
+| [`SafeQueue.SafeQueue`](#a-queue-of-your-own) | service | A queue: `put`, `get` and `waiting`. |
 | [`SafeQueue.Error`](#failures) | error | The queue did not do what it was asked. |
 | [`SafeQueue.HostedOptions`](#hosted), [`SafeQueue.AtOptions`](#at) | type | What a service is told. |
 | [`SafeQueue.Origin`](#hosted) | type | The `name` and the `url` of an app. |
@@ -98,85 +99,31 @@ absolute.
 - **Safe's Transaction Service is another one**, with one address for each chain, and `SafeQueue.at` does
   not speak to it. If it is the only one you run, write [a queue of your own](#a-queue-of-your-own).
 
-## A queue of your own
+## stored
 
-Give [the service](#the-service) yourself to keep the transactions where you want. This one keeps them
-in a `KeyValueStore` of Effect: a table of your database with `KeyValueStore.layerSql()`, a folder
-with `KeyValueStore.layerFileSystem(directory)`.
+- **Type:** `Layer<SafeQueue, never, KeyValueStore>`
+
+A store of your program, Effect's `KeyValueStore`: a table of your database, a folder, or the storage of a
+page. **Whoever reads that store sees the proposals, and nobody else.** All the owners have to use the
+same one, and Safe\{Wallet} shows nothing of it.
 
 ```ts
-import { Array, Effect, Layer } from "effect";
+import { Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { Safe, SafeQueue } from "@ethect/core/safe";
+import { SafeQueue } from "@ethect/core/safe";
 
-// `mayHaveIt`: a `put` that failed may have kept some of the signatures.
-const failed = ({ message }: { message: string }) =>
-  new SafeQueue.Error({
-    reason: { _tag: "Unavailable" },
-    message,
-    mayHaveIt: true,
-  });
-
-// One row for each signature: two owners who
-// sign at the same moment both keep theirs.
-export const Stored = Layer.effect(SafeQueue.SafeQueue)(
-  Effect.gen(function* () {
-    const store = yield* KeyValueStore.KeyValueStore;
-
-    const under = Effect.fnUntraced(function* (start: string) {
-      const keys = (yield* store.keys).filter((key) => key.startsWith(start));
-      const rows = yield* Effect.forEach(keys, (key) =>
-        Effect.flatMap(store.get(key), (text = "") => Safe.fromJson(text)),
-      );
-      return Object.values(Array.groupBy(rows, (row) => row.safeTxHash)).map(
-        (signed) => ({
-          ...signed[0],
-          confirmations: signed.flatMap((row) => row.confirmations),
-        }),
-      );
-    }, Effect.mapError(failed));
-
-    return {
-      put: Effect.fnUntraced(function* (entry) {
-        for (const one of entry.confirmations) {
-          // `toJson` writes a whole transaction,
-          // and an entry is one without `calls` and `since`:
-          // nothing is lost by leaving them empty.
-          // They are read again from the entry and the Safe.
-          const row = {
-            ...entry,
-            confirmations: [one],
-            calls: [],
-            since: { block: 0n, nonce: 0 },
-          };
-          const key = `${entry.chainId}/${entry.safe}/${entry.safeTxHash}/${one.owner}`;
-          yield* store.set(key, Safe.toJson(row));
-        }
-        return "Unknown" as const; // it does not look at what was there
-      }, Effect.mapError(failed)),
-      waiting: ({ chainId, safe }) => under(`${chainId}/${safe}/`),
-      get: Effect.fnUntraced(function* ({ chainId, safe, safeTxHash }) {
-        const [found] = yield* under(`${chainId}/${safe}/${safeTxHash}/`);
-        return (
-          found ??
-          (yield* new SafeQueue.Error({
-            reason: { _tag: "NotFound" },
-            message: safeTxHash,
-          }))
-        );
-      }),
-    };
-  }),
+// A table of the database in context, made when it is not there.
+const Queue = SafeQueue.stored.pipe(
+  Layer.provide(KeyValueStore.layerSql({ table: "safe_queue" })),
 );
 ```
 
-Give it in place of `SafeQueue.hosted`: `Safe.signer(safe).pipe(Layer.provide(Stored))`. All the owners
-have to use the same store, and Safe\{Wallet} does not show what is in it.
-
+- **It has a row for each signature.** Two owners who sign at the same moment both keep theirs.
 - **What was executed stays in the store.** [`Safe.waiting`](/reference/safe/waiting/) leaves it out:
   it asks the Safe for its nonce.
-- **It reads each key of the store to find those of a Safe.** For many Safes, write `waiting` as a
-  query on a table with a column for the Safe.
+- **A row that cannot be read is a failure**, `Unreadable`. It could be a payment that waits.
+- **It lists every key of the store** to find those of a Safe, so give it a store of its own. For many
+  Safes, write [a queue of your own](#a-queue-of-your-own), with a column for the Safe.
 
 ## memory
 
@@ -196,10 +143,10 @@ const alone = (safe: Address.Address, key: Redacted.Redacted<string>) =>
   );
 ```
 
-## The service
+## A queue of your own
 
-`SafeQueue.SafeQueue` has three functions. Implement them to keep the transactions in a database of
-yours, as [this one does](#a-queue-of-your-own).
+`SafeQueue.SafeQueue` is a service with three functions. Implement them to keep the transactions where
+you want, and give yours in place of a layer of this page.
 
 | Field | Type | Does |
 | --- | --- | --- |
@@ -224,7 +171,7 @@ What a [`Safe.Transaction`](/reference/safe/#safetransaction) holds, without wha
 | `RateLimited` | too many requests, after the waits it asked for | ask again after the `retryAt` of the reason, a `DateTime.Utc`. Absent when the service did not say |
 | `NotFound` | it has no transaction of this hash | |
 | `Refused` | it takes no such transaction, or signature. The message has its own words | |
-| `Unavailable` | it did not answer, or answered that it is broken, three times | try later. A given nonce goes on without it |
+| `Unavailable` | it did not answer, or answered that it is broken, three times. The store failed, for `SafeQueue.stored` | try later. A given nonce goes on without it |
 | `Unreadable` | its answer has another shape. `cause` is the [`CodecError`](/reference/errors/codec-error/) | |
 
 `mayHaveIt` is `true` when a transaction was given and an answer was lost: the queue has it, or not.
@@ -236,6 +183,8 @@ Safe's service takes a `note` of 200 characters, and an `origin` with a name of 
 Longer ones are `Refused`.
 
 ## Under the hood
+
+This is what `SafeQueue.hosted` and `SafeQueue.at` ask.
 
 <Trace />
 
