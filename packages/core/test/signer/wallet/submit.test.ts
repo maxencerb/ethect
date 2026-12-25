@@ -732,6 +732,13 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     }),
   );
 
+  interface Words {
+    readonly code?: number;
+    readonly message: string;
+  }
+  const wordsIn = (data: Words | { readonly cause: Words } | undefined) =>
+    data && ("cause" in data ? data.cause : data).message;
+
   for (const [code, message, data, failure] of [
     [-32000, "User rejected the request.", undefined, "SignerRejected"],
     [-32603, "User denied transaction signature.", undefined, "SignerRejected"],
@@ -747,13 +754,26 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       { code: -32000, message: "transaction underpriced" },
       "SignerError FeeTooLow",
     ],
+    // a wallet with MetaMask's error package, `@metamask/rpc-errors` 6: its own words are lost
+    [
+      -32603,
+      "Internal JSON-RPC error.",
+      { cause: { message: "User denied transaction signature." } },
+      "SignerRejected",
+    ],
+    [
+      -32603,
+      "Internal JSON-RPC error.",
+      { cause: { message: "insufficient funds for gas * price + value" } },
+      "SignerError InsufficientFunds",
+    ],
     [-32000, "gas required exceeds allowance (0)", undefined, "SignerError Unknown"],
     [-32603, "cannot estimate gas; transaction may fail", undefined, "SignerError Unknown"],
     [-32000, "unknown account", undefined, "SignerError Unknown"],
     // it was sent, and it is in a block
     [-32603, `Transaction ${HASH} was mined and reverted`, undefined, "TxLost Unanswered"],
   ] as const) {
-    it.effect(`"${data?.message ?? message}" (${code}) is ${failure}`, () =>
+    it.effect(`"${wordsIn(data) ?? message}" (${code}) is ${failure}`, () =>
       Effect.gen(function* () {
         const refusing = () => Effect.fail({ code, message, ...(data && { data }) });
         for (const [method, request] of [
@@ -845,6 +865,37 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
       assert(inWords._tag === "EstimateReverted");
       assert.isUndefined(inWords.data);
       assert.include(inWords.cause?.message, "the cap");
+    }),
+  );
+
+  it.effect("a revert of what it sent and saw mined: nobody is told that nothing was sent", () =>
+    Effect.gen(function* () {
+      const data = `0x08c379a0${"00".repeat(64)}`;
+      for (const error of [
+        // Hardhat mines it, then answers with its hash beside the data of the revert
+        {
+          code: -32603,
+          message: "Error: VM Exception while processing transaction: reverted with reason 'cap'",
+          data: { message: "reverted with reason 'cap'", txHash: HASH, data },
+        },
+        // ethers, in a wallet made with it: `wait` of a transaction whose status is 0
+        {
+          code: -32603,
+          message: `transaction execution reverted (action="sendTransaction", data=null, reason=null, transaction={ "data": "0x", "to": "${bob}" }, receipt={ "status": 0 }, code=CALL_EXCEPTION, version=6.13.0)`,
+        },
+        // web3.js, once it has the receipt
+        { code: -32000, message: 'Transaction has been reverted by the EVM:\n{"status":false}' },
+      ]) {
+        const { error: failed } = yield* outcome(
+          { eth_sendTransaction: () => Effect.fail(error) },
+          submission,
+        );
+        assert.strictEqual(tagged(failed), "TxLost Unanswered", error.message);
+      }
+      // what ethers says when it estimates: nothing was sent
+      const estimate = `execution reverted: "cap" (action="estimateGas", data="${data}", reason="cap", transaction={ "data": "0x", "to": "${bob}" }, code=CALL_EXCEPTION, version=6.13.0)`;
+      const { as } = yield* outcome({ eth_sendTransaction: refuses(-32603, estimate) }, submission);
+      assert.strictEqual(as, "EstimateReverted");
     }),
   );
 
