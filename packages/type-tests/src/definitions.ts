@@ -56,27 +56,26 @@ export class Position extends Abi.Class<Position>("Position")({
 
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
 const maxWithdraw = Fn.view<[owner: _]>()("maxWithdraw", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
-  output: Position,
+  outputs: Position,
 });
-const wrap = Fn.payable()("deposit", { inputs: [] });
+const wrap = Fn.payable("deposit");
 
 // --- a function ---------------------------------------------------------------
 expectType<Same<typeof deposit.name, "deposit">>();
@@ -230,11 +229,10 @@ export const missing = () => Vault.withdraw(1n);
 // it would be `any`, and so would what is typed from its calls.
 const Token = Contract.make({
   mint: Fn.nonpayable<[to: _, value: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
-  wrap: Fn.payable()("deposit", { inputs: [] }),
-  sync: Fn.view()("sync", { inputs: [] }),
-  pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], output: Abi.bool }),
-  getReserves: Fn.view()("getReserves", {
-    inputs: [],
+  wrap: Fn.payable("deposit"),
+  sync: Fn.view("sync"),
+  pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], outputs: Abi.bool }),
+  getReserves: Fn.view("getReserves", {
     outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
   }),
   supply: Fn.nonpayable<[assets: _]>()("supply", {

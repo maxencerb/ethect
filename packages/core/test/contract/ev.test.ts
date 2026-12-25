@@ -63,7 +63,7 @@ describe("Ev.make", () => {
     assert.strictEqual(NftTransfer.topic, Transfer.topic);
     assert.strictEqual(Deposit.signature, "Deposit(address,address,uint256,uint256)");
     assert.strictEqual(transfer(5n).topics[0], Transfer.topic);
-    class Ping extends Ev.make("Ping", {}) {}
+    class Ping extends Ev.make("Ping") {}
     assert.strictEqual(Ping.signature, "Ping()");
     // a class of one's own on top of an event is known by the same
     class Mine extends Transfer {}
@@ -74,7 +74,7 @@ describe("Ev.make", () => {
     assert.deepStrictEqual(Object.keys(Transfer.indexed), ["from", "to"]);
     assert.deepStrictEqual(Object.keys(NftTransfer.indexed), ["from", "to", "tokenId"]);
     assert.deepStrictEqual(Object.keys(Withdraw.indexed), ["sender", "receiver", "owner"]);
-    class Ping extends Ev.make("Ping", {}) {}
+    class Ping extends Ev.make("Ping") {}
     assert.deepStrictEqual(Object.keys(Ping.indexed), []);
   });
 });

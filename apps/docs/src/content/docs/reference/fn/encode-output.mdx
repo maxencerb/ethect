@@ -10,7 +10,7 @@ Encodes what a function returns, as a node would answer it. Use it in a test tha
 
 ## Usage
 
-```ts {11-13}
+```ts
 import { Effect } from "effect";
 import { Address, Eip1193, Erc20, Fn } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -39,13 +39,12 @@ A gateway of offchain lookups answers with it too. For a test that reads several
 
 ### Several values
 
-A function defined with `outputs` takes an object of them, as a read of it gives.
+A function whose `outputs` have names takes an object of them, as a read of it gives.
 
-```ts {8}
+```ts
 import { Abi, Fn } from "@ethect/core";
 
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
 });
 
@@ -72,7 +71,8 @@ The function, of any mutability: the function itself, not its data.
 
 - **Type:** `A`, what a read of the function gives
 
-The value of `output`, an object of `outputs`, or `undefined` for a function that returns nothing.
+A value, an object or a list, as the `outputs` of the definition say, or `undefined` for a
+function that returns nothing.
 
 ## Behavior
 

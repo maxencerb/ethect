@@ -19,7 +19,7 @@ const ran = (node: Node) => callsOf(node).reduce((sum, { calls }) => sum + (call
 const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
   Fn.view<[value: bigint]>()("echo", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     ...(cache !== undefined && { cache }),
   });
 
@@ -234,7 +234,7 @@ describe("what a memory is", () => {
     "a memory is the rules object's: a contract that declares an error shares it with the function",
     () =>
       Effect.gen(function* () {
-        class Paused extends Err.make("Paused", {}) {}
+        class Paused extends Err.make("Paused") {}
         const node = FakeNode.make();
         const fn = echo({ timeToLive: "Infinity" });
         const Guarded = Contract.make({ echo: fn, Paused });

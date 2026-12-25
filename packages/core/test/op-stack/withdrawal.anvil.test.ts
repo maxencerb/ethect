@@ -41,22 +41,22 @@ import {
 
 /** What the guardian of a chain, and whoever settles a game, can call. */
 const Registry = Contract.make({
-  blacklistDisputeGame: Fn.nonpayable()("blacklistDisputeGame", { inputs: [Abi.address] }),
+  blacklistDisputeGame: Fn.nonpayable("blacklistDisputeGame", { inputs: [Abi.address] }),
 });
 const Config = Contract.make({
-  guardian: Fn.view()("guardian", { inputs: [], output: Abi.address }),
-  superchainConfig: Fn.view()("superchainConfig", { inputs: [], output: Abi.address }),
-  pause: Fn.nonpayable()("pause", { inputs: [Abi.address] }),
+  guardian: Fn.view("guardian", { outputs: Abi.address }),
+  superchainConfig: Fn.view("superchainConfig", { outputs: Abi.address }),
+  pause: Fn.nonpayable("pause", { inputs: [Abi.address] }),
 });
 const Portal = Contract.make({
-  deleteProvenWithdrawal: Fn.nonpayable()("deleteProvenWithdrawal", {
+  deleteProvenWithdrawal: Fn.nonpayable("deleteProvenWithdrawal", {
     inputs: [Abi.bytes32, Abi.address],
   }),
 });
 const Game = Contract.make({
-  parentAddress: Fn.view()("parentAddress", { inputs: [], output: Abi.address }),
-  resolveClaim: Fn.nonpayable()("resolveClaim", { inputs: [Abi.uint256, Abi.uint256] }),
-  resolve: Fn.nonpayable()("resolve", { inputs: [] }),
+  parentAddress: Fn.view("parentAddress", { outputs: Abi.address }),
+  resolveClaim: Fn.nonpayable("resolveClaim", { inputs: [Abi.uint256, Abi.uint256] }),
+  resolve: Fn.nonpayable("resolve"),
 });
 
 const HOUR = 3_600n;

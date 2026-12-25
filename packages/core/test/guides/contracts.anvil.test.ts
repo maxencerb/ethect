@@ -50,8 +50,8 @@ class Set extends Ev.make("Set", {
 class Failed extends Err.make("Failed", { sender: Abi.address, value: Abi.uint256 }) {}
 
 const ByHand = Contract.make({
-  value: Fn.view()("value", { inputs: [], output: Abi.uint256 }),
-  set: Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256], output: Abi.uint256 }),
+  value: Fn.view("value", { outputs: Abi.uint256 }),
+  set: Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256], outputs: Abi.uint256 }),
   Set,
   Failed,
 });

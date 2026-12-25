@@ -18,9 +18,8 @@ into it, and it can be a member of another one.
 
 ## Usage
 
-```ts {7-12}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {6-10}
+import { Effect } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -32,7 +31,7 @@ const Base = Transport.layer(
       Transport.http("https://mainnet.base.org"),
     ]),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 
 const block = await Call.blockNumber.pipe(
   Effect.provide(Base),
@@ -223,10 +222,7 @@ moves on from that.
 A merged transport can push when one of its members can. A subscription is held by one member
 at a time, whatever the strategy:
 
-```ts {8-11}
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
+```ts {5-8}
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -238,11 +234,6 @@ const Mainnet = Transport.layer(
       Transport.webSocket("wss://rpc.example.com/ws"),
     ]),
   ),
-).pipe(
-  Layer.provide([
-    FetchHttpClient.layer,
-    Socket.layerWebSocketConstructorGlobal,
-  ]),
 );
 // Layer<Transport | Subscriptions, Transport.UnknownChain>
 ```

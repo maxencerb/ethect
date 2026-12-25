@@ -7,7 +7,7 @@ Custom errors of a contract. Each one is a tagged error class, decoded from reve
 caught by its tag. A function that declares an error fails with it as a typed failure, in a
 read and in a send.
 
-```ts {5-7,13,21-23}
+```ts
 import { Effect, Option } from "effect";
 import { Abi, Err, Fn, type Address, type _ } from "@ethect/core";
 
@@ -19,7 +19,7 @@ class NonexistentToken extends Err.make("ERC721NonexistentToken", {
 // function ownerOf(uint256 tokenId) view returns (address)
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
 
@@ -43,8 +43,8 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | [`Err.schema(error)`](/reference/err/schema/) | function | The Schema of an error class, a custom error or one of the package's: to write a failure as JSON and read it back as its class. |
 | [`Err.is(definition)`](/reference/err/is/) | function | Whether a definition is an error class, and not a function or an event: what tells them apart in a record read from an ABI that is not `as const`. |
 | `Err.Any` | type | Any custom error class. |
-| [`Err.Class<Name, F>`](/reference/err/make/#returns) | type | What `Err.make` gives: the class, with its `signature` and its `selector`. |
-| [`Err.Instance<Name, F>`](/reference/err/make/#returns) | type | An instance of it: an error, its fields, and its tag. |
+| [`Err.Class<Name, Values>`](/reference/err/make/#returns) | type | What `Err.make` gives: the class, with its `signature` and its `selector`. |
+| [`Err.Instance<Name, Values>`](/reference/err/make/#returns) | type | An instance of it: an error, its values, and its tag. |
 | [`Err.Declared<E>`](/reference/err/of/#returns) | type | One of the classes `Err.of` gives: a class of `E`, with its `signature` and its `selector`. |
 | [`Err.Schemable`](/reference/err/schema/#error) | type | An error class `Err.schema` takes. |
 

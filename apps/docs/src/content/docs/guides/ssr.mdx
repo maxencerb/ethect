@@ -47,10 +47,9 @@ export const Page = ({ cookies }: { cookies: string | null }) => (
   <Account initial={Connection.fromCookie(cookies)} />
 );
 ```
-```tsx title="ethect.tsx" {10}
+```tsx title="ethect.tsx" {9}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -60,7 +59,6 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
   Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 
@@ -87,32 +85,31 @@ export const useWallets = () => useStream(Wallets.changes, []);
 export const useConnection = (initial: Connection.State) =>
   useStream(Connection.changes, initial);
 ```
-```ts title="server.ts" {15-25,27,31-33,40-43,68-72}
-import { Config, Effect, Layer, ManagedRuntime, Option } from "effect";
+```ts title="server.ts" {8-11,14-24,26,30-32,39-42,67-71}
+import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Connection, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-// A name can lead to a server that its owner chose: no redirect is followed.
-const Client = FetchHttpClient.layer.pipe(
-  Layer.provide(
-    Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" }),
-  ),
-);
+// A node that sends the server elsewhere fails:
+// no redirect is followed.
+const Direct = Layer.succeed(FetchHttpClient.RequestInit)({
+  redirect: "error",
+});
 
 // 1. As long as the server: its nodes, and the names, on the same mainnet.
-const Nodes = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Ens.layer().pipe(
-      Layer.provide(Transport.fromChains(mainnet)),
-      Layer.provideMerge(
-        Transport.chains([mainnet.pipe(Transport.http(url)), base]),
-      ),
-    );
-  }),
-).pipe(Layer.provide(Client));
+const Nodes = Ens.layer().pipe(
+  Layer.provide(Transport.fromChains(mainnet)),
+  Layer.provideMerge(
+    Transport.chains([
+      // its URL holds a key, and stays here
+      mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
+      base,
+    ]),
+  ),
+  Layer.provide(Direct),
+);
 
 const server = ManagedRuntime.make(Nodes);
 
@@ -266,7 +263,7 @@ which `JSON.stringify` refuses. To send them as JSON, and to follow them in the 
   the others.
 - **A visitor who left is not read for.** `signal` ends their reads when they close the page.
 - **A missing `MAINNET_RPC_URL` rejects `load`**: the server is not set up.
-- **The URL of your node stays on the server.** With `Config.Redacted` it is in no failure, no log
+- **The URL of your node stays on the server.** With `Transport.httpFromEnv` it is in no failure, no log
   and no JSON. Return from `load` what the page shows, and nothing else: a chain, a config or a
   layer has no place in it. [What the page may hold](/guides/hydrate/#what-the-page-may-hold) makes
   that a check.

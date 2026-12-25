@@ -13,7 +13,7 @@ import { deployed, send } from "./onAnvil.ts";
 /** The hash of the block before the one a call runs in, as a contract sees it. */
 const parentHash = {
   to: MULTICALL3,
-  data: Fn.view()("getLastBlockHash", { inputs: [], output: Abi.bytes32 })(),
+  data: Fn.view("getLastBlockHash", { outputs: Abi.bytes32 })(),
 };
 
 /** How many times each is read while the chain moves. */

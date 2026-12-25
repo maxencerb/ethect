@@ -212,9 +212,8 @@ export const signOut = (request: Request): Response => {
   return Response.json({ address: null }, { headers });
 };
 ```
-```ts title="server.ts" {8,14}
+```ts title="server.ts" {7,13}
 import { Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { type Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
@@ -226,9 +225,7 @@ export const site = new URL(process.env["SITE_URL"] ?? "http://localhost:3000");
 export const chain = mainnet;
 
 // For ONE server process. For two, or serverless, see "Several servers".
-const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(chain)).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Server = Layer.merge(Siwe.noncesInMemory(), Transport.layer(chain));
 export const runtime = ManagedRuntime.make(Server);
 
 // The sessions, in memory too. Each lasts a day.
@@ -451,9 +448,8 @@ export const NoncesInRedis = Layer.effect(Siwe.Nonces)(
   })),
 );
 ```
-```ts title="server.ts" {9-11}
+```ts title="server.ts" {8-9}
 import { Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { NodeRedis } from "@effect/platform-node";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -463,9 +459,7 @@ import { NoncesInRedis } from "./redis";
 const Nonces = NoncesInRedis.pipe(
   Layer.provide(NodeRedis.layer({ url: process.env["REDIS_URL"]! })),
 );
-const Server = Layer.merge(Nonces, Transport.layer(mainnet)).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Server = Layer.merge(Nonces, Transport.layer(mainnet));
 export const runtime = ManagedRuntime.make(Server);
 ```
 </Files>

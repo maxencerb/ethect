@@ -7,7 +7,7 @@ Gives the custom errors that a set of calls declares, each once.
 
 ## Usage
 
-```ts {27,29}
+```ts
 import { Abi, Err, Fn, type Address, type Hex, type _ } from "@ethect/core";
 
 class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance", {
@@ -58,7 +58,7 @@ The Schemas of the classes, [`Err.schema`](/reference/err/schema/) of each, are 
 [`Tx.Reverted.schema`](/reference/tx/failures/#txrevertedschema) takes: the Schema of a revert
 of these calls, to declare in the failure of a command.
 
-```ts {15,18}
+```ts
 import { Abi, Err, Fn, Tx, type Address, type _ } from "@ethect/core";
 
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {

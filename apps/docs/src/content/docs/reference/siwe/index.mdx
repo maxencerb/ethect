@@ -12,7 +12,6 @@ message that names your site and holds a nonce, and a server checks it. The impo
 
 ```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Siwe } from "@ethect/core/siwe";
@@ -28,9 +27,7 @@ const signIn = (nonce: string) =>
 
 // On the server. Built once, for its whole life: the nonces are kept in it.
 const server = ManagedRuntime.make(
-  Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet)).pipe(
-    Layer.provide(FetchHttpClient.layer),
-  ),
+  Layer.merge(Siwe.noncesInMemory(), Transport.layer(mainnet)),
 );
 // Before the user signs, and after.
 const giveNonce = () => server.runPromise(Siwe.nonce);

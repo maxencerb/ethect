@@ -3,7 +3,6 @@ import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { Address, Call, Deploy, Err, type Hash, Hex, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { TestSigner } from "../../src/testing.ts";
 import { Probe } from "../contract/definitions.ts";
 import * as HookCode from "../fixtures/contracts/Hook.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
@@ -24,8 +23,6 @@ const other = `0x${"0e".repeat(20)}` as Address.Address;
 
 /** The reason of a revert, or the failure itself when it is none. */
 const reasonOf = <E>(error: E) => (error instanceof Tx.Reverted ? error.reason : error);
-
-const signers = { node: TestSigner.layer(), key: Alice };
 
 const first = Effect.map(Eth.accounts(), ([account]) => account!);
 
@@ -69,45 +66,43 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
       return { right, wrong };
     });
 
-  for (const [name, signer] of Object.entries(signers)) {
-    it.effect(`its address, its sender and the origin are those of the deployment (${name})`, () =>
-      Effect.gen(function* () {
-        const alice = yield* first;
-        const failing = (hook: Call.Write<any, any, any>) =>
-          Effect.all([
-            Tx.send(hook).pipe(Effect.flip, Effect.map(reasonOf)),
-            Tx.simulate(hook, { from: alice }).pipe(Effect.flip, Effect.map(reasonOf)),
-            // after another call: eth_simulateV1
-            Tx.simulate([{ to: other, value: 1n }, hook], { from: alice }).pipe(
-              Effect.flip,
-              Effect.map(reasonOf),
-            ),
-          ]);
-        const { right, wrong } = yield* hooks(alice, Deploy.factory, Address.zero);
-        for (const reason of yield* failing(right.hook)) {
-          assert.propertyVal(reason, "_tag", "ManagerIsZero");
-        }
-        for (const reason of yield* failing(wrong.hook)) {
-          assert.propertyVal(reason, "_tag", "WrongAddress");
-          assert.propertyVal(reason, "at", wrong.at);
-        }
-        const from = yield* hooks(alice, alice, other);
-        for (const reason of yield* failing(from.right.hook)) {
-          assert.propertyVal(reason, "_tag", "WrongSender");
-          assert.propertyVal(reason, "sender", Deploy.factory);
-        }
-        const origin = yield* hooks(other, Deploy.factory, other);
-        for (const reason of yield* failing(origin.right.hook)) {
-          assert.propertyVal(reason, "_tag", "WrongOrigin");
-          assert.propertyVal(reason, "origin", alice);
-        }
-        // and with nothing wrong, it is deployed where it says
-        const good = yield* hooks(alice, Deploy.factory, other);
-        yield* Tx.send(good.right.hook);
-        assert.strictEqual(yield* Deploy.find(good.right.hook), good.right.at);
-      }).pipe(Effect.provide(signer), quickly),
-    );
-  }
+  it.effect("its address, its sender and the origin are those of the deployment", () =>
+    Effect.gen(function* () {
+      const alice = yield* first;
+      const failing = (hook: Call.Write<any, any, any>) =>
+        Effect.all([
+          Tx.send(hook).pipe(Effect.flip, Effect.map(reasonOf)),
+          Tx.simulate(hook, { from: alice }).pipe(Effect.flip, Effect.map(reasonOf)),
+          // after another call: eth_simulateV1
+          Tx.simulate([{ to: other, value: 1n }, hook], { from: alice }).pipe(
+            Effect.flip,
+            Effect.map(reasonOf),
+          ),
+        ]);
+      const { right, wrong } = yield* hooks(alice, Deploy.factory, Address.zero);
+      for (const reason of yield* failing(right.hook)) {
+        assert.propertyVal(reason, "_tag", "ManagerIsZero");
+      }
+      for (const reason of yield* failing(wrong.hook)) {
+        assert.propertyVal(reason, "_tag", "WrongAddress");
+        assert.propertyVal(reason, "at", wrong.at);
+      }
+      const from = yield* hooks(alice, alice, other);
+      for (const reason of yield* failing(from.right.hook)) {
+        assert.propertyVal(reason, "_tag", "WrongSender");
+        assert.propertyVal(reason, "sender", Deploy.factory);
+      }
+      const origin = yield* hooks(other, Deploy.factory, other);
+      for (const reason of yield* failing(origin.right.hook)) {
+        assert.propertyVal(reason, "_tag", "WrongOrigin");
+        assert.propertyVal(reason, "origin", alice);
+      }
+      // and with nothing wrong, it is deployed where it says
+      const good = yield* hooks(alice, Deploy.factory, other);
+      yield* Tx.send(good.right.hook);
+      assert.strictEqual(yield* Deploy.find(good.right.hook), good.right.at);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 
   it.effect("the code that tells answers as the factory does for a deployment that works", () =>
     Effect.gen(function* () {
@@ -132,7 +127,7 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
   it.effect("a revert of the constructor at another address is not taken for its own", () =>
     Effect.gen(function* () {
       // it reverts with nothing where its address ends with 7, and with 32 bytes anywhere else
-      const fussy = Deploy.make()("0x30600f16600714600f5760206000fd5b60006000fd", { inputs: [] });
+      const fussy = Deploy.make("0x30600f16600714600f5760206000fd5b60006000fd");
       const reasonAt = (ends: boolean) =>
         Effect.gen(function* () {
           for (let index = 0; ; index++) {
@@ -205,7 +200,7 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
 
   it.effect("the ether a program gives the factory is there, unless it is less than was sent", () =>
     Effect.gen(function* () {
-      const large = Deploy.make()("0x620100015ff3", { inputs: [], payable: true });
+      const large = Deploy.make("0x620100015ff3", { payable: true });
       const balanceOf = (value: bigint) =>
         Effect.gen(function* () {
           const counting = Counting.make();
@@ -215,6 +210,9 @@ anvil("Deploy: the reason is the one the constructor gave", (it) => {
             stateOverride: { [Deploy.factory]: { balance: 1000n, nonce: 9 } },
           }).pipe(counting.provide, Effect.flip);
           assert.include(String(error), "CreateContractSizeLimit");
+          // the init code alone, from the account that runs it: the factory
+          const [creation] = counting.requests.at(-1)!.params as ReadonlyArray<{ from: string }>;
+          assert.strictEqual(creation!.from.toLowerCase(), Deploy.factory);
           return overridesOf(counting);
         });
       assert.deepStrictEqual(yield* balanceOf(5n), [{ balance: "0x3e8", nonce: "0x9" }]);

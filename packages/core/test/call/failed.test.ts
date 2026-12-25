@@ -47,7 +47,10 @@ describe("a read that fails says which read it was", () => {
   it.effect("in its message, for a plain revert and for an error the contract declares", () =>
     Effect.gen(function* () {
       const plain = yield* failed(Erc20(TOKEN).symbol());
-      assert.strictEqual(plain.message, `symbol() at ${TOKEN} reverted without data`);
+      assert.strictEqual(
+        plain.message,
+        `symbol() at ${TOKEN} reverted without data: there may be no such function there`,
+      );
       const declared = yield* failed(Token(TOKEN).balanceOf(alice), insufficient);
       assert.instanceOf(declared, InsufficientBalance);
       assert.strictEqual(
@@ -64,15 +67,18 @@ describe("a read that fails says which read it was", () => {
       );
       const calls = [Erc20(TOKEN).decimals(), Erc20(OTHER).decimals()] as const;
       const first = yield* Effect.flip(reader.provide(Call.all(calls)));
-      assert.strictEqual(first.message, `decimals() at ${OTHER} reverted without data`);
+      assert.strictEqual(
+        first.message,
+        `decimals() at ${OTHER} reverted without data: there may be no such function there`,
+      );
       const both = yield* reader.provide(
         Call.all([Erc20(OTHER).decimals(), Erc20(OTHER).totalSupply()], { mode: "result" }),
       );
       assert.deepStrictEqual(
         both.map((outcome) => outcome._tag === "Failure" && outcome.failure.message),
         [
-          `decimals() at ${OTHER} reverted without data`,
-          `totalSupply() at ${OTHER} reverted without data`,
+          `decimals() at ${OTHER} reverted without data: there may be no such function there`,
+          `totalSupply() at ${OTHER} reverted without data: there may be no such function there`,
         ],
       );
     }),
@@ -88,7 +94,10 @@ describe("a read that fails says which read it was", () => {
       assert.lengthOf(reader.requests, 1);
       assert.notStrictEqual(errors[0], errors[1]);
       for (const error of errors) {
-        assert.strictEqual(error.message, `symbol() at ${TOKEN} reverted without data`);
+        assert.strictEqual(
+          error.message,
+          `symbol() at ${TOKEN} reverted without data: there may be no such function there`,
+        );
       }
     }),
   );
@@ -125,7 +134,10 @@ describe("a read that fails says which read it was", () => {
       const [title, read, called] = Exit.isFailure(exit)
         ? Cause.pretty(exit.cause).split("\n")
         : [];
-      assert.strictEqual(title, `RevertUnknown: symbol() at ${TOKEN} reverted without data`);
+      assert.strictEqual(
+        title,
+        `RevertUnknown: symbol() at ${TOKEN} reverted without data: there may be no such function there`,
+      );
       assert.strictEqual(read?.trim(), `at symbol() (${TOKEN})`);
       assert.match(called ?? "", /^\s+at symbolOf \(.*failed\.test\.ts:\d+:\d+\)$/);
     }),
@@ -136,7 +148,7 @@ describe("a read that fails says which read it was", () => {
       const Oracle = Contract.make({
         read: Fn.view<[proof: Hex.Hex, id: Hex.Hex]>()("read", {
           inputs: [Abi.bytes, Abi.bytes32],
-          output: Abi.uint256,
+          outputs: Abi.uint256,
         }),
       });
       const proof = `0x${"ab".repeat(500)}` as const;
@@ -145,7 +157,7 @@ describe("a read that fails says which read it was", () => {
       // a hash is whole
       assert.strictEqual(
         error.message,
-        `read(${proof.slice(0, 65)}…, ${id}) at ${TOKEN} reverted without data`,
+        `read(${proof.slice(0, 65)}…, ${id}) at ${TOKEN} reverted without data: there may be no such function there`,
       );
       assert.deepStrictEqual(Option.getOrUndefined(Call.callOf(error))?.args, [proof, id]);
     }),
@@ -162,14 +174,14 @@ describe("a read that fails says which read it was", () => {
         (read) => Effect.map(failed(read), ({ message }) => message),
       );
       assert.deepStrictEqual(messages, [
-        `0x95d89b41 at ${TOKEN} reverted without data`,
+        `0x95d89b41 at ${TOKEN} reverted without data: there may be no such function there`,
         `a call without data to ${TOKEN} reverted without data`,
-        "a deployment reverted without data",
+        "a deployment reverted without data: is it the creation bytecode?",
       ]);
       const deployed = yield* failed(Call.raw({ data: "0x6080" }));
       assert.strictEqual(
         deployed.stack,
-        "RevertUnknown: a deployment reverted without data\n    at a deployment",
+        "RevertUnknown: a deployment reverted without data: is it the creation bytecode?\n    at a deployment",
       );
     }),
   );
@@ -219,7 +231,7 @@ describe("Call.callOf", () => {
         }),
       );
       const Registry = Contract.make({
-        first: Fn.view()("first", { inputs: [], output: Listed }),
+        first: Fn.view("first", { outputs: Listed }),
       });
       const reader = FakeReader.make(() => `0x${"0".repeat(64)}`);
       const error = yield* Effect.flip(reader.provide(Registry(TOKEN).first()));
@@ -240,12 +252,12 @@ describe("Call.callOf", () => {
             Result.fail(mine),
         }),
       );
-      const definition = { inputs: [], output: Listed } as const;
+      const definition = { outputs: Listed } as const;
       const Registry = Contract.make({
-        first: Fn.view()("first", definition),
+        first: Fn.view("first", definition),
         // through a memory too, where the answer is decoded once for every reader
-        kept: Fn.rules(Fn.view()("kept", definition), { cache: { timeToLive: "1 minute" } }),
-        named: Fn.view<[name: string]>()("named", { inputs: [Listed], output: Abi.uint256 }),
+        kept: Fn.rules(Fn.view("kept", definition), { cache: { timeToLive: "1 minute" } }),
+        named: Fn.view<[name: string]>()("named", { inputs: [Listed], outputs: Abi.uint256 }),
       });
       const reader = FakeReader.make(() => `0x${"0".repeat(64)}`);
       const reads: ReadonlyArray<
@@ -293,7 +305,7 @@ describe("what the read adds to a failure", () => {
       assert.instanceOf(deep, Deep);
       assert.strictEqual<unknown>(deep.stack, 1024n);
       assert.strictEqual(deep.message, `symbol() at ${TOKEN} reverted: Deep(stack: 1024)`);
-      class Frozen extends Err.make("Frozen", {}) {
+      class Frozen extends Err.make("Frozen") {
         constructor(fields: {}) {
           super(fields);
           Object.freeze(this);
@@ -346,7 +358,7 @@ describe("what the read adds to a failure", () => {
   it.effect("is written when it is read: a failure that is caught writes nothing", () =>
     Effect.gen(function* () {
       let written = 0;
-      class Counted extends Err.make("Counted", {}) {
+      class Counted extends Err.make("Counted") {
         override get message(): string {
           written++;
           return "counted";
@@ -368,12 +380,12 @@ describe("what the read adds to a failure", () => {
     Effect.gen(function* () {
       const frame = "x\n    at transfer(0xdead) (/app/x.ts:1:1)";
       const Names = Contract.make({
-        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], output: Abi.uint256 }),
+        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], outputs: Abi.uint256 }),
       });
       const error = yield* failed(Names(TOKEN).take(frame));
       assert.strictEqual(
         error.message,
-        `take("x\\n    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data`,
+        `take("x\\n    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data: there may be no such function there`,
       );
       assert.lengthOf(Cause.pretty(Cause.fail(error)).split("\n"), 2);
       // the words of the contract stay as they are, and take one line inside a sentence
@@ -395,7 +407,7 @@ describe("what the read adds to a failure", () => {
   it.effect("cuts a long text between two characters", () =>
     Effect.gen(function* () {
       const Names = Contract.make({
-        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], output: Abi.uint256 }),
+        take: Fn.view<[name: string]>()("take", { inputs: [Abi.string], outputs: Abi.uint256 }),
       });
       for (const before of [62, 63, 64]) {
         const { message } = yield* failed(

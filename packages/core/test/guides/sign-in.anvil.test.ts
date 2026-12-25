@@ -1,6 +1,5 @@
 import { assert, vi } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Redis } from "effect/persistence/Redis";
 import { TestClock } from "effect/testing";
 import { anvil as local, mainnet } from "../../src/chains.ts";
@@ -27,7 +26,7 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
     const Server = Layer.merge(nonces, Transport.layer(local.pipe(Transport.http(httpUrl))));
-    const runtime = ManagedRuntime.make(Layer.provide(Server, FetchHttpClient.layer));
+    const runtime = ManagedRuntime.make(Server);
     yield* Effect.addFinalizer(() => runtime.disposeEffect);
 
     const site = new URL("https://app.example.com"); // its `SITE_URL`
@@ -477,7 +476,7 @@ anvil("guides/sign-in", (it) => {
       const Nodes = Transport.chains([
         mainnet.pipe(Transport.http("http://127.0.0.1:1")),
         local.pipe(Transport.http(httpUrl)),
-      ]).pipe(Layer.provide(FetchHttpClient.layer));
+      ]);
       const { app } = yield* page();
       yield* Effect.gen(function* () {
         const nonce = yield* Siwe.nonce;

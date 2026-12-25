@@ -79,9 +79,8 @@ Most custom transports add something to an existing one. That is a
 [`Transport.wrap`](/reference/transport/wrap/): it is given each request of the transport it
 is around, and `next` to send it on.
 
-```ts {7-15,18}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {6-11,17}
+import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -98,7 +97,7 @@ const logged = Transport.wrap({
 
 const LoggedHttp = Transport.layer(
   anvil.pipe(Transport.http("http://127.0.0.1:8545"), logged),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 A wrap pipes after any transport. With a [model](/reference/transport/wrap/#keep-a-model) of
@@ -162,9 +161,7 @@ and finds out where Multicall3 is by asking. A wrap is the transport of its chai
 
 This one is in the library: [`Transport.fallback`](/reference/transport/fallback/).
 
-```ts {6-13}
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {4-8}
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -175,7 +172,7 @@ const Resilient = Transport.layer(
       Transport.http("https://rpc.example.org"),
     ]),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 Only a failure of the node moves on to the second one. A revert is an answer: the second node
@@ -326,9 +323,8 @@ issued again on each new connection. See
 A transport that cannot push can still provide the service. This layer gives
 `Eth.subscribe.newHeads()` to HTTP by polling the block number.
 
-```ts {7-43}
+```ts {6-39}
 import { Effect, Layer, Schedule, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { RpcError, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -371,7 +367,7 @@ const PolledHeads = Layer.effect(Transport.Subscriptions)(
   }),
 );
 
-const Http = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
+const Http = Transport.layer(anvil);
 
 // Provides `Transport` and `Subscriptions`:
 // programs that subscribe now run over HTTP.

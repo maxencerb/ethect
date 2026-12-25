@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Schedule, Stream } from "effect";
-import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -541,11 +540,7 @@ describe("Transport.webSocket", () => {
     (url) =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(Eth.chainId()).pipe(
-          Effect.provide(
-            alone(Transport.webSocket(url)).pipe(
-              Layer.provide(Socket.layerWebSocketConstructorGlobal),
-            ),
-          ),
+          Effect.provide(alone(Transport.webSocket(url))),
         );
         assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
       }),

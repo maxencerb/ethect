@@ -1,0 +1,4 @@
+# What the tests of a page write here, each in a folder of its own that it removes. The folder stays,
+# so that a run leaves the tree as it found it.
+*
+!.gitignore

@@ -100,8 +100,8 @@ describe("MockProvider", () => {
 
   it.effect("reverts with an error of the contract, which the read fails with", () =>
     Effect.gen(function* () {
-      class Paused extends Err.make("EnforcedPause", {}) {}
-      const rate = Fn.view()("rate", { inputs: [], output: Abi.uint256, errors: [Paused] });
+      class Paused extends Err.make("EnforcedPause") {}
+      const rate = Fn.view("rate", { outputs: Abi.uint256, errors: [Paused] });
       const provider = MockProvider.make([
         MockProvider.handler(Eth.call, () =>
           Effect.gen(function* () {

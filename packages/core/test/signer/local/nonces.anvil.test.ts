@@ -1,6 +1,5 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Logger } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../../src/chains.ts";
 import { parseTransaction } from "viem";
 import {
@@ -260,11 +259,7 @@ anvil("the nonces of a local signer", (it) => {
   it.effect("one key on two anvils of one chain: a counter each", () =>
     Effect.gen(function* () {
       const other = yield* Leased.make();
-      const onOther = Effect.provide(
-        Transport.layer(local.pipe(Transport.http(other.httpUrl))).pipe(
-          Layer.provide(FetchHttpClient.layer),
-        ),
-      );
+      const onOther = Effect.provide(Transport.layer(local.pipe(Transport.http(other.httpUrl))));
       const here = yield* sent(alice.address, [pay(bob.address), pay(carol.address)]);
       const there = yield* sent(alice.address, [pay(bob.address)]).pipe(onOther);
       const again = yield* sent(alice.address, [pay(bob.address)]);
@@ -282,9 +277,7 @@ anvil("Tx.Broadcast", (it) => {
   it.effect("given as a layer: the bytes go where it says, and the rest to the node", () =>
     Effect.gen(function* () {
       const other = yield* Leased.make();
-      const relay = Transport.layer(local.pipe(Transport.http(other.httpUrl))).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      );
+      const relay = Transport.layer(local.pipe(Transport.http(other.httpUrl)));
       const ViaRelay = Layer.effect(Tx.Broadcast)(
         Effect.map(Layer.build(relay), (context) => ({
           send: (raw: Hex.Hex) => Effect.provide(toNode(raw), context),
@@ -310,11 +303,7 @@ anvil("Tx.Broadcast", (it) => {
     Effect.gen(function* () {
       const node = yield* AnvilNode.AnvilNode;
       // a process has a transport of its own, and so a counter of its own
-      const other = yield* Layer.build(
-        Transport.layer(local.pipe(Transport.http(node.httpUrl))).pipe(
-          Layer.provide(FetchHttpClient.layer),
-        ),
-      );
+      const other = yield* Layer.build(Transport.layer(local.pipe(Transport.http(node.httpUrl))));
       const before = yield* Eth.getBalance(carol.address, "latest");
       yield* Chain.automine(false);
       const send = (value: bigint) => sent(alice.address, [pay(carol.address, value)]);
@@ -346,7 +335,7 @@ anvil("one key on several chains", (it) => {
       const chains = Transport.chains([
         local.pipe(Transport.http(node.httpUrl)),
         chain(31338).pipe(Transport.http(other.httpUrl)),
-      ]).pipe(Layer.provide(FetchHttpClient.layer));
+      ]);
       const send = (chainId: number) =>
         sent(alice.address, [pay(bob.address)], { chainId }).pipe(
           Effect.flatMap((pending) => Effect.as(receipts(pending), pending)),
