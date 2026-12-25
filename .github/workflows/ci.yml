@@ -75,6 +75,8 @@ jobs:
         run: vp check
       - name: The code of the documentation fits its box
         run: vp run @ethect/docs#check:format
+      - name: The guides keep their form
+        run: vp run @ethect/docs#check:guides
       - name: Build the packages, then the documentation site
         run: vp run -r build
       # the packages, their tests and the fixtures of packages/type-tests, under each checker
