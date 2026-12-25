@@ -37,8 +37,7 @@ const sinkOf = (reader: ReaderOf): Sink => {
         Result.isSuccess(answer) ? Exit.succeed(answer.success) : Exit.fail(answer.failure),
       );
     });
-  // given up, a `Call.all` stops what it asked: a lookup can hold a server for long
-  const wait = collector(answered, { stops: true });
+  const wait = collector(answered);
   return (request) =>
     Effect.withFiber((fiber) =>
       wait(request, fiber.context as Context.Context<Transport.Transport>),
