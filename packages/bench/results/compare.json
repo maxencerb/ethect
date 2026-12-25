@@ -325,13 +325,13 @@
     {
       "job": "send",
       "library": "ethect",
-      "min": 401148,
-      "gzip": 141759,
-      "brotli": 123135,
+      "min": 401405,
+      "gzip": 141853,
+      "brotli": 123182,
       "packages": {
         "effect": 170295,
         "program": 331,
-        "@ethect/core": 178049,
+        "@ethect/core": 178306,
         "@noble/hashes": 17685,
         "@noble/curves": 34758
       }
@@ -382,13 +382,13 @@
     {
       "job": "deploy",
       "library": "ethect",
-      "min": 417097,
-      "gzip": 147950,
-      "brotli": 127841,
+      "min": 417354,
+      "gzip": 148058,
+      "brotli": 127909,
       "packages": {
         "program": 592,
-        "effect": 170372,
-        "@ethect/core": 193660,
+        "effect": 170345,
+        "@ethect/core": 193944,
         "@noble/hashes": 17685,
         "@noble/curves": 34758
       }
@@ -590,13 +590,13 @@
     {
       "job": "sponsored-account",
       "library": "ethect",
-      "min": 447026,
-      "gzip": 158626,
-      "brotli": 137040,
+      "min": 447283,
+      "gzip": 158738,
+      "brotli": 137198,
       "packages": {
         "effect": 175693,
         "program": 403,
-        "@ethect/core": 218504,
+        "@ethect/core": 218761,
         "@noble/hashes": 17659,
         "@noble/curves": 34736
       }
@@ -635,13 +635,13 @@
     {
       "job": "passkey-account",
       "library": "ethect",
-      "min": 368957,
-      "gzip": 130377,
-      "brotli": 112985,
+      "min": 369214,
+      "gzip": 130486,
+      "brotli": 113206,
       "packages": {
         "effect": 175421,
         "program": 413,
-        "@ethect/core": 183409,
+        "@ethect/core": 183666,
         "@noble/hashes": 9683
       }
     },
@@ -704,16 +704,16 @@
     {
       "job": "walletconnect",
       "library": "ethect",
-      "min": 326837,
-      "gzip": 115689,
-      "brotli": 100146,
+      "min": 326943,
+      "gzip": 115728,
+      "brotli": 100266,
       "packages": {
         "effect": 163003,
         "program": 418,
-        "@ethect/core": 57437,
+        "@ethect/core": 57454,
         "@noble/hashes": 21569,
         "@noble/curves": 26853,
-        "@ethect/walletconnect": 47034,
+        "@ethect/walletconnect": 47123,
         "@noble/ciphers": 10495
       }
     },

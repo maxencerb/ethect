@@ -16,13 +16,13 @@ client and the actions one by one. "viem" is the client its documentation starts
 | read twenty tokens          |    85.2 |     \*35.4 |    90.7 |   92.6 |        |                              |
 | resolve a name              |   110.2 |     \*61.3 |   116.3 |   91.8 |        |                              |
 | watch events                |    97.0 |     \*24.8 |    90.4 |   92.5 |        |                              |
-| send from a key             |   141.8 |     \*43.6 |   100.2 |  123.0 |        |                              |
-| deploy a contract           |   147.9 |     \*46.8 |   100.3 |  123.4 |        |                              |
+| send from a key             |   141.9 |     \*43.6 |   100.2 |  123.0 |        |                              |
+| deploy a contract           |   148.1 |     \*46.8 |   100.3 |  123.4 |        |                              |
 | send with `window.ethereum` |   106.4 |     \*35.3 |    96.5 |   92.4 |        |                              |
 | list wallets, connect, send |   129.9 |            |         |        |        |          \*63.8, @wagmi/core |
 | sign in (SIWE)              |    53.5 |     \*10.3 |    66.5 |        |        |          286.1, siwe, ethers |
-| a sponsored smart account   |   158.6 |            | \*105.0 |        |        |  107.6, permissionless, viem |
-| a passkey account           |   130.4 |            | \*109.4 |        |        |                              |
+| a sponsored smart account   |   158.7 |            | \*105.0 |        |        |  107.6, permissionless, viem |
+| a passkey account           |   130.5 |            | \*109.4 |        |        |                              |
 | propose to a Safe           | \*134.1 |            |         |        |        | 332.8, protocol-kit, api-kit |
 | a WalletConnect session     | \*115.7 |            |         |        |        |           131.2, sign-client |
 | recover who signed          |    25.0 |            |    17.6 | \*16.7 |   22.9 |                              |

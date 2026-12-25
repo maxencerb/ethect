@@ -71,7 +71,7 @@ export const login = (message: string, key: Redacted.Redacted<string>) =>
 | One message signed with a key | Minified | Gzipped |
 | --- | --- | --- |
 | `SignOnly.privateKey(key)` | 109.5 kB | 38.1 kB |
-| `Signer.privateKey(key)` | 249.4 kB | 87.1 kB |
+| `Signer.privateKey(key)` | 249.7 kB | 87.2 kB |
 
 ### Load it later
 
@@ -100,7 +100,7 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 | --- | --- | --- | --- |
 | [`Mnemonic.make` and `Mnemonic.signer`](/guides/keys/) | sends with a key | 10.5 kB | 4.1 kB |
 | the word list, `english` | does so | 13.2 kB | 6.9 kB |
-| [`@ethect/walletconnect`](/walletconnect/guides/connect/) | connects browser wallets and sends | 115.3 kB | 43.6 kB |
+| [`@ethect/walletconnect`](/walletconnect/guides/connect/) | connects browser wallets and sends | 115.4 kB | 43.6 kB |
 | `@ethect/walletconnect` | only connects browser wallets | 166.7 kB | 61.7 kB |
 | [`Transport.fallback`](/reference/transport/fallback/) over two URLs | uses `Transport.http` | 21.4 kB | 7.5 kB |
 | a [`Transport.wrap`](/reference/transport/wrap/) | uses `Transport.http` | 0.9 kB | 0.3 kB |
@@ -110,8 +110,8 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 
 A program on `Transport.webSocket` already has the code of subscriptions: there, the last two add 1.2 kB and 4.4 kB.
 
-[A wallet](/walletconnect/guides/wallet/) that sends with a key is 141.8 kB gzipped, and 197.8 kB once apps can
-connect to it: 56.0 kB more.
+[A wallet](/walletconnect/guides/wallet/) that sends with a key is 141.9 kB gzipped, and 198.1 kB once apps can
+connect to it: 56.2 kB more.
 
 ### Import each module, with esbuild
 
