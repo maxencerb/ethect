@@ -426,7 +426,7 @@ export const make = Effect.fnUntraced(function* (options: {
       return Effect.fail(internal(`The wallet named no node for the chain ${chain}`));
     }
     return Transport.use((transport) => transport.request(method, params as Params)).pipe(
-      Effect.provide(over(url, {}, Effect.succeed(post))),
+      Effect.provide(over(url, {}, Effect.succeed(post), undefined)),
       Effect.mapError(passedOn),
     );
   };
