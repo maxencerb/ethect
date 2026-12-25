@@ -193,6 +193,9 @@ const Injected = Eip1193.layer(provider);
   `UserRejectedRequest`.
 - **Any other rejection is a `TransportError`** with the reason `MalformedResponse`: the
   provider did not answer in JSON-RPC terms.
+- **A read has 30 seconds**, or what [`Transport.Timeout`](/reference/transport/retries/#timeout)
+  says, and then fails with the reason `Timeout`. What may ask a person has no limit: end it with
+  `Effect.timeout`. The prompt stays open in the wallet.
 - **Subscriptions are the `message` events** of type `eth_subscription`. The transport listens
   for as long as its layer lives. A provider that does not serve `eth_subscribe` fails the
   stream with its own error.
@@ -217,4 +220,5 @@ See [Wallets](/rpc/guides/wallets/) for a connect flow built on this transport.
 | --- | --- | --- |
 | `RpcError` | the reason of the code | the provider rejected with a JSON-RPC error object |
 | `TransportError` | `MalformedResponse` | the provider rejected with anything else |
+| `TransportError` | `Timeout` | the wallet did not answer a read in time |
 | `TransportError` | `Unreachable` | a subscription, on a provider whose events cannot be listened to |

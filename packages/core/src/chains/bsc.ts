@@ -5,6 +5,8 @@ import { multicall3 } from "./deployments.ts";
 /**
  * BNB Smart Chain. BNB Chain's own nodes refuse `eth_getLogs`, so the first URL is another one,
  * which keeps about 75 minutes, and theirs the second.
+ *
+ * Given no transport, it is read at a public node: `bsc-rpc.publicnode.com`.
  */
 export const bsc: Chain.Chain = Chain.make({
   id: 56,

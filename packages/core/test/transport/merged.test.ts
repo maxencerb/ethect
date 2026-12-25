@@ -179,7 +179,7 @@ describe("Transport.fallback", () => {
     }),
   );
 
-  it.effect("moves on when `when` says so, and only then", () =>
+  it.effect("moves on when `while` says so, and only then", () =>
     Effect.gen(function* () {
       const reverted = rpcError(3, "execution reverted");
       const [a, b] = [node(1), node(2)];
@@ -189,7 +189,8 @@ describe("Transport.fallback", () => {
       }).pipe(
         over(
           Transport.fallback([a.connector, b.connector], {
-            when: (error) => error._tag === "RpcError" && error.reason._tag === "ExecutionReverted",
+            while: (error) =>
+              error._tag === "RpcError" && error.reason._tag === "ExecutionReverted",
           }),
         ),
       );
@@ -198,7 +199,7 @@ describe("Transport.fallback", () => {
         c.fails = down;
         assert.strictEqual(yield* Effect.flip(Eth.blockNumber()), down);
         assert.deepStrictEqual(asked(c, d), [1, 0]);
-      }).pipe(over(Transport.fallback([c.connector, d.connector], { when: () => false })));
+      }).pipe(over(Transport.fallback([c.connector, d.connector], { while: () => false })));
     }),
   );
 });
@@ -211,7 +212,7 @@ describe("signed bytes over several members", () => {
   const broken = transportError({ _tag: "HttpStatus", status: 502, body: "" });
   const busy = transportError({ _tag: "HttpStatus", status: 429, body: "" });
   const noRight = transportError({ _tag: "HttpStatus", status: 401, body: "" });
-  const always = { when: () => true };
+  const always = { while: () => true };
   /** What nobody knows, and the words of a lost connection, with the code of a refusal. */
   const unknown = rpcError(-32000, "a sentence nobody knows");
   const other = rpcError(-32010, "another one");
@@ -304,9 +305,9 @@ describe("signed bytes over several members", () => {
     }),
   );
 
-  it.effect("a `when` of your own says whether the next one is asked", () =>
+  it.effect("a `while` of your own says whether the next one is asked", () =>
     Effect.gen(function* () {
-      const outcome = yield* sent([unknown, undefined], Transport.fallback, { when: () => false });
+      const outcome = yield* sent([unknown, undefined], Transport.fallback, { while: () => false });
       assert.strictEqual(outcome._tag === "Failure" && outcome.failure, unknown);
     }),
   );
@@ -349,7 +350,7 @@ describe("signed bytes over several members", () => {
     );
   }
 
-  it.effect("a `when` of your own changes nothing to it", () =>
+  it.effect("a `while` of your own changes nothing to it", () =>
     Effect.gen(function* () {
       const outcome = yield* sent([broken, poor, busy], Transport.fallback, always);
       assert.strictEqual(outcome._tag === "Failure" && outcome.failure, broken);
@@ -642,7 +643,10 @@ describe("the chain of each member", () => {
         Effect.flip,
       );
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 8453 });
-      assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 8453");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 1 (chain 1) is on chain 8453",
+      );
       // it is not moved on from: the other member was not asked
       assert.deepStrictEqual(a.calls, ["eth_chainId", "eth_chainId", "eth_blockNumber"]);
       assert.deepStrictEqual(b.calls, []);
@@ -657,10 +661,13 @@ describe("the chain of each member", () => {
         a.fails = down;
         const error = yield* Effect.flip(Eth.blockNumber());
         assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 1, actual: 10 });
-        assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
+        assert.strictEqual(
+          error.message,
+          "The transport custom given for Chain 1 (chain 1) is on chain 10",
+        );
         // what was read of the wrong chain was not given, and nobody was asked in its place
         assert.deepStrictEqual([b.calls, c.calls], [["eth_chainId", "eth_blockNumber"], []]);
-        // the next request asks again, and fails the same way, whatever `when` says
+        // the next request asks again, and fails the same way, whatever `while` says
         yield* TestClock.adjust("1 minute");
         assert.strictEqual((yield* Effect.flip(Eth.blockNumber())).message, error.message);
         assert.deepStrictEqual(asked(b, c), [2, 0]);
@@ -668,7 +675,7 @@ describe("the chain of each member", () => {
         b.chainId = 1;
         assert.strictEqual(yield* Eth.blockNumber(), 2n);
       }).pipe(
-        over(Transport.fallback([a.connector, b.connector, c.connector], { when: () => true })),
+        over(Transport.fallback([a.connector, b.connector, c.connector], { while: () => true })),
       );
     }),
   );
@@ -684,7 +691,10 @@ describe("the chain of each member", () => {
         assert.deepStrictEqual(b.calls, ["eth_chainId", "eth_blockNumber"]);
         b.fails = undefined;
         const error = yield* Effect.flip(Eth.blockNumber());
-        assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 10");
+        assert.strictEqual(
+          error.message,
+          "The transport custom given for Chain 1 (chain 1) is on chain 10",
+        );
         assert.strictEqual(b.calls.filter((method) => method === "eth_chainId").length, 2);
       }).pipe(over(Transport.fallback([a.connector, b.connector], { cooldown: 0 })));
     }),
@@ -966,7 +976,7 @@ describe("Transport.custom", () => {
       );
       assert.strictEqual(
         error.message,
-        "The transport <redacted:backup> given for chain 1 is on chain 10",
+        "The transport <redacted:backup> given for Chain 1 (chain 1) is on chain 10",
       );
       assert.notInclude(JSON.stringify(error), key);
     }),
@@ -1006,7 +1016,10 @@ describe("a merged transport in another", () => {
       yield* Effect.gen(function* () {
         a.fails = down;
         const error = yield* Effect.flip(Eth.blockNumber());
-        assert.strictEqual(error.message, "The transport custom given for chain 1 is on chain 5");
+        assert.strictEqual(
+          error.message,
+          "The transport custom given for Chain 1 (chain 1) is on chain 5",
+        );
         assert.deepStrictEqual(asked(c), [0]);
       }).pipe(over(nested));
     }),

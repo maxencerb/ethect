@@ -135,7 +135,66 @@ describe("the answer to a request", () => {
   it.effect("under an error status, it is the status that is said", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(answered(() => ({ id: 7, result: "0x1" }), 502));
-      assert.deepInclude(error, { message: "node.test answered with HTTP status 502" });
+      assert.deepInclude(error, {
+        message: 'node.test answered with HTTP status 502: {"jsonrpc":"2.0","id":7,"result":"0x1"}',
+      });
+    }),
+  );
+});
+
+describe("an answer that is none", () => {
+  const failed = (answer: () => Response | Error) => {
+    const server = MockFetch.make(() => {
+      const given = answer();
+      return given instanceof Error ? Effect.fail(given) : Effect.succeed(given);
+    });
+    return Eth.chainId().pipe(
+      Effect.flip,
+      Effect.map(({ message }) => message),
+      Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(server))),
+    );
+  };
+  const page = "<!DOCTYPE html>\n<html><head><meta charset='utf-8'><title>Just a moment...</title>";
+
+  it.effect.each([
+    [
+      "a web page, by its title",
+      () => new Response(page),
+      'The answer is not valid JSON-RPC: a web page, "Just a moment..."',
+    ],
+    [
+      "a web page under an error status",
+      () => new Response(page, { status: 403 }),
+      'node.test answered with HTTP status 403: a web page, "Just a moment..."',
+    ],
+    [
+      "what the server says of its refusal",
+      () => new Response('{"error":"invalid api key"}', { status: 401 }),
+      'node.test answered with HTTP status 401: {"error":"invalid api key"}',
+    ],
+    [
+      "an answer after a redirect",
+      () => Object.defineProperty(new Response("Moved"), "redirected", { value: true }),
+      "The answer is not valid JSON-RPC: Moved. The server redirected the request, and a redirect may drop its body: give the URL it leads to",
+    ],
+    [
+      "a request that a browser says nothing of",
+      () => new TypeError("Failed to fetch"),
+      "The HTTP request to node.test failed: Failed to fetch (a page is told no more: the console of the browser says whether the node was out of reach, or CORS keeps this site from it)",
+    ],
+    [
+      "https:// to a server that speaks http://",
+      () =>
+        new TypeError("fetch failed", {
+          cause: new Error(
+            "C0D9:error:0A00010B:SSL routines:tls_validate_record_header:wrong version number:../deps/tlsany_meth.c:78:\n",
+          ),
+        }),
+      "The HTTP request to node.test failed: the server does not speak TLS there: its URL may start with http://, or ws://",
+    ],
+  ] as const)("%s", ([, answer, message]) =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* failed(answer), message);
     }),
   );
 });

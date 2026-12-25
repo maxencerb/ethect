@@ -25,7 +25,7 @@ export const onMainnet = balance.pipe(Transport.on(1));
 
 // several transports as one: each is a connector, and so is what they make
 export const either = Transport.fallback([http, Transport.webSocket("wss://rpc.example")], {
-  when: Transport.isNodeFailure,
+  while: Transport.isNodeFailure,
   cooldown: "10 seconds",
 });
 export const shared = Transport.weighted([

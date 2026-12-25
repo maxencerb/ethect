@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3 } from "./deployments.ts";
 
-/** Gnosis Chain. Gas is paid in xDAI. */
+/**
+ * Gnosis Chain. Gas is paid in xDAI.
+ *
+ * Given no transport, it is read at a public node: `rpc.gnosischain.com`.
+ */
 export const gnosis: Chain.Chain = Chain.make({
   id: 100,
   name: "Gnosis",

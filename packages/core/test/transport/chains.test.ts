@@ -166,7 +166,7 @@ describe("a chain in the list", () => {
       assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 5);
       assert.strictEqual(
         error.message,
-        "Chain 5 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))",
+        "Chain 5 (chain 5) has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))",
       );
     }),
   );
@@ -273,7 +273,10 @@ describe("Transport.layer", () => {
         Effect.flip,
       );
       assert.deepStrictEqual(reasonOf(error), { _tag: "WrongChain", expected: 8453, actual: 1 });
-      assert.strictEqual(error.message, "The transport custom given for chain 8453 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 8453 (chain 8453) is on chain 1",
+      );
       // it is a mistake, and no failure of the node: it was not asked again
       assert.deepStrictEqual(node.calls, [["eth_chainId"], ["eth_blockNumber"]]);
     }),
@@ -331,7 +334,7 @@ describe("Transport.on", () => {
           assert.isTrue(error._tag === "TransportUnknownChain" && error.chainId === 10);
           assert.strictEqual(
             error.message,
-            "No transport was given for chain 10: Transport.chains has 1, 8453",
+            "No transport was given for chain 10: Transport.chains has Chain 1 (chain 1), Chain 8453 (chain 8453)",
           );
         }
         // and by its tag, as every failure
@@ -355,7 +358,7 @@ describe("Transport.on", () => {
           assert.strictEqual(error._tag, "TransportError");
           assert.strictEqual(
             error.message,
-            "The transport custom given for chain 1 is on chain 8453",
+            "The transport custom given for Chain 1 (chain 1) is on chain 8453",
           );
         }
         // what was read of the wrong chain was not given, and the next one asks again
@@ -587,7 +590,8 @@ describe("Transport.fromChains", () => {
         Exit.fail(
           new Transport.UnknownChain({
             chainId: 10,
-            message: "No transport was given for chain 10: Transport.chains has 1, 8453",
+            message:
+              "No transport was given for chain 10: Transport.chains has Chain 1 (chain 1), Chain 8453 (chain 8453)",
           }),
         ),
       );

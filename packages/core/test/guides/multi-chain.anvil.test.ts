@@ -233,7 +233,7 @@ live(
     assert.match(yield* heightOf(8453).pipe(Effect.provide(Chains)), /^block \d+$/);
     assert.strictEqual(
       yield* heightOf(10).pipe(Effect.provide(Chains)),
-      "No transport was given for chain 10: Transport.chains has 1, 8453",
+      "No transport was given for chain 10: Transport.chains has Ethereum (chain 1), Base (chain 8453)",
     );
 
     // In a script: one key signs for the chain of each part of the program.
@@ -293,7 +293,7 @@ live(
     const Wrong = Transport.chains([base.pipe(counted(urls.mainnet, wrong))]);
     const error = yield* balance.pipe(Transport.on(8453), Effect.provide(Wrong), Effect.flip);
     assert.strictEqual(error._tag, "TransportError");
-    assert.include(error.message, "given for chain 8453 is on chain 1");
+    assert.include(error.message, "given for Base (chain 8453) is on chain 1");
     assert.deepStrictEqual(wrong, ["eth_chainId", "eth_call"]);
   }),
 );

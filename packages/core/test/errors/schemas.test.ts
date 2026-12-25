@@ -291,12 +291,12 @@ const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: strin
     TransportError.TransportError,
     new TransportError.TransportError({
       reason: { _tag: "WrongChain", expected: 1, actual: 10 },
-      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+      message: "The transport rpc.example.com given for Ethereum (chain 1) is on chain 10",
     }),
     {
       _tag: "TransportError",
       reason: { _tag: "WrongChain", expected: 1, actual: 10 },
-      message: "The transport rpc.example.com given for chain 1 is on chain 10",
+      message: "The transport rpc.example.com given for Ethereum (chain 1) is on chain 10",
     },
   ],
   [
