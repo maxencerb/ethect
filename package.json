@@ -73,15 +73,15 @@
   "catalogs": {
     "docs": {
       "@astrojs/check": "^0.9.10",
-      "@astrojs/starlight": "^0.42.4",
-      "@expressive-code/plugin-collapsible-sections": "^0.44.2",
+      "@astrojs/starlight": "^0.43.4",
+      "@expressive-code/plugin-collapsible-sections": "^0.44.4",
       "@types/react": "^19.3.3",
-      "astro": "^7.4.0",
+      "astro": "^7.5.3",
       "c-kzg": "^4.1.0",
-      "cf": "^1.1.0",
+      "cf": "^1.4.0",
       "react": "^19.3.1",
       "satteri": "^0.10.3",
-      "starlight-links-validator": "^0.26.0",
+      "starlight-links-validator": "^0.27.2",
       "typescript": "^6.0.3",
       "typescript-7": "npm:typescript@^7.0.2"
     },
