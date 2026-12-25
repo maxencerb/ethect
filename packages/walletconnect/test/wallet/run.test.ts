@@ -25,7 +25,7 @@ type Needs = Wallet.Wallet | Signer.Signer | Signer.Sender | Transport.Chains;
 
 /** The text of a message, to tell the questions of a test apart. */
 const textOf = ({ ask }: Wallet.Request) => (ask._tag === "Message" ? ask.text : ask._tag);
-const textOfApp = ({ chainIds }: Wallet.Proposal) => `chains ${chainIds.join(", ")}`;
+const textOfApp = ({ optional }: Wallet.Proposal) => `chains ${optional.chainIds.join(", ")}`;
 const message = (text: string) => [Dapp.hexOf(text), alice];
 
 /** A wallet that runs on the screens of a test, and apps that find it. */
@@ -423,7 +423,7 @@ describe("a wallet that runs", () => {
       yield* proposing(1);
       assert.lengthOf(logged, 2);
       assert.include(logged[1], "its handler ended, and the question still waits");
-      assert.strictEqual((yield* Phone.next(wallet.proposals)).chainIds[0], 1);
+      assert.strictEqual((yield* Phone.next(wallet.proposals)).optional.chainIds[0], 1);
     }),
   );
 

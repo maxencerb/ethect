@@ -46,12 +46,14 @@ const methods = Wallet.methods.filter((method) => method !== "eth_signTransactio
 const onProposal = (proposal: Wallet.Proposal) =>
   Effect.gen(function* () {
     const { app } = proposal;
-    const yes = yield* confirm({ app, words: connecting(proposal) });
+    const offer = { chains, accounts: yield* Signer.accounts, methods };
+    const session = yield* Effect.orElseSucceed(proposal.preview(offer), () => undefined);
+    const yes = yield* confirm({ app, words: connecting(proposal, session) });
     if (!yes) {
       yield* proposal.reject;
       return yield* say("You refused, and the app knows it");
     }
-    yield* proposal.approve({ chains, accounts: yield* Signer.accounts, methods });
+    yield* proposal.approve(offer);
     yield* say(`Connected to ${who(app).name}`);
   }).pipe(Effect.catch(({ message }) => say(message)));
 

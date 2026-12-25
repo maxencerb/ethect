@@ -46,7 +46,7 @@ const wallet = Wallet.run({ onProposal, onRequest });
 | [`Wallet.pair(uri)`](#pair) | function | Reads the code an app shows. |
 | [`Wallet.run(handlers)`](#run) | function | Has your screens asked, one question at a time, until it is interrupted. |
 | [`Wallet.proposals`](#proposals) | stream | The apps that wait for a yes or a no. |
-| [`Wallet.Proposal`](/walletconnect/wallet/proposal/) | type | An app that asks for a session: `approve`, `reject`. |
+| [`Wallet.Proposal`](/walletconnect/wallet/proposal/) | type | An app that asks for a session: `preview`, `approve`, `reject`. |
 | [`Wallet.Offer`](/walletconnect/wallet/proposal/#approve) | type | What the wallet has for it: chains, accounts, methods. |
 | [`Wallet.requests`](#requests) | stream | What apps ask, until it is answered. |
 | [`Wallet.Request`](/walletconnect/wallet/request/) | type | One of them: `ask`, `answerWith`, `reject`. |

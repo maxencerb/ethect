@@ -52,6 +52,11 @@ expectType<
     Effect.Effect<Wallet.Session, Signer.Error | Wallet.Error | Relay.Error, Signer.Signer>
   >
 >();
+export const shownFirst = ({ preview }: Wallet.Proposal) =>
+  preview({ chains: [mainnet], accounts: [] });
+expectType<Same<ReturnType<typeof shownFirst>, Effect.Effect<Wallet.Approved, Wallet.Error>>>();
+export const needed = ({ required }: Wallet.Proposal) => required.chainIds;
+expectType<Same<ReturnType<typeof needed>, ReadonlyArray<number>>>();
 // @ts-expect-error a session has the accounts of somebody
 export const nobody = (proposal: Wallet.Proposal) => proposal.approve({ chains: [mainnet] });
 

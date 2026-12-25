@@ -51,10 +51,25 @@ export interface Offer {
 export interface Proposal {
   /** The app, as it says it is. Nobody has checked it. */
   readonly app: Metadata;
-  /** The chains it asks for. It may ask for some this wallet does not have. */
-  readonly chainIds: ReadonlyArray<number>;
-  readonly methods: ReadonlyArray<string>;
+  /** What it does not go without: `approve` fails when the wallet lacks some of it. */
+  readonly required: {
+    readonly chainIds: ReadonlyArray<number>;
+    readonly methods: ReadonlyArray<string>;
+  };
+  /**
+   * What it would like beside that. A wallet that lacks some of it approves the rest. An app that
+   * asks for nothing at all, here and in `required`, is given what the wallet has.
+   */
+  readonly optional: {
+    readonly chainIds: ReadonlyArray<number>;
+    readonly methods: ReadonlyArray<string>;
+  };
   readonly expiresAt: DateTime.Utc;
+  /**
+   * What the session would have if `approve` were given this offer now: what to show before the
+   * person says yes. It fails as `approve` would, and nobody is told.
+   */
+  readonly preview: (offer: Offer) => Effect.Effect<Approved, WalletConnectError>;
   /**
    * Agrees on a session. When the two share nothing, or the wallet lacks what the app requires, it
    * fails with `Unsupported`, and the app is told. After a `RelayError` it can be called again.

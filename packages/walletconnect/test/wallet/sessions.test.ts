@@ -242,7 +242,7 @@ describe("two tabs of a wallet", () => {
       assert.isUndefined(waiting.pollUnsafe());
       yield* close;
       const proposal = yield* Fiber.join(waiting);
-      assert.deepStrictEqual(proposal.chainIds, [1, 8453]);
+      assert.deepStrictEqual(proposal.optional.chainIds, [1, 8453]);
     }),
   );
 });

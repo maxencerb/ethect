@@ -14,6 +14,10 @@ export const apps = Stream.map(Wallet.proposals, ({ app }) => app);
 export const approve = ({ approve }: Wallet.Proposal) =>
   approve({ chains: [mainnet], accounts: [] });
 
+export const preview = ({ preview }: Wallet.Proposal) =>
+  preview({ chains: [mainnet], accounts: [] });
+export const wanted = ({ optional, required }: Wallet.Proposal) => ({ optional, required });
+
 export const requests = Wallet.requests;
 export const asks = Stream.map(Wallet.requests, ({ ask }) => ask);
 export const messages = Stream.map(asks, (ask) => (ask._tag === "Message" ? ask : undefined));

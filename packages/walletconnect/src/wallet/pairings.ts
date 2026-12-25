@@ -123,6 +123,14 @@ const ended = new WalletConnectError({
     "This proposal is over: it was answered, or its code is too old. Show a new code in the app",
 });
 
+/** The part of an offer that an app asked for. */
+const agreed = (asked: Namespaces.Asked, offer: Offer) =>
+  Namespaces.agreed(asked, {
+    chains: offer.chains.map(({ id }) => id),
+    accounts: offer.accounts,
+    methods: offer.methods ?? methods,
+  });
+
 /** Whether nothing was sent, for a relay that is away. */
 const isUnreachable = (error: Failure | Messages.Refusal) =>
   error._tag === "RelayError" && error.reason._tag === "Unreachable";
@@ -297,11 +305,7 @@ export const make = ({
         yield* close(code);
         return yield* ended;
       }
-      const grant = Namespaces.agreed(asked, {
-        chains: offer.chains.map(({ id }) => id),
-        accounts: offer.accounts,
-        methods: offer.methods ?? methods,
-      });
+      const grant = agreed(asked, offer);
       if (Result.isFailure(grant)) {
         yield* answer(code.room, request, Result.fail(new Messages.Refusal(grant.failure)));
         yield* close(code);
@@ -330,6 +334,7 @@ export const make = ({
         return yield* close(code);
       }
       const app = Read.metadata(Read.fields(proposer)["metadata"]);
+      const { chains, methods, required } = asked.success;
       /** Whether an answer is on its way: one that could not be sent leaves the proposal open. */
       let taken = false;
       const once = <A, E>(
@@ -350,9 +355,21 @@ export const make = ({
         });
       const proposal: Proposal = {
         app,
-        chainIds: asked.success.chains,
-        methods: asked.success.methods,
+        required: { chainIds: required.chains, methods: required.methods },
+        optional: {
+          chainIds: chains.filter((id) => !required.chains.includes(id)),
+          methods: methods.filter((name) => !required.methods.includes(name)),
+        },
         expiresAt: DateTime.makeUnsafe(kept.expiry * 1000),
+        preview: Effect.fnUntraced(function* (offer) {
+          const now = yield* seconds;
+          if (Deferred.isDoneUnsafe(code.over) || kept.expiry <= now) return yield* ended;
+          const grant = agreed(asked.success, offer);
+          if (Result.isFailure(grant)) return yield* unsupported(grant.failure.message);
+          const expiresAt = DateTime.makeUnsafe((now + Messages.SESSION_TTL) * 1000);
+          const { accounts, events, methods } = grant.success;
+          return { accounts, methods, events, expiresAt };
+        }),
         approve: (offer) =>
           once(approving(code, kept, request, app, asked.success, offer), Effect.fail(ended)),
         reject: once(

@@ -44,8 +44,18 @@ describe("a code", () => {
       yield* wallet.pair(uri);
       const proposal = yield* Phone.next(wallet.proposals);
       assert.deepStrictEqual(proposal.app, App.metadata);
-      assert.deepStrictEqual(proposal.chainIds, [1, 10]);
-      assert.deepStrictEqual(proposal.methods, ["personal_sign"]);
+      const nothing = { chainIds: [], methods: [] };
+      const old = yield* Dapp.show(relay, {
+        requiredNamespaces: { eip155: { chains: ["eip155:1"], methods: ["eth_sign"], events: [] } },
+        optionalNamespaces: Dapp.wishing([10, 1], ["personal_sign", "eth_sign"]).optionalNamespaces,
+      });
+      assert.deepStrictEqual(proposal.required, nothing);
+      assert.deepStrictEqual(proposal.optional, { chainIds: [1, 10], methods: ["personal_sign"] });
+      yield* proposal.reject;
+      yield* wallet.pair(old.uri);
+      const { optional, required } = yield* Phone.next(wallet.proposals);
+      assert.deepStrictEqual(required, { chainIds: [1], methods: ["eth_sign"] });
+      assert.deepStrictEqual(optional, { chainIds: [10], methods: ["personal_sign"] });
       assert.strictEqual(proposal.expiresAt.epochMilliseconds, 300_000);
     }),
   );
@@ -233,12 +243,14 @@ describe("a yes", () => {
       );
       yield* wallet.pair(uri);
       const settling = yield* Effect.forkChild(settle());
-      const { approve } = yield* Phone.next(wallet.proposals);
-      const session = yield* approve({
+      const { approve, preview } = yield* Phone.next(wallet.proposals);
+      const offer = {
         chains: [App.mainnet, App.base],
         accounts: [alice, bob],
         scopedProperties: { "eip155:1": { atomic: { status: "supported" } } },
-      });
+      };
+      const shown = yield* preview(offer);
+      const session = yield* approve(offer);
       const { params } = yield* Fiber.join(settling);
       assert.deepStrictEqual(params["namespaces"], {
         eip155: {
@@ -257,6 +269,9 @@ describe("a yes", () => {
       assert.notProperty(params, "sessionProperties");
       assert.strictEqual(params["expiry"], 7 * 24 * 60 * 60);
       const got = yield* session.get;
+      // what the person said yes to
+      assert.deepStrictEqual(shown, got);
+      assert.strictEqual((yield* Effect.flip(preview(offer))).reason._tag, "Ended");
       assert.strictEqual(got.expiresAt.epochMilliseconds, 7 * 24 * 60 * 60 * 1000);
       assert.deepStrictEqual(got.methods, ["personal_sign", "wallet_sendCalls"]);
       const [listed] = yield* wallet.sessions;
@@ -310,7 +325,12 @@ describe("a yes", () => {
       const { answer, uri } = yield* Dapp.show(relay, Dapp.wishing([10]));
       yield* wallet.pair(uri);
       const proposal = yield* Phone.next(wallet.proposals);
-      const error = yield* Effect.flip(proposal.approve({ chains: App.chains, accounts: [alice] }));
+      const offer = { chains: App.chains, accounts: [alice] };
+      const before = published.length;
+      const early = yield* Effect.flip(proposal.preview(offer));
+      assert.lengthOf(published, before);
+      const error = yield* Effect.flip(proposal.approve(offer));
+      assert.strictEqual(early.message, error.message);
       assert.strictEqual(error.reason._tag, "Unsupported");
       assert.include(error.message, "it asked for 10, and the wallet has 1, 8453");
       assert.strictEqual((yield* Effect.flip(answer)).code, 5100);
@@ -608,7 +628,7 @@ describe("the next start", () => {
         store,
       );
       const proposal = yield* Phone.next(again.proposals);
-      assert.deepStrictEqual(proposal.chainIds, [1, 8453]);
+      assert.deepStrictEqual(proposal.optional.chainIds, [1, 8453]);
       assert.strictEqual(proposal.expiresAt.epochMilliseconds, 300_000);
       const settling = yield* Effect.forkChild(settle());
       yield* proposal.approve({ chains: App.chains, accounts: [alice] });
