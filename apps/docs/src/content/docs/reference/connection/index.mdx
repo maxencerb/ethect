@@ -46,6 +46,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) | function | Asks the wallet to change chain. With a [`Chain`](/reference/chain/), a wallet that does not know it is offered to add it. |
 | [`Connection.watchAsset(asset)`](/reference/connection/watch-asset/) | function | Asks the wallet to show a token in its list. |
 | [`Connection.session`](#session) | effect | The wallet to sign with: its `provider`, for a request that is the wallet's alone. |
+| [`Connection.Options`](/reference/connection/layer/#parameters) | type | What `Connection.layer` takes. |
 | [`Connection.toCookie(state, options?)`](/reference/connection/cookie/) | function | The state as a cookie: the text to give to `document.cookie`, or to send as `Set-Cookie`. |
 | [`Connection.fromCookie(cookies, options?)`](/reference/connection/cookie/#fromcookie) | function | Reads it back from `document.cookie` or a `Cookie` header. It never fails. |
 | [`Connection.CookieOptions`](/reference/connection/cookie/#parameters) | type | The name and the attributes of that cookie. |
