@@ -8,12 +8,11 @@ import { Request, Requests, Trace } from '~/components/docs';
 Test a payment as a user would make it: once approved in the wallet, once refused. The node
 is a real one, started for the test.
 
-```ts title="pay.test.ts" {10-13,29,45}
+```ts title="pay.test.ts" {9-12,28,44}
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { type Address, Signer, Tx } from "@ethect/core";
-import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
 
@@ -75,7 +74,7 @@ bun add -d vitest @effect/vitest @effect/platform-node
 - **`TestSigner.accounts` are anvil's ten accounts**, unlocked and with 10,000 ether each.
 - **`@effect/vitest`** makes [Vitest](https://vitest.dev) run a test that is an `Effect`.
   `layer(Chain)` gives every test of the block what `Chain` provides.
-- **`anvil` is a [local chain](/reference/chain/#a-local-chain)**: each test's transport keeps
+- **The chain of `AnvilNode.http()` is a [local chain](/reference/chain/#a-local-chain)**: each test's transport keeps
   answers of its own, and what one test keeps, the next does not read. See
   [What a test keeps](#what-a-test-keeps).
 - **`AnvilNode` needs [Foundry](https://getfoundry.sh)** installed, on your machine and in CI.
@@ -143,8 +142,9 @@ asked. For what a wallet over a node does not cover:
 | to send with no wallet and no key, as a script does | [`TestSigner.layer({ unattended: true })`](/reference/testing/test-signer/): the node signs |
 | the same wallet in a list, for a picker | `wallet.wallet`, a [`Wallets.Wallet`](/reference/wallets/) |
 | the same wallet in a real browser | [A wallet for development and Playwright](/guides/browser-wallet/) |
+| a send or a read with no node at all | [`MockProvider.node`](/reference/testing/mock-provider/#node) and [`MockProvider.read`](/reference/testing/mock-provider/#read): they run no contract |
 | an answer of a precise shape, or a method anvil does not serve | [`MockProvider`](/reference/testing/mock-provider/): it answers what its handlers say, and nothing happens anywhere |
-| a contract that answers, reverts or emits as the test says | [`Fn.encodeOutput`](/reference/fn/encode-output/), [`Err.encode`](/reference/err/encode/) and [`Ev.encode`](/reference/ev/encode/): the bytes, from the values. See [answering a read](/reference/testing/mock-provider/#answering-a-read) |
+| a contract that answers, reverts or emits as the test says | [`Fn.encodeOutput`](/reference/fn/encode-output/), [`Err.encode`](/reference/err/encode/) and [`Ev.encode`](/reference/ev/encode/): the bytes, from the values. To answer a read from its values: [`MockProvider.read`](/reference/testing/mock-provider/#read) |
 
 ## Wallets as they are
 
