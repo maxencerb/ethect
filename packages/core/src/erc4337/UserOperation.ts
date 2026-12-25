@@ -15,6 +15,7 @@ import type * as EntryPoint from "./EntryPoint.ts";
 export { hash, typedData } from "./operation/hash.ts";
 export { pack, unpack } from "./operation/pack.ts";
 export { logs } from "./operation/logs.ts";
+export { pending } from "./operation/pending.ts";
 export { prepare, prepareSponsored } from "./operation/prepare.ts";
 export { refused, UserOperationRefused as Refused } from "./operation/refused.ts";
 export type { Reason } from "./operation/refused.ts";

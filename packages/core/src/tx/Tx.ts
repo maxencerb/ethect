@@ -310,6 +310,12 @@ export interface Handle {
   readonly hashes?: ReadonlyArray<Hash.Hash>;
   readonly from: Address.Address;
   readonly chainId: number;
+  /**
+   * What was signed, as text that its signer reads: with it, the very same thing is sent again, and
+   * runs once. A smart account writes its operation there, for `UserOperation.send`. It is no
+   * secret: who has it can send it, and nothing else.
+   */
+  readonly signed?: string;
 }
 export declare namespace Handle {
   /**
@@ -386,6 +392,7 @@ export declare namespace pendingSchema {
         readonly hashes?: ReadonlyArray<string> | undefined;
         readonly from: string;
         readonly chainId: number;
+        readonly signed?: string | undefined;
       };
   /** A signed authorization, as JSON data. */
   interface Authorization {

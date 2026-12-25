@@ -407,10 +407,10 @@ anvil("The first operation of an account", (it) => {
         );
         assert.include(late.message, "AA10");
         assert.strictEqual(operations.at(-1)!.nonce, first!.nonce);
-        // it knows nothing of the lost one, and does not say what it cannot prove
+        // it did not send the lost one, and proves it from what the handle holds
         const { status } = yield* Signer.Sender;
         assert(lost._tag === "Handle");
-        assert.strictEqual((yield* status(lost))._tag, "pending");
+        assert.strictEqual((yield* status(lost))._tag, "dropped");
       }).pipe(Effect.provide(Mine()), provide);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
     }).pipe(Effect.provide(Manual)),

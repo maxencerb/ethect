@@ -21,8 +21,8 @@
  * A failure says that nothing was sent. In doubt the hash is given, and who waits for it finds
  * out what became of the operation: it is never signed again on a guess.
  */
-import { Cause, Effect, Exit } from "effect";
-import type { AbiError } from "../../errors/AbiError.ts";
+import { Cause, Effect, Exit, Option } from "effect";
+import { AbiError } from "../../errors/AbiError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
@@ -31,9 +31,12 @@ import type * as Hash from "../../primitives/Hash.ts";
 import { sendUserOperation } from "../../rpc/namespaces/BundlerRpc.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { again } from "../../signer/local/deliver.ts";
+import type { SignerError } from "../../signer/errors.ts";
 import { isRefusal } from "../../signer/refusals.ts";
 import { isGone, isRateLimited, isUntaken } from "../../transport/failures.ts";
 import type * as Transport from "../../transport/service.ts";
+import type * as Tx from "../../tx/Tx.ts";
+import { callsOnChain } from "../bundler/onChain.ts";
 import { Bundler, ask as toBundler } from "../bundler/service.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
 import type { UserOperation } from "../UserOperation.ts";
@@ -41,6 +44,7 @@ import { asked } from "./asked.ts";
 import { fateOf, FURTHER, unreadBecause } from "./fate.ts";
 import { deploys } from "./forms.ts";
 import { hash } from "./hash.ts";
+import { heldIn } from "./pending.ts";
 import { heldBy } from "./reads.ts";
 import { isCertain, type UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
@@ -216,12 +220,14 @@ export const given = (
   }).pipe(Effect.catch(() => Effect.succeed(false)));
 
 /**
- * Hands a signed operation to the bundler, and gives its hash: it is on its way to a block. It
- * fails with `UserOperation.Refused` when the bundler does not take it.
+ * Gives a signed operation to the bundler: what `UserOperation.pending` gives, or what a send of a
+ * smart account gave. It gives it back, on its way to a block: `Tx.wait` follows it. The same one
+ * can be sent as often as you like, after a reload or a `Tx.Lost`: it runs once.
  *
- * A failure says that nothing was sent. With no answer, the same bytes are sent again for two
- * minutes. When nobody can say in the end whether the bundler took it, its hash is given too, with
- * a warning in the log.
+ * It fails with `UserOperation.Refused` when the bundler does not take it, with `AbiError` when
+ * `pending` holds no operation, and with `Signer.Error` when it is of another chain. A failure says that this did not send it. With no answer, the same
+ * bytes are sent again for two minutes. When nobody can say in the end whether the bundler took it,
+ * it succeeds, with a warning in the log.
  *
  * ```text
  * service   Bundler, Transport
@@ -232,7 +238,17 @@ export const given = (
  * ```
  */
 export const send = (
-  entryPoint: EntryPoint,
-  operation: UserOperation,
-): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> =>
-  Effect.map(sent(entryPoint, operation), ({ hash }) => hash);
+  pending: Tx.Pending,
+): Effect.Effect<Tx.Handle, Failure | SignerError, Bundler | Transport.Transport> =>
+  Effect.gen(function* () {
+    const held = pending._tag === "Handle" ? yield* heldIn(pending) : Option.none();
+    if (pending._tag !== "Handle" || Option.isNone(held)) {
+      const what = pending._tag === "Handle" ? `handle ${pending.id}` : "transactions";
+      return yield* new AbiError({
+        message: `There is no operation in the ${what}: UserOperation.pending makes one that holds it`,
+      });
+    }
+    yield* callsOnChain(yield* Bundler, pending.chainId);
+    yield* sent(held.value.entryPoint, held.value.operation);
+    return pending;
+  });

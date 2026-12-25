@@ -298,12 +298,15 @@ A key that pays for its own gas needs none of this to send both calls as one tra
 [`Tx.estimate`](/reference/tx/estimate/) prices a transaction from a key, which this is not. Take
 the three steps of `Tx.send` one at a time. What the person is shown is then what they sign.
 
-```ts title="review.ts" {15,29,35,44}
+```ts title="review.ts" {18,32,42}
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
-import { EntryPoint, type Passkey } from "@ethect/core/erc4337";
-import { SmartAccount, UserOperation } from "@ethect/core/erc4337";
+import {
+  type Passkey,
+  SmartAccount,
+  UserOperation,
+} from "@ethect/core/erc4337";
 
 // "Deposit": works out what it costs. Nobody signs yet.
 export const review = (
@@ -327,23 +330,17 @@ export const sign = (
 ) =>
   Effect.gen(function* () {
     const account = yield* SmartAccount.coinbasePasskey(passkey);
-    return yield* UserOperation.sign(account, operation);
+    const signed = yield* UserOperation.sign(account, operation);
+    // what `Tx.submit` gives for a smart account
+    return yield* UserOperation.pending(signed, {
+      entryPoint: account.entryPoint,
+      chainId: base.id,
+    });
   });
 
 // Sends it, and waits for its block.
-export const settle = (signed: UserOperation.UserOperation) =>
-  Effect.gen(function* () {
-    const id = yield* UserOperation.send(EntryPoint.v06, signed);
-    // what `Tx.submit` gives for a smart account
-    const sent: Tx.Handle = {
-      _tag: "Handle",
-      kind: "erc4337",
-      id,
-      from: signed.sender,
-      chainId: base.id,
-    };
-    return yield* Tx.wait(sent);
-  });
+export const settle = (pending: Tx.Pending) =>
+  Effect.flatMap(UserOperation.send(pending), (sent) => Tx.wait(sent));
 ```
 
 Run each of them with `accountOf(passkey)`, as `deposit`.
@@ -410,14 +407,11 @@ To act on one refusal, as "add some ETH", read its reason with
 The same steps keep a deposit through a reload: prepare, sign, **store**, send. When the person
 closes the page after they signed, the next visit goes on from there.
 
-```ts title="kept.ts" {20,34}
-import { Effect, Schema } from "effect";
+```ts title="kept.ts" {17,31}
+import { Effect, Option } from "effect";
 import { Signer, Tx } from "@ethect/core";
 import type { Passkey, UserOperation } from "@ethect/core/erc4337";
-import { UserOperation as Shapes } from "@ethect/core/rpc";
 import { settle, sign } from "./review";
-
-const Text = Schema.fromJsonString(Schema.toCodecJson(Shapes.schema));
 
 // one place for each account
 const place = Effect.map(Signer.address, (address) => `signed:${address}`);
@@ -428,9 +422,9 @@ export const confirm = (
   operation: UserOperation.Unsigned,
 ) =>
   Effect.gen(function* () {
-    const signed = yield* sign(passkey, operation);
+    const pending = yield* sign(passkey, operation);
     // before it is sent
-    localStorage.setItem(yield* place, Schema.encodeSync(Text)(signed));
+    localStorage.setItem(yield* place, Tx.toJson(pending));
     yield* follow;
   });
 
@@ -438,13 +432,13 @@ export const confirm = (
 export const follow = Effect.gen(function* () {
   const key = yield* place;
   const text = localStorage.getItem(key);
-  if (text === null) return;
+  const pending = Tx.fromJson(text);
+  if (Option.isNone(pending)) return;
   const forget = Effect.sync(() => {
     // another tab may have stored the next one
     if (localStorage.getItem(key) === text) localStorage.removeItem(key);
   });
-  const signed = yield* Schema.decodeUnknownEffect(Text)(text);
-  yield* settle(signed).pipe(
+  yield* settle(pending.value).pipe(
     // it is over, or it was refused: any other failure keeps it
     Effect.tapError((error) =>
       Tx.isOutcome(error) || error._tag === "UserOperationRefused"

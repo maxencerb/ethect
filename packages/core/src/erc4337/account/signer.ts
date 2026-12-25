@@ -8,7 +8,7 @@
  *                    gives it the same bytes again first
  *   prepared         operation/prepare.ts, on a free nonce                      account/lanes.ts
  *   signed           by the account
- *   sent             the hash of the operation is the handle Tx.wait is given
+ *   sent             a handle that holds the operation: Tx.wait follows it   operation/pending.ts
  *     the chain says an operation of another program used its nonce,
  *     or deployed the account                                       → once more, on another key
  * Tx.wait(handle)    account/status.ts
@@ -37,6 +37,7 @@ import { ask } from "../../internal/ask.ts";
 import { callsOnChain, nodeOnChain } from "../bundler/onChain.ts";
 import { Bundler } from "../bundler/service.ts";
 import { deploys } from "../operation/forms.ts";
+import { handleOf, KIND, textOf } from "../operation/pending.ts";
 import { arrivalOf, executions, prepared } from "../operation/prepare.ts";
 import { asSignerError, UserOperationRefused } from "../operation/refused.ts";
 import { given as givenAgain, isSpent, sent } from "../operation/send.ts";
@@ -54,9 +55,6 @@ const PATIENCE = "2 minutes";
 
 /** How many operations that it did not send are kept, for who asks about one of them again. */
 const REMEMBERED = 1_024;
-
-/** The kind of the handles it gives: the id of one is the hash of an operation. */
-const KIND = "erc4337";
 
 type Submission = Parameters<Sender["Service"]["submit"]>[0];
 
@@ -154,14 +152,6 @@ const make = Effect.fnUntraced(function* (
   const unknown: Unknown = new Map();
   const others: Kept["others"] = Bounded.make(REMEMBERED);
 
-  const handleOf = (id: Hash.Hash): Tx.Handle => ({
-    _tag: "Handle",
-    kind: KIND,
-    id,
-    from: address,
-    chainId: bundler.chainId,
-  });
-
   /** The first operation of the account, while nobody can say whether the bundler has it. */
   let doubted: { readonly hash: Hash.Hash; readonly operation: UserOperation } | undefined;
 
@@ -187,7 +177,14 @@ const make = Effect.fnUntraced(function* (
     refused: (error) => Predicate.isTagged(error, "UserOperationRefused"),
     away: lanes.forget,
     ended: (hash) =>
-      Effect.andThen(givenFirst(hash), settled(handleOf(hash), { errors: [] }, {})).pipe(
+      Effect.andThen(
+        givenFirst(hash),
+        settled(
+          { _tag: "Handle", kind: KIND, id: hash, from: address, chainId: bundler.chainId },
+          { errors: [] },
+          {},
+        ),
+      ).pipe(
         Effect.catchTags({
           TxReverted: () => Effect.void,
           TxDropped: () => Effect.void,
@@ -203,12 +200,12 @@ const make = Effect.fnUntraced(function* (
       ),
   });
 
-  /** The calls as an operation on its way, by its hash. */
+  /** The calls as an operation on its way. */
   const operate = (
     calls: ReadonlyArray<Execution>,
     given: Given,
     passing?: Lanes.Lane,
-  ): Effect.Effect<Hash.Hash, Failure, Bundler | Transport.Transport> => {
+  ): Effect.Effect<Tx.Handle, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
     return inTurn((arrival) =>
       lanes.on(
@@ -231,6 +228,7 @@ const make = Effect.fnUntraced(function* (
           );
           const operation = yield* sign(account, unsigned);
           const first = deploys(operation);
+          const text = yield* textOf(operation, entryPoint);
           const { hash } = yield* sent(
             entryPoint,
             operation,
@@ -241,7 +239,7 @@ const make = Effect.fnUntraced(function* (
               lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
             },
           );
-          return hash;
+          return handleOf(hash, text, address, bundler.chainId);
         }),
         passing,
       ),
@@ -310,11 +308,7 @@ const make = Effect.fnUntraced(function* (
       const runs = yield* executions(calls);
       const given = yield* fieldsOf(fields);
       yield* callsOnChain(bundler, chainId);
-      const id = yield* operate(runs, given).pipe(
-        asSigner,
-        Effect.provideService(Bundler, bundler),
-      );
-      return handleOf(id);
+      return yield* operate(runs, given).pipe(asSigner, Effect.provideService(Bundler, bundler));
     }),
     status: (handle) =>
       handle.kind !== KIND
@@ -324,7 +318,7 @@ const make = Effect.fnUntraced(function* (
               `A smart account gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
             ),
           )
-        : statusOf(account, { lanes, over, unknown, others }, handle.id as Hash.Hash).pipe(
+        : statusOf(account, { lanes, over, unknown, others }, handle).pipe(
             Effect.provideService(Bundler, bundler),
             Effect.mapError((error) => {
               if (error._tag === "SignerError") return error;

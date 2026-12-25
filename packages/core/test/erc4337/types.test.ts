@@ -124,16 +124,19 @@ describe("types of smart accounts", () => {
         Bundler.Bundler
       >
     >();
-    expectTypeOf(UserOperation.send(entryPoint, operation)).toEqualTypeOf<
+    expectTypeOf(UserOperation.pending(operation, { entryPoint, chainId: 1 })).toEqualTypeOf<
+      Effect.Effect<Tx.Handle, AbiError.AbiError>
+    >();
+    expectTypeOf(UserOperation.send({} as Tx.Pending)).toEqualTypeOf<
       Effect.Effect<
-        Hash.Hash,
-        UserOperation.Refused | AbiError.AbiError | Transport.Error,
+        Tx.Handle,
+        UserOperation.Refused | Signer.Error | AbiError.AbiError | Transport.Error,
         Bundler.Bundler | Transport.Transport
       >
     >();
     // nobody signed it: it is not one that is sent
     // @ts-expect-error an operation without a signature
-    void UserOperation.send(entryPoint, {} as UserOperation.Unsigned);
+    void UserOperation.pending({} as UserOperation.Unsigned, { entryPoint, chainId: 1 });
   });
 
   it("an account of one's own is an object, whose parts are typed", () => {

@@ -471,7 +471,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `Unanswered` | nobody answered the wait of a `Tx.send`. Or a wallet that was asked to send [did not clearly refuse](/reference/signer/wallet/#errors): then there is no `pending` | |
 | `UnknownTransaction` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal | `nonce`, when a local key sent it: [send it again there](#sent-again-at-its-nonce) |
 | `NonceTaken` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other | `replacedBy`, when what took it was found. `sameCalls: false`, when that one does something else than the batch |
-| `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes | |
+| `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes. [Send the same one again](/reference/erc4337/user-operation/prepare/#send) | |
 
 ```text wrap
 The nonce of the transaction 0xabab… is taken, and what took it was not found. It may still be mined, or have been sped up: look in the wallet before you sign again
@@ -484,7 +484,9 @@ It is written as a `Tx.Dropped` is, with its `cause` as its own class.
 
 Only two transactions at the same nonce can never both be paid. With a
 [local key](/reference/signer/private-key/), send a lost payment again at the nonce it had.
-Anywhere else, both may be mined.
+A smart account has its own way:
+[`UserOperation.send(pending)`](/reference/erc4337/user-operation/prepare/#send). Anywhere else, both may
+be mined.
 
 ```ts {7-12}
 import { Effect } from "effect";

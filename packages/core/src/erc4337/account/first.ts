@@ -35,9 +35,9 @@ export interface First<E, R> {
    * Runs a send when its turn comes, with what it has to carry. One that carries something says so
    * with `begun` once its operation is on its way.
    */
-  readonly inTurn: <E2, R2>(
-    send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<Hash.Hash, E2 | Away, R2>,
-  ) => Effect.Effect<Hash.Hash, E | E2, R | R2>;
+  readonly inTurn: <A, E2, R2>(
+    send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<A, E2 | Away, R2>,
+  ) => Effect.Effect<A, E | E2, R | R2>;
   /**
    * An operation keeps no other waiting any more, whoever looked: it is over, or its account is
    * there without it. One that ran did so in an account that is there.
@@ -108,10 +108,8 @@ export const make = <E, R>({
     arrival,
     over,
     begun,
-    inTurn: <E2, R2>(
-      send: (
-        arrival: Effect.Effect<Arrival, E | Away, R>,
-      ) => Effect.Effect<Hash.Hash, E2 | Away, R2>,
+    inTurn: <A, E2, R2>(
+      send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<A, E2 | Away, R2>,
     ) => {
       /** The send that puts the account there: alone, and once nothing does. */
       const alone = turn.withPermit(
@@ -139,7 +137,7 @@ export const make = <E, R>({
             (gone) => (gone ? Effect.sync(away) : Effect.fail(error)),
           ),
         ),
-      ) as Effect.Effect<Hash.Hash | undefined, E2, R | R2>;
+      ) as Effect.Effect<A | undefined, E2, R | R2>;
       return Effect.gen(function* () {
         while (true) {
           const sent = yield* there ? beside : alone;
@@ -150,7 +148,7 @@ export const make = <E, R>({
           yield* Effect.raceFirst(ended(before.hash), Deferred.await(before.isOver));
           over(before.hash, false);
         }
-      }) as Effect.Effect<Hash.Hash, E | E2, R | R2>;
+      }) as Effect.Effect<A, E | E2, R | R2>;
     },
   };
 };

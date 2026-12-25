@@ -118,14 +118,10 @@ export const sign = (device: Opened, { operation, intent: { doing, done } }: Rev
  */
 export const settle = (device: Opened, { operation }: Signed) =>
   Effect.gen(function* () {
-    const id = yield* UserOperation.send(EntryPoint.v06, operation);
-    // Until `UserOperation.send` gives what `Tx.wait` takes.
-    const handle: Tx.Handle = {
-      _tag: "Handle",
-      kind: "erc4337",
-      id,
-      from: operation.sender,
+    const pending = yield* UserOperation.pending(operation, {
+      entryPoint: EntryPoint.v06,
       chainId: chain.id,
-    };
-    return yield* Tx.wait(handle, { errors });
+    });
+    yield* UserOperation.send(pending);
+    return yield* Tx.wait(pending, { errors });
   }).pipe(Effect.provide(SmartAccount.signer(accountOf(device))));

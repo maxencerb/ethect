@@ -1,12 +1,13 @@
 ---
 title: UserOperation.prepare
-description: Makes a user operation from calls. Its nonce, its gas and its fees, with nothing signed and nothing sent. Then sign and send, the two steps after it.
+description: Makes a user operation from calls. Its nonce, its gas and its fees, with nothing signed and nothing sent. Then sign, store and send, the steps after it.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Makes a user operation from calls. It finds the nonce, the gas and the fees. Nothing is sent,
-and the operation is not signed. [`sign`](#sign) and [`send`](#send) are the two steps after it.
+and the operation is not signed. [`sign`](#sign), [`pending`](#pending) and [`send`](#send) are the
+steps after it.
 
 ## Usage
 
@@ -15,6 +16,7 @@ Show what an operation can cost, then send it if the person agrees:
 ```ts
 import { Effect } from "effect";
 import type { Call } from "@ethect/core";
+import { base } from "@ethect/core/chains";
 import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";
 
 declare const agree: (most: bigint) => Effect.Effect<boolean>;
@@ -34,7 +36,11 @@ const confirmed = (
     const operation = yield* UserOperation.prepare(account, calls);
     if (!(yield* agree(mostOf(operation)))) return undefined;
     const signed = yield* UserOperation.sign(account, operation);
-    return yield* UserOperation.send(account.entryPoint, signed);
+    const { entryPoint } = account;
+    return yield* UserOperation.pending(signed, {
+      entryPoint,
+      chainId: base.id,
+    }).pipe(Effect.flatMap(UserOperation.send));
   });
 ```
 
@@ -54,51 +60,65 @@ the service, and takes the same parameters. The paymaster signs the result: do n
 When the operation upgrades the account of a key, the key signs its authorization here too. Send
 what `sign` gives: the operation of `prepare` only has a stand-in for it.
 
-### send
+### pending
 
-`UserOperation.send(entryPoint, operation)` gives a signed operation to the bundler, and gives
-back its hash. It fails with [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/).
+`UserOperation.pending(operation, { entryPoint, chainId })` makes a signed operation the
+[`Tx.Handle`](/reference/tx/wait/#txhandle) that `Tx.submit` gives. It holds the operation, and sends no
+request.
 
-- **A failure says that nothing was sent.** When the bundler refuses, the node is asked whether
-  this very operation ran before. If so, you get its hash.
-- **No answer is not a failure.** When the bundler does not answer in 30 seconds, it is given the
-  same bytes again, for two minutes in all. If nobody can say in the end whether it has them, you
-  get the hash, with a warning in the log.
-- **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing. If an answer
-  was lost before, you get the hash, as above.
-- **After that, do not prepare the same calls again** before you know what became of the first
-  ones: both could run.
+Make it before you send. A page that stores it can be closed at any moment:
 
-It does not wait for a block. [`Tx.wait`](/reference/tx/wait/) does, on a
-[`Tx.Handle`](/reference/tx/wait/#txhandle) that you write around the hash:
-
-```ts title="settle.ts"
-import { Effect } from "effect";
+```ts title="deposit.ts"
+import { Effect, Option } from "effect";
 import { Tx } from "@ethect/core";
-import { Bundler, SmartAccount, UserOperation } from "@ethect/core/erc4337";
+import { base } from "@ethect/core/chains";
+import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";
 
-export const settle = (
+// "Confirm": signed, stored, sent
+export const confirm = (
   account: SmartAccount.SmartAccount,
-  signed: UserOperation.UserOperation,
+  operation: UserOperation.Unsigned,
 ) =>
   Effect.gen(function* () {
-    const { chainId } = yield* Bundler.Bundler;
-    const id = yield* UserOperation.send(account.entryPoint, signed);
-    // what `Tx.submit` gives for a smart account
-    const sent: Tx.Handle = {
-      _tag: "Handle",
-      kind: "erc4337",
-      id,
-      from: account.address,
-      chainId,
-    };
-    return yield* Tx.wait(sent);
-  }).pipe(Effect.provide(SmartAccount.signer(Effect.succeed(account))));
+    const signed = yield* UserOperation.sign(account, operation);
+    const { entryPoint } = account;
+    const pending = yield* UserOperation.pending(signed, {
+      entryPoint,
+      chainId: base.id,
+    });
+    localStorage.setItem("deposit", Tx.toJson(pending));
+    yield* UserOperation.send(pending);
+    return yield* Tx.wait(pending);
+  });
+
+// The page opens again: the same operation, which runs once
+export const resume = Effect.gen(function* () {
+  const stored = Tx.fromJson(localStorage.getItem("deposit"));
+  if (Option.isNone(stored)) return [];
+  yield* UserOperation.send(stored.value);
+  return yield* Tx.wait(stored.value);
+});
 ```
 
-The wait asks [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/), which signs nothing
-here. Store the signed operation before you send it, and a page that is reloaded
-[goes on from there](/guides/smart-accounts/#a-page-that-is-reloaded).
+`Tx.wait` asks the [signer of the account](/reference/erc4337/smart-account/signer/), which signs nothing
+here.
+
+### send
+
+`UserOperation.send(pending)` gives the operation to the bundler, and gives `pending` back. It takes
+what `pending` made, or what `Tx.submit` gave for a smart account. It fails with
+[`UserOperation.Refused`](/reference/erc4337/user-operation/refused/).
+
+- **Send the same one as often as you like.** It has one hash, so it runs once: after a reload, or
+  after a [`TxLost`](/reference/tx/failures/#txlost).
+- **A failure says that this did not send it.** When the bundler refuses, the node is asked whether
+  this very operation ran before. If so, it succeeds.
+- **No answer is not a failure.** After 30 seconds the bundler is given the same bytes again, for two
+  minutes in all. If nobody can say in the end, it succeeds, with a warning in the log.
+- **HTTP 401 or 403 ends the send at once.** A server that lets nobody in did nothing. If an answer
+  was lost before, it succeeds, as above.
+- **Do not prepare the same calls again** before you know what became of the first ones: both could
+  run.
 
 ## Returns
 
@@ -107,7 +127,8 @@ here. Store the signed operation before you send it, and a page that is reloaded
 | `prepare` | `UserOperation.Unsigned` | `Bundler`, `Transport` |
 | `prepareSponsored` | `UserOperation.Unsigned` | `Bundler`, `Paymaster`, `Transport` |
 | `sign` | `UserOperation.UserOperation` | `Bundler` |
-| `send` | `Hash` | `Bundler`, `Transport` |
+| `pending` | `Tx.Handle` | nothing |
+| `send` | `Tx.Handle`, the one you gave | `Bundler`, `Transport` |
 
 ## Parameters
 
@@ -158,9 +179,9 @@ The limits you give are used as they are. With every limit given, the bundler is
 | [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) | `prepare`, `send` | the bundler, the entry point or the paymaster refused it |
 | [`Tx.Reverted`](/reference/tx/failures/) | `prepare` | a call reverts. `reason` is one of the errors your calls declare |
 | `Tx.Unsupported` | `prepare` | reason `Creation`: a call without a `to` |
-| `Signer.Error` | `prepare` | reason `ChainMismatch`: the node and the bundler are not on one chain |
+| `Signer.Error` | `prepare`, `send` | reason `ChainMismatch`: the node, the bundler or the operation is of another chain |
 | `Signer.Rejected`, `Signer.Error` | `sign` | the owner did not sign |
-| `AbiError` | all | a call, or a value of the operation, does not encode |
+| `AbiError` | all | a call, or a value of the operation, does not encode. From `send`: `pending` holds no operation |
 | `RpcError`, `TransportError` | `prepare` | the node, the bundler or the paymaster did not answer |
 | `RpcError`, `TransportError` | `send` | the bundler cannot be asked: a wrong URL, a method it does not have, HTTP 401 or 403 |
 
@@ -190,11 +211,11 @@ The limits you give are used as they are. With every limit given, the bundler is
     <Request to="signer" label="the owner">signs the hash, or the typed data</Request>
   </Phase>
   <Phase when="`send`">
-    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="the hash">with no answer in 30 seconds, the same bytes again, for two minutes in all</Request>
+    <Request to="other" label="the bundler" method="eth_sendUserOperation" gives="`pending`">with no answer in 30 seconds, the same bytes again, for two minutes in all</Request>
     <Case when="it is refused">
       <Request to="node" method="eth_call">was its nonce used?</Request>
       <Request to="node" method="eth_blockNumber">if it was: up to which block the logs are read</Request>
-      <Request to="node" method="eth_getLogs">by which operation: in the last 64 blocks, then 1,000, then 10,000. By this one: the hash all the same</Request>
+      <Request to="node" method="eth_getLogs">by which operation: in the last 64 blocks, then 1,000, then 10,000. By this one: it succeeds all the same</Request>
       <Request to="node" method="eth_getCode">if it was not, for one that deploys its account: is that there already? `eth_getLogs` then says by which operation, or `eth_getCode` whether it was there 10 blocks ago</Request>
     </Case>
   </Phase>

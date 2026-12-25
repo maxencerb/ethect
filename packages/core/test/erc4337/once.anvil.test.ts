@@ -48,6 +48,7 @@ import {
   Mine,
   Owned,
   recorded,
+  sentTo,
   setup,
   silence,
 } from "./kit.ts";
@@ -1104,13 +1105,13 @@ anvil("A payment is made once", (it) => {
               ? Effect.andThen(request(method, params), answered(-32603, "Internal error"))
               : request(method, params),
         );
-        const send = UserOperation.send(account.entryPoint, signed);
+        const send = sentTo(account.entryPoint, signed);
         assert.strictEqual(yield* breaking(send), hash);
         yield* arrived(token);
         // it ran: it is refused to who sends it again, and that is no failure
         assert.strictEqual(yield* send, hash);
         const other = yield* UserOperation.sign(account, { ...signed, callGasLimit: 99_999n });
-        const refused = yield* Effect.flip(UserOperation.send(account.entryPoint, other));
+        const refused = yield* Effect.flip(sentTo(account.entryPoint, other));
         assert.strictEqual(
           refused._tag === "UserOperationRefused" ? refused.reason._tag : refused._tag,
           "Nonce",
@@ -1242,7 +1243,7 @@ anvil("UserOperation.send, for an operation whose nonce another one used", (it) 
       const late = yield* UserOperation.sign(account, { ...unsigned, callGasLimit: 99_999n });
       yield* Tx.send(pay);
       yield* node.request("anvil_mine", [`0x${blocks.toString(16)}`]);
-      return UserOperation.send(account.entryPoint, late);
+      return sentTo(account.entryPoint, late);
     }).pipe(Effect.provide(Mine()), Effect.provide(Signer.privateKey(key(0))));
   });
 

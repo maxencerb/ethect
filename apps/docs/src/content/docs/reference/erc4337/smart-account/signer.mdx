@@ -107,8 +107,9 @@ sent by both can be the same operation, which runs once.
   [`Deployment`](/reference/erc4337/user-operation/refused/#reasons): nothing of them was sent.
 - **In doubt, it is given again.** When nobody can say whether the bundler has it, the next send first
   hands over the same signed bytes. They have one hash, so they run once.
-- **When it is lost, build the signer again**, once you looked at the balance and nothing moved. A page
-  that is reloaded does it. The new operation takes the same nonce: the chain runs one of the two.
+- **When it is lost, send the same one again**, with
+  [`UserOperation.send(pending)`](/reference/erc4337/user-operation/prepare/#send). To give it up, build the
+  signer again: a new operation takes the same nonce, and the chain runs one of the two.
 - **It can happen twice.** A reorg can take away the block that deployed the account. The next send
   then deploys it again.
 
@@ -143,15 +144,15 @@ of the operation. [`Tx.wait`](/reference/tx/wait/) ends in one of these ways:
 | a receipt | it ran. The receipt has your logs only: a bundle holds the operations of others too |
 | `TxReverted` | it is in a block, and its calls were undone |
 | `TxDropped` | the chain shows that it can never run: another operation used its nonce, or deployed its account. `replacedBy` is the transaction of that one |
-| [`TxLost`](/reference/tx/failures/#txlost), reason `UnknownBatch` | for two minutes, no bundler of your list knew it, and the chain does not show it. It may still run |
+| [`TxLost`](/reference/tx/failures/#txlost), reason `UnknownBatch` | for two minutes, no bundler of your list knew it, and the chain does not show it. It may still run: give its `pending` to [`UserOperation.send`](/reference/erc4337/user-operation/prepare/#send), and it runs once |
 | `SignerError` | for a minute, nobody could be asked. The message names the request that failed, as `eth_getLogs` |
 
 - **`TxDropped` waits for a proof that lasts**: as many blocks as `confirmations`, with one more on top.
   When nobody can say who deployed the account, it comes after 10 blocks.
 - **A read that failed is no proof.** It is made again at the next block. A node that refuses it for
   good leaves the bundler to ask, and the message of `TxLost` says what was refused.
-- **A signer built again finds an operation by its hash**, at the bundler, then in the logs, 10,000
-  blocks back. It does not know its nonce, so it says `TxLost` where the first signer says `TxDropped`.
+- **A signer built again says the same**, after a reload too: the handle holds the operation. The logs
+  are read 10,000 blocks back.
 
 ### Signatures and fields
 

@@ -29,13 +29,14 @@
  *   unknown for two minutes, and at 3 looks in a row since both are asked               → UnknownBatch
  * ```
  *
- * An operation this program did not send is one of a page that was opened again: its hash is all that
- * is known, and the node is asked whether it ran, in the last 64 blocks, then 1,000, then 10,000.
+ * An operation this program did not send is one of a page that was opened again. Its handle holds it,
+ * and with it the nonce: the node is asked as for any other, in the last 64 blocks, then 1,000, then
+ * 10,000. Of a handle written around a hash, the logs alone are asked for.
  *
  * That the operation ran, what it did and which logs are its own is read from the receipt the
  * node gives.
  */
-import { Effect, Predicate, Result } from "effect";
+import { Effect, Option, Predicate, Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
 import type { CodecError } from "../../errors/CodecError.ts";
 import { ask as answered } from "../../internal/ask.ts";
@@ -57,7 +58,9 @@ import type * as Tx from "../../tx/Tx.ts";
 import { FORGOTTEN, isSure, seen, type Sign } from "../../tx/wait/signs.ts";
 import { ask, type Bundler } from "../bundler/service.ts";
 import { fateOf, FURTHER, type Given, type Unread, unreadBecause } from "../operation/fate.ts";
+import { deploys } from "../operation/forms.ts";
 import { type Outcome, outcomeOf } from "../operation/logs.ts";
+import { heldIn } from "../operation/pending.ts";
 import type { SmartAccount } from "../SmartAccount.ts";
 import type { First } from "./first.ts";
 import type { Lanes } from "./lanes.ts";
@@ -221,6 +224,28 @@ export type Unknown = Map<Hash.Hash, Sign>;
 /** What is asked of the node about an operation, and from which block on. */
 export interface Looked extends Pick<Given, "nonce" | "deploys" | "since" | "reaches"> {}
 
+/**
+ * What is known of an operation that this signer did not send: its nonce, when its handle holds it,
+ * else its hash alone.
+ */
+const readIn = (handle: Tx.Handle, { address, entryPoint }: SmartAccount): Effect.Effect<Looked> =>
+  Effect.map(heldIn(handle), (held) => {
+    const own = Option.filter(
+      held,
+      ({ operation, entryPoint: at }) =>
+        operation.sender.toLowerCase() === address.toLowerCase() &&
+        at.address.toLowerCase() === entryPoint.address.toLowerCase(),
+    );
+    return Option.match(own, {
+      onNone: () => ({ deploys: false, reaches: FURTHER }),
+      onSome: ({ operation }) => ({
+        nonce: operation.nonce,
+        deploys: deploys(operation),
+        reaches: FURTHER,
+      }),
+    });
+  });
+
 /** What a signer keeps of its operations: each look at one of them is told to it. */
 export interface Kept extends Pick<First<unknown, unknown>, "over"> {
   readonly lanes: Lanes;
@@ -232,10 +257,11 @@ export interface Kept extends Pick<First<unknown, unknown>, "over"> {
 export const statusOf: (
   account: SmartAccount,
   kept: Kept,
-  hash: Hash.Hash,
+  handle: Tx.Handle,
 ) => Effect.Effect<Tx.Handle.Status, AbiError | SignerError | Error, Bundler | Transport> =
-  Effect.fnUntraced(function* (account, { lanes, over, unknown, others }, hash) {
+  Effect.fnUntraced(function* (account, { lanes, over, unknown, others }, handle) {
     const { address: sender, entryPoint } = account;
+    const hash = handle.id as Hash.Hash;
     /** What was found of it, told to what the signer keeps. */
     const told = ({ status, usedAt }: Found): Tx.Handle.Status => {
       unknown.delete(hash);
@@ -249,11 +275,8 @@ export const statusOf: (
     let found = named && (yield* inside(account, named, hash));
     let unread: Unread | undefined;
     if (found === undefined) {
-      const looked: Looked = flight ??
-        Bounded.get(others, hash) ?? {
-          deploys: false,
-          reaches: FURTHER,
-        };
+      const looked: Looked =
+        flight ?? Bounded.get(others, hash) ?? (yield* readIn(handle, account));
       const fate = yield* fateOf({ entryPoint, sender, hash, ...looked });
       switch (fate._tag) {
         case "ran":
@@ -275,11 +298,12 @@ export const statusOf: (
           break;
         case "open":
           unread = fate.unread;
-          if (fate.seen === undefined) break;
-          if (flight === undefined) {
+          if (flight !== undefined) flight.since = fate.seen ?? flight.since;
+          else {
             const { nonce, deploys } = looked;
-            Bounded.set(others, hash, { nonce, deploys, since: fate.seen });
-          } else flight.since = fate.seen;
+            const { seen: since } = fate;
+            Bounded.set(others, hash, since === undefined ? looked : { nonce, deploys, since });
+          }
       }
     }
     if (found !== undefined) return told(found);

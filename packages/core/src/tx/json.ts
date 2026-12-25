@@ -77,6 +77,7 @@ const Stored = Schema.Union([
     hashes: absent(Schema.Array(Hash.schema)),
     from: Address.wireSchema,
     chainId: Count,
+    signed: absent(Schema.String),
   }),
 ]);
 
