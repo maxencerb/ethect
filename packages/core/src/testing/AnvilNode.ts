@@ -1,12 +1,13 @@
 /**
  * A local anvil node as a scoped resource: started when its layer is built,
  * and gone, with its files, when the scope closes or the process that started
- * it dies.
+ * it dies. With `reuse`, it stays up for the next test, which gets it as new.
  */
 import { Context, Data, Deferred, Effect, FileSystem, Layer, Stream } from "effect";
 import type { Duration, Scope } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { reused } from "./reuse.ts";
 
 // What a test does to a node that runs: each is a few requests to anvil, over the transport in
 // context.
@@ -35,6 +36,24 @@ export interface Options {
   readonly args?: ReadonlyArray<string>;
   /** How long anvil may take to say it listens. Defaults to 30 seconds: a busy machine is slow. */
   readonly startTimeout?: Duration.Input;
+  /**
+   * Whether the node outlives its scope, for the next one that asks for the same options. A node
+   * takes 50 ms to start and a few to put back: for a suite that builds its layer for each test.
+   *
+   * - One test has it at a time, and gets it at its first block, with nothing left of the test
+   *   before: no transaction, balance, code, nonce, fee or time that was set.
+   * - One that was asked for something that is not put back (an impersonation, a block timer, a
+   *   pause, `Anvil.loadState`, `Anvil.reset`), or that no longer answers, is stopped, and the test
+   *   gets another. So is one started with an argument other than `--chain-id`, `--hardfork`,
+   *   `--auto-impersonate`, `--accounts`, `--balance`, `--mnemonic`, `--gas-limit`, `--number`,
+   *   `--timestamp`, `--network` or `--steps-tracing`: a fork is started for each test.
+   * - Block 0 keeps the time its node started at.
+   * - The nodes stop with the process, or the worker of the test runner. They keep it open: a script
+   *   that uses this does not end by itself.
+   *
+   * Default `false`.
+   */
+  readonly reuse?: boolean;
 }
 
 /** Anvil could not be started. `output` is what it printed before giving up. */
@@ -75,12 +94,10 @@ const LISTENING = /^Listening on (.+):(\d+)$/;
 const dialable = (host: string) =>
   host === "0.0.0.0" ? "127.0.0.1" : host === "[::]" ? "[::1]" : host;
 
-/**
- * Starts anvil on a port the OS assigns and waits until it accepts requests.
- * Every node has its own port, IPC socket and chain, so nodes never interfere.
- */
-export const make = (
-  options: Options = {},
+/** Starts a node, which stops when the scope closes. `heard` gets each line it prints from then on. */
+const start = (
+  options: Options,
+  heard?: (line: string) => void,
 ): Effect.Effect<
   AnvilNode["Service"],
   AnvilError,
@@ -119,7 +136,7 @@ export const make = (
       Stream.splitLines,
       Stream.runForEach((line) =>
         Effect.suspend(() => {
-          if (Deferred.isDoneUnsafe(listening)) return Effect.void;
+          if (Deferred.isDoneUnsafe(listening)) return Effect.sync(() => heard?.(line));
           lines.push(line);
           const match = LISTENING.exec(line);
           return match === null
@@ -154,7 +171,20 @@ export const make = (
     return { httpUrl: `http://${host}`, wsUrl: `ws://${host}`, ipcPath };
   });
 
-/** A layer providing a fresh {@link AnvilNode}. */
+/**
+ * Starts anvil on a port the OS assigns and waits until it accepts requests.
+ * Every node has its own port, IPC socket and chain, so nodes never interfere.
+ * With `reuse`, it is one that a test before gave back, as new, when there is one.
+ */
+export const make = (
+  options: Options = {},
+): Effect.Effect<
+  AnvilNode["Service"],
+  AnvilError,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
+> => (options.reuse ? reused(options, start) : start(options));
+
+/** A layer providing an {@link AnvilNode} of its own to whoever builds it. */
 export const layer = (
   options?: Options,
 ): Layer.Layer<
