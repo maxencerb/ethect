@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Layer } from "effect";
 import {
   Abi,
   Address,
@@ -19,9 +19,7 @@ import { Eth } from "../../src/rpc.ts";
 import { MockProvider, TestSigner, TestWallet } from "../../src/testing.ts";
 
 const [alice, bob, carol] = TestSigner.accounts;
-/** The key of the first account of the test mnemonic, which is public. */
-const key = Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
-const Key = Layer.orDie(Signer.privateKey(key));
+const Key = Layer.orDie(Signer.privateKey(TestSigner.keys[0]));
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const usdc = Erc20(USDC);
 const stranger = Address.makeUnsafe("0x000000000000000000000000000000000000dEaD");
@@ -91,6 +89,35 @@ describe("MockProvider.node", () => {
       asKey,
       on(...MockProvider.node({ outcome: () => Effect.succeed({ status: "reverted" }) })),
     ),
+  );
+
+  it.live("counts a transaction that is replaced once, in what the account has to pay", () =>
+    Effect.gen(function* () {
+      const fields = { from: alice, to: bob, nonce: 0, value: 6_000n * ETHER } as const;
+      yield* Eth.sendTransaction(fields);
+      const second = yield* Eth.sendTransaction({
+        ...fields,
+        maxFeePerGas: 6n * 10n ** 9n,
+        maxPriorityFeePerGas: 2n * 10n ** 9n,
+      });
+      assert.isNotNull(yield* Eth.getTransactionByHash(second));
+    }).pipe(on(...MockProvider.node({ outcome: () => Effect.never }))),
+  );
+
+  it.live("forgets a transaction it cannot pay any more when its turn comes", () =>
+    Effect.gen(function* () {
+      const send = (nonce: number, value: bigint) =>
+        Eth.sendTransaction({ from: alice, to: bob, nonce, value });
+      const behind = yield* send(1, 6_000n * ETHER);
+      const last = yield* send(2, 1n);
+      yield* send(0, 6_000n * ETHER);
+      assert.isNull(yield* Eth.getTransactionByHash(behind));
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 1);
+      // the one after it waits for another at that nonce
+      yield* send(1, 1n);
+      assert.isNotNull(yield* Eth.getTransactionReceipt(last));
+      assert.strictEqual(yield* Eth.blockNumber(), 3n);
+    }).pipe(on(...MockProvider.node())),
   );
 
   it.live("keeps a transaction pending until its outcome is there", () =>
