@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Clock, Deferred, Effect, Fiber, Layer, Option } from "effect";
+import { Deferred, Effect, Fiber, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import {
   type Address,
@@ -11,6 +11,7 @@ import {
   TransportError,
   Tx,
 } from "../../src/index.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import { contentOf } from "../../src/internal/content.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
 import { within } from "../../src/transport/timeout.ts";
@@ -799,26 +800,16 @@ describe("Tx.wait: a hash the node has never heard of", { concurrent: true }, ()
     }),
   );
 
-  for (const [to, hours] of [
-    ["an hour ahead", 1],
-    ["an hour back", -1],
-  ] as const) {
+  for (const [to, skew] of ways) {
     it.effect(`a machine whose date is set ${to}: two minutes stay two minutes`, () =>
       Effect.gen(function* () {
         const node = scriptedNode();
-        const clock = yield* Clock.Clock;
-        let skew = 0;
-        const date = () => clock.currentTimeMillisUnsafe() + skew;
-        const wall: Clock.Clock = Object.create(clock, {
-          currentTimeMillisUnsafe: { value: date },
-          currentTimeMillis: { value: Effect.sync(date) },
-          currentTimeNanos: { value: Effect.sync(() => BigInt(date()) * 1_000_000n) },
-        });
+        const date = yield* dateSet;
         yield* Effect.gen(function* () {
           const waiting = yield* Effect.forkChild(Tx.wait(A));
           yield* until(() => looks(node) === 1);
           yield* nextHead(node, () => looks(node) === 2);
-          skew = hours * 3_600_000;
+          yield* date.by(skew);
           yield* nextHead(node, () => looks(node) === 3);
           yield* nextHead(node, () => looks(node) === 4);
           yield* settle;
@@ -829,7 +820,7 @@ describe("Tx.wait: a hash the node has never heard of", { concurrent: true }, ()
           yield* settle;
           assert.isDefined(waiting.pollUnsafe(), "two minutes into the wait");
           assert.instanceOf(yield* Effect.flip(Fiber.join(waiting)), Tx.Lost);
-        }).pipe(node.provide, Effect.provideService(Clock.Clock, wall));
+        }).pipe(node.provide, date.provide);
       }),
     );
   }

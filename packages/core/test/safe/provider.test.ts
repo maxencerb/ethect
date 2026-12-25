@@ -12,6 +12,7 @@ import { hash as messageHash } from "../../src/safe/message.ts";
 import type { Safe } from "../../src/safe.ts";
 import * as RpcError from "../../src/errors/RpcError.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
+import { dateSet, ways } from "../harness/dateSet.ts";
 import { bob } from "../signer/wallet/scripted.ts";
 import { around, type Executed, history, Refusal, type Script, SITE, turn } from "./around.ts";
 
@@ -596,6 +597,27 @@ describe("the provider of a Safe", () => {
         assert.isBelow(asked("getTxBySafeTxHash").length - before, 20);
       }),
     );
+
+    for (const [to, skew] of ways) {
+      it.effect(`for ten minutes too when the date of the machine is set ${to}`, () =>
+        Effect.gen(function* () {
+          const date = yield* dateSet;
+          const { request } = yield* opened({
+            getTxBySafeTxHash: () => {
+              throw new Refusal("Request failed");
+            },
+          }).pipe(date.provide);
+          const failed = yield* Effect.forkChild(Effect.flip(request("wallet_getCallsStatus", ID)));
+          yield* minutes(1);
+          yield* date.by(skew);
+          yield* minutes(8);
+          assert.isUndefined(failed.pollUnsafe(), "after 9 minutes");
+          yield* minutes(2);
+          assert.isDefined(failed.pollUnsafe(), "after 11 minutes");
+          assert.strictEqual((yield* Fiber.join(failed)).code, -32603);
+        }),
+      );
+    }
   });
 
   describe("signs", () => {

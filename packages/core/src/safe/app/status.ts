@@ -24,6 +24,7 @@
  * "Request failed" for ever to the hash of what another account sent.
  */
 import { type Duration, Effect, Schedule } from "effect";
+import * as Now from "../../internal/now.ts";
 import { SafeAppError } from "../../internal/safeAppError.ts";
 import { pauses } from "../waiting.ts";
 import type * as Safe from "../Safe.ts";
@@ -124,7 +125,10 @@ export const known = (pending: Tx.Pending) => again(ofSafe(pending), pauses);
 
 /** Where a transaction stands. It fails when Safe{Wallet} cannot say for ten minutes. */
 export const patiently = (safe: Address.Address, safeTxHash: string): Asked =>
-  again(asked(safe, safeTxHash), Schedule.max([pauses, Schedule.during("10 minutes")]));
+  again(
+    asked(safe, safeTxHash),
+    Now.counted(Schedule.max([pauses, Schedule.during("10 minutes")])),
+  );
 
 /** The same, asked until Safe{Wallet} can say. */
 export const persistently = (safe: Address.Address, safeTxHash: string): Asked =>
