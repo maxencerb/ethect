@@ -8,8 +8,11 @@ import { Trace } from '~/components/docs';
 For who builds a wallet: any app with a WalletConnect button can use it. This one runs in a terminal, and asks its user
 before it connects, signs or sends.
 
-You need a project id, free on [dashboard.reown.com](https://dashboard.reown.com), a private key that holds nothing, and
-these packages:
+App and wallet speak through a server, the relay. You need a project id for Reown's, free on
+[dashboard.reown.com](https://dashboard.reown.com), or [your own relay](/walletconnect/guides/relay/): no project id, and
+no phone.
+
+You also need a private key that holds nothing, and these packages:
 
 ```sh
 npm install @ethect/walletconnect@alpha @ethect/core@alpha effect @effect/platform-node
@@ -91,10 +94,16 @@ import { chains } from "./wallet.ts";
 export const onProposal = Effect.fnUntraced(function* (
   proposal: Wallet.Proposal,
 ) {
-  const { name, url } = proposal.app;
-  const yes = yield* confirm(`Connect to "${name}", ${Wallet.visible(url)}?`);
-  if (!yes) return yield* proposal.reject;
-  yield* proposal.approve({ chains, accounts: yield* Signer.accounts });
+  const { app, approve, preview, reject } = proposal;
+  const offer = { chains, accounts: yield* Signer.accounts };
+  const text = `Connect to "${app.name}", ${Wallet.visible(app.url)}?`;
+  const yes = yield* preview(offer).pipe(
+    Effect.andThen(confirm(text)),
+    // the app needs what this wallet does not have: nothing to ask
+    Effect.catch(({ message }) => Effect.as(Console.log(message), false)),
+  );
+  if (!yes) return yield* reject;
+  yield* approve(offer);
   yield* Console.log("Connected");
 });
 
@@ -112,7 +121,7 @@ export const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
 ```
 
 - **Show `request.ask`.** It is what gets signed. `request.params` is what the app wrote, and can hold more.
-- **Reject only when the user said no.** An app that reads "refused" may ask to be paid again.
+- **Reject a request only when the user said no.** An app that reads "refused" may ask to be paid again.
 
 ## 3. Wire it
 
@@ -128,7 +137,7 @@ import { WalletLive } from "./wallet.ts";
 const [, , code] = process.argv;
 const pair =
   code === undefined
-    ? Effect.void
+    ? Console.log('To connect an app: node main.ts "wc:…"')
     : Wallet.pair(code).pipe(
         Effect.catch(({ message }) => Console.log(message)),
       );
@@ -162,9 +171,10 @@ Yes? [y/N] y
 Answered
 ```
 
-Start it again with no code: the apps are still connected, and a question you left open comes back.
+Start it again with no code: it says how to give one, the apps are still connected, and a question you left open comes
+back.
 
-A payment is printed as the app wrote it. [Put it in words](/walletconnect/guides/show-a-request/) before real money.
+A payment is printed as raw data. [Put it in words](/walletconnect/guides/show-a-request/) before real money.
 
 ## Variations
 
@@ -212,6 +222,8 @@ export const stayConnected = Wallet.sessions.pipe(
 );
 ```
 
+To leave an app, find its session in [`Wallet.sessions`](/walletconnect/wallet/#sessions), and run its `disconnect`.
+
 **Another account.** [`session.update`](/walletconnect/wallet/session/) tells each app.
 
 **Another signer.** Any [`Signer`](/reference/signer/) does, such as a [smart account](/reference/erc4337/). The accounts you offer must
@@ -226,7 +238,7 @@ so that your user can find a payment.
 | --- | --- |
 | the code is too old, or was used | `Wallet.pair` fails: show a new code in the app |
 | the network is away | `Wallet.pair` fails: the same code can be given again |
-| the app needs a chain you do not have | `proposal.approve` fails, and the app is told |
+| the app needs a chain you do not have | says why, refuses, and asks you nothing |
 | you stop it before you answer | asks again at the next start, while the app waits |
 | it stops while it signs or sends | never does it again, and tells the app to look in the wallet first |
 | your node says nothing while a payment is sent | tells the app that it may have been sent |

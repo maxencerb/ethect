@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, type Exit, Fiber, Option, Stream } from "effect";
+import * as Address from "@ethect/core/Address";
 import type * as Transport from "@ethect/core/Transport";
 import * as Tx from "@ethect/core/Tx";
 import { type Browser, browser } from "../../../core/test/guides/browser.ts";
@@ -37,6 +38,7 @@ const visit = Effect.gen(function* () {
       "walletconnect/guides/connect/walletconnect.ts",
       "walletconnect/guides/connect/connect.ts",
       "walletconnect/guides/connect/page.ts",
+      "walletconnect/guides/connect/ShowCode.tsx",
     ],
     undefined,
     undefined,
@@ -53,7 +55,7 @@ const inside = <A, E>({ runtime }: Files, effect: Effect.Effect<A, E, Transport.
     (exit) => exit,
   );
 
-const CONNECTED = `${account.toLowerCase()} with Pocket`;
+const CONNECTED = `${Address.checksum(account)} with Pocket`;
 
 describe("walletconnect/guides/sessions", () => {
   it.live("the same phone after a reload, one that is off, and another one", () =>
@@ -85,7 +87,7 @@ describe("walletconnect/guides/sessions", () => {
       ).pipe(Effect.forkChild({ startImmediately: true }));
       yield* eventually(() => theirs.asked.length === 3);
       yield* page.click("Accept the terms");
-      yield* page.shows("Open Pocket on your phone, and confirm.");
+      yield* page.shows("Open Pocket on your phone, and confirm. Keep this page open.");
       yield* page.click("Use another phone");
       yield* page.shows("Connect your phone");
       // it may have paid: a page does not say that nothing was sent

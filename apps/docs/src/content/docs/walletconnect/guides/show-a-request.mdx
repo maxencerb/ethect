@@ -8,7 +8,8 @@ import { Files } from '~/components/docs';
 For who builds a wallet: a user says yes to what they read, so say in words what they sign. What your wallet found out
 comes first. What the app says of itself comes after, in quotes.
 
-This replaces the `answers.ts` of [Answer an app](/walletconnect/guides/wallet/). Its other files stay.
+This replaces the `answers.ts` of [Answer an app](/walletconnect/guides/wallet/). Its other files stay. No project id, or
+no app to try it with? Run [your own relay](/walletconnect/guides/relay/), the server between an app and your wallet.
 
 ## 1. Write the program
 
@@ -79,7 +80,7 @@ export const allowed = (approval: Tx.Approval.Described) => {
 </Files>
 
 [`Wallet.estimate`](/walletconnect/wallet/request/#estimate) finds the fee. It also gives the request to
-answer: a payment of one call then goes no higher:
+answer. For a payment of one call, what the user read is then the most they pay:
 
 ```ts title="payment.ts"
 import { Effect } from "effect";
@@ -178,12 +179,8 @@ export const onProposal = Effect.fnUntraced(function* (
 ) {
   const { app, approve, preview, reject } = proposal;
   const offer = { chains, accounts: yield* Signer.accounts };
-  // it fails when the app needs what this wallet does not have
-  const { accounts } = yield* preview(offer).pipe(
-    Effect.tapError(() => reject),
-  );
-  const yes = yield* confirm(
-    [
+  const yes = yield* preview(offer).pipe(
+    Effect.map(({ accounts }) => [
       "Connect an app to your wallet",
       `It calls itself ${quoted(app.name)}, at ${quoted(app.url)}: nobody checked`,
       "It sees these accounts, and can ask them to sign and to pay:",
@@ -191,22 +188,47 @@ export const onProposal = Effect.fnUntraced(function* (
         const chain = chains.find(({ id }) => id === chainId)?.name;
         return `${Address.checksum(address)} on ${chain}`;
       }),
-    ].join("\n"),
+    ]),
+    Effect.flatMap((lines) => confirm(lines.join("\n"))),
+    // the app needs what this wallet does not have: nothing to ask
+    Effect.catch(({ message }) => Effect.as(Console.log(message), false)),
   );
-  yield* yes ? approve(offer) : reject;
+  if (!yes) return yield* reject;
+  yield* approve(offer);
+  yield* Console.log("Connected");
 });
 
 export const onRequest = Effect.fnUntraced(function* (asked: Wallet.Request) {
   yield* Console.log("Reading a request…");
   const { request, text } = yield* question(asked);
   const yes = yield* confirm(text);
-  yield* yes ? Wallet.answer(request) : request.reject;
+  if (!yes) return yield* request.reject;
+  const isAnswered = yield* Wallet.answer(request);
+  yield* Console.log(isAnswered ? "Answered" : "Too late: nothing was done");
 });
 ```
 
 ## Run it
 
-Start it as before. An app asks its user to let Permit2 take all their USDC, and the terminal shows:
+Start it as before. An app asks its user to let Permit2 take all their USDC, with the `session` of its user:
+
+```ts
+import { Effect } from "effect";
+import { Address, Erc20, Tx } from "@ethect/core";
+import type { WalletConnect } from "@ethect/walletconnect";
+
+const usdc = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const permit2 = Address.makeUnsafe(
+  "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+);
+
+export const approve = (session: WalletConnect.Session) =>
+  Erc20(usdc)
+    .approve(permit2, 2n ** 256n - 1n)
+    .pipe(Tx.send, Effect.provide(session.signer));
+```
+
+The terminal shows:
 
 ```txt
 Let 0x000000000022D473030F116dDEE9F6B43aC78BA3 take all your "USDC" (0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48)
@@ -220,7 +242,7 @@ Yes? [y/N]
 :::caution[A signature alone can give tokens away]
 A permit is typed data: once it is signed, somebody can take the tokens, with no transaction and no fee. Say it like an
 approval. [`typedData.ts`](https://github.com/maxencerb/ethect/blob/main/examples/wallet/src/typedData.ts) of the example
-wallet does.
+wallet does. This page shows permits as they came.
 :::
 
 ## Variations

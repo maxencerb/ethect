@@ -11,28 +11,40 @@ const REOWN = "wss://relay.walletconnect.org";
 export interface Reown {
   /** Whether a new socket finds the relay. Those that are open stay. */
   readonly reachable: (now: boolean) => Effect.Effect<void>;
+  /** Whether it knows the project id of a new socket. */
+  readonly knows: (now: boolean) => Effect.Effect<void>;
 }
 
-/** Puts it in the place of Reown's until the scope closes. */
-export const reown: Effect.Effect<Reown, never, Scope.Scope> = Effect.gen(function* () {
-  const mine = yield* serve({ url: REOWN });
-  let isThere = true;
-  yield* Effect.acquireRelease(
+/** The sockets of the page go where `to` says, until the scope closes. */
+export const sockets = (to: (url: string) => string): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.acquireRelease(
     Effect.sync(() => {
       const Platform = globalThis.WebSocket;
       // not the one of Node: it says its events with the global `Event`, and a page has another
       const Local = class extends NodeWS.WebSocket {
         constructor(url: string | URL) {
-          const to = String(url).replace(REOWN, mine);
-          if (!to.startsWith(mine)) throw new Error("A test reaches this machine only");
-          // nobody listens on the port 9
-          super(isThere ? to : "ws://127.0.0.1:9");
+          super(to(String(url)));
         }
       };
       globalThis.WebSocket = Local as unknown as typeof WebSocket;
       return Platform;
     }),
     (Platform) => Effect.sync(() => void (globalThis.WebSocket = Platform)),
-  );
-  return { reachable: (now) => Effect.sync(() => void (isThere = now)) };
+  ).pipe(Effect.asVoid);
+
+/** Puts it in the place of Reown's until the scope closes. */
+export const reown: Effect.Effect<Reown, never, Scope.Scope> = Effect.gen(function* () {
+  let isThere = true;
+  let isKnown = true;
+  const mine = yield* serve({ url: REOWN, allow: () => Effect.sync(() => isKnown) });
+  yield* sockets((url) => {
+    const to = url.replace(REOWN, mine);
+    if (!to.startsWith(mine)) throw new Error("A test reaches this machine only");
+    // nobody listens on the port 9
+    return isThere ? to : "ws://127.0.0.1:9";
+  });
+  return {
+    reachable: (now) => Effect.sync(() => void (isThere = now)),
+    knows: (now) => Effect.sync(() => void (isKnown = now)),
+  };
 });
