@@ -1,6 +1,3 @@
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Context, Effect, Layer, ManagedRuntime, Scope } from "effect";
 import {
   type Browser,
@@ -11,7 +8,7 @@ import {
   type Route,
 } from "playwright";
 import { expect as baseExpect } from "playwright/test";
-import { createServer, type InlineConfig, type Plugin, type ViteDevServer } from "vite-plus";
+import { build as viteBuild, createServer, type InlineConfig, type Plugin } from "vite-plus";
 import { test as base } from "vite-plus/test";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
@@ -27,6 +24,39 @@ export const expect = baseExpect.configure({ timeout: 60_000 });
 /** The node of a page under test. */
 const NODE = "http://127.0.0.1:8545/";
 
+/** Runs in a page before the app does: its clock, and the timers it starts, go `speed` times faster. */
+const clock = (first: number) => {
+  const page = window as typeof window & { __speed?: (speed: number) => void };
+  if (page.__speed !== undefined) return page.__speed(first);
+  let speed = 1;
+  const clocks = [Date, performance].map((clock) => {
+    const real = clock.now.bind(clock);
+    let [then, shown] = [real(), real()];
+    clock.now = () => shown + (real() - then) * speed;
+    return () => ([shown, then] = [clock.now(), real()]);
+  });
+  const wait = window.setTimeout.bind(window);
+  const sooner = (run: TimerHandler, ms = 0, ...args: Array<unknown>) =>
+    wait(run, ms / speed, ...args);
+  window.setTimeout = sooner as typeof window.setTimeout;
+  page.__speed = (next) => {
+    for (const keep of clocks) keep(); // what the clock shows does not jump
+    speed = next;
+  };
+  page.__speed(first);
+};
+
+/**
+ * From now on, time goes this many times faster in the pages of a context, and in those it opens. A
+ * page that gives its node ten seconds gives it one: a test does not wait for a wait.
+ */
+export const faster = async (context: BrowserContext, speed: number): Promise<void> => {
+  await context.addInitScript(clock, speed);
+  await Promise.all(
+    context.pages().flatMap((page) => page.frames().map((frame) => frame.evaluate(clock, speed))),
+  );
+};
+
 /** A browser profile of its own, as another device has. Its pages have a minute to open. */
 export const newContext = async (
   browser: Browser,
@@ -37,86 +67,89 @@ export const newContext = async (
   return context;
 };
 
-/** What a page imports of the packages of this repository. */
-const ENTRIES = [
-  "@ethect/core",
-  "@ethect/core/chains",
-  "@ethect/core/coinbase",
-  "@ethect/core/ens",
-  "@ethect/core/erc4337",
-  "@ethect/core/mnemonic",
-  "@ethect/core/mnemonic/english",
-  "@ethect/core/op-stack",
-  "@ethect/core/op-stack/OptimismPortal",
-  "@ethect/core/rpc",
-  "@ethect/core/safe",
-  "@ethect/core/siwe",
-  "@ethect/walletconnect",
-  "@ethect/walletconnect/relay",
-  "@ethect/walletconnect/wallet",
-];
-
-/** Source maps are two thirds of what a page would load, and no test reads them. */
-const noSourceMaps: Plugin = {
-  name: "no-source-maps",
-  enforce: "post",
-  transform(code, id) {
-    if (this.environment.name !== "client") return;
-    if (/\/packages\/\w+\/dist\//.test(id)) {
-      this.error(`${id} is not bundled for the tests: add its entry to \`ENTRIES\` in browser.ts`);
-    }
-    return { code, map: { mappings: "" } };
-  },
-};
-
-/**
- * The server of one test file: `vp dev`, with less to load. Vite bundles what comes from npm, and
- * serves a linked package file by file. That is 600 requests for a page, and a test opens a new
- * browser each time. Here the packages of this repository are bundled as those of npm are.
- *
- * The bundles go to a folder of this server: test files that run at the same time share nothing.
- * Gives the address.
- */
-export const serve = async (
-  config: InlineConfig,
-  onCleanup: (stop: () => Promise<void>) => void,
-): Promise<string> => {
-  const cacheDir = await mkdtemp(join(await realpath(tmpdir()), "ethect-page-"));
-  let server: ViteDevServer | undefined;
-  onCleanup(async () => {
-    await server?.close();
-    await rm(cacheDir, { recursive: true, force: true });
-  });
-  server = await createServer({
+/** The files of an app as `vp build` makes them, by their path. */
+const build = async (config: InlineConfig): Promise<ReadonlyMap<string, string>> => {
+  const built = await viteBuild({
     ...config,
-    cacheDir,
     mode: "test",
-    logLevel: "error", // an app has not all of `ENTRIES`: Vite warns, and leaves them out
+    logLevel: "error",
     define: { "import.meta.env.VITE_RPC_URL": JSON.stringify(NODE) }, // the test says where it goes
-    server: { port: 0, host: "127.0.0.1", hmr: false },
-    optimizeDeps: { include: ENTRIES },
-    plugins: [noSourceMaps],
+    build: { write: false, minify: false, reportCompressedSize: false, modulePreload: false },
   });
-  await server.listen();
-  return server.resolvedUrls!.local[0]!;
+  const { output } = built as Extract<typeof built, { output: unknown }>;
+  return new Map(
+    output.map((file) => [
+      `/${file.fileName}`,
+      file.type === "chunk" ? file.code : String(file.source),
+    ]),
+  );
+};
+
+const TYPES: Record<string, string> = { js: "text/javascript", css: "text/css" };
+
+/**
+ * Answers with the files of a build, and gives its page in place of the one Vite would make, to a
+ * server that renders in it too. What a build does not have is for the plugins of the app.
+ */
+const serving = (files: ReadonlyMap<string, string>): Plugin => ({
+  name: "built",
+  configureServer: ({ middlewares }) =>
+    void middlewares.use((request, response, next) => {
+      const { pathname } = new URL(request.url!, "http://localhost");
+      const file = files.get(pathname);
+      const type = TYPES[pathname.split(".").at(-1)!];
+      if (file === undefined || type === undefined) return next();
+      response.setHeader("content-type", type).end(file);
+    }),
+  transformIndexHtml: {
+    order: "post",
+    // A page a plugin answers with, `/stand-ins/safe.html`, stays as it is.
+    handler: (html, { path }) => files.get(path.endsWith(".html") ? path : "/index.html") ?? html,
+  },
+});
+
+/**
+ * Chromium and the servers are started once for a worker of Vitest, which runs one test file after
+ * another, and they end with its process.
+ */
+let chrome: Promise<Browser> | undefined;
+const servers = new Map<string, Promise<string>>();
+
+/**
+ * Serves the app of a folder, and gives its address. The app is built, and its files stay in memory:
+ * a page asks for three of them, where `vp dev` has hundreds. The rest is `vp dev`: what a plugin of
+ * the app answers, such as an API, is there.
+ */
+export const serve = (config: InlineConfig & { readonly root: string }): Promise<string> => {
+  const start = async () => {
+    const server = await createServer({
+      ...config,
+      mode: "test",
+      logLevel: "error",
+      server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, preTransformRequests: false },
+      optimizeDeps: { noDiscovery: true, include: [] },
+      plugins: [serving(await build(config))],
+    });
+    await server.listen();
+    return server.resolvedUrls!.local[0]!;
+  };
+  const url = servers.get(config.root) ?? start();
+  servers.set(config.root, url);
+  return url;
 };
 
 /**
- * `test` for the page of a folder: `test("shows …", async ({ page }) => { … })`. Vite and Chromium
- * start once per file. Each test has a browser profile of its own, and fails on an error that
- * nothing caught in the page. The test opens the page itself: `page.goto("/")`.
+ * `test` for the page of a folder: `test("shows …", async ({ page }) => { … })`. Each test has a
+ * browser profile of its own, and fails on an error that nothing caught in the page. The test opens
+ * the page itself: `page.goto("/")`.
  */
 export const pageTest = (root: string) =>
   base
     // Vitest reads the names a fixture needs from its first parameter: `{}` is none.
     // oxlint-disable-next-line no-empty-pattern
-    .extend("server", { scope: "file" }, ({}, { onCleanup }) => serve({ root }, onCleanup))
+    .extend("server", { scope: "file" }, ({}) => serve({ root }))
     // oxlint-disable-next-line no-empty-pattern
-    .extend("browser", { scope: "file" }, async ({}, { onCleanup }): Promise<Browser> => {
-      const browser = await chromium.launch();
-      onCleanup(() => browser.close());
-      return browser;
-    })
+    .extend("browser", { scope: "file" }, ({}) => (chrome ??= chromium.launch()))
     .extend("page", async ({ server, browser }, { onCleanup }): Promise<Page> => {
       const context = await newContext(browser, { baseURL: server });
       const uncaught: Array<Error> = [];
@@ -160,8 +193,8 @@ export interface App {
   readonly reject: () => Promise<void>;
   /** From now on the node answers, refuses the connection, answers 429, or never answers. */
   readonly node: (state: Node) => void;
-  /** How many requests the page sent to the node. */
-  readonly requests: () => number;
+  /** From now on, time goes this many times faster in the page. */
+  readonly faster: (times: number) => Promise<void>;
 }
 
 /**
@@ -182,9 +215,7 @@ export const appTest = <E = never>(root: string, options: Devnet.Options<E> = {}
 
     const { httpUrl } = await runtime.runPromise(AnvilNode.AnvilNode);
     let state: Node = "up";
-    let requests = 0;
     await context.route(`${NODE}**`, (route: Route) => {
-      requests += 1;
       if ("traceparent" in route.request().headers()) return route.fallback();
       if (state === "down") return route.abort("connectionrefused");
       if (state === "busy") return route.fulfill({ status: 429, body: "Too many requests" });
@@ -219,6 +250,6 @@ export const appTest = <E = never>(root: string, options: Devnet.Options<E> = {}
       approve: answer("Approve"),
       reject: answer("Reject"),
       node: (next) => void (state = next),
-      requests: () => requests,
+      faster: (times) => faster(context, times),
     };
   });
