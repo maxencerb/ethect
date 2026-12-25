@@ -2,6 +2,10 @@
  * What took the nonce of a transaction, once the count of its sender is past it.
  *
  * ```text
+ * was it taken long ago?                  the 10th block below the head, or the 100th where ten are
+ *                                         made in less than ten seconds: eth_getBlockByNumber, then
+ *                                         eth_getTransactionCount(sender, block)
+ *
  * eth_getTransactionCount(sender, block)  7 blocks behind the head, then 31, 127, 511, …: until a
  *                                         block at which the nonce was free. Then half way between
  *                                         the two, until they are neighbours
@@ -23,6 +27,35 @@ import { isNodeFailure } from "../../transport/nodeFailure.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Sent, sentBy } from "./known.ts";
 import { once } from "./shared.ts";
+import { SETTLED, TAKEN } from "./signs.ts";
+
+/** Several waits of an account ask for its count at a block once. */
+const countAt = (from: Sent["from"], block: bigint, head: Block.Head) =>
+  once(head, `count:${from}@${block}`, ask(getTransactionCount(from, block)));
+
+/**
+ * Whether a nonce was taken already so long ago that no wait is needed to know it: ten blocks below
+ * the head, and as many seconds as a wait would count. A node that gave the count of a block and
+ * not its receipts yet has them by then. It is asked for once, and one that cannot say proves
+ * nothing.
+ */
+export const takenLongAgo: (
+  sent: Sent,
+  head: Block.Head,
+) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
+  function* ({ from, nonce }, head) {
+    for (const back of [SETTLED, SETTLED * 10n]) {
+      const at = head.number - back;
+      if (at < 0n) return false;
+      const block = yield* once(head, `block:${at}`, ask(getBlockByNumber(at, false)));
+      if (block === null) return false;
+      const seconds = Number(head.timestamp - block.timestamp);
+      if (seconds * 1000 >= TAKEN.lasting) return (yield* countAt(from, at, head)) > nonce;
+    }
+    return false;
+  },
+  Effect.orElseSucceed(() => false),
+);
 
 /**
  * How far behind the head the first look is. A full node keeps the state of 128 blocks: the third
@@ -41,15 +74,11 @@ const takenAt = Effect.fnUntraced(function* (
   since: bigint | undefined,
   head: Block.Head,
 ): Effect.fn.Return<bigint, Error, Transport> {
-  // Before the first block, every nonce is free. Several waits of an account ask for one block
-  // once.
+  // Before the first block, every nonce is free.
   const isFree = (block: bigint) =>
     block < 0n
       ? Effect.succeed(true)
-      : Effect.map(
-          once(head, `count:${from}@${block}`, ask(getTransactionCount(from, block))),
-          (count) => count <= nonce,
-        );
+      : Effect.map(countAt(from, block, head), (count) => count <= nonce);
   const seen = since === undefined || since > head.number ? NEAR : head.number - since + 1n;
   let back = smaller(seen, NEAR);
   let taken = head.number;

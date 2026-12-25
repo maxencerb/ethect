@@ -64,6 +64,19 @@ over. A wait has no timeout: compose one,
 `Tx.wait(pending).pipe(Effect.timeout("5 minutes"))`. What a [`Tx.Broadcast`](/reference/tx/broadcast/)
 of yours took needs one: [that wait has no other end](#who-keeps-a-wait-going).
 
+### A wait that is begun again
+
+A wait keeps nothing. Cut it with a timeout, or close the page, and the next one asks the chain
+again. Its own clocks start over:
+
+| The clock | Begun again |
+| --- | --- |
+| 10 seconds before it looks for what took a nonce, 15 before it believes that a batch was dropped | not needed when the chain shows that it is over for long: 10 blocks, and as many seconds. The first look says it |
+| 2 minutes before `TxLost`, for a transaction nobody has | starts over: no block proves that a transaction is gone |
+
+A loop of waits shorter than two minutes never says `TxLost`. Give each one more than that, or
+[ask where it stands](/reference/tx/receipt/) in between.
+
 ### What is waited for
 
 | Given | Asked | Needs | Gives |
@@ -305,7 +318,8 @@ ends the wait, so a wallet on a closed phone does not hold it up.
 
 - **The nonce says when to stop.** At each block, the wait reads how many transactions the
   sender has in blocks. When the nonce is taken at two heads in a row, and for 10 seconds, it
-  looks for [what took it](#when-another-transaction-takes-the-nonce).
+  looks for [what took it](#when-another-transaction-takes-the-nonce). It looks at once when the nonce
+  was taken [long before the wait](#a-wait-that-is-begun-again).
 - **To find it, the node needs the state of that block.** Most nodes keep the last 128. Past
   them the wait fails with `TxLost`, and its message says so. When the node could not be reached,
   the wait looks again for a minute, then fails with what the node answered.
@@ -379,7 +393,8 @@ transport, only the node can say.
   wait fails with `TxLost`.
 - **A smart account or a Safe can prove that something took the place of your calls.** It is asked
   again for 15 seconds, and until the transaction it names is as deep as `confirmations`, with a
-  block on top of its own: a reorg before that can still put your calls in a block. With one
+  block on top of its own: a reorg before that can still put your calls in a block. One answer is
+  enough when that transaction is [there for long already](#a-wait-that-is-begun-again). With one
   confirmation, on a chain that makes no other block, it waits a minute more. The wait then fails
   with `TxDropped`, with that transaction in `replacedBy`. When there is none to name, they say so
   once their proof is 10 blocks deep, whatever `confirmations` is.
@@ -479,6 +494,10 @@ For transaction hashes, only the `Transport` is asked.
       <Case when="past its nonce, and `Tx.speedUp` or `Tx.cancel` sent others there">
         <Request to="node" method="eth_getTransactionByHash(other)">one per hash: the one that is in a block took it. Nothing else is searched</Request>
       </Case>
+      <Case when="past its nonce at the first head">
+        <Request to="node" method="eth_getBlockByNumber(block)">10 blocks back, or 100 when ten take less than 10 s</Request>
+        <Request to="node" method="eth_getTransactionCount(sender, block)">past its nonce there too: what took it is looked for at once</Request>
+      </Case>
       <Case when="past its nonce at two heads in a row, and for 10 s">
         <Request to="node" method="eth_getTransactionCount(sender, block)">7 blocks back, then 31, then 127, until its nonce was free. Then half way between, until the block that took it</Request>
         <Request to="node" method="eth_getBlockByNumber(block, true)">what took it</Request>
@@ -539,6 +558,9 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
       <Request to="program" method="Block.watch" />
       <Request to="signer" method="status(handle)" repeat="at each head, the first one too, or after 4 s without one">as above</Request>
       <Case when="pending">the wait goes on</Case>
+      <Case when="dropped, the first time it names what took their place" fails="`TxDropped`">
+        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then its block and the latest one, `eth_getBlockByNumber`: 10 blocks deep, 15 s old, and as deep as asked. If not, the signer is asked again</Request>
+      </Case>
       <Case when="dropped, two times in a row, and for 15 s" fails="`TxDropped`">
         <Request to="node" method="eth_getTransactionReceipt(replacedBy)">when the signer names what took their place. No receipt, or the node refuses: as when it could not say</Request>
         <Request to="node" method="eth_blockNumber">is it as deep as asked, with a block on top? If not, the wait goes on. For one confirmation, the last block is enough once it has been the last one for a minute. For `"safe"` or `"finalized"`, `eth_getBlockByNumber(tag)`</Request>

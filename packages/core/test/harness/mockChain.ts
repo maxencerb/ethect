@@ -83,7 +83,12 @@ export const make = (
   const append = () => {
     const parent = canonical.at(-1);
     const number = canonical.length;
-    const next = block(number, fork, parent?.hash ?? (zeros(32) as Hash.Hash), number * blockTime);
+    const next = block(
+      number,
+      fork,
+      parent?.hash ?? (zeros(32) as Hash.Hash),
+      Math.floor(number * blockTime),
+    );
     byHash.set(next.hash, next);
     canonical.push(next);
   };
