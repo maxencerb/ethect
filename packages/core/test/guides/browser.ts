@@ -10,7 +10,7 @@ import { ANNOUNCE, REQUEST } from "../wallets/page.ts";
 import { eventually } from "./ethect.ts";
 
 /** The globals of a page. A test file runs one page at a time. */
-const NAMES = ["window", "document", "location", "Event"] as const;
+const NAMES = ["window", "document", "location", "Event", "CustomEvent"] as const;
 
 export interface Browser {
   readonly document: Document;
@@ -41,8 +41,8 @@ export const browser = (options: {
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         const before = NAMES.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
-        const { location, Event } = window;
-        Object.assign(globalThis, { window, document, location, Event });
+        const { location, Event, CustomEvent } = window;
+        Object.assign(globalThis, { window, document, location, Event, CustomEvent });
         return before;
       }),
       (before) =>

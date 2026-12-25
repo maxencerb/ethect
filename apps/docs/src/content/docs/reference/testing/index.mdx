@@ -57,7 +57,7 @@ const refused = Effect.gen(function* () {
 | a Safe your program makes, with no fork | `AnvilNode.placeSafe`, first: a fresh anvil has none of its contracts |
 | a key that sends several calls as one transaction | `AnvilNode.placeDelegate`, first: a fresh anvil has no contract to delegate to |
 | what an app does when a user approves, refuses, or changes account or chain | `TestWallet`, over an `AnvilNode` |
-| a page in a real browser, or an app in development with no extension | [A wallet for development and Playwright](/guides/browser-wallet/) |
+| a page in a real browser, or an app in development with no extension | [Test a page in a real browser](/guides/browser-wallet/) |
 | a wallet that batches calls, one that asks to upgrade first, one that cannot | `TestWallet`, with its `atomic` option |
 | an app opened in Safe\{Wallet}, and what its owners do | `TestSafe`, over an `AnvilNode` |
 | a popup the browser blocks, or the user closes | `TestCoinbase`, over an `AnvilNode` |

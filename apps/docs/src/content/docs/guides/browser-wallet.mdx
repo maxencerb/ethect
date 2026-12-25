@@ -1,201 +1,149 @@
 ---
-title: A wallet for development and Playwright
-description: A page in development, and the Playwright tests that drive it, get a wallet with no extension. It holds the accounts of a local anvil, asks with the browser's own confirm, and is still connected after a reload. The files of an app with Vite and React, and its two tests.
+title: Test a page in a real browser
+description: Playwright clicks through your page with two wallets that need no extension. One says yes to everything, one refuses to pay. Your build has neither.
 ---
 
 import { Files } from '~/components/docs';
 
-Your page in development, and your Playwright tests, get a wallet with no extension. It holds the
-accounts of a local `anvil`, and each prompt is a `confirm` of the browser. The page lists it as it
-lists any wallet, and knows nothing of it.
+Playwright will open your page, connect a wallet and pay, on a local chain. No extension is installed: two wallets of
+the test are in the list of the page. The user of one agrees, the user of the other refuses.
 
-<Files>
-```ts title="dev/wallet.ts" {13,15,17,19}
+You need the page of [Connect a wallet](/guides/wallet-selection/), and [Foundry](https://getfoundry.sh) for `anvil`.
+
+## 1. Define
+
+The two wallets. They announce themselves to the page, as an extension does:
+
+```ts title="testWallets.ts"
 import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
-const Node = Transport.layer(anvil);
+const [alice] = TestSigner.accounts; // 10,000 ether on anvil
 
-Effect.gen(function* () {
-  const kept = sessionStorage.getItem("wallet");
-  const wallet = yield* TestWallet.make({
-    accounts: TestSigner.accounts,
-    // a first visit: the page sees no account until the user agrees
-    permitted: false,
-    // the prompt is the browser's own: OK approves, Cancel refuses
-    approve: ({ method }) => Effect.sync(() => window.confirm(`${method}?`)),
-    // a page that loads again finds the wallet as it left it
-    memory: kept === null ? null : JSON.parse(kept),
+const wallets = Effect.gen(function* () {
+  const agrees = yield* TestWallet.make({ accounts: [alice] });
+  yield* TestWallet.announce(agrees, { id: "test.yes", name: "Says yes" });
+
+  const refuses = yield* TestWallet.make({
+    accounts: [alice],
+    approve: ({ method }) => method !== "eth_sendTransaction",
   });
-  yield* TestWallet.announce(wallet, { name: "Local wallet" });
-  window.addEventListener("pagehide", () =>
-    sessionStorage.setItem(
-      "wallet",
-      JSON.stringify(Effect.runSync(wallet.memory)),
-    ),
-  );
-  return yield* Effect.never; // it stays for as long as the page
-}).pipe(Effect.scoped, Effect.provide(Node), Effect.runFork);
-```
-```tsx title="main.tsx"
-import { createRoot } from "react-dom/client";
-import { App } from "./App";
+  yield* TestWallet.announce(refuses, { id: "test.no", name: "Says no" });
 
-// Only in development: a build leaves the file out.
-if (import.meta.env.DEV) void import("./dev/wallet");
+  return yield* Effect.never; // they stay for as long as the page
+});
 
-createRoot(document.getElementById("root")!).render(<App />);
-```
-```tsx title="ethect.tsx" {14}
-import { useEffect, useState } from "react";
-import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
-import { anvil, mainnet } from "@ethect/core/chains";
-
-// 1. The cookies of the page. A server has no `document`: it reads nothing.
-const cookies = typeof document === "undefined" ? undefined : document.cookie;
-
-const App = Signer.connected().pipe(
-  Layer.provideMerge(
-    Connection.layer({ initial: Connection.fromCookie(cookies) }),
-  ),
-  Layer.provideMerge(Wallets.browser), // an empty list on a server
-  Layer.provideMerge(Transport.layer(import.meta.env.DEV ? anvil : mainnet)),
+wallets.pipe(
+  Effect.scoped,
+  Effect.provide(Transport.layer(anvil)),
+  Effect.runFork,
 );
-type Services = Layer.Success<typeof App>;
-
-export const runtime = ManagedRuntime.make(App);
-
-export const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>
-  runtime.runPromiseExit(effect);
-
-export function useStream<A>(
-  stream: Stream.Stream<A, never, Services>,
-  initial: A,
-): A {
-  const [value, setValue] = useState(initial);
-  useEffect(() => {
-    const fiber = runtime.runFork(
-      Stream.runForEach(stream, (next) => Effect.sync(() => setValue(next))),
-    );
-    return () => void runtime.runFork(Fiber.interrupt(fiber));
-  }, [stream]);
-  return value;
-}
-
-export const useWallets = () => useStream(Wallets.changes, []);
-export const useConnection = (initial: Connection.State) =>
-  useStream(Connection.changes, initial);
-
-// 2. Whatever changes (account, chain,
-// wallet, disconnection), the cookie follows.
-const persist = Connection.changes.pipe(
-  Stream.runForEach((state) =>
-    Effect.sync(() => {
-      document.cookie = Connection.toCookie(state);
-    }),
-  ),
-);
-
-// 3. In the browser, once: the remembered
-// wallet is asked for its accounts. No prompt.
-if (typeof document !== "undefined") {
-  runtime.runFork(persist);
-  runtime.runFork(Connection.reconnect);
-}
 ```
-```tsx title="App.tsx"
-import { Address, Connection } from "@ethect/core";
-import { run, useConnection, useWallets } from "./ethect";
-import { Pay } from "./Pay";
 
-const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+## 2. Write the page
 
-export function App() {
-  const wallets = useWallets();
-  const connection = useConnection({ _tag: "Disconnected" });
-  if (connection._tag !== "Connected") {
-    return wallets.map((wallet) => (
-      <button
-        key={wallet.id}
-        onClick={() => void run(Connection.connect(wallet))}
-      >
-        {wallet.name}
-      </button>
-    ));
-  }
-  return (
-    <>
-      <p>{Address.checksum(connection.accounts[0])}</p>
-      <Pay to={BOB} />
-    </>
-  );
-}
-```
-```tsx title="Pay.tsx"
+What the tests click on: the wallet picker, and a button that pays.
+
+<Files>
+```tsx title="Shop.tsx" uses="guides/wallet-selection/WalletPicker.tsx"
 import { useState } from "react";
-import { Effect, Exit } from "effect";
-import { type Address, Tx } from "@ethect/core";
-import { run } from "./ethect";
+import { Exit } from "effect";
+import { Address } from "@ethect/core";
+import { run } from "./ethect"; // from "Connect a wallet"
+import { pay } from "./pay";
+import { WalletPicker } from "./WalletPicker"; // from there too
 
-const pay = (to: Address.Address) =>
-  Tx.send({ to, value: 1n }).pipe(
-    Effect.as("Sent"),
-    Effect.catchTag("SignerRejected", () => Effect.succeed("Refused")),
-  );
+const TILL = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-export function Pay({ to }: { to: Address.Address }) {
+export function Shop() {
   const [status, setStatus] = useState("");
-  const send = async () => {
-    const exit = await run(pay(to));
-    setStatus(Exit.isSuccess(exit) ? exit.value : "Failed");
+  const onPay = async () => {
+    const exit = await run(pay(TILL));
+    if (Exit.isSuccess(exit)) setStatus(exit.value);
   };
   return (
     <>
-      <button onClick={() => void send()}>Send</button>
+      <WalletPicker />
+      <button onClick={onPay}>Pay</button>
       <p role="status">{status}</p>
     </>
   );
 }
 ```
+```ts title="pay.ts"
+import { Effect } from "effect";
+import { Amount, Tx, type Address } from "@ethect/core";
+
+/** Sends 0.01 ether, and gives the sentence to show. */
+export const pay = (shop: Address.Address) =>
+  Tx.send({ to: shop, value: Amount.ether / 100n }).pipe(
+    Effect.as("Paid"),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("Not paid")),
+    Effect.catch((error) => Effect.succeed(error.message)),
+  );
+```
+</Files>
+
+## 3. Wire it
+
+In development, the page loads the two wallets and reads the local chain. Vite replaces `import.meta.env.DEV` by
+`false` in a build, and leaves out what is behind it:
+
+<Files>
+```tsx title="main.tsx"
+import { createRoot } from "react-dom/client";
+import { Shop } from "./Shop";
+
+if (import.meta.env.DEV) void import("./testWallets");
+
+createRoot(document.getElementById("root")!).render(<Shop />);
+```
+```ts title="app.ts"
+import { Layer } from "effect";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { anvil, mainnet } from "@ethect/core/chains";
+
+export const App = Layer.merge(
+  Connection.page({ wallets: Wallets.browser }),
+  Transport.layer(import.meta.env.DEV ? anvil : mainnet),
+);
+```
+</Files>
+
+Then the tests, beside `package.json`. Each one has a browser with no cookie:
+
+<Files>
 ```ts title="pay.spec.ts" nocheck
 import { expect, test } from "@playwright/test";
 
-test("a payment is sent once the user agrees", async ({ page }) => {
-  const prompts: Array<string> = [];
-  page.on(
-    "dialog",
-    (dialog) => (prompts.push(dialog.message()), dialog.accept()),
-  );
+test("a user who agrees has paid", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Local wallet" }).click();
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("status")).toHaveText("Sent");
-  expect(prompts).toEqual(["eth_requestAccounts?", "eth_sendTransaction?"]);
-
-  // the wallet remembers the page: it is connected again, with no prompt
-  await page.reload();
-  await expect(page.getByText("0xf39F")).toBeVisible();
+  await page.getByRole("button", { name: "Says yes" }).click();
+  await page.getByRole("button", { name: "Pay" }).click();
+  await expect(page.getByRole("status")).toHaveText("Paid");
 });
 
-test("a payment the user refuses is not sent", async ({ page }) => {
-  page.on("dialog", (dialog) =>
-    dialog.message().startsWith("eth_sendTransaction")
-      ? dialog.dismiss()
-      : dialog.accept(),
-  );
+test("a user who refuses has not", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Local wallet" }).click();
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("status")).toHaveText("Refused");
+  await page.getByRole("button", { name: "Says no" }).click();
+  await page.getByRole("button", { name: "Pay" }).click();
+  await expect(page.getByRole("status")).toHaveText("Not paid");
+});
+
+test("a reload finds the wallet again", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Says yes" }).click();
+  await expect(page.getByText("0xf39F")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("0xf39F")).toBeVisible();
 });
 ```
 ```ts title="playwright.config.ts" nocheck
 import { defineConfig } from "@playwright/test";
 
-// on your machine, the anvil and the page you already started
+// on your machine, the ones you started already
 const reuseExistingServer = !process.env.CI;
 
 export default defineConfig({
@@ -212,47 +160,72 @@ export default defineConfig({
 
 ## Run it
 
-Install [Foundry](https://getfoundry.sh), for `anvil`. In a new app, the source files go in `src`, and
-`playwright.config.ts` beside `package.json`:
-
 ```sh
-bun create vite my-app --template react-ts
-cd my-app
-bun add @ethect/core effect
-bun add -d @playwright/test
-bunx playwright install chromium
+npm install --save-dev @playwright/test
+npx playwright install chromium
+npx playwright test
 ```
 
-Then `bunx playwright test` starts `anvil` and the page, and runs both tests. To use the page
-yourself, start `anvil` and `bunx vite`: "Local wallet" is in its list.
+```text
+Running 3 tests using 1 worker
+···
+  3 passed (3.0s)
+```
 
-## In an app you have
+To click by yourself, run `anvil` and `npm run dev`: the two wallets are in the list.
 
-- **Load `dev/wallet.ts` in the page's script, only in development.** With Vite, that is the line of
-  `main.tsx`. Elsewhere, test `process.env.NODE_ENV === "development"`.
-- **Read `anvil` in development.** The accounts of the wallet are on `anvil`: a page that reads
-  mainnet asks the wallet for a chain it does not know. `ethect.tsx` has the one line to change.
-- **Keep the connection over a reload.** `ethect.tsx` stores it in a cookie, as in
-  [Render on the server](/guides/ssr/#the-setup). No server is needed for that.
-- **To start from the state of mainnet**, run `anvil --fork-url` with the URL of your node, and
-  `--chain-id 31337`.
+**Your build has neither wallet.** Look for the name of one of them: `grep` prints nothing.
 
-## What the wallet does
+```sh
+npm run build
+grep -r "Says no" dist
+```
 
-| In the browser | The wallet |
-| --- | --- |
-| a click on "Local wallet" | asks `eth_requestAccounts?`. OK connects the page |
-| a payment | asks `eth_sendTransaction?`. OK sends it to `anvil`, Cancel refuses it as a user does |
-| a reload | is still connected, and a payment sent before is still followed |
-| a new tab | is a new wallet: `sessionStorage` belongs to a tab |
+:::caution[Keep the line that says DEV]
+The accounts of these wallets are those of `anvil`, whose keys everybody knows. Money sent to them on a real chain is
+gone.
+:::
 
-- **Playwright answers each `confirm`.** It hands it to `page.on("dialog")`, with the name of the
-  request as its message. A test that registers nothing refuses everything.
-- **An extension that is installed is listed beside it.** Give each its own name, as
-  [`TestWallet.announce`](/reference/testing/test-wallet/#testwalletannouncewallet-announcement) does
-  here.
-- **Never ship it.** Its accounts are those of `anvil`, whose keys everyone knows.
+## Variations
 
-To answer as Ambire, MetaMask, Rainbow or Rabby do, add
-[`like`](/reference/testing/profiles/). To test the same payment with no browser:
-[Testing](/guides/testing/).
+**Answer each prompt yourself.** The wallet asks with the `confirm` of the browser. Playwright answers it with
+`page.on("dialog", (dialog) => dialog.accept())`:
+
+```ts
+import { TestSigner, TestWallet } from "@ethect/core/testing";
+
+const asks = TestWallet.make({
+  accounts: TestSigner.accounts,
+  permitted: false, // a first visit: connecting asks too
+  approve: ({ method }) => window.confirm(`${method}?`),
+});
+```
+
+A wallet with `permitted: false` forgets the page at a reload, unless you
+[keep its memory](/reference/testing/test-wallet/#optionsmemory-optional).
+
+**A wallet that people have.** `like` makes it answer as [Ambire, MetaMask, Rabby or Rainbow](/reference/testing/profiles/) does:
+
+```ts
+import { TestSigner, TestWallet } from "@ethect/core/testing";
+
+const rabby = TestWallet.make({
+  accounts: TestSigner.accounts,
+  like: TestWallet.profiles.rabby,
+});
+```
+
+## When it fails
+
+| What you see | Why | Do |
+| --- | --- | --- |
+| neither wallet is in the list | `testWallets.ts` is not loaded | with another bundler than Vite, test `process.env.NODE_ENV === "development"` |
+| "could not say which chain it is on" | no node answers | start `anvil`. In CI, install Foundry first |
+| "does not know chain 1" | the page reads mainnet, and the wallets are on `anvil` | give `Transport.layer` the chain `anvil` in development |
+| a button "Switch to Ethereum" | the picker is made for mainnet | leave it: a build is on mainnet, and does not show it |
+
+## Next
+
+- [Test your app](/guides/testing/): the same payment in milliseconds, with no browser
+- [Wallet quirks](/guides/what-wallets-do/): what a real wallet does otherwise
+- [A page that connects every wallet](https://github.com/maxencerb/ethect/tree/main/examples/connect): with its tests in a browser
