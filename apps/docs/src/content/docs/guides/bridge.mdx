@@ -9,36 +9,35 @@ Move ether from Ethereum to Base with one transaction. It arrives in one to thre
 [The way back](#withdraw) takes about 5 days.
 
 Every [chain of the OP Stack](/reference/chains/#the-op-stack) works the same, OP Mainnet and Unichain among them. You
-need a node of each chain, and a key with ether on Ethereum.
+need [the packages](/getting-started/installation/), a node of each chain, and a key with ether on Ethereum.
 
 ## 1. Write the program
 
-`Tx.send` signs on Ethereum. The receipt is enough to compute the hash the deposit has on Base, and to wait for it
+`Tx.send` signs on Ethereum. Its receipt is enough to compute the hash the deposit has on Base, and to wait for it
 there.
 
 ```ts title="deposit.ts"
-import { Effect } from "effect";
+import { Console, Effect } from "effect";
 import { type Address, Transport, Tx } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Deposit } from "@ethect/core/op-stack";
 
 export const deposit = (to: Address.Address, value: bigint) =>
   Effect.gen(function* () {
-    // 5 confirmations: that hash changes if Ethereum replaces the block
-    const sent = yield* Tx.send(Deposit.ether(base, { to, value }), {
-      confirmations: 5,
-    }).pipe(Transport.on(mainnet));
+    const sent = yield* Tx.send(Deposit.ether(base, { to, value }));
+    yield* Console.log(`Ethereum has it: ${sent.transactionHash}`);
 
-    const arriving = Deposit.of(base, sent);
+    // the hash on Base changes if Ethereum replaces the block: wait for 5
+    const receipt = yield* Tx.wait(sent.transactionHash, { confirmations: 5 });
+    const arriving = Deposit.of(base, receipt);
     yield* Deposit.wait(arriving).pipe(Transport.on(base));
-    return arriving.hashes[0];
-  });
+    yield* Console.log(`Base has it: ${arriving.hashes[0]}`);
+  }).pipe(Transport.on(mainnet));
 ```
 
-:::caution[Say who receives it, and send it on Ethereum]
-A smart account may not be yours at the same address on Base: what goes to the wrong address is lost. A deposit sent on
-an L2 is refused, but
-[not further down a list of calls](/reference/op-stack/#a-send-on-the-wrong-chain).
+:::caution[Two ways to lose the ether]
+From a smart account, give an address that you know is yours on Base: the same address there may be nobody's. And send
+the deposit with `Transport.on(mainnet)`, as here: the address of the bridge is nobody's on another chain.
 :::
 
 ## 2. Wire it
@@ -52,10 +51,10 @@ import { deposit } from "./deposit.ts";
 
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
-  return yield* deposit(me, 10n ** 16n); // in wei: 0.01 ETH
+  yield* deposit(me, 10n ** 16n); // in wei: 0.01 ETH
 });
 
-console.log(await program.pipe(Effect.provide(App), Effect.runPromise));
+await program.pipe(Effect.provide(App), Effect.runPromise);
 ```
 ```ts title="app.ts"
 import { Layer } from "effect";
@@ -72,7 +71,7 @@ export const App = Layer.merge(
 ```
 </Files>
 
-In a page, `deposit` is the same with [the wallet of a person](/guides/wallet-selection/).
+To try it with no real ether, write `sepolia` for `mainnet` and `baseSepolia` for `base` in each file.
 
 ## Run it
 
@@ -81,11 +80,12 @@ export PRIVATE_KEY=0x… ETHEREUM_RPC_URL=https://… BASE_RPC_URL=https://…
 node main.ts
 ```
 
-It prints the hash on Base, once the ether is there:
-
 ```text
-0xbecb1e3471dbb8d8f81ed4d6f6772ae7b6f542a6d0bad154943823d1fa3f4ef5
+Ethereum has it: 0xa84b6cca1bbcb63a28095c0993e7a62e8e7a9eb0786f13c3ce5406f52d3fc01f
+Base has it: 0x18a88a6a2bae11f62be510c66c783bd84569b6841a36eb571b206b9d474816c5
 ```
+
+After the first line the ether arrives, even when the program stops. **A second run deposits a second time.**
 
 ## Withdraw
 
@@ -93,174 +93,112 @@ The way back is three transactions: one on Base, then two on Ethereum, paid in e
 
 <WithdrawalDays />
 
-`start` sends the first. `finish` runs for days, and takes each step when it is due. It can stop at any moment and be
-started again: what was sent is kept at once.
+You keep the hash of the first one, and the chains remember the rest. `next` does the step that is due.
 
-<Files>
 ```ts title="withdraw.ts"
-import { Data, Effect, Option } from "effect";
-import { Signer, Transport, Tx } from "@ethect/core";
-import { base } from "@ethect/core/chains";
+import { Console, Data, Effect } from "effect";
+import { type Hash, Signer, Transport, Tx } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
 
 export const start = (value: bigint) =>
   Effect.gen(function* () {
-    // a smart account: ask for an address on Ethereum instead
-    const me = yield* Signer.address;
-    const sent = yield* Tx.submit(Withdrawal.ether({ to: me, value }));
-    // before it is in a block. A row of a database does as well
-    localStorage.setItem("withdrawal", Tx.toJson(sent));
+    // for a smart account, an address you have on Ethereum instead
+    const to = yield* Signer.address;
+    yield* Tx.send(Withdrawal.ether({ to, value }), {
+      // before it leaves: the hash cannot be lost
+      onSigned: ({ hash }) => Console.log(`Go on with: node back.ts ${hash}`),
+    });
   }).pipe(Transport.on(base));
 
-/** Nothing was kept, or a transaction that started no withdrawal. */
 export class NotStarted extends Data.TaggedError("NotStarted")<{}> {
-  override readonly message = "No withdrawal was started here";
+  override readonly message = "This transaction started no withdrawal";
 }
 
-/** The withdrawal, read on Base in the transaction that started it. */
-export const stored = Effect.gen(function* () {
-  const sent = Tx.fromJson(localStorage.getItem("withdrawal"));
-  if (Option.isNone(sent)) return yield* new NotStarted();
-  const receipts = yield* Tx.wait(sent.value);
-  const logs = receipts.flatMap((receipt) => receipt.logs);
-  const [withdrawal] = yield* Withdrawal.of(base, { logs });
-  return withdrawal ?? (yield* new NotStarted());
-}).pipe(
-  // it reverted, or was dropped
-  Effect.catchIf(Tx.isOutcome, () => new NotStarted()),
-  Transport.on(base),
-);
-```
-```ts title="next.ts"
-import { Effect, Option } from "effect";
-import { Transport, Tx } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-import { Withdrawal } from "@ethect/core/op-stack";
-import { due } from "./due.ts";
-import { send, settle } from "./step.ts";
-
-/** Does the step that is due, if one is. */
-export const next = (withdrawal: Withdrawal.Withdrawal) =>
+export const started = (hash: Hash.Hash) =>
   Effect.gen(function* () {
-    const status = yield* Withdrawal.status(withdrawal);
-    const call = due(withdrawal, status);
-    if (call === undefined) return status;
+    const [withdrawal] = yield* Withdrawal.of(base, yield* Tx.wait(hash));
+    return withdrawal ?? (yield* new NotStarted());
+  }).pipe(Transport.on(base));
 
-    const step = `${status._tag} ${withdrawal.hash}`;
-    const kept = Tx.fromJson(localStorage.getItem(step));
-    // one of the last visit may still be mined: wait for it, send no other
-    const sending = Option.isSome(kept)
-      ? settle(step, kept.value)
-      : Effect.flatMap(call, (call) => send(step, call));
-    yield* sending.pipe(
-      Effect.catchReason("TxLost", "UnknownTransaction", ({ nonce }, lost) =>
-        nonce === undefined
-          ? Effect.fail(lost) // from a wallet: look in it first
-          : // no node has it any more. At its nonce, one of the two is mined
-            Effect.flatMap(call, (call) => send(step, call, { nonce })),
-      ),
-    );
+/** Does the step that is due, if one is, and says where it stands. */
+export const next = (hash: Hash.Hash) =>
+  Effect.gen(function* () {
+    const withdrawal = yield* started(hash);
+    const status = yield* Withdrawal.status(withdrawal);
+    if (status._tag === "ReadyToProve") {
+      const proof = Withdrawal.prove(withdrawal, status.games);
+      yield* Tx.send(yield* proof.pipe(Transport.on(base)));
+    } else if (status._tag === "ReadyToFinalize")
+      yield* Tx.send(Withdrawal.finalize(withdrawal, status.proof));
+    else return status;
     return yield* Withdrawal.status(withdrawal);
   }).pipe(Transport.on(mainnet));
 ```
-```ts title="due.ts"
-import { Effect } from "effect";
-import { Transport } from "@ethect/core";
-import { base } from "@ethect/core/chains";
-import { Withdrawal } from "@ethect/core/op-stack";
 
-/** The step that is due, if one is. */
-export const due = (
-  withdrawal: Withdrawal.Withdrawal,
-  status: Withdrawal.Status,
-) => {
-  switch (status._tag) {
-    case "ReadyToProve":
-      // built from the node of Base, sent on Ethereum
-      return Withdrawal.prove(withdrawal, status.games).pipe(
-        Transport.on(base),
-      );
-    case "ReadyToFinalize":
-      return Effect.succeed(Withdrawal.finalize(withdrawal, status.proof));
-    default:
-      return undefined;
-  }
-};
-```
-```ts title="step.ts"
-import { Effect } from "effect";
-import { type Call, Tx } from "@ethect/core";
+This runs `next` every 10 minutes, and prints what changed. It can stop at any moment, for days too: run it again with
+the hash.
 
-/** Waits for a step, then forgets it. */
-export const settle = (step: string, sent: Tx.Pending) =>
-  Tx.wait(sent).pipe(
-    // reverted, or dropped: it is over too
-    Effect.catchIf(Tx.isOutcome, () => Effect.void),
-    Effect.andThen(Effect.sync(() => localStorage.removeItem(step))),
+```ts title="back.ts"
+import { Console, DateTime, Effect, Schedule, Stream } from "effect";
+import { Hash } from "@ethect/core";
+import { App } from "./app.ts";
+import { next, start } from "./withdraw.ts";
+
+const follow = (hash: Hash.Hash) =>
+  next(hash).pipe(
+    // any other failure, such as a node that is away: the next turn asks again
+    Effect.catchIf(
+      ({ _tag }) => _tag !== "NotStarted" && _tag !== "WithdrawalUndone",
+      Effect.succeed,
+    ),
+    (turn) => Stream.fromEffectSchedule(turn, Schedule.spaced("10 minutes")),
+    Stream.takeUntil(({ _tag }) => _tag === "Finalized"),
+    Stream.map((turn) => {
+      if ("message" in turn) return turn.message;
+      if (!("until" in turn) || !turn.until) return turn._tag;
+      return `${turn._tag} until ${DateTime.formatIso(turn.until)}`;
+    }),
+    Stream.changes,
+    Stream.runForEach((line) => Console.log(line)),
   );
 
-/** Sends a step, and keeps it before it is in a block. */
-export const send = (
-  step: string,
-  call: Call.Call<unknown, unknown>,
-  fields: Tx.Fields = {},
-) =>
-  Effect.gen(function* () {
-    const sent = yield* Tx.submit(call, { fields });
-    localStorage.setItem(step, Tx.toJson(sent));
-    yield* settle(step, sent);
-  });
-```
-```ts title="server.ts"
-import { Effect, Schedule } from "effect";
-import { next } from "./next.ts";
-import { stored } from "./withdraw.ts";
-
-export const finish = Effect.flatMap(stored, next).pipe(
-  Effect.tapError((error) => Effect.logWarning(error.message)),
-  // a node that is away, or false claims: the next turn asks again
-  Effect.catchIf(
-    ({ _tag }) => _tag !== "NotStarted" && _tag !== "WithdrawalUndone",
-    () => Effect.void,
-  ),
-  Effect.repeat({
-    until: (status) => status?._tag === "Finalized",
-    schedule: Schedule.spaced("10 minutes"),
-  }),
-);
-```
-```ts title="back.ts"
-import { Effect } from "effect";
-import { App } from "./app.ts";
-import { finish } from "./server.ts";
-import { start } from "./withdraw.ts";
-
 const program = Effect.gen(function* () {
-  if (process.argv[2] === "start") yield* start(10n ** 16n); // in wei: 0.01 ETH
-  yield* finish;
+  const [what = ""] = process.argv.slice(2);
+  if (what === "start") yield* start(10n ** 16n); // in wei: 0.01 ETH
+  else yield* follow(yield* Hash.make(what));
 });
 
 await program.pipe(Effect.provide(App), Effect.runPromise);
-console.log("Finished");
 ```
-</Files>
-
-A proof that is sent twice starts the wait over. So while nobody can say what became of a step, `next` signs no other.
-One gap is left, a stop between the send and the line that keeps it: [Send once](/guides/send-once/) closes it.
-
-Node keeps `localStorage` in the file you name:
 
 ```sh
-node --localstorage-file=bridge.db back.ts start
-node --localstorage-file=bridge.db back.ts # after a stop, without `start`
+node back.ts start
 ```
 
-It ends when the ether is on Ethereum, some 5 days later.
+```text
+Go on with: node back.ts 0x65990890d434247951df58de58916d4464ca2b6495c8f454ce869eb4a597108f
+```
+
+Once is enough: a second `start` withdraws a second time. Now follow it:
+
+```sh
+node back.ts 0x65990890d434247951df58de58916d4464ca2b6495c8f454ce869eb4a597108f
+```
+
+```text
+WaitingToProve until 2026-12-25T08:43:08.000Z
+ChallengePeriod until 2026-12-30T07:57:13.000Z
+Finalized
+```
+
+**Run one at a time.** A second proof starts the wait again. A second finalise is refused, and nobody is paid twice. Several
+servers: [send once](/guides/send-once/).
 
 ## Variations
 
-**A token.** The bridge takes it from your account, so you approve it first. If the two addresses are not the same token
-the deposit is lost: ask before you send. A token comes back with
+**A token.** Approve it first: the bridge takes it from your account. Ask Base which token it stands for, since a deposit
+with the wrong pair is lost. A token comes back with
 [`Withdrawal.erc20`](/reference/op-stack/withdrawal/#erc20).
 
 ```ts title="deposit-token.ts"
@@ -300,13 +238,18 @@ export const depositToken = (to: Address.Address, amount: bigint) =>
   });
 ```
 
-**In a page.** `next` runs on a click, and this at each visit. A dispute moves `until`, or takes it away.
+**From a Safe.** Give `Deposit.ether` to [`Safe.prepare`](/guides/send-from-a-safe/), with an address of yours as `to`.
+Give `OptimismPortal(base.opStack.portal)` to `Safe.describe`, and the owners read a deposit instead of `UNKNOWN`.
+
+**In a page.** Keep the hash of the first transaction, in a line:
+`localStorage.setItem("withdrawal", receipt.transactionHash)`. `next` runs on a click, and this at each visit:
 
 ```ts title="show.ts"
 import { DateTime, Effect } from "effect";
-import { Transport } from "@ethect/core";
+import { type Hash, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Withdrawal } from "@ethect/core/op-stack";
+import { started } from "./withdraw.ts";
 
 const date = (at: DateTime.Utc) =>
   DateTime.formatLocal(at, { dateStyle: "medium", timeStyle: "short" });
@@ -335,8 +278,9 @@ export const sentence = (status: Withdrawal.Status): string => {
   }
 };
 
-export const show = (withdrawal: Withdrawal.Withdrawal) =>
-  Withdrawal.status(withdrawal).pipe(
+export const show = (hash: Hash.Hash) =>
+  started(hash).pipe(
+    Effect.flatMap(Withdrawal.status),
     Effect.map(sentence),
     Transport.on(mainnet),
   );
