@@ -108,6 +108,9 @@ const gone = new Messages.Refusal({
   message: "The app gave up this connection before it was approved",
 });
 
+/** What a wallet that read a code is told when the app gives the code up. */
+const givenUp = { code: 6000, message: "The app gave up this code" };
+
 /** The wallet's no to a proposal: the person's, or its own. */
 const refusal = ({ code, message }: Messages.Refusal): Failure =>
   code === 4001 || (code !== undefined && code >= 5000 && code <= 5003)
@@ -371,6 +374,20 @@ export const make = (
       );
     };
 
+    /**
+     * Tells a wallet that read the code that it is over: what it shows is a question nobody waits
+     * for the answer of. It is told once the relay can be reached, and the page waits for none of it.
+     */
+    const close = (waiting: Waiting) =>
+      channel
+        .tell(pairedAt(waiting), "wc_pairingDelete", givenUp)
+        .pipe(
+          Effect.retry(pauses),
+          Effect.timeoutOption(Messages.PROPOSAL_TTL * 1000),
+          Effect.ignore,
+          Effect.forkIn(scope),
+        );
+
     const lockOf = (topic: string) => `walletconnect/app/code/${topic}`;
 
     // --- a code -------------------------------------------------------------------------------
@@ -444,7 +461,7 @@ export const make = (
         const hidden = SubscriptionRef.update(shown, (now) => (now === current ? undefined : now));
         const ended = Effect.andThen(hidden, Effect.ignore(codes.remove(room.topic)));
         const giveUp = Effect.flatMap(Deferred.interrupt(outcome), (first) =>
-          first ? ended : Effect.void,
+          first ? Effect.andThen(ended, close(waiting)) : Effect.void,
         );
         const uri = Uri.write({ topic: room.topic, key, expiry });
         const current: Code = { uri, cancel: giveUp };

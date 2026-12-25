@@ -47,8 +47,9 @@ const onOptimism = WalletConnect.connect({
 
 ### Give up a code
 
-Interrupt `approval`, and the code is over. A wallet that approves it later is told that nobody waits
-any more. If several fibers wait for `approval`, the last one to leave gives the code up.
+Interrupt `approval`, and the code is over. A wallet that shows your proposal is told at once, and can
+take it off the screen. If the user approves all the same, the wallet is told that its session is over.
+If several fibers wait for `approval`, the last one to leave gives the code up.
 
 ```ts {9}
 import { Effect } from "effect";
@@ -163,6 +164,7 @@ A code that is [closed](/walletconnect/wallets/#code) is no failure: `approval` 
   </Phase>
   <Phase when="`approval` is interrupted, or the code is closed">
     <Request to="program">hides the code, and forgets it</Request>
+    <Request to="other" label="the relay" method="irn_publish">`wc_pairingDelete`: a wallet that shows the proposal can take it off the screen</Request>
     <Case when="a wallet approves it later">
       <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, with the reason: no session is left in the wallet</Request>
     </Case>

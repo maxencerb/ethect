@@ -21,8 +21,11 @@ import * as Channel from "../../src/protocol/channel.ts";
 import { keyOf } from "../../src/protocol/hex.ts";
 import * as Keys from "../../src/protocol/keys.ts";
 import { Relay } from "../../src/relay.ts";
-import { app, connected, optimism, start, store } from "../harness/app.ts";
+import { RelayError } from "../../src/relay/errors.ts";
+import { app, chains, connected, optimism, start, store } from "../harness/app.ts";
 import { memory, requested, until } from "../harness/ask.ts";
+import * as Phone from "../harness/phone.ts";
+import { tap } from "../harness/tap.ts";
 import { alice, approving, metadata, type Paired, scan } from "../harness/wallet.ts";
 
 /** The code shown now, and the one after. */
@@ -316,6 +319,53 @@ describe("connect", () => {
         assert.deepStrictEqual(yield* Effect.orDie(store.keys), []);
         assert.isTrue(isInterrupted(yield* Effect.exit(approval)));
       }),
+  );
+
+  it.effect("closes a code that was given up in the wallet: nothing is left to say yes to", () =>
+    Effect.gen(function* () {
+      const { published, relay } = tap(yield* memory);
+      const service = yield* start(relay, yield* store);
+      const phone = yield* Phone.open(relay, yield* store);
+      const { approval, uri } = yield* service.connect();
+      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+      yield* phone.pair(uri);
+      const proposal = yield* Phone.next(phone.proposals);
+      yield* Fiber.interrupt(waiting);
+      yield* proposal.over;
+      assert.deepInclude(published.at(-1), { tag: 1000, ttl: 86_400, prompt: false });
+      const error = yield* Effect.flip(proposal.approve({ chains, accounts: [Phone.alice] }));
+      assert.strictEqual(error._tag, "WalletConnectError");
+      assert.deepStrictEqual(yield* phone.sessions, []);
+    }),
+  );
+
+  it.effect("closes it once the relay is back, when it was given up offline", () =>
+    Effect.gen(function* () {
+      const inner = yield* memory;
+      let away = false;
+      const flaky: Relay.Relay["Service"] = {
+        ...inner,
+        publish: (message) =>
+          Effect.suspend(() =>
+            away
+              ? Effect.fail(new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }))
+              : inner.publish(message),
+          ),
+      };
+      const service = yield* start(flaky, yield* store);
+      const phone = yield* Phone.open(inner, yield* store);
+      const { approval, uri } = yield* service.connect();
+      const waiting = yield* Effect.forkChild(approval, { startImmediately: true });
+      yield* phone.pair(uri);
+      const proposal = yield* Phone.next(phone.proposals);
+      away = true;
+      // the page does not wait for it
+      yield* Fiber.interrupt(waiting);
+      away = false;
+      const over = yield* Effect.forkChild(proposal.over);
+      yield* TestClock.adjust("2 seconds");
+      yield* Fiber.join(over);
+    }),
   );
 
   it.effect("tells it too when the app gave up as it was starting to listen to the session", () =>
