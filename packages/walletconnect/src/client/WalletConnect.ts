@@ -149,9 +149,10 @@ export const onRelay = (
  * WalletConnect on Reown's relay, the one every wallet is on. Its project id is made on
  * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. A socket
  * is open while there is something to listen to, one for all the tabs of an app: see
- * `Relay.acrossTabs`.
+ * `Relay.acrossTabs`. It gives that relay too, so that a page can say with `Relay.state` that the
+ * network is away.
  */
 export const layer = (
   options: Options & { readonly projectId: string },
-): Layer.Layer<WalletConnect, never, KeyValueStore> =>
-  Layer.provide(onRelay(options), Relays.acrossTabs(Relays.reown(options)));
+): Layer.Layer<WalletConnect | Relay, never, KeyValueStore> =>
+  Layer.provideMerge(onRelay(options), Relays.acrossTabs(Relays.reown(options)));
