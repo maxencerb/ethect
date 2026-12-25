@@ -2,7 +2,7 @@
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Signer from "@ethect/core/Signer";
-import * as Signing from "@ethect/core/Signing";
+import * as SignOnly from "@ethect/core/SignOnly";
 import { MESSAGE, KEY, PERMIT } from "../constants.ts";
 
 const program = Effect.gen(function* () {
@@ -12,5 +12,5 @@ const program = Effect.gen(function* () {
 });
 
 void program
-  .pipe(Effect.provide(Signing.privateKey(Redacted.make(KEY))), Effect.runPromise)
+  .pipe(Effect.provide(SignOnly.privateKey(Redacted.make(KEY))), Effect.runPromise)
   .then(console.log);

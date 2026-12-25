@@ -7,7 +7,7 @@ import {
   Delegation,
   type Hex,
   Signer,
-  Signing,
+  SignOnly,
   type Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
@@ -213,7 +213,7 @@ anvil("TestSigner: one transaction per call", (it) => {
     Effect.gen(function* () {
       const { alice, bob } = yield* users;
       const authorization = yield* Signer.signAuthorization(simple7702.address).pipe(
-        Effect.provide(Signing.privateKey(keyOf(Bob))),
+        Effect.provide(SignOnly.privateKey(keyOf(Bob))),
       );
       const fields = { authorizationList: [authorization] };
       const pending = yield* submit(alice, [call(bob, "0x")], { fields });

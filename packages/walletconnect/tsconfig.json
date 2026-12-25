@@ -16,7 +16,7 @@
       "@ethect/core/RpcError": ["../core/src/errors/RpcError.ts"],
       "@ethect/core/Signature": ["../core/src/crypto/Signature.ts"],
       "@ethect/core/Signer": ["../core/src/signer/Signer.ts"],
-      "@ethect/core/Signing": ["../core/src/signer/Signing.ts"],
+      "@ethect/core/SignOnly": ["../core/src/signer/SignOnly.ts"],
       "@ethect/core/Transport": ["../core/src/transport/Transport.ts"],
       "@ethect/core/TransportError": ["../core/src/errors/TransportError.ts"],
       "@ethect/core/Tx": ["../core/src/tx/Tx.ts"],

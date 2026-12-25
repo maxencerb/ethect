@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted, Result, Schema } from "effect";
 import { hashAuthorization, recoverAuthorizationAddress } from "viem/utils";
 import { signAuthorization } from "viem/accounts";
-import { Address, Delegation, type Hex, Signature, Signer, Signing } from "../../src/index.ts";
+import { Address, Delegation, type Hex, Signature, Signer, SignOnly } from "../../src/index.ts";
 import { Authorization } from "../../src/rpc.ts";
 import { onChain } from "../tx/kit.ts";
 import { Account, accounts, Digest, mirrored, ok } from "./keys.ts";
@@ -32,7 +32,7 @@ const signed = (authorization: Partial<Signer.UnsignedAuthorization> = {}) =>
       nonce: 7,
       ...authorization,
     }),
-  ).pipe(Effect.provide(Signing.privateKey(Redacted.make(bob.hex))));
+  ).pipe(Effect.provide(SignOnly.privateKey(Redacted.make(bob.hex))));
 
 describe("an authorization", () => {
   it.effect.prop(
@@ -49,7 +49,7 @@ describe("an authorization", () => {
 
         const ours = yield* Signer.Authorizer.use((authorizer) =>
           authorizer.signAuthorization(account.address, authorization),
-        ).pipe(Effect.provide(Signing.privateKey(Redacted.make(account.hex))));
+        ).pipe(Effect.provide(SignOnly.privateKey(Redacted.make(account.hex))));
         const theirs = yield* Effect.promise(() =>
           signAuthorization({ ...authorization, privateKey: account.hex }),
         );
@@ -186,7 +186,7 @@ describe("Signer.signAuthorization", () => {
       const text = yield* Schema.encodeEffect(Text)(authorization);
       assert.include(text, '"chainId":"0xa","nonce":"0x3"');
       assert.deepStrictEqual(yield* Schema.decodeUnknownEffect(Text)(text), authorization);
-    }).pipe(Effect.provide(Signing.privateKey(key)), onChain(10)),
+    }).pipe(Effect.provide(SignOnly.privateKey(key)), onChain(10)),
   );
 
   it.effect("for every chain when it is asked, and only then", () =>
@@ -196,7 +196,7 @@ describe("Signer.signAuthorization", () => {
       assert.strictEqual(authorization.chainId, 0n);
       const here = yield* Signer.signAuthorization(delegate, { nonce: 0, everyChain: false });
       assert.strictEqual(here.chainId, 10n);
-    }).pipe(Effect.provide(Signing.privateKey(key)), onChain(10)),
+    }).pipe(Effect.provide(SignOnly.privateKey(key)), onChain(10)),
   );
 
   it.effect("and never for an account its signer does not hold", () =>
@@ -205,7 +205,7 @@ describe("Signer.signAuthorization", () => {
         Signer.signAuthorization(delegate, { from: alice.address, nonce: 0 }),
       );
       assert.strictEqual(error._tag === "SignerError" && error.reason._tag, "Unauthorized");
-    }).pipe(Effect.provide(Signing.privateKey(key)), onChain(10)),
+    }).pipe(Effect.provide(SignOnly.privateKey(key)), onChain(10)),
   );
 
   /** What a device or a KMS answers: 64 bytes, without the parity. */
@@ -234,9 +234,9 @@ describe("Signer.signAuthorization", () => {
         const sign = Signer.signAuthorization(delegate, { nonce: 5 });
         for (const layer of [
           Signer.make(device(bob)),
-          Signing.make(device(bob)),
+          SignOnly.make(device(bob)),
           Signer.fromSign({ address: bob.address, sign: signs(bob) }),
-          Signing.fromSign({ address: bob.address, sign: signs(bob) }),
+          SignOnly.fromSign({ address: bob.address, sign: signs(bob) }),
         ]) {
           const authorization = yield* sign.pipe(Effect.provide(layer));
           assert.strictEqual(yield* Signature.recoverAuthorization(authorization), bob.address);
@@ -277,7 +277,7 @@ describe("the chain an authorization is signed for", () => {
       // on every chain, when the program says so
       const everywhere = yield* Signer.signAuthorization(delegate, { nonce: 0, everyChain: true });
       assert.strictEqual(everywhere.chainId, 0n);
-    }).pipe(Effect.provide(Signing.privateKey(Redacted.make(bob.hex))), onChain(0)),
+    }).pipe(Effect.provide(SignOnly.privateKey(Redacted.make(bob.hex))), onChain(0)),
   );
 });
 

@@ -7,7 +7,7 @@ import {
   Connection,
   type Eip1193,
   Signer,
-  Signing,
+  SignOnly,
   Wallets,
 } from "../../src/index.ts";
 import { TestWallet } from "../../src/testing.ts";
@@ -1444,7 +1444,7 @@ describe("Connection: a chain changed for a signature", () => {
 
   /** An app that signs with the wallet it is connected to, and one that sends with it too. */
   const connection = Layer.provideMerge(Connection.layer(), Wallets.of([]));
-  const signing = Effect.provide(Layer.provideMerge(Signing.connected(), connection));
+  const signing = Effect.provide(Layer.provideMerge(SignOnly.connected(), connection));
   const sending = Effect.provide(Layer.provideMerge(Signer.connected(), connection));
 
   /** A wallet on mainnet that says `chainChanged` only when the test does. */

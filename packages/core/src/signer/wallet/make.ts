@@ -33,7 +33,7 @@ const linked = (
 
 /**
  * The `Signer` service over an EIP-1193 provider, and nothing that sends: `eth_accounts`,
- * `personal_sign`, `eth_signTypedData_v4`. `Signing.wallet` is this as a layer. What follows a
+ * `personal_sign`, `eth_signTypedData_v4`. `SignOnly.wallet` is this as a layer. What follows a
  * connection builds one per wallet, each in a scope it closes when the wallet changes.
  */
 export const signer = (

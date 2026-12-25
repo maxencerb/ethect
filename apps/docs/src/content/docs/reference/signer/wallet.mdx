@@ -460,7 +460,7 @@ before one call, and its chain id, by `signTransaction`.
 
 <Requests>
   <Phase when="building the layer">
-    <Request to="program">listens to `accountsChanged` and `message`. No request</Request>
+    <Request to="program">listens to `accountsChanged`. No request</Request>
   </Phase>
   <Phase when="`accounts`">
     <Request to="wallet" method="eth_accounts">every time: the wallet does not prompt</Request>
@@ -506,6 +506,6 @@ before one call, and its chain id, by `signTransaction`.
     <Request to="wallet" method="eth_signTransaction" />
   </Phase>
   <Phase when="the layer's scope closes">
-    <Request to="program">the listeners are removed</Request>
+    <Request to="program">the listener is removed</Request>
   </Phase>
 </Requests>

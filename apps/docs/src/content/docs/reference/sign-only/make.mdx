@@ -1,5 +1,5 @@
 ---
-title: Signing.make
+title: SignOnly.make
 description: An account that signs messages and typed data itself, such as a hardware wallet or a remote signer, as a signer that sends nothing.
 ---
 
@@ -13,9 +13,9 @@ signer, as a signer that sends nothing.
 An account is an address and two functions. Each is given what a person would read on a
 device, and gives a signature.
 
-```ts title="device.ts" {19-24,26}
+```ts title="device.ts"
 import { Effect } from "effect";
-import { type Address, type Hex, Signer, Signing } from "@ethect/core";
+import { type Address, type Hex, Signer, SignOnly } from "@ethect/core";
 
 /**
  * Your device: it shows what it is asked to sign,
@@ -32,17 +32,17 @@ declare const device: {
 const refused = () =>
   new Signer.Rejected({ message: "The request was refused on the device" });
 
-const account: Signing.Account = {
+const account: SignOnly.Account = {
   address: device.address,
   // the bytes of the message, before the EIP-191 prefix
   signMessage: (message) => Effect.mapError(device.message(message), refused),
   signTypedData: (data) => Effect.mapError(device.typedData(data), refused),
 };
 
-export const Device = Signing.make(account);
+export const Device = SignOnly.make(account);
 ```
 
-A [`Signer.Account`](/reference/signer/make/#signeraccount) is a `Signing.Account` with
+A [`Signer.Account`](/reference/signer/make/#signeraccount) is a `SignOnly.Account` with
 `signTransaction`: [`Signer.make`](/reference/signer/make/) takes it, and sends as well.
 
 ## Returns
@@ -57,13 +57,13 @@ send, with one account. Building it cannot fail.
 
 ### account
 
-- **Type:** [`Signing.Account`](#account)
+- **Type:** [`SignOnly.Account`](#account)
 
 The account that signs.
 
-## Signing.Account
+## SignOnly.Account
 
-- **Type:** `Signing.Account`
+- **Type:** `SignOnly.Account`
 
 | Member | Type | Given |
 | --- | --- | --- |

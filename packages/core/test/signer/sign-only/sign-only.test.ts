@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Context, Effect, Layer, Redacted } from "effect";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
-import { type Hex, Signer, Signing } from "../../../src/index.ts";
+import { type Hex, Signer, SignOnly } from "../../../src/index.ts";
 import { accounts, compact, ok } from "../../crypto/keys.ts";
 import * as Fixtures from "../../crypto/typedData.fixtures.ts";
 import {
@@ -44,10 +44,10 @@ const signed = Effect.all({
   typed: Signer.signTypedData(Fixtures.permit),
 });
 
-describe("Signing: a signer that signs and sends nothing", () => {
+describe("SignOnly: a signer that signs and sends nothing", () => {
   it.effect("privateKey signs as viem's account does, with no node", () =>
     Effect.gen(function* () {
-      const Key = Signing.privateKey(keyOf(alice));
+      const Key = SignOnly.privateKey(keyOf(alice));
       assert.deepStrictEqual(yield* signed.pipe(Effect.provide(Key)), yield* viemOf(alice));
       assert.deepStrictEqual(yield* Signer.accounts.pipe(Effect.provide(Key)), [alice.address]);
       assert.strictEqual(yield* Signer.address.pipe(Effect.provide(Key)), alice.address);
@@ -56,11 +56,11 @@ describe("Signing: a signer that signs and sends nothing", () => {
 
   it.effect("privateKey signs for its account alone, and fails to be built with no key", () =>
     Effect.gen(function* () {
-      const Key = Signing.privateKey(keyOf(alice));
+      const Key = SignOnly.privateKey(keyOf(alice));
       const other = Signer.signMessage("hello", { from: bob.address });
       const error = yield* Effect.flip(other.pipe(Effect.provide(Key)));
       assert.strictEqual(tagged(error), "SignerError Unauthorized");
-      const NoKey = Signing.privateKey(Redacted.make("not a key"));
+      const NoKey = SignOnly.privateKey(Redacted.make("not a key"));
       const broken = yield* Effect.flip(Signer.accounts.pipe(Effect.provide(NoKey)));
       assert.strictEqual(tagged(broken), "SignerError InvalidKey");
       assert.notInclude(broken.message, "not a key");
@@ -70,7 +70,7 @@ describe("Signing: a signer that signs and sends nothing", () => {
   it.effect("fromSign signs the digest it is given, and checks what comes back", () =>
     Effect.gen(function* () {
       const seen: Array<Hex.Hex> = [];
-      const Kms = Signing.fromSign({
+      const Kms = SignOnly.fromSign({
         address: alice.address,
         sign: (digest) =>
           Effect.tap(kms(alice)(digest), () => Effect.sync(() => seen.push(digest))),
@@ -79,7 +79,7 @@ describe("Signing: a signer that signs and sends nothing", () => {
       // one digest per signature: the message's, then the permit's
       assert.strictEqual(seen.length, 2);
       // a KMS that signs with another key is refused: the signature does not recover the address
-      const Wrong = Signing.fromSign({ address: alice.address, sign: kms(bob) });
+      const Wrong = SignOnly.fromSign({ address: alice.address, sign: kms(bob) });
       const error = yield* Effect.flip(Signer.signMessage("hello").pipe(Effect.provide(Wrong)));
       assert.strictEqual(tagged(error), "SignerError InvalidKey");
     }),
@@ -87,10 +87,10 @@ describe("Signing: a signer that signs and sends nothing", () => {
 
   it.effect("make asks the account, and checks what it answers", () =>
     Effect.gen(function* () {
-      const Device = Signing.make(device(alice.address, alice));
+      const Device = SignOnly.make(device(alice.address, alice));
       assert.deepStrictEqual(yield* signed.pipe(Effect.provide(Device)), yield* viemOf(alice));
       // a device that signs with another key is refused, for messages and for typed data
-      const Wrong = Signing.make(device(alice.address, bob));
+      const Wrong = SignOnly.make(device(alice.address, bob));
       const message = yield* Effect.flip(Signer.signMessage("hello").pipe(Effect.provide(Wrong)));
       assert.strictEqual(tagged(message), "SignerError InvalidKey");
       const typed = yield* Effect.flip(
@@ -112,24 +112,24 @@ describe("Signing: a signer that signs and sends nothing", () => {
           return Effect.promise(() => this.key.viem.signTypedData(data as never));
         }
       }
-      const Held = Signing.make(new Device());
+      const Held = SignOnly.make(new Device());
       assert.deepStrictEqual(yield* signed.pipe(Effect.provide(Held)), yield* viemOf(alice));
     }),
   );
 
-  it.effect("a layer of Signer.* provides both services, and a layer of Signing.* one", () =>
+  it.effect("a layer of Signer.* provides both services, and a layer of SignOnly.* one", () =>
     Effect.gen(function* () {
       const both = yield* Layer.build(Signer.privateKey(keyOf(alice)));
       assert.isDefined(Context.getOrUndefined(both, Signer.Signer));
       assert.isDefined(Context.getOrUndefined(both, Signer.Sender));
-      const one = yield* Layer.build(Signing.privateKey(keyOf(alice)));
+      const one = yield* Layer.build(SignOnly.privateKey(keyOf(alice)));
       assert.isDefined(Context.getOrUndefined(one, Signer.Signer));
       assert.isUndefined(Context.getOrUndefined(one, Signer.Sender));
     }).pipe(Effect.scoped),
   );
 });
 
-describe("Signing.wallet", () => {
+describe("SignOnly.wallet", () => {
   const SIGNATURE = `0x${"5e".repeat(65)}` as Hex.Hex;
 
   it.effect("signs a message with personal_sign, and typed data with eth_signTypedData_v4", () =>
@@ -139,7 +139,7 @@ describe("Signing.wallet", () => {
         personal_sign: gives(SIGNATURE),
         eth_signTypedData_v4: gives(SIGNATURE),
       });
-      const Wallet = Signing.wallet(provider);
+      const Wallet = SignOnly.wallet(provider);
       const done = yield* Effect.gen(function* () {
         const from = yield* Signer.address;
         return {
@@ -164,11 +164,11 @@ describe("Signing.wallet", () => {
       const answers = { eth_signTypedData_v4: gives(SIGNATURE) };
       const switching = on(10, answers);
       const sign = Signer.signTypedData(Fixtures.permit, { from: bob.address });
-      yield* sign.pipe(Effect.provide(Signing.wallet(switching.provider)));
+      yield* sign.pipe(Effect.provide(SignOnly.wallet(switching.provider)));
       assert.strictEqual(switching.state.chainId, 1);
       const strict = on(10, answers);
       const refused = yield* Effect.flip(
-        sign.pipe(Effect.provide(Signing.wallet(strict.provider, { onWrongChain: "fail" }))),
+        sign.pipe(Effect.provide(SignOnly.wallet(strict.provider, { onWrongChain: "fail" }))),
       );
       assert.strictEqual(tagged(refused), "SignerError ChainMismatch");
       assert.notInclude(asked(strict.provider), "eth_signTypedData_v4");
@@ -180,7 +180,7 @@ describe("Signing.wallet", () => {
       const provider = scripted({ personal_sign: refuses(4001) });
       const error = yield* Effect.flip(
         Signer.signMessage("hello", { from: alice.address }).pipe(
-          Effect.provide(Signing.wallet(provider)),
+          Effect.provide(SignOnly.wallet(provider)),
         ),
       );
       assert.strictEqual(tagged(error), "SignerRejected");
@@ -194,7 +194,7 @@ describe("Signing.wallet", () => {
         yield* Signer.accounts;
         // the wallet signer of Signer.wallet forgets capabilities on accountsChanged
         assert.strictEqual(provider.listenerCount("accountsChanged"), 0);
-      }).pipe(Effect.provide(Signing.wallet(provider)));
+      }).pipe(Effect.provide(SignOnly.wallet(provider)));
       assert.notInclude(asked(provider), "wallet_getCapabilities");
       // the same wallet, as a signer that sends, does listen
       yield* Effect.gen(function* () {

@@ -14,7 +14,7 @@ A key provides two more. `Authorizer` signs that an account
 [runs a contract](/reference/delegation/), and `Digests` signs any 32 bytes, for a
 [smart account](/reference/erc4337/smart-account/).
 
-A program that only signs can use [`Signing`](/reference/signing/) instead: the same
+A program that only signs can use [`SignOnly`](/reference/sign-only/) instead: the same
 constructors, without `Sender`. It ships none of the code that sends.
 
 ```ts
@@ -64,16 +64,16 @@ Typed data is declared with [`TypedData`](/reference/signer/typed-data/).
 ## The services
 
 Every constructor of `Signer` provides the first two, built from the same key or wallet. Those
-of [`Signing`](/reference/signing/) provide no `Signer.Sender`. A signer of your own is a layer
+of [`SignOnly`](/reference/sign-only/) provide no `Signer.Sender`. A signer of your own is a layer
 that provides the services it can. Calls arrive encoded: a signer never sees an ABI. It uses
 the `Transport` of whoever calls it, and keeps none of its own.
 
 | Service | Who gives it |
 | --- | --- |
-| `Signer.Signer` | Every signer, and every constructor of [`Signing`](/reference/signing/). |
+| `Signer.Signer` | Every signer, and every constructor of [`SignOnly`](/reference/sign-only/). |
 | `Signer.Sender` | Every signer, a [smart account](/reference/erc4337/smart-account/signer/) included. |
-| `Signer.Authorizer` | A key: `privateKey` and `fromSign`, of `Signer` and of `Signing`. An [account of your own](/reference/signer/make/#authorizingaccount) that signs authorizations. |
-| `Signer.Digests` | A key: `privateKey` and `fromSign`, of `Signer` and of `Signing`. |
+| `Signer.Authorizer` | A key: `privateKey` and `fromSign`, of `Signer` and of `SignOnly`. An [account of your own](/reference/signer/make/#authorizingaccount) that signs authorizations. |
+| `Signer.Digests` | A key: `privateKey` and `fromSign`, of `Signer` and of `SignOnly`. |
 
 [`Signer.all`](/reference/signer/all/) gives one of the last two when one of its signers does. A
 wallet and a smart account give neither.

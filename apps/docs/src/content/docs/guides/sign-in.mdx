@@ -93,10 +93,10 @@ export const fields = Effect.map(
 ```tsx title="ethect.tsx" {6-10}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { Connection, Signing, Wallets } from "@ethect/core";
+import { Connection, SignOnly, Wallets } from "@ethect/core";
 
 // The app, read from the bottom up.
-const App = Signing.connected().pipe(
+const App = SignOnly.connected().pipe(
   // 3. signs with the connected wallet
   Layer.provideMerge(Connection.remembered()), // 2. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 1. which wallets are installed
@@ -130,7 +130,7 @@ export const useConnection = (initial: Connection.State) =>
 
 `ethect.tsx` is the file of [Let the user pick a wallet](/guides/wallet-selection/#the-setup), which
 explains it and has the picker. Here the page only signs: with
-[`Signing.connected`](/reference/signing/connected/) it ships no node and nothing that sends, about
+[`SignOnly.connected`](/reference/sign-only/connected/) it ships no node and nothing that sends, about
 30 kB less gzipped. If your app sends transactions too, keep that guide's `Signer.connected`: it
 signs messages as well.
 

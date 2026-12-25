@@ -17,10 +17,10 @@ The [connection](/reference/connection/) of a page that finds its wallet again a
 
 ```ts {8}
 import { Layer, ManagedRuntime } from "effect";
-import { Connection, Signing, Wallets } from "@ethect/core";
+import { Connection, SignOnly, Wallets } from "@ethect/core";
 
 // The layers of an app, read from the bottom up.
-const App = Signing.connected().pipe(
+const App = SignOnly.connected().pipe(
   // 3. signs with the connected wallet
   // 2. which wallet is connected, also after a reload
   Layer.provideMerge(Connection.remembered()),

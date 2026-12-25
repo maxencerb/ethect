@@ -116,7 +116,7 @@ export const connected = (
 
 /**
  * The `Signer` alone of the wallet the app is connected to: it signs messages and typed data,
- * and sends nothing. `Signing.connected` is this.
+ * and sends nothing. `SignOnly.connected` is this.
  */
 export const signing = (
   options?: Pick<WalletOptions, "onWrongChain">,

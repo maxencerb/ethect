@@ -134,7 +134,7 @@ once.
 `Effect<Redacted<string>>`
 
 A new private key each time it is run, as `Signer.privateKey` and
-[`Signing.privateKey`](/reference/signing/private-key/) take it. Its random bytes are those of
+[`SignOnly.privateKey`](/reference/sign-only/private-key/) take it. Its random bytes are those of
 Effect's `WebCrypto`: `globalThis.crypto`, unless the program provides another one.
 
 ```ts {6}

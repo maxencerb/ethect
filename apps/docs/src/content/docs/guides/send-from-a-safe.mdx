@@ -89,7 +89,7 @@ and signs for you).
 
 ```ts {11-12}
 import { Layer, type Redacted } from "effect";
-import { type Address, Signing } from "@ethect/core";
+import { type Address, SignOnly } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
 type Keys = {
@@ -99,7 +99,7 @@ type Keys = {
 
 const bot = (treasury: Address.Address, { owner, apiKey }: Keys) =>
   Safe.proposer(treasury).pipe(
-    Layer.provide(Signing.privateKey(owner)), // it only signs
+    Layer.provide(SignOnly.privateKey(owner)), // it only signs
     Layer.provideMerge(SafeQueue.layer({ apiKey })),
   );
 ```

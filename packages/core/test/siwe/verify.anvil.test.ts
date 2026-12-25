@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { encodeFunctionData, serializeErc6492Signature } from "viem";
 import { anvil as local, mainnet } from "../../src/chains.ts";
-import { type Address, Signer, Signing, Transport } from "../../src/index.ts";
+import { type Address, Signer, SignOnly, Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Siwe } from "../../src/siwe.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -32,7 +32,7 @@ const signedBy = (owner: typeof alice, address: Address.Address, chainId = ANVIL
       nonce: yield* Siwe.nonce,
     });
     const signature = yield* Signer.signMessage(message.text).pipe(
-      Effect.provide(Signing.privateKey(keyOf(owner))),
+      Effect.provide(SignOnly.privateKey(keyOf(owner))),
     );
     return { message: message.text, signature };
   });

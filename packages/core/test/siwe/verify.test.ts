@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cause, DateTime, Effect, Exit, Layer, Redacted, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { privateKeyToAccount } from "viem/accounts";
-import { type Address, Hex, Signing, Transport, TransportError } from "../../src/index.ts";
+import { type Address, Hex, SignOnly, Transport, TransportError } from "../../src/index.ts";
 import { Recap, Siwe } from "../../src/siwe.ts";
 import { accounts } from "../crypto/keys.ts";
 import * as Vectors from "./vectors/index.ts";
@@ -25,7 +25,7 @@ const on = (chainId: number, asked: Array<string> = []) =>
   });
 
 const as = (account: typeof alice) =>
-  Effect.provide(Signing.privateKey(Redacted.make(account.hex)));
+  Effect.provide(SignOnly.privateKey(Redacted.make(account.hex)));
 
 /** A sign-in of alice, for the nonce the server gives. */
 const signedBy = (account: typeof alice, fields: Partial<Siwe.Fields> = {}) =>

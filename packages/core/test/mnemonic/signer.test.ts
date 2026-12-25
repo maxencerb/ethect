@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
 import { mnemonicToAccount } from "viem/accounts";
-import { Address, Signer, Signing } from "../../src/index.ts";
+import { Address, Signer, SignOnly } from "../../src/index.ts";
 import { Mnemonic } from "../../src/mnemonic.ts";
 import { english } from "../../src/mnemonic/wordlists/english.ts";
 import * as Fixtures from "../crypto/typedData.fixtures.ts";
@@ -80,7 +80,7 @@ describe("Mnemonic.signer", () => {
   it.effect("a key of a seed signs alone, with no phrase left in the program", () =>
     Effect.gen(function* () {
       const seed = yield* Mnemonic.toSeed(yield* given(junk, english));
-      const Alone = Signing.privateKey(yield* Mnemonic.privateKey(seed, Mnemonic.path(1)));
+      const Alone = SignOnly.privateKey(yield* Mnemonic.privateKey(seed, Mnemonic.path(1)));
       const message = yield* Signer.signMessage("hello").pipe(Effect.provide(Alone));
       const viem = viemAt(Mnemonic.path(1));
       assert.strictEqual(
