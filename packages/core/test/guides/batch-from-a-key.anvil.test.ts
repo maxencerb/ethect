@@ -26,7 +26,7 @@ import * as VaultCode from "../fixtures/contracts/Vault.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Leased from "../harness/leased.ts";
-import { programs } from "../harness/page.ts";
+import { environment, programs } from "../harness/page.ts";
 import { Alice, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { CAP, quickly, setup } from "../tx/kit.ts";
 import { browser } from "./browser.ts";
@@ -87,7 +87,6 @@ const Ethereum = AnvilNode.http(mainnet).pipe(
 
 /** A token and a vault, with 100 of the token for a new key. */
 const markets = Effect.gen(function* () {
-  yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
   yield* Anvil.setCode(USDC, yield* Eth.getCode(yield* deploy(TokenCode)));
   yield* Anvil.setCode(VAULT, yield* Eth.getCode(yield* deploy(VaultCode, USDC, 10n ** 30n)));
   yield* AnvilNode.placeDelegate(Delegation.simple7702);
@@ -99,7 +98,7 @@ const script = (name: string) =>
   Effect.gen(function* () {
     const printed: Array<unknown> = [];
     const log = vi.spyOn(console, "log").mockImplementation((line) => void printed.push(line));
-    const files = [...new Set(["contracts.ts", "app.ts", "deposit.ts", name])];
+    const files = [...new Set(["contracts.ts", "script.ts", "deposit.ts", name])];
     yield* programs(GUIDE, files).pipe(Effect.ensuring(Effect.sync(() => log.mockRestore())));
     return printed.join("\n");
   });
@@ -109,8 +108,7 @@ it.live("the scripts: a new key deposits in one transaction, again, and stops", 
     const amount = yield* markets;
     const { httpUrl } = yield* AnvilNode.AnvilNode;
     const { address } = accounts[7]!;
-    vi.stubEnv("PRIVATE_KEY", accounts[7]!.hex);
-    vi.stubEnv("RPC_URL", httpUrl);
+    yield* environment({ PRIVATE_KEY: accounts[7]!.hex, RPC_URL: httpUrl });
     yield* script("fund.ts");
     assert.strictEqual(yield* Erc20(USDC).balanceOf(address), 100_000_000n);
     yield* Anvil.dealERC20(address, USDC, 2n * amount);
