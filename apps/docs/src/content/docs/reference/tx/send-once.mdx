@@ -51,6 +51,7 @@ Call it again with the same key. What it does depends on how far the last visit 
 | sent nothing | asks the signer, and keeps its answer before the wait |
 | sent it | waits for it. Nothing is signed |
 | closed while the wallet was asking | fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `Unanswered` |
+| closed while a batch, a Safe or a smart account was asked | waits for that. What it is was kept before it left |
 | stopped while a key of the program signed | sends it, once |
 
 ### Other calls under the key
@@ -186,14 +187,20 @@ export const payAgain = (
 | --- | --- |
 | a wallet was asked, and its answer was not kept | frees the key: the next call signs |
 | a wallet is being asked now, here or in another tab | waits for its answer. What was sent stays |
+| a wallet was asked, and a time limit or an interruption ended the call | frees the key at once. The prompt may still be open: close it first |
 | what was sent | leaves it. [`Tx.cancel`](/reference/tx/speed-up/#txcancel) takes its place |
 
 **Over `Tx.Once.make`, nobody waits.** There, only a person who looked in the wallet may call it, and
 after its window is closed. A server that signs with its own key never needs it.
 
-A batch of a wallet needs it less often. Its id is kept before the wallet is asked, so the next call
-asks the wallet what became of it. Once it gave its receipts, their transactions are kept too: the same
-receipts come from the node when the wallet forgot its batch, or when another one is connected.
+Some senders need it less often: a batch of a wallet, a [Safe](/reference/safe/signer/) and a
+[smart account](/reference/erc4337/smart-account/signer/) name what they send before it leaves. The
+name is kept by then, and the next call asks what became of it. A `Tx.Lost` has it as its `pending`.
+**In a Safe of several owners, look in its queue** before you free the key: what waits there can still be
+executed.
+
+Once a batch gave its receipts, their transactions are kept too. The same receipts come from the node when
+the wallet forgot its batch, or when another one is connected.
 
 ## When the key is free again
 
@@ -294,7 +301,7 @@ One limit for the plan, the signature and the wait together. It fails as
 | --- | --- |
 | nothing left, and no wallet was asked | free: the next call may sign |
 | another tab is being asked, or a store does not answer | as the other one leaves it |
-| the wallet shows its prompt | stays. For a batch, with its id: the next call asks the wallet about it |
+| the wallet shows its prompt | stays. For a batch, a Safe or a smart account, with what it is: the next call waits for that |
 | it was sent | stays, with what was sent: the next call waits for it |
 
 Two calls under one key each keep to their own limit.
@@ -321,7 +328,7 @@ silent for ten seconds, fails nothing: the log has a warning, and the receipt is
 
 <Requests>
   <Phase when="nothing is under the key, and a wallet signs">
-    <Request to="program">`claim` writes that the wallet is asked. For several calls, the id of the batch follows</Request>
+    <Request to="program">`claim` writes that the wallet is asked. The id of a batch, the operation of a smart account or the transaction of a Safe follows, before it leaves</Request>
     <Request to="wallet">what [`Tx.submit`](/reference/tx/submit/#under-the-hood) asks, once</Request>
     <Request to="program">`swap` writes what was sent in its place, as [`Tx.toJson`](/reference/tx/storing/#txtojson) writes it</Request>
   </Phase>

@@ -15,7 +15,8 @@
  *
  * A send inside a send is not heard either: one in an `onSigned`, or in the signer of a program.
  *
- * With no limit nobody listens, and nothing is kept.
+ * With no limit nobody listens, and nothing is kept. `Tx.sendOnce` always listens: it writes what a
+ * signer names under its key before that leaves, so that a program that stops finds it again.
  */
 import { Context, Effect } from "effect";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
@@ -40,6 +41,8 @@ export interface Listener {
   readonly leaves: (left: Left) => boolean;
   /** Takes the receipts of what is waited for, as far as it is in a block. */
   readonly mined: (receipts: ReadonlyArray<Receipt.Receipt>) => void;
+  /** Writes what is about to leave, before it does. Only `Tx.sendOnce` has it. */
+  readonly keeps?: ((left: Left) => Effect.Effect<void>) | undefined;
   /** Who listens to a signer of this library that is asked for this. */
   readonly within: (request: Request) => Listener;
 }
@@ -50,9 +53,12 @@ export const Limit: Context.Reference<Listener | undefined> = Context.Reference<
 
 /** Says what is about to leave. Once the time is over it goes no further: nothing leaves. */
 export const leaves = (left: Left): Effect.Effect<void> =>
-  Effect.flatMap(Limit, (limit) =>
-    limit === undefined || limit.leaves(left) ? Effect.void : Effect.interrupt,
-  );
+  Effect.flatMap(Limit, (limit) => {
+    if (limit === undefined) return Effect.void;
+    // the limit is asked last: the time may be over while it is written, and then it does not leave
+    const goes = Effect.suspend(() => (limit.leaves(left) ? Effect.void : Effect.interrupt));
+    return limit.keeps === undefined ? goes : Effect.andThen(limit.keeps(left), goes);
+  });
 
 /** Says which receipts a wait has so far. */
 export const mined = (
@@ -63,7 +69,7 @@ export const mined = (
   });
 
 /** Listens to nothing. It still says when the time is over: nothing leaves after that. */
-export const muted = ({ isOver }: Listener): Listener => {
+export const muted = ({ isOver }: Pick<Listener, "isOver">): Listener => {
   const listener: Listener = {
     isOver,
     leaves: (left) => left === "nothing" || !isOver(),
@@ -76,6 +82,7 @@ export const muted = ({ isOver }: Listener): Listener => {
 /** Listens to what a signer of a program has sent through one of these, for the calls it was given. */
 const naming = (limit: Listener, { atomic, calls = [] }: Request): Listener => ({
   ...muted(limit),
+  keeps: limit.keeps,
   leaves: (left) => {
     // a part of a list would be taken for all of it
     const isAll =
@@ -140,12 +147,14 @@ export const asking = <V extends "submit" | "replace">(
 export const relaying =
   (named: (left: "unnamed" | Tx.Pending) => Left) =>
   <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.updateService(
-      sending,
-      Limit,
-      (limit): Listener | undefined =>
+    Effect.updateService(sending, Limit, (limit): Listener | undefined => {
+      const own = (left: Left) => (left === "nothing" ? left : named(left));
+      const keeps = limit?.keeps;
+      return (
         limit && {
           ...limit,
-          leaves: (left) => limit.leaves(left === "nothing" ? left : named(left)),
-        },
-    );
+          leaves: (left) => limit.leaves(own(left)),
+          keeps: keeps && ((left) => keeps(own(left))),
+        }
+      );
+    });

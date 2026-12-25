@@ -19,7 +19,7 @@ import * as Call from "../call/Call.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
-import { asking, leaves } from "../internal/limit.ts";
+import { asking, leaves, type Listener } from "../internal/limit.ts";
 import type * as WalletCapabilities from "../rpc/shapes/wallet/WalletCapabilities.ts";
 import type { SignerRejected, SignerError } from "../signer/errors.ts";
 import { type Capabilities, Sender } from "../signer/service.ts";
@@ -54,7 +54,11 @@ import type {
 import { measured } from "./why.ts";
 
 /** The options of a submit, whatever its `onSigned` fails with and needs. */
-type Asked = SubmitCallsOptions & OnSigned<unknown, any>;
+type Asked = SubmitCallsOptions &
+  OnSigned<unknown, any> & {
+    /** Of `Tx.sendOnce`: writes what is about to leave, before it does. */
+    readonly keeps?: Listener["keeps"];
+  };
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
   "_tag" in input && input._tag === "Calls";
@@ -196,6 +200,7 @@ export const submit: <
     }),
     options.timeout,
     (reached) => Effect.fail(timedOut(reached, step)),
+    options.keeps,
   );
   return yield* raised(sending);
 }) as never;

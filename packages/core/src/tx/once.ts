@@ -6,7 +6,8 @@
  * there is, under the key         then
  *   nothing                       it is claimed, then the signer is asked: once/kept.ts
  *     a wallet                    "Asked" is there until it answers, and what it gives is written in
- *                                 its place, before the wait
+ *                                 its place, before the wait. What has a name before it leaves, a
+ *                                 batch, an operation or a transaction of a Safe, is there by then
  *     a key of the program        "Unsigned" is there until it signs. What it signed is written in its
  *                                 place, and leaves only then
  *     refused: nothing was sent   what is there is removed
@@ -16,8 +17,8 @@
  *     of other calls              → TxUnsupported OtherCalls
  *   "Unsigned"                    nothing was sent, and whoever wrote it may still be about to. Each
  *                                 signs, and one of them finds it there: the others take what that one sent
- *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With a batch
- *   these                         in it, the wallet is asked what became of that
+ *   "Asked", or what is none of   → TxLost Unanswered. Somebody looks, and calls `forget`. With what was
+ *   these                         to leave in it, that is waited for
  *
  * the wait gives the receipts     what is there stays: asked again, the same receipts. A wallet may
  *                                 forget its batch, or another one be connected: the transactions of
@@ -39,7 +40,7 @@ import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { lone } from "../internal/beside.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
-import { leaves } from "../internal/limit.ts";
+import { isOurs, type Left, leaves } from "../internal/limit.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
@@ -216,10 +217,15 @@ const asking = Effect.fnUntraced(function* (
     restore,
     Effect.onError(() => free),
   );
-  if (!signsHere && step.atomic && step.calls.length > 1) {
+  /** A handle is there before what it names leaves: a program that stops finds it again. */
+  const keeps = (sent: Left) =>
+    typeof sent === "string" || sent._tag !== "Handle"
+      ? Effect.void
+      : later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
+  // a signer of a program names nothing: it was given the id of the batch
+  if (!signsHere && step.atomic && step.calls.length > 1 && !isOurs(yield* Sender)) {
     const { from, chainId } = step;
-    const sent: Pending = { _tag: "Handle", kind: "eip5792", id, from, chainId };
-    yield* later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
+    yield* keeps({ _tag: "Handle", kind: "eip5792", id, from, chainId });
   }
 
   /** The last transaction that was signed, and is there with its bytes. */
@@ -240,7 +246,7 @@ const asking = Effect.fnUntraced(function* (
   const submitted = submit(step, {
     ...options,
     id,
-    ...(signsHere && { onSigned }),
+    ...(signsHere ? { onSigned } : { keeps }),
     ...(timeout && { timeout }),
   }) as Effect.Effect<Pending, Failure<unknown> | TxOnceError | Overtaken, Needs>;
   const pending = yield* restore(submitted).pipe(
@@ -436,11 +442,11 @@ export const sendOnce: <const I extends Sendable | ReadonlyArray<Sendable>>(
         : Effect.void,
     ),
   );
-  // the receipt of an operation is a part of one of its bundler: its signer alone tells which
-  if (pending._tag === "Handle" && pending.signed === undefined && mined === undefined) {
-    const hashes = receipts.map(({ transactionHash }) => transactionHash);
+  if (pending._tag === "Handle") {
+    // the receipt of an operation is a part of one of its bundler: its signer alone tells which
+    const hashes = pending.signed ? undefined : receipts.map((one) => one.transactionHash);
     const known = Kept.toJson({ _tag: "Sent", calls: contents, sent: pending, mined: hashes });
-    yield* later(key, Effect.as(once.swap(key, text, known), true));
+    if (known !== text) yield* later(key, Effect.as(once.swap(key, text, known), true));
   }
   return isCalls(input) ? receipts : receipts[0];
 }) as never;

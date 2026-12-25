@@ -3,8 +3,8 @@
  *
  * ```text
  * {"_tag":"Asked","id":"0x…","calls":"0x…"}         a wallet is asked. Until it answers, nobody knows
- *                                                   whether it was sent. For several calls as one, `sent`
- *                                                   is the batch, whose id was chosen before
+ *                                                   whether it was sent. `sent` is what its signer named
+ *                                                   before it left: a batch, an operation, that of a Safe
  * {"_tag":"Unsigned","id":"0x…","calls":"0x…"}      a key of the program signs it. Nothing left: what it
  *                                                   signs is written here before that
  * {"_tag":"Sent","calls":"0x…","sent":{…}}          what is waited for, as `Tx.toJson` writes it. With the
