@@ -27,7 +27,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(SafeApp.layer()),
   // what its owners were asked for
-  Layer.provideMerge(SafeQueue.layer()),
+  Layer.provideMerge(SafeQueue.hosted()),
   Layer.provideMerge(Transport.layer(mainnet)),
 );
 
@@ -201,7 +201,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(SafeApp.layer()),
-  Layer.provideMerge(SafeQueue.layer()),
+  Layer.provideMerge(SafeQueue.hosted()),
   Layer.provideMerge(Transport.layer(mainnet)),
 );
 export type Services = Layer.Success<typeof App>;
@@ -415,7 +415,7 @@ To send from a Safe in your own page or a server, see [Send from a Safe](/guides
 
 [`TestSafe`](/reference/testing/test-safe/) plays Safe\{Wallet} around your app, on a local node,
 and the test plays the owners. Your app keeps its layers, with `page.layer` in place of
-`SafeApp.layer()`, and `page.queue` in place of `SafeQueue.layer()`.
+`SafeApp.layer()`, and `page.queue` in place of `SafeQueue.hosted()`.
 
 ```ts {10-12}
 import { Effect } from "effect";

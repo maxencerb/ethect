@@ -54,7 +54,7 @@ const treasuryOf = (
 ) =>
   Safe.signer(safe).pipe(
     Layer.provide(Signer.privateKey(owner)),
-    Layer.provideMerge(SafeQueue.layer({ apiKey })),
+    Layer.provideMerge(SafeQueue.hosted({ apiKey })),
   );
 
 const submitted = (usdc: Address.Address) =>

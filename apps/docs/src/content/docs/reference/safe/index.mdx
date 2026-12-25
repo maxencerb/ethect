@@ -22,7 +22,7 @@ const pay = (
 
 // The signer of one owner, and where the others find what it signed.
 const owner = (key: Redacted.Redacted<string>) =>
-  Layer.merge(Signer.privateKey(key), SafeQueue.layer());
+  Layer.merge(Signer.privateKey(key), SafeQueue.hosted());
 ```
 
 The import is `@ethect/core/safe`, an entry point of its own. It holds three modules:
@@ -192,7 +192,7 @@ A [`Safe.Action`](#safeaction), and what else the owners sign.
 
 ## Size
 
-An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.layer` add 51 kB to
+An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.hosted` add 51 kB to
 a program that signs with a key, 19 kB compressed. A page whose wallet signs also gets the curve that
 checks signatures: 100 kB with `Safe.info` and `Safe.changes`, 36 kB compressed. Both are bundled for the
 browser and minified with rolldown.

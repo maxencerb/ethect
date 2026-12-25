@@ -324,7 +324,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const service = "multisig-transactions";
     const signing = `import { Safe, SafeQueue } from ${entry("safe")};
       console.log(Safe.signer`;
-    assert.include(await bundled(`${signing}, SafeQueue.layer);`), service);
+    assert.include(await bundled(`${signing}, SafeQueue.hosted);`), service);
     assert.notInclude(await bundled(`${signing}, SafeQueue.memory);`), service);
     // an app in a Safe leaves all of that to the page around
     const inside = await bundled(

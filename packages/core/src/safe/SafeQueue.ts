@@ -1,11 +1,12 @@
 /**
- * Where the transactions of a Safe wait for its owners: a service with three functions, and two
- * layers that give it.
+ * Where the transactions of a Safe wait for its owners: a service with three functions, and the
+ * layers that give it. The name of each says whose server it is.
  *
- * | The layer | Keeps them                                                                      |
- * | --------- | ------------------------------------------------------------------------------- |
- * | `layer`   | in Safe's own service, the one Safe{Wallet} shows its owners, or one of your own |
- * | `memory`  | in this program: for a test, a Safe of one owner, signatures passed by hand      |
+ * | The layer | Keeps them in                    | Who sees them                               |
+ * | --------- | -------------------------------- | ------------------------------------------- |
+ * | `hosted`  | the service of Safe{Wallet}      | Safe, and anybody who asks for this Safe    |
+ * | `at`      | a service of your own, at a URL  | whoever runs it, and those it lets ask      |
+ * | `memory`  | this program, and gone with it   | nobody else                                 |
  *
  * Nothing a queue says is trusted: `Safe.waiting` and `Safe.status` hash each transaction again,
  * and check each signature. The functions of `Safe` are what a program calls.
@@ -40,24 +41,45 @@ export interface Entry {
   readonly proposedAt?: DateTime.Utc;
 }
 
-/** Which service, and what it is told. */
-export interface Options {
-  /**
-   * The key Safe gives an app, at developer.safe.global. It is sent to Safe's own hosts only, over
-   * https.
-   */
+/** What the service of Safe{Wallet} is told: {@link hosted}. */
+export interface HostedOptions {
+  /** The key Safe gives an app, at developer.safe.global. It is sent to that service alone. */
   readonly apiKey?: Redacted.Redacted<string>;
-  /** The address of a service of your own. Default: `https://api.safe.global/queue`. */
-  readonly url?: string | Redacted.Redacted<string>;
+  /** Your app, shown to the owners beside each transaction. */
+  readonly origin?: Origin;
+}
+
+/** What a service of your own is told: {@link at}. */
+export interface AtOptions {
+  /** What each request has: a token that your server wants. A value is in no failure and no span. */
+  readonly headers?: Readonly<Record<string, string | Redacted.Redacted<string>>>;
   /** Your app, shown to the owners beside each transaction. */
   readonly origin?: Origin;
 }
 
 /**
- * Safe's own service: what is proposed here is what the owners see in Safe{Wallet}. It is asked
- * nothing until a transaction is proposed or looked for, and then with the `fetch` of the platform.
+ * The service of Safe{Wallet}. Safe sees each proposal and each signature, before anything is on
+ * chain, and so does anybody who asks the service for this Safe. The owners find them in
+ * Safe{Wallet}.
+ *
+ * It is asked nothing until a transaction is proposed or looked for.
  */
-export const layer: (options?: Options) => Layer.Layer<SafeQueue> = Http.layer;
+export const hosted: (options?: HostedOptions) => Layer.Layer<SafeQueue> = Http.hosted;
 
-/** Kept by this program, and gone with it. */
+/**
+ * A queue service that you run, at its URL, or a route of your server in front of Safe's. Whoever
+ * runs it sees each proposal, and so does whoever it lets ask. Safe{Wallet} shows the owners only
+ * what the service of Safe{Wallet} has.
+ *
+ * In a page, `/safe` is an address of the site. Elsewhere the URL has to be absolute.
+ */
+export const at: (
+  url: string | Redacted.Redacted<string>,
+  options?: AtOptions,
+) => Layer.Layer<SafeQueue> = Http.at;
+
+/**
+ * The memory of this program: nobody else sees the proposals, the other owners neither. They are
+ * gone with it.
+ */
 export const memory: Layer.Layer<SafeQueue> = Memory.memory;

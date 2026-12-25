@@ -1,22 +1,31 @@
 ---
 title: The queue of a Safe (SafeQueue)
-description: Where the transactions of a Safe wait for its owners. Safe's own service, a service at another address (its URL), a queue of your own in a database, or the memory of a program.
+description: Where the transactions of a Safe wait for its owners, and who sees them. The service of Safe{Wallet}, a service of your own at its URL, a queue of your own in a database, or the memory of a program.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Where the transactions of a Safe wait for its owners. A layer says which queue:
-[`Safe.signer`](/reference/safe/signer/), [`Safe.propose`](/reference/safe/propose/) and
-[`Safe.status`](/reference/safe/status/) use the one in context.
+Where the transactions of a Safe wait for its owners. [`Safe.signer`](/reference/safe/signer/),
+[`Safe.propose`](/reference/safe/propose/) and [`Safe.status`](/reference/safe/status/) use the queue in
+context.
 
-```ts {7-10}
+**Pick the queue by who may see the proposals.** A proposal says what a Safe is about to pay, before
+anything is on chain. The name of each layer says whose server it is.
+
+| The layer | Keeps them in | Who sees them |
+| --- | --- | --- |
+| [`SafeQueue.hosted(options?)`](#hosted) | the service of Safe\{Wallet} | Safe, and anybody who asks the service for this Safe. The owners find them in Safe\{Wallet} |
+| [`SafeQueue.at(url, options?)`](#at) | a service that you run | whoever runs it, and those it lets ask |
+| [`SafeQueue.memory`](#memory) | the memory of this program | nobody else |
+
+```ts
 import { Config, Effect, Layer } from "effect";
 import { SafeQueue } from "@ethect/core/safe";
 
 // What is proposed here is what the owners see in Safe{Wallet}.
 const Queue = Layer.unwrap(
   Effect.map(Config.Redacted("SAFE_API_KEY"), (apiKey) =>
-    SafeQueue.layer({
+    SafeQueue.hosted({
       apiKey,
       // your app, as the owners see it
       origin: { name: "Payroll", url: "https://example.com" },
@@ -25,61 +34,68 @@ const Queue = Layer.unwrap(
 );
 ```
 
+The module also has these:
+
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`SafeQueue.layer(options?)`](#layer) | layer | Safe's own service, the one of Safe\{Wallet}, or one of yours. |
-| [`SafeQueue.memory`](#memory) | layer | The memory of this program. |
 | [`SafeQueue.SafeQueue`](#the-service) | service | A queue: `put`, `get` and `waiting`. |
 | [`SafeQueue.Error`](#failures) | error | The queue did not do what it was asked. |
-| [`SafeQueue.Options`](#layer) | type | Which service, and what it is told. |
-| [`SafeQueue.Origin`](#layer) | type | The `name` and the `url` of an app. |
+| [`SafeQueue.HostedOptions`](#hosted), [`SafeQueue.AtOptions`](#at) | type | What a service is told. |
+| [`SafeQueue.Origin`](#hosted) | type | The `name` and the `url` of an app. |
 | [`SafeQueue.Entry`](#safequeueentry) | type | What a queue holds of a transaction. |
 
-## A service at another address
+## hosted
 
-`url` says where the queue is. Nothing else changes in your program.
+- **Type:** `(options?: SafeQueue.HostedOptions) => Layer<SafeQueue>`
+
+The service of Safe\{Wallet}, for every chain it serves. **Safe sees each proposal and each signature**,
+and so does anybody who asks the service for this Safe. It is asked nothing until a transaction is
+proposed or looked for.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global). Without one, the service takes 5,000 requests from one visitor in a few days, by its answers of December 2026: enough for a page, and not for a server that watches many Safes |
+| `origin` | `SafeQueue.Origin`, optional | your app: `name`, and `url`. The owners are shown it beside each transaction |
+
+- **The key goes to `https://api.safe.global` only**, and is never written: in no failure, no log and no
+  span.
+- **In a page, do not set the key.** Whatever is in a page is public. Give [`SafeQueue.at`](#at) a route
+  of your server that adds it, such as [`server.ts`](/guides/send-from-a-safe/#in-a-page).
+
+## at
+
+- **Type:** `(url: string | Redacted<string>, options?: SafeQueue.AtOptions) => Layer<SafeQueue>`
+
+A [Safe Queue Service](https://docs.safe.global/core-api/safe-queue-service-overview) that you run, or a
+route of your server in front of Safe's. **Whoever runs it sees each proposal.** Safe\{Wallet} shows the
+owners only what its own service has.
 
 ```ts
-import { SafeQueue } from "@ethect/core/safe";
-
-const Queue = SafeQueue.layer({ url: "https://safe.example.com/queue" });
-```
-
-It is the address of a [Safe Queue Service](https://docs.safe.global/core-api/safe-queue-service-overview)
-that you run, or of a route of your server in front of Safe's. ethect adds `/api/v1/…` to it.
-
-- **Safe's API key is not sent there**, also when `apiKey` is set.
-- **With a service that you run, the owners do not see the transaction in Safe\{Wallet}**, which reads
-  Safe's own. A route in front of Safe's does show it.
-- **Safe's Transaction Service is another one**, with one address for each chain, and `SafeQueue.layer`
-  does not speak to it. If it is the only one you run, write [a queue of your own](#a-queue-of-your-own).
-
-If your service wants a header, give the layer a `fetch` that adds it. Only the queue uses this one:
-the other requests of your program do not have the header.
-
-```ts {8-11,17}
 import { Config, Effect, Layer, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { SafeQueue } from "@ethect/core/safe";
 
-const Authorized = Layer.effect(FetchHttpClient.Fetch)(
-  Effect.gen(function* () {
-    const fetch = yield* FetchHttpClient.Fetch;
-    const token = yield* Config.Redacted("QUEUE_TOKEN");
-    return (url, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set("authorization", `Bearer ${Redacted.value(token)}`);
-      return fetch(url, { ...init, headers });
-    };
-  }),
-);
-
-const Queue = SafeQueue.layer({ url: "https://safe.example.com/queue" }).pipe(
-  Layer.provide(Authorized),
+const Queue = Layer.unwrap(
+  Effect.map(Config.Redacted("QUEUE_TOKEN"), (token) =>
+    SafeQueue.at("https://safe.example.com/queue", {
+      headers: {
+        authorization: Redacted.make(`Bearer ${Redacted.value(token)}`),
+      },
+    }),
+  ),
 );
 ```
 
-Do it on a server: a token in a page is public.
+ethect adds `/api/v1/…` to the URL. In a page, `/safe` is an address of the site. Elsewhere it has to be
+absolute.
+
+| Option | Type | Is |
+| --- | --- | --- |
+| `headers` | `Record<string, string \| Redacted<string>>`, optional | what each request has. Keep a token on a server: in a page it is public |
+| `origin` | `SafeQueue.Origin`, optional | your app, as with `hosted` |
+
+- **A header and a secret URL are never written**: in no failure, no log and no span.
+- **Safe's Transaction Service is another one**, with one address for each chain, and `SafeQueue.at` does
+  not speak to it. If it is the only one you run, write [a queue of your own](#a-queue-of-your-own).
 
 ## A queue of your own
 
@@ -152,7 +168,7 @@ export const Stored = Layer.effect(SafeQueue.SafeQueue)(
 );
 ```
 
-Give it in place of `SafeQueue.layer`: `Safe.signer(safe).pipe(Layer.provide(Stored))`. All the owners
+Give it in place of `SafeQueue.hosted`: `Safe.signer(safe).pipe(Layer.provide(Stored))`. All the owners
 have to use the same store, and Safe\{Wallet} does not show what is in it.
 
 - **What was executed stays in the store.** [`Safe.waiting`](/reference/safe/waiting/) leaves it out:
@@ -160,33 +176,14 @@ have to use the same store, and Safe\{Wallet} does not show what is in it.
 - **It reads each key of the store to find those of a Safe.** For many Safes, write `waiting` as a
   query on a table with a column for the Safe.
 
-## layer
-
-- **Type:** `(options?: SafeQueue.Options) => Layer<SafeQueue>`
-
-Safe's own service, for every chain it serves. It is asked nothing until a transaction is proposed or
-looked for.
-
-| Option | Type | Is |
-| --- | --- | --- |
-| `apiKey` | `Redacted<string>`, optional | the key Safe gives an app, at [developer.safe.global](https://developer.safe.global). Without one, the service takes 5,000 requests from one visitor in a few days, by its answers of December 2026: enough for a page, and not for a server that watches many Safes |
-| `url` | `string` or `Redacted<string>`, optional | the address of [another service](#a-service-at-another-address), or of your server. In a page, `/safe` is an address of the site. Elsewhere it has to be absolute. `https://api.safe.global/queue` by default |
-| `origin` | `SafeQueue.Origin`, optional | your app: `name`, and `url`. The owners are shown it beside each transaction |
-
-- **The key goes to Safe's own hosts only**, `https://api.safe.global` and `https://api.5afe.dev`. With a
-  `url` of yours it is not sent.
-- **Neither the key nor a secret URL is ever written**: in no failure, no log and no span.
-- **In a page, do not set the key.** Whatever is in a page is public. Set the `url` of a route of your
-  server that adds it, such as [`server.ts`](/guides/send-from-a-safe/#in-a-page).
-
 ## memory
 
 - **Type:** `Layer<SafeQueue>`
 
-Kept by this program, and gone with it. It is for a Safe with a threshold of one, for signatures you
+Kept by this program, and gone with it. **Nobody else sees them**, the other owners neither. It is for a Safe with a threshold of one, for signatures you
 [pass by hand](/reference/safe/propose/#pass-it-by-hand), and for a test.
 
-```ts {6-8}
+```ts
 import { Layer, type Redacted } from "effect";
 import { type Address, Signer } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";

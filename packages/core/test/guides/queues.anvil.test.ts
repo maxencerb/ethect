@@ -1,6 +1,5 @@
 import { assert } from "@effect/vitest";
 import { Array, Config, ConfigProvider, Effect, Layer, Redacted, Result } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { Address, Tx } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -10,24 +9,20 @@ import * as Service from "../harness/safeService.ts";
 import { alice, as, bob, carol, nobody, safeOf } from "../safe/owners.ts";
 import { quickly } from "../tx/kit.ts";
 
-// Two queues of the page `reference/safe/queue`, as the page has them: a service at another address,
+// Two queues of the page `reference/safe/queue`, as the page has them: a service of your own,
 // asked with a header, and a queue over a store. The Safe is Safe's own contract, on the anvil of the
 // harness. Safe's service is played in memory at the level of HTTP.
 
 const ABC = [alice, bob, carol].map(({ address }) => address);
 
-// --- "A service at another address" -------------------------------------------------------------
+// --- "A service of your own" --------------------------------------------------------------------
 
-const Authorized = Layer.effect(FetchHttpClient.Fetch)(
-  Effect.gen(function* () {
-    const fetch = yield* FetchHttpClient.Fetch;
-    const token = yield* Config.Redacted("QUEUE_TOKEN");
-    return (url, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set("authorization", `Bearer ${Redacted.value(token)}`);
-      return fetch(url, { ...init, headers });
-    };
-  }),
+const Guarded = Layer.unwrap(
+  Effect.map(Config.Redacted("QUEUE_TOKEN"), (token) =>
+    SafeQueue.at("https://safe.example.com/queue", {
+      headers: { authorization: Redacted.make(`Bearer ${Redacted.value(token)}`) },
+    }),
+  ),
 );
 
 // --- "A queue of your own" ----------------------------------------------------------------------
@@ -74,7 +69,7 @@ const Stored = Layer.effect(SafeQueue.SafeQueue)(
 );
 
 anvil("reference/safe/queue", (it) => {
-  it.effect("asks a service at another address, and tells it no key of Safe", () =>
+  it.effect("asks a service of your own, with a header", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
       const url = "https://safe.example.com/queue";
@@ -85,15 +80,10 @@ anvil("reference/safe/queue", (it) => {
       });
 
       const plain = Service.make(ABC);
-      const apiKey = Redacted.make("the-key-of-safe");
-      yield* asked.pipe(
-        Effect.provide(SafeQueue.layer({ url, apiKey }).pipe(Layer.provide(plain.layer))),
-      );
+      yield* asked.pipe(Effect.provide(SafeQueue.at(url).pipe(Layer.provide(plain.layer))));
       const guarded = Service.make(ABC);
       yield* asked.pipe(
-        Effect.provide(
-          SafeQueue.layer({ url }).pipe(Layer.provide(Authorized), Layer.provide(guarded.layer)),
-        ),
+        Effect.provide(Guarded.pipe(Layer.provide(guarded.layer))),
         Effect.provideService(
           ConfigProvider.ConfigProvider,
           ConfigProvider.fromUnknown({ QUEUE_TOKEN: "a-token" }),
@@ -108,7 +98,6 @@ anvil("reference/safe/queue", (it) => {
         for (const { headers, path } of service.received) {
           assert.isTrue(path.startsWith(`${url}/api/v1/`), path);
           assert.strictEqual(headers["authorization"], said);
-          assert.notInclude(JSON.stringify(headers), "the-key-of-safe");
         }
       }
     }),

@@ -22,7 +22,7 @@ const treasury = (safe: Address.Address, owner: Redacted.Redacted<string>) =>
     // one of its owners: a key, a KMS, a wallet
     Layer.provide(Signer.privateKey(owner)),
     // where the transaction waits for the others
-    Layer.provideMerge(SafeQueue.layer()),
+    Layer.provideMerge(SafeQueue.hosted()),
   );
 
 declare const usdc: Address.Address;
@@ -145,7 +145,7 @@ import { type Address, type Signer } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
 const proposes = (safe: Address.Address, kms: Layer.Layer<Signer.Signer>) =>
-  Safe.proposer(safe).pipe(Layer.provide([kms, SafeQueue.layer()]));
+  Safe.proposer(safe).pipe(Layer.provide([kms, SafeQueue.hosted()]));
 ```
 
 ## submitted

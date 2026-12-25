@@ -105,7 +105,7 @@ const paying = Effect.fn(function* (
 ### The next owner opens the app
 
 `page.as(bob)` is the same Safe in bob's browser, and `page.queue` is what Safe's service has of it:
-give it in place of [`SafeQueue.layer()`](/reference/safe/queue/). This is the test of a page that
+give it in place of [`SafeQueue.hosted()`](/reference/safe/queue/). This is the test of a page that
 shows [what waits for the owners](/guides/inside-a-safe/).
 
 ```ts {15-18,23-25}

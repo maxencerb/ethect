@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Redacted, Tracer } from "effect";
+import { DateTime, Effect, Fiber, type Layer, Redacted, Tracer } from "effect";
 import { TestClock } from "effect/testing";
 import { getAddress, hashTypedData } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
@@ -54,9 +54,12 @@ const signedBy = Effect.fnUntraced(function* (
 
 /** Runs an effect with the queue of a service that plays Safe's. */
 const over =
-  (service: ReturnType<typeof Service.make>, options?: SafeQueue.Options) =>
+  (
+    service: ReturnType<typeof Service.make>,
+    layer: Layer.Layer<SafeQueue.SafeQueue> = SafeQueue.hosted(),
+  ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.provide(SafeQueue.layer(options)), Effect.provide(service.layer));
+    effect.pipe(Effect.provide(layer), Effect.provide(service.layer));
 
 const queue = SafeQueue.SafeQueue;
 const getting = (transaction: Safe.Transaction) => queue.use((it) => it.get(transaction));
@@ -71,16 +74,19 @@ const patiently = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E,
     return yield* Fiber.join(fiber);
   });
 
-describe("SafeQueue.layer", () => {
+describe("The queue of a service", () => {
   it.effect("proposes a transaction to Safe's service", () =>
     Effect.gen(function* () {
       const service = Service.make(owners);
       const transaction = yield* signedBy([alice], {}, { note: "Rent" });
       yield* Safe.propose(transaction).pipe(
-        over(service, {
-          apiKey: Redacted.make("a-key"),
-          origin: { name: "Test dapp", url: "https://example.com" },
-        }),
+        over(
+          service,
+          SafeQueue.hosted({
+            apiKey: Redacted.make("a-key"),
+            origin: { name: "Test dapp", url: "https://example.com" },
+          }),
+        ),
       );
       expect(paths(service)).toEqual([`POST ${base}`]);
       const [{ body, headers }] = service.received as [Service.Received];
@@ -248,28 +254,41 @@ describe("SafeQueue.layer", () => {
       expect(wanted).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Unauthorized" } });
       expect(wanted.message).toContain("wants an API key");
       const refused = yield* Effect.flip(
-        getting(transaction).pipe(over(service, { apiKey: Redacted.make("old") })),
+        getting(transaction).pipe(
+          over(service, SafeQueue.hosted({ apiKey: Redacted.make("old") })),
+        ),
       );
       expect(refused.message).toContain("refuses this API key");
+      // a service of one's own takes no key of Safe
+      const own = SafeQueue.at("https://queue.example.com");
+      const closed = yield* Effect.flip(getting(transaction).pipe(over(service, own)));
+      expect(closed).toMatchObject({ reason: { _tag: "Unauthorized" } });
+      expect(closed.message).toContain("asks for a header");
+      expect(closed.message).not.toContain("API key: ");
     }),
   );
 
-  it.effect.each([
-    ["https://api.safe.global/queue", true],
-    ["https://api.5afe.dev/queue/", true],
-    ["http://api.safe.global/queue", false],
-    ["https://api.safe.global.example.com/queue", false],
-    ["https://queue.example.com", false],
-    ["http://localhost:8000", false],
-  ] as const)("gives its key to Safe's own hosts alone: %s", ([url, given]) =>
+  it.effect("asks a service of one's own, with its headers", () =>
     Effect.gen(function* () {
       const service = Service.make(owners);
-      yield* Safe.propose(yield* signedBy([alice])).pipe(
-        over(service, { url, apiKey: Redacted.make("a-key") }),
+      const transaction = yield* signedBy([alice]);
+      const headers = { Authorization: Redacted.make("Bearer a-token"), "X-App": "payroll" };
+      const own = SafeQueue.at("https://queue.example.com/safe/", {
+        headers,
+        origin: { name: "Payroll" },
+      });
+      yield* Effect.andThen(Safe.propose(transaction), getting(transaction)).pipe(
+        over(service, own),
       );
-      const [{ headers, path }] = service.received as [Service.Received];
-      expect(headers["authorization"]).toBe(given ? "Bearer a-key" : undefined);
-      expect(path).toBe(`${url.replace(/\/$/, "")}/api/v1/multisig-transactions`);
+      const at = "https://queue.example.com/safe/api/v1/multisig-transactions";
+      expect(paths(service)).toEqual([`POST ${at}`, `GET ${at}/${transaction.safeTxHash}`]);
+      for (const request of service.received) {
+        expect(request.headers).toMatchObject({
+          authorization: "Bearer a-token",
+          "x-app": "payroll",
+        });
+      }
+      expect(service.received[0]!.body).toMatchObject({ originName: "Payroll" });
     }),
   );
 
@@ -508,12 +527,12 @@ describe("SafeQueue.layer", () => {
   it.effect("says what a proxy answered in a few words, and nothing of a page", () =>
     Effect.gen(function* () {
       const transaction = yield* signedBy([alice]);
-      const said = (status: number, body: string, options?: SafeQueue.Options) =>
+      const said = (status: number, body: string, layer?: Layer.Layer<SafeQueue.SafeQueue>) =>
         Effect.map(
           Effect.flip(
             getting(transaction).pipe(
               patiently,
-              over(Service.make(owners, { before: () => new Response(body, { status }) }), options),
+              over(Service.make(owners, { before: () => new Response(body, { status }) }), layer),
             ),
           ),
           ({ message }) => message,
@@ -527,11 +546,11 @@ describe("SafeQueue.layer", () => {
         yield* said(429, JSON.stringify({ error_msg: "The free plan ends on 1 May" })),
       ).toContain("too many requests: The free plan ends on 1 May");
       // a key that is cut in the middle is a part of a key
-      const apiKey = Redacted.make(marker);
-      const cut = yield* said(400, `${"x".repeat(195)}${marker}`, { apiKey });
+      const keyed = SafeQueue.hosted({ apiKey: Redacted.make(marker) });
+      const cut = yield* said(400, `${"x".repeat(195)}${marker}`, keyed);
       expect(cut).not.toContain(marker.slice(0, 5));
       const detail = JSON.stringify({ detail: `The key ${marker} is not known` });
-      expect(yield* said(400, detail, { apiKey })).toContain("The key <redacted> is not known");
+      expect(yield* said(400, detail, keyed)).toContain("The key <redacted> is not known");
     }),
   );
 
@@ -540,18 +559,18 @@ describe("SafeQueue.layer", () => {
       const transaction = yield* signedBy([alice]);
       const service = Service.make(owners);
       const refused = yield* Effect.flip(
-        Safe.propose(transaction).pipe(over(service, { url: "/safe" })),
+        Safe.propose(transaction).pipe(over(service, SafeQueue.at("/safe"))),
       );
       expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Refused" } });
       expect(refused.message).toContain("/safe: outside of a page it has to be absolute");
       expect(service.received).toEqual([]);
       const secret = yield* observed(
-        Safe.propose(transaction).pipe(over(service, { url: Redacted.make(`/${marker}`) })),
+        Safe.propose(transaction).pipe(over(service, SafeQueue.at(Redacted.make(`/${marker}`)))),
       );
       assertSealed(secret);
       yield* Effect.acquireUseRelease(
         Effect.sync(() => vi.stubGlobal("location", { href: "https://example.com/pay?to=1" })),
-        () => Safe.propose(transaction).pipe(over(service, { url: "/safe/" })),
+        () => Safe.propose(transaction).pipe(over(service, SafeQueue.at("/safe/"))),
         () => Effect.sync(() => vi.unstubAllGlobals()),
       );
       expect(paths(service)).toEqual([
@@ -574,7 +593,7 @@ describe("SafeQueue.layer", () => {
   it.effect("writes its key and its secret URL nowhere", () =>
     Effect.gen(function* () {
       const transaction = yield* signedBy([alice]);
-      const url = Redacted.make(`https://api.safe.global/${marker}`);
+      const url = Redacted.make(`https://queue.example.com/${marker}`);
       const apiKey = Redacted.make(marker);
       // a service that says all it was asked, the way a debug page does
       const echo = (status: number) => (request: Service.Received) => {
@@ -597,10 +616,16 @@ describe("SafeQueue.layer", () => {
         // an answer it cannot read, which the failure holds
         { before: echo(200), one: get },
       ];
-      for (const options of [{ url }, { apiKey }, { url, apiKey }]) {
+      const layers = [
+        SafeQueue.hosted({ apiKey }),
+        SafeQueue.at(url),
+        SafeQueue.at("https://queue.example.com", { headers: { "X-Token": apiKey } }),
+        SafeQueue.at(url, { headers: { Authorization: `Bearer ${marker}` } }),
+      ];
+      for (const layer of layers) {
         for (const { before, one } of asked) {
           const service = Service.make(owners, { before });
-          const seen = yield* observed(one.pipe(patiently, over(service, options)));
+          const seen = yield* observed(one.pipe(patiently, over(service, layer)));
           expect(service.received.length).toBeGreaterThan(0);
           assertSealed(seen);
         }

@@ -32,7 +32,8 @@ export const whenInside = <A, E, R>(program: Effect.Effect<A, E, R>) =>
   );
 
 // --- a Safe as a signer, and its transactions by hand ---
-export const queue = SafeQueue.layer({ apiKey: Redacted.make("a key"), origin: { name: "App" } });
+export const queue = SafeQueue.hosted({ apiKey: Redacted.make("a key"), origin: { name: "App" } });
+export const ownQueue = SafeQueue.at("/safe", { headers: { "x-app": "App" } });
 export const inMemory = SafeQueue.memory;
 export const signerOf = (safe: Parameters<typeof Safe.signer>[0]) =>
   Safe.signer(safe).pipe(Layer.provide(queue));
