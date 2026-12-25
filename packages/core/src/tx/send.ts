@@ -123,16 +123,18 @@ const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions
 
 /** One signature, and its receipts. */
 const sign = Effect.fnUntraced(function* (
-  { confirmations, fields: set, ...options }: Asked,
+  { confirmations, fields: set, onSigned, ...options }: Asked,
   step: Step<unknown, unknown>,
   first: number,
 ): Effect.fn.Return<ReadonlyArray<Receipt.Receipt>, Failure<unknown>, Needs> {
   const fields = fieldsOf(set, first, step);
-  const submitted = submitting(step, { ...options, ...(fields && { fields }) }) as Effect.Effect<
-    Pending,
-    Failure<unknown>,
-    Needs
-  >;
+  const submitted = submitting(step, {
+    ...options,
+    ...(fields && { fields }),
+    ...(onSigned && {
+      onSigned: (signed, { call, kind }) => onSigned(signed, { call: first + call, kind }),
+    }),
+  }) as Effect.Effect<Pending, Failure<unknown>, Needs>;
   // the account delegates once: in the first transaction
   const pending = yield* first === 0
     ? submitted

@@ -122,6 +122,7 @@ export const submitting = Effect.fnUntraced(function* (
   );
   const encoded = yield* Effect.forEach(calls, Call.encode);
   const delegating = yield* Delegating;
+  const save = yield* saving(options.onSigned);
   // a signer of a program may say nothing of what it does: from here on, it may have sent it
   yield* leaves("unnamed");
   const pending = yield* signer
@@ -134,7 +135,7 @@ export const submitting = Effect.fnUntraced(function* (
       ...(Object.keys(capabilities).length > 0 && { capabilities }),
       ...(fields !== undefined && { fields }),
       ...(delegating !== undefined && { delegate: delegating(from, chainId) }),
-      ...(yield* saving(options.onSigned)),
+      ...(save && { onSigned: (signed, call) => save(signed, { call, kind: "send" }) }),
     })
     .pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, from)));
   yield* leaves(pending);

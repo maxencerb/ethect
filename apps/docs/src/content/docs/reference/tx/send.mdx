@@ -373,7 +373,7 @@ Piped: [`Tx.fields`](/reference/tx/options/#fields).
 
 ### options.onSigned (optional)
 
-- **Type:** `(signed: Signer.Signed) => Effect<unknown, E, R>`
+- **Type:** `(signed: Signer.Signed, of: { call: number; kind: "send" }) => Effect<unknown, E, R>`
 
 Has each transaction once it is signed, and before its bytes leave:
 [save it there](/reference/tx/storing/#before-it-leaves). When it fails, that transaction is not sent.

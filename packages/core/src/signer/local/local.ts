@@ -77,7 +77,7 @@ type Place<N extends undefined> = <A extends Counter.Sent, E, R>(
 ) => Effect.Effect<A | N, E, R>;
 
 /** What a program does with a signed transaction before it leaves. */
-type OnSigned = Parameters<Sender["Service"]["submit"]>[0]["onSigned"];
+type OnSigned = Parameters<Sender["Service"]["replace"]>[0]["onSigned"];
 /** A transaction that was signed, as a pending names it. */
 interface Out {
   readonly hash: Hash.Hash;
@@ -258,9 +258,8 @@ export const sender = (
     signsHere: (asked) => Effect.as(held(asked), true),
     submit: Effect.fnUntraced(function* (request) {
       const { calls, atomic, from, chainId, capabilities: asked, delegate: wanted } = request;
-      const { fields: given } = request;
+      const { fields: given, onSigned } = request;
       yield* leaves("nothing");
-      const send = sendAs<never>(Counter.at, request.onSigned);
       yield* held(from);
       if (atomic && calls.length > 1) {
         return yield* new TxUnsupported({
@@ -364,6 +363,10 @@ export const sender = (
         });
 
       const out: Array<Out> = [];
+      const send = sendAs<never>(
+        Counter.at,
+        onSigned && ((signed) => onSigned(signed, out.length)),
+      );
       const pendingOf = (all: ReadonlyArray<Out>): Tx.Transactions => ({
         _tag: "Transactions",
         hashes: all.map(({ hash }) => hash),
