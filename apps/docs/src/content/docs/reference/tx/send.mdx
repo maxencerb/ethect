@@ -1,12 +1,12 @@
 ---
 title: Tx.send
-description: Sends calls and waits for them to be in a block. One call gives its receipt, several give their receipts in order. Its options are a key of its second argument, or piped after it.
+description: Sends calls and waits for them to be in a block. One call gives its receipt, several give one receipt per transaction, in order. Its options are a key of its second argument, or piped after it.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
 Sends calls and waits for them to be in a block. One call gives its receipt, several give
-their receipts in order.
+one receipt per transaction, in order.
 
 - **A list may be several transactions.** The first can be mined and the second fail: it is then a
   [`Tx.Partial`](/reference/tx/failures/#txpartial). `batch: "atomic"` is all or nothing.
@@ -68,8 +68,9 @@ const same = (usdc: Address.Address, to: Address.Address) =>
 
 ### Several calls
 
-Several calls give their receipts in order. How many signatures they take depends on the
-signer, and the code does not change.
+Several calls give one receipt per transaction, in order. A wallet that batches makes one of
+them all, so `receipts[1]` may not be there: count on the calls being done, and not on a receipt
+for each. How many signatures they take depends on the signer, and the code does not change.
 
 ```ts title="deposit.ts"
 import { type Address, Erc20, Tx } from "@ethect/core";

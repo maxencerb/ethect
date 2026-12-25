@@ -32,7 +32,7 @@ const atOnce = Tx.send(calls);
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Tx.send(calls, options?)`](/reference/tx/send/) | function | All of it: `plan`, then `submit` and `wait` for each signature. One call gives a receipt, several give the receipts in order. |
+| [`Tx.send(calls, options?)`](/reference/tx/send/) | function | All of it: `plan`, then `submit` and `wait` for each signature. One call gives a receipt, several give one receipt per transaction, in order. |
 | [`Tx.plan(calls, options?)`](/reference/tx/plan/) | function | How many signatures the calls take, and what is in each. Asks nothing of the user. |
 | [`Tx.submit(step, options?)`](/reference/tx/submit/) | function | One step, or calls that make one: what the signer is asked at once. Hands it to the network and does not wait. |
 | [`Tx.wait(pending, options?)`](/reference/tx/wait/) | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
