@@ -11,9 +11,8 @@ the function returns, or fails with the error it reverts with. It is still `{ to
 
 ## Usage
 
-```ts {10,12-14}
+```ts {9,11-13}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -32,7 +31,6 @@ const program = Effect.gen(function* () {
 // the transport and the reader: Transport.layer gives both
 const change = await program.pipe(
   Effect.provide(Transport.layer(mainnet)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 ```

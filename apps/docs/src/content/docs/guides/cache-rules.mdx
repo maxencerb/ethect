@@ -504,9 +504,8 @@ Each level says only what it can. The most specific wins.
 | the program, for all | [`Call.caching({ capacity, shared, store })`](/reference/call/caching/), or `Call.caching(false)` |
 | the defaults | no rule: read past the cache. With a rule, 1,000 answers in memory, shared by chain, or per transport on a local chain, no store |
 
-```ts uses="guides/caching/contracts.ts" {11-19}
+```ts uses="guides/caching/contracts.ts" {10-16}
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Call, Erc20, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Feed } from "./contracts";
@@ -524,7 +523,7 @@ export const App = Layer.mergeAll(
       Call.rule(Erc20.symbol, false),
     ],
   }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 - **`Call.rule(fn, { … })` gives the function a rule**, even when its definition says nothing:
@@ -593,9 +592,8 @@ Every anvil is chain 31337, and each starts again from nothing: a contract deplo
 address is another contract. So a chain marked `local`, as `anvil` from `@ethect/core/chains`,
 keeps the answers read on it per transport, as under `shared: false`.
 
-```ts {7-13,16}
+```ts {6-9,12}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Chain, Erc20, Transport, type Address } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -603,10 +601,7 @@ import { anvil } from "@ethect/core/chains";
 export const symbolOn = (url: string, token: Address.Address) =>
   Erc20(token)
     .symbol()
-    .pipe(
-      Effect.provide(Transport.layer(anvil.pipe(Transport.http(url)))),
-      Effect.provide(FetchHttpClient.layer),
-    );
+    .pipe(Effect.provide(Transport.layer(anvil.pipe(Transport.http(url)))));
 
 // Shared by chain anyway, as to try a page that hydrates against anvil.
 export const sharedAnvil = Chain.make({ ...anvil, local: false });

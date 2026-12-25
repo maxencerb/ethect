@@ -8,9 +8,8 @@ it. Returns the transaction hash.
 
 ## Usage
 
-```ts {10}
+```ts {9}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -22,7 +21,6 @@ const program = Eth.sendTransaction({ from: FROM, to: TO, value: 10n ** 18n });
 
 const hash = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // "0x…": the hash of the transaction, 32 bytes

@@ -1,7 +1,6 @@
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Config, Console, Effect, FileSystem, Layer, Option } from "effect";
 import { Argument, CliError, Command, Flag, Prompt } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
 import { Amount, Keystore, Signer, Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -26,7 +25,7 @@ const network = (name: keyof typeof chains) =>
       });
       return Ens.layer().pipe(Layer.provideMerge(Transport.layer(node)));
     }),
-  ).pipe(Layer.provide(FetchHttpClient.layer));
+  );
 
 /** The key in a file of Foundry: a path, or a name in its folder. Its password is asked. */
 const fromKeystore = Effect.fnUntraced(function* (nameOrPath: string) {

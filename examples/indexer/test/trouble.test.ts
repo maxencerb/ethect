@@ -1,6 +1,5 @@
 import { assert, layer } from "@effect/vitest";
 import { Effect, Layer, Redacted, Ref } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { SqlError } from "effect/sql";
 import { RpcError, Transport, TransportError } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
@@ -35,7 +34,7 @@ const logs = (before: (blocks: number) => Effect.Effect<void, Transport.Error>) 
 const through = (wrap: Transport.Wrap) =>
   Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
     Transport.chains([first.pipe(Transport.http(httpUrl), wrap)]),
-  ).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer));
+  ).pipe(Layer.unwrap);
 
 layer(Local.chain(first), { buildPerTest: true, excludeTestServices: true })(
   "a node in trouble",
@@ -102,9 +101,7 @@ layer(Local.chain(first), { buildPerTest: true, excludeTestServices: true })(
     it.effect("never shows the URL of a node that is down", () =>
       Effect.gen(function* () {
         const url = Redacted.make("http://127.0.0.1:1/v2/marker-of-a-secret");
-        const Down = Transport.chains([first.pipe(Transport.http(url))]).pipe(
-          Layer.provide(FetchHttpClient.layer),
-        );
+        const Down = Transport.chains([first.pipe(Transport.http(url))]);
         const usdc = { chainId: first.id, address: ALICE, fromBlock: 0n };
         yield* Effect.gen(function* () {
           const { status } = yield* Indexer;

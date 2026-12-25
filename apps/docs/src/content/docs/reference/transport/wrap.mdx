@@ -21,9 +21,8 @@ metrics.
 
 ## Usage
 
-```ts {8-17,20}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {7-13,19}
+import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -42,7 +41,7 @@ const logged = Transport.wrap({
 
 const Base = Transport.layer(
   base.pipe(Transport.http("https://base.example"), logged),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 
 const block = await Eth.blockNumber().pipe(
   Effect.provide(Base),

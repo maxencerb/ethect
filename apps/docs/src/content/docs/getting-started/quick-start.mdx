@@ -78,9 +78,8 @@ It is the balance in wei: 10,000 ether, as a `bigint`.
 [`Call.all`](/reference/call/all/) reads several things in one request. Change what is read, and
 the rest of the file stays:
 
-```ts title="reads.ts" {11-15}
+```ts title="reads.ts" {10-13}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -97,7 +96,6 @@ const read = Call.all({
 
 const result = await read.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 
@@ -125,9 +123,8 @@ There are two ways to make an address:
 
 This one wraps one ether: `deposit` takes the ether and gives the same amount of WETH.
 
-```ts title="send.ts" {25-31,33-37}
+```ts title="send.ts" {24-29,32-35}
 import { Config, Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import {
   Address,
   Amount,
@@ -166,7 +163,6 @@ const program = Effect.gen(function* () {
 
 const result = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 
@@ -200,16 +196,14 @@ A failure is a value with a tag, and TypeScript knows which ones are possible. O
 handle rejects the promise of `Effect.runPromise`. Here the program handles a node that does not
 answer:
 
-```ts title="careful.ts" {11-13}
+```ts title="careful.ts" {9-10}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
 const message = await Call.blockNumber.pipe(
   Effect.map((block) => `block ${block}`),
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   // the node is not running, or the URL is wrong
   Effect.catchReason("TransportError", "Unreachable", () =>
     Effect.succeed("no node at this URL"),

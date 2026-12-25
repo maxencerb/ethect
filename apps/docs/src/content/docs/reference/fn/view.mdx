@@ -8,9 +8,8 @@ Defines a function of a contract. There is one definer per mutability, `Fn.view`
 
 ## Usage
 
-```ts {7-10,16-18}
+```ts {6-8,15-17}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Abi, Address, Fn, Transport, type _ } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -26,11 +25,7 @@ const USER = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 // balanceOf(owner: Address): the name comes from the type argument
 const balance = await balanceOf(USER)
   .at(USDC)
-  .pipe(
-    Effect.provide(Transport.layer(mainnet)),
-    Effect.provide(FetchHttpClient.layer),
-    Effect.runPromise,
-  );
+  .pipe(Effect.provide(Transport.layer(mainnet)), Effect.runPromise);
 ```
 
 A definer is called three times: with the names of the inputs as a type argument, with no
