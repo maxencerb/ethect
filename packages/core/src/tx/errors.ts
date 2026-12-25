@@ -1,6 +1,5 @@
 import { Data, Predicate, type Schema } from "effect";
-import { callOf, hint, inWords, unread } from "../contract/internal/asked.ts";
-import { inLine } from "../contract/internal/text.ts";
+import { callOf, hint, inWords, messageIn, unread, words } from "../contract/internal/asked.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
@@ -16,6 +15,11 @@ import type { Error } from "../transport/service.ts";
 import { txRevertedOf } from "./schemas.ts";
 import type { Pending, RevertedSchema, Transactions } from "./Tx.ts";
 
+const hasWords = (reason: unknown): reason is { readonly message: string } =>
+  Predicate.hasProperty(reason, "message") &&
+  Predicate.isString(reason.message) &&
+  reason.message !== "";
+
 /**
  * Why a call reverted, in a sentence: the message of the reason when it has one, its tag otherwise.
  */
@@ -23,8 +27,7 @@ const named = (reason: unknown): string => {
   if (Predicate.isTagged(reason, "RevertUnknown")) {
     return ` ${unread((reason as unknown as Revert.Unknown).data)}`;
   }
-  const message = Predicate.hasProperty(reason, "message") ? reason.message : undefined;
-  if (Predicate.isString(message) && message !== "") return `: ${inLine(message)}`;
+  if (hasWords(reason)) return `: ${messageIn(reason)}`;
   return `: ${Predicate.hasProperty(reason, "_tag") ? String(reason._tag) : "an unknown reason"}`;
 };
 
@@ -171,7 +174,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
       Predicate.isTagged(reason, "RevertUnknown") && (reason as Revert.Unknown).data === "0x";
     // what the node says of it comes first: it ran out of gas, or met an opcode it does not have
     const said =
-      cause !== undefined ? ` (${who}: ${inLine(cause.message)})` : isEmpty ? hint(this) : "";
+      cause !== undefined ? ` (${who}: ${words(cause.message)})` : isEmpty ? hint(this) : "";
     const from = Beside.isNobody(this) ? " (simulated from the zero address: give `from`)" : "";
     return `${which} reverted${named(this.reason)}${said}${from}`;
   }

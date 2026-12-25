@@ -24,12 +24,22 @@ const LONGEST = 66;
 /** The most it shows of what a contract gave: a selector and sixteen words, `0x` before them. */
 const GIVEN = 1034;
 
-/** A value inside a message, a long one cut, and never in the middle of a character. */
-const brief = (value: unknown, longest = LONGEST): string => {
-  const text = shown(value, longest);
-  if (text.length <= longest) return text;
-  return `${text.slice(0, longest - 1).replace(/[\ud800-\udbff]$/, "")}…`;
-};
+/** A long text cut, and never in the middle of a character. */
+const cut = (text: string, longest: number): string =>
+  text.length <= longest ? text : `${text.slice(0, longest - 1).replace(/[\ud800-\udbff]$/, "")}…`;
+
+/** A value inside a message, a long one cut. */
+const brief = (value: unknown, longest = LONGEST): string => cut(shown(value, longest), longest);
+
+/** Words of a contract, or of a node that repeats them, inside another text: on its line, and cut. */
+export const words = (text: string): string => cut(inLine(text.slice(0, GIVEN + 1)), GIVEN);
+
+/**
+ * The message of an error inside another text. One that is a field of the error, as that of a
+ * `Revert.Reason`, is what the contract wrote: it is cut here, and whole in the error.
+ */
+export const messageIn = (error: { readonly message: string }): string =>
+  Object.hasOwn(error, "message") ? words(error.message) : inLine(error.message);
 
 /** A field of an error inside its message. The contract chose its length: a long one is cut. */
 export const field = (value: unknown): string => brief(value, GIVEN);

@@ -63,7 +63,8 @@ quote(5) at 0x61ff…a4ff reverted without data, in a multicall of 40: it may ha
 
 A [deployment](/reference/deploy/#reverted-without-data) has a hint of its own, on its bytecode.
 
-A `Revert.Reason` keeps the words of the contract alone.
+A `Revert.Reason` keeps the words of the contract alone, however many. Inside the message of a
+[`Tx.Reverted`](/reference/tx/failures/#txreverted) they are cut after 1,034 characters.
 [`Call.callOf`](/reference/call/#callcallof) gives the read of any of the three as data.
 
 - **The contract writes the `message` of a `Revert.Reason`.** It is given as it came, line breaks
