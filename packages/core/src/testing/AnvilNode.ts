@@ -15,7 +15,7 @@ import * as Chain from "../chain/Chain.ts";
 import { anvil } from "../chains/anvil.ts";
 import * as Transport from "../transport/Transport.ts";
 import { AnvilError } from "./anvilError.ts";
-import { reused } from "./reuse.ts";
+import { noting, reused } from "./reuse.ts";
 
 // What a test does to a node that runs: each is a few requests to anvil, over the transport in
 // context.
@@ -54,7 +54,8 @@ export interface Options {
    *   before: no transaction, balance, code, nonce, fee or time that was set.
    * - One that was asked for something that is not put back (an impersonation, a block timer, a
    *   pause, `Anvil.loadState`, `Anvil.reset`), or that no longer answers, is stopped, and the test
-   *   gets another. So is one started with an argument other than `--chain-id`, `--hardfork`,
+   *   gets another. So is one whose test ended while a request that is no read had no answer, over
+   *   {@link http} or {@link webSocket}. So is one started with an argument other than `--chain-id`, `--hardfork`,
    *   `--auto-impersonate`, `--accounts`, `--balance`, `--mnemonic`, `--gas-limit`, `--number`,
    *   `--timestamp`, `--network` or `--steps-tracing`: a fork is started for each test.
    * - Block 0 keeps the time its node started at.
@@ -213,7 +214,9 @@ export const http = (
   chain: Chain.Chain = anvil,
 ): Layer.Layer<Transport.Transport | Reader, never, AnvilNode> =>
   Layer.unwrap(
-    AnvilNode.useSync(({ httpUrl }) => Transport.layer(fresh(chain).pipe(Transport.http(httpUrl)))),
+    AnvilNode.useSync((node) =>
+      Transport.layer(fresh(chain).pipe(Transport.http(node.httpUrl), noting(node))),
+    ),
   ).pipe(Layer.orDie);
 
 /** The same over a WebSocket, which pushes blocks and logs: {@link http} polls for them. */
@@ -221,7 +224,7 @@ export const webSocket = (
   chain: Chain.Chain = anvil,
 ): Layer.Layer<Transport.Transport | Transport.Subscriptions | Reader, never, AnvilNode> =>
   Layer.unwrap(
-    AnvilNode.useSync(({ wsUrl }) =>
-      Transport.layer(fresh(chain).pipe(Transport.webSocket(wsUrl))),
+    AnvilNode.useSync((node) =>
+      Transport.layer(fresh(chain).pipe(Transport.webSocket(node.wsUrl), noting(node))),
     ),
   ).pipe(Layer.orDie);
