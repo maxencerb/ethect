@@ -4,7 +4,7 @@ import type { BrowserContext, CDPSession, Page } from "playwright";
 import { Address, Tx } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
 import { Addresses, Devnet } from "@ethect/examples-devnet";
-import { appTest, expect, newContext } from "@ethect/examples-devnet/browser";
+import { appTest, expect, faster, newContext } from "@ethect/examples-devnet/browser";
 import { gasless } from "../contracts/deploy.ts";
 import { server } from "../dev/server.ts";
 
@@ -15,6 +15,8 @@ export interface Device {
   readonly page: Page;
   /** From now on the person does, or does not, show their finger. */
   readonly agrees: (yes: boolean) => Promise<void>;
+  /** From now on, time goes this many times faster in it. */
+  readonly faster: (times: number) => Promise<void>;
   readonly context: BrowserContext;
 }
 
@@ -61,7 +63,12 @@ export const test = appTest(fileURLToPath(new URL("..", import.meta.url)), {
     });
     const agrees = await withAuthenticator(page);
     await page.goto(url);
-    return { page, context, agrees: async (yes) => void (await agrees(yes)) };
+    return {
+      page,
+      context,
+      agrees: async (yes) => void (await agrees(yes)),
+      faster: (times) => faster(context, times),
+    };
   };
   return {
     app,

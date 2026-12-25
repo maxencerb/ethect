@@ -40,28 +40,27 @@ class Position extends Abi.Class<Position>("Position")({
 
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
 const maxWithdraw = Fn.view<[owner: _]>()("maxWithdraw", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 const ownerOf = Fn.view<[tokenId: _]>()("ownerOf", {
   inputs: [Abi.uint256],
-  output: Abi.address,
+  outputs: Abi.address,
   errors: [NonexistentToken],
 });
-const getReserves = Fn.view()("getReserves", {
-  inputs: [],
+const getReserves = Fn.view("getReserves", {
   outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112, blockTimestampLast: Abi.uint32 },
 });
 const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
-  output: Position,
+  outputs: Position,
 });
-const wrap = Fn.payable()("deposit", { inputs: [] });
-const version = Fn.pure()("version", { inputs: [], output: Abi.string });
+const wrap = Fn.payable("deposit");
+const version = Fn.pure("version", { outputs: Abi.string });
 
 /** What a read can fail with, beyond the errors of its function. */
 type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
@@ -94,6 +93,62 @@ describe("the types of Fn", () => {
     void (() => deposit(100n));
     // @ts-expect-error the names are one for each input
     void (() => Fn.view<[owner: _, spender: _]>()("balanceOf", { inputs: [Abi.address] }));
+  });
+
+  it("a function that takes nothing leaves its inputs out, on its own and in a contract", () => {
+    const wrap = Fn.payable("deposit");
+    expectTypeOf(wrap).toEqualTypeOf<Fn.Fn<"deposit", readonly [], void, never, "payable">>();
+    const { deposit, count } = Contract.make({
+      deposit: Fn.payable("deposit"),
+      count: Fn.view("count", { outputs: Abi.uint256, cache: { timeToLive: "Infinity" } }),
+    });
+    expectTypeOf(deposit).toEqualTypeOf(wrap);
+    expectTypeOf(count).toEqualTypeOf<Fn.Fn<"count", readonly [], bigint, never, "view">>();
+    // @ts-expect-error it takes nothing
+    void (() => count(1n));
+    // the call that names the inputs may name none
+    const named = Fn.payable();
+    expectTypeOf(named("deposit")).toEqualTypeOf(wrap);
+    // @ts-expect-error the names are those of inputs that are there
+    void (() => Fn.view<[owner: _]>()("balanceOf", { inputs: [] }));
+    // @ts-expect-error a definition is no list of types
+    void (() => Fn.view("balanceOf", [Abi.address]));
+  });
+
+  it("what a function returns is what its `outputs` say", () => {
+    type Returns<F> = F extends Fn.Fn<any, any, infer A, any, any, any> ? A : never;
+    const one = Fn.view("f", { outputs: Abi.uint256 });
+    const struct = Fn.view("f", { outputs: Abi.struct({ a: Abi.uint256 }) });
+    const named = Fn.view("f", { outputs: { a: Abi.uint256, b: Abi.bool } });
+    const listed = Fn.view("f", { outputs: [Abi.uint256, Abi.bool] });
+    const alone = Fn.view("f", { outputs: [Abi.uint256] });
+    expectTypeOf<Returns<typeof one>>().toEqualTypeOf<bigint>();
+    expectTypeOf<Returns<typeof struct>>().toEqualTypeOf<{ readonly a: bigint }>();
+    expectTypeOf<Returns<typeof named>>().toEqualTypeOf<{
+      readonly a: bigint;
+      readonly b: boolean;
+    }>();
+    expectTypeOf<Returns<typeof listed>>().toEqualTypeOf<readonly [bigint, boolean]>();
+    expectTypeOf<Returns<typeof alone>>().toEqualTypeOf<readonly [bigint]>();
+
+    const empty = Fn.view("f", { outputs: [] });
+    const nameless = Fn.view("f", { outputs: {} });
+    const absent = Fn.view("f", { outputs: undefined });
+    expectTypeOf<Returns<typeof empty>>().toEqualTypeOf<void>();
+    expectTypeOf<Returns<typeof nameless>>().toEqualTypeOf<void>();
+    expectTypeOf<Returns<typeof absent>>().toEqualTypeOf<void>();
+  });
+
+  it("`output` is refused by name, in a definition and in a variable", () => {
+    // @ts-expect-error It is `outputs`, for one value too
+    void (() => Fn.view("f", { output: Abi.uint256 }));
+    // @ts-expect-error It is `outputs`, for one value too
+    void (() => Fn.view<[owner: _]>()("f", { inputs: [Abi.address], output: Abi.uint256 }));
+    // @ts-expect-error It is `outputs`, for one value too
+    void (() => Contract.make({ f: Fn.view("f", { output: Abi.uint256 }) }));
+    const old = { inputs: [], output: Abi.uint256 } as const;
+    // @ts-expect-error It is `outputs`, for one value too
+    void (() => Fn.view("f", old));
   });
 
   it("a function's own name is its name, as it was written", () => {
@@ -310,18 +365,17 @@ describe("the types of Contract", () => {
     // a call, the result of a simulation or of a batch, would be `any` after it.
     const Token = Contract.make({
       mint: Fn.nonpayable<[to: _, value: _]>()("mint", { inputs: [Abi.address, Abi.uint256] }),
-      wrap: Fn.payable()("deposit", { inputs: [] }),
-      sync: Fn.view()("sync", { inputs: [] }),
-      pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], output: Abi.bool }),
-      getReserves: Fn.view()("getReserves", {
-        inputs: [],
+      wrap: Fn.payable("deposit"),
+      sync: Fn.view("sync"),
+      pay: Fn.payable<[to: _]>()("pay", { inputs: [Abi.address], outputs: Abi.bool }),
+      getReserves: Fn.view("getReserves", {
         outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 },
       }),
       supply: Fn.nonpayable<[assets: _]>()("supply", {
         inputs: [Abi.uint256],
         outputs: { assets: Abi.uint256, shares: Abi.uint256 },
       }),
-      position: Fn.view<[id: _]>()("position", { inputs: [Abi.bytes32], output: Position }),
+      position: Fn.view<[id: _]>()("position", { inputs: [Abi.bytes32], outputs: Position }),
       ExceededMaxDeposit,
     });
     expectTypeOf(Token.mint(user, 1n)).toEqualTypeOf<
@@ -372,7 +426,7 @@ describe("the types of Contract", () => {
   });
 
   it("a definition under then is under its kind and its signature: the record has no then", () => {
-    const then = Fn.view<[amount: _]>()("then", { inputs: [Abi.uint256], output: Abi.uint256 });
+    const then = Fn.view<[amount: _]>()("then", { inputs: [Abi.uint256], outputs: Abi.uint256 });
     // oxlint-disable-next-line unicorn/no-thenable
     const Odd = Contract.make({ then, ExceededMaxDeposit });
     expectTypeOf<keyof typeof Odd>().toEqualTypeOf<
@@ -668,6 +722,32 @@ describe("the types of Err", () => {
     void (() => new ExceededMaxDeposit({ receiver: user, assets: 1n }));
     // @ts-expect-error a field is named by a Solidity identifier
     void (() => Err.make("Broken", { 0: Abi.uint256 }));
+  });
+
+  it("an error or an event with no fields is its name, on its own and in a contract", () => {
+    const Paused = Err.make("Paused");
+    expectTypeOf(Paused).toEqualTypeOf<Err.Class<"Paused", {}>>();
+    expectTypeOf(new Paused()._tag).toEqualTypeOf<"Paused">();
+    const Ping = Ev.make("Ping");
+    const own = Contract.make({ Ping: Ev.make("Ping"), Paused: Err.make("Paused") });
+    expectTypeOf(own.Paused).toEqualTypeOf(Paused);
+    expectTypeOf(own.Ping).toEqualTypeOf(Ping);
+    expectTypeOf<Ev.Of<typeof Ping>["_tag"]>().toEqualTypeOf<"Ping">();
+    // @ts-expect-error one with fields is given their values
+    void (() => new ExceededMaxDeposit());
+  });
+
+  it("a class and its instance are written with the values the fields hold", () => {
+    const TooMuch = Err.make("TooMuch", { asked: Abi.uint256, to: Abi.address });
+    type Values = { readonly asked: bigint; readonly to: Address.Address };
+    expectTypeOf(TooMuch).toEqualTypeOf<Err.Class<"TooMuch", Values>>();
+    const { count } = Contract.make({ count: Fn.view("count"), TooMuch });
+    expectTypeOf(count).toEqualTypeOf<
+      Fn.Fn<"count", readonly [], void, Err.Instance<"TooMuch", Values>, "view">
+    >();
+    // a field named as the tag is not one of them
+    const Tagged = Err.make("Tagged", { _tag: Abi.uint8, code: Abi.uint8 });
+    expectTypeOf(Tagged).toEqualTypeOf<Err.Class<"Tagged", { readonly code: number }>>();
   });
 
   it("decoding gives one of the errors, or a plain revert", () => {

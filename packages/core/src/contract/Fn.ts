@@ -9,6 +9,7 @@ import { type Duration, type Effect, type Exit, Predicate } from "effect";
 import type * as Abi from "../abi/Abi.ts";
 import type * as Call from "../call/Call.ts";
 import { effectOf } from "../abi/codec/parameters.ts";
+import { isType } from "../abi/Type.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { ErrorOf, TypeOf, Values } from "../internal/abi.ts";
 import type { Matching, Named, Unnamed } from "../internal/names.ts";
@@ -177,26 +178,30 @@ export type RulesOf<F> =
     : never;
 
 /**
- * Defines a function of one mutability.
- *
- * The type argument names the inputs, in a tuple whose labels are the names
- * and whose types are not read: `Fn.view<[owner: _]>()(…)`. Without names, the
- * function takes the same arguments.
+ * A definition: the name, then what the function takes and returns. `Names` are those of its
+ * inputs.
  */
-type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unnamed>() => <
+type Define<M extends Mutability, Names extends ReadonlyArray<unknown>> = <
   const Name extends string,
-  const Inputs extends ReadonlyArray<Abi.Type<any, any>>,
-  Output extends Abi.Type<any, any> | undefined = undefined,
-  const Outputs extends Abi.Fields | undefined = undefined,
+  const Inputs extends ReadonlyArray<Abi.Type<any, any>> = readonly [],
+  const Outputs extends
+    | Abi.Type<any, any>
+    | ReadonlyArray<Abi.Type<any, any>>
+    | Abi.Fields
+    | undefined = readonly [],
   const Errors extends ReadonlyArray<Err.Any> = readonly [],
 >(
   name: Name,
-  definition: {
-    readonly inputs: Inputs & Matching<Values<Inputs>, Names>;
-    /** One returned value, a struct included. */
-    readonly output?: Output;
-    /** Several returned values, by name. */
+  definition?: {
+    /** The types of what it takes, in order. Left out, it takes nothing. */
+    readonly inputs?: Inputs & Matching<Values<Inputs>, Names>;
+    /**
+     * What it returns: a type for one value, a struct included. Several values are a record of
+     * types, or a list of them. Left out, it returns nothing.
+     */
     readonly outputs?: Outputs;
+    /** @deprecated It is `outputs`, for one value too. */
+    readonly output?: "It is `outputs`, for one value too";
     /** The custom errors the function can revert with. */
     readonly errors?: Errors;
     /**
@@ -205,11 +210,8 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
      */
     readonly cache?: M extends Reading
       ? Cache<
-          Returned<Output, Outputs>,
-          Failure<
-            InstanceType<Errors[number]>,
-            ErrorOf<readonly [...Inputs, Output]> | ErrorOf<Outputs>
-          >
+          Returned<Outputs>,
+          Failure<InstanceType<Errors[number]>, ErrorOf<Inputs> | Refusals<Outputs>>
         >
       : never;
     /**
@@ -220,48 +222,87 @@ type Definer<M extends Mutability> = <Names extends ReadonlyArray<unknown> = Unn
   },
 ) => Fn<
   Name,
-  Named<Values<Inputs>, Names>,
-  Returned<Output, Outputs>,
+  Taken<Inputs, Names>,
+  Returned<Outputs>,
   InstanceType<Errors[number]>,
   M,
-  ErrorOf<readonly [...Inputs, Output]> | ErrorOf<Outputs>
+  ErrorOf<Inputs> | Refusals<Outputs>
 >;
 
 /**
- * What a function returns: its `outputs` by name, the value of its `output`, or nothing.
+ * Defines a function of one mutability: `Fn.view("totalSupply", { outputs: Abi.uint256 })`.
+ *
+ * A call of its own first names the inputs, for whoever calls the function: a tuple whose labels
+ * are the names and whose types are not read, `Fn.view<[owner: _]>()("balanceOf", { … })`. The
+ * function takes the same arguments either way.
+ */
+interface Definer<M extends Mutability> extends Define<M, Unnamed> {
+  <Names extends ReadonlyArray<unknown> = Unnamed>(): Define<M, Names>;
+}
+
+/**
+ * What a function returns: the value of the one type its `outputs` are, else a value for each of a
+ * list or of a record. Nothing when there is none.
+ *
+ * A type is told first: a struct is one value, and a plain object of types is several, which
+ * Solidity encodes otherwise.
  *
  * It is read from what the definition says and from nothing else. A function written where a
  * type is expected, as an entry of `Contract.make({ … })`, is not given that type for what it
  * returns: one that returns nothing returns `void` there too.
  */
-type Returned<Output, Outputs> = Outputs extends Abi.Fields
-  ? TypeOf<Outputs>
-  : Output extends Abi.Type<infer A, any>
+type Returned<Outputs> =
+  Outputs extends Abi.Type<infer A, any>
     ? A
-    : void;
+    : [keyof Outputs] extends [never]
+      ? void
+      : Outputs extends readonly []
+        ? void
+        : Outputs extends ReadonlyArray<unknown>
+          ? Values<Outputs>
+          : TypeOf<Outputs>;
+
+/** What the types of your own among its `outputs` fail with. */
+type Refusals<Outputs> = Outputs extends Abi.Type<any, infer E> ? E : ErrorOf<Outputs>;
+
+/**
+ * What a function takes, under the names given. Read from what the definition says and from nothing
+ * else, as {@link Returned}: with no `inputs`, an entry of `Contract.make({ … })` takes nothing,
+ * and not whatever any function takes.
+ */
+type Taken<Inputs, Names extends ReadonlyArray<unknown>> = Inputs extends infer Types extends
+  ReadonlyArray<unknown>
+  ? Named<Values<Types>, Names>
+  : never;
 
 /** What a definer is given, whatever the types. */
 interface Written {
-  readonly inputs: ReadonlyArray<Abi.Type<any, any>>;
-  readonly output?: Abi.Type<any, any>;
-  readonly outputs?: Abi.Fields | undefined;
+  readonly inputs?: ReadonlyArray<Abi.Type<any, any>>;
+  readonly outputs?:
+    | Abi.Type<any, any>
+    | ReadonlyArray<Abi.Type<any, any>>
+    | Abi.Fields
+    | undefined;
   readonly errors?: ReadonlyArray<Err.Any>;
   readonly cache?: Cache<any, any> | undefined;
   readonly gas?: bigint | undefined;
 }
 
-/** What the function returns: several values by name, the one there is, or nothing. */
-const outputsOf = ({ output, outputs }: Written): Internal.Outputs =>
-  outputs !== undefined
-    ? Internal.several(outputs)
-    : output !== undefined
-      ? Internal.one(output)
-      : Internal.nothing;
+const isList = (outputs: object): outputs is ReadonlyArray<Abi.Type<any, any>> =>
+  Array.isArray(outputs);
 
-const definer = <M extends Mutability>(mutability: M): Definer<M> =>
-  (() => (name: string, written: Written) =>
+/** What the function returns: nothing, the one value there is, several by place or by name. */
+const outputsOf = ({ outputs = [] }: Written): Internal.Outputs =>
+  isType(outputs)
+    ? Internal.one(outputs)
+    : isList(outputs)
+      ? Internal.listed(outputs)
+      : Internal.several(outputs);
+
+const definer = <M extends Mutability>(mutability: M): Definer<M> => {
+  const make = (name: string, written: Written = {}) =>
     define(mutability, name, {
-      inputs: written.inputs,
+      inputs: written.inputs ?? [],
       outputs: outputsOf(written),
       errors: written.errors ?? [],
       // a gas of 0 weighs nothing: as none
@@ -269,7 +310,11 @@ const definer = <M extends Mutability>(mutability: M): Definer<M> =>
         written.cache || written.gas
           ? Object.freeze({ cache: written.cache, gas: written.gas, errors: written.errors ?? [] })
           : undefined,
-    })) as Definer<M>;
+    });
+  // with no name, it is the names of the inputs that were given, and they are types
+  return ((name?: string, written?: Written) =>
+    name === undefined ? make : make(name, written)) as Definer<M>;
+};
 
 /** Defines a function that reads nothing of the chain. Its data is read, as a `view`'s. */
 export const pure: Definer<"pure"> = definer("pure");

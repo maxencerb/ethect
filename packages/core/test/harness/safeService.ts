@@ -3,8 +3,8 @@
  * codes are those of its published API description (0.14.1). It hashes what it is given and
  * recovers who signed by itself, with viem: it takes nothing of this library as true.
  */
-import { Effect, Layer } from "effect";
-import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
+import { Effect } from "effect";
+import * as MockFetch from "./mockFetch.ts";
 import {
   concat,
   getAddress,
@@ -196,28 +196,19 @@ export const make = (owners: ReadonlyArray<string>, options: Options = {}) => {
     return json(201, added);
   };
 
-  const layer = Layer.succeed(HttpClient.HttpClient)(
-    HttpClient.make((request, url) => {
-      const { body, headers, method } = request;
-      const sent = "body" in body ? new TextDecoder().decode(body.body as Uint8Array) : undefined;
-      const one: Received = {
-        method,
-        path: `${url.origin}${url.pathname}${url.search}`,
-        headers,
-        body: sent === undefined ? undefined : JSON.parse(sent),
-      };
-      const index = received.push(one) - 1;
-      const scripted = options.before?.(one, index);
-      const failure = new HttpClientError.HttpClientError({
-        reason: new HttpClientError.TransportError({ request, cause: new Error("No answer") }),
-      });
-      if (scripted === "nothing") return Effect.fail(failure);
-      if (scripted === "never") return Effect.never;
-      return Effect.map(
-        scripted === undefined ? Effect.promise(() => answer(one)) : Effect.succeed(scripted),
-        (response) => HttpClientResponse.fromWeb(request, response),
-      );
-    }),
-  );
+  const layer = MockFetch.make((request) => {
+    const { origin, pathname, search } = new URL(request.url);
+    const one: Received = {
+      method: request.init.method ?? "GET",
+      path: `${origin}${pathname}${search}`,
+      headers: request.headers,
+      body: request.body === "" ? undefined : JSON.parse(request.body),
+    };
+    const index = received.push(one) - 1;
+    const scripted = options.before?.(one, index);
+    if (scripted === "nothing") return Effect.fail(new Error("No answer"));
+    if (scripted === "never") return Effect.never;
+    return scripted === undefined ? Effect.promise(() => answer(one)) : Effect.succeed(scripted);
+  });
   return { received, kept, layer };
 };

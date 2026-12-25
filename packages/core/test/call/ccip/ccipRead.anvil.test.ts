@@ -1,6 +1,5 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Result } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { createPublicClient, http } from "viem";
 import {
   Abi,
@@ -26,8 +25,7 @@ import { get, GOLD, honest, json, prices, Prices, serve, signed, SILVER } from "
 // this machine, and `fetch`.
 
 /** `Call.ccipRead` over the reader in context, for the hosts named, with the client `fetch` is. */
-const reads = (hosts: ReadonlyArray<string>) =>
-  Call.ccipRead({ hosts }).pipe(Layer.provide(FetchHttpClient.layer));
+const reads = (hosts: ReadonlyArray<string>) => Call.ccipRead({ hosts });
 
 /** The reader in context with a `callMany`, which writes down how many calls it was given. */
 const many = (sizes: Array<number> = []) =>
@@ -256,7 +254,7 @@ anvil("the hosts Call.ccipRead asks", (it) => {
     Effect.gen(function* () {
       const gateway = yield* serve(honest);
       const { contract } = yield* prices(get(gateway.url));
-      const any = Call.ccipRead().pipe(Layer.provide(FetchHttpClient.layer));
+      const any = Call.ccipRead();
       const error = yield* failure(contract.priceOf(GOLD).pipe(Effect.provide(any)));
       assert.strictEqual(
         error.message,

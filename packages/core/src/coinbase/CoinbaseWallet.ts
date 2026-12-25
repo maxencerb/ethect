@@ -12,7 +12,6 @@
  * ```
  */
 import { Context, type Duration, Effect, Layer, Stream } from "effect";
-import type { HttpClient } from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "../chain/Chain.ts";
 import { inApp } from "../internal/coinbaseApp.ts";
@@ -88,7 +87,7 @@ export class CoinbaseWallet extends Context.Service<
  */
 export const onPopup = (
   options: Options,
-): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore | HttpClient> =>
+): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore> =>
   Layer.effect(CoinbaseWallet)(
     Effect.gen(function* () {
       const { chains, loadTimeout = "30 seconds", metadata } = options;
@@ -123,9 +122,7 @@ export const onPopup = (
  * Over a popup of this browser. Nothing opens until a request needs the person: then
  * `window.open` comes first, so that a request made in a click is let through.
  */
-export const layer = (
-  options: Options,
-): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient> =>
+export const layer = (options: Options): Layer.Layer<CoinbaseWallet, never, KeyValueStore> =>
   Layer.provide(onPopup(options), Popup.browser);
 
 /**

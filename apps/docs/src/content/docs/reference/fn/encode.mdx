@@ -8,14 +8,14 @@ arguments.
 
 ## Usage
 
-```ts {14}
+```ts
 import { Effect } from "effect";
 import { Abi, Address, Fn, type _ } from "@ethect/core";
 
 // function deposit(uint256 assets, address receiver) returns (uint256)
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 const RECEIVER = Address.makeUnsafe(
@@ -37,7 +37,7 @@ calldata to another: it asks no node, and a program that uses it alone ships no 
 
 A failure is a value. It names the function, the argument and why.
 
-```ts {10}
+```ts
 import { Effect } from "effect";
 import { Abi, Fn, type Address, type _ } from "@ethect/core";
 
@@ -72,10 +72,10 @@ its arguments picked.
 
 A payable function takes no `{ value }`: the value of a call is not in its calldata.
 
-```ts {4}
+```ts
 import { Fn } from "@ethect/core";
 
-const deposit = Fn.payable()("deposit", { inputs: [] });
+const deposit = Fn.payable("deposit");
 const data = Fn.encode(deposit()); // "0xd0e30db0": the selector alone
 // @ts-expect-error a value is not an argument: it is the call's
 const wrong = () => Fn.encode(deposit({ value: 1n }));

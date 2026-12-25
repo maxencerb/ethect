@@ -61,7 +61,9 @@ describe("the page", () => {
     await expect(page.getByText("These amounts may be old")).toBeVisible();
     await expect(usdc).toBeVisible();
   });
+});
 
+describe.runIf(process.env["NIGHT"])("the page, at night", () => {
   test("reads by itself when what the server sent cannot be read", async ({ page }) => {
     await page.route("**/?of=alice.eth", async (route) => {
       const response = await route.fetch();

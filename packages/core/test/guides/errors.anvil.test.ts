@@ -127,7 +127,10 @@ anvil("guides/errors", (it) => {
       assert.strictEqual((yield* holding(nft, alice))?.units, 1n);
       const cause = yield* Effect.flip(Effect.sandbox(symbolOf(broken)));
       const [title, read, mine] = Cause.pretty(cause).split("\n");
-      assert.strictEqual(title, `RevertUnknown: symbol() at ${broken} reverted without data`);
+      assert.strictEqual(
+        title,
+        `RevertUnknown: symbol() at ${broken} reverted without data: there may be no such function there`,
+      );
       assert.strictEqual(read?.trim(), `at symbol() (${broken})`);
       assert.match(mine ?? "", /at symbolOf \(.*errors\.anvil\.test\.ts/);
       const error = yield* Effect.flip(symbolOf(broken));
