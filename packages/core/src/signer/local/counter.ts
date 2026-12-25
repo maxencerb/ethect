@@ -1,43 +1,33 @@
 /**
  * The nonce counters of the signers that sign here: one per transport, chain and account.
  *
+ * What a counter guarantees, whatever the node answers and wherever a send is cut:
+ *
+ *  1. Two sends never have the same nonce, unless a program chose it for both.
+ *  2. At one nonce, one send at a time is on its way: what is there is looked at when its turn comes.
+ *  3. The next nonce is the lowest one given back, or else the first above all that is known of: the
+ *     node's count with what is pending, what was sent and is not over, what a send has, and what a
+ *     wait saw mined.
+ *  4. The node's count is read once, and again when something puts the counter in doubt.
+ *  5. A nonce is given back when nothing was sent at it, and by whoever has it last.
+ *  6. The bytes of an accepted transaction are kept until it is over, to send them again if the node
+ *     forgets it: once it is mined, for 64 nonces more, since a reorg takes blocks back.
+ *  7. They are forgotten from the moment the program may sign the payment again: another one is
+ *     mined there, it reverted, it is lost, or something is sent in its place.
+ *  8. What was cut once it left, and before the node answered, is never sent again: the program has no
+ *     pending of it. Its nonce is nobody's until the node says that it has not got it, once it had 3
+ *     seconds to arrive. While the node does not say, a send goes only at a nonce its program set.
+ *  9. Nothing replaces a transaction where something was mined once, where something else was sent
+ *     since, or where another send has the nonce.
+ * 10. A transaction in which the account authorizes (EIP-7702) has the nonces after its own too: they
+ *     are nobody else's until it is over, or another one takes its place.
+ *
  * ```text
- * the next nonce       above all of these:
- *   the count          eth_getTransactionCount(account, "pending"): read once, then when something
- *                      puts the counter in doubt, and at each look of look.ts
- *   what is kept       the last transaction a node accepted at each nonce, until it is over
- *   what is on its way, or handed out to a send that is not over
- *   what was cut       whether the node has it is asked with the next count
- *   the floor          a wait saw a transaction mined below it, or the node said so
- *
- * one send at a time at a nonce, whoever chose it: what is kept there is looked at when its turn
- * comes. Of two that cross, a node may take either
- *
- * it may go back       to a nonce nothing of ours is at. What was sent there is over, or was
- *                      another program's, and only one of the two can be mined
- *
- * what is kept at a nonce, once a wait or the node says what became of it
- *   it is mined        it stays, 64 nonces deep below what is mined: a reorg takes blocks back
- *   another one is     it is forgotten
- *   it reverted        the same: the program was told that it is over, and may have signed again
- *   it is lost         the same, and its nonce is given back: the next one sent takes it
- *   replaced here      before the new one leaves
- *
- * what was cut         by a timeout, a race or a scope that closes, once it left and before the node
- *                      answered: the program has no pending, and may sign the payment again. These
- *                      bytes are never sent again. Accepted, it is kept as above, cut or not.
- *                      eth_getTransactionByHash, at each read of a count that is not past it:
- *   there              its nonces are nobody else's
- *   not there          they are given back, once it had 3 seconds to arrive
+ * is it there?         eth_getTransactionByHash of what was cut, with each count that is not past it
+ *   yes                its nonces are nobody else's
+ *   no                 they are given back
  *   no answer          the count is not known either
  * ```
- *
- * A transaction in which the account authorizes (EIP-7702) takes several nonces: its own, and the
- * ones after it. They are nobody else's until it is over, or another one takes its place. What was
- * sent at one of them stays kept there: it is mined if that one never is.
- *
- * A nonce is given back by whoever has it last: a send that has it, or is on its way there, what is
- * kept there, one that authorizes there, or what was cut there.
  */
 import { Effect, Exit, Option, Predicate, Semaphore } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";

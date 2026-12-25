@@ -303,6 +303,20 @@ describe("the nonces of a transaction that authorizes", () => {
     }).pipe(Effect.provideService(Transport.Transport, node));
   });
 
+  it.effect("are free from what is mined on, when it was cut and the node counts late", () =>
+    five(
+      (counter) =>
+        Effect.gen(function* () {
+          yield* cut((sending) => Counter.at(counter, 5, sending, 3));
+          // a wait saw something else mined at 5, and the node asked next still counts 5
+          Counter.mined(counter, 5);
+          yield* TestClock.adjust("4 seconds");
+          assert.deepStrictEqual([yield* take(counter), yield* take(counter)], [6, 7]);
+        }),
+      { shows: false },
+    ),
+  );
+
   it.effect("are used by its authorizations once it is mined, and not only its own", () =>
     five((counter) =>
       Effect.gen(function* () {
@@ -586,6 +600,16 @@ describe("what a node may have at a nonce, once something else is sent there", (
       Effect.gen(function* () {
         const at = Number.NEGATIVE_INFINITY;
         yield* Counter.at(counter, 5, () => Effect.succeed({ ...first, at }));
+        yield* accepted(counter, 5, 1, hashOf("bb"));
+        assert.deepStrictEqual(Counter.hashesAt(counter, 5), [hashOf("aa"), hashOf("bb")]);
+      }),
+    ),
+  );
+
+  it.effect("is either one too, when a relay did not say that it took the first one", () =>
+    five((counter) =>
+      Effect.gen(function* () {
+        yield* accepted(counter, 5);
         yield* accepted(counter, 5, 1, hashOf("bb"));
         assert.deepStrictEqual(Counter.hashesAt(counter, 5), [hashOf("aa"), hashOf("bb")]);
       }),
