@@ -123,8 +123,11 @@ its host. A node that repeats the key alone still shows the key of a plain one.
 [`webSocketFromEnv`](#websocketfromenv) reads it from the environment.
 
 This holds for the failures of calls and of subscriptions, read with `subscribe` or with
-[`opened`](/reference/transport/#opened). The `message` of a socket failure never names the
-URL, secret or not.
+[`opened`](/reference/transport/#opened).
+
+A user and a password in the URL, `wss://user:password@rpc.example.com`, are sent as the
+`Authorization` header on Node, Bun and Deno. A browser takes no header here: it gets the URL as it
+is, and does what it does with one. So does a constructor of your own.
 
 An absent URL is refused by the types. One typed `any`, as Vite types its variables, fails the
 layer with `TransportUnknownChain`, as one with no `wss://` or `ws://` does. A chain has no
@@ -206,6 +209,8 @@ Effect has a service of the same name, `Socket.WebSocketConstructor`. ethect doe
 - **A failed attempt, or a connection that ended within 5 seconds of opening, is paced** by
   the `reconnect` schedule: the first pause is 500 ms by default. Until the next connection
   opens, calls fail at once with `Unreachable`.
+- **The server says why it closes.** Its code and its words are in the message: `The socket closed
+  before the node answered: closed with 1008: rate limited`.
 - **A URL the socket cannot use fails calls too.** Every call over
   `Transport.webSocket("not a url")` fails with `Unreachable`.
 - **Subscriptions survive a reconnection.** Each one is issued again on the new connection,
@@ -232,7 +237,7 @@ Effect has a service of the same name, `Socket.WebSocketConstructor`. ethect doe
 
 | Error | Reason | When |
 | --- | --- | --- |
-| `TransportError` | `Unreachable` | the connection cannot be opened, the last one ended within 5 seconds of opening and the next is not open yet, or the reconnect schedule has ended |
+| `TransportError` | `Unreachable` | the connection cannot be opened, for the reason in the message where the platform gives one, the last one ended within 5 seconds of opening and the next is not open yet, or the reconnect schedule has ended |
 | `TransportError` | `ConnectionLost` | the connection closed while the call was in flight, or the keep-alive went unanswered |
 | `TransportError` | `Timeout` | the node did not answer the call in time |
 | `TransportError` | `Closed` | the layer was released while the call was in flight, or before it |
