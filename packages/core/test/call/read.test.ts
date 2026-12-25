@@ -171,7 +171,12 @@ describe("a read: the request it builds", () => {
 
   it.effect("says which state of the chain a call reads, when the call says it", () =>
     Effect.gen(function* () {
-      const state = { _tag: "balance", account: alice } as const;
+      const reads: Call.State["reads"] = {
+        plain: () => Effect.succeed("0x"),
+        beside: () => Effect.succeed([]),
+        overridden: () => Effect.die("no override"),
+      };
+      const state: Call.State = { _tag: "balance", account: alice, reads };
       const ofState = { to: balanceOf.to, data: balanceOf.data, state };
       const request = yield* requestOf(ofState, { block: 5n });
       assert.deepStrictEqual(request, { to: TOKEN, data, block: 5n, batch: true, state });

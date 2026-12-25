@@ -35,10 +35,10 @@ export const unreached = (error: Failure): error is Transport.Error =>
   (silent.has(error.reason._tag) || refusesAll(error));
 
 /**
- * Why the node runs no call at `block`, however small, or nothing when it runs one: it does not
- * have the state of that block, has counted enough requests for the day, or knows no `eth_call`.
- * Asked with the smallest call there is, after a larger one failed: what would be halved for
- * nothing is not, and what is learnt of the node from a failure is learnt from one that says it.
+ * What the node says of the smallest call there is, a getter of the aggregator, when it refuses it
+ * at `block`: it does not have the state of that block, has counted enough requests for the day, or
+ * may not call that contract. Asked after a larger call failed: what is learnt of the node from a
+ * failure is learnt where it runs a small one.
  */
 export const refusalAt = (
   address: Address.Address,

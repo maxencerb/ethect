@@ -438,6 +438,28 @@ describe("the servers of a Call.ccipRead", () => {
   );
 });
 
+describe("a lookup that is followed", () => {
+  it.effect("is answered to the contract at the block of the read, under its options", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => FakeHttp.json({ data: "0x12" }));
+      const requests: Array<Call.Request> = [];
+      const answer = (request: Call.Request) => {
+        requests.push(request);
+        return asking("https://gateway.test/{data}")(request);
+      };
+      const from = at(9);
+      yield* raw(at(1)).pipe(Call.block(5n), Call.from(from), reads(answer, http));
+      assert.deepStrictEqual(
+        requests.map((request) => [isCallback(request), request.block, request.from]),
+        [
+          [false, 5n, from],
+          [true, 5n, from],
+        ],
+      );
+    }),
+  );
+});
+
 describe("a lookup that is not one to follow", () => {
   it.effect("is the fifth in a row, and one in the name of another contract", () =>
     Effect.gen(function* () {

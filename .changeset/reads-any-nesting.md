@@ -20,4 +20,6 @@ Call.all(
 );
 ```
 
-`Call.Calls` is what it takes. `Call.Answers`, `Call.Outcomes` and `Call.Failures` say what it gives and fails with, for a function of your own over any calls. What the types refuse, and a cast let through, dies with a message that says where it is.
+`Call.Calls` is what it takes. `Call.Answers`, `Call.Outcomes` and `Call.Failures` say what it gives and fails with, for a function of your own over any calls. Given bare, `Effect.flatMap(Call.all)` keeps its types.
+
+What the types refuse, and a cast let through, dies with a message that says where it is.

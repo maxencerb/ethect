@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   Cause,
+  Clock,
   Deferred,
   Duration,
   Effect,
@@ -295,6 +296,8 @@ describe("a group", () => {
           at({ blockHash }),
           // a node checks one, and not the other
           at({ blockHash, requireCanonical: true }),
+          // as each is sent: a node may take a number and no object
+          at({ blockNumber: 6n }),
           at({ blockNumber: 6n }),
           at(6n),
         ],
@@ -306,6 +309,7 @@ describe("a group", () => {
           [{ blockHash }, 2],
           [{ blockHash, requireCanonical: true }, 2],
           [{ blockNumber: "0x6" }, 2],
+          ["0x6", 2],
         ],
       );
     }),
@@ -682,12 +686,115 @@ describe("a group too large, or that fails", () => {
         });
         const read = Call.all(reads(400)).pipe(node.provide);
         assert.strictEqual(yield* Effect.flip(read), refused);
-        // the group, the number of the block, and one call: halving would send 797
-        assert.deepStrictEqual(methodsOf(node), ["eth_call", "eth_blockNumber", "eth_call"]);
+        // the group, the number of the block, the smallest call and one read: halving would send 797
+        assert.deepStrictEqual(methodsOf(node), [
+          "eth_call",
+          "eth_blockNumber",
+          "eth_call",
+          "eth_call",
+        ]);
         // at a block named, its number is not asked
         yield* Effect.flip(Call.all(reads(400), { block: 5n }).pipe(node.provide));
-        assert.deepStrictEqual(methodsOf(node, 3), ["eth_call", "eth_call"]);
+        assert.deepStrictEqual(methodsOf(node, 4), ["eth_call", "eth_call", "eth_call"]);
       }
+    }),
+  );
+
+  it.effect("is not halved when each refusal has an id of its own", () =>
+    Effect.gen(function* () {
+      let count = 0;
+      const node = FakeNode.make({
+        before: () => {
+          const id = `req_${++count}a${count}`;
+          return Effect.fail(RpcError.fromWire({ code: -32000, message: `no state here (${id})` }));
+        },
+      });
+      yield* Effect.flip(Call.all(reads(400), { block: 5n }).pipe(node.provide));
+      assert.lengthOf(node.requests, 3);
+    }),
+  );
+
+  /** A request to the aggregator, whatever it asks. */
+  const toMulticall3 = (method: string, params: ReadonlyArray<unknown>) =>
+    method === "eth_call" && (params[0] as { to: string }).to.toLowerCase() === MULTICALL3;
+
+  it.effect("is halved for a key that may read the contracts and not Multicall3", () =>
+    Effect.gen(function* () {
+      const error = { code: -32002, message: "rejected due to project ID settings" };
+      for (const deployed of [true, false]) {
+        const node = FakeNode.make({
+          deployed,
+          before: (method, params) =>
+            toMulticall3(method, params) ? Effect.fail(RpcError.fromWire(error)) : Effect.void,
+        });
+        assert.deepStrictEqual(yield* Call.all(reads(5)).pipe(node.provide), upTo(5));
+        // a value of the chain among them, first: its method is not what tells
+        const read = Call.all([Call.blockNumber, ...reads(2)]).pipe(node.provide);
+        assert.deepStrictEqual(yield* read, [9n, 0n, 1n]);
+      }
+    }),
+  );
+
+  it.effect("is halved when the smallest call meets a node that is a block late", () =>
+    Effect.gen(function* () {
+      const late = RpcError.fromWire({ code: -32000, message: "header not found" });
+      // the piece failed for its size, and the two calls after it for the node they met
+      let met = 0;
+      const node = FakeNode.make({
+        maxCalls: 2,
+        before: (_, params) => (params[1] === "0x9" && met++ < 1 ? Effect.fail(late) : Effect.void),
+      });
+      assert.deepStrictEqual(yield* Call.all(reads(8)).pipe(node.provide), upTo(8));
+      // refused as the piece was, and the read alone meets another node
+      let refused = 0;
+      const other = FakeNode.make({
+        before: () => (refused++ < 2 ? Effect.fail(late) : Effect.void),
+      });
+      const named = Call.all(reads(8), { block: 9n }).pipe(other.provide);
+      assert.deepStrictEqual(yield* named, upTo(8));
+    }),
+  );
+
+  it.effect("takes a revert of the smallest call for an answer", () =>
+    Effect.gen(function* () {
+      const reverts = RpcError.fromWire({ code: 3, message: "execution reverted", data: "0x" });
+      const node = FakeNode.make({
+        deployed: false,
+        overrides: "refused",
+        // an aggregator that has no `getChainId()`
+        before: (_, params) =>
+          (params[0] as { data?: string } | undefined)?.data === "0x3408e470"
+            ? Effect.fail(reverts)
+            : Effect.void,
+      });
+      const twice = Effect.all([Call.all(reads(3)), Call.all(reads(3))]);
+      assert.deepStrictEqual(yield* twice.pipe(node.provide), [upTo(3), upTo(3)]);
+      // the node is known to refuse overrides: the second group does not try one again
+      const second = callsOf(node).slice(-3);
+      assert.deepStrictEqual(
+        second.map(({ calls, placed }) => [calls, placed]),
+        Array.from({ length: 3 }, () => [undefined, false]),
+      );
+      assert.lengthOf(callsOf(node), 10);
+    }),
+  );
+
+  it.effect("does not take a node that is a block late for one that refuses overrides", () =>
+    Effect.gen(function* () {
+      const late = RpcError.fromWire({ code: -32000, message: "header not found" });
+      let met = 0;
+      const node = FakeNode.make({
+        deployed: false,
+        // the aggregate that places Multicall3, the smallest that does, and the smallest call
+        before: () => ([2, 3, 4].includes(++met) ? Effect.fail(late) : Effect.void),
+      });
+      const twice = Effect.all([
+        Call.all(reads(3), { block: 9n }),
+        Call.all(reads(3), { block: 9n }),
+      ]);
+      assert.deepStrictEqual(yield* twice.pipe(node.provide), [upTo(3), upTo(3)]);
+      const last = callsOf(node).at(-1);
+      assert.deepStrictEqual([last?.placed, last?.calls?.length], [true, 3]);
     }),
   );
 
@@ -1051,6 +1158,21 @@ describe("the state of the chain, in a group", () => {
       assert.strictEqual(node.count("eth_getCode"), 2);
       yield* reads.pipe(node.provide);
       assert.strictEqual(node.count("eth_getCode"), 2);
+    }),
+  );
+
+  it.effect("is told from a call of the same bytes, whichever is first", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ arbos: true });
+      const seen = seenByMulticall3("getBlockNumber");
+      const both = Effect.all([
+        Call.all([seen, Call.blockNumber]),
+        Call.all([Call.blockNumber, seen]),
+      ]);
+      assert.deepStrictEqual(yield* both.pipe(node.provide), [
+        [1009n, 9n],
+        [9n, 1009n],
+      ]);
     }),
   );
 
@@ -1571,6 +1693,50 @@ describe("the requests of a group", () => {
 });
 
 describe("a caller that gives up", () => {
+  it.effect("holds no clock for a window that nobody waits in any more", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const windowed = <A, E>(read: Effect.Effect<A, E, Call.Reader | Transport.Transport>) =>
+        read.pipe(Effect.provide(layer), node.provide);
+      const layer = Call.batching({ window: "10 seconds" });
+      const slept: Array<string> = [];
+      const clock = yield* Clock.Clock;
+      const counting = Object.assign(Object.create(clock) as Clock.Clock, {
+        sleep: () =>
+          Effect.never.pipe(
+            Effect.onInterrupt(() => Effect.sync(() => void slept.push("stopped"))),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const one = yield* Effect.forkChild(echo(1n).at(TOKEN));
+        const two = yield* Effect.forkChild(echo(2n).at(TOKEN));
+        yield* settle;
+        yield* Fiber.interrupt(one);
+        assert.deepStrictEqual(slept, []);
+        yield* Fiber.interrupt(two);
+      }).pipe(Effect.provideService(Clock.Clock, counting), windowed);
+      yield* settle;
+      assert.deepStrictEqual(slept, ["stopped"]);
+      assert.lengthOf(node.requests, 0);
+    }),
+  );
+
+  it.effect("leaves no window behind: a read after it waits for a whole one", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      yield* Effect.gen(function* () {
+        const given = yield* Effect.forkChild(echo(1n).at(TOKEN));
+        yield* TestClock.adjust("6 millis");
+        yield* Fiber.interrupt(given);
+        const read = yield* Effect.forkChild(echo(2n).at(TOKEN));
+        yield* TestClock.adjust("6 millis");
+        assert.lengthOf(node.requests, 0);
+        yield* TestClock.adjust("4 millis");
+        assert.strictEqual(yield* Fiber.join(read), 2n);
+      }).pipe(Effect.provide(Call.batching({ window: "10 millis" })), node.provide);
+    }),
+  );
+
   /** Reads that wait 5 ms for each other: what a caller gives up on is still waiting. */
   const windowed = Effect.provide(Call.batching({ window: "5 millis" }));
 

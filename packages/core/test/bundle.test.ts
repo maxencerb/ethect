@@ -903,6 +903,27 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.include(await program("Transport.layer(mainnet)"), `"aggregate3"`);
   });
 
+  it("a program ships what reads the state of the chain when it reads some, and only then", async () => {
+    const program = (reads: string, layer: string) =>
+      bundled(
+        `import { Effect, Layer } from "effect";
+         import { Call, Erc20, Transport } from ${entry("index")};
+         import { mainnet } from ${entry("chains")};
+         const token = Erc20("0x0000000000000000000000000000000000000001");
+         Effect.runFork(Call.all([${reads}]).pipe(Effect.provide(${layer})));`,
+      );
+    // the contract that holds the hashes of the last blocks
+    const history = "0x0000f90827f1c53a10cb7a02335b175320002935";
+    const batching = "Transport.layer(mainnet)";
+    assert.notInclude(await program("token.decimals()", batching), history);
+    assert.include(await program("token.decimals(), Call.blockNumber", batching), history);
+    // alone, it brings no multicall
+    const direct = "Layer.merge(Transport.bare(mainnet), Call.direct)";
+    const alone = await program("Call.blockNumber", direct);
+    assert.include(alone, "eth_blockNumber");
+    assert.notInclude(alone, `"aggregate3"`);
+  });
+
   it("a program on the transport alone ships no reader", async () => {
     const program = (layer: string) =>
       bundled(

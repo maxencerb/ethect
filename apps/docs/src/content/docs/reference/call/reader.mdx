@@ -235,7 +235,10 @@ has no `read`, and is not a `Call.Reader`.
 | `stateOverride`, `blockOverride` | optional | the overrides, when the read set them |
 | `batch` | `boolean` | whether the read may share a request with others. `false` with `from`, `gas` or an override, and with `Call.unbatched` |
 | `weight` | optional | the most gas the call takes, as its function says with [`gas`](/reference/fn/view/#definitiongas-optional): what the reader that batches counts against `maxGas`. Never sent |
-| `state` | optional | set for a call that reads the state of the chain itself, such as its block number: a reader may answer it with a plain method |
+| `state` | `Call.State`, optional | set for a call that reads the state of the chain itself, such as its block number: which one, by its `_tag`, and what reads it |
+
+`state.reads.plain(state, block)` is the plain method that gives that state, as the word a contract
+returns for it. The call brings it: a program that reads no state ships none of it.
 
 ## Behavior
 

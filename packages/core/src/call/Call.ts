@@ -23,6 +23,7 @@ import { Read as Bound } from "../contract/internal/bound.ts";
 import { merge } from "../internal/merge.ts";
 import { Options } from "./read.ts";
 import { Reader as reader } from "./Reader.ts";
+import type { StateReads } from "./stateReads.ts";
 
 export type { How } from "./complete.ts";
 
@@ -284,11 +285,19 @@ export interface Request {
    */
   readonly weight?: bigint;
   /** Set for `Call.blockNumber` and its kind: lets a reader use the plain `eth_` method. */
-  readonly state?:
-    | { readonly _tag: "blockNumber" | "timestamp" | "chainId" | "baseFee" | "gasLimit" }
-    | { readonly _tag: "balance"; readonly account: Address.Address }
-    | { readonly _tag: "blockHash"; readonly block: bigint };
+  readonly state?: State;
 }
+
+/**
+ * What a read of the state of the chain reads, and `reads`, what reads it:
+ * `state.reads.plain(state, block)` is the plain `eth_` method. The call brings it, so that a
+ * program that reads no state ships none of it.
+ */
+export type State = { readonly reads: StateReads } & (
+  | { readonly _tag: "blockNumber" | "timestamp" | "chainId" | "baseFee" | "gasLimit" }
+  | { readonly _tag: "balance"; readonly account: Address.Address }
+  | { readonly _tag: "blockHash"; readonly block: bigint }
+);
 
 /**
  * What reads calls: how a request reaches the node, and the read of a call. A layer gives it:
