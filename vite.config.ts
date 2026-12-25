@@ -30,6 +30,14 @@ export default defineConfig({
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
     rules: { "vite-plus/prefer-vite-plus-imports": "error" },
     options: { typeAware: true, typeCheck: true },
+    overrides: [
+      {
+        // `void (() => vault.deposit("1"))` types an expression that must not run. This rule takes
+        // the `void` away, and `no-unused-expressions` then reports what is left.
+        files: ["**/test/**"],
+        rules: { "typescript/no-meaningless-void-operator": "off" },
+      },
+    ],
     // The docs app is an Astro site: `astro check` types it (`vp run @ethect/docs#typecheck`).
     // The fixtures of `packages/type-tests` use the built package, which does not exist before
     // a build: `vp run typecheck:checkers` checks them, under every type checker.
