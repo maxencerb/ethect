@@ -78,6 +78,23 @@ describe("names nobody wrote", () => {
     assert.deepStrictEqual(wrong, []);
   });
 
+  // Most names are written with these, and are read without the tables.
+  it("every short name of plain characters: the same answer as the reference", () => {
+    const letters = ["a", "Z", "0", "-", "."];
+    let names = [""];
+    const wrong: Array<string> = [];
+    for (let length = 1; length <= 6; length++) {
+      names = names.flatMap((name) => letters.map((letter) => name + letter));
+      wrong.push(...names.filter((name) => !agrees(name)));
+    }
+    for (let code = 0; code < 0x80; code++) {
+      const character = String.fromCharCode(code);
+      const around = [character, `a${character}`, `${character}b`, `a.b${character}c.eth`];
+      wrong.push(...around.filter((name) => !agrees(name)));
+    }
+    assert.deepStrictEqual(wrong, []);
+  });
+
   // At night 2.2 million names through both: eight seconds on a laptop. By day one code point in
   // 97, a prime, so that no script or block is always missed the same way.
   it(

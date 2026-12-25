@@ -243,6 +243,14 @@ const normalizeLabel = (input: ReadonlyArray<number>): Result.Result<Array<numbe
   });
 
 /**
+ * A name of letters, digits and hyphens of ASCII: its normal form is itself in lowercase, but for
+ * a label that starts as `xn--` does. Most names are, and this one answer needs no table: reading
+ * the tables takes a tenth of a second the first time, and more on a phone.
+ */
+const PLAIN = /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*$/;
+const EXTENSION = /(?:^|\.)[^.]{2}--/;
+
+/**
  * The normalised form of a name, or the reason it has none, as the reference
  * implementation words it: `underscore allowed only at start`, after
  * `Invalid label "a_b": ` when the name has several labels. It never throws.
@@ -250,6 +258,7 @@ const normalizeLabel = (input: ReadonlyArray<number>): Result.Result<Array<numbe
  */
 export const normalize = (name: string): Result.Result<string, string> => {
   if (name === "") return Result.succeed("");
+  if (PLAIN.test(name) && !EXTENSION.test(name)) return Result.succeed(name.toLowerCase());
   const labels = name.split(".").map(codePointsOf);
   const normalized: Array<string> = [];
   for (const input of labels) {
