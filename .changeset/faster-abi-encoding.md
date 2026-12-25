@@ -2,4 +2,7 @@
 "@ethect/core": patch
 ---
 
-Long `bytes`, such as the code of a contract, encode nine times faster, and arrays of structs a fifth to a quarter faster. The engine reads the hex where it can. The bytes are the same.
+ABI encoding is faster. The bytes are the same.
+
+- Where the engine reads hex itself, as Node 26 does, `bytes` of 5 kB and more take about a tenth of the time, and arrays of structs about two thirds.
+- Elsewhere, as on Node 24, both take 3 to 20 % less.
