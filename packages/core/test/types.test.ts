@@ -218,7 +218,7 @@ describe("types", () => {
         [ipc, 1],
       ]),
     ).toEqualTypeOf<Transport.Connector<HttpClient.HttpClient | Socket.Socket, Pushing>>();
-    const routed = Transport.custom([http, webSocket, ipc], (request, members) => {
+    const routed = Transport.routed([http, webSocket, ipc], (request, members) => {
       expectTypeOf(request).toEqualTypeOf<Transport.Request>();
       // one member for each transport of the list, in its order
       expectTypeOf(members).toEqualTypeOf<
@@ -258,7 +258,7 @@ describe("types", () => {
       // @ts-expect-error each member of `weighted` comes with its weight
       Transport.weighted([http, webSocket]);
       // @ts-expect-error a route answers with what a member answers, or with a failure of a node
-      Transport.custom([http], () => Effect.fail("lost"));
+      Transport.routed([http], () => Effect.fail("lost"));
       // @ts-expect-error a member is a transport, and a chain is none
       Transport.fallback([http, mainnet]);
     };
@@ -529,7 +529,7 @@ describe("types", () => {
         [logged, 1],
       ]);
       // @ts-expect-error nor where the requests are routed
-      Transport.custom([http, logged], (request, members) => members[0].request(request));
+      Transport.routed([http, logged], (request, members) => members[0].request(request));
     };
     expectTypeOf(refused).toBeFunction();
   });

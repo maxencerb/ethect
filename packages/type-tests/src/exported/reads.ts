@@ -12,12 +12,12 @@ import {
 } from "./definitions.js";
 import { data, logs, user, VAULT } from "./given.js";
 
-export const input = Fn.encode(deposit(100n, user));
-export const output = Fn.decode(position, data);
+export const input = Fn.encodeCall(deposit(100n, user));
+export const output = Fn.decodeOutput(position, data);
 export const answer = Fn.encodeOutput(deposit, 100n);
 export const answerOf = <A, F>(fn: Fn.Fn<string, any, A, any, any, F>, value: A) =>
   Fn.encodeOutput(fn, value);
-export const isFunction = Fn.is(deposit);
+export const isFunction = Fn.isFn(deposit);
 
 export const error = new ExceededMaxDeposit({ receiver: user, assets: 1n, max: 0n });
 export const reverted = Err.decode([ExceededMaxDeposit, NonexistentToken], data);

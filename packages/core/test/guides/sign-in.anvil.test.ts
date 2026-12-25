@@ -22,7 +22,7 @@ const location = { host: "app.example.com", origin: "https://app.example.com" };
 // --- `server.ts`, `nonce.ts`, `session.ts` and `account.ts` ------------------------------------
 
 /** The server of the page. It has one node: the anvil of the harness stands for mainnet. */
-const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
+const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.Nonces.memory()) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
     const Server = Layer.merge(nonces, Transport.layer(local.pipe(Transport.http(httpUrl))));
@@ -498,7 +498,7 @@ anvil("guides/sign-in", (it) => {
         );
         assert.strictEqual(elsewhere._tag, "SiweMalformed");
         assert.include(elsewhere.message, "chain 5");
-      }).pipe(Effect.provide(Layer.merge(Nodes, Siwe.noncesInMemory())));
+      }).pipe(Effect.provide(Layer.merge(Nodes, Siwe.Nonces.memory())));
     }),
   );
 

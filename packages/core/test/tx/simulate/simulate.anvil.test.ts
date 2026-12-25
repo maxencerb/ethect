@@ -58,7 +58,7 @@ anvil("Tx.simulate", (it) => {
         { from: bob },
       ).pipe(counting.provide);
       assert.deepStrictEqual(simulation, { results: [5n], gas: undefined });
-      const data = yield* Fn.encode(Probe.pay());
+      const data = yield* Fn.encodeCall(Probe.pay());
       const [sender, to] = [bob, address].map(Address.checksum);
       assert.deepStrictEqual(counting.requests, [
         { method: "eth_call", params: [{ from: sender, to, data, value: "0x5" }, "latest"] },
@@ -94,7 +94,7 @@ anvil("Tx.simulate", (it) => {
   it.effect("gives raw data the bytes it returned, and ether alone none", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(CompiledProbe);
-      const pay = yield* Fn.encode(Probe.pay());
+      const pay = yield* Fn.encodeCall(Probe.pay());
       const calls = [
         { to: probe, data: Probe.pay(), value: 5n },
         // the same call as bytes: what it returned is not decoded
@@ -261,7 +261,7 @@ anvil("Tx.simulate", (it) => {
   it.effect("reads a revert with the errors of the call first, then with those of the others", () =>
     Effect.gen(function* () {
       const address = yield* deploy(CompiledProbe);
-      const data = yield* Fn.encode(Probe.fail());
+      const data = yield* Fn.encodeCall(Probe.fail());
       // a raw call declares no error
       const raw = { to: address, data };
       const alone = yield* Effect.flip(Tx.simulate(raw, { from: bob }));

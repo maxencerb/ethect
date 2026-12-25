@@ -134,7 +134,7 @@ export const pure: Readonly<Record<string, Job>> = {
     title: "encode a token transfer",
     per: 100,
     contenders: {
-      ethect: times(100, () => run(Fn.encode(Token.transfer(to, value)))),
+      ethect: times(100, () => run(Fn.encodeCall(Token.transfer(to, value)))),
       viem: times(100, () =>
         Viem.encodeFunctionData({ abi: viemAbi, functionName: "transfer", args: [to, value] }),
       ),
@@ -147,7 +147,7 @@ export const pure: Readonly<Record<string, Job>> = {
     title: "decode a balance",
     per: 100,
     contenders: {
-      ethect: times(100, () => run(Fn.decode(Token.balanceOf, amount))),
+      ethect: times(100, () => run(Fn.decodeOutput(Token.balanceOf, amount))),
       viem: times(100, () =>
         Viem.decodeFunctionResult({ abi: viemAbi, functionName: "balanceOf", data: amount }),
       ),
@@ -169,7 +169,7 @@ export const pure: Readonly<Record<string, Job>> = {
   "decode-structs": {
     title: "decode 100 structs of five fields",
     contenders: {
-      ethect: () => run(Fn.decode(Token.positions, encoded)),
+      ethect: () => run(Fn.decodeOutput(Token.positions, encoded)),
       viem: () =>
         Viem.decodeFunctionResult({ abi: viemAbi, functionName: "positions", data: encoded }),
       ethers: () => ethers.decodeFunctionResult("positions", encoded)[0],

@@ -64,7 +64,7 @@ export const Dapp = Layer.merge(
 
 // Several keys, one signer: `from` picks the account. A KMS is a function that signs a digest.
 export const Team = Layer.merge(
-  Signer.all(Signer.privateKey(key), Signer.fromSign({ address: treasury, sign: kmsSign })),
+  Signer.all([Signer.privateKey(key), Signer.fromSign({ address: treasury, sign: kmsSign })]),
   Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))),
 );
 

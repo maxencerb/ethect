@@ -170,6 +170,28 @@ export const hurried = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     } as Clock.Clock);
   });
 
+/**
+ * A clock on which the `timeout` of a send, an hour, is over as soon as something happened. The
+ * rest of the time is the real one: however slow the machine is, the send gets that far.
+ */
+export const overOnce =
+  (happened: () => boolean) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Clock.clockWith((real) =>
+      Effect.provideService(effect, Clock.Clock, {
+        currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe(),
+        currentTimeMillis: real.currentTimeMillis,
+        currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe(),
+        currentTimeNanos: real.currentTimeNanos,
+        monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: real.monotonicTimeNanos,
+        sleep: (duration) =>
+          Duration.toMillis(duration) === Duration.toMillis("1 hour")
+            ? Effect.asVoid(Effect.provideService(eventually(happened), Clock.Clock, real))
+            : real.sleep(duration),
+      } as Clock.Clock),
+    );
+
 /** The clock of a machine whose date somebody moved: the time that goes by is the same. */
 export const dated =
   (millis: number) =>

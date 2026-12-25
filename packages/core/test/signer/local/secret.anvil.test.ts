@@ -177,7 +177,7 @@ describe("the key of a local signer stays secret", () => {
     Effect.gen(function* () {
       const signer = yield* Signer.Signer.pipe(Effect.provide(Holder));
       const sender = yield* Signer.Sender.pipe(Effect.provide(Holder));
-      const values = [signer, sender, Holder, secret, Signer.all(Holder), { key: secret }];
+      const values = [signer, sender, Holder, secret, Signer.all([Holder]), { key: secret }];
       for (const value of [...values, SignOnly.privateKey(secret)]) {
         assertNoKey(shown(value));
       }

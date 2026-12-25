@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { type Brand, Data, type Effect, Result, Schema } from "effect";
-import { Abi, type AbiError, type Address, type Hex } from "../../src/index.ts";
+import { Abi, type Address, type Hex } from "../../src/index.ts";
 
 class Position extends Abi.Class<Position>("Position")({
   supplyShares: Abi.uint256,
@@ -148,15 +148,9 @@ describe("the types of Abi", () => {
   });
 
   it("encoding takes a value of the type, and decoding gives one", () => {
-    expectTypeOf(Abi.encode(Abi.uint256, 1n)).toEqualTypeOf<
-      Effect.Effect<Hex.Hex, AbiError.AbiError>
-    >();
-    expectTypeOf(Abi.decode(Abi.uint8, "0x")).toEqualTypeOf<
-      Effect.Effect<number, AbiError.AbiError>
-    >();
-    expectTypeOf(Abi.decode(Position, "0x")).toEqualTypeOf<
-      Effect.Effect<Position, AbiError.AbiError>
-    >();
+    expectTypeOf(Abi.encode(Abi.uint256, 1n)).toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
+    expectTypeOf(Abi.decode(Abi.uint8, "0x")).toEqualTypeOf<Effect.Effect<number, Abi.Error>>();
+    expectTypeOf(Abi.decode(Position, "0x")).toEqualTypeOf<Effect.Effect<Position, Abi.Error>>();
     // @ts-expect-error a number is not a uint256
     void (() => Abi.encode(Abi.uint256, 1));
     // @ts-expect-error a plain string is not an address until it is validated
@@ -169,23 +163,21 @@ describe("the types of Abi", () => {
 
   it("a list of types takes one value for each, and decodes to a tuple of them", () => {
     expectTypeOf(Abi.encode([Abi.uint256, Abi.string], [1n, "one"])).toEqualTypeOf<
-      Effect.Effect<Hex.Hex, AbiError.AbiError>
+      Effect.Effect<Hex.Hex, Abi.Error>
     >();
     expectTypeOf(Abi.decode([Abi.uint256, Abi.string], "0x")).toEqualTypeOf<
-      Effect.Effect<readonly [bigint, string], AbiError.AbiError>
+      Effect.Effect<readonly [bigint, string], Abi.Error>
     >();
     expectTypeOf(Abi.decode([Position, Abi.array(Abi.uint8)], "0x")).toEqualTypeOf<
-      Effect.Effect<readonly [Position, ReadonlyArray<number>], AbiError.AbiError>
+      Effect.Effect<readonly [Position, ReadonlyArray<number>], Abi.Error>
     >();
     // no type, no value
-    expectTypeOf(Abi.encode([], [])).toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
-    expectTypeOf(Abi.decode([], "0x")).toEqualTypeOf<
-      Effect.Effect<readonly [], AbiError.AbiError>
-    >();
+    expectTypeOf(Abi.encode([], [])).toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
+    expectTypeOf(Abi.decode([], "0x")).toEqualTypeOf<Effect.Effect<readonly [], Abi.Error>>();
     // a list only known as the program runs: as many values, of the type they share
     const types: ReadonlyArray<Abi.Type<bigint>> = [Abi.uint256, Abi.uint128];
     expectTypeOf(Abi.decode(types, "0x")).toEqualTypeOf<
-      Effect.Effect<ReadonlyArray<bigint>, AbiError.AbiError>
+      Effect.Effect<ReadonlyArray<bigint>, Abi.Error>
     >();
     // @ts-expect-error one value is missing
     void (() => Abi.encode([Abi.uint256, Abi.string], [1n]));
@@ -227,10 +219,10 @@ describe("the types of Abi", () => {
     );
     expectTypeOf(Percent).toEqualTypeOf<Abi.Type<number, OverHundred>>();
     expectTypeOf(Abi.encode(Percent, 0.5)).toEqualTypeOf<
-      Effect.Effect<Hex.Hex, AbiError.AbiError | OverHundred>
+      Effect.Effect<Hex.Hex, Abi.Error | OverHundred>
     >();
     expectTypeOf(Abi.decode(Percent, "0x")).toEqualTypeOf<
-      Effect.Effect<number, AbiError.AbiError | OverHundred>
+      Effect.Effect<number, Abi.Error | OverHundred>
     >();
     // what is built of it fails with it, and a map of it too
     expectTypeOf(Abi.struct({ fee: Percent, owner: Abi.address })).toEqualTypeOf<
@@ -247,11 +239,11 @@ describe("the types of Abi", () => {
     >();
     expectTypeOf(Abi.indexed(Percent)).toEqualTypeOf<Abi.Indexed<number, OverHundred>>();
     expectTypeOf(Abi.decode([Abi.uint256, Percent], "0x")).toEqualTypeOf<
-      Effect.Effect<readonly [bigint, number], AbiError.AbiError | OverHundred>
+      Effect.Effect<readonly [bigint, number], Abi.Error | OverHundred>
     >();
     // a type of `Abi` fails with nothing more
     expectTypeOf(Abi.decode([Abi.uint256, Abi.bool], "0x")).toEqualTypeOf<
-      Effect.Effect<readonly [bigint, boolean], AbiError.AbiError>
+      Effect.Effect<readonly [bigint, boolean], Abi.Error>
     >();
   });
 
@@ -259,9 +251,7 @@ describe("the types of Abi", () => {
     const Amount = Abi.uint256.pipe(Abi.schema, Schema.brand("Amount"), Abi.fromSchema);
     type Amount = bigint & Brand.Brand<"Amount">;
     expectTypeOf(Amount).toExtend<Abi.Type<Amount>>();
-    expectTypeOf(Abi.decode(Amount, "0x")).toEqualTypeOf<
-      Effect.Effect<Amount, AbiError.AbiError>
-    >();
+    expectTypeOf(Abi.decode(Amount, "0x")).toEqualTypeOf<Effect.Effect<Amount, Abi.Error>>();
     expectTypeOf(Abi.struct({ amount: Amount })).toEqualTypeOf<
       Abi.Reference<{ readonly amount: Amount }>
     >();

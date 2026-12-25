@@ -398,7 +398,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const marks = {
       fallback: `merged("fallback"`,
       weighted: `merged("weighted"`,
-      custom: `merged("custom"`,
+      routed: `merged("routed"`,
     };
     const using = (name: string) =>
       bundled(`import { Transport } from ${entry("index")}; console.log(Transport.${name});`);
@@ -411,7 +411,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const weighted = await using("weighted");
     assert.deepStrictEqual(holds(weighted), ["weighted"]);
     assert.include(weighted, "Random");
-    assert.deepStrictEqual(holds(await using("custom")), ["custom"]);
+    assert.deepStrictEqual(holds(await using("routed")), ["routed"]);
     // one transport for one chain, or one for each chain: nothing is merged
     const one = await bundled(
       `import { Transport } from ${entry("index")};
@@ -608,14 +608,14 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     for (const other of ["eth_signTypedData_v4", "eth_sendTransaction"]) {
       assert.notInclude(connecting, other);
     }
-    const server = await using("Siwe.nonce, Siwe.noncesInMemory, Siwe.verify");
+    const server = await using("Siwe.nonce, Siwe.Nonces.memory, Siwe.verify");
     assert.include(server, validator);
     assert.include(server, nonces);
     for (const other of [prompt, recap, "siwe-nonce:"]) {
       assert.notInclude(server, other);
     }
     // giving a nonce is no more than that
-    const giving = await using("Siwe.nonce, Siwe.noncesInMemory");
+    const giving = await using("Siwe.nonce, Siwe.Nonces.memory");
     assert.notInclude(giving, "wants you to sign in");
   });
 
@@ -636,7 +636,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
        import { Erc20, Fn } from ${entry("index")};
        console.log(
          Erc20("0x0000000000000000000000000000000000000001").decimals(),
-         Effect.runSync(Fn.decode(Erc20.decimals, "0x06")),
+         Effect.runSync(Fn.decodeOutput(Erc20.decimals, "0x06")),
        );`,
       { external: false },
     );
@@ -683,7 +683,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // a signer with a key that sends: it can authorize, and ships none of the module
     const sending = `console.log(Tx.send, Signer.privateKey, Signer.signAuthorization, Tx.delegate);`;
     assert.deepStrictEqual(await holds(sending), []);
-    assert.deepStrictEqual(await holds(`console.log(Delegation.of, Delegation.revoke);`), []);
+    assert.deepStrictEqual(await holds(`console.log(Delegation.get, Delegation.revoke);`), []);
     assert.deepStrictEqual(await holds(`console.log(Delegation.check);`), ["check"]);
     assert.deepStrictEqual(
       await holds(`console.log(Delegation.batching(Delegation.simple7702));`),
@@ -785,7 +785,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notMatch(neither, oneOf);
     const named = await program(
       "Abi, Call, Fn, Transport",
-      `Fn.view("symbol", { outputs: Abi.oneOf(Abi.string, Abi.bytes32) })().at("0x0000000000000000000000000000000000000001")`,
+      `Fn.view("symbol", { outputs: Abi.oneOf([Abi.string, Abi.bytes32]) })().at("0x0000000000000000000000000000000000000001")`,
     );
     assert.match(named, oneOf);
     const erc20 = await program(
@@ -887,8 +887,8 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
       `import { Effect } from "effect";
        import { Erc20, Fn } from ${entry("index")};
        console.log(
-         Effect.runSync(Fn.encode(Erc20.transfer("0x0000000000000000000000000000000000000001", 1n))),
-         Effect.runSync(Fn.decode(Erc20.balanceOf, "0x01")),
+         Effect.runSync(Fn.encodeCall(Erc20.transfer("0x0000000000000000000000000000000000000001", 1n))),
+         Effect.runSync(Fn.decodeOutput(Erc20.balanceOf, "0x01")),
        );`,
     );
     assert.include(abi, `"transfer"`);

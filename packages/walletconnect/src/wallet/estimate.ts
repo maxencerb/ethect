@@ -15,7 +15,7 @@
  * ```
  */
 import { Effect } from "effect";
-import type { AbiError } from "@ethect/core/AbiError";
+import type * as Abi from "@ethect/core/Abi";
 import type * as Signer from "@ethect/core/Signer";
 import * as Transport from "@ethect/core/Transport";
 import * as Tx from "@ethect/core/Tx";
@@ -46,7 +46,7 @@ export const estimate = (
   | Tx.Reverted<never>
   | Tx.Unsupported
   | Signer.Error
-  | AbiError
+  | Abi.Error
   | Transport.Error
   | Transport.UnknownChain,
   Transport.Chains

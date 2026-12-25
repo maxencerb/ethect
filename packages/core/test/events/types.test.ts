@@ -2,7 +2,6 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { type Context, type Effect, Schedule, Stream } from "effect";
 import {
   Abi,
-  type AbiError,
   type Address,
   Block,
   Ev,
@@ -23,7 +22,7 @@ class Named extends Ev.make("Named", {
   text: Abi.string,
 }) {}
 
-type Failure = Transport.Error | AbiError.AbiError;
+type Failure = Transport.Error | Abi.Error;
 type Followed = Failure | Ev.Replaced;
 
 // The assertions are checked by `vp check`: the effects and streams built here are never run.

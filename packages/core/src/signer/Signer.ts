@@ -153,7 +153,7 @@ export interface WalletOptions {
    * signature per call. Default 3 seconds. The ask is not stopped: its answer is kept when it
    * comes, and the next plan uses it.
    */
-  readonly capabilitiesRequestTimeout?: Duration.Input;
+  readonly capabilitiesTimeout?: Duration.Input;
 }
 
 /** Reads the accounts the signer holds. */

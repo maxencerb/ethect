@@ -69,7 +69,7 @@ anvil("What a signer says before it sends", (it) => {
   it.effect("several keys: what the key that holds the account says", () =>
     Effect.gen(function* () {
       named(yield* listened(one));
-    }).pipe(Effect.provide(Signer.all(Alice, Signer.privateKey(keyOf(carol)))), quickly),
+    }).pipe(Effect.provide(Signer.all([Alice, Signer.privateKey(keyOf(carol))])), quickly),
   );
 
   it.effect("a key that batches: one transaction for all the calls", () =>

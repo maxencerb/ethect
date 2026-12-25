@@ -11,6 +11,28 @@ import * as Encoding from "effect/encoding/Hex";
 import { randomBytes } from "../crypto/random.ts";
 import type { SiweNoncesError } from "./errors.ts";
 
+/** How long a nonce is kept: what a user needs to read a prompt and answer it. */
+const TIME_TO_LIVE = Duration.minutes(10);
+
+/** Nonces in a map, each with when it is over. */
+export const keptIn = (kept: Map<string, number>, timeToLive: number): Nonces["Service"] => ({
+  keep: (nonce) =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      // They are all kept as long, so the first given is the first over.
+      for (const [known, until] of kept) {
+        if (now < until) break;
+        kept.delete(known);
+      }
+      kept.set(nonce, now + timeToLive);
+    }),
+  take: (nonce) =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      const until = kept.get(nonce);
+      kept.delete(nonce);
+      return until !== undefined && now < until;
+    }),
+});
+
 /**
  * Where a server keeps the nonces it gave. Your own is a layer of two
  * functions, over what your servers share: a table, Redis.
@@ -27,7 +49,25 @@ export class Nonces extends Context.Service<
      */
     readonly take: (nonce: string) => Effect.Effect<boolean, SiweNoncesError>;
   }
->()("@ethect/core/Siwe/Nonces") {}
+>()("@ethect/core/Siwe/Nonces") {
+  /**
+   * Nonces in the memory of the process: for one server, which builds this layer
+   * once. A restart forgets them, and a user who was signing in asks for another.
+   * Those that are never used go once their time is over.
+   */
+  static readonly memory = (
+    options: {
+      /** How long a nonce can be used after it was given. Default 10 minutes. */
+      readonly timeToLive?: Duration.Input;
+    } = {},
+  ): Layer.Layer<Nonces> =>
+    Layer.sync(Nonces)(() =>
+      keptIn(
+        new Map(),
+        Duration.toMillis(Duration.fromInputUnsafe(options.timeToLive ?? TIME_TO_LIVE)),
+      ),
+    );
+}
 
 /** A nonce for one sign-in: 32 random characters, kept until it is used or its time is over. */
 export const nonce: Effect.Effect<string, SiweNoncesError, Nonces> = Nonces.use((nonces) =>
@@ -36,40 +76,3 @@ export const nonce: Effect.Effect<string, SiweNoncesError, Nonces> = Nonces.use(
     return Effect.as(nonces.keep(made), made);
   }),
 );
-
-/** How long a nonce is kept: what a user needs to read a prompt and answer it. */
-const LIFETIME = Duration.minutes(10);
-
-/** Nonces in a map, each with when it is over. */
-export const keptIn = (kept: Map<string, number>, lifetime: number): Nonces["Service"] => ({
-  keep: (nonce) =>
-    Effect.map(Clock.currentTimeMillis, (now) => {
-      // They are all kept as long, so the first given is the first over.
-      for (const [known, until] of kept) {
-        if (now < until) break;
-        kept.delete(known);
-      }
-      kept.set(nonce, now + lifetime);
-    }),
-  take: (nonce) =>
-    Effect.map(Clock.currentTimeMillis, (now) => {
-      const until = kept.get(nonce);
-      kept.delete(nonce);
-      return until !== undefined && now < until;
-    }),
-});
-
-/**
- * Nonces in the memory of the process: for one server, which builds this layer
- * once. A restart forgets them, and a user who was signing in asks for another.
- * Those that are never used go once their time is over.
- */
-export const noncesInMemory = (
-  options: {
-    /** How long a nonce can be used after it was given. Default 10 minutes. */
-    readonly lifetime?: Duration.Input;
-  } = {},
-): Layer.Layer<Nonces> =>
-  Layer.sync(Nonces)(() =>
-    keptIn(new Map(), Duration.toMillis(Duration.fromInputUnsafe(options.lifetime ?? LIFETIME))),
-  );

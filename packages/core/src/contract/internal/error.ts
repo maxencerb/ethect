@@ -144,7 +144,7 @@ export const dataOf = (
     return Result.fail(new AbiError({ message }));
   }
   return Result.map(Fields.encode(fields, error), (body) =>
-    Hex.concat(selector, Hex.fromBytes(body)),
+    Hex.concat([selector, Hex.fromBytes(body)]),
   );
 };
 

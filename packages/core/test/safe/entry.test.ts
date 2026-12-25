@@ -31,10 +31,10 @@ describe("the entry points", () => {
       "safe/Safe.ts",
       [
         "safe/SafeQueue.ts",
+        "abi/Abi.ts",
         "call/Call.ts",
         "contract/Contract.ts",
         "contract/Fn.ts",
-        "errors/AbiError.ts",
         "primitives/Address.ts",
         "primitives/Hash.ts",
         "primitives/Hex.ts",

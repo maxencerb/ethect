@@ -4,7 +4,7 @@ import { key, provider } from "./given.js";
 
 export const local = Signer.privateKey(key);
 export const wallet = Signer.wallet(provider);
-export const both = Signer.all(Signer.privateKey(key), Signer.wallet(provider));
+export const both = Signer.all([Signer.privateKey(key), Signer.wallet(provider)]);
 export const connected = Signer.connected();
 export const account = Signer.address;
 export const accounts = Signer.accounts;

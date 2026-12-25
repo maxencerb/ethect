@@ -109,8 +109,9 @@ describe("Connection.fromJson", () => {
 
   it("reads garbage as disconnected, and never throws", () => {
     const stored = JSON.parse(Connection.toJson(connected)) as Record<string, unknown>;
-    const garbage: ReadonlyArray<string | undefined> = [
+    const garbage: ReadonlyArray<string | null | undefined> = [
       undefined,
+      null,
       "",
       '{"v":1,"left":1}',
       '{"v":2,"left":"io.metamask"}',
@@ -150,7 +151,7 @@ describe("Connection.fromJson", () => {
       assert.deepStrictEqual(Connection.fromJson(text), disconnected, String(text).slice(0, 60));
     }
     // not text at all, from a caller without types
-    for (const value of [null, 1, {}, [], Symbol("cookie"), () => "{}"]) {
+    for (const value of [1, {}, [], Symbol("cookie"), () => "{}"]) {
       assert.deepStrictEqual(Connection.fromJson(value as never), disconnected);
     }
   });

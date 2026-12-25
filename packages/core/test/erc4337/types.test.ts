@@ -11,7 +11,6 @@ import {
 import {
   type _,
   Abi,
-  type AbiError,
   Address,
   type Call,
   Contract,
@@ -102,7 +101,7 @@ describe("types of smart accounts", () => {
       | UserOperation.Refused
       | Tx.Reverted<E>
       | Signer.Error
-      | AbiError.AbiError
+      | Abi.Error
       | Tx.Unsupported
       | Transport.Error;
     const prepared = UserOperation.prepare(account, [call], { gas: { callGasLimit: 1n } });
@@ -120,17 +119,17 @@ describe("types of smart accounts", () => {
     expectTypeOf(UserOperation.sign(account, operation)).toEqualTypeOf<
       Effect.Effect<
         UserOperation.UserOperation,
-        Signer.Rejected | Signer.Error | AbiError.AbiError,
+        Signer.Rejected | Signer.Error | Abi.Error,
         Bundler.Bundler
       >
     >();
     expectTypeOf(UserOperation.pending(operation, { entryPoint, chainId: 1 })).toEqualTypeOf<
-      Effect.Effect<Tx.Handle, AbiError.AbiError>
+      Effect.Effect<Tx.Handle, Abi.Error>
     >();
     expectTypeOf(UserOperation.send({} as Tx.Pending)).toEqualTypeOf<
       Effect.Effect<
         Tx.Handle,
-        UserOperation.Refused | Signer.Error | AbiError.AbiError | Transport.Error,
+        UserOperation.Refused | Signer.Error | Abi.Error | Transport.Error,
         Bundler.Bundler | Transport.Transport
       >
     >();

@@ -7,7 +7,7 @@
  * ```text
  * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
  * by the environment   Transport.httpFromEnv("RPC_URL"), webSocketFromEnv("RPC_WS_URL")
- * several, as one      Transport.fallback([…]), weighted([…]), custom([…], route)
+ * several, as one      Transport.fallback([…]), weighted([…]), routed([…], route)
  * one of your own      Transport.fromLayer(layer)
  * around its requests  Transport.wrap({ init, request }), Transport.measured
  * around what it       Transport.wrapSubscriptions({ init, subscribe }),
@@ -48,7 +48,6 @@ export {
   TransportUnknownChain as UnknownChain,
 } from "./chains.ts";
 export { fromLayer } from "./connector.ts";
-export { custom } from "./custom.ts";
 export { httpFromEnv, webSocketFromEnv } from "./env.ts";
 export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
@@ -64,6 +63,7 @@ export { Retries } from "./retries.ts";
 export { Subscriptions, Transport } from "./service.ts";
 export { make as subscriptionsOver } from "./subscriptions.ts";
 export { Timeout } from "./timeout.ts";
+export { routed } from "./routed.ts";
 export { webSocket } from "./webSocket.ts";
 export { WebSocketConstructor } from "./webSocketConstructor.ts";
 export { weighted } from "./weighted.ts";

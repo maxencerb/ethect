@@ -305,9 +305,9 @@ export interface Request {
  * program that reads no state ships none of it.
  */
 export type State = { readonly reads: StateReads } & (
-  | { readonly _tag: "blockNumber" | "timestamp" | "chainId" | "baseFee" | "gasLimit" }
-  | { readonly _tag: "balance"; readonly account: Address.Address }
-  | { readonly _tag: "blockHash"; readonly block: bigint }
+  | { readonly _tag: "BlockNumber" | "Timestamp" | "ChainId" | "BaseFee" | "GasLimit" }
+  | { readonly _tag: "Balance"; readonly account: Address.Address }
+  | { readonly _tag: "BlockHash"; readonly block: bigint }
 );
 
 /**

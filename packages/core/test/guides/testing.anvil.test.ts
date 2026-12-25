@@ -97,7 +97,7 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
           like: TestWallet.profiles.ambire,
           silent: ["wallet_getCapabilities"], // it waits for a password nobody types
         });
-        const signer = Signer.wallet(wallet.provider, { capabilitiesRequestTimeout: "1 second" });
+        const signer = Signer.wallet(wallet.provider, { capabilitiesTimeout: "1 second" });
         // no answer within 1 s: one signature per payment
         yield* split([bob, carol]).pipe(Effect.provide(signer));
         assert.strictEqual(yield* Eth.getBalance(carol, "latest"), 10n ** 22n + 1n);

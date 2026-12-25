@@ -52,17 +52,17 @@ type Definitions = object;
 /** The function under `key`. A key that holds none, or holds a name several functions share, fails the test. */
 export const functionAt = (contract: Definitions, key: string): Fn.Any => {
   const one = (contract as Readonly<Record<string, unknown>>)[key];
-  if (!Fn.is(one)) throw new Error(`${key} is not one function`);
+  if (!Fn.isFn(one)) throw new Error(`${key} is not one function`);
   return one;
 };
 
 /** A definition, as what it is made of. A name several functions share is said to be one. */
 const shapeOfDefinition = (one: unknown) =>
-  Fn.is(one)
+  Fn.isFn(one)
     ? shapeOfFunction(one)
-    : Ev.is(one)
+    : Ev.isEv(one)
       ? shapeOfEvent(one)
-      : Err.is(one)
+      : Err.isErr(one)
         ? shapeOfError(one)
         : "overloaded";
 

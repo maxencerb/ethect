@@ -80,7 +80,7 @@ anvil("A sign-in with a Safe", (it) => {
         message: first.message.replace(/^0x.{40}$/m, Address.checksum(bob)),
       };
       assert.strictEqual(yield* reasonOf(Siwe.verify(ofKey, expected)), "Signature");
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("waits for every owner it takes, and is good once the last one signed", () =>
@@ -98,7 +98,7 @@ anvil("A sign-in with a Safe", (it) => {
         }),
       );
       assert.strictEqual((yield* Siwe.verify(signed, expected)).address, page.address);
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("given up, holds the next prompt back until its window is closed", () =>
@@ -136,6 +136,6 @@ anvil("A sign-in with a Safe", (it) => {
           assert.strictEqual(receipts.length, 1);
         }),
       );
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 });

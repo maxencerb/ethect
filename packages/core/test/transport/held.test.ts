@@ -56,7 +56,7 @@ describe("the subscriptions of a merged transport", () => {
       assert.isTrue(
         yield* canPush.pipe(
           over(
-            Transport.custom([plain, a.connector], (request, [first]) => first.request(request)),
+            Transport.routed([plain, a.connector], (request, [first]) => first.request(request)),
           ),
         ),
       );
@@ -67,7 +67,7 @@ describe("the subscriptions of a merged transport", () => {
     Effect.gen(function* () {
       const [a, b] = [pusher("a"), pusher("b")];
       // every request goes to the member that cannot push
-      const routed = Transport.custom([plain, a.connector, b.connector], (request, [first]) =>
+      const routed = Transport.routed([plain, a.connector, b.connector], (request, [first]) =>
         first.request(request),
       );
       yield* Effect.gen(function* () {

@@ -1,5 +1,5 @@
 /** Solidity types: what each one is in code, and what encoding and decoding take and give. */
-import { Abi, type AbiError, type Address, type Hex } from "@ethect/core";
+import { Abi, type Address, type Hex } from "@ethect/core";
 import { type Brand, Data, type Effect, Result, Schema } from "effect";
 import { expectType, type Same } from "./assert.js";
 
@@ -81,9 +81,9 @@ const encoded = Abi.encode(MarketParams, {
   lltv: 860000000000000000n,
   fees: [100, 500],
 });
-expectType<Same<typeof encoded, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+expectType<Same<typeof encoded, Effect.Effect<Hex.Hex, Abi.Error>>>();
 const decoded = Abi.decode(Position, "0x");
-expectType<Same<typeof decoded, Effect.Effect<Position, AbiError.AbiError>>>();
+expectType<Same<typeof decoded, Effect.Effect<Position, Abi.Error>>>();
 const [reserve0, , updatedAt]: Of<typeof reserves> = [0n, 0n, 0];
 expectType<Same<typeof reserve0, bigint>>();
 expectType<Same<typeof updatedAt, number>>();
@@ -97,13 +97,11 @@ export const unprefixed = () => Abi.encode(Abi.bytes, "1234");
 
 // --- several values: abi.encode(a, b) and abi.decode(data, (A, B)) -----------------
 const several = Abi.encode([Abi.uint256, Abi.string], [1n, "one"]);
-expectType<Same<typeof several, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+expectType<Same<typeof several, Effect.Effect<Hex.Hex, Abi.Error>>>();
 const read = Abi.decode([Abi.uint256, Abi.string, Position], "0x");
-expectType<
-  Same<typeof read, Effect.Effect<readonly [bigint, string, Position], AbiError.AbiError>>
->();
+expectType<Same<typeof read, Effect.Effect<readonly [bigint, string, Position], Abi.Error>>>();
 const nothing = Abi.decode([], "0x");
-expectType<Same<typeof nothing, Effect.Effect<readonly [], AbiError.AbiError>>>();
+expectType<Same<typeof nothing, Effect.Effect<readonly [], Abi.Error>>>();
 export const noValue = Abi.encode([], []);
 
 // @ts-expect-error one value is missing
@@ -115,8 +113,8 @@ export const unprefixedInList = () => Abi.encode([Abi.bytes], ["1234"]);
 
 // the same as a `Result`
 const now = Abi.encodeResult([Abi.uint256, Abi.string], [1n, "one"]);
-expectType<Same<typeof now, Result.Result<Hex.Hex, AbiError.AbiError>>>();
-expectType<Same<ReturnType<typeof oneNow>, Result.Result<Hex.Hex, AbiError.AbiError>>>();
+expectType<Same<typeof now, Result.Result<Hex.Hex, Abi.Error>>>();
+expectType<Same<ReturnType<typeof oneNow>, Result.Result<Hex.Hex, Abi.Error>>>();
 const oneNow = () => Abi.encodeResult(Abi.uint256, 1n);
 // @ts-expect-error a number is not a uint256
 export const narrowNow = () => Abi.encodeResult(Abi.uint256, 1);
@@ -129,7 +127,7 @@ const Usdc = Schema.BigInt.pipe(Schema.brand("Usdc"));
 const UsdcAmount = Abi.uint256.pipe(Abi.schema, Schema.decodeTo(Usdc), Abi.fromSchema);
 export const custom: Abi.Type<Usdc> = UsdcAmount;
 const amount = Abi.decode(UsdcAmount, "0x");
-expectType<Same<typeof amount, Effect.Effect<Usdc, AbiError.AbiError>>>();
+expectType<Same<typeof amount, Effect.Effect<Usdc, Abi.Error>>>();
 const payment = Abi.struct({ to: Abi.address, amount: UsdcAmount });
 expectType<Same<Of<typeof payment>, { readonly to: Address.Address; readonly amount: Usdc }>>();
 // @ts-expect-error a plain bigint is not an amount of USDC
@@ -144,7 +142,7 @@ const Price = Abi.uint256.pipe(
 );
 expectType<Same<typeof Price, Abi.Type<number>>>();
 const price = Abi.decode(Price, "0x");
-expectType<Same<typeof price, Effect.Effect<number, AbiError.AbiError>>>();
+expectType<Same<typeof price, Effect.Effect<number, Abi.Error>>>();
 
 class OverHundred extends Data.TaggedError("OverHundred")<{ readonly value: number }> {}
 const Percent = Abi.uint8.pipe(
@@ -159,7 +157,7 @@ const Percent = Abi.uint8.pipe(
 );
 expectType<Same<typeof Percent, Abi.Type<number, OverHundred>>>();
 const fee = Abi.encode(Percent, 0.5);
-expectType<Same<typeof fee, Effect.Effect<Hex.Hex, AbiError.AbiError | OverHundred>>>();
+expectType<Same<typeof fee, Effect.Effect<Hex.Hex, Abi.Error | OverHundred>>>();
 // what is built of it fails with it
 const fees = Abi.struct({ owner: Abi.address, fees: Abi.array(Percent) });
 expectType<
@@ -172,9 +170,7 @@ expectType<
   >
 >();
 const both = Abi.decode([Abi.uint256, Percent], "0x");
-expectType<
-  Same<typeof both, Effect.Effect<readonly [bigint, number], AbiError.AbiError | OverHundred>>
->();
+expectType<Same<typeof both, Effect.Effect<readonly [bigint, number], Abi.Error | OverHundred>>>();
 
 // --- a type and its Schema ------------------------------------------------------
 expectType<Same<ReturnType<typeof Abi.schema<number, never>>, Schema.Codec<number, Abi.Value>>>();
@@ -183,7 +179,7 @@ expectType<Same<typeof fromSchema, Abi.Type<number>>>();
 
 // --- packed: abi.encodePacked(a, b) ------------------------------------------------
 const packed = Abi.encodePacked([Abi.uint256, Abi.string], [1n, "one"]);
-expectType<Same<typeof packed, Effect.Effect<Hex.Hex, AbiError.AbiError>>>();
+expectType<Same<typeof packed, Effect.Effect<Hex.Hex, Abi.Error>>>();
 // @ts-expect-error a value for each type
 export const packedTooFew = () => Abi.encodePacked([Abi.uint256, Abi.string], [1n]);
 // @ts-expect-error in the order of the types

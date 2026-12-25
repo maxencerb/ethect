@@ -59,7 +59,7 @@ const refusal = <A, E, R>(name: string, sending: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(sending);
     assert.instanceOf(error, Signer.Error);
-    const refused = Option.getOrThrow(UserOperation.refused(error));
+    const refused = Option.getOrThrow(UserOperation.reasonOf(error));
     yield* note(`${name}: ${refused.reason._tag} ${refused.code ?? "-"} ${refused.message}`);
     return refused;
   });
@@ -146,7 +146,7 @@ describe.skipIf(bundlerUrl === undefined)("a bundler people run", { concurrent: 
         return Effect.gen(function* () {
           const me = yield* Effect.provide(twice, Mine);
           assert.deepStrictEqual(
-            yield* Delegation.of(me),
+            yield* Delegation.get(me),
             Option.some(Delegation.simple7702.address),
           );
         });

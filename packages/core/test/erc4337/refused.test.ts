@@ -195,7 +195,7 @@ describe("UserOperation.Refused", () => {
       const error = asSignerError(refusal);
       assert.isTrue(error instanceof Signer.Error);
       assert.deepStrictEqual(
-        [error._tag, error.message, UserOperation.refused(error)],
+        [error._tag, error.message, UserOperation.reasonOf(error)],
         ["SignerError", refusal.message, Option.some(refusal)],
       );
       const codec = Schema.toCodecJson(Err.schema(Signer.Error));
@@ -203,9 +203,9 @@ describe("UserOperation.Refused", () => {
         yield* Schema.encodeEffect(codec)(error),
       );
       assert.strictEqual(back.message, refusal.message);
-      assert.deepStrictEqual(UserOperation.refused(back), Option.none());
+      assert.deepStrictEqual(UserOperation.reasonOf(back), Option.none());
       assert.deepStrictEqual(
-        UserOperation.refused(new Signer.Error({ reason: { _tag: "Unknown" }, message: "no" })),
+        UserOperation.reasonOf(new Signer.Error({ reason: { _tag: "Unknown" }, message: "no" })),
         Option.none(),
       );
     }),

@@ -14,13 +14,13 @@ import { make } from "./make.ts";
  * One signature at a time: the next one waits for the answer, for a minute.
  *
  * A plan of several calls asks the wallet what it can do (`wallet_getCapabilities`), and waits
- * `capabilitiesRequestTimeout` at most, 3 seconds by default. With no answer by then, it plans
+ * `capabilitiesTimeout` at most, 3 seconds by default. With no answer by then, it plans
  * one signature per call. The ask goes on, and its answer is kept for the next plan.
  */
 export const wallet = (
   provider: Eip1193.Provider,
   options?: {
     readonly onWrongChain?: "switch" | "fail";
-    readonly capabilitiesRequestTimeout?: Duration.Input;
+    readonly capabilitiesTimeout?: Duration.Input;
   },
 ): Layer.Layer<Signer | Sender> => both(make(provider, options));

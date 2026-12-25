@@ -182,7 +182,7 @@ const failedIn = ({ logs }: Receipt.Receipt) =>
 
 /** Whether a message was run again since it failed, and succeeded. */
 const wentThrough = (messageHash: Hash.Hash) =>
-  Fn.encode(successfulMessages(messageHash)).pipe(
+  Fn.encodeCall(successfulMessages(messageHash)).pipe(
     // a hash that came from a log is one that can be written
     Effect.orDie,
     Effect.flatMap((input) => ask(ethCall({ to: L2_MESSENGER, input }, "latest"))),
