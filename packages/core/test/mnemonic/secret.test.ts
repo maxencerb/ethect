@@ -123,7 +123,7 @@ describe("a seed phrase stays secret", () => {
     Effect.gen(function* () {
       const made = Buffer.from("fedcba9876543210fedcba9876543210", "hex");
       const crypto = {
-        ...globalThis.crypto,
+        subtle: globalThis.crypto.subtle,
         getRandomValues: (into: Uint8Array) => (into.set(made), into),
       } as Crypto;
       const { value: phrase, left } = yield* residue(
