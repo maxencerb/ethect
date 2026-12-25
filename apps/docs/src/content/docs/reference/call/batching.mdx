@@ -1,12 +1,16 @@
 ---
 title: Call.batching
-description: Reads are merged into multicalls without asking. Call.batching is the layer of that reader, tuned. Call.direct is the reader that does not batch.
+description: Reads issued together become one eth_call to Multicall3, without asking. Call.batching is the layer of that reader, tuned. Call.direct is the reader that does not batch.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-Reads are merged into multicalls without asking. `Call.batching` is the layer of that reader,
-tuned. [`Call.direct`](/reference/call/reader/#direct) is the reader that does not batch.
+Reads issued together, at one block, become one `eth_call` to Multicall3, without asking.
+`Call.batching` is the layer of that reader, tuned.
+[`Call.direct`](/reference/call/reader/#direct) is the reader that does not batch.
+
+Inside a multicall, `msg.sender` is Multicall3. A view that depends on who asks takes
+[`Call.from`](/reference/call/options/#from), which sends it alone.
 
 ## Usage
 
@@ -14,7 +18,7 @@ Fifty balances, each read on its own, are one request. No layer of its own is ne
 [`Transport.layer`](/reference/transport/layer/) gives the reader that batches. To tune it, take
 the transport alone and merge `Call.batching`.
 
-```ts {7-10,13,24-26}
+```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Erc20, Transport, type Address } from "@ethect/core";
@@ -49,7 +53,7 @@ export const balances = (
 [`Call.direct`](/reference/call/reader/#direct) is the reader that does not batch: one request per
 read, and no multicall in the bundle.
 
-```ts {5}
+```ts
 import { Layer } from "effect";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -70,7 +74,7 @@ beforehand. The chain says where Multicall3 is and since which block, or names n
 first try is skipped wherever it would answer nothing. Without a chain, `"deployless"` says
 the same.
 
-```ts {4,8}
+```ts
 import { Call, type Address } from "@ethect/core";
 
 // never looks for a deployed Multicall3: always places it
@@ -87,7 +91,7 @@ Under a test clock, time does not pass on its own. The default window has no len
 for no clock: the reads issued together leave together, as anywhere else. A window with a
 length waits for the test clock, so the test moves it.
 
-```ts {10}
+```ts
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { Call } from "@ethect/core";
@@ -129,9 +133,9 @@ Every field is optional, and `{}` is the reader `Transport.layer` gives, with a 
 - **Type:** `Duration.Input`
 - **Default:** `0`
 
-How long reads wait for others, from the first one, whatever its block. `0` waits only for the reads issued
-together: those issued before the program waits for anything. The group leaves a microtask
-later, and no clock is read. A read alone leaves as soon as the code that issued it is done.
+How long reads wait for others, from the first one, whatever its block. `0` waits only for the
+reads issued together: those issued before the program waits for anything. The group leaves a
+microtask later, and no clock is read.
 
 ### options.maxCalls (optional)
 
@@ -158,7 +162,7 @@ The most gas the calls of one `eth_call` may take together, as their functions s
 `--rpc.gascap` is 50,000,000 by default. Past it, `aggregate3` runs out of gas and the calls at
 its end fail. A quote that simulates a swap can take 500,000: a hundred fill the cap.
 
-```ts {8-10,25}
+```ts
 import { Effect, Layer } from "effect";
 import { Abi, Call, Contract, Transport, type Address } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -379,8 +383,10 @@ A page of fifty reads at `"latest"`, as requests:
 
 - **A revert fails only its own read.** Every call of a multicall may fail. The read that
   reverted fails with its typed error, and the others are answered.
-- **The sender is the aggregator.** Inside a multicall, `msg.sender` is Multicall3. A view
-  that depends on who asks takes `from`, which sends it alone.
+- **A read that burns all the gas can fail another.** A contract that runs into an invalid
+  opcode, as old ones do to refuse, leaves 1/64 of the gas to the reads after it. One that needs
+  more then fails with a [`Revert.Unknown`](/reference/revert/#what-is-unknown) that has no data.
+  Send the one that burns with [`Call.unbatched`](/reference/call/options/#unbatched).
 - **A piece that fails as a whole is halved**, and each half is tried, down to one call, which
   is sent alone. A gas cap or a response too large fails fewer calls each time. At worst this is
   twice the requests of reading unbatched, and two more.
@@ -399,10 +405,6 @@ A page of fifty reads at `"latest"`, as requests:
 - **The requests of a group are children of its readers' span when they share one.** A read
   alone, the reads one caller forked and a `Call.all` are children of that caller's span. Reads
   from several spans make requests with no parent, and a link to each reader's span.
-- **The state of the chain joins.** [`Call.blockNumber`, `Call.baseFee` and their
-  kind](/reference/call/state/) are calls inside the `eth_call` of the group, most to
-  Multicall3 itself. So they are of the block the other reads ran at, with nothing asked
-  before and no block named.
 - **A group that reads the base fee offers a fee.** A node runs a call that offers none with
   a base fee of zero. The `eth_call` has a `maxFeePerGas`, and a state override that gives
   its sender, the zero address, the balance to pay it. Its other reads see `tx.gasprice` as

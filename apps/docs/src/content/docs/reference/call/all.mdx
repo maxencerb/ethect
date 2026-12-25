@@ -13,7 +13,7 @@ reads that fit in a Multicall3 batch share one `eth_call` and one block. On
 
 ## Usage
 
-```ts {9-13}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Transport } from "@ethect/core";
@@ -97,7 +97,7 @@ These examples leave the transport out.
 
 A tuple of calls gives the tuple of what they return, each with its own type.
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Call, Erc20, type Address } from "@ethect/core";
 
@@ -113,7 +113,7 @@ const shown = (token: Address.Address, user: Address.Address) =>
 
 Any number of calls built at run time: a portfolio, the positions of a list of markets.
 
-```ts {6}
+```ts
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const balances = (
@@ -128,7 +128,7 @@ const balances = (
 A value of a record may be a list of calls: the supply of a token beside the balances of its
 holders.
 
-```ts {8-9}
+```ts
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const holdings = (
@@ -151,7 +151,7 @@ a `Call.all`, or an effect that is not a call, does not compile in it.
 By default the first call that fails fails the whole. With `mode: "result"` each call has a
 `Result` of its own, and a call that reverts fails nothing.
 
-```ts {5,8-10}
+```ts
 import { Effect, Result } from "effect";
 import { Call, Erc721, type Address } from "@ethect/core";
 
@@ -174,7 +174,7 @@ moves it makes every other call whose key has a block leave in that `eth_call`, 
 that each value is of the block the number names. A call kept for `"Infinity"`, as `decimals`, is
 still taken from memory.
 
-```ts {5}
+```ts
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const position = (token: Address.Address, user: Address.Address) =>
@@ -190,7 +190,7 @@ const position = (token: Address.Address, user: Address.Address) =>
 [Raw bytes](/reference/call/raw/) are read beside the others, and give the bytes that
 came back.
 
-```ts {6}
+```ts
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const supply = (token: Address.Address) =>
@@ -207,7 +207,7 @@ const supply = (token: Address.Address) =>
 The options are the [read options](/reference/call/options/), applied to every call: a key
 of the second argument, or piped by the same word. The key wins.
 
-```ts {4-6,10-12}
+```ts
 import { Call, Erc20, type Address } from "@ethect/core";
 
 const settled = (token: Address.Address, user: Address.Address) =>
@@ -271,7 +271,7 @@ The block every call is read at.
 As the [read options](/reference/call/options/#from) say. Each of them makes every
 call a request of its own: a multicall is one call, from one sender, over one state.
 
-```ts {5-7}
+```ts
 import { Call, Erc20, type Address } from "@ethect/core";
 
 // two eth_calls, each from `user`

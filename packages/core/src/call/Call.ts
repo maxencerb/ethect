@@ -222,8 +222,8 @@ export interface ReadOptions {
 /** How reads are merged into multicalls. */
 export interface Batching {
   /**
-   * How long a group waits for more calls. Default 0: it takes the reads issued before the
-   * program waits for anything, and leaves a microtask later. No clock is read.
+   * How long reads wait for others, from the first one. Default 0: those issued before the
+   * program waits for anything leave together, a microtask later. No clock is read.
    */
   readonly window?: Duration.Input;
   /** The most calls one `eth_call` carries. Default 1,000. */
