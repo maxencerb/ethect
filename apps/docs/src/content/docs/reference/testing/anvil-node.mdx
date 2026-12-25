@@ -34,8 +34,8 @@ address, give each test a memory of its own: see
 
 | Function | Returns | Description |
 | --- | --- | --- |
-| [`AnvilNode.layer(options?)`](#layer) | `Layer<AnvilNode, AnvilError, …>` | A layer that provides a fresh node. |
-| [`AnvilNode.make(options?)`](#make) | `Effect<…, AnvilError, … \| Scope>` | Starts a node in the current scope. |
+| [`AnvilNode.layer(options?)`](#layer) | `Layer<AnvilNode, AnvilNode.Error, …>` | A layer that provides a fresh node. |
+| [`AnvilNode.make(options?)`](#make) | `Effect<…, AnvilNode.Error, … \| Scope>` | Starts a node in the current scope. |
 | [`AnvilNode.http(chain?)`](#http) | `Layer<Transport \| Reader, never, AnvilNode>` | The transport of the node in context, over HTTP. |
 | [`AnvilNode.webSocket(chain?)`](#websocket) | `Layer<Transport \| Subscriptions \| Reader, never, AnvilNode>` | The same over a WebSocket. |
 | [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | `Effect<void, Transport.Error, Transport>` | Replaces the last blocks of the chain by empty ones. |
@@ -57,7 +57,7 @@ const Node = AnvilNode.layer({ args: ["--block-time", "1"] }).pipe(
 ```
 
 - **Parameters:** `options` ([`AnvilNode.Options`](#options), optional).
-- **Returns:** `Layer<AnvilNode, AnvilError, ChildProcessSpawner | FileSystem>`.
+- **Returns:** `Layer<AnvilNode, AnvilNode.Error, ChildProcessSpawner | FileSystem>`.
 
 ## make
 
@@ -80,7 +80,7 @@ const twoChains = Effect.gen(function* () {
 ```
 
 - **Parameters:** `options` ([`AnvilNode.Options`](#options), optional).
-- **Returns:** `Effect<AnvilNode service, AnvilError, ChildProcessSpawner | FileSystem | Scope>`.
+- **Returns:** `Effect<AnvilNode service, AnvilNode.Error, ChildProcessSpawner | FileSystem | Scope>`.
   Both nodes stop when `Effect.scoped` closes the scope.
 
 ## http
@@ -231,7 +231,7 @@ few requests put it back.
 - **anvil 1.9 to 1.11** was checked. The node is known by what it logs: one that logs nothing is
   replaced after two seconds.
 
-## AnvilError
+## AnvilNode.Error
 
 - **Type:** a tagged error, `_tag: "AnvilError"`
 

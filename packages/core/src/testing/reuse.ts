@@ -29,7 +29,8 @@ import { blockNumber } from "../rpc/namespaces/eth/client.ts";
 import * as Txpool from "../rpc/namespaces/Txpool.ts";
 import { sha3 } from "../rpc/namespaces/Web3.ts";
 import * as Transport from "../transport/Transport.ts";
-import type { AnvilError, AnvilNode, Options } from "./AnvilNode.ts";
+import type { AnvilError } from "./anvilError.ts";
+import type { AnvilNode, Options } from "./AnvilNode.ts";
 
 type Node = AnvilNode["Service"];
 type Platform = ChildProcessSpawner | FileSystem.FileSystem;

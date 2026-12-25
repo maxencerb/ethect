@@ -3,7 +3,7 @@
  * and gone, with its files, when the scope closes or the process that started
  * it dies. With `reuse`, it stays up for the next test, which gets it as new.
  */
-import { Context, Data, Deferred, Effect, FileSystem, Layer, Stream } from "effect";
+import { Context, Deferred, Effect, FileSystem, Layer, Stream } from "effect";
 import type { Duration, Scope } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -11,10 +11,12 @@ import type { Reader } from "../call/Reader.ts";
 import * as Chain from "../chain/Chain.ts";
 import { anvil } from "../chains/anvil.ts";
 import * as Transport from "../transport/Transport.ts";
+import { AnvilError } from "./anvilError.ts";
 import { reused } from "./reuse.ts";
 
 // What a test does to a node that runs: each is a few requests to anvil, over the transport in
 // context.
+export { AnvilError as Error } from "./anvilError.ts";
 export { placeDelegate } from "./delegate.ts";
 export { placeMulticall3 } from "./multicall3.ts";
 export { reorg } from "./reorg.ts";
@@ -59,13 +61,6 @@ export interface Options {
    */
   readonly reuse?: boolean;
 }
-
-/** Anvil could not be started. `output` is what it printed before giving up. */
-export class AnvilError extends Data.TaggedError("AnvilError")<{
-  readonly message: string;
-  readonly output: string;
-  readonly cause?: unknown;
-}> {}
 
 // Runs anvil under a shell that outlives nothing: it stops anvil and removes
 // the node's directory when it is signalled (the scope closed) or when its
