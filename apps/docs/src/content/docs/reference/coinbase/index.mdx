@@ -220,7 +220,11 @@ under the same name.
 | `eth_requestAccounts` without an account, `wallet_connect` | the popup |
 | signing, sending, `wallet_sendCalls`, `wallet_showCallsStatus` | the popup |
 | any other chain, `wallet_watchAsset`, `wallet_grantPermissions`, `wallet_addSubAccount` | the popup |
-| `wallet_getCallsStatus`, and every other method | the node the wallet named for the chain, with `fetch` |
+| `wallet_getCallsStatus` | the node of the chain the batch was sent on, with `fetch`. After a reload the page does not know that chain: it asks the node of its own, then the others while the batch is unknown |
+| every other method | the node the wallet named for the chain, with `fetch` |
+
+Each request to the popup says which chain it is for: the one a payment names, else the one the page
+was last told. Another tab that switches meanwhile changes nothing to it.
 
 The same connection asked twice at once, by a double click, is one request. Both get its answer.
 

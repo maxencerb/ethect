@@ -2,6 +2,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import * as Http from "../ens/fakeHttp.ts";
 import { HASH, wire } from "../signer/wallet/scripted.ts";
 import { SIGNATURE, store, until } from "./app.ts";
 import { connects, type Heard, type Said, scripted } from "./scripted.ts";
@@ -201,6 +202,37 @@ describe("CoinbaseWallet: the chain of a request", () => {
       yield* app.ask("wallet_sendCalls", [{ chainId: "0x1", calls: PAYMENT }]);
       assert.strictEqual(wallet.heard.at(-1)!.chainId, 1);
       assert.strictEqual(yield* app.ask("eth_chainId"), "0x2105");
+    }),
+  );
+
+  it.live("a batch is asked of the node of its chain, once the page is on another one", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const status = { version: "2.0.0", id: "0xba7c", chainId: "0x2105", status: 100 };
+      const http = Http.make(({ body, url }) => {
+        const { id } = body as { readonly id: unknown };
+        return Http.json({
+          jsonrpc: "2.0",
+          id,
+          ...(url.endsWith("/base")
+            ? { result: status }
+            : { error: { code: 5730, message: "Unknown bundle id" } }),
+        });
+      });
+      const kept = store();
+      const app = yield* wallet.page(kept.layer, http);
+      yield* app.ask("eth_requestAccounts");
+      yield* app.ask("wallet_sendCalls", [{ chainId: "0x2105", calls: PAYMENT }]);
+      yield* app.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      assert.deepStrictEqual(yield* app.ask("wallet_getCallsStatus", ["0xba7c"]), status);
+      assert.strictEqual(http.requests.length, 1);
+      // a page that was loaded again does not know where it was sent
+      const again = yield* wallet.page(kept.layer, http);
+      assert.deepStrictEqual(yield* again.ask("wallet_getCallsStatus", ["0xba7c"]), status);
+      assert.strictEqual(http.requests.length, 3);
+      // a read is on the chain of the page
+      yield* Effect.flip(app.ask("eth_blockNumber"));
+      assert.isTrue(http.requests.at(-1)!.url.endsWith("/mainnet"));
     }),
   );
 });

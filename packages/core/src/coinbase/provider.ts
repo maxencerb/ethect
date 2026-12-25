@@ -6,8 +6,10 @@
  *           eth_requestAccounts while an account is connected, wallet_disconnect,
  *           wallet_switchEthereumChain to a chain the wallet named
  * popup     what the person decides: connecting, signing, sending, another chain
- * node      every other method, `wallet_getCallsStatus` with them: a POST to the node the wallet
- *           named for the chain
+ * node      every other method: a POST to the node the wallet named for the chain.
+ *           `wallet_getCallsStatus` goes to that of the chain the batch was sent on. A page that was
+ *           loaded again does not know it: the nodes of the other chains are asked, one after the
+ *           other, as long as the batch is unknown (5730)
  * 4200      eth_sign, eth_signTypedData_v2, eth_subscribe, eth_unsubscribe, a call without `to`,
  *           a transaction with a nonce, gas, fees or an access list: the wallet decides them
  * 4100      what needs an account, before one is connected
@@ -228,6 +230,9 @@ export const make = Effect.fnUntraced(function* (options: {
 
   const connecting = new Set<Connecting>();
 
+  /** The chain of each batch this page asked for, by its id. */
+  const batches = new Map<unknown, number>();
+
   /** What the person is asked now. */
   const asking = new Set<{ readonly passing: boolean }>();
 
@@ -331,11 +336,18 @@ export const make = Effect.fnUntraced(function* (options: {
             : request;
         const encrypted = yield* Sealing.seal(secret, { action, chainId });
         asked = true;
+        const batch = request.method === "wallet_sendCalls" ? first(request.params) : undefined;
+        // before its answer, which may never come
+        if (Predicate.hasProperty(batch, "id")) batches.set(batch.id, chainId);
         const answer = yield* window.ask(keys.public, { encrypted }, pays);
         const { learn, said } = yield* read(before, answer, secret);
         // Kept or not, the answer is the wallet's: a transaction it sent is sent.
         yield* keep(before, learn);
-        return yield* settled(before, request, yield* said);
+        const value = yield* said;
+        if (batch !== undefined && Predicate.hasProperty(value, "id")) {
+          batches.set(value.id, chainId);
+        }
+        return yield* settled(before, request, value);
       }),
     );
     return Effect.mapError(answered, (failure) => (pays && !asked ? unsent(failure) : failure));
@@ -396,17 +408,39 @@ export const make = Effect.fnUntraced(function* (options: {
   };
 
   /**
-   * Asks the node the wallet named for the chain. Its URL is a secret: no failure and no span has
+   * Asks the node the wallet named for a chain. Its URL is a secret: no failure and no span has
    * it.
    */
-  const node = (session: Session, { method, params = [] }: Request) => {
-    const url = nodeOf(session);
+  const node = (
+    session: Session,
+    chain: number,
+    { method, params = [] }: Request,
+  ): Effect.Effect<unknown, Failure> => {
+    const url = nodeOf(session, chain);
     if (url === undefined) {
-      return Effect.fail(internal(`The wallet named no node for the chain ${session.chain}`));
+      return Effect.fail(internal(`The wallet named no node for the chain ${chain}`));
     }
     return Transport.use((transport) => transport.request(method, params as Params)).pipe(
       Effect.provide(over(url, {}, Effect.succeed(post))),
       Effect.mapError(passedOn),
+    );
+  };
+
+  /**
+   * Where a batch stands: the page may be on another chain by now, and an id does not say its own.
+   */
+  const status = (session: Session, request: Request): Effect.Effect<unknown, Failure> => {
+    const sentOn = batches.get(first(request.params));
+    if (sentOn !== undefined) return node(session, sentOn, request);
+    const others = session.chains.flatMap(({ id }) => (id === session.chain ? [] : [id]));
+    return others.reduce(
+      (known, chain) =>
+        Effect.catch(known, (failure) =>
+          failure.code === codes.UnknownBundleId
+            ? node(session, chain, request)
+            : Effect.fail(failure),
+        ),
+      node(session, session.chain, request),
     );
   };
 
@@ -466,7 +500,9 @@ export const make = Effect.fnUntraced(function* (options: {
           ? Effect.fail(
               unauthorized("No account is connected: ask for one with eth_requestAccounts"),
             )
-          : node(session, request);
+          : request.method === "wallet_getCallsStatus"
+            ? status(session, request)
+            : node(session, session.chain, request);
       });
     });
 
