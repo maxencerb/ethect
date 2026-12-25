@@ -39,6 +39,7 @@ import {
   betweenNode,
   bob,
   bundled,
+  dated,
   deployed,
   funded,
   giving,
@@ -503,6 +504,24 @@ anvil("A payment is made once", (it) => {
           ]);
         }).pipe(Effect.provide(Mine()), forgetting);
       }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("and not because the date of the machine is set two minutes later", () =>
+    Effect.gen(function* () {
+      const { token } = yield* setup;
+      const forgetting = between(
+        (request) => (method, params) =>
+          method === "eth_getUserOperationByHash" ? Effect.succeed(null) : request(method, params),
+      );
+      yield* Effect.gen(function* () {
+        const { pending } = yield* waiting(token);
+        const looks: Array<string> = [];
+        for (const minutes of [0, 2, 4, 6, 8]) {
+          looks.push(yield* dated(minutes * 60_000)(statusOf(pending)));
+        }
+        assert.deepStrictEqual(new Set(looks), new Set(["pending"]));
+      }).pipe(Effect.provide(Mine()), forgetting);
+    }).pipe(Effect.provide(Manual)),
   );
 
   /**

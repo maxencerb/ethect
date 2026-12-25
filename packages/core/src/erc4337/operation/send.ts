@@ -21,11 +21,12 @@
  * A failure says that nothing was sent. In doubt the hash is given, and who waits for it finds
  * out what became of the operation: it is never signed again on a guess.
  */
-import { Cause, Clock, Effect, Exit } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
+import { now } from "../../internal/now.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import { sendUserOperation } from "../../rpc/namespaces/BundlerRpc.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
@@ -116,8 +117,8 @@ export const sent = (
     const id = yield* hash(operation, on);
     const sure: Sent = { hash: id, doubt: false };
     const wire = yield* signed(operation, entryPoint);
-    const end = (yield* Clock.currentTimeMillis) + PATIENCE;
-    const time = Effect.map(Clock.currentTimeMillis, (now) => end - now);
+    const end = (yield* now) + PATIENCE;
+    const time = Effect.map(now, (at) => end - at);
     /** Whether the bundler may have taken it one of the times before. */
     let lost = false;
     /** Whether it is asked right now. */

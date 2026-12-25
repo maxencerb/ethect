@@ -35,11 +35,12 @@
  * That the operation ran, what it did and which logs are its own is read from the receipt the
  * node gives.
  */
-import { Clock, Effect, Predicate, Result } from "effect";
+import { Effect, Predicate, Result } from "effect";
 import { AbiError } from "../../errors/AbiError.ts";
 import type { CodecError } from "../../errors/CodecError.ts";
 import { ask as answered } from "../../internal/ask.ts";
 import * as Bounded from "../../internal/bounded.ts";
+import { now } from "../../internal/now.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import {
@@ -191,7 +192,7 @@ const askAgain = Effect.fnUntraced(function* (
  */
 const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
   const since = unknown.get(hash)?.since;
-  const isLate = since !== undefined && (yield* Clock.currentTimeMillis) - since >= LATE;
+  const isLate = since !== undefined && (yield* now) - since >= LATE;
   const said: Said | undefined = isLate
     ? yield* askAgain(hash)
     : yield* ask(answered(getUserOperationByHash(hash))).pipe(
@@ -205,13 +206,13 @@ const lookUp = Effect.fnUntraced(function* (hash: Hash.Hash, unknown: Unknown) {
     unknown.delete(hash);
     return { isKnown: true, isForgotten: false, transaction };
   }
-  const now = yield* Clock.currentTimeMillis;
+  const at = yield* now;
   // read again: somebody else who looks may have found it meanwhile
-  const before = unknown.get(hash) ?? { times: 0, since: now };
+  const before = unknown.get(hash) ?? { times: 0, since: at };
   // counted once all are asked: one answer decides nothing when the machine slept since the last
-  const sign = isLate ? seen(before, now) : before;
+  const sign = isLate ? seen(before, at) : before;
   unknown.set(hash, sign);
-  return { isKnown: false, isForgotten: isSure(sign, now, FORGOTTEN), transaction };
+  return { isKnown: false, isForgotten: isSure(sign, at, FORGOTTEN), transaction };
 });
 
 /** The operations the bundler did not know at the last look, and since when. */
