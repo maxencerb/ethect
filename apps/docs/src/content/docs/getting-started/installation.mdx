@@ -105,8 +105,8 @@ Each of these is a feature of its own, and a program that does not import it doe
 
 ## One copy of the package
 
-Install one version of `@ethect/core`. A library that has it in its `dependencies`, at another version
-than yours, brings a second copy. npm, pnpm and bun then install both, and none of them warns. List the versions:
+Install one version of `@ethect/core`. A library with another one in its `dependencies` brings a second copy, and no
+package manager warns. List them:
 
 ```sh
 npm ls @ethect/core   # pnpm why @ethect/core, bun why @ethect/core
