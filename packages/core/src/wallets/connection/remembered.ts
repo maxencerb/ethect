@@ -8,16 +8,16 @@
  * ```
  *
  * A wallet that does not answer at a visit is not forgotten: it was late, or locked, or this
- * browser has it no more. What the cookie has:
+ * browser has it no more. Neither is one that is locked while the page is open. What the cookie has:
  *
  * ```text
  * connected                                  that wallet
  * connecting to B                            B as `asked`, beside the wallet that was connected, if one was
  * connecting, given up or refused            the wallet that was connected, if one was
- * disconnected by the user or by the wallet  nothing, and the wallet the user `left`, one that did not
+ * disconnected by the user                   nothing, and the wallet the user `left`, one that did not
  *                                            answer at this visit included
  * disconnected since the wallet did not
- * answer at this visit                       what it had before: it is asked again at the next one
+ * answer, or has no account any more         what it had before: it is asked again at the next one
  * ```
  *
  * Several tabs have one cookie. A tab writes what its user does, and what its wallet says while the
@@ -46,9 +46,9 @@ const named = (held: Disconnected | Reconnecting): string =>
     ? JSON.stringify({ left: held.left, asked: held.asked })
     : JSON.stringify({ wallet: held.wallet, asked: held.asked });
 
-/** `next`, unless it only says that the wallet known before gave no answer at this visit. */
+/** `next`, unless it only says that the wallet known before has no account to give now. */
 const following = (known: Settled, next: Settled): Settled =>
-  known._tag === "Reconnecting" && next._tag === "Disconnected" && next.left === undefined
+  known._tag !== "Disconnected" && next._tag === "Disconnected" && next.left === undefined
     ? known
     : next;
 

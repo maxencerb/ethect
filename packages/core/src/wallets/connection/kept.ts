@@ -39,7 +39,10 @@ export interface Kept {
   readonly session?: Open | undefined;
   /** How many chains the wallet answered with that no `chainChanged` has said yet. */
   readonly unsaid?: number;
-  /** The remembered wallet that gave nothing at this visit. It may still have the app connected. */
+  /**
+   * The remembered wallet that gave nothing at this visit, or the connected one that has no account
+   * any more. It may still have the app connected.
+   */
   readonly unanswered?: string | undefined;
 }
 

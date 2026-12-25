@@ -214,14 +214,20 @@ export const sharing = (
         );
       });
 
-      /** The wallet of a session is gone: nothing listens to it any more. */
-      const leave = (session: Open) =>
-        Effect.andThen(
-          change((now) =>
-            now.session === session ? { settled: disconnected, asking: now.asking } : now,
-          ),
-          Scope.close(session.scope, Exit.void),
+      /**
+       * The wallet of a session has no account any more. Its user may have locked it: the connection
+       * is over, and is there again once the wallet says that it has one.
+       */
+      const leave: (session: Open) => Effect.Effect<void> = Effect.fnUntraced(function* (session) {
+        const { wallet } = session;
+        const left = yield* SubscriptionRef.modify(kept, (now): [boolean, Kept] =>
+          now.session === session
+            ? [true, { settled: disconnected, asking: now.asking, unanswered: wallet.id }]
+            : [false, now],
         );
+        yield* Scope.close(session.scope, Exit.void);
+        if (left) yield* reconnection.lost(disconnected, wallet);
+      });
 
       /** The accounts of a session's wallet, or that it has none left. */
       const holds = (session: Open) => (accounts: ReadonlyArray<Address.Address>) =>

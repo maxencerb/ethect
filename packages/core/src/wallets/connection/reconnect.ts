@@ -29,10 +29,12 @@
  *                          page is open somewhere else
  *                          its provider, eth_accounts, eth_chainId: up to `patience` again
  *                            accounts → connected. None, a failure, or too late → disconnected
- *                          too late, or not there yet: it is waited for, and the page is told nothing of
- *                          it. Once it gives an account without a prompt → connected, unless the user
- *                          connected or disconnected a wallet, or another one is connected or asked. Nor
- *                          when storage names it no longer: its user left it in another tab
+ *                          too late, locked, or not there yet: it is waited for, and the page is told
+ *                          nothing of it. Once it gives an account without a prompt → connected, unless
+ *                          the user connected or disconnected a wallet, or another one is asked. Nor when
+ *                          storage names it no longer: its user left it in another tab
+ *                          one that had no account is asked again once it says that it has one:
+ *                          `accountsChanged`. So is one that was connected, and has none any more
  *
  * neither                  disconnected
  *
@@ -42,6 +44,7 @@
  * ```
  */
 import {
+  Array as Arr,
   Cause,
   type Duration,
   Effect,
@@ -49,6 +52,7 @@ import {
   Fiber,
   FiberHandle,
   Option,
+  Queue,
   Schedule,
   type Scope,
   Stream,
@@ -57,6 +61,7 @@ import {
 import { CodecError } from "../../errors/CodecError.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
+import { listen } from "../../signer/wallet/link.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { INJECTED, type Wallet as Listed, type Wallets } from "../service.ts";
 import { type Kept, settle as settling, shown } from "./kept.ts";
@@ -68,7 +73,7 @@ import {
   type State,
   unasked,
 } from "./state.ts";
-import { type Answer, answer } from "./wallet.ts";
+import { type Answer, accountsOf, answer } from "./wallet.ts";
 
 /** The connection it acts on. */
 interface Connection {
@@ -103,12 +108,18 @@ type Host = "none" | "late" | "heard";
 /** What is left to wait for once a reconnection has ended: a host, and the remembered wallet. */
 interface Found {
   readonly host: Host;
-  /** The remembered wallet, when it is not there yet or has not answered yet. */
-  readonly late?: Wanted;
+  /** The remembered wallet, when it is not there yet, has not answered yet, or has no account. */
+  readonly late?: Late | undefined;
 }
 
 /** Finds a wallet in a list. */
 type Wanted = (list: ReadonlyArray<Listed>) => Listed | undefined;
+
+interface Late {
+  readonly wanted: Wanted;
+  /** It said that it has no account: it is asked nothing before it says something else. */
+  readonly locked?: Listed | undefined;
+}
 
 const hostIn: Wanted = (list) => list.find((wallet) => wallet.host);
 
@@ -189,12 +200,11 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     );
 
   /** What a wallet gives without a prompt. It is `Connected` when it has an account to give. */
-  const silent = (wallet: Listed) =>
-    unprompted(wallet, (provider) =>
-      Effect.catchIf(answer(wallet, provider, Wallet.accounts()), isUnauthorized, () =>
-        Effect.succeed({ provider, connected: undefined }),
-      ),
+  const quiet = (wallet: Listed, provider: Eip1193.Provider) =>
+    Effect.catchIf(answer(wallet, provider, Wallet.accounts()), isUnauthorized, () =>
+      Effect.succeed({ provider, connected: undefined }),
     );
+  const silent = (wallet: Listed) => unprompted(wallet, (provider) => quiet(wallet, provider));
   /** The same, for as long as a page waits for it. */
   const silently = (wallet: Listed) => Effect.timeout(silent(wallet), patience);
 
@@ -248,21 +258,26 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     });
 
   /** Confirms the remembered wallet. It is the host as well when the page was here before. */
-  const confirm = (from: Reconnecting, wallet: Listed): Effect.Effect<Host | "failed"> =>
+  const confirm = (from: Reconnecting, wallet: Listed): Effect.Effect<Host | "locked" | "failed"> =>
     silently(wallet).pipe(
       Effect.flatMap((given) => {
         if (given.connected !== undefined) {
-          return open(wallet, given, (now) => (now.settled === from ? now : undefined));
+          return Effect.as(
+            open(wallet, given, (now) => (now.settled === from ? now : undefined)),
+            "heard" as const,
+          );
         }
         return wallet.host && !acted
-          ? asked(wallet, prompting(disconnected, wallet, given.provider), {
-              from,
-              settled: disconnected,
-            })
-          : settle(from, disconnected);
+          ? Effect.as(
+              asked(wallet, prompting(disconnected, wallet, given.provider), {
+                from,
+                settled: disconnected,
+              }),
+              "heard" as const,
+            )
+          : Effect.as(settle(from, disconnected), "locked" as const);
       }),
       Effect.scoped,
-      Effect.as<Host | "failed">("heard"),
       Effect.catch((failed) =>
         Effect.andThen(
           wallet.host ? missed(wallet, failed) : Effect.void,
@@ -296,19 +311,19 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
       onSome: (known) => confirm(from, known),
     });
     if (host && Option.isNone(another)) {
-      return { host: confirmed === "failed" ? "heard" : confirmed };
+      return { host: confirmed === "none" || confirmed === "late" ? confirmed : "heard" };
     }
-    const isLate = !from.host && (confirmed === "none" || confirmed === "late");
-    return { host: heard, ...(isLate && { late: remembered }) };
+    if (from.host || confirmed === "heard" || confirmed === "failed") return { host: heard };
+    const locked = confirmed === "locked" ? Option.getOrUndefined(wallet) : undefined;
+    // A host is waited for on its own.
+    const wanted: Wanted = (list) => list.find(({ host, id }) => id === from.wallet && !host);
+    return { host: heard, late: { wanted, locked } };
   });
 
   /** With none, the page waits for nothing: the host is in the list, or it comes later. */
   const anew = Effect.fnUntraced(function* (from: Disconnected) {
     const host = hostIn(yield* wallets.get);
-    const heard: Host = host === undefined ? "none" : yield* enter(from, host);
-    // Missed by an earlier one, it is waited for still.
-    const late = missing?.from === from ? { late: missing.late } : undefined;
-    return { host: heard, ...late } satisfies Found;
+    return { host: host === undefined ? "none" : yield* enter(from, host) } satisfies Found;
   });
 
   /**
@@ -342,35 +357,45 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   });
 
   /**
-   * Connects the remembered wallet once it gives an account, however long it takes: an extension
-   * starts slowly in a browser that was just opened. It shows no prompt, and the page is shown
-   * nothing before. One that answers that it has none, or fails, is asked no more. Says whether it
-   * is connected.
+   * Connects a wallet once it gives an account, however long it takes: an extension starts slowly in a
+   * browser that was just opened, and is locked. It shows no prompt, and the page is shown nothing
+   * before. One that has no account, or fails, is asked again when it says that it has one. Says
+   * whether it is connected.
    */
-  const lateWallet = (from: Disconnected, remembered: Wanted) =>
+  const lateWallet = (from: Disconnected, { locked, wanted }: Late) =>
     wallets.changes.pipe(
-      Stream.map(remembered),
+      Stream.map(wanted),
       Stream.changes,
       Stream.switchMap((wallet) =>
-        // The host is waited for on its own.
-        wallet === undefined || wallet.host
+        wallet === undefined
           ? Stream.empty
-          : silent(wallet).pipe(
-              Effect.flatMap((given) =>
-                given.connected === undefined
-                  ? Effect.succeed(false)
-                  : open(wallet, given, (now) => {
-                      const taken =
-                        now.settled === from &&
-                        now.asking === undefined &&
-                        !acted &&
-                        names(wallet.id);
-                      return taken ? now : undefined;
-                    }),
+          : Stream.fromEffect(
+              unprompted(wallet, (provider) =>
+                Effect.gen(function* () {
+                  const says = yield* Queue.sliding<void>(1);
+                  yield* listen(provider, {
+                    accountsChanged: (payload) => {
+                      if (Option.exists(accountsOf(payload), Arr.isReadonlyArrayNonEmpty)) {
+                        Queue.offerUnsafe(says, undefined);
+                      }
+                    },
+                  });
+                  if (wallet !== locked) Queue.offerUnsafe(says, undefined);
+                  while (true) {
+                    yield* Queue.take(says);
+                    const given = yield* Effect.option(quiet(wallet, provider));
+                    if (Option.isNone(given) || given.value.connected === undefined) continue;
+                    return yield* open(wallet, given.value, (now) =>
+                      now.settled === from && now.asking === undefined && names(wallet.id)
+                        ? now
+                        : undefined,
+                    );
+                  }
+                }),
+              ).pipe(
+                Effect.scoped,
+                Effect.orElseSucceed(() => false),
               ),
-              Effect.scoped,
-              Effect.orElseSucceed(() => false),
-              Stream.fromEffect,
             ),
       ),
       Stream.runHead,
@@ -379,10 +404,10 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
 
   /** Waits for what a reconnection has not heard of, for as long as nothing else is connected. */
   const late = yield* FiberHandle.make();
-  /** The remembered wallet that is waited for, and the state it was missed in. */
-  let missing: { readonly from: Disconnected; readonly late: Wanted } | undefined;
+  /** The wallet that is waited for, until the user does something: the next one waits for it too. */
+  let missing: Late | undefined;
   const watch = (from: Disconnected, { host, late: remembered }: Found) => {
-    missing = remembered && { from, late: remembered };
+    missing = remembered;
     return FiberHandle.run(
       late,
       Effect.raceFirst(
@@ -394,6 +419,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
               opened ? Effect.void : Effect.never,
             ),
       ),
+      { startImmediately: true },
     );
   };
 
@@ -428,7 +454,11 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     if (from === undefined) return shown(yield* now);
     const found = yield* from._tag === "Disconnected" ? anew(from) : again(from);
     const { settled } = yield* now;
-    if (settled._tag === "Disconnected") yield* watch(settled, found);
+    if (settled._tag === "Disconnected") {
+      // One that an earlier reconnection waited for is asked again.
+      const late = missing && { wanted: missing.wanted };
+      yield* watch(settled, acted ? { host: "heard", late } : { late, ...found });
+    }
     return shown(yield* now);
   });
 
@@ -482,13 +512,19 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     run,
     /** The reconnection that runs, or `undefined` when none does. */
     running: () => running,
-    /** The user connects or disconnects a wallet: no host is taken by itself from now on. */
+    /** The user connects or disconnects a wallet: none is taken by itself from now on. */
     stop: Effect.sync(() => {
       acted = true;
+      missing = undefined;
+      Option.map(FiberHandle.getUnsafe(late), (waiting) => waiting.interruptUnsafe());
     }),
+    /** The connected wallet has no account any more, and the state is `from`: it may be locked. */
+    lost: (from: Disconnected, wallet: Listed) =>
+      watch(from, { host: "heard", late: { wanted: () => wallet, locked: wallet } }),
     /** A page that opens: what its user did before was in another life of it. One that runs ends. */
     restart: Effect.gen(function* () {
       acted = false;
+      missing = undefined;
       if (running !== undefined) yield* Fiber.await(running);
       yield* Effect.forkIn(run, scope);
     }),

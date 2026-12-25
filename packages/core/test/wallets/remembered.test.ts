@@ -414,12 +414,12 @@ describe("Connection.remembered: what the cookie has", () => {
     }),
   );
 
-  it.effect("nothing, once the user or the wallet disconnected", () =>
+  it.effect("nothing, once the user disconnected, and the wallet that took its accounts back", () =>
     Effect.gen(function* () {
       const provider = willing();
       const ways = [
         [Connection.disconnect, { ...none, left: "one" }],
-        [Effect.sync(() => provider.emit("accountsChanged", [])), none],
+        [Effect.sync(() => provider.emit("accountsChanged", [])), stored],
       ] as const;
       for (const [disconnects, left] of ways) {
         yield* Effect.gen(function* () {
@@ -778,13 +778,12 @@ describe("Connection.remembered, in two tabs", () => {
 
   it.effect("a wallet that both tabs have is followed by both", () =>
     Effect.gen(function* () {
-      const { behind, next } = yield* both;
+      const { behind, next, second } = yield* both;
       behind.emit("chainChanged", "0xa");
       yield* turn;
       assert.deepInclude(next(), { wallet: "one", chainId: 10 });
-      behind.emit("accountsChanged", []);
-      yield* turn;
-      assert.deepStrictEqual(next(), { _tag: "Disconnected" });
+      yield* second.run(Connection.disconnect);
+      assert.deepStrictEqual(next(), { _tag: "Disconnected", left: "one" });
     }),
   );
 });
@@ -923,6 +922,117 @@ describe("Connection.remembered: what another page did meanwhile", () => {
       yield* first.show(false);
       assert.deepStrictEqual(yield* first.state, connected);
       assert.deepStrictEqual(asked(provider), ["eth_accounts", "eth_chainId"]);
+    }),
+  );
+});
+
+describe("Connection.remembered: a wallet that is locked", () => {
+  /** A wallet whose user locks it and unlocks it: locked, it has no account to give. */
+  const locking = (locked: boolean) => {
+    const state = { locked };
+    const accounts = () => Effect.sync(() => (state.locked ? [] : [wire.alice]));
+    const provider = scripted({
+      eth_accounts: accounts,
+      eth_requestAccounts: accounts,
+      eth_chainId: gives("0x1"),
+    });
+    const set = (locked: boolean) =>
+      Effect.andThen(
+        Effect.sync(() => {
+          state.locked = locked;
+          provider.emit("accountsChanged", locked ? [] : [wire.alice]);
+        }),
+        turn,
+      );
+    return { lock: set(true), provider, unlock: set(false), wallet: listed("one", provider) };
+  };
+  const jar = Effect.gen(function* () {
+    const { document } = browser({ connection: cookieOf(connected) });
+    yield* page(document);
+    return () => Connection.fromCookie(document.cookie);
+  });
+  const found = { ...connected, _tag: "Reconnecting" };
+  const none = { _tag: "Disconnected" } as const;
+  const build = (...wallets: ReadonlyArray<Wallets.Wallet>) =>
+    Effect.map(
+      Layer.build(Connection.remembered().pipe(Layer.provideMerge(Wallets.of(wallets)))),
+      (services) => Effect.provide(services),
+    );
+
+  it.effect("as the page opens, is connected once it is unlocked, with no prompt", () =>
+    Effect.gen(function* () {
+      const next = yield* jar;
+      const { provider, unlock, wallet } = locking(true);
+      const run = yield* build(wallet);
+      yield* turn;
+      assert.deepStrictEqual(yield* run(Connection.get), none);
+      yield* TestClock.adjust("1 hour");
+      yield* unlock;
+      assert.deepStrictEqual(yield* run(Connection.get), connected);
+      assert.notInclude(asked(provider), "eth_requestAccounts");
+      assert.deepStrictEqual<unknown>(next(), found);
+    }),
+  );
+
+  it.effect("while the page is connected, is found again by an unlock, or by a reload", () =>
+    Effect.gen(function* () {
+      const next = yield* jar;
+      const { lock, provider, unlock, wallet } = locking(false);
+      yield* Effect.gen(function* () {
+        const run = yield* build(wallet);
+        // Connected by a click as well as by the reconnection.
+        const click = Effect.asVoid(Connection.connect(wallet));
+        for (const act of [Effect.asVoid(until("Connected")), click]) {
+          yield* run(act);
+          yield* lock;
+          // An app may reconnect again meanwhile.
+          assert.deepStrictEqual(yield* run(Connection.reconnect), none);
+          assert.deepStrictEqual<unknown>(next(), found);
+          yield* unlock;
+          assert.deepStrictEqual(yield* run(Connection.get), connected);
+        }
+        yield* lock;
+      }).pipe(Effect.scoped);
+      assert.strictEqual(provider.listenerCount("accountsChanged"), 0);
+      yield* unlock;
+      const run = yield* build(wallet);
+      yield* run(until("Connected"));
+    }),
+  );
+
+  it.effect("is forgotten once its user disconnects, in this tab or in another", () =>
+    Effect.gen(function* () {
+      for (const here of [true, false]) {
+        yield* Effect.gen(function* () {
+          const next = yield* jar;
+          const { lock, unlock, wallet } = locking(false);
+          const first = yield* build(wallet);
+          yield* first(until("Connected"));
+          const second = yield* build(listed("one", willing()));
+          yield* second(until("Connected"));
+          yield* lock;
+          yield* (here ? first : second)(Connection.disconnect);
+          yield* turn;
+          yield* unlock;
+          assert.strictEqual((yield* first(Connection.get))._tag, "Disconnected");
+          assert.deepStrictEqual(next(), { ...none, left: "one" });
+        }).pipe(Effect.scoped);
+      }
+    }),
+  );
+
+  it.effect("is listened to no more once another one is picked", () =>
+    Effect.gen(function* () {
+      yield* jar;
+      const { lock, provider, unlock, wallet } = locking(false);
+      const run = yield* build(wallet);
+      yield* run(until("Connected"));
+      yield* lock;
+      assert.strictEqual(provider.listenerCount("accountsChanged"), 1);
+      yield* run(Connection.connect(listed("two", willing([wire.bob]))));
+      assert.strictEqual(provider.listenerCount("accountsChanged"), 0);
+      yield* unlock;
+      assert.deepInclude(yield* run(Connection.get), { wallet: "two" });
     }),
   );
 });

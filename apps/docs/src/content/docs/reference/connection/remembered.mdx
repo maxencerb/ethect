@@ -85,8 +85,8 @@ runtime.runFork(Connection.reconnect);
 | `Connected` | that wallet |
 | `Connecting` to a wallet | that wallet as `asked`, beside the one that was connected, if one was |
 | `Connecting`, then given up or refused | the wallet that was connected, if one was |
-| `Disconnected` by the user, whether the wallet had answered or not, or by the wallet | no wallet to ask, and the one the user `left` |
-| `Disconnected` since the wallet did not answer at this visit | what it had before: it is asked again at the next one |
+| `Disconnected` by the user, whether the wallet had answered or not | no wallet to ask, and the one the user `left` |
+| `Disconnected` since the wallet did not answer, or was locked | what it had before: it is asked again at the next one |
 
 At the next visit, `reconnect` asks `asked` first, without a prompt. A user who approved on their
 phone once the page was closed is connected. If that wallet has no connection to give within

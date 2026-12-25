@@ -451,7 +451,7 @@ describe("Connection: what the connected wallet says", () => {
     }).pipe(app(), node()),
   );
 
-  it.effect("is disconnected when the wallet disconnects, and listens no more", () =>
+  it.effect("is disconnected when the wallet disconnects, and listens for its accounts alone", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet();
       yield* Connection.connect(wallet.wallet);
@@ -459,7 +459,7 @@ describe("Connection: what the connected wallet says", () => {
       // not at once: the wallet is asked first, and it answers nothing any more
       yield* until("Disconnected");
       yield* turn;
-      assert.deepStrictEqual(yield* listening(wallet), [0, 0, 0]);
+      assert.deepStrictEqual(yield* listening(wallet), [1, 0, 0]);
       assert.deepStrictEqual((yield* requests(wallet)).slice(2), ["eth_accounts"]);
     }).pipe(app(), node()),
   );

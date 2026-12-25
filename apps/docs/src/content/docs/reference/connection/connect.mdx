@@ -95,7 +95,7 @@ a prompt.
 | does not show up in time | `Disconnected`. It is connected if it shows up later |
 | was the host of the page, and is not in the list: the page is open in a tab now | `Disconnected`, at once |
 | is not in a list that cannot grow, such as `Wallets.of([])` on a server | `Disconnected`, at once |
-| is there, and gives no account: the user removed the app | `Disconnected` |
+| is there, and gives no account: it is locked, or the user removed the app | `Disconnected`. It is connected once it says that it has one |
 | is there, and does not answer within `reconnectTimeout` | `Disconnected`. It is connected if it answers later |
 | fails, or its provider cannot be had | `Disconnected` |
 
@@ -192,9 +192,13 @@ for now: a wallet that loads an SDK does it at this point.
   to answer. `reconnect` has ended by then, as `Disconnected`, and the state stays so until the host
   answers. If the remembered wallet was connected meanwhile, it stays connected.
 - **So is a remembered wallet that is late**, as an extension that starts slowly in a browser that was
-  just opened. It is asked without a prompt, once. With
-  [`Connection.remembered`](/reference/connection/remembered/), one that its user left in another tab
-  meanwhile is not connected.
+  just opened. It is asked without a prompt, once.
+- **So is a wallet that is unlocked.** It had no account when the page opened, or its user locked it
+  while it was connected. Once it says that it has one (`accountsChanged`), it is asked, and connected.
+  A user who gives the page an account again in the wallet itself is connected the same way.
+- **What another tab did counts.** With
+  [`Connection.remembered`](/reference/connection/remembered/), a wallet that its user left
+  in another tab meanwhile is not connected.
 - **A host that does not connect is in the log**: one warning, with why. A user who refuses is no
   warning.
 - **Once the user has connected or disconnected a wallet, no host is connected by itself**, in this
@@ -291,6 +295,13 @@ Only the wallet is asked. The `Transport` of your program is never used.
   <Phase when="it ended `Disconnected`, and the remembered wallet was too late">
     <Request to="wallet" method="eth_accounts">once it is in the list: no prompt, and no time limit</Request>
     <Case when="accounts, and the user did nothing meanwhile">
+      <Request to="wallet" method="eth_chainId">then `Connected`</Request>
+    </Case>
+  </Phase>
+  <Phase when="the remembered wallet had no account, or the connected one has none any more">
+    <Request to="program">listens to its `accountsChanged`</Request>
+    <Case when="it has an account, and the user did nothing meanwhile">
+      <Request to="wallet" method="eth_accounts" />
       <Request to="wallet" method="eth_chainId">then `Connected`</Request>
     </Case>
   </Phase>
