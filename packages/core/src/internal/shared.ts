@@ -3,7 +3,7 @@ import * as Now from "./now.ts";
 import { asked } from "./together.ts";
 
 /** How long an answer is on its way before the next one asks for itself, in milliseconds. */
-const LATE = 5000;
+export const LATE = 5000;
 
 /**
  * One question that several ask at once, with a place of its own for the answer: see
