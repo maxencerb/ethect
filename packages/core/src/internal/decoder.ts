@@ -13,9 +13,10 @@
  * them. A schema with another node, such as a class or a record, is decoded
  * by Schema alone.
  *
- * Schema's interpreter is the reference, read in effect 4.1.7 and 4.2.1: what
- * a struct does with a key that is absent, an array with an element that is,
- * a union with its members, a transformation with what it is given.
+ * Schema's interpreter is the reference, read in effect 4.1.7 and 4.2.1, and
+ * held by the tests since: what a struct does with a key that is absent, an
+ * array with an element that is, a union with its members, a transformation
+ * with what it is given.
  */
 import { Exit, Option, SchemaAST } from "effect";
 import type { Check } from "../primitives/Hex.ts";

@@ -1,4 +1,3 @@
-import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Context, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -14,15 +13,16 @@ import {
   Wallets,
 } from "../../src/index.ts";
 import { Anvil, Eth, Wallet } from "../../src/rpc.ts";
-import { AnvilNode, TestWallet } from "../../src/testing.ts";
+import { TestWallet } from "../../src/testing.ts";
 import * as Chain from "../harness/chain.ts";
+import * as Leased from "../harness/leased.ts";
 
 /** Two anvils: one says it is mainnet, the other that it is Base. */
 class Urls extends Context.Service<Urls>()("test/Urls", {
   make: Effect.all(
     {
-      mainnet: AnvilNode.make({ args: ["--chain-id", "1"] }),
-      base: AnvilNode.make({ args: ["--chain-id", "8453"] }),
+      mainnet: Leased.make({ args: ["--chain-id", "1"] }),
+      base: Leased.make({ args: ["--chain-id", "8453"] }),
     },
     { concurrency: "unbounded" },
   ),
@@ -35,11 +35,7 @@ const Chains = Layer.unwrap(
       base.pipe(Transport.http(nodes.base.httpUrl)),
     ]),
   ),
-).pipe(
-  Layer.provide(Layer.effect(Urls, Urls.make)),
-  Layer.provide(FetchHttpClient.layer),
-  Layer.provide(NodeServices.layer),
-);
+).pipe(Layer.provide(Layer.effect(Urls, Urls.make)), Layer.provide(FetchHttpClient.layer));
 
 const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! })).pipe(
   Transport.on(mainnet),

@@ -167,6 +167,7 @@
     "build": "vp pack --no-report",
     "dev": "vp pack --watch",
     "test": "vp test",
+    "test:night": "NIGHT=1 vp test run",
     "check": "vp check",
     "verify:chains": "node scripts/verify-chains.ts",
     "verify:delegates": "node scripts/verify-delegates.ts",
