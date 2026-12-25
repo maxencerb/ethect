@@ -10,7 +10,7 @@ calls from a key are then one transaction in a test too.
 
 ## Usage
 
-```ts {12}
+```ts
 import { Effect, type Redacted } from "effect";
 import { type Call, Delegation, Signer, Tx } from "@ethect/core";
 import { AnvilNode } from "@ethect/core/testing";
@@ -33,8 +33,10 @@ const batched = (
 ```
 
 It acts on the node of the [`Transport`](/reference/transport/) in context: an anvil started
-with [`AnvilNode.layer`](/reference/testing/anvil-node/#layer), or any other. An anvil that forks a
-public chain has the contract already.
+with [`AnvilNode.layer`](/reference/testing/anvil-node/#layer), or any other.
+
+An anvil that forks a public chain has the contract already. Use a key of your own there: the
+development keys of anvil are public, and delegate to other contracts on the real chain.
 
 ### Another contract
 
@@ -42,7 +44,7 @@ The code of [the other contracts](/reference/delegation/batching/#the-contracts)
 types refuse them here. Read it once from a chain that has it, keep it beside the test, and place it
 with [`Anvil.setCode`](/rpc/anvil/state/#setcode).
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import { Delegation, type Hex } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";

@@ -8,7 +8,7 @@ import {
   parseAbi,
 } from "viem";
 import * as Batch from "../../src/delegation/batch.ts";
-import { type Address, Delegation, Hex } from "../../src/index.ts";
+import { Address, Delegation, Hex } from "../../src/index.ts";
 
 const abi = parseAbi([
   "struct Call { address to; uint256 value; bytes data; }",
@@ -23,7 +23,7 @@ const abi = parseAbi([
 const tuple = abi[0].inputs;
 
 const Call = Schema.Struct({
-  to: Hex.sized(20),
+  to: Hex.sized(20).check(Schema.makeFilter((to) => to !== Address.zero)),
   value: Schema.BigInt.check(Schema.isBetweenBigInt({ minimum: 0n, maximum: 2n ** 256n - 1n })),
   // bytes of any length, words whole and not
   data: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))),
@@ -61,6 +61,31 @@ describe("several calls as one", () => {
       read.map((call) => ({ ...call, to: call.to.toLowerCase() })),
       calls,
     );
+  });
+});
+
+describe("a call that no account would run as it is written", () => {
+  const pay = { to: Delegation.metaMask.address, value: 1n, data: "0x" as Hex.Hex };
+  const known = [
+    ["simple7702", Delegation.simple7702],
+    ["metaMask", Delegation.metaMask],
+    ["calibur", Delegation.calibur],
+    ["erc7821", Delegation.erc7821(Delegation.metaMask.address)],
+  ] as const;
+
+  it.each(known)("a deployment is refused, and not written as a payment to zero: %s", (_, to) => {
+    const deployment = { ...pay, to: undefined };
+    const error = Effect.runSync(Effect.flip(to.encode([pay, deployment])));
+    assert.strictEqual(error._tag, "AbiError");
+    assert.match(error.message, /^calls\[1\] deploys a contract/);
+  });
+
+  it.each(known)("the zero address, where the contract reads it as the account: %s", (name, to) => {
+    const written = Effect.runSync(Effect.result(to.encode([{ ...pay, to: Address.zero }, pay])));
+    // Simple7702Account pays the zero address, as it is told to
+    if (name === "simple7702") return assert.strictEqual(written._tag, "Success");
+    assert(written._tag === "Failure");
+    assert.match(written.failure.message, /^calls\[0\] is to the zero address/);
   });
 });
 

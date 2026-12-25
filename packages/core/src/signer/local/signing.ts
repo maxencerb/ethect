@@ -155,6 +155,10 @@ export const signTransaction: (
  * `@ethect/core/rpc`. In a transaction the account sends itself, `Tx.delegate` signs it, for
  * another nonce.
  *
+ * Whoever holds it can send it, until the account uses that nonce. The contract can then move all
+ * the account holds, and stays until the account signs for another. Nothing looks whether there is
+ * a contract at `delegate`.
+ *
  * ```text
  * service   Authorizer, Transport
  * RPC       eth_getTransactionCount of the account, "pending", unless `nonce` is given

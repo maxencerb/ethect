@@ -96,8 +96,9 @@ export const Delegating: Context.Reference<
 
 /**
  * Has the account that sends take the code of the contract at `address` in the same transaction,
- * before its calls run (EIP-7702). It is piped after one send or one submit: of several
- * transactions, the first carries it. The delegation stays when the calls revert. Piped after
+ * before its calls run (EIP-7702). It replaces the contract the account runs, whatever it is, and
+ * stays until `Delegation.revoke`, also when the calls revert. It is piped after one send or one
+ * submit: of several transactions, the first carries it. Piped after
  * `Signer.signTransaction`, it is in the transaction that is signed, and after `Tx.simulate`, the
  * calls run on an account that has the code.
  *

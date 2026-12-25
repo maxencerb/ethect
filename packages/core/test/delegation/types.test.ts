@@ -99,10 +99,11 @@ describe("types of delegation", () => {
     };
     expectTypeOf(own.encode).parameter(0).toEqualTypeOf<ReadonlyArray<Delegation.Execution>>();
     expectTypeOf(Delegation.batching).toBeCallableWith(own);
-    // it may fail to write what it is given. The ones of the library take what `Call.encode` gives
+    // it may fail to write what it is given. The ones of the library take what `Call.encode` gives,
+    // and fail for a deployment
     expectTypeOf(own.encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
     for (const { encode } of [Delegation.simple7702, Delegation.erc7821(Address.zero)]) {
-      expectTypeOf(encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex>>();
+      expectTypeOf(encode).returns.toEqualTypeOf<Effect.Effect<Hex.Hex, AbiError.AbiError>>();
       expectTypeOf(encode).parameter(0).toEqualTypeOf<ReadonlyArray<Call.Encoded>>();
     }
     const batching = key.pipe(Delegation.batching(own));

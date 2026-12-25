@@ -17,7 +17,7 @@ nothing else.
 
 ### set
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
 
@@ -33,7 +33,7 @@ Use `set` to replace a contract, or to delegate ahead of time.
 
 ### revoke
 
-```ts {5}
+```ts
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
 
@@ -54,7 +54,7 @@ contract, read what it stores. `simple7702` stores nothing.
 
 The options of a send are piped after it.
 
-```ts {5}
+```ts
 import { type Address, Delegation, Tx } from "@ethect/core";
 
 const upgrade = (account: Address.Address) =>
@@ -89,8 +89,10 @@ The contract. Its code can [move everything the account holds](/guides/batch-fro
 
 ## Errors
 
-It fails as [`Tx.send`](/reference/tx/send/) does. A node that ignores authorizations in its
-estimate gives `Tx.Unsupported` `Gas`: set the gas with `Tx.fields({ gas: 200_000n })`.
+It fails as [`Tx.send`](/reference/tx/send/) does, and with `Tx.Unsupported` `Gas` for two nodes:
+
+- **One that ignores authorizations in its estimate.** Set the gas with `Tx.fields({ gas: 200_000n })`.
+- **One of a chain without EIP-7702.** No account delegates there, and the message says so.
 
 ## Under the hood
 

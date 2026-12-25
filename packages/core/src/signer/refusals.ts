@@ -162,7 +162,6 @@ export const unnamed: ReadonlyArray<string> = [
   "init code size limit exceeded", // Monad
   "encoded length limit exceeded", // Monad
   "transaction pool is full", // Monad
-  "unsupported transaction type", // Monad, Hedera
   "exceeds max gas per sec limit", // Hedera
   "oversized data", // Hedera
   "requested resource not found. address", // Hedera: no such account
@@ -175,6 +174,21 @@ export const unnamed: ReadonlyArray<string> = [
   "gas required exceeds allowance", // Geth: the account cannot pay the gas a call takes
   "unknown account", // Geth, which has no key of the account
   "cannot estimate gas", // ethers, in a wallet made with it
+];
+
+/**
+ * What a client writes, in lowercase, when it takes no transaction with authorizations: its chain
+ * does not have EIP-7702, or not yet. It is read for a request that carries some, and no other.
+ */
+export const withoutDelegation: ReadonlyArray<string> = [
+  "transaction type not supported", // Geth, reth
+  "authorization list not supported", // reth
+  "eip7702 is not supported", // anvil, reth
+  "eip-7702 fields received but is not supported", // anvil
+  "transaction type delegate_code is invalid", // Besu
+  "transaction type is not activated", // Erigon
+  "invalidtxtype", // Nethermind
+  "unsupported transaction type", // Monad, Hedera
 ];
 
 /**
@@ -235,7 +249,8 @@ const wordings: ReadonlyArray<readonly [Refusal, RegExp]> = [
   ["nonceTooHigh", words(texts.nonceTooHigh)],
 ];
 
-const refusing = words(unnamed);
+const refusing = words([...unnamed, ...withoutDelegation]);
+const undelegating = words(withoutDelegation);
 const prompting = words(pending);
 const empty = words(accountless);
 const rejecting = words(rejected);
@@ -336,6 +351,10 @@ const TOO_LONG = /\btime-? ?out too long\b/i;
  * A wallet passes on the words of its node, under a code of its own.
  */
 export const isUnnamed = (error: RpcError): boolean => !reverted(error) && says(error, refusing);
+
+/** Whether a node says that it takes no authorization: its chain does not have EIP-7702. */
+export const isWithoutDelegation = (error: { readonly _tag: string }): boolean =>
+  Predicate.isTagged(error, "RpcError") && says(error as RpcError, undelegating);
 
 /** The codes a bundler refuses an operation with (ERC-7769), the revert of its calls included. */
 const isOfBundler = (code: number): boolean =>
