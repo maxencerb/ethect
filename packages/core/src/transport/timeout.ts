@@ -1,7 +1,8 @@
 /**
  * How long a node has to answer. It is asked of each node by the transport that goes to it,
- * over HTTP, WebSocket and IPC: a fallback then moves on from one that is silent. A wallet has
- * no limit, since its user is thinking, and neither has a subscription once the node took it.
+ * over HTTP, WebSocket and IPC: a fallback then moves on from one that is silent. A wallet has it
+ * for what only reads. What may ask its user has no limit, and neither has a subscription once the
+ * node took it.
  */
 import { Clock, Context, Duration, Effect, Option } from "effect";
 import { TransportError } from "../errors/TransportError.ts";
@@ -21,8 +22,11 @@ export interface Node {
 
 /**
  * Reference: how long a node has to answer one request, its body included, and `"Infinity"` for no
- * limit. It is read where the request is made, so one call may have more. Where it is not
- * provided, a node has the `timeout` its transport was given, and 30 seconds without one.
+ * limit. A wallet has it for reads alone: a signature or a send through one waits for its user, and
+ * `Effect.timeout` or the `timeout` of `Tx.send` is what ends that.
+ *
+ * It is read where the request is made, so one call may have more. Where it is not provided, a node
+ * has the `timeout` its transport was given, and 30 seconds without one.
  *
  * ```ts
  * Debug.traceTransaction(hash).pipe(Effect.provideService(Transport.Timeout, "5 minutes"));

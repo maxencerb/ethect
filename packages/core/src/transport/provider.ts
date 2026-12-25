@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, PubSub, Schema, Scope, Stream } from "effect";
 import type * as Eip1193 from "./Eip1193.ts";
+import { mark } from "../internal/chain.ts";
 import { addListener } from "../internal/provider.ts";
 import type * as Chain from "../chain/Chain.ts";
 import { ask } from "../internal/ask.ts";
@@ -7,12 +8,12 @@ import { chainId } from "../rpc/namespaces/eth/client.ts";
 import { refusalOf } from "./checked.ts";
 import { connect, type Connector, named } from "./connector.ts";
 import { checking } from "./here.ts";
-import { isRead } from "./methods.ts";
+import { isHeld, isRead } from "./methods.ts";
 import { requests } from "./requests.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
 import { remade, type Through } from "./through.ts";
-import { type Node, within } from "./timeout.ts";
+import { limited, type Node } from "./timeout.ts";
 
 // A provider wraps what it relays: subscription items arrive as `message` events.
 const isSubscriptionMessage = Schema.is(
@@ -23,6 +24,15 @@ const isSubscriptionMessage = Schema.is(
 );
 
 /**
+ * A read has the time that `Transport.Timeout` says, as over any node. Anything else may be a
+ * prompt that a person reads, and has as long as they take.
+ */
+const inTime: Through = (request) => {
+  const timed = limited({ name: "The wallet" })(request);
+  return (method, params) => (isRead(method) || isHeld(method) ? timed : request)(method, params);
+};
+
+/**
  * A transport over an EIP-1193 provider, such as an injected wallet: the wallet as it is, on
  * whichever chain its user has it on. Exported as `Eip1193.bare`, and with the reader that
  * batches as `Eip1193.layer`.
@@ -31,6 +41,9 @@ const isSubscriptionMessage = Schema.is(
  * object; subscription items are the `message` events it emits, where it
  * supports `eth_subscribe`. Subscriptions fail on a provider that has no
  * events to listen to.
+ *
+ * A read the provider does not answer within `Transport.Timeout`, 30 seconds by default, fails with
+ * the reason `Timeout`. What may ask a person has no limit: `Effect.timeout` around it gives one.
  *
  * Each request is logged at the Debug level once it is answered, with its
  * method, how long it took, its params, and the answer or the error as the
@@ -43,7 +56,9 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
   Layer.effectContext(
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
-      const transport = requests(provider);
+      const transport = Transport.of({ request: inTime(requests(provider).request) });
+      // on whichever chain the wallet is, as what it is made of
+      mark(transport);
 
       const items = yield* PubSub.unbounded<SubscriptionsOver.Item>();
       // From the first subscription on, and not before: the provider Rainbow announces hears
@@ -85,16 +100,12 @@ const following = (chain: Chain.Any, provider: Eip1193.Provider) =>
       const inner = Context.get(context, Transport);
       const refusal = refusalOf(chain, wallet);
       // not shared: the answer of a question asked before says nothing of a request that leaves now
-      const here = within(
-        wallet,
-        "eth_chainId",
-        Effect.provideService(ask(chainId()), Transport, inner).pipe(
-          Effect.result,
-          Effect.flatMap((said) => {
-            const error = refusal(said);
-            return error === undefined ? Effect.void : Effect.fail(error);
-          }),
-        ),
+      const here = Effect.provideService(ask(chainId()), Transport, inner).pipe(
+        Effect.result,
+        Effect.flatMap((said) => {
+          const error = refusal(said);
+          return error === undefined ? Effect.void : Effect.fail(error);
+        }),
       );
       const through: Through = (send) => (method, params) =>
         method === "eth_chainId"

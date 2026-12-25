@@ -91,7 +91,7 @@ describe("Transport.httpFromEnv", () => {
         assert.strictEqual(error.chainId, 1);
         assert.strictEqual(
           error.message,
-          "Transport.httpFromEnv has no URL for chain 1: the variable RPC_URL is not set, or is empty",
+          "Transport.httpFromEnv has no URL for Ethereum (chain 1): the variable RPC_URL is not set, or is empty",
         );
       }
     }),
@@ -104,7 +104,7 @@ describe("Transport.httpFromEnv", () => {
         const error = yield* failureOf(Live, { RPC_URL: value });
         assert.strictEqual(
           error.message,
-          "Transport.httpFromEnv has no URL for chain 1: the variable RPC_URL holds no URL that can be read. One starts with https://, or http://",
+          "Transport.httpFromEnv has no URL for Ethereum (chain 1): the variable RPC_URL holds no URL that can be read. One starts with https://, or http://",
         );
         assert.notInclude(written(error), marker);
       }
@@ -171,7 +171,7 @@ describe("Transport.webSocketFromEnv", () => {
       const none = yield* failureOf(Live, {});
       assert.strictEqual(
         none.message,
-        "Transport.webSocketFromEnv has no URL for chain 1: the variable WS_URL is not set, or is empty",
+        "Transport.webSocketFromEnv has no URL for Ethereum (chain 1): the variable WS_URL is not set, or is empty",
       );
       for (const value of [`wss//node.test/${marker}`, `ipc://node.test/${marker}`]) {
         const wrong = yield* failureOf(Live, { WS_URL: value });

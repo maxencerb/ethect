@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3, opStack } from "./deployments.ts";
 
-/** Ink, an OP Stack chain that settles on Ethereum. Multicall3 is there from its first block. */
+/**
+ * Ink, an OP Stack chain that settles on Ethereum. Multicall3 is there from its first block.
+ *
+ * Given no transport, it is read at a public node: `rpc-gel.inkonchain.com`.
+ */
 export const ink: Chain.OpStack = Chain.make({
   id: 57_073,
   name: "Ink",

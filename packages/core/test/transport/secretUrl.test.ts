@@ -154,7 +154,10 @@ describe("a secret URL stays secret, over HTTP", () => {
       assert.include(written(refused.error), "getaddrinfo ENOTFOUND <redacted:mainnet>");
 
       const status = yield* observed(Eth.chainId()).pipe(overHttp(keyed, httpFailures["a 500"]));
-      assert.strictEqual(status.error.message, "<redacted:mainnet> answered with HTTP status 500");
+      assert.strictEqual(
+        status.error.message,
+        "<redacted:mainnet> answered with HTTP status 500: Cannot POST <redacted:mainnet>",
+      );
       assert.deepStrictEqual(status.error._tag === "TransportError" && status.error.reason, {
         _tag: "HttpStatus",
         status: 500,
@@ -228,7 +231,7 @@ describe("a secret URL stays secret, over HTTP", () => {
       );
       assert.strictEqual(
         refused.error.message,
-        "The HTTP request to node.test:8545 failed: Failed to fetch node.test:8545",
+        "The HTTP request to node.test:8545 failed: Failed to fetch node.test:8545 (a page is told no more: the console of the browser says whether the node was out of reach, or CORS keeps this site from it)",
       );
       assert.deepStrictEqual(JSON.parse(JSON.stringify(refused.error)).cause, {
         _tag: "TypeError",
@@ -238,7 +241,10 @@ describe("a secret URL stays secret, over HTTP", () => {
       const status = yield* observed(Eth.chainId()).pipe(
         overHttp(plainHttpUrl, httpFailures["a 500"]),
       );
-      assert.strictEqual(status.error.message, "node.test:8545 answered with HTTP status 500");
+      assert.strictEqual(
+        status.error.message,
+        "node.test:8545 answered with HTTP status 500: Cannot POST node.test:8545",
+      );
       assert.deepStrictEqual(status.error._tag === "TransportError" && status.error.reason, {
         _tag: "HttpStatus",
         status: 500,

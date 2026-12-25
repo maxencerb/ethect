@@ -43,7 +43,7 @@ The program does not change: it reads a `Transport`, and does not know there are
 
 ### Choose what moves on
 
-`when` says whether a failure is the node's, so that another node may answer. The default is
+`while` says whether a failure is the node's, so that another node may answer. The default is
 [`Transport.isNodeFailure`](#isnodefailure). Widen it for what your nodes do:
 
 ```ts {9-14}
@@ -55,7 +55,7 @@ declare const backup: string;
 const either = Transport.fallback(
   [Transport.http(main), Transport.http(backup)],
   {
-    when: (error) =>
+    while: (error) =>
       Transport.isNodeFailure(error) ||
       // Geth answers "header not found" with -32000
       // when it is behind: another node has the block
@@ -128,7 +128,7 @@ const Mainnet = Transport.layer(mainnet.pipe(shared));
 ```
 
 When the member drawn fails, the others are asked in the order of the list. The options are
-those of `fallback`: [`when` and `cooldown`](#options-optional).
+those of `fallback`: [`while` and `cooldown`](#options-optional).
 
 - **A weight is next to its transport.** Adding a member does not shift the weights of the
   others.
@@ -281,7 +281,7 @@ The options of `fallback` and `weighted`. `custom` takes none.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `when` | `Transport.When`: `(error: Transport.Error) => boolean` | [`Transport.isNodeFailure`](#isnodefailure) | Whether a failure moves on to the next member. |
+| `while` | `(error: Transport.Error) => boolean` | [`Transport.isNodeFailure`](#isnodefailure) | Whether a failure moves on to the next member. |
 | `cooldown` | a `Duration` input | `"30 seconds"` | How long a member that failed is asked after the others. `0` turns it off. |
 
 ### route
@@ -293,7 +293,7 @@ The third argument of `custom`: where a request goes. `members` is a tuple, one
 
 ## isNodeFailure
 
-- **Type:** `Transport.When`
+- **Type:** `(error: Transport.Error) => boolean`
 
 Whether a failure is the node's, and not the answer to the call.
 
@@ -306,11 +306,11 @@ Whether a failure is the node's, and not the answer to the call.
 | `RpcError`: `ExecutionReverted`, `InvalidParams`, `InvalidInput`, `TransactionRejected` | no: another node gives the same answer |
 | `RpcError`: any other reason, the codes of wallets included | no |
 | `TransportError`: `Unserializable`, `Closed` | no: nothing was sent, and nothing can be |
-| `TransportError`: `WrongChain` | no, whatever `when` says: it is a mistake in the list |
+| `TransportError`: `WrongChain` | no, whatever `while` says: it is a mistake in the list |
 
 `InvalidInput` is the code `-32000`. Geth uses it for "header not found", where another node
 may have the block, and for "nonce too low", where none will help: it does not move on by
-default. [Widen `when`](#choose-what-moves-on) for the first.
+default. [Widen `while`](#choose-what-moves-on) for the first.
 
 ## Behavior
 
@@ -338,7 +338,7 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
   it before its answer was lost. When no other node takes it, the failure is that lost answer, and
   not what the last one refused. `eth_sendRawTransactionSync` follows the same rule, and so does
   `eth_sendUserOperation`, with the codes of bundlers as refusals.
-- **For a transaction, what is not known to be a refusal moves on**, unless `when` is yours. See
+- **For a transaction, what is not known to be a refusal moves on**, unless `while` is yours. See
   [what is a refusal](/reference/signer/nonces/#a-refusal-or-no-answer).
 - **Batching stays where it is.** Reads are [merged into multicalls](/reference/call/batching/)
   above the merged transport, and a JSON-RPC [batch](/rpc/guides/batching/) is made inside
@@ -355,9 +355,9 @@ default. [Widen `when`](#choose-what-moves-on) for the first.
 
 | Error | When |
 | --- | --- |
-| the last failure, a `Transport.Error` | every member failed, or `when` said that the failure is the answer |
+| the last failure, a `Transport.Error` | every member failed, or `while` said that the failure is the answer |
 | `TransportError`, reason `Timeout` | every member failed, and one of them said nothing |
-| `TransportError`, reason `WrongChain` | the member a request or a subscription went to is on another chain. The message names the member: `The transport backup.example given for chain 8453 is on chain 1` |
+| `TransportError`, reason `WrongChain` | the member a request or a subscription went to is on another chain. The message names the member: `The transport backup.example given for Base (chain 8453) is on chain 1` |
 
 ## Under the hood
 
@@ -378,8 +378,8 @@ Each member is asked through its own `Transport`.
   </Phase>
   <Phase when="`Transport.fallback`: a request">
     <Request to="other" label="the first member that is not cooling down">the request</Request>
-    <Case when="it answers, or `when` says that the failure is the answer">that is the result</Case>
-    <Case when="it fails, and `when` says so">
+    <Case when="it answers, or `while` says that the failure is the answer">that is the result</Case>
+    <Case when="it fails, and `while` says so">
       <Request to="program">the member cools down</Request>
       <Request to="other" label="the next member">the same request, when it [may be given twice](#what-is-given-to-a-second-node). Those cooling down are asked last. After the last one, the last failure. For `eth_sendRawTransaction`, a lost answer before a refusal</Request>
     </Case>

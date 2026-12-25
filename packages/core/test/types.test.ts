@@ -249,8 +249,7 @@ describe("types", () => {
       // as a request has them: a list, or named
       readonly params: ReadonlyArray<unknown> | { readonly [name: string]: unknown };
     }>();
-    expectTypeOf(Transport.isNodeFailure).toEqualTypeOf<Transport.When>();
-    expectTypeOf<Transport.When>().toEqualTypeOf<(error: Transport.Error) => boolean>();
+    expectTypeOf(Transport.isNodeFailure).toEqualTypeOf<(error: Transport.Error) => boolean>();
 
     // never called: each is written only to say that it does not compile
     const refused = () => {

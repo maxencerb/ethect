@@ -87,7 +87,13 @@ export const signerRejected = once<typeof SignerRejected>(() =>
 
 export const delegationSkipped = once<typeof DelegationSkipped>(() =>
   ofClass(DelegationSkipped, "DelegationSkipped", {
-    reason: bare<DelegationSkipped["reason"]["_tag"]>(["Chain", "Nonce", "Code", "Signature"]),
+    reason: bare<DelegationSkipped["reason"]["_tag"]>([
+      "Chain",
+      "Nonce",
+      "Code",
+      "Delegate",
+      "Signature",
+    ]),
     authority: Schema.optionalKey(Address.wireSchema),
     message: Schema.String,
   }),

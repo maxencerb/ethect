@@ -1,6 +1,5 @@
 import { refusesAll } from "./failures.ts";
 import type { Error } from "./service.ts";
-import type { When } from "./Transport.ts";
 
 /** What a node answers when it cannot serve a call that another node could. */
 const refusals: ReadonlySet<string> = new Set([
@@ -16,7 +15,7 @@ const refusals: ReadonlySet<string> = new Set([
 const own: ReadonlySet<string> = new Set(["Unserializable", "WrongChain", "Closed"]);
 
 /**
- * Tells whether a failure is the node's, and not the answer to the call: the default `when` of
+ * Tells whether a failure is the node's, and not the answer to the call: the default `while` of
  * `Transport.fallback` and `Transport.weighted`.
  *
  * ```text
@@ -30,7 +29,7 @@ const own: ReadonlySet<string> = new Set(["Unserializable", "WrongChain", "Close
  *              a transport on another chain, or whose layer was released
  * ```
  */
-export const isNodeFailure: When = (error: Error): boolean =>
+export const isNodeFailure = (error: Error): boolean =>
   error._tag === "TransportError"
     ? !own.has(error.reason._tag)
     : refusals.has(error.reason._tag) || refusesAll(error);
