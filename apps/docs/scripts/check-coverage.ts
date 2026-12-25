@@ -1177,7 +1177,12 @@ function slips(source: string): string[] {
 // --- the pages themselves --------------------------------------------------
 
 const specifiers = new Set(opened.map(({ specifier }) => specifier));
-const pendingTraces = new Set([...Object.keys(traces), "guides/contracts"]);
+/** The guides whose picture is a scene of their own, in place of a storyboard. */
+const ownScenes: Readonly<Record<string, string>> = {
+  "guides/caching": "CacheScene",
+  "guides/contracts": "Portfolio",
+};
+const pendingTraces = new Set([...Object.keys(traces), ...Object.keys(ownScenes)]);
 const importPath = new RegExp(
   `(?:${PACKAGES.map(escape).join("|")})(?:/[\\w-]+)*(?:\\.json)?`,
   "g",
@@ -1187,9 +1192,9 @@ for (const file of await contentFiles(contentDir)) {
   const source = await readFile(file, "utf8");
   const slug = rel.replace(/(?:\/index)?\.mdx?$/, "");
   const sections = source.match(/^#{2,6} Under the hood$/gim) ?? [];
-  const players = source.match(/^<(?:Portfolio|Trace) \/>$/gm) ?? [];
+  const players = source.match(/^<(?:CacheScene|Portfolio|Trace) \/>$/gm) ?? [];
   if (sections.length || players.length) {
-    const player = slug === "guides/contracts" ? "Portfolio" : "Trace";
+    const player = ownScenes[slug] ?? "Trace";
     if (
       sections.length !== 1 ||
       players.length !== 1 ||
@@ -1253,7 +1258,7 @@ for (const file of await contentFiles(contentDir)) {
 }
 
 for (const slug of pendingTraces) fail(`${slug} has a storyboard but no matching section`);
-summary.push(`${Object.keys(traces).length + 1} execution scenes`);
+summary.push(`${Object.keys(traces).length + Object.keys(ownScenes).length} execution scenes`);
 console.log(
   [
     ...summary,
