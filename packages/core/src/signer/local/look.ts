@@ -112,8 +112,15 @@ const isTheirs = ({ sent }: Counter.Counter, nonce: number): boolean => {
 };
 
 /**
- * How many nonces with nothing at them a look finds before it stops: nothing above the first is
- * mined. A payment sent at a nonce that is far off, a time taken for one, has a billion below it.
+ * Whether a nonce with nothing at it stays so until somebody sends there. Not below what is known to
+ * be mined, where the node is behind, nor where one was given back: the next send takes that.
+ */
+const isEmpty = ({ floor, holes }: Counter.Counter, nonce: number): boolean =>
+  nonce >= floor && !holes.includes(nonce);
+
+/**
+ * How many of those a look finds before it stops: nothing above the first is mined. A payment sent
+ * at a nonce that is far off, a time taken for one, has a billion below it.
  */
 const FOUND = 256;
 
@@ -126,7 +133,8 @@ const search = Effect.fnUntraced(function* (
   const end = counter.next;
   const gaps: Array<Counter.Gap> = [];
   const back: Array<Hash.Hash> = [];
-  for (let nonce = count; nonce < end && gaps.length < FOUND; nonce++) {
+  let empty = 0;
+  for (let nonce = count; nonce < end && empty < FOUND; nonce++) {
     if (Counter.isAwaited(counter, nonce) || Counter.isCut(counter, nonce)) continue;
     const author = Counter.authorOf(counter, nonce);
     if (author !== undefined) {
@@ -138,7 +146,10 @@ const search = Effect.fnUntraced(function* (
       Counter.unauthorize(counter, author, nonce);
     }
     const kept = counter.sent.get(nonce);
-    if (kept === undefined) gaps.push({ nonce });
+    if (kept === undefined) {
+      gaps.push({ nonce });
+      if (isEmpty(counter, nonce)) empty++;
+    }
     if (isTheirs(counter, nonce)) gaps.push({ nonce, isTheirs: true });
     // What is above a gap waits for it, on the node or not: it is looked at once that is filled. A
     // relay may fill that of the program at any time.
@@ -251,7 +262,7 @@ export const before = (
   lasting(counter, ({ nonce, refused, isTheirs }) => {
     if (set.includes(nonce) || isTheirs) return false;
     if (refused !== undefined) return true;
-    return !elsewhere && nonce >= counter.floor && !counter.holes.includes(nonce);
+    return !elsewhere && isEmpty(counter, nonce);
   }).pipe(
     Effect.flatMap((gap) => (gap === undefined ? Effect.void : Effect.fail(failure(counter, gap)))),
   );

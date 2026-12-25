@@ -972,6 +972,37 @@ describe("a look at many nonces", () => {
       assert.deepStrictEqual(reason, { _tag: "MissingNonce", nonce: 1 });
     }).pipe(node.provide, Effect.provide(Alice));
   });
+
+  it.effect("does not end at what the program gave to a relay, however much that is", () => {
+    const node = pool();
+    return Effect.gen(function* () {
+      yield* send();
+      const given = Signer.Nonces.serial.use(alice.address, ANVIL, () => Effect.succeed("given"));
+      yield* Effect.repeat(given, { times: 299 });
+      const above = yield* send(set, 5n);
+      assert.deepStrictEqual(above.nonces, [301]);
+      yield* node.forget(301);
+      yield* send(open, 6n);
+      assert.strictEqual(valueOf(node.has.get(301)!), 5n);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
+  it.effect(
+    "does not end below what is known to be mined: the nonce missing above is found",
+    () => {
+      const node = pool();
+      return Effect.gen(function* () {
+        const counter = yield* Counter.of(alice.address, ANVIL);
+        yield* send();
+        // a wait saw one mined at 300, and the node is behind it
+        Counter.mined(counter, 300);
+        yield* send({ ...set, nonce: 305 });
+        node.state.count = 0;
+        const { reason } = yield* missing(send(open));
+        assert.deepStrictEqual(reason, { _tag: "MissingNonce", nonce: 301 });
+      }).pipe(node.provide, Effect.provide(Alice));
+    },
+  );
 });
 
 describe("a look that gets no answer", () => {
