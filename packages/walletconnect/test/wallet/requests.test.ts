@@ -180,6 +180,27 @@ describe("a request", () => {
       }),
   );
 
+  it.effect("is not the one of another app that has the same id", () =>
+    Effect.gen(function* () {
+      const { app, relay, wallet } = yield* Phone.reached();
+      const shown = yield* Dapp.show(relay);
+      yield* wallet.pair(shown.uri);
+      const settling = yield* Effect.forkChild(shown.settle());
+      yield* Effect.flatMap(Phone.next(wallet.proposals), ({ approve }) =>
+        approve({ chains: App.chains, accounts: [alice] }),
+      );
+      const other = yield* Fiber.join(settling);
+      const answers = [
+        yield* app.ask("personal_sign", [Dapp.hexOf("one"), alice], { id: 7 }),
+        yield* other.ask("personal_sign", [Dapp.hexOf("two"), alice], { id: 7 }),
+      ];
+      yield* Stream.runForEach(Stream.take(wallet.requests, 2), ({ answerWith, ask }) =>
+        answerWith(Effect.succeed(`signed ${ask._tag === "Message" ? ask.text : ""}`)),
+      );
+      assert.deepStrictEqual(yield* Effect.all(answers), ["signed one", "signed two"]);
+    }),
+  );
+
   it.effect("has the first answer, whoever gives a second one", () =>
     Effect.gen(function* () {
       const { app, wallet } = yield* Phone.reached();
@@ -583,6 +604,30 @@ describe("a yes that comes late", () => {
       yield* request.answerWith(work);
       assert.strictEqual(times(), 0);
       assert.strictEqual((yield* Effect.flip(asking)).code, 4100);
+    }),
+  );
+
+  it.effect("is refused when only the store, or only this tab, knows that it is not allowed", () =>
+    Effect.gen(function* () {
+      const { app, session, store, wallet } = yield* Phone.reached();
+      const { times, work } = counted();
+      // another tab took the account back, and nothing said so here yet
+      const asking = yield* app.ask("personal_sign", sign);
+      const request = yield* Phone.next(wallet.requests);
+      const [name = ""] = (yield* store.keys).filter((key) => key.includes("/session/"));
+      const written = (yield* store.get(name))!;
+      yield* store.set(name, written.replaceAll(new RegExp(alice, "gi"), bob));
+      yield* request.answerWith(work);
+      assert.strictEqual((yield* Effect.flip(asking)).code, 4100);
+      // this one takes it back, and the store does not take it
+      yield* store.set(name, written);
+      const again = yield* app.ask("personal_sign", sign);
+      const next = yield* Phone.next(wallet.requests);
+      failing(store, "set", (key) => key === name);
+      yield* session.update({ chains: App.chains, accounts: [bob] });
+      yield* next.answerWith(work);
+      assert.strictEqual((yield* Effect.flip(again)).code, 4100);
+      assert.strictEqual(times(), 0);
     }),
   );
 
