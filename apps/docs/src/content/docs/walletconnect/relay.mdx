@@ -41,8 +41,10 @@ const WalletConnectLive = WalletConnect.onRelay({
 | [`Relay.webSocket(options)`](#websocket) | layer | Any other relay that speaks the same protocol. |
 | [`Relay.memory`](#memory) | layer | A relay in this process. |
 | [`Relay.acrossTabs(relay)`](#acrosstabs) | function | One socket for all the tabs of an app. |
+| [`Relay.state`](#state) | stream | Where the connection stands: connected, or away, and since when. |
+| [`Relay.State`](#state) | type | What `state` gives. |
 | [`Relay.Options`](#websocket) | type | The options of `webSocket`. |
-| [`Relay.Relay`](#a-relay-of-your-own) | service | What carries messages: `id`, `publish`, `subscribe`, `refresh`. |
+| [`Relay.Relay`](#a-relay-of-your-own) | service | What carries messages: `id`, `publish`, `subscribe`, `refresh`, `state`. |
 | [`Relay.Outgoing`](#outgoing-and-incoming) | type | A message handed to a relay. |
 | [`Relay.Incoming`](#outgoing-and-incoming) | type | A message a relay hands over. |
 | [`Relay.Error`](#errors) | error | What goes wrong, by `reason`. |
@@ -106,6 +108,55 @@ It takes `navigator.locks` and `BroadcastChannel`, which every browser has since
 over `https` or from `localhost`. Without them, on an older version of Node for instance, it changes
 nothing, and an answer may then go to the wrong tab. A recent Node has both: there, the layers of a process that share a store share a socket.
 
+## state
+
+- **Type:** `Stream<Relay.State, never, Relay>`
+
+Where the connection stands now, and then each time it changes. What is sent while the relay is away waits, so a page
+that calls it done is wrong: say that it goes out later.
+
+```ts
+import { Effect, Layer, Stream } from "effect";
+import { mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+import { Relay } from "@ethect/walletconnect/relay";
+
+const showConnection = Relay.state.pipe(
+  Stream.runForEach((state) =>
+    Effect.sync(() => {
+      document.querySelector("#connection")!.textContent =
+        state._tag === "Away"
+          ? `Offline since ${new Date(state.since).toLocaleTimeString()}. Your answer goes out once you are back.`
+          : "";
+    }),
+  ),
+);
+
+const AppLive = WalletConnect.onRelay({
+  metadata: {
+    name: "Example",
+    description: "",
+    url: "https://example.com",
+    icons: [],
+  },
+  chains: [mainnet],
+}).pipe(
+  Layer.provideMerge(Relay.acrossTabs(Relay.reown({ projectId: "abc" }))),
+);
+```
+
+`Layer.provideMerge` gives the relay to the program too. `WalletConnect.layer` keeps its own to itself.
+
+| `_tag` | Means |
+| --- | --- |
+| `Idle` | Nothing to listen to, and nothing to send. No socket is open. |
+| `Connecting` | A socket is being opened, for the first time or in the place of one that was lost. |
+| `Connected` | The relay answers. One that went silent is found out within a minute, and at once when the browser says that the network is gone. |
+| `Away` | The last attempt failed, and the next ones go on. `since` is when the connection was lost, in milliseconds since 1970. `error` says why. |
+
+To look at the state connects nothing. Each tab has the state of the socket they share, and the stream ends when the
+relay is closed.
+
 ## A relay of your own
 
 `Relay.Relay` is the service. A layer that provides it is a relay.
@@ -116,6 +167,7 @@ nothing, and an answer may then go to the wrong tab. A recent Node has both: the
 | `publish` | `(message: Relay.Outgoing) => Effect<void, Relay.Error>` | Done once the relay has the message. A failure says that nothing was sent, except `Unconfirmed`. |
 | `subscribe` | `(topic, receive) => Effect<void, Relay.Error, Scope>` | Runs `receive` for each message of a topic, in order, those that were kept first, until the scope closes. |
 | `refresh` | `(topic) => Effect<void, Relay.Error>` | Asks again for what the relay keeps for a topic that is listened to. It is done before a session says that no answer came. |
+| `state` | `Stream<Relay.State>` | [Where the connection stands](#state). The one there is comes first. |
 
 A message may come twice, and so may one this program published. `receive` tells them apart.
 

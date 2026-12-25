@@ -26,12 +26,13 @@
  *
  * What goes between tabs is what goes through the relay: sealed messages, and no key.
  */
-import { Clock, Deferred, Effect, Exit, Latch, Queue, Scope } from "effect";
+import { Clock, Deferred, Effect, Exit, Latch, Queue, Scope, Stream } from "effect";
 import { RelayError } from "./errors.ts";
 import * as Locks from "./locks.ts";
 import { pauses } from "./pauses.ts";
 import { reading } from "./reading.ts";
-import type { Incoming, Outgoing, Relay } from "./service.ts";
+import type { Incoming, Outgoing, Relay, State } from "./service.ts";
+import * as States from "./states.ts";
 import * as Waking from "./waking.ts";
 
 type Question =
@@ -40,7 +41,17 @@ type Question =
   | { readonly _tag: "Refresh"; readonly topic: string }
   | { readonly _tag: "Ping" };
 
+/** An error loses its class on its way between two tabs. */
 type Problem = { readonly reason: RelayError["reason"]; readonly message: string };
+
+type Standing =
+  | Exclude<State, { readonly _tag: "Away" }>
+  | { readonly _tag: "Away"; readonly since: number; readonly error: Problem };
+
+const standing = (state: State): Standing =>
+  state._tag === "Away"
+    ? { ...state, error: { reason: state.error.reason, message: state.error.message } }
+    : state;
 
 /**
  * What the tabs say to each other. `from` and `to` are tabs, and `call` counts a tab's questions.
@@ -54,7 +65,15 @@ type Said =
       /** When it was asked, in milliseconds since 1970: it is asked again for as long as it holds. */
       readonly at: number;
     }
-  | { readonly _tag: "Heard"; readonly to: string; readonly call: number; readonly by: string }
+  | {
+      readonly _tag: "Heard";
+      readonly to: string;
+      readonly call: number;
+      readonly by: string;
+      readonly state: Standing;
+    }
+  /** Where the connection of the first tab stands. */
+  | { readonly _tag: "State"; readonly state: Standing }
   | { readonly _tag: "Done"; readonly to: string; readonly call: number; readonly why?: Problem }
   | { readonly _tag: "Leave"; readonly from: string; readonly topic: string }
   /** `id` is of a message to be read: one that a tab published has none. */
@@ -122,6 +141,9 @@ export const make = (
     const clock = yield* Clock.clockWith(Effect.succeed);
     const me = crypto.randomUUID();
     const said = yield* Queue.unbounded<Said>();
+    const states = yield* States.make;
+    const stand = (state: Standing) =>
+      states.set(state._tag === "Away" ? { ...state, error: new RelayError(state.error) } : state);
     const asked = new Map<number, Asked>();
     const inboxes = new Map<string, Set<Queue.Queue<Extract<Said, { _tag: "Message" }>>>>();
     let calls = 0;
@@ -218,7 +240,7 @@ export const make = (
     /** The questions being answered: a tab asks again while it waits. */
     const running = new Set<string>();
     const answer = ({ ask, call, from }: Extract<Said, { _tag: "Ask" }>, { scope }: First) => {
-      say({ _tag: "Heard", to: from, call, by: me });
+      say({ _tag: "Heard", to: from, call, by: me, state: standing(states.now()) });
       const name = `${from}:${call}`;
       if (running.has(name)) return Effect.void;
       running.add(name);
@@ -259,6 +281,7 @@ export const make = (
           call.heard = true;
           call.by ??= what.by;
           call.passed ||= call.by !== what.by;
+          stand(what.state);
           return Effect.void;
         }
         case "Done": {
@@ -274,6 +297,8 @@ export const make = (
             ? Effect.void
             : Deferred.fail(call.done, unconfirmed(error.message));
         }
+        case "State":
+          return Effect.sync(() => stand(what.state));
         case "Message":
           return Effect.sync(() => {
             for (const inbox of inboxes.get(what.message.topic) ?? []) {
@@ -362,6 +387,7 @@ export const make = (
         awake.openUnsafe();
         // what was said meanwhile may never come: the first tab may be another one
         Queue.offerUnsafe(said, { _tag: "First" });
+        if (inboxes.size === 0) states.set({ _tag: "Idle" });
       },
     });
 
@@ -386,6 +412,9 @@ export const make = (
           }),
           () => Effect.sync(() => (first = undefined)),
         );
+        yield* Stream.runForEach(relay.state, (state) =>
+          Effect.sync(() => say({ _tag: "State", state: standing(state) })),
+        ).pipe(Effect.forkScoped);
         yield* lost;
       }).pipe(Effect.scoped);
 
@@ -410,6 +439,7 @@ export const make = (
     yield* Effect.sleep(ROUNDS).pipe(Effect.andThen(ping), Effect.forever, Effect.forkScoped);
 
     return {
+      state: states.stream,
       id: relay.id,
       publish: (message) =>
         Effect.timeoutOrElse(call({ _tag: "Publish", message }), {

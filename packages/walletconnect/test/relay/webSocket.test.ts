@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, Latch, Layer, Redacted, Scope } from "effect";
+import { Context, Effect, Exit, Fiber, Latch, Layer, Redacted, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
@@ -651,6 +651,109 @@ describe("a machine that was away", () => {
       live.unreachable = false;
       page.dispatch("online");
       yield* Fiber.join(publishing);
+    }),
+  );
+});
+
+describe("the state of the connection", () => {
+  /** Every state a relay says, without the words of its errors. */
+  const watching = (relay: Relay.Relay["Service"]) =>
+    Effect.gen(function* () {
+      const seen: Array<string | readonly [string, number, string]> = [];
+      yield* relay.state.pipe(
+        Stream.runForEach((state) =>
+          Effect.sync(
+            () =>
+              void seen.push(
+                state._tag === "Away"
+                  ? [state._tag, state.since - LiveRelay.START, state.error.reason._tag]
+                  : state._tag,
+              ),
+          ),
+        ),
+        Effect.forkScoped,
+      );
+      yield* settled;
+      return seen;
+    });
+
+  it.effect("says that it is lost, since when, and that it is back", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const seen = yield* watching(relay);
+      const page = yield* Scope.make();
+      yield* listening(relay).pipe(Scope.provide(page));
+      yield* TestClock.adjust("10 seconds");
+      // one that is replaced at once was never away
+      live.drop();
+      yield* until(() => live.sockets.size === 0);
+      yield* until(() => live.sockets.size === 1);
+      yield* TestClock.adjust("10 seconds");
+      yield* settled;
+      assert.deepStrictEqual(seen.splice(0), [
+        "Idle",
+        "Connecting",
+        "Connected",
+        "Connecting",
+        "Connected",
+      ]);
+      live.unreachable = true;
+      live.drop();
+      for (let second = 0; second < 30; second++) {
+        yield* settled;
+        yield* TestClock.adjust("1 second");
+      }
+      // many attempts failed since, and it is one time away
+      assert.deepStrictEqual(seen.splice(0), ["Connecting", ["Away", 20_000, "Unreachable"]]);
+      // who looks now is told at once
+      assert.deepStrictEqual(yield* watching(relay), [["Away", 20_000, "Unreachable"]]);
+      live.unreachable = false;
+      yield* TestClock.adjust("5 seconds");
+      yield* settled;
+      yield* Scope.close(page, Exit.void);
+      yield* TestClock.adjust("1 second");
+      yield* settled;
+      assert.deepStrictEqual(seen, ["Connected", "Idle"]);
+    }),
+  );
+
+  it.effect("is `Away` as soon as the browser says that the network is gone", () =>
+    Effect.gen(function* () {
+      const page = yield* Page.install;
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      yield* listening(relay);
+      yield* TestClock.adjust("10 seconds");
+      const seen = yield* watching(relay);
+      live.unreachable = true;
+      page.dispatch("offline");
+      yield* settled;
+      assert.deepStrictEqual(seen, ["Connected", "Connecting", ["Away", 10_000, "Unreachable"]]);
+    }),
+  );
+
+  it.effect("is never `Connected` to a relay that refuses the program, and says why", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.refusal = "Project not found";
+      const relay = yield* client(live);
+      const seen = yield* watching(relay);
+      yield* Effect.flip(listening(relay));
+      yield* settled;
+      assert.deepStrictEqual(seen, ["Idle", "Connecting", ["Away", 0, "ProjectId"]]);
+    }),
+  );
+
+  it.effect("ends when the relay is closed", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const page = yield* Scope.make();
+      const relay = yield* Scope.provide(client(live), page);
+      const watched = yield* Effect.forkChild(Stream.runDrain(relay.state));
+      yield* settled;
+      yield* Scope.close(page, Exit.void);
+      yield* Fiber.join(watched);
     }),
   );
 });

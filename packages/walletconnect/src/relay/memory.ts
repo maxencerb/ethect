@@ -1,4 +1,4 @@
-import { Clock, Effect, Queue } from "effect";
+import { Clock, Effect, Queue, Stream } from "effect";
 import { reading } from "./reading.ts";
 import type { Incoming, Relay } from "./service.ts";
 
@@ -46,6 +46,7 @@ export const make: Effect.Effect<Relay["Service"]> = Effect.sync(() => {
         );
         yield* reading(inbox, receive);
       }),
+    state: Stream.concat(Stream.succeed({ _tag: "Connected" }), Stream.never),
     // a message is handed over as soon as it is published
     refresh: () => Effect.void,
   };

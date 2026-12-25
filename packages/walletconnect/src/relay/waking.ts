@@ -11,12 +11,12 @@ export const isInFront = (): boolean =>
   (globalThis.document as Document | undefined)?.visibilityState !== "hidden";
 
 /**
- * Runs `online` when the network is back, and `inFront` when the page is. It runs `asleep` right
+ * Runs `network` when the network is lost or back, and `inFront` when the page is. It runs `asleep` right
  * before the page is stopped, where nothing that waits would run any more, and `awake` when the
  * page goes on. Until the scope closes.
  */
 export const listen = (on: {
-  readonly online?: () => void;
+  readonly network?: () => void;
   readonly inFront?: () => void;
   readonly asleep: () => void;
   readonly awake: () => void;
@@ -26,7 +26,8 @@ export const listen = (on: {
   };
   const page = globalThis.document as Document | undefined;
   const targets = [
-    [globalThis, "online", on.online],
+    [globalThis, "online", on.network],
+    [globalThis, "offline", on.network],
     [page, "visibilitychange", seen],
     [page, "freeze", on.asleep],
     [page, "resume", on.awake],

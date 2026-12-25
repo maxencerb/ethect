@@ -4,7 +4,7 @@ import { Effect } from "effect";
 const NAMES = ["document", "addEventListener", "removeEventListener"] as const;
 
 /** What the browser says to the page, and not to its document. */
-const OF_THE_WINDOW = new Set(["online", "pagehide", "pageshow"]);
+const OF_THE_WINDOW = new Set(["online", "offline", "pagehide", "pageshow"]);
 
 /** Puts a page around what is built after it, until the scope closes. */
 export const install = Effect.acquireRelease(

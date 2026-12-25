@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
-import { Context, Effect, Exit, Fiber, Layer, Scope } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { Relay } from "../../src/relay.ts";
@@ -204,6 +204,8 @@ describe("two tabs of an app", () => {
     Effect.gen(function* () {
       const { first } = yield* opened;
       yield* first.relay.publish(message("one"));
+      // until its socket is closed, which it says
+      yield* pass(3);
       yield* pause;
       const other = new BroadcastChannel(nameOf(yield* first.relay.id));
       const said: Array<unknown> = [];
@@ -333,6 +335,48 @@ describe("two tabs of an app", () => {
         channel.close();
         assert.isTrue(Exit.isSuccess(yield* Fiber.join(publishing)));
       }),
+  );
+
+  it.effect("each tab knows whether the relay is away, also one that opens no socket", () =>
+    Effect.gen(function* () {
+      const { first, kept, live, second } = yield* opened;
+      const watching = (relay: Relay.Relay["Service"]) =>
+        Effect.gen(function* () {
+          const seen: Array<Relay.State> = [];
+          yield* relay.state.pipe(
+            Stream.runForEach((state) => Effect.sync(() => void seen.push(state))),
+            Effect.forkScoped,
+          );
+          return seen;
+        });
+      const tags = (seen: ReadonlyArray<Relay.State>) => seen.map(({ _tag }) => _tag);
+      const one = yield* watching(first.relay);
+      const two = yield* watching(second.relay);
+      yield* pause;
+      // to look at it connects nothing
+      assert.deepStrictEqual([tags(one), tags(two), live.dialed.length], [["Idle"], ["Idle"], 0]);
+      yield* listening(first.relay);
+      yield* listening(second.relay);
+      yield* until(() => two.at(-1)?._tag === "Connected");
+      yield* pass(10);
+      live.unreachable = true;
+      live.drop();
+      yield* until(() => two.at(-1)?._tag === "Away");
+      const away = two.at(-1)!;
+      assert.deepStrictEqual(tags(one), ["Idle", "Connecting", "Connected", "Connecting", "Away"]);
+      assert.deepStrictEqual(away, one.at(-1));
+      assert.instanceOf(away._tag === "Away" ? away.error : undefined, Relay.Error);
+      // a tab that opens now knows it too, as soon as it asks for something
+      const third = yield* tab(Relay.acrossTabs(over(live, kept)));
+      const three = yield* watching(third.relay);
+      yield* Effect.forkChild(Effect.exit(listening(third.relay)));
+      yield* until(() => three.at(-1)?._tag === "Away");
+      // the first one leaves, and the next one finds the relay
+      live.unreachable = false;
+      yield* first.close;
+      yield* pass(2);
+      yield* until(() => [two, three].every((seen) => seen.at(-1)?._tag === "Connected"));
+    }),
   );
 
   it.effect("a word nobody knows stops nothing", () =>

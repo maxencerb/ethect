@@ -47,6 +47,7 @@ import * as Platform from "./platform.ts";
 import type { Options } from "./Relay.ts";
 import type { Incoming, Relay } from "./service.ts";
 import { reading } from "./reading.ts";
+import * as States from "./states.ts";
 import * as Token from "./token.ts";
 import * as Waking from "./waking.ts";
 
@@ -117,6 +118,7 @@ export const make = (
     const subject = bytesToHex(randomBytes(32));
     const timeout = Duration.fromInputUnsafe(options.requestTimeout ?? "30 seconds");
     const name = nameOf(options.url);
+    const states = yield* States.make;
 
     const topics = new Map<string, Topic>();
     const calls = new Map<string, Call>();
@@ -151,7 +153,7 @@ export const make = (
     const unreachable = (why: string) =>
       new RelayError({
         reason: { _tag: "Unreachable" },
-        message: `The relay ${name} cannot be reached: ${why}. Nothing was sent`,
+        message: `The relay ${name} cannot be reached: ${why}`,
       });
     const unconfirmed = (why: string) =>
       new RelayError({
@@ -163,7 +165,12 @@ export const make = (
       message: `The relay ${name} is closed: use it inside the program its layer is given to, or keep the layer open with a ManagedRuntime`,
     });
 
-    const late = () => trouble ?? unreachable(`no answer within ${Duration.format(timeout)}`);
+    const late = () => {
+      const error = trouble ?? unreachable(`no answer within ${Duration.format(timeout)}`);
+      return error.reason._tag === "Unreachable"
+        ? new RelayError({ reason: error.reason, message: `${error.message}. Nothing was sent` })
+        : error;
+    };
     const within = <A>(waiting: Effect.Effect<A, RelayError>) =>
       Effect.timeoutOrElse(waiting, {
         duration: timeout,
@@ -367,6 +374,7 @@ export const make = (
       // the close that follows says the same, with its code
       if (Read.fields(frame["error"])["code"] === UNWANTED) return Effect.void;
       to.served = true;
+      states.set({ _tag: "Connected" });
       if (method === "irn_subscription") return deliver(to, id, params);
       return method === undefined ? answered(to, id, frame) : Effect.void;
     };
@@ -503,7 +511,8 @@ export const make = (
         platform?.close();
       },
       awake: () => awake.openUnsafe(),
-      online: () => anew.openUnsafe(),
+      // lost, a socket would go on for a minute with nothing to say so
+      network: () => anew.openUnsafe(),
       inFront: () => {
         if (link === undefined || wasAway(clock.currentTimeMillisUnsafe())) anew.openUnsafe();
       },
@@ -511,18 +520,27 @@ export const make = (
 
     yield* Effect.gen(function* () {
       let misses = 0;
+      /** When the connection was lost, or first missed. */
+      let since: number | undefined;
       while (true) {
+        if (!busy.isOpen()) {
+          since = undefined;
+          states.set({ _tag: "Idle" });
+        }
         yield* busy.await;
         yield* awake.await;
         anew.closeUnsafe();
         latest = undefined;
-        const since = yield* Clock.currentTimeMillis;
+        const from = yield* Clock.currentTimeMillis;
+        if (states.now()._tag !== "Away") states.set({ _tag: "Connecting" });
         const ended = yield* Effect.result(
           Effect.raceFirst(
             connection,
             Effect.andThen(anew.await, Effect.fail(renewed("this program was away"))),
           ),
         );
+        const now = yield* Clock.currentTimeMillis;
+        since = hasServed() ? now : (since ?? from);
         if (Result.isSuccess(ended) || ended.failure.renewed === true) {
           misses = 0;
           continue;
@@ -532,12 +550,16 @@ export const make = (
         // one that it served is no stranger to the relay: its token ran out, and the next is new
         if (unwanted === true && !hasServed()) {
           called.closeUnsafe();
+          states.set({ _tag: "Away", since, error });
           yield* giveUp(error);
           yield* Effect.raceAllFirst([called.await, anew.await, Effect.sleep("5 minutes")]);
           continue;
         }
         trouble = error;
-        if ((yield* Clock.currentTimeMillis) - since >= SETTLED) misses = 0;
+        const hasLasted = now - from >= SETTLED;
+        // one that lasted is replaced at once, and nobody was away
+        if (!hasLasted || !hasServed()) states.set({ _tag: "Away", since, error });
+        if (hasLasted) misses = 0;
         else {
           const pause = Effect.sleep(Math.min(5000, 500 * 1.5 ** misses++));
           yield* Effect.raceFirst(pause, anew.await);
@@ -559,6 +581,7 @@ export const make = (
     // --- the service ----------------------------------------------------------------------------
 
     return {
+      state: states.stream,
       id: Effect.map(identity, ({ id }) => id),
       publish: ({ topic, message, tag, ttl, prompt = false }) =>
         message.length > LONGEST
