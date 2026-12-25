@@ -55,7 +55,7 @@ A `Fee.Fee` is in wei.
 
 ## estimate
 
-- **Type:** `(calls: Call.Call | ReadonlyArray<Call.Call>, options?: Tx.EstimateOptions) => Effect<Fee.Estimate, Tx.Reverted | Tx.Unsupported | Signer.Error | AbiError | Call.Error, Call.Reader | Transport>`
+- **Type:** `(calls: Tx.Sendable | ReadonlyArray<Tx.Sendable>, options?: Tx.EstimateOptions) => Effect<Fee.Estimate, Tx.Reverted | Tx.Unsupported | Signer.Error | AbiError | Call.Error, Call.Reader | Transport>`
 
 What calls would cost, sent now. The program is on the L2. It takes what
 [`Tx.estimate`](/reference/tx/estimate/) takes, one call or a list, and gives the same shape with the

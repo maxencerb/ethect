@@ -158,9 +158,9 @@ them: the `data` of a call of a function holds that function, `call.data.fn.name
 
 ### calls
 
-- **Type:** `Call.Call<A, E> | ReadonlyArray<Call.Call<any, any>>`
+- **Type:** [`Tx.Sendable`](/reference/tx/send/#txsendable) `| ReadonlyArray<Tx.Sendable>`
 
-One [call](/reference/call/), or several.
+One [call](/reference/call/), or several. The call of a function that only reads does not compile.
 
 ### options.batch (optional)
 

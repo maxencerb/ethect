@@ -23,7 +23,6 @@ import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import { funding } from "../call/batching/aggregate.ts";
 import { Options as Reading } from "../call/read.ts";
-import type * as Fn from "../contract/Fn.ts";
 import * as Layouts from "../crypto/transaction/layouts.ts";
 import { delegatedIn } from "../delegation/code.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -44,7 +43,15 @@ import { explained } from "../signer/unsent.ts";
 import * as Transport from "../transport/service.ts";
 import type { TxReverted, TxUnsupported } from "./errors.ts";
 import { Delegating, Options } from "./options.ts";
-import type { Cost, EstimatedFields, EstimateOptions, Fields } from "./Tx.ts";
+import type {
+  Cost,
+  EstimatedFields,
+  EstimateOptions,
+  Fails,
+  Fields,
+  Reverts,
+  Sendable,
+} from "./Tx.ts";
 import { measured } from "./why.ts";
 
 /**
@@ -210,10 +217,7 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
 export const estimate: <
   // One signature, so that the function is read whole where it is given as a value:
   // `call.pipe(Tx.estimate)`.
-  const I extends
-    | Call.Call<any, any, any>
-    | Call.Write<any, any, any, any>
-    | ReadonlyArray<Call.Call<any, any, any> | Call.Write<any, any, any, any>>,
+  const I extends Sendable | ReadonlyArray<Sendable>,
 >(
   calls: I,
   options?: EstimateOptions,
@@ -221,19 +225,9 @@ export const estimate: <
   // one call has one set of fields: `const { fields: [{ gas }] } = yield* Tx.estimate(call)`
   Cost<I extends ReadonlyArray<any> ? ReadonlyArray<EstimatedFields> : readonly [EstimatedFields]>,
   // the errors the calls declare
-  | TxReverted<
-      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-          ? E
-          : never
-        : never
-    >
+  | TxReverted<Reverts<I>>
   // what a type of your own in the calls fails with
-  | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never)
+  | Fails<I>
   | TxUnsupported
   | SignerError
   | AbiError

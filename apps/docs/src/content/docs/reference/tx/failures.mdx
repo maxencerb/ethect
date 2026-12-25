@@ -664,3 +664,5 @@ a time. A batch gives one receipt for all its calls.
 | Type | Is |
 | --- | --- |
 | `Tx.Failure<E>` | what [`Tx.send`](/reference/tx/send/) fails with: [every failure](#every-failure) but `TransportUnknownChain`. `E` is the errors the calls declare |
+| `Tx.Reverts<C>` | the errors that calls declare, and revert with: of one call, or of a list. A send of `C` fails with `Tx.Failure<Tx.Reverts<C>, Tx.Fails<C>>` |
+| `Tx.Fails<C>` | what a type of your own in them fails with ([`Abi.mapOrFail`](/reference/abi/#abimaporfail)): `never` for the types of `Abi` |

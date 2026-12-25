@@ -16,7 +16,6 @@
  */
 import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
-import type * as Fn from "../contract/Fn.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
@@ -38,7 +37,16 @@ import { merge } from "../internal/merge.ts";
 import { limited, timedOut } from "./limited.ts";
 import { Delegating, Options } from "./options.ts";
 import { creates, origin, plan } from "./plan.ts";
-import type { Pending, PlanOptions, Step, SubmitCallsOptions, SubmitOptions } from "./Tx.ts";
+import type {
+  Fails,
+  Pending,
+  PlanOptions,
+  Reverts,
+  Sendable,
+  Step,
+  SubmitCallsOptions,
+  SubmitOptions,
+} from "./Tx.ts";
 import { measured } from "./why.ts";
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
@@ -139,12 +147,7 @@ export const submitted = Effect.fnUntraced(function* (
  * A failure says that nothing was sent, but for two: `Tx.Partial`, a part was, and `Tx.Lost`, the
  * wallet did not say.
  */
-export const submit: <
-  const I extends
-    | Step<any, any>
-    | Call.Call<any, any, any>
-    | ReadonlyArray<Call.Call<any, any, any>>,
->(
+export const submit: <const I extends Step<any, any> | Sendable | ReadonlyArray<Sendable>>(
   step: I,
   options?: I extends Step<any, any> ? SubmitOptions : SubmitCallsOptions,
 ) => Effect.Effect<
@@ -155,23 +158,9 @@ export const submit: <
   | TxPartial
   | TxLost
   // the errors a step holds, or those the calls declare
-  | TxReverted<
-      I extends Step<infer E, any>
-        ? E
-        : (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-            ? E
-            : never
-          : never
-    >
+  | TxReverted<I extends Step<infer E, any> ? E : Reverts<I>>
   // what a type of your own in the calls fails with
-  | (I extends Step<any, infer F>
-      ? F
-      : (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-          ? F
-          : never
-        : never)
+  | (I extends Step<any, infer F> ? F : Fails<I>)
   | AbiError
   | SignerError
   | Transport.Error,

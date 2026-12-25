@@ -6,6 +6,7 @@ import {
   type Call,
   Erc20,
   Err,
+  type Fn,
   type Hash,
   type Hex,
   type Revert,
@@ -195,6 +196,39 @@ describe("types of Tx.send", () => {
     expectTypeOf(sendAll([Token(TOKEN).transfer(me, 1n)])).toEqualTypeOf<
       Effect.Effect<ReadonlyArray<Receipt.Receipt>, Tx.Failure<OfToken>, Env>
     >();
+  });
+
+  it("takes no call that only reads: it is an effect, and is run", () => {
+    const read = Token(TOKEN).balanceOf(me);
+    const write = Token(TOKEN).transfer(me, 1n);
+    type Refused = Effect.Effect<unknown, unknown, unknown>;
+    expectTypeOf(read).toExtend<Refused>();
+    expectTypeOf(read).not.toExtend<Tx.Sendable>();
+    expectTypeOf(write).toExtend<Tx.Sendable>();
+    // @ts-expect-error This call only reads
+    void Tx.send(read);
+    // @ts-expect-error piped too
+    void read.pipe(Tx.send);
+    // @ts-expect-error nor among others
+    void Tx.send([write, read]);
+    // @ts-expect-error nor to submit
+    void Tx.submit(read);
+    // @ts-expect-error nor in a list to submit
+    void Tx.submit([write, read]);
+    // @ts-expect-error nor to plan
+    void Tx.plan(read);
+    // @ts-expect-error nor to estimate
+    void Tx.estimate([write, read]);
+    // it is simulated, among the calls it comes after
+    void Tx.simulate([write, read]);
+  });
+
+  it("takes a function whose mutability nobody knows, as one of a JSON ABI read at run time", () => {
+    const loose = Token.transfer(me, 1n) as Fn.Data<unknown, never, Fn.Mutability>;
+    void Tx.send({ to: TOKEN, data: loose });
+    void Tx.send(loose.at(TOKEN) as Call.Write<unknown, never, Fn.Mutability>);
+    const calls: ReadonlyArray<Call.Call> = [pay];
+    void Tx.send(calls);
   });
 
   it("takes the options of the three, and no id", () => {

@@ -60,6 +60,9 @@ const atOnce = Tx.send(calls);
 | [`Tx.Partial`](/reference/tx/failures/#txpartial) | error | Some of the calls went out before one was refused. `sent` has them. |
 | [`Tx.isOutcome(error)`](/reference/tx/failures/#txisoutcome) | function | Whether a failed wait said how it ended: `Tx.Reverted` or `Tx.Dropped`, or an end of a deposit to an L2. Anything else is no end: nobody knows, or nobody answered. |
 | [`Tx.Failure<E>`](/reference/tx/failures/#types) | type | Everything sending can fail with. `E` is the errors the calls declare. |
+| [`Tx.Sendable`](/reference/tx/send/#txsendable) | type | A call that can be sent. One that only reads is none. |
+| [`Tx.Simulatable`](/reference/tx/simulate/#calls) | type | A call that can be simulated: one that can be sent, or one that only reads. |
+| [`Tx.Reverts<C>`, `Tx.Fails<C>`](/reference/tx/failures/#types) | type | The errors the calls declare, and what a type of your own in them fails with. |
 | [`Tx.RevertedSchema<E>`](/reference/tx/failures/#txrevertedschema) | type | What `Tx.Reverted.schema` gives: the Schema of a `Tx.Reverted<E>`. |
 | [`Tx.RevertedEncoded`](/reference/tx/failures/#txrevertedschema) | type | A `Tx.Reverted` as its Schema encodes it. |
 | [`Tx.ReasonEncoded`](/reference/tx/failures/#txrevertedschema) | type | Its `reason` as the Schema encodes it: `{ _tag }` and the fields of the error. |

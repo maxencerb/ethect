@@ -240,7 +240,7 @@ A contract to deploy. It is a function of the constructor's arguments, and gives
 
 | Field | Type | Holds |
 | --- | --- | --- |
-| `data` | `Fn.Data` | the constructor and its arguments, with the `bytecode` |
+| `data` | `Call.CreationData` | the constructor and its arguments, an `Fn.Data`, with the `bytecode` |
 | `value` | `bigint`, optional | wei for a payable constructor, set by [`Tx.value`](/reference/tx/options/#value) |
 
 Sent, it gives a receipt. [Simulated](/reference/tx/simulate/), it gives the code the contract is

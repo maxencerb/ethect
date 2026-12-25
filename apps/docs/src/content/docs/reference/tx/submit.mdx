@@ -199,10 +199,10 @@ signer can resolve. `E` is the errors the calls declare.
 
 ### step
 
-- **Type:** [`Tx.Step`](/reference/tx/plan/#txstep) `| Call.Call<A, E> | ReadonlyArray<Call.Call<any, any>>`
+- **Type:** [`Tx.Step`](/reference/tx/plan/#txstep) `|` [`Tx.Sendable`](/reference/tx/send/#txsendable) `| ReadonlyArray<Tx.Sendable>`
 
 A step of a plan, or [calls](/reference/call/) to sign as one, such as
-`Erc20(usdc).transfer(to, amount)`.
+`Erc20(usdc).transfer(to, amount)`. The call of a function that only reads does not compile.
 
 ### options.from (optional)
 

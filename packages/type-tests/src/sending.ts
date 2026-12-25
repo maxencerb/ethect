@@ -5,6 +5,7 @@ import {
   type Address,
   type Blob,
   Contract,
+  Erc20,
   Err,
   Fn,
   type Hash,
@@ -77,6 +78,19 @@ export const rawPaid = Tx.send({ to: VAULT, data: bytes, value: 1n });
 Tx.send({ to: VAULT, data: Vault.deposit(100n, me), value: 1n });
 // @ts-expect-error data is no call: the address is the call's
 Tx.send(Vault.deposit(100n, me));
+
+// a function that only reads: its call is an effect, and is run
+declare const token: Address.Address;
+export const balance = Erc20(token).balanceOf(me);
+// @ts-expect-error This call only reads: run it with yield*, or give it to Tx.simulate
+Tx.send(balance);
+// @ts-expect-error in a list too
+Tx.plan([deposit, balance]);
+// a function of one's own over any call that can be sent
+export const sendAny = <const C extends Tx.Sendable>(call: C) =>
+  Tx.send(call).pipe(Effect.map(({ transactionHash }) => transactionHash));
+export const sentAny = sendAny(deposit);
+expectType<Same<Effect.Error<typeof sentAny>, Tx.Failure<ExceededMaxDeposit>>>();
 
 // everything a send can fail with, each told apart by its tag
 expectType<

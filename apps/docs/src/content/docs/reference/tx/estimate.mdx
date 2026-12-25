@@ -213,9 +213,10 @@ there. A function that takes the cost of any calls writes `Tx.Cost`.
 
 ### calls
 
-- **Type:** `Call.Call<A, E>`, or an array of them
+- **Type:** [`Tx.Sendable`](/reference/tx/send/#txsendable) `| ReadonlyArray<Tx.Sendable>`
 
-One [call](/reference/call/) or several, as [`Tx.send`](/reference/tx/send/) takes them.
+One [call](/reference/call/) or several, as [`Tx.send`](/reference/tx/send/) takes them. The call of
+a function that only reads does not compile.
 
 ### options.from (optional)
 

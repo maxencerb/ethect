@@ -233,6 +233,36 @@ export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
 }
 
 /**
+ * A call that can be sent: a write, a deployment, raw bytes, or ether alone. A call that only reads
+ * is an effect, and no effect is one of these.
+ */
+export type Sendable = (
+  | Call.Call<any, any, any>
+  // named beside the calls: one whose mutability is a type parameter is a call to send too
+  | Call.Write<any, any, any, any>
+  | Call.Creation<any, any, any>
+) & {
+  readonly [Effect.TypeId]?: "This call only reads: run it with yield*, or give it to Tx.simulate";
+};
+
+/** A call that can be simulated: one that can be sent, or one that only reads. */
+export type Simulatable = Sendable | Call.Call<any, any, any>;
+
+/** The errors that calls declare, and revert with: those of one call, or of each in a list. */
+export type Reverts<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) extends infer U
+  ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
+    ? E
+    : never
+  : never;
+
+/** What the types of your own in calls fail with (`Abi.mapOrFail`): none for those of `Abi`. */
+export type Fails<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) extends infer U
+  ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
+    ? F
+    : never
+  : never;
+
+/**
  * One thing to sign, as `plan` decided it. An open union: other kinds of step can join it.
  * `E` is the errors its calls declare, `F` what a type of your own in them fails with
  * (`Abi.mapOrFail`).
@@ -550,10 +580,7 @@ export interface SimulateOptions {
  * What simulated calls did. `Unmeasured` is what `gas` is when the node measured nothing:
  * `never` where `"simulateV1"` is named, since every call is then measured.
  */
-export interface Simulation<
-  C extends ReadonlyArray<Call.Call<any, any, any>>,
-  Unmeasured = undefined,
-> {
+export interface Simulation<C extends ReadonlyArray<unknown>, Unmeasured = undefined> {
   /** What each call returned, typed by its function. Raw bytes give the bytes returned. */
   readonly results: {
     readonly [I in keyof C]: C[I] extends { readonly data: Fn.Data<infer A, any, any, any> }
@@ -681,7 +708,7 @@ export interface Unread {
 
 /** What previewed calls did: what each returned, its gas, and what they changed for an account. */
 export interface Preview<
-  C extends ReadonlyArray<Call.Call<any, any, any>>,
+  C extends ReadonlyArray<unknown>,
   Metadata extends boolean = false,
 > extends Simulation<C, never> {
   /** What the account holds more or less of: ether first. What did not change is not in it. */

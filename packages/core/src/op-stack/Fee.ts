@@ -85,12 +85,7 @@ const sum = (parts: ReadonlyArray<bigint>): bigint =>
  *           fees of the GasPriceOracle, whatever the number of calls
  * ```
  */
-export const estimate: <
-  const I extends
-    | Call.Call<any, any, any>
-    | Call.Write<any, any, any, any>
-    | ReadonlyArray<Call.Call<any, any, any> | Call.Write<any, any, any, any>>,
->(
+export const estimate: <const I extends Tx.Sendable | ReadonlyArray<Tx.Sendable>>(
   calls: I,
   options?: Tx.EstimateOptions,
 ) => Effect.Effect<
@@ -99,19 +94,9 @@ export const estimate: <
     I extends ReadonlyArray<any> ? ReadonlyArray<Tx.EstimatedFields> : readonly [Tx.EstimatedFields]
   >,
   // the errors the calls declare
-  | Tx.Reverted<
-      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-          ? E
-          : never
-        : never
-    >
+  | Tx.Reverted<Tx.Reverts<I>>
   // what a type of your own in the calls fails with
-  | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never)
+  | Tx.Fails<I>
   | Tx.Unsupported
   | SignerError
   | AbiError

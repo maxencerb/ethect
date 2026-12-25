@@ -22,7 +22,6 @@
  */
 import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
-import type * as Fn from "../contract/Fn.ts";
 import { about } from "../contract/internal/error.ts";
 import type { Input } from "../internal/calls.ts";
 import { shared, miscounted } from "../internal/fields.ts";
@@ -40,7 +39,16 @@ import { Delegating, Options } from "./options.ts";
 import { isCalls, plan } from "./plan.ts";
 import { submitted } from "./submit.ts";
 import { heldFor } from "./sync.ts";
-import type { Failure, Fields, Pending, SendOptions, Step } from "./Tx.ts";
+import type {
+  Failure,
+  Fails,
+  Fields,
+  Pending,
+  Reverts,
+  Sendable,
+  SendOptions,
+  Step,
+} from "./Tx.ts";
 import { settled } from "./wait.ts";
 
 /** What sending needs: a signer that sends, a node to follow what was sent. */
@@ -233,35 +241,14 @@ const run = Effect.fnUntraced(function* (options: SendOptions, input: Input, at:
  *           with eth_sendRawTransactionSync, and its receipt is in the answer
  * ```
  */
-export const send: <
-  // One signature, so that the function is read whole where it is given as a value:
-  // `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list. A write and a
-  // deployment are named beside the other calls: one whose mutability is a type parameter is
-  // a call too.
-  const I extends
-    | Call.Call<any, any, any>
-    | Call.Write<any, any, any, any>
-    | Call.Creation<any, any, any>
-    | ReadonlyArray<
-        Call.Call<any, any, any> | Call.Write<any, any, any, any> | Call.Creation<any, any, any>
-      >,
->(
+// One signature, so that the function is read whole where it is given as a value:
+// `call.pipe(Tx.send)`. One call gives one receipt, a list gives a list.
+export const send: <const I extends Sendable | ReadonlyArray<Sendable>>(
   calls: I,
   options?: SendOptions,
 ) => Effect.Effect<
   I extends ReadonlyArray<unknown> ? ReadonlyArray<Receipt.Receipt> : Receipt.Receipt,
-  Failure<
-    (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-        ? E
-        : never
-      : never,
-    (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never
-  >,
+  Failure<Reverts<I>, Fails<I>>,
   Sender | Transport.Transport
 > = Effect.fnUntraced(function* (
   input: Input,

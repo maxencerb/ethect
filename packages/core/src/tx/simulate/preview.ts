@@ -14,7 +14,6 @@
  */
 import { Effect } from "effect";
 import type { Call } from "../../call/Call.ts";
-import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { runtime } from "../../internal/bytecode/Reader.ts";
 import type { Input } from "../../internal/calls.ts";
@@ -22,7 +21,7 @@ import * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Transport from "../../transport/service.ts";
 import { type TxReverted, TxUnsupported } from "../errors.ts";
-import type { Preview, PreviewOptions } from "../Tx.ts";
+import type { Fails, Preview, PreviewOptions, Reverts, Simulatable } from "../Tx.ts";
 import * as Assets from "./assets.ts";
 import { NotServed, type Outcome, type Simulated } from "./outcome.ts";
 import { pack, unpackAll } from "./pack.ts";
@@ -157,26 +156,16 @@ const measure = Effect.fnUntraced(function* (
  * ```
  */
 export const preview: <
-  const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>,
+  const I extends Simulatable | ReadonlyArray<Simulatable>,
   const Metadata extends boolean = false,
 >(
   calls: I,
   options?: PreviewOptions<Metadata>,
 ) => Effect.Effect<
-  Preview<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I], Metadata>,
-  | TxReverted<
-      (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-          ? E
-          : never
-        : never
-    >
+  Preview<I extends ReadonlyArray<unknown> ? I : readonly [I], Metadata>,
+  | TxReverted<Reverts<I>>
   // what a type of your own in the calls fails with
-  | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-      ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-        ? F
-        : never
-      : never)
+  | Fails<I>
   | TxUnsupported
   | AbiError
   | Transport.Error,
@@ -207,4 +196,4 @@ export const preview: <
   const missing = yield* withoutCode(list, outcomes, simulated, "simulateV1", undefined);
   const results = yield* settle(list, outcomes, simulated, missing, senderless);
   return { results, gas, changes, approvals, unread };
-});
+}) as never;

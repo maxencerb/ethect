@@ -240,7 +240,7 @@ For a list whose length is not known, `gas` is a `ReadonlyArray<bigint>`.
 
 ### calls
 
-- **Type:** `Call.Call<A, E>`, or an array of them
+- **Type:** `Tx.Simulatable | ReadonlyArray<Tx.Simulatable>`: a [`Tx.Sendable`](/reference/tx/send/#txsendable), or the call of a function that only reads
 
 One [call](/reference/call/) or several: a function bound at an address,
 `Erc20(usdc).approve(vault, amount)`, or `{ to, data, value }` with raw bytes. They run in

@@ -23,7 +23,6 @@ import { fromCodec } from "../../abi/codec/parameters.ts";
 import { type Call, encode } from "../../call/Call.ts";
 import { Options as Reading, resultOf } from "../../call/read.ts";
 import * as Err from "../../contract/Err.ts";
-import type * as Fn from "../../contract/Fn.ts";
 import { about } from "../../contract/internal/error.ts";
 import { noData, TypeId } from "../../contract/internal/function.ts";
 import { delegatedIn } from "../../delegation/code.ts";
@@ -39,7 +38,7 @@ import { unsigned } from "../../signer/local/authorizations.ts";
 import * as Transport from "../../transport/service.ts";
 import { TxReverted, TxUnsupported } from "../errors.ts";
 import { Delegating, Options as Sending } from "../options.ts";
-import type { SimulateOptions, Simulation } from "../Tx.ts";
+import type { Fails, Reverts, Simulatable, SimulateOptions, Simulation } from "../Tx.ts";
 import { why } from "../why.ts";
 import * as Executor from "./executor.ts";
 import { type Answer, NotServed, type Outcome, type Simulated } from "./outcome.ts";
@@ -309,47 +308,27 @@ export const settle = <E>(
  */
 export const simulate: {
   /** With `"simulateV1"` named, the node measures every call: `gas` is always there. */
-  <const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>>(
+  <const I extends Simulatable | ReadonlyArray<Simulatable>>(
     calls: I,
     options: SimulateOptions & { readonly method: "simulateV1" },
   ): Effect.Effect<
-    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I], never>,
-    | TxReverted<
-        (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-            ? E
-            : never
-          : never
-      >
+    Simulation<I extends ReadonlyArray<unknown> ? I : readonly [I], never>,
+    | TxReverted<Reverts<I>>
     // what a type of your own in the calls fails with
-    | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-          ? F
-          : never
-        : never)
+    | Fails<I>
     | TxUnsupported
     | AbiError
     | Transport.Error,
     Transport.Transport
   >;
-  <const I extends Call<any, any, any> | ReadonlyArray<Call<any, any, any>>>(
+  <const I extends Simulatable | ReadonlyArray<Simulatable>>(
     calls: I,
     options?: SimulateOptions,
   ): Effect.Effect<
-    Simulation<I extends ReadonlyArray<Call<any, any, any>> ? I : readonly [I]>,
-    | TxReverted<
-        (I extends ReadonlyArray<infer C> ? C : I) extends infer U
-          ? U extends { readonly data: Fn.Data<any, infer E, any, any> }
-            ? E
-            : never
-          : never
-      >
+    Simulation<I extends ReadonlyArray<unknown> ? I : readonly [I]>,
+    | TxReverted<Reverts<I>>
     // what a type of your own in the calls fails with
-    | ((I extends ReadonlyArray<infer C> ? C : I) extends infer U
-        ? U extends { readonly data: Fn.Data<any, any, any, infer F> }
-          ? F
-          : never
-        : never)
+    | Fails<I>
     | TxUnsupported
     | AbiError
     | Transport.Error,
