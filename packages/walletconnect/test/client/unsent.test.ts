@@ -173,6 +173,24 @@ describe("a payment that went out", () => {
     }
   });
 
+  it.effect("carries the `timeout` of `Tx.send` to the phone, and is lost once it is over", () =>
+    Effect.gen(function* () {
+      const { session, wallet } = yield* connected;
+      const sending = yield* Tx.send({ to: bob, value: 1n }, { timeout: "1 minute" }).pipe(
+        Effect.provide(session.signer),
+        Transport.on(1),
+        Effect.provide(scripted({}).layer),
+        Effect.flip,
+        Effect.forkChild,
+      );
+      assert.strictEqual((yield* wallet.next).expiryTimestamp, 60);
+      yield* TestClock.adjust("1 minute");
+      const error = yield* Fiber.join(sending);
+      assert(error._tag === "TxLost");
+      assert.strictEqual(error.reason._tag, "TimedOut");
+    }),
+  );
+
   it.effect("is lost when the wallet does not answer, whatever the relay said of it", () =>
     Effect.gen(function* () {
       const { broken, session, wallet } = yield* connected;
