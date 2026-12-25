@@ -16,11 +16,12 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Anvil, Eth, type Receipt } from "../../src/rpc.ts";
-import { TestBundler, TestPaymaster, TestWallet } from "../../src/testing.ts";
+import { AnvilNode, TestBundler, TestPaymaster, TestWallet } from "../../src/testing.ts";
 import { accounts } from "../crypto/keys.ts";
 import { chain } from "../erc4337/delegated.ts";
 import { ether, key } from "../erc4337/kit.ts";
 import { page } from "../harness/browser.ts";
+import { environment } from "../harness/page.ts";
 import { browser } from "./browser.ts";
 import {
   edited,
@@ -327,5 +328,27 @@ it.live("a key with no ether pays from its own address, and is a smart account a
     assert.strictEqual(yield* Erc20(USDC).balanceOf(address), 60n * USD);
     assert.strictEqual(yield* Eth.getBalance(address), 0n);
     assert.isTrue(Option.isSome(yield* Delegation.of(address)));
+  }).pipe(Effect.scoped, Effect.provide(World)),
+);
+
+it.live("with no service: a new key pays on a copy of Base, and ends with no ether", () =>
+  Effect.gen(function* () {
+    yield* usdc;
+    yield* chain("0.8");
+    const { httpUrl } = yield* AnvilNode.AnvilNode;
+    yield* environment({ PRIVATE_KEY: Redacted.value(key(4)) });
+    yield* Anvil.setBalance(accounts[4]!.address, 0n);
+    const lines: Array<unknown> = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(line));
+    yield* edited(
+      (code) => code.replace("http://127.0.0.1:8545", httpUrl),
+      "guides/no-eth",
+      "payment.ts",
+      "try-key.ts",
+    ).pipe(Effect.ensuring(Effect.sync(() => log.mockRestore())));
+    const [{ transactionHash, ether }] = lines as [{ transactionHash: Hex.Hex; ether: bigint }];
+    assert.strictEqual(ether, 0n);
+    assert.strictEqual((yield* Eth.getTransactionReceipt(transactionHash))?.status, "success");
+    assert.strictEqual(yield* Erc20(USDC).balanceOf(SHOP), 40n * USD);
   }).pipe(Effect.scoped, Effect.provide(World)),
 );

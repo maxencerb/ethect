@@ -126,7 +126,7 @@ it.live("the scripts: a new key deposits in one transaction, again, and stops", 
       );
     }
     assert.deepStrictEqual(types, ["eip7702", "eip1559"]);
-    yield* script("stop.ts");
+    assert.strictEqual(yield* script("stop.ts"), "The account runs no contract");
     assert.deepStrictEqual(yield* Delegation.of(address), Option.none());
   }).pipe(Effect.scoped, Effect.provide(Ethereum)),
 );

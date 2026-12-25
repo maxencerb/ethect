@@ -350,7 +350,7 @@ test writes amounts as `1n`.
 
 ```sh
 npm install --save-dev vitest @effect/vitest @effect/platform-node @types/node@latest
-npx vitest run pay.test.ts
+npx vitest run pay.test.ts --testTimeout=60000 # a public node is slow
 ```
 
 ```ts title="pay.test.ts"
