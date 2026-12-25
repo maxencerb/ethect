@@ -116,7 +116,8 @@ describe("the types of Fn", () => {
     // @ts-expect-error Expected 2 arguments
     void (() => Fn.view<[owner: _]>()("balanceOf"));
     // no names at all are the names of nothing
-    expectTypeOf(Fn.payable<[]>()("deposit").signature).toEqualTypeOf<string>();
+    const nameless = Fn.payable<[]>();
+    expectTypeOf(nameless("deposit").signature).toEqualTypeOf<string>();
     // @ts-expect-error a definition is no list of types
     void (() => Fn.view("balanceOf", [Abi.address]));
   });
