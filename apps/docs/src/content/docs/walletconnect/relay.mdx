@@ -179,6 +179,7 @@ A message may come twice, and so may one this program published. `receive` tells
 | `message` | `string` | What is sealed. |
 | `tag` | `number` | The kind of message: 1108 for a request, 1109 for its answer. |
 | `ttl` | `number` | On `Relay.Outgoing` alone. How long the relay keeps it, in seconds. |
+| `until` | `number`, optional | On `Relay.Outgoing` alone. When the message is of no use any more, in milliseconds since 1970: do not send it after that. By default, once its `ttl` is over. |
 | `prompt` | `boolean`, optional | On `Relay.Outgoing` alone. Whether to ask for a notification on the phone. |
 | `publishedAt` | `number` | On `Relay.Incoming` alone. When it was published, in seconds since 1970. |
 

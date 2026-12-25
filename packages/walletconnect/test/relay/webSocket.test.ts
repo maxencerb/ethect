@@ -428,6 +428,26 @@ describe("a socket that is lost", () => {
     }),
   );
 
+  it.effect("sends no message once its time is over, though it is back", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      live.unreachable = true;
+      const relay = yield* client(live);
+      const publishing = yield* Effect.forkChild(
+        Effect.flip(relay.publish(message("pay", { until: LiveRelay.START + 10_000 }))),
+      );
+      yield* TestClock.adjust("9 seconds");
+      assert.isUndefined(publishing.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      const error = yield* Fiber.join(publishing);
+      assert.strictEqual(error.reason._tag, "Unreachable");
+      assert.include(error.message, "Nothing was sent");
+      live.unreachable = false;
+      yield* TestClock.adjust("20 seconds");
+      assert.lengthOf(live.asked("irn_publish"), 0);
+    }),
+  );
+
   it.effect("is tried again after longer and longer, five seconds at most", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
