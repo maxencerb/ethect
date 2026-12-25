@@ -181,3 +181,9 @@ export const all = Effect.gen(function* () {
   expectType<Same<typeof accounts, ReadonlyArray<Wallet.Account>>>();
   return accounts;
 });
+
+expectType<Same<typeof Wallet.ended, Stream.Stream<Wallet.Ended, never, Wallet.Wallet>>>();
+export const whoEnded = ({ _tag, session }: Wallet.Ended) => {
+  expectType<Same<typeof _tag, "App" | "Wallet" | "Expired">>();
+  return session.app.name;
+};

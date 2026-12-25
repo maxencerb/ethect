@@ -53,6 +53,7 @@ import { RelayError } from "../relay/errors.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
+import { disconnected } from "./codes.ts";
 import { methods } from "./methods.ts";
 import type { Offer, Proposal, Session, Wallet } from "./service.ts";
 import * as Waiting from "./waiting.ts";
@@ -143,10 +144,12 @@ export interface Pairings {
 export const make = ({
   channel,
   metadata,
+  refused,
   relay,
   seen,
   sessions,
   store,
+  undone,
 }: {
   readonly channel: Channel.Channel;
   readonly relay: Relay["Service"];
@@ -154,6 +157,10 @@ export const make = ({
   readonly metadata: Metadata;
   readonly sessions: Sessions<Record>;
   readonly seen: (session: Kept) => Session;
+  /** Told before a session is forgotten that the app refused. */
+  readonly refused: (session: Kept) => void;
+  /** The same, of one that is taken back: its app was not told, or nobody knows. */
+  readonly undone: (session: Kept) => void;
 }): Effect.Effect<Pairings, never, Scope.Scope> =>
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
@@ -269,13 +276,14 @@ export const make = ({
         });
         return yield* tell(code.room, request, session, yes);
       }).pipe(
-        Effect.tapError((error) =>
+        Effect.tapError((error) => {
+          undone(session);
           // The app may have what went out, and nobody said so: it is told that there is no
           // session.
-          error._tag === "RelayError" && error.reason._tag === "Unconfirmed"
-            ? sessions.end(session)
-            : sessions.forget(session),
-        ),
+          return error._tag === "RelayError" && error.reason._tag === "Unconfirmed"
+            ? sessions.end(session, disconnected)
+            : sessions.forget(session);
+        }),
       );
       yield* settled.pipe(
         Effect.catch((error) =>
@@ -284,7 +292,10 @@ export const make = ({
             ? Effect.void
             : Effect.andThen(
                 Effect.logWarning(`The app refused the session: ${error.message}`),
-                sessions.forget(session),
+                Effect.suspend(() => {
+                  refused(session);
+                  return sessions.forget(session);
+                }),
               ),
         ),
         Effect.forkIn(session.scope),

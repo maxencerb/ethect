@@ -31,6 +31,8 @@ export const answerWith = <R>(
 
 export const sessions = Wallet.sessions;
 export const changes = Stream.map(Wallet.changes, ([latest]) => latest);
+export const ended = Wallet.ended;
+export const endedBy = Stream.map(Wallet.ended, ({ _tag, session }) => ({ _tag, session }));
 export const approved = Effect.flatMap(sessions, ([session]) => session!.get);
 export const methods = Wallet.methods;
 export const run = Wallet.run;

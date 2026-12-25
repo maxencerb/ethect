@@ -424,6 +424,9 @@ describe("a yes", () => {
       away = 0;
       const session = yield* approve(offer);
       assert.strictEqual((yield* Fiber.join(settling)).room.topic, session.topic);
+      // the first end anybody is told of is that of the session there was
+      yield* session.disconnect;
+      assert.strictEqual((yield* Phone.next(wallet.ended)).session, session);
     }),
   );
 
@@ -518,6 +521,7 @@ describe("a yes", () => {
       yield* TestClock.adjust("1 second");
       assert.deepStrictEqual(yield* wallet.sessions, []);
       assert.deepStrictEqual((yield* session.get).accounts, []);
+      assert.deepStrictEqual(yield* Phone.next(wallet.ended), { _tag: "App", session });
       assert.notInclude(
         published.map(({ tag }) => tag),
         1112,

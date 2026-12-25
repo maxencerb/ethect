@@ -178,6 +178,7 @@ describe("a wallet that runs", () => {
         requests: Stream.empty,
         sessions: Effect.succeed([]),
         changes: Stream.empty,
+        ended: Stream.empty,
         batches: {
           get: () => Effect.succeed(undefined),
           set: () => Effect.void,

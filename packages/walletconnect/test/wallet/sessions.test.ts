@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { approving } from "../harness/wallet.ts";
+import type { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
 import { requested, until } from "../harness/ask.ts";
 import { settled } from "../harness/clock.ts";
@@ -110,6 +111,35 @@ describe("a session of a wallet", () => {
           );
         }
       }
+    }),
+  );
+
+  it.effect("says who ended it: the app, the wallet, or its time", () =>
+    Effect.gen(function* () {
+      const { close, relay, store, session, app, wallet } = yield* Phone.reached();
+      const endOf = (of: Wallet.Wallet["Service"]) =>
+        Effect.map(Phone.next(of.ended), ({ _tag, session }) => [_tag, session.app.name]);
+      // an app that left while the wallet was closed
+      yield* close;
+      yield* app.say("wc_sessionDelete", { code: 6000, message: "User disconnected." });
+      const again = yield* Phone.open(relay, store);
+      assert.deepStrictEqual(yield* endOf(again), ["App", "Test dapp"]);
+      assert.deepStrictEqual((yield* session.get).accounts.length, 2);
+      assert.isDefined(wallet);
+
+      const mine = yield* Phone.reached();
+      const tab = yield* Phone.open(mine.relay, mine.store);
+      assert.lengthOf(yield* tab.sessions, 1);
+      yield* mine.session.disconnect;
+      const { _tag, session: over } = yield* Phone.next(mine.wallet.ended);
+      assert.strictEqual(_tag, "Wallet");
+      assert.strictEqual(over, mine.session);
+      // the message to the app comes to the other tab as well
+      assert.deepStrictEqual(yield* endOf(tab), ["Wallet", "Test dapp"]);
+
+      const old = yield* Phone.reached();
+      yield* TestClock.adjust("7 days");
+      assert.deepStrictEqual(yield* endOf(old.wallet), ["Expired", "Test dapp"]);
     }),
   );
 

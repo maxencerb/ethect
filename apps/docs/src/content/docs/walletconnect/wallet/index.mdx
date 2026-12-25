@@ -58,6 +58,7 @@ const wallet = Wallet.run({ onProposal, onRequest });
 | [`Wallet.Refusal`](/walletconnect/wallet/request/#refusal) | error | What an app is told in place of a result. |
 | [`Wallet.sessions`](#sessions) | effect | The apps the wallet is connected to. |
 | [`Wallet.changes`](#changes) | stream | The same list, and again each time it changes. |
+| [`Wallet.ended`, `Wallet.Ended`](#ended) | stream, type | Each session that ends, and who ended it. |
 | [`Wallet.Session`](/walletconnect/wallet/session/) | type | A session with an app: `update`, `extend`, `emit`, `disconnect`. |
 | [`Wallet.Approved`, `Wallet.Account`](/walletconnect/wallet/session/#get) | type | What a session allows, and an account of it. |
 | [`Wallet.methods`](#methods) | constant | The methods `handle` does. |
@@ -190,6 +191,33 @@ included. A session is the same object each time.
 
 The same list now, and again each time a session is made, changed or ended.
 
+## ended
+
+- **Type:** `Stream<Wallet.Ended, never, Wallet>`
+
+Each session that ends, `{ _tag, session }`, to tell the user why an app is gone from the list. A run of the stream
+begins with those that ended since the wallet opened, the last 100 of them.
+
+| `_tag` | Who ended it |
+| --- | --- |
+| `App` | The app disconnected, also while the wallet was closed. |
+| `Wallet` | [`disconnect`](/walletconnect/wallet/session/#disconnect), in this tab or another one. |
+| `Expired` | Nobody. Its seven days are over. |
+
+```ts
+import { Effect, Stream } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+const telling = Wallet.ended.pipe(
+  Stream.filter(({ _tag }) => _tag === "App"),
+  Stream.runForEach(({ session }) =>
+    Effect.log(`${session.app.name} disconnected`),
+  ),
+);
+```
+
+A session whose seven days ended while the wallet was closed is gone from the list, and is not in this stream.
+
 ## methods
 
 - **Type:** `ReadonlyArray<string>`
@@ -241,7 +269,7 @@ interrupted, so fork it.
 ## Test your screens
 
 `Wallet.Wallet` is the service the functions above need: `pair`, `proposals`, `requests`, `sessions`,
-`changes`, and `batches`, where `handle` keeps each `Wallet.Batch` it sent. A test of your screens gives its
+`changes`, `ended`, and `batches`, where `handle` keeps each `Wallet.Batch` it sent. A test of your screens gives its
 own:
 
 ```ts {4-15}
@@ -255,6 +283,7 @@ const asking = (request: Wallet.Request) =>
     requests: Stream.make(request),
     sessions: Effect.succeed([]),
     changes: Stream.make([]),
+    ended: Stream.empty,
     batches: {
       get: () => Effect.succeed(undefined),
       set: () => Effect.void,

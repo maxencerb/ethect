@@ -109,6 +109,18 @@ export interface Session {
 }
 
 /**
+ * A session that is over, and what ended it:
+ *
+ * - `App`: the app disconnected, or refused the session once it was approved
+ * - `Wallet`: `session.disconnect`, here or in another tab of this wallet
+ * - `Expired`: its seven days are over
+ */
+export interface Ended {
+  readonly _tag: "App" | "Wallet" | "Expired";
+  readonly session: Session;
+}
+
+/**
  * What an app asks, read: this is what gets signed, and so what to show. `from` is an account of
  * the session on the chain of the request.
  */
@@ -236,6 +248,14 @@ export const sessions: Effect.Effect<
 /** The same list, and again each time a session is made, changed or ended. */
 export const changes: Stream.Stream<ReadonlyArray<Session>, never, Wallet> = Stream.unwrap(
   Wallet.useSync((wallet) => wallet.changes),
+);
+
+/**
+ * The sessions that ended, and who ended each: those since the wallet was opened, then each new
+ * one. An app that left while the wallet was closed is one of them.
+ */
+export const ended: Stream.Stream<Ended, never, Wallet> = Stream.unwrap(
+  Wallet.useSync((wallet) => wallet.ended),
 );
 
 /** A wallet on the relay in context, with its sessions in the `KeyValueStore` in context. */

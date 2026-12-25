@@ -1,4 +1,4 @@
-import { Deferred, Effect, SubscriptionRef } from "effect";
+import { Deferred, Effect, Stream, SubscriptionRef } from "effect";
 import { Signer } from "@ethect/core";
 import { Wallet } from "@ethect/walletconnect/wallet";
 import { recorded, resume } from "./activity.ts";
@@ -110,6 +110,11 @@ export const live = Effect.all(
   [
     Wallet.run({ onProposal, onRequest }),
     resume,
+    // An app that left, also while the wallet was closed.
+    Wallet.ended.pipe(
+      Stream.filter(({ _tag }) => _tag === "App"),
+      Stream.runForEach(({ session }) => say(`${who(session.app).name} disconnected`)),
+    ),
     // Seven more days for each app: a session ends a week after the wallet was last open.
     Wallet.sessions.pipe(
       Effect.flatMap(Effect.forEach((session) => Effect.ignore(session.extend))),
