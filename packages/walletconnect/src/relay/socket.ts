@@ -39,7 +39,7 @@ import type { WebSocketLike } from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
 import * as Read from "../protocol/read.ts";
 import { audienceOf, dialed, nameOf } from "./address.ts";
-import { BATCH, LONGEST, UNWANTED } from "./bounds.ts";
+import { BATCH, endOf, LONGEST, UNWANTED } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
 import * as Identity from "./identity.ts";
 import { pauses } from "./pauses.ts";
@@ -200,12 +200,13 @@ export const make = (
 
     /**
      * Asks the relay, on this connection and on the next ones, for as long as someone waits.
-     * With a `ttl`, in seconds, it is a message, which waits no longer than it is good.
+     * With an `until`, in milliseconds since 1970, it is a message, which waits no longer than it is
+     * good.
      */
     const ask = (
       method: string,
       params: object,
-      ttl = Infinity,
+      until = Infinity,
     ): Effect.Effect<unknown, RelayError> =>
       Effect.gen(function* () {
         if (closed) return yield* over;
@@ -217,7 +218,7 @@ export const make = (
           answer: Deferred.makeUnsafe(),
           at: undefined,
           first: undefined,
-          until: (yield* Clock.currentTimeMillis) + ttl * 1000,
+          until,
         };
         return yield* Effect.acquireUseRelease(
           Effect.sync(() => {
@@ -229,7 +230,7 @@ export const make = (
               Effect.suspend(() => (link === undefined ? Effect.void : send(link, call))),
               Effect.raceFirst(
                 Deferred.await(call.answer),
-                ttl === Infinity ? Effect.never : lasting(call, ttl),
+                until === Infinity ? Effect.never : lasting(call),
               ),
             ),
           () =>
@@ -241,15 +242,16 @@ export const make = (
       });
 
     /** The end of a message nobody has yet, or that the relay does not say it has. */
-    const lasting = (call: Call, ttl: number) =>
+    const lasting = (call: Call) =>
       Effect.gen(function* () {
-        yield* Effect.sleep(timeout);
+        const left = Effect.map(Clock.currentTimeMillis, (now) => Math.max(0, call.until - now));
+        yield* Effect.sleep(Math.min(Duration.toMillis(timeout), yield* left));
         if (call.first === undefined) {
           // given up as it is said: from here on nothing writes it
           calls.delete(call.id);
           return yield* tooLate(call);
         }
-        yield* Effect.sleep(Math.max(0, ttl * 1000 - Duration.toMillis(timeout)));
+        yield* Effect.sleep(yield* left);
         return yield* tooLate(call);
       });
 
@@ -619,15 +621,21 @@ export const make = (
     return {
       state: states.stream,
       id: Effect.map(identity, ({ id }) => id),
-      publish: ({ topic, message, tag, ttl, prompt = false }) =>
-        message.length > LONGEST
+      publish: (outgoing) => {
+        const { topic, message, tag, ttl, prompt = false } = outgoing;
+        return message.length > LONGEST
           ? Effect.fail(
               new RelayError({
                 reason: { _tag: "TooLong" },
                 message: `This message is too long for a relay: ${message.length} characters once sealed, and ${LONGEST} at most`,
               }),
             )
-          : Effect.asVoid(ask("irn_publish", { topic, message, ttl, tag, prompt }, ttl)),
+          : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+              Effect.asVoid(
+                ask("irn_publish", { topic, message, ttl, tag, prompt }, endOf(outgoing, now)),
+              ),
+            );
+      },
       refresh: (topic) => within(refresh(topic)),
       subscribe: (topic, receive) =>
         Effect.gen(function* () {

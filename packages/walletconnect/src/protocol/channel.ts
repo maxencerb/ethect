@@ -22,7 +22,7 @@
 import { Clock, Deferred, Effect, Exit, Result, type Scope } from "effect";
 import type { RelayError } from "../relay/errors.ts";
 import { pauses } from "../relay/pauses.ts";
-import type { Relay } from "../relay/service.ts";
+import type { Outgoing, Relay } from "../relay/service.ts";
 import * as Envelope from "./envelope.ts";
 import * as Ids from "./ids.ts";
 import type { Key } from "./keys.ts";
@@ -132,7 +132,7 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
     const publish = Effect.fnUntraced(function* (
       { topic, key }: Room,
       text: string,
-      posting: Messages.Posting,
+      posting: Messages.Posting & Pick<Outgoing, "until">,
     ) {
       const message = yield* Envelope.seal(key, text);
       // before it is published: the relay may give it back at once
@@ -228,7 +228,11 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
         const wait = waiting(room, id);
         if (wait === undefined) return yield* over;
         const { answer, forget } = wait;
-        const posting = { ...Messages.asking(method), ...posted };
+        const posting = {
+          ...Messages.asking(method),
+          ...posted,
+          ...(end === undefined ? {} : { until: end }),
+        };
         const until = end ?? (yield* Clock.currentTimeMillis) + posting.ttl * 1000;
         yield* publish(room, text, posting).pipe(
           // It went out, and may have come: only the other side can say.

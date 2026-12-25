@@ -1,14 +1,17 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Layer, Option, Schedule, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { Address, Connection, Wallets } from "../../src/index.ts";
 import { CoinbaseWallet } from "../../src/coinbase.ts";
 import { alice, bob, HASH, wire } from "../signer/wallet/scripted.ts";
 import { codeOf, page, SIGNATURE, store, until, wallet, watched } from "./app.ts";
 
+/** An app that is connected, and whose popup has closed since. */
 const connected = Effect.fnUntraced(function* (...given: Parameters<typeof wallet>) {
   const coinbase = yield* wallet(...given);
   const app = yield* page(coinbase);
   assert.deepStrictEqual(yield* app.ask("eth_requestAccounts"), [wire.alice]);
+  yield* coinbase.close;
   return { coinbase, app };
 });
 
@@ -61,10 +64,13 @@ describe("CoinbaseWallet: where a request is answered", () => {
     }),
   );
 
-  it.live("signing asks the person, each time in a popup", () =>
+  it.effect("signing asks the person, in the popup that has just answered if there is one", () =>
     Effect.gen(function* () {
       const { app, coinbase } = yield* connected();
       assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
+      assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
+      assert.strictEqual(yield* coinbase.opened, 2);
+      yield* TestClock.adjust("200 millis");
       assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
       assert.strictEqual(yield* coinbase.opened, 3);
       const signed = (yield* coinbase.wallet.requests).filter((r) => r.method === "personal_sign");
@@ -378,7 +384,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       });
       assert.strictEqual(yield* Fiber.join(first), 4001);
       assert.deepStrictEqual(yield* Fiber.join(second), [wire.alice]);
-      assert.deepStrictEqual(coinbase.windows, [{ closed: true }, { closed: true }]);
+      assert.deepStrictEqual(coinbase.windows, [{ closed: true }, { closed: false }]);
     }),
   );
 
@@ -389,6 +395,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       );
       const app = yield* page(coinbase);
       yield* app.ask("eth_requestAccounts");
+      yield* coinbase.close;
       for (const [method, params] of [
         ["personal_sign", hello],
         ["eth_signTypedData_v4", [wire.alice, "{}"]],
@@ -485,6 +492,7 @@ describe("CoinbaseWallet: a connection asked twice, or given up", () => {
       const coinbase = watched(yield* wallet({ silent: ["personal_sign"] }));
       const app = yield* page(coinbase);
       yield* app.ask("eth_requestAccounts");
+      yield* coinbase.close;
       const unwritten = app.ask("wallet_watchAsset", [{ amount: 1n }]);
       assert.strictEqual(yield* codeOf(unwritten), -32603);
       assert.isTrue(coinbase.windows[1]!.closed);
@@ -676,6 +684,7 @@ describe("CoinbaseWallet: the store", () => {
       const coinbase = watched(yield* wallet());
       const [one, other] = [yield* page(coinbase, kept.layer), yield* page(coinbase, kept.layer)];
       yield* one.ask("eth_requestAccounts");
+      yield* coinbase.close;
       yield* other.disconnect;
       assert.strictEqual(yield* codeOf(one.ask("personal_sign", hello)), 4100);
       assert.deepStrictEqual(coinbase.windows, [{ closed: true }, { closed: true }]);

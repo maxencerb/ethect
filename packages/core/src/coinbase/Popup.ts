@@ -73,7 +73,8 @@ export const browser: Layer.Layer<Popup> = Layer.sync(Popup)(() => ({
             `wallet_${crypto.randomUUID()}`,
             `width=${WIDTH}, height=${HEIGHT}, left=${left}, top=${top}`,
           );
-          return opened === null ? Effect.fail(refusal(page, clicked)) : Effect.succeed(opened);
+          // `null` from a browser. An extension that blocks popups gives what it likes
+          return opened ? Effect.succeed(opened) : Effect.fail(refusal(page, clicked));
         }),
         (opened) => Effect.sync(() => opened.close()),
       );
