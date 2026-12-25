@@ -2236,6 +2236,15 @@ describe("Connection.layer", () => {
     }),
   );
 
+  it.effect("starts disconnected from a state of another shape, as JSON.parse may give one", () =>
+    Effect.gen(function* () {
+      const older = JSON.parse(`{"status":"disconnected"}`) as Connection.State;
+      const connection = Effect.provide(Connection.get, Connection.layer({ initial: older }));
+      assert.deepStrictEqual(yield* connection, disconnected);
+      assert.strictEqual(Connection.toCookie(older), Connection.toCookie(disconnected));
+    }).pipe(Effect.provide(Wallets.of([]))),
+  );
+
   it.effect("gives the state now to whoever subscribes late", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet();

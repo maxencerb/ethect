@@ -23,6 +23,9 @@ import type { Connection } from "./service.ts";
  * with it. A cookie remembers that wallet for a year, and it is asked again when the page opens,
  * without a prompt. A wallet the page runs inside may prompt then. `remember: false` does neither.
  *
+ * Every wallet of the page goes in `wallets`, with `Wallets.all` for several sources: one in a layer
+ * beside this one is not found again at the next visit.
+ *
  * ```ts
  * const App = Layer.merge(
  *   Connection.page({ wallets: Wallets.browser }),

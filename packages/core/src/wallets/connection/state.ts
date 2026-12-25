@@ -24,6 +24,8 @@ export const restored = (state: State): Disconnected | Reconnecting => {
       ? disconnected
       : { ...disconnected, ...(left !== undefined && { left }), ...more };
   }
+  // Of another shape: what an app parsed by itself may be one that an earlier version wrote.
+  if (state._tag !== "Connected" && state._tag !== "Reconnecting") return disconnected;
   return {
     _tag: "Reconnecting",
     wallet: state.wallet,
