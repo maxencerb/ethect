@@ -7,6 +7,7 @@ import { Eth } from "../../../src/rpc.ts";
 import * as Counter from "../../../src/signer/local/counter.ts";
 import { heldFor } from "../../../src/tx/sync.ts";
 import { simple7702 } from "../../fixtures/delegates.ts";
+import { cases } from "../../harness/night.ts";
 import { Alice, alice, ANVIL, bob, keyOf, pay } from "./kit.ts";
 import * as Ledger from "./ledger.ts";
 
@@ -16,7 +17,7 @@ import * as Ledger from "./ledger.ts";
 // Each seed runs as `Tx.submit` sends, and as `Tx.send` does with `Tx.sync`; on a node that counts
 // what waits, and on one that does not; one send at a time, and several.
 
-const SEEDS = 200;
+const SEEDS = cases({ day: 25, night: 1_000 });
 const only = process.env["SEED"];
 
 /** Numbers from a seed, each below the one asked for: mulberry32. */
@@ -858,10 +859,12 @@ const four = pipelined({ inFlight: 4 });
 /** A signer that has four on their way at once. */
 const Fast = Signer.privateKey(keyOf(alice), { nonces: four });
 
-describe("whatever happens, in any order", () => {
+// each test has a clock of its own: they go side by side, since a clock that is moved mostly waits
+describe("whatever happens, in any order", { concurrent: true }, () => {
   const seeds =
     only === undefined ? Array.from({ length: SEEDS }, (_, seed) => seed) : [Number(only)];
-  const together = 25;
+  // few to a test: five tests share a thread, and none may come near the time it is given
+  const together = 5;
   const ways = [
     { isSynced: false, counts: true, says: "" },
     { isSynced: true, counts: true, says: ", with Tx.sync" },

@@ -106,9 +106,9 @@ const mine = (hashes: ReadonlyArray<Hash.Hash>) =>
 ## Behavior
 
 - **One item per block.** The receipts of a block arrive together, as one array.
-- **A block with nothing to report pushes nothing.** anvil 1.9 sends no item for an empty
+- **A block with nothing to report pushes nothing.** anvil 1.11 sends no item for an empty
   block, and none for a block that holds none of the transactions named.
-- **Not every node serves this kind.** anvil 1.9 does. When a node refuses the subscription,
+- **Not every node serves this kind.** anvil 1.11 does. When a node refuses the subscription,
   the stream fails with its `RpcError`.
 - **Unsubscribes when the stream ends.** When the stream ends or is interrupted, the transport
   sends `eth_unsubscribe`.
