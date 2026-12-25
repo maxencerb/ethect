@@ -488,7 +488,8 @@ export const sendOnce: <
 ) => Effect.Effect<
   Effect.Success<ReturnType<typeof send<I>>>,
   Effect.Error<ReturnType<typeof send<I>>> | TransportUnknownChain | TxOnceError,
-  Once | Sender | Transport.Transport | Needs
+  // not inferred from what a caller expects, as `Effect.all` does: it would be `any`
+  Once | Sender | Transport.Transport | NoInfer<Needs>
 > = Effect.fnUntraced(function* (
   input: Input,
   given: SendOnceOptions<any>,

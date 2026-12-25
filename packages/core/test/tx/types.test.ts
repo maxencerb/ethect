@@ -536,4 +536,19 @@ describe("Tx.isOutcome", () => {
     const other = (error: Tx.Dropped | Tx.Lost) => (Tx.isOutcome(error) ? undefined : error);
     expectTypeOf(other).returns.toEqualTypeOf<Tx.Lost | undefined>();
   });
+
+  // `Effect.all` expects effects of anything, and what an option gives is not inferred from there
+  it("Tx.sendOnce, several at a time: each failure and each requirement is named", () => {
+    const both = Effect.all([
+      Tx.sendOnce(approve, { key: "a" }),
+      Tx.sendOnce(deposit, { key: "b" }),
+    ]);
+    const one = Tx.sendOnce([approve, deposit], { key: "a" });
+    expectTypeOf<Effect.Error<typeof both>>().not.toBeAny();
+    expectTypeOf<Effect.Services<typeof both>>().not.toBeAny();
+    expectTypeOf<Effect.Error<typeof both>>().toEqualTypeOf<Effect.Error<typeof one>>();
+    expectTypeOf<Effect.Services<typeof both>>().toEqualTypeOf<
+      Tx.Once | Signer.Sender | Transport.Transport
+    >();
+  });
 });
