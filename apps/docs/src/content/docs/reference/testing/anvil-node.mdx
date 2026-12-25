@@ -41,6 +41,7 @@ address, give each test a memory of its own: see
 | [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | `Effect<void, Transport.Error, Transport>` | Replaces the last blocks of the chain by empty ones. |
 | [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | `Effect<void, Transport.Error, Transport>` | Puts Multicall3 where every chain has it. |
 | [`AnvilNode.placeDelegate(delegate)`](/reference/testing/place-delegate/) | `Effect<void, Transport.Error, Transport>` | Puts the contract a key batches through where public chains have it. |
+| [`AnvilNode.placeSafe(read, options?)`](/reference/testing/place-safe/) | `Effect<void, AnvilNode.Error \| Transport.Error, Transport>` | Publishes the contracts a Safe is made of where public chains have them. |
 
 ## layer
 
@@ -231,16 +232,27 @@ few requests put it back.
 - **anvil 1.9 to 1.11** was checked. The node is known by what it logs: one that logs nothing is
   replaced after two seconds.
 
+## Unlike a public chain
+
+| A public chain | This node |
+| --- | --- |
+| has Multicall3, tokens and the contracts of wallets | has none of them: `placeMulticall3`, `placeDelegate` and `placeSafe` put some, and a fork has all |
+| signs for nobody | signs for ten accounts it has unlocked. A `from` your program should not have is taken |
+| mines a block after some seconds | mines a transaction as it comes, so nothing waits. `Anvil.setAutomine(false)` keeps it waiting |
+| has other people who send | has you: fees go down from block to block, and nobody takes your place |
+| can take a block back | never does, until [`AnvilNode.reorg`](/reference/testing/reorg/) |
+
 ## AnvilNode.Error
 
 - **Type:** a tagged error, `_tag: "AnvilError"`
 
-Anvil could not be started.
+Anvil could not be started, or [`placeSafe`](/reference/testing/place-safe/) was given code that is not
+Safe's.
 
 | Field | Type | Holds |
 | --- | --- | --- |
 | `message` | `string` | what went wrong |
-| `output` | `string` | what anvil printed before giving up |
+| `output` | `string` | what anvil printed before giving up, empty for `placeSafe` |
 | `cause` | `unknown` (optional) | the underlying failure |
 
 | Situation | `message` |
@@ -262,6 +274,13 @@ const started = AnvilNode.make({ args: ["--no-such-flag"] }).pipe(
   Effect.provide(NodeServices.layer),
 );
 ```
+
+## Types
+
+| Type | Is |
+| --- | --- |
+| `AnvilNode.Options` | how a node is started: see [Options](#options) |
+| `AnvilNode.PlaceSafeOptions` | the version of Safe that [`placeSafe`](/reference/testing/place-safe/#options-optional) publishes |
 
 ## Behavior
 

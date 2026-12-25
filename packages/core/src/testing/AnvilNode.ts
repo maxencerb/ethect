@@ -2,6 +2,9 @@
  * A local anvil node as a scoped resource: started when its layer is built,
  * and gone, with its files, when the scope closes or the process that started
  * it dies. With `reuse`, it stays up for the next test, which gets it as new.
+ *
+ * It is not a public chain: it has no contract, ten accounts it signs for without a key, nobody else
+ * who sends, and it mines a transaction as it comes.
  */
 import { Context, Deferred, Effect, FileSystem, Layer, Stream } from "effect";
 import type { Duration, Scope } from "effect";
@@ -19,6 +22,7 @@ import { reused } from "./reuse.ts";
 export { AnvilError as Error } from "./anvilError.ts";
 export { placeDelegate } from "./delegate.ts";
 export { placeMulticall3 } from "./multicall3.ts";
+export { placeSafe, type PlaceSafeOptions } from "./safeContracts.ts";
 export { reorg } from "./reorg.ts";
 
 /** Where a running anvil listens. */
