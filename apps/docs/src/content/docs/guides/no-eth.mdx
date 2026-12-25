@@ -188,6 +188,7 @@ paymaster pays for each send, the first one included.
 
 ```ts title="passkey.ts"
 import { Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Passkey } from "@ethect/core/erc4337";
@@ -205,6 +206,7 @@ const accountOf = (passkey: Passkey.Credential) => {
       Bundler.layer(service),
     ]),
     Layer.provideMerge(Transport.layer(base)),
+    Layer.provide(FetchHttpClient.layer),
   );
 };
 

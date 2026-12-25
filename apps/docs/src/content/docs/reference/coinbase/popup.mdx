@@ -9,6 +9,7 @@ in a test, or in an app that opens windows its own way. Otherwise
 
 ```ts
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
 
 // The wallet in a tab in place of a small window.
@@ -43,7 +44,10 @@ const Tab = Layer.succeed(Popup.Popup)({
 });
 
 const Coinbase = (options: CoinbaseWallet.Options) =>
-  CoinbaseWallet.onPopup(options).pipe(Layer.provide(Tab));
+  CoinbaseWallet.onPopup(options).pipe(
+    Layer.provide(Tab),
+    Layer.provide(FetchHttpClient.layer),
+  );
 ```
 
 | Export | Kind | Description |

@@ -11,12 +11,13 @@ lists any wallet, and knows nothing of it.
 
 <Files>
 ```ts title="dev/wallet.ts"
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { TestSigner, TestWallet } from "@ethect/core/testing";
 
-const Node = Transport.layer(anvil);
+const Node = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
 
 Effect.gen(function* () {
   const kept = sessionStorage.getItem("wallet");
@@ -51,6 +52,7 @@ createRoot(document.getElementById("root")!).render(<App />);
 ```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
@@ -63,6 +65,7 @@ const App = Signer.connected().pipe(
   ),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
   Layer.provideMerge(Transport.layer(import.meta.env.DEV ? anvil : mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 

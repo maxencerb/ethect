@@ -37,6 +37,7 @@ that draws QR codes, such as [`qrcode.react`](https://www.npmjs.com/package/qrco
 
 ```ts
 import { Effect, Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Signer, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -63,6 +64,7 @@ const WalletConnectLive = WalletConnect.layer({
   chains: [mainnet, base], // what the wallet is asked for
 }).pipe(
   Layer.provide(Wallets.storage), // where sessions are kept: localStorage, or memory without it
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
 const signature = await program.pipe(Effect.provide(WalletConnectLive), Effect.runPromise);

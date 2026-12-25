@@ -13,11 +13,15 @@ It makes one lookup: the address of a name, or the name of an address.
 
 ```ts
 import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
+const Names = Ens.layer().pipe(
+  Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const found = await Ens.lookup("Vitalik.eth").pipe(
   Effect.provide(Names),

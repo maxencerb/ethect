@@ -451,6 +451,7 @@ export const NoncesInRedis = Layer.effect(Siwe.Nonces)(
 ```ts title="server.ts"
 import { Layer, ManagedRuntime } from "effect";
 import { NodeRedis } from "@effect/platform-node";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { NoncesInRedis } from "./redis";
@@ -459,7 +460,9 @@ import { NoncesInRedis } from "./redis";
 const Nonces = NoncesInRedis.pipe(
   Layer.provide(NodeRedis.layer({ url: process.env["REDIS_URL"]! })),
 );
-const Server = Layer.merge(Nonces, Transport.layer(mainnet));
+const Server = Layer.merge(Nonces, Transport.layer(mainnet)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 export const runtime = ManagedRuntime.make(Server);
 ```
 </Files>

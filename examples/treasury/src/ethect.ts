@@ -1,4 +1,5 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -29,6 +30,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Waiting),
   Layer.provideMerge(Ens.layer()),
   Layer.provideMerge(Network),
+  Layer.provide(FetchHttpClient.layer),
 );
 export type Services = Layer.Success<typeof App>;
 

@@ -37,6 +37,7 @@ const hash = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 ```ts title="script.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -46,7 +47,7 @@ export const Script = Layer.merge(
     Delegation.batching(Delegation.simple7702),
   ),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 </Files>
 

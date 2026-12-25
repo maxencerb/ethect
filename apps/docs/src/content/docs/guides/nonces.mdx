@@ -9,6 +9,7 @@ Send many transactions at once from one key. You write no nonce code: the signer
 
 ```ts title="pay.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -17,7 +18,7 @@ import { mainnet } from "@ethect/core/chains";
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // Who is paid, and how much in wei.
 const payouts = [

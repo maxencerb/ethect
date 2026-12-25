@@ -15,6 +15,7 @@ took the one before it. [More at once](#more-transactions-at-once) is an option.
 
 ```ts title="script.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -22,7 +23,7 @@ import { mainnet } from "@ethect/core/chains";
 const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
@@ -69,11 +70,13 @@ own.
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 const App = Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
   Layer.provideMerge(Transport.chains([mainnet, base])),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const onMainnet = Signer.capabilities().pipe(Transport.on(mainnet));

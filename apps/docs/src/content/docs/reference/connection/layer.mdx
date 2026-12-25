@@ -86,6 +86,7 @@ The same layers with no wallet. The state of the cookie is the state, and nothin
 
 ```ts
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -97,6 +98,7 @@ const Server = (cookies: string | null) =>
     ),
     Layer.provideMerge(Wallets.of([])),
     Layer.provideMerge(Transport.layer(mainnet)),
+    Layer.provide(FetchHttpClient.layer),
   );
 ```
 

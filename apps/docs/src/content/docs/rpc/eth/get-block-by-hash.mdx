@@ -10,13 +10,18 @@ not have the block. With `true`, it has the transactions in full.
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const block = await Eth.getBlockByHash(
   "0xe5178f52e018186949d9fe9168c6011820f9c6bd449a93dbb07c09dfc0af3dfa",
-).pipe(Effect.provide(Transport.layer(anvil)), Effect.runPromise);
+).pipe(
+  Effect.provide(Transport.layer(anvil)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.runPromise,
+);
 // block?.number: 1n
 ```
 

@@ -74,11 +74,15 @@ A chain from `@ethect/core/chains` is enough: it is reached at its public RPC. P
 your own transport when you want more.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "@ethect/core/chains";
 
-const Mainnet = Transport.layer(mainnet);
+const Mainnet = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example")));
+const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const Resilient = Transport.layer(
   mainnet.pipe(
@@ -87,9 +91,12 @@ const Resilient = Transport.layer(
       Transport.http("https://ethereum-rpc.publicnode.com"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
-const Multichain = Transport.chains([mainnet, base.pipe(Transport.http("https://base.example"))]);
+const Multichain = Transport.chains([
+  mainnet,
+  base.pipe(Transport.http("https://base.example")),
+]).pipe(Layer.provide(FetchHttpClient.layer));
 const onBase = Call.blockNumber.pipe(Transport.on(base));
 ```
 

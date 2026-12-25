@@ -16,6 +16,7 @@ wallet is on. With [`onWrongChain: "fail"`](#a-wallet-on-another-chain) it never
 
 ```ts
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import {
   type Address,
   Connection,
@@ -31,6 +32,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
+  Layer.provide(FetchHttpClient.layer),
 );
 
 // A click on a wallet, then a payment from the account the user picked.

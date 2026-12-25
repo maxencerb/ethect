@@ -12,14 +12,17 @@ the `Layer` a program is provided with. [`Transport.bare`](#bare) gives the tran
 ## Usage
 
 ```ts
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 const USDC = Address.makeUnsafe("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
 
 // Base, at this URL: the transport, and the reader that batches
-const Base = Transport.layer(base.pipe(Transport.http("https://base.example")));
+const Base = Transport.layer(
+  base.pipe(Transport.http("https://base.example")),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const supply = await Erc20(USDC)
   .totalSupply()
@@ -32,12 +35,14 @@ Forgetting the chain does not compile.
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Transport } from "@ethect/core";
 
 const block = Call.blockNumber.pipe(
   // nothing says which chain the node is on
   // @ts-expect-error
   Effect.provide(Transport.http("https://base.example")),
+  Effect.provide(FetchHttpClient.layer),
 );
 ```
 
@@ -47,11 +52,15 @@ A chain given without a transport is asked over HTTP, at its first public URL: a
 else runs. The hover of the chain names it: `mainnet` is read at ethereum.reth.rs.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
-const Public = Transport.layer(mainnet);
-const Local = Transport.layer(anvil);
+const Public = Transport.layer(mainnet).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+const Local = Transport.layer(anvil).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 A public URL is rate limited: it is for trying something. `anvil` is
@@ -63,12 +72,14 @@ Over a socket, the layer also provides
 [`Subscriptions`](/reference/transport/#subscriptions).
 
 ```ts
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 const Live = Transport.layer(
   base.pipe(Transport.webSocket("wss://base.example")),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 // Layer<Transport | Subscriptions | Call.Reader, Transport.UnknownChain>
 ```
 
@@ -78,6 +89,8 @@ const Live = Transport.layer(
 several. They pipe into a chain like any other.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -88,7 +101,7 @@ const Base = Transport.layer(
       Transport.http("https://mainnet.base.org"),
     ]),
   ),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ## bare
@@ -103,15 +116,21 @@ import { Layer } from "effect";
 import { Call, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import type { Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 
 declare const key: Redacted.Redacted<string>;
 const node = mainnet.pipe(Transport.http("https://rpc.example"));
 
 // sends and plain requests: no reader is shipped
-export const Lean = Layer.merge(Signer.privateKey(key), Transport.bare(node));
+export const Lean = Layer.merge(
+  Signer.privateKey(key),
+  Transport.bare(node),
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // reads one eth_call each: no multicall is shipped
-export const Direct = Layer.merge(Transport.bare(node), Call.direct);
+export const Direct = Layer.merge(Transport.bare(node), Call.direct).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 A read on `Transport.bare` alone does not compile: its type asks for
@@ -128,8 +147,9 @@ A read on `Transport.bare` alone does not compile: its type asks for
 
 A layer that provides `Transport` and [`Call.Reader`](/reference/call/reader/), the reader that
 batches, and `Subscriptions` when the transport of the chain can push. `Transport.bare` gives
-the same without `Call.Reader`. It needs what that transport needs: nothing for a chain alone, over
-HTTP and over a WebSocket.
+the same without `Call.Reader`. It needs what that transport needs: an `HttpClient` for a chain alone
+and for [`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
+[`Transport.webSocket`](/reference/transport/web-socket/).
 
 ## Parameters
 
@@ -144,7 +164,7 @@ The chain, as it is or piped into a transport. A `Transport.Connected` is what
 | --- | --- |
 | `Transport.Connector<R, Provided>` | the way to reach a node, for a chain to come: `(chain) => Transport.Connected<R, Provided>`. What `Transport.http(url)` and the others return |
 | `Transport.Connected<R, Provided>` | a chain with its transport: every field of the chain, and `transport`, the layer that reaches its node |
-| `Transport.Needs<Chain>` | what the transport of a chain needs: `R`, or nothing for a chain alone |
+| `Transport.Needs<Chain>` | what the transport of a chain needs: `R`, or an `HttpClient` for a chain alone |
 | `Transport.Provides<Chain>` | what it provides: `Provided`, or `Transport` for a chain alone. Of a condition between two chains, what both provide |
 
 `connected.transport` is the layer of the node as it is, whatever its chain: nothing is

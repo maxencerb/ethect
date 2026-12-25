@@ -30,6 +30,7 @@ The settings are for what they are piped on, and for nothing beside it.
 
 ```ts
 import { Layer, Schedule } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -47,7 +48,7 @@ const Patient = Layer.mergeAll(
 
 export const Mainnet = Transport.layer(
   mainnet.pipe(Transport.http("https://rpc.example.com")),
-).pipe(Layer.merge(Patient));
+).pipe(Layer.merge(Patient), Layer.provide(FetchHttpClient.layer));
 ```
 
 :::caution[Merge it, do not provide it]

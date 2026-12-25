@@ -9,6 +9,7 @@ Returns the balance of an account in wei, at the latest block or at a block you 
 
 ```ts
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -21,6 +22,7 @@ const program = Eth.getBalance(ADDRESS, "latest");
 
 const balance = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // 10000000000000000000000n

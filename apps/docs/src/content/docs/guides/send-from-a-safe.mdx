@@ -13,6 +13,7 @@ leaves the transaction to the others. It goes after those that already wait.
 
 ```ts title="payroll.ts"
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Safe, SafeQueue } from "@ethect/core/safe";
@@ -36,7 +37,10 @@ const Treasury = Layer.unwrap(
       Layer.provideMerge(SafeQueue.hosted({ apiKey })),
     );
   }),
-).pipe(Layer.provideMerge(Transport.layer(mainnet)));
+).pipe(
+  Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const payroll = Effect.gen(function* () {
   // One transaction of the Safe, all or nothing, however many people it pays.
@@ -85,6 +89,7 @@ and signs for you).
 
 ```ts
 import { Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { type Address, SignOnly } from "@ethect/core";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 
@@ -97,6 +102,7 @@ const bot = (treasury: Address.Address, { owner, apiKey }: Keys) =>
   Safe.proposer(treasury).pipe(
     Layer.provide(SignOnly.privateKey(owner)), // it only signs
     Layer.provideMerge(SafeQueue.hosted({ apiKey })),
+    Layer.provide(FetchHttpClient.layer),
   );
 ```
 
@@ -285,6 +291,7 @@ function Progress({ pending }: { pending: Tx.Pending }) {
 ```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeQueue } from "@ethect/core/safe";
@@ -296,6 +303,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Transport.layer(mainnet)),
   // a route of your own server, which adds the API key
   Layer.provideMerge(SafeQueue.at("https://example.com/safe")),
+  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 

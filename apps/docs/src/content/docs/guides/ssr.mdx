@@ -50,6 +50,7 @@ export const Page = ({ cookies }: { cookies: string | null }) => (
 ```tsx title="ethect.tsx"
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -59,6 +60,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
   Layer.provideMerge(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 
@@ -87,6 +89,7 @@ export const useConnection = (initial: Connection.State) =>
 ```
 ```ts title="server.ts"
 import { Effect, Layer, ManagedRuntime, Option } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Call, Connection, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -101,6 +104,7 @@ const Nodes = Ens.layer().pipe(
       base,
     ]),
   ),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const server = ManagedRuntime.make(Nodes);

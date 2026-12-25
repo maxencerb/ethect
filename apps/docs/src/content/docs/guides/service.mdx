@@ -87,6 +87,7 @@ The services of ethect are given here, and nowhere else:
 
 ```ts title="main.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Savings } from "./Savings";
@@ -99,6 +100,7 @@ const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
 const App = SavingsLive(VAULT).pipe(
   Layer.provide(Key),
   Layer.provide(Transport.layer(mainnet)),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const program = Effect.gen(function* () {

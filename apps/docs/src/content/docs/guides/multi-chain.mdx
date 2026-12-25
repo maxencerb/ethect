@@ -10,6 +10,7 @@ program says which chain it is on.
 
 ```ts title="app.ts"
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import {
   Address,
   type Eip1193,
@@ -39,7 +40,7 @@ const App = Layer.merge(
     mainnet.pipe(Transport.http("https://ethereum-rpc.publicnode.com")),
     base.pipe(Transport.http("https://mainnet.base.org")),
   ]),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 const program = Effect.gen(function* () {
   const me = yield* Signer.address;
@@ -79,6 +80,9 @@ and any transport fits: HTTP for one chain, a WebSocket for another,
 [several nodes as one](/reference/transport/fallback/) for a third.
 
 ```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Transport } from "@ethect/core";
 import { base, mainnet, optimism } from "@ethect/core/chains";
 
@@ -94,7 +98,12 @@ const Chains = Transport.chains([
   ),
   // a chain alone: HTTP, at its public URL
   optimism,
-]);
+]).pipe(
+  Layer.provide([
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
+);
 ```
 
 - **A chain alone is asked at its public URL.** It is rate limited, and it is for trying
@@ -109,12 +118,15 @@ An app on one chain provides one `Transport`, with
 provides the chains, and a read that is on no chain has no node to go to.
 
 ```ts
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Chains = Transport.chains([mainnet, base]);
+const Chains = Transport.chains([mainnet, base]).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // @ts-expect-error the read does not say its chain: it still needs a Transport
 Effect.runPromise(Eth.blockNumber().pipe(Effect.provide(Chains)));

@@ -48,6 +48,7 @@ Each side names the address:
 
 ```ts
 import { Layer } from "effect";
+import { Socket } from "effect/socket";
 import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -67,7 +68,9 @@ const wallet = {
 };
 
 // No project id: this relay does not ask for one.
-const Mine = Relay.webSocket("ws://localhost:8787");
+const Mine = Relay.webSocket("ws://localhost:8787").pipe(
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
 
 const AppLive = WalletConnect.onRelay({
   metadata: app,

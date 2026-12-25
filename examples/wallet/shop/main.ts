@@ -1,4 +1,6 @@
 import { Effect, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Address, Transport, Tx, Wallets } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -17,7 +19,10 @@ const App = Layer.merge(
     Layer.provide(Relay.acrossTabs(Relay.webSocket(VITE_RELAY_URL ?? "ws://localhost:8787"))),
   ),
   Transport.layer(chain),
-).pipe(Layer.provide(Wallets.storage));
+).pipe(
+  Layer.provide(Wallets.storage),
+  Layer.provide([Socket.layerWebSocketConstructorGlobal, FetchHttpClient.layer]),
+);
 const runtime = ManagedRuntime.make(App);
 
 const element = <E extends HTMLElement>(id: string) => document.getElementById(id) as E;

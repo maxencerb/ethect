@@ -79,6 +79,7 @@ export const Mine = Delegation.erc7821(
 ```
 ```ts title="script.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Mine } from "./my-account";
@@ -87,7 +88,7 @@ import { Mine } from "./my-account";
 export const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(Delegation.batching(Mine)),
   Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 ```ts title="deploy.ts"
 import { Effect } from "effect";

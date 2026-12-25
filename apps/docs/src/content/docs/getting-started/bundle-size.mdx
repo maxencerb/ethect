@@ -74,8 +74,8 @@ A page that lists the wallets, connects one, follows a balance at each block and
 - **Vite warns past 500 kB.** It counts one file, minified and not gzipped. The page in React is
   over, and nothing is wrong with it. Raise the limit with `build.chunkSizeWarningLimit`,
   or load what a visitor needs after a click with `import()`: it is then a file of its own.
-- **Effect's HTTP client is not in it.** A program ships it when it names it, as one with
-  [`Transport.httpClient`](/reference/transport/http/#httpclient) does.
+- **Effect's HTTP client brings modules a page does not name**, such as `NetAddress`, `Cookies`
+  and `Dns`. They are in the row of Effect alone, in the first table, too.
 
 ## With esbuild
 

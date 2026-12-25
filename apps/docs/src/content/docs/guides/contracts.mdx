@@ -159,6 +159,7 @@ The program says what it reads. A transport says where:
 
 ```ts title="main.ts"
 import { BigDecimal, Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { worth } from "./worth";
@@ -172,6 +173,7 @@ const STABLECOINS = [
 
 const dollars = await worth(OWNER, STABLECOINS).pipe(
   Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 console.log(BigDecimal.format(BigDecimal.round(dollars, { scale: 2 })));

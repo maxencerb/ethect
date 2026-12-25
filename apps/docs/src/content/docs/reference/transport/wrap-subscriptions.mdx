@@ -22,7 +22,8 @@ subscriptions of the library: two counters.
 ## Usage
 
 ```ts
-import { Effect, Stream } from "effect";
+import { Effect, Layer, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Block, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
@@ -40,7 +41,7 @@ const watched = Transport.wrapSubscriptions({
 
 const Base = Transport.layer(
   base.pipe(Transport.webSocket("wss://base.example"), watched),
-);
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 const head = await Block.watch.pipe(
   Stream.runHead,

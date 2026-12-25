@@ -11,6 +11,7 @@ account is a contract, a *smart account*. A passkey owns it, and you pay for its
 <Files>
 ```ts title="account.ts"
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Passkey } from "@ethect/core/erc4337";
@@ -28,6 +29,7 @@ export const accountOf = (passkey: Passkey.Credential) => {
       Bundler.layer(service), // who sends
     ]),
     Layer.provideMerge(Transport.layer(base)), // the node it reads from
+    Layer.provide(FetchHttpClient.layer),
   );
 };
 ```
@@ -194,6 +196,8 @@ where you give the service:
 
 ```ts
 import type { Redacted } from "effect";
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Paymaster } from "@ethect/core/erc4337";
@@ -201,7 +205,7 @@ import { Paymaster } from "@ethect/core/erc4337";
 const payer = (url: Redacted.Redacted<string>) =>
   Paymaster.layer(base.pipe(Transport.http(url)), {
     context: { sponsorshipPolicyId: "sp_example" },
-  });
+  }).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 **An account that pays for itself** takes [`SmartAccount.signer`](/reference/erc4337/smart-account/signer/)
@@ -236,6 +240,7 @@ them, or none.
 
 ```ts title="treasury.ts"
 import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Signer, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -253,7 +258,7 @@ export const Treasury = Layer.unwrap(
       Layer.provideMerge(Transport.layer(base)),
     );
   }),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 `deposit(usdc, vault, amount).pipe(Effect.provide(Treasury))` is the deposit of the page, from the
