@@ -171,12 +171,16 @@ export const Payments = Tx.Once.make({
 
 ```ts title="again.ts"
 import { Effect } from "effect";
-import { Tx } from "@ethect/core";
+import { type Address, Tx } from "@ethect/core";
 import { pay } from "./pay";
 
 /** A person looked in their wallet, and the payment is not there. */
-export const payAgain = (...payment: Parameters<typeof pay>) =>
-  Effect.andThen(Tx.forget("invoice-7"), pay(...payment));
+export const payAgain = (
+  invoice: string,
+  usdc: Address.Address,
+  shop: Address.Address,
+) =>
+  Effect.andThen(Tx.forget(`invoice-${invoice}`), pay(invoice, usdc, shop));
 ```
 
 | Under the key | What it does |
