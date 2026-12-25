@@ -5,10 +5,28 @@ description: A bot that answers each new block with a transaction in the next on
 
 import { Trace } from '~/components/docs';
 
-A bot that sees a block, and has its transaction in the next one. You need `@ethect/core` and `effect`, a node with a
-`wss://` URL, and a key with ether.
+A bot that sees a block, and has its transaction in the next one. You need `@ethect/core` and `effect`. To try it for
+free, you need [Foundry](https://getfoundry.sh); to run it for real, a node with a `wss://` URL and a key with ether.
 
 ## 1. Define
+
+The contract keeps a number, and when it was written:
+
+```solidity title="Oracle.sol"
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.0;
+
+contract Oracle {
+    uint256 public value;
+    uint256 public updatedAt;
+
+    // For a try: anybody can call it.
+    function set(uint256 next) external {
+        value = next;
+        updatedAt = block.timestamp;
+    }
+}
+```
 
 A field you leave out is asked of the node before the transaction is signed. With the gas and the fees set, nothing is
 left to ask:
@@ -21,33 +39,53 @@ const Oracle = Abi.parse([
   "function updatedAt() view returns (uint256)",
 ]);
 
-// Your contract.
+// Your contract. A new anvil puts its first one here.
 export const oracle = Oracle(
   Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
 );
 
 export const fields = {
-  gas: 60_000n,
+  gas: 80_000n, // the first write takes 65,831, and the next ones 31,631
   maxFeePerGas: 50n * Amount.gwei, // the most you pay per gas, tip included
   maxPriorityFeePerGas: 2n * Amount.gwei, // the tip
 };
 ```
 
-One send costs `gas * maxFeePerGas` at most: here 0.003 ether, or 21 ether in a day of blocks.
+One send costs `gas * maxFeePerGas` at most: here 0.004 ether, or 29 ether in a day of blocks.
 
 ## 2. Write the program
 
-`Block.refresh` runs an effect at each new block. `Tx.submit` signs and sends, and does not wait for a receipt, so the
-bot is free for the next block.
+`Tx.submit` signs and sends, and does not wait. With the gas set, nobody checked the call either: what was sent can
+still revert. This looks at it, beside the bot:
+
+```ts title="follow.ts"
+import { Effect } from "effect";
+import { Tx } from "@ethect/core";
+
+/** Says what became of a transaction. The bot does not wait for it. */
+export const follow = (pending: Tx.Pending) =>
+  Tx.wait(pending, { timeout: "2 minutes" }).pipe(
+    Effect.matchEffect({
+      onSuccess: ([receipt]) => Effect.log(`mined in ${receipt?.blockNumber}`),
+      onFailure: (error) =>
+        Effect.logWarning(`${error._tag}: ${error.message}`),
+    }),
+    Effect.forkDetach,
+  );
+```
+
+`Block.refresh` runs an effect at each new block:
 
 ```ts title="bot.ts"
 import { Effect, Result, Stream } from "effect";
 import { Block, Tx } from "@ethect/core";
+import { follow } from "./follow.ts";
 import { fields, oracle } from "./oracle.ts";
 
 const update = Block.refresh((head) =>
   Effect.gen(function* () {
     const pending = yield* Tx.submit(oracle.set(head.number), { fields });
+    yield* follow(pending);
     return `block ${head.number}: sent ${Tx.id(pending)}`;
   }),
 );
@@ -57,7 +95,8 @@ export const bot = update.pipe(
     Result.match({
       onSuccess: (line) => Effect.log(line),
       // the bot goes on: the next block is another try
-      onFailure: (error) => Effect.logWarning(error.message),
+      onFailure: (error) =>
+        Effect.logWarning(`${error._tag}: ${error.message}`),
     }),
   ),
 );
@@ -86,17 +125,30 @@ await bot.pipe(Effect.provide(Script), Effect.runPromise);
 
 ## Run it
 
+Leave a node open in one terminal. It is the chain of `mainnet`, with a block every 2 seconds and no money in it:
+
 ```sh
-WS_URL=wss://… PRIVATE_KEY=0x… node main.ts
+anvil --chain-id 1 --block-time 2
+```
+
+In a second one, put the contract there, then start the bot. The key is the one of anvil's first account, which
+everybody has:
+
+```sh
+PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+forge create Oracle.sol:Oracle --broadcast --private-key $PRIVATE_KEY
+WS_URL=ws://127.0.0.1:8545 PRIVATE_KEY=$PRIVATE_KEY node main.ts
 ```
 
 ```text
-[06:24:35.965] INFO (#1): block 20: sent 0xaf7e57cb62825780107a3a0ab578a91febf84a3c712f67d07c16194a5c8d90f4
-[06:24:37.610] INFO (#1): block 21: sent 0x267ad8e28181c3799b059c936cdb75b8567c6d17df31c91e457677f73a176938
-[06:24:39.610] INFO (#1): block 22: sent 0x571e3572dba5abf576b0a9c29ed16d6b05a2842a5efab8d761ee830c7ce26857
+[07:22:10.149] INFO (#1): block 2: sent 0x5184b9815f4c2b8a48429b74c178fbe82845b0e8a4b09407e19fb2321cf883e0
+[07:22:11.676] INFO (#1): block 3: sent 0xaeadf4a7fd47c5189038c4590b25ff9a276d8714bdfc043d2f04e35d9167e4f8
+[07:22:11.677] INFO (#60): mined in 3
+[07:22:13.670] INFO (#1): block 4: sent 0xa6cd1b7d8065f522f1d24cd109391f2589df20aee7bf0a058cc3004232f5c55e
+[07:22:13.671] INFO (#92): mined in 4
 ```
 
-The first was mined in block 21, the second in 22. It ran on `anvil --block-time 2`.
+What block 2 triggered was mined in block 3. To run it for real, give the URL of your node, your key and your contract.
 
 ## Variations
 
@@ -105,6 +157,7 @@ The first was mined in block 21, the second in 22. It ran on `anvil --block-time
 ```ts title="when.ts"
 import { Effect } from "effect";
 import { Block, Call, Tx } from "@ethect/core";
+import { follow } from "./follow.ts";
 import { fields, oracle } from "./oracle.ts";
 
 export const update = Block.refresh((head) =>
@@ -115,6 +168,7 @@ export const update = Block.refresh((head) =>
     const age = head.timestamp - last;
     if (age < 60n) return `block ${head.number}: ${age} s old`;
     const pending = yield* Tx.submit(oracle.set(head.number), { fields });
+    yield* follow(pending);
     return `block ${head.number}: sent ${Tx.id(pending)}`;
   }),
 );
@@ -168,12 +222,12 @@ Your node is still asked for the code of the contract, so it learns which one yo
 
 ## When it fails
 
-| What you see | What happened | What to do |
+| In the log | What happened | What to do |
 | --- | --- | --- |
-| nothing is mined any more | the cap is below the base fee, and the later ones wait behind it | [`Tx.speedUp`](/reference/tx/speed-up/) the first one, with a higher cap |
-| a receipt that reverted | the gas was set, so nobody checked the call. It cost its gas | simulate ahead, or leave `gas` out |
-| `SignerError`, reason `InsufficientFunds` | the account cannot hold `gas * maxFeePerGas`. Nothing was sent | add ether |
-| a warning at each block, and nothing sent | there is no contract at the address, or the node is away | read the message: the bot goes on by itself |
+| `TxNoContract` at each block | there is no contract at that address on that chain. Nothing is sent | correct the address |
+| `SignerError` at each block | the account cannot hold `gas * maxFeePerGas`, or the cap is under the base fee. Nothing is sent | add ether, or raise the cap |
+| `TxLost`, two minutes after a send | the cap is too low, and the later ones wait behind it | [`Tx.speedUp`](/reference/tx/speed-up/) the first one: `follow` has its `pending` |
+| "cannot be reached", once, then nothing | the node is away, and the bot waits. A line says when [it is back](/reference/transport/reconnecting/#in-the-log) | nothing: the bot goes on |
 
 ## Under the hood
 

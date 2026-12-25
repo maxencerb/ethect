@@ -47,26 +47,29 @@ export { anvil as mainnet } from "../../../src/chains.ts";`;
 
 const guide = programs<Guide>(
   "guides/fast-sending",
-  ["oracle.ts", "bot.ts", "both.ts", "relay.ts"],
+  ["oracle.ts", "follow.ts", "bot.ts", "both.ts", "relay.ts"],
   chains,
 );
 
 /** Where the page has its contract. */
 const ORACLE = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
 
-/**
- * What `when.ts` needs of a contract, which `Probe` has not: with arguments it keeps the time of the
- * block, and with none it gives the time it kept.
- */
-const CLOCK = "0x36600410600f575f545f5260205ff35b425f5500";
+/** `Oracle.sol` of the page, as `forge inspect Oracle deployedBytecode` gives it, without metadata. */
+const ORACLE_CODE =
+  "0x6080604052348015600e575f5ffd5b5060043610603a575f3560e01c80633fa4f24514603e57806360fe47b11460575780637519ab5014606c575b5f5ffd5b60455f5481565b60405190815260200160405180910390f35b606a60623660046074565b5f5542600155565b005b604560015481565b5f602082840312156083575f5ffd5b503591905056";
+
+/** Writes four words nobody wrote before: 110,000 gas, more than the page gives. */
+const COSTLY = `0x${[1, 2, 3, 4].map((word) => `600143600${word}60c81b0155`).join("")}` as const;
 
 class Set extends Ev.make("Set", { sender: Abi.indexed(Abi.address), value: Abi.uint256 }) {}
 
-/** Runs the bot until it has written that many lines, and gives them. */
-const linesOf = (bot: Guide["bot"], count: number) =>
+/** Runs the bot until it has written that many lines of a kind, and gives them. */
+const linesOf = (bot: Guide["bot"], count: number, kind = /^block/) =>
   Effect.gen(function* () {
     const lines: Array<string> = [];
-    const logger = Logger.make<unknown, void>(({ message }) => void lines.push(String(message)));
+    const logger = Logger.make<unknown, void>(({ message }) => {
+      if (kind.test(String(message))) lines.push(String(message));
+    });
     const running = yield* Effect.forkChild(bot.pipe(Effect.provide(Logger.layer([logger]))));
     yield* eventually(() => lines.length >= count);
     yield* Fiber.interrupt(running);
@@ -80,9 +83,11 @@ const asked = (requests: ReadonlyArray<Counting.Request>, from = 0) =>
     .map((request) => request.method)
     .sort();
 
-/** The requests of sending, among all those of a program that also follows the blocks. */
+/** The requests of sending, among all those of a program that also follows blocks and receipts. */
 const sending = (requests: ReadonlyArray<Counting.Request>) =>
   requests
+    // a wait reads the count too, of what is mined
+    .filter(({ params }) => (params as ReadonlyArray<unknown>)[1] !== "latest")
     .map((request) => request.method)
     .filter((method) =>
       /chainId|TransactionCount|getCode|estimate|Priority|Raw|gasPrice/.test(method),
@@ -139,7 +144,7 @@ anvil("guides/fast-sending", (it) => {
       const mining = yield* Effect.forkChild(
         Effect.forever(Effect.andThen(Effect.sleep("50 millis"), Chain.mine())),
       );
-      const lines = yield* linesOf(bot, 2).pipe(requests.provide);
+      const lines = yield* linesOf(bot, 2, /^TxNoContract: /).pipe(requests.provide);
       lines.forEach((line) => assert.include(line.toLowerCase(), ORACLE));
       assert.strictEqual(requests.count("eth_sendRawTransaction"), 0);
       // the contract is there from now on: so are the sends
@@ -150,15 +155,29 @@ anvil("guides/fast-sending", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("bot.ts says what became of each: mined, or reverted when its gas runs out", () =>
+    Effect.gen(function* () {
+      const { bot } = yield* guide;
+      // the contract of the page: its first write costs twice the next ones, but for the number 0
+      yield* Chain.mine();
+      yield* Anvil.setCode(ORACLE, ORACLE_CODE);
+      const mined = yield* linesOf(bot, 2, /^(mined|TxReverted)/);
+      mined.forEach((line) => assert.match(line, /^mined in \d+$/));
+      // a contract that needs more gas than the page gives: each send is mined, and does nothing
+      yield* Anvil.setCode(ORACLE, COSTLY);
+      const reverted = yield* linesOf(bot, 2, /^TxReverted: /);
+      reverted.forEach((line) => assert.match(line, /it ran out of gas/));
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect("when.ts reads at the block that woke it, and sends when a minute has passed", () =>
     Effect.gen(function* () {
       const { update } = yield* programs<When>(
         "guides/fast-sending",
-        ["oracle.ts", "when.ts"],
+        ["oracle.ts", "follow.ts", "when.ts"],
         chains,
       );
-      // `set` keeps the time of its block, and `updatedAt` gives it
-      yield* Anvil.setCode(ORACLE, CLOCK);
+      yield* Anvil.setCode(ORACLE, ORACLE_CODE);
       const lines: Array<string> = [];
       const requests = Counting.make();
       const running = yield* update.pipe(
