@@ -46,19 +46,6 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
     liquidatesAliceAlone(),
   );
 
-  it.effect("takes all of the collateral when it is worth less than the debt", () =>
-    Effect.gen(function* () {
-      const world = yield* setUp();
-      yield* world.borrow(ALICE, { ether: 1, dollars: 2_500 });
-      yield* Effect.gen(function* () {
-        yield* world.setPrice(2_000);
-        yield* debtOf(world, ALICE).pipe(isGone);
-      }).pipe(Effect.provide(keeping(world)));
-      const collateral = yield* Erc20(world.params.collateralToken).balanceOf(KEEPER);
-      assert.strictEqual(collateral, ether(1));
-    }),
-  );
-
   it.effect("says that a market does not exist", () =>
     Effect.gen(function* () {
       const world = yield* setUp();
@@ -133,6 +120,23 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", 
       ]);
     }),
   );
+});
+
+describe.runIf(process.env["NIGHT"])("at night", () => {
+  layer(local(), { buildPerTest: true, excludeTestServices: true })("the keeper", (it) => {
+    it.effect("takes all of the collateral when it is worth less than the debt", () =>
+      Effect.gen(function* () {
+        const world = yield* setUp();
+        yield* world.borrow(ALICE, { ether: 1, dollars: 2_500 });
+        yield* Effect.gen(function* () {
+          yield* world.setPrice(2_000);
+          yield* debtOf(world, ALICE).pipe(isGone);
+        }).pipe(Effect.provide(keeping(world)));
+        const collateral = yield* Erc20(world.params.collateralToken).balanceOf(KEEPER);
+        assert.strictEqual(collateral, ether(1));
+      }),
+    );
+  });
 });
 
 const fork = process.env["MAINNET_RPC_URL"];
