@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { ConfigProvider, Effect, Fiber, Layer, type ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { anvil as local, base } from "../../src/chains.ts";
 import { Address, Call, Transport, TransportError, Tx } from "../../src/index.ts";
@@ -130,6 +131,7 @@ anvil("guides/transports", (it) => {
       const { httpUrl } = yield* AnvilNode.AnvilNode;
       const error = yield* Call.blockNumber.pipe(
         Effect.provide(Transport.layer(base.pipe(Transport.httpFromEnv("RPC_URL")))),
+        Effect.provide(FetchHttpClient.layer),
         environment({ RPC_URL: httpUrl }),
         Effect.flip,
       );

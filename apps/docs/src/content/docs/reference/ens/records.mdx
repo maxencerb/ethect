@@ -99,9 +99,10 @@ const setUrl = (name: string, url: string) =>
 | `Ens.Changes` | Type | Is |
 | --- | --- | --- |
 | `address` | `Address.Address`, optional | the address of the name on Ethereum |
-| `text` | `{ [key]: string }`, optional | the text records to write, by key |
+| `text` | `{ [key]: string \| undefined }`, optional | the text records to write, by key |
 
-What is left out of `Ens.Changes` stays as it is.
+What is left out of `Ens.Changes` stays as it is, and so does a text that is `undefined`: a form can give all
+its fields, with those that changed. An empty text removes the record.
 
 `setText` and `setAddress` give a [`Call.Write`](/reference/call/#what-a-call-is), and `set` a list of
 them. Their error is `Ens.EACUnauthorizedAccountRoles`.

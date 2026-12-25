@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { base, mainnet } from "../../src/chains.ts";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -84,7 +86,9 @@ describe("Transport.httpFromEnv", () => {
 
   it.effect("a variable that is not set, or is empty, is named as the layer is built", () =>
     Effect.gen(function* () {
-      const Live = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL")));
+      const Live = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
       for (const variables of [{}, { RPC_URL: "" }, { RPC_URL: "  " }]) {
         const error = yield* failureOf(Live, variables);
         assert.instanceOf(error, Transport.UnknownChain);
@@ -99,7 +103,9 @@ describe("Transport.httpFromEnv", () => {
 
   it.effect("a variable that holds no URL is named, and its value is not said", () =>
     Effect.gen(function* () {
-      const Live = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL")));
+      const Live = Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      );
       for (const value of [marker, `node.test/${marker}`, `wss://node.test/${marker}`]) {
         const error = yield* failureOf(Live, { RPC_URL: value });
         assert.strictEqual(
@@ -134,7 +140,10 @@ describe("Transport.httpFromEnv", () => {
         Transport.http("https://1.test"),
         Transport.httpFromEnv("RPC_URL"),
       ]);
-      const error = yield* failureOf(Transport.layer(mainnet.pipe(both)), {});
+      const error = yield* failureOf(
+        Transport.layer(mainnet.pipe(both)).pipe(Layer.provide(FetchHttpClient.layer)),
+        {},
+      );
       assert.include(error.message, "the variable RPC_URL is not set, or is empty");
     }),
   );
@@ -153,7 +162,7 @@ describe("Transport.webSocketFromEnv", () => {
         }
         close() {}
       }
-      const given = Layer.succeed(Transport.WebSocketConstructor)((url) => {
+      const given = Layer.succeed(Socket.WebSocketConstructor)((url) => {
         opened.push(url);
         return new Answering() as unknown as WebSocket;
       });
@@ -167,7 +176,9 @@ describe("Transport.webSocketFromEnv", () => {
 
   it.effect("names a variable that is not set, and one that holds no such URL", () =>
     Effect.gen(function* () {
-      const Live = Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL")));
+      const Live = Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))).pipe(
+        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+      );
       const none = yield* failureOf(Live, {});
       assert.strictEqual(
         none.message,

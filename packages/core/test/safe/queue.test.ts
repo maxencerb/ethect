@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { DateTime, Effect, Fiber, Layer, Redacted, Tracer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { TestClock } from "effect/testing";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { getAddress, hashTypedData } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -60,7 +61,7 @@ const signedBy = Effect.fnUntraced(function* (
 const over =
   (
     service: ReturnType<typeof Service.make>,
-    layer: Layer.Layer<SafeQueue.SafeQueue> = SafeQueue.hosted(),
+    layer: Layer.Layer<SafeQueue.SafeQueue, never, HttpClient.HttpClient> = SafeQueue.hosted(),
   ) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provide(layer), Effect.provide(service.layer));
@@ -488,7 +489,9 @@ describe("The queue of a service", () => {
           response.writeHead(status, { location: `http://${other}${request.url}?key=abc` }).end();
         });
         const headers = { authorization: Redacted.make("Bearer secret") };
-        const layer = SafeQueue.at(`http://${moved}/queue`, { headers });
+        const layer = SafeQueue.at(`http://${moved}/queue`, { headers }).pipe(
+          Layer.provide(FetchHttpClient.layer),
+        );
         for (const asked of [Safe.propose(transaction), getting(transaction)]) {
           const refused = yield* Effect.flip(
             (asked as Effect.Effect<unknown, SafeQueue.Error, SafeQueue.SafeQueue>).pipe(
@@ -593,7 +596,11 @@ describe("The queue of a service", () => {
   it.effect("says what a proxy answered in a few words, and nothing of a page", () =>
     Effect.gen(function* () {
       const transaction = yield* signedBy([alice]);
-      const said = (status: number, body: string, layer?: Layer.Layer<SafeQueue.SafeQueue>) =>
+      const said = (
+        status: number,
+        body: string,
+        layer?: Layer.Layer<SafeQueue.SafeQueue, never, HttpClient.HttpClient>,
+      ) =>
         Effect.map(
           Effect.flip(
             getting(transaction).pipe(

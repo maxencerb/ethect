@@ -135,15 +135,18 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.strictEqual(context.probed, "/nonce too low/,/nonce too low/");
   });
 
-  it("a program over HTTP or a WebSocket ships Effect's HTTP client when it names it, and only then", async () => {
-    const over = (transport: string) =>
-      bundled(`import { Transport } from ${entry("index")}; import { mainnet } from ${entry("chains")};
-        console.log(Transport.layer(mainnet.pipe(Transport.${transport}("https://node.example"))));`);
-    const client = /from "effect\/http\/HttpClient/;
-    for (const transport of ["http", "webSocket", "httpFromEnv"]) {
-      assert.notMatch(await over(transport), client, transport);
-    }
-    assert.match(await over("httpClient"), client);
+  it("a page on a wallet ships nothing of Effect's HTTP, and a program over HTTP only what asks", async () => {
+    const http = /from "effect\/http\/(\w+)"/g;
+    const page = await bundled(`import { Eip1193 } from ${entry("index")};
+      console.log(Eip1193.layer(globalThis.ethereum));`);
+    assert.deepStrictEqual([...page.matchAll(http)], []);
+    const asking = await bundled(`import { Transport } from ${entry("index")};
+      import { mainnet } from ${entry("chains")};
+      console.log(Transport.layer(mainnet.pipe(Transport.http("https://node.example"))));`);
+    assert.sameMembers(
+      [...asking.matchAll(http)].map(([, name]) => name),
+      ["FetchHttpClient", "HttpClient", "HttpClientRequest", "HttpTraceContext"],
+    );
   });
 
   it("a program over HTTP ships the batches of a transport it gives a URL, and only then", async () => {

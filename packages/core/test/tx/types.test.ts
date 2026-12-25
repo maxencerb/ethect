@@ -486,6 +486,37 @@ describe("types of Tx.receipt", () => {
   });
 });
 
+describe("types of several sends in one Effect.all", () => {
+  it("names what each can fail with, and what it needs", () => {
+    // `Effect.all` expects effects of any failure: that is no reason for the failure to be `any`
+    const both = Effect.all([
+      Tx.send(approve),
+      Tx.submit(approve),
+      Tx.speedUp(transactions),
+      Tx.cancel(transactions),
+    ]);
+    expectTypeOf<Effect.Error<typeof both>>().toEqualTypeOf<
+      | Effect.Error<ReturnType<typeof Tx.send<typeof approve>>>
+      | Effect.Error<ReturnType<typeof Tx.speedUp<never, never>>>
+      | Effect.Error<ReturnType<typeof Tx.submit<typeof approve>>>
+    >();
+    expectTypeOf<Effect.Services<typeof both>>().toEqualTypeOf<
+      Signer.Sender | Transport.Transport
+    >();
+  });
+
+  it("adds what `onSigned` fails with and needs", () => {
+    class NotSaved extends Err.make("NotSaved") {}
+    const onSigned = () => Effect.fail(new NotSaved());
+    const both = Effect.all({
+      sent: Tx.send(approve, { onSigned }),
+      submitted: Tx.submit(approve, { onSigned }),
+    });
+    expectTypeOf<NotSaved>().toExtend<Effect.Error<typeof both>>();
+    expectTypeOf<Effect.Error<typeof both>>().not.toBeAny();
+  });
+});
+
 describe("types of what is pending", () => {
   it("is written as text, and read back as a pending or none", () => {
     expectTypeOf(Tx.toJson).toEqualTypeOf<(pending: Tx.Pending) => string>();

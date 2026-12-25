@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { createPublicClient, http } from "viem";
 import { mainnet } from "viem/chains";
 import { normalize, toCoinType } from "viem/ens";
@@ -20,6 +21,7 @@ const names = Ens.layer().pipe(
   Layer.provide(alone(Transport.http(url))),
   // one `eth_call` per lookup, as viem sends them
   Layer.provide(Call.direct),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const client = createPublicClient({ chain: mainnet, transport: http(url) });
@@ -44,7 +46,10 @@ const viemAnswer = ({ lookup, args }: Exclude<Lookup, { lookup: "avatar" }>): Pr
 describe.skipIf(httpUrl === undefined)("names on a real node", () => {
   it.live("every recorded lookup answers as viem answers it, today", () =>
     Effect.gen(function* () {
-      const chainId = yield* Eth.chainId().pipe(Effect.provide(alone(Transport.http(url))));
+      const chainId = yield* Eth.chainId().pipe(
+        Effect.provide(alone(Transport.http(url))),
+        Effect.provide(FetchHttpClient.layer),
+      );
       if (chainId !== 1)
         return yield* Effect.log(`chain ${chainId} is not mainnet: no name is asked`);
       const different: Array<object> = [];

@@ -1,6 +1,7 @@
 /** The files that the reference of `Siwe` gives to copy, run as its pages have them. */
 import { assert, describe, it } from "@effect/vitest";
 import { type Context, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Redis } from "effect/persistence/Redis";
 import { mainnet } from "../../src/chains.ts";
 import { SignOnly, Transport } from "../../src/index.ts";
@@ -81,6 +82,7 @@ describe("reference/siwe", () => {
             Transport.chains([mainnet.pipe(Transport.http("http://127.0.0.1:1"))]),
           ),
         ),
+        Effect.provide(FetchHttpClient.layer),
       );
     }),
   );

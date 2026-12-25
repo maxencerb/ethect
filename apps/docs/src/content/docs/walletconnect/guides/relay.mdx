@@ -150,9 +150,10 @@ export const runtime = ManagedRuntime.make(
 The wallet of [Answer an app](/walletconnect/guides/wallet/) takes `Answering`, and the same chain. The marked lines are
 new:
 
-```ts title="wallet.ts" {5-6,8,15}
+```ts title="wallet.ts" {6-7,9,16}
 import { NodeServices } from "@effect/platform-node";
 import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
@@ -171,7 +172,7 @@ export const WalletLive = Layer.mergeAll(
   Apps,
   Signer.privateKeyFromEnv("PRIVATE_KEY"),
   Transport.chains(chains),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
 ## Run it

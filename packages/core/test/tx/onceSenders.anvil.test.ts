@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { type Duration, Effect, Fiber, Layer, Result, type Scope } from "effect";
+import { Context, Deferred, type Duration, Effect, Fiber, Layer, Result, type Scope } from "effect";
 import { Bundler } from "../../src/erc4337.ts";
 import { type Call, type Eip1193, Signer, type Transport, Tx, Wallets } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
@@ -10,11 +10,12 @@ import { between, betweenNode, Mine, setup } from "../erc4337/kit.ts";
 import { hurriedAnvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import { alice, bob, carol, nobody, signerOf } from "../safe/owners.ts";
-import { eventually, quickly } from "./kit.ts";
+import { aLook, eventually, quickly } from "./kit.ts";
 
 // A payment under a key, from each kind of sender. The program is killed just before the payment leaves
-// and just after, or it is interrupted at each request it makes. The next one knows the store alone.
-// What it says is in the table, and the money is counted on the chain. A new sender is a new row.
+// and just after, or it is interrupted at each request it makes. Or its person answers the prompt of a
+// wallet once nobody waits for it any more. The next one knows the store alone. What it says is in the
+// table, and the money is counted on the chain. A new sender is a new row.
 
 const key = "payout-7";
 const one: ReadonlyArray<Call.Encoded> = [{ to: nobody, data: "0x", value: 7n }];
@@ -53,10 +54,17 @@ const walletOf = (provider: Eip1193.Provider, gate: Gate) =>
     },
   });
 
-const extension = (atomic: "supported" | "unsupported") =>
-  Effect.map(TestWallet.make({ accounts: [alice.address], atomic }), ({ provider }) => ({
-    signer: (gate: Gate) => walletOf(provider, gate),
-  }));
+/** What the person says to each prompt of their wallet. */
+const Person = Context.Reference<Effect.Effect<boolean>>("test/Person", {
+  defaultValue: () => Effect.succeed(true),
+});
+
+const extension = Effect.fnUntraced(function* (atomic: "supported" | "unsupported") {
+  const person = yield* Person;
+  const accounts = [alice.address];
+  const { provider } = yield* TestWallet.make({ accounts, atomic, approve: () => person });
+  return { signer: (gate: Gate) => walletOf(provider, gate) };
+});
 
 /** The other owner of a Safe of two signs what waits, and executes it. */
 const executed = Effect.fnUntraced(function* (safe: Safe.Transaction["safe"]) {
@@ -112,6 +120,8 @@ interface Row {
   >;
   readonly before: string;
   readonly after: string;
+  /** What a wallet asks its person to send, who may answer late: this payment, or one that runs it. */
+  readonly prompt?: "its own" | "another";
 }
 
 /**
@@ -136,12 +146,14 @@ const senders: Readonly<Record<string, Row>> = {
     made: extension("unsupported"),
     before: "Unanswered",
     after: "Unanswered",
+    prompt: "its own",
   },
   "a wallet that takes a batch": {
     calls: two,
     made: extension("supported"),
     before: "UnknownBatch eip5792",
     after: "receipts",
+    prompt: "its own",
   },
   "a Safe of one owner, a key": {
     calls: two,
@@ -160,6 +172,7 @@ const senders: Readonly<Record<string, Row>> = {
     }),
     before: "TimedOut safe",
     after: "receipts",
+    prompt: "another",
   },
   "a Safe of two owners": {
     calls: two,
@@ -366,5 +379,123 @@ hurriedAnvil("Tx.sendOnce, interrupted at each request", (it) => {
         assert.isTrue(met.asked > 1 && met.nothing > 0 !== isFirst, JSON.stringify(met));
       }).pipe(Effect.scoped, Effect.provide(Around)),
     );
+  }
+});
+
+hurriedAnvil("Tx.sendOnce, whose person answers once nobody waits", (it) => {
+  /** A payment whose call ended with the prompt open. `say` is what the person answers then. */
+  const left = Effect.fnUntraced(function* (row: Row, by: "a time limit" | "an interruption") {
+    const first = yield* Deferred.make<boolean>();
+    let prompts = 0;
+    const person = Effect.suspend(() =>
+      prompts++ === 0 ? Deferred.await(first) : Effect.succeed(true),
+    );
+    const program = yield* Effect.provideService(programs(row), Person, person);
+    if (by === "a time limit") {
+      // on a busy machine the first limits are over before the wallet is asked, and the key is free
+      for (let limit = 500; prompts === 0; limit *= 2) {
+        const said = yield* program.run(open, limit);
+        assert.match(said, prompts === 0 ? /^SignerError/ : /^TimedOut/);
+      }
+    } else {
+      const running = yield* Effect.forkChild(program.run(open, "10 seconds"));
+      yield* eventually(() => prompts === 1);
+      yield* Fiber.interrupt(running);
+    }
+    const paying = (before: bigint) =>
+      Effect.repeat(program.paid, { until: (now) => now === before + 7n });
+    return {
+      ...program,
+      say: (answer: boolean) => Deferred.succeed(first, answer),
+      paying,
+      kept: () => program.rows.get(key),
+    };
+  });
+
+  for (const [name, row] of Object.entries(senders)) {
+    if (row.prompt === undefined) continue;
+    const isItsOwn = row.prompt === "its own";
+    for (const by of ["a time limit", "an interruption"] as const) {
+      const check = (
+        what: string,
+        test: (
+          payment: Effect.Success<ReturnType<typeof left>>,
+        ) => Effect.Effect<void, unknown, Around>,
+      ) =>
+        it.effect(`${name}, after ${by}: ${what}`, () =>
+          Effect.flatMap(left(row, by), test).pipe(Effect.scoped, Effect.provide(Around)),
+        );
+
+      check("yes", ({ kept, next, paid, paying, say }) =>
+        Effect.gen(function* () {
+          assert.include(kept(), '"Asked"');
+          yield* say(true);
+          yield* paying(0n);
+          if (isItsOwn) yield* eventually(() => kept()?.includes('"Sent"') === true);
+          else {
+            // the transaction of whoever pays for the Safe is not this payment
+            yield* aLook;
+            assert.include(kept(), '"kind":"safe"');
+          }
+          for (let times = 0; times < 2; times++) {
+            assert.strictEqual(yield* next("receipts"), "receipts");
+          }
+          assert.strictEqual(yield* paid, 7n);
+        }),
+      );
+
+      check("no", ({ forget, kept, next, paid, say }) =>
+        Effect.gen(function* () {
+          yield* say(false);
+          if (isItsOwn) yield* eventually(() => kept() === undefined);
+          else {
+            // the Safe may have it in a queue: somebody looks
+            yield* aLook;
+            assert.include(kept(), '"kind":"safe"');
+            yield* forget;
+          }
+          assert.strictEqual(yield* paid, 0n);
+          assert.strictEqual(yield* next("receipts"), "receipts");
+          assert.strictEqual(yield* paid, 7n);
+        }),
+      );
+
+      check("yes, and somebody had said that it was not sent", ({ forget, kept, paying, say }) =>
+        Effect.gen(function* () {
+          yield* forget;
+          assert.isUndefined(kept());
+          yield* say(true);
+          yield* paying(0n);
+          yield* aLook;
+          assert.isUndefined(kept());
+        }),
+      );
+
+      for (const answer of [true, false]) {
+        check(
+          `${answer ? "yes" : "no"}, and it was paid again since`,
+          ({ forget, kept, next, paid, paying, say }) =>
+            Effect.gen(function* () {
+              yield* forget;
+              assert.strictEqual(yield* next("receipts"), "receipts");
+              const second = kept();
+              assert.include(second, '"Sent"');
+              yield* say(answer);
+              if (answer) yield* paying(7n);
+              yield* aLook;
+              assert.strictEqual(kept(), second);
+              assert.strictEqual(yield* next("receipts"), "receipts");
+              assert.strictEqual(yield* paid, answer ? 14n : 7n);
+            }),
+        );
+      }
+
+      check("nothing, the page is gone", ({ next, paid }) =>
+        Effect.gen(function* () {
+          assert.strictEqual(yield* next(row.before), row.before);
+          assert.strictEqual(yield* paid, 0n);
+        }),
+      );
+    }
   }
 });

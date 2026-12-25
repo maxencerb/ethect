@@ -1,5 +1,6 @@
 import { assert, describe, it, vi } from "@effect/vitest";
 import { Effect } from "effect";
+import { FetchHttpClient } from "effect/http";
 import type { ComponentType } from "react";
 import { encodeAbiParameters, toFunctionSelector } from "viem";
 import { mainnet } from "../../src/chains.ts";
@@ -98,7 +99,11 @@ const nodes = (
 const nothingKept = Effect.andThen(
   Call.forget(Erc20(USDC).symbol()),
   Call.forget(Erc20(USDC).decimals()),
-).pipe(Effect.provide(Transport.layer(mainnet)), Effect.orDie);
+).pipe(
+  Effect.provide(Transport.layer(mainnet)),
+  Effect.provide(FetchHttpClient.layer),
+  Effect.orDie,
+);
 
 /** Loads files of the page, as a process does that starts. */
 const started = <Exports,>(names: ReadonlyArray<string>) =>

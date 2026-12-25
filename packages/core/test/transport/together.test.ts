@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Schedule } from "effect";
 import { TestClock } from "effect/testing";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
@@ -38,7 +39,10 @@ const three = Effect.andThen(
   ),
 );
 
-const batched = (url: string) => Transport.bare(chain(1).pipe(Transport.http(url, { batch: {} })));
+const batched = (url: string) =>
+  Transport.bare(chain(1).pipe(Transport.http(url, { batch: {} }))).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  );
 
 /** Five seconds, in small steps: in one, the time of a call would end before it left. */
 const fiveSeconds = Effect.forEach(

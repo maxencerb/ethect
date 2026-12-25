@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { Data, Effect, Layer, type Scope } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
   Address,
@@ -82,14 +83,14 @@ const counted = (url: string, methods: Array<string>) =>
           }),
         ),
       ),
-    ).pipe(Layer.provide(alone(Transport.http(url)))),
+    ).pipe(Layer.provide(alone(Transport.http(url))), Layer.provide(FetchHttpClient.layer)),
   );
 
 const Chains = (urls: Record<Network, string>) =>
   Transport.chains([
     mainnet.pipe(Transport.http(urls.ethereum)),
     base.pipe(Transport.http(urls.base)),
-  ]);
+  ]).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */
 const quickly = Effect.provideService(Block.Interval, "10 millis");
@@ -105,7 +106,11 @@ const setup = Effect.gen(function* () {
   );
   // the transport of each node, and the reader that batches, as a transport's layer gives it
   const over = (node: AnvilNode.AnvilNode["Service"]) =>
-    Layer.build(Layer.merge(alone(Transport.http(node.httpUrl)), Call.batching()));
+    Layer.build(
+      Layer.merge(alone(Transport.http(node.httpUrl)), Call.batching()).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    );
   const transports = { ethereum: yield* over(one), base: yield* over(two) };
   const stage = (network: Network, held: bigint) =>
     Effect.gen(function* () {

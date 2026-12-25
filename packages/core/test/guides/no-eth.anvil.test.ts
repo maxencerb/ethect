@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { ConfigProvider, Context, Effect, Layer, Option, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { createElement, type FunctionComponent } from "react";
 import { vi } from "vite-plus/test";
 import { base } from "../../src/chains.ts";
@@ -94,6 +95,7 @@ const Sponsored = Effect.gen(function* () {
           const service = base.pipe(Transport.http(capabilities.paymasterService.url));
           const Mine = SmartAccount.sponsored(Account).pipe(
             Layer.provide(Paymaster.layer(service)),
+            Layer.provide(FetchHttpClient.layer),
           );
           const pending = yield* Tx.submit(
             calls.map(({ to, data }) => ({ to: Address.makeUnsafe(to), data })),

@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
+import { Socket } from "effect/socket";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Address from "@ethect/core/Address";
 import * as Chain from "@ethect/core/Chain";
@@ -55,7 +56,7 @@ anvil("walletconnect/guides/show-a-request", (it) => {
         projectId: "0".repeat(32),
         metadata: { name: "Example", description: "", url: "https://example.com", icons: [] },
         chains: [mainnet, base],
-      }).pipe(Layer.provide(KeyValueStore.layerMemory));
+      }).pipe(Layer.provide([KeyValueStore.layerMemory, Socket.layerWebSocketConstructorGlobal]));
 
       yield* Effect.gen(function* () {
         const wallet = yield* opened;

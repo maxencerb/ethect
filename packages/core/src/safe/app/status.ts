@@ -16,7 +16,7 @@
  *
  * ```text
  * a question of the app          four times more, over 7.5 seconds
- * the status of a batch          for ten minutes
+ * the status of a batch          for ten minutes, or one: `provider.ts` says when
  * what waits for its owners      for as long as it takes: an outage never ends the wait
  * ```
  *
@@ -154,12 +154,9 @@ export const status = (pending: Tx.Pending): Asked =>
 /** What to follow of what was submitted, asked until Safe{Wallet} can say which Safe it is. */
 export const known = (pending: Tx.Pending) => again(ofSafe(pending), pauses);
 
-/** Where a transaction stands. It fails when Safe{Wallet} cannot say for ten minutes. */
-export const patiently = (safe: Of, safeTxHash: string): Asked =>
-  again(
-    asked(safe, safeTxHash),
-    Now.counted(Schedule.max([pauses, Schedule.during("10 minutes")])),
-  );
+/** Where a transaction stands. It fails when Safe{Wallet} cannot say for that long. */
+export const patiently = (safe: Of, safeTxHash: string, limit: Duration.Input): Asked =>
+  again(asked(safe, safeTxHash), Now.counted(Schedule.max([pauses, Schedule.during(limit)])));
 
 /** The same, asked until Safe{Wallet} can say. */
 export const persistently = (safe: Of, safeTxHash: string): Asked =>

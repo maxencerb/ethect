@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Option, Redacted, References, Tracer } from "effect";
+import type { HttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import * as BrowserFetch from "../harness/browserFetch.ts";
@@ -21,8 +22,8 @@ const own = () =>
 /** Runs a program over `connector`, and gives the spans it made, in the order they began. */
 const traced = <A, E, R>(
   program: Effect.Effect<A, E, R>,
-  connector: Transport.Connector,
-  node: { readonly layer: Layer.Layer<never> } = own(),
+  connector: Transport.Connector<HttpClient.HttpClient>,
+  node: { readonly layer: Layer.Layer<HttpClient.HttpClient> } = own(),
 ) =>
   Effect.gen(function* () {
     const spans: Array<Tracer.Span> = [];

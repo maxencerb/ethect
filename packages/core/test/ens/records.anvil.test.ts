@@ -256,7 +256,9 @@ anvil("the records of a name", (it) => {
       const { alice, bob, names } = yield* setup;
       const text = { url: "https://alice.example", "com.github": "alice" };
       const before = yield* Eth.getTransactionCount(alice, "latest");
-      const read = yield* write("alice.eth", { address: bob, text }).pipe(signed(alice, names));
+      // a field of a form that nobody changed
+      const changes = { address: bob, text: { ...text, avatar: undefined } };
+      const read = yield* write("alice.eth", changes).pipe(signed(alice, names));
       assert.deepStrictEqual(read, {
         receipts: 1,
         address: Option.some(bob),

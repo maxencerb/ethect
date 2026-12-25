@@ -10,6 +10,7 @@
  *                an amount      of a transfer or an approval of a token the program told of: its units,
  *                               then the same with its decimals and its symbol
  * a delegatecall                never has a name
+ * an empty call to the Safe     cancels: it only uses the nonce, which another transaction may want
  * a refund       gasPrice > 0   the Safe pays (gas used + baseGas) * gasPrice, whether its calls
  *                               succeed or fail. They have safeTxGas then, and no more
  * ```
@@ -135,6 +136,13 @@ export const describe = (
   | Safe.Refund
 > => {
   const known = [...contracts, Contract(safe)].map(placement);
+  const [first, ...more] = calls;
+  const isEmpty =
+    more.length === 0 &&
+    first?.to === safe &&
+    first.data === "0x" &&
+    first.value === 0n &&
+    first.operation !== "delegatecall";
   const read = reader(options.tokens ?? []);
   const called = calls.map((call) => {
     // code run as the Safe is no call of a contract at its address, whatever its data looks like
@@ -150,7 +158,10 @@ export const describe = (
         return { ...call, _tag: "Call" as const, text, name, args };
       }
     }
-    return { ...call, _tag: "Call" as const, text: textOf(call) };
+    const text = isEmpty
+      ? `Cancels what else has the number ${fields.nonce}: an empty call of the Safe to itself`
+      : textOf(call);
+    return { ...call, _tag: "Call" as const, text };
   });
   const refund = refundOf(fields, read);
   return refund === undefined ? called : [...called, refund];

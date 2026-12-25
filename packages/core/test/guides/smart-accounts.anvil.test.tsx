@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { ConfigProvider, Deferred, Effect, Layer, ManagedRuntime, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import type { FunctionComponent } from "react";
 import { vi } from "vite-plus/test";
 import { base } from "../../src/chains.ts";
@@ -186,11 +187,10 @@ it.live("a page that is reloaded pays once, with a key for the payment", () =>
     yield* closed("order-1", "eth_getUserOperationReceipt");
     const paidOnce = yield* again("order-1");
     assert.strictEqual(paidOnce._tag, "Success");
-    // the page closed before the service answered: nothing is signed, and somebody has to look
+    // the page closed before the service answered: what was signed is kept, and found by its hash
     yield* closed("order-2", "eth_sendUserOperation");
-    const unsure = yield* again("order-2");
-    assert(unsure._tag === "Failure");
-    assert.strictEqual(unsure.failure._tag, "TxLost");
+    const paidTwo = yield* again("order-2");
+    assert.strictEqual(paidTwo._tag, "Success");
 
     assert.strictEqual(yield* Token(USDC).balanceOf(bob), 6n);
     assert.strictEqual(sends(), 2);
@@ -232,6 +232,7 @@ it.live("the route: a thief gets nothing paid, signed in or not", () =>
         Paymaster.layer(ours, { context: { sponsorshipPolicyId: "sp_the_big_one" } }),
         Bundler.layer(ours),
       ]),
+      Layer.provide(FetchHttpClient.layer),
     );
     yield* Effect.gen(function* () {
       const me = yield* Signer.address;

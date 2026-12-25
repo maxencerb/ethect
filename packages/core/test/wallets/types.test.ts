@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Duration, Effect, Layer, type Scope, type Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
   type Address,
@@ -244,6 +245,7 @@ describe("types of Signer.connected", () => {
             base.pipe(Transport.http("https://base.example")),
           ]),
         ),
+        Layer.provide(FetchHttpClient.layer),
       );
     expectTypeOf(App).returns.toEqualTypeOf<
       Layer.Layer<

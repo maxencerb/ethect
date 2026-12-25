@@ -27,6 +27,7 @@ import {
   Failed,
   nobody,
   Probe,
+  safeOf,
 } from "./owners.ts";
 
 const ABC = [alice, bob, carol].map(({ address }) => address);
@@ -322,6 +323,29 @@ anvil("A Safe, one step at a time", (it) => {
         reason: { _tag: "Nonce" },
       });
     }).pipe(quickly, as(alice)),
+  );
+
+  it.effect("says what a Safe holds, when it has not the ether for its calls", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const probe = Probe(yield* deploy(ProbeCode));
+      yield* Anvil.setBalance(safe, 35n * 10n ** 17n);
+      const pay = (value: bigint) => ({ to: nobody, value: value * 10n ** 18n });
+      const lacks = { _tag: "SignerError", reason: { _tag: "InsufficientFunds" } };
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n), pay(3n)]));
+      const failure = yield* Effect.flip(Safe.execute(signed));
+      expect(failure).toMatchObject(lacks);
+      expect(failure.message).toContain("holds 3.5 ether, and this transaction sends 4 ether");
+      // the Safe as the signer of a program
+      const sent = Tx.submit(pay(4n)).pipe(
+        Effect.provide(safeOf(safe, alice)),
+        Effect.provide(SafeQueue.memory),
+      );
+      expect(yield* Effect.flip(sent)).toMatchObject(lacks);
+      // a call before may bring some in: what fails is said as it is
+      const mixed = yield* Safe.sign(yield* Safe.prepare(safe, [probe.fail(), pay(4n)]));
+      expect(yield* Effect.flip(Safe.execute(mixed))).toMatchObject({ _tag: "TxReverted" });
+    }).pipe(as(alice)),
   );
 
   it.effect.each(Safes.versions)("names the call that reverts, and why: %s", (version) =>

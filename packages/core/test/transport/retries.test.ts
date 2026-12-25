@@ -414,7 +414,10 @@ describe("the longest that a read or a send can last, with the defaults", () => 
     );
     return (chain) => {
       const on = Transport.http("https://node.test")(chain);
-      return { ...on, transport: Layer.provide(on.transport, layer) };
+      return {
+        ...on,
+        transport: Layer.provide(on.transport, layer),
+      };
     };
   };
 

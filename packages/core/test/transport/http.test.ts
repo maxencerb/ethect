@@ -252,7 +252,7 @@ describe("httpClient", () => {
         ),
       ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(server.layer));
       const call = yield* Eth.chainId().pipe(
-        Effect.provide(alone(Transport.httpClient(url)).pipe(Layer.provide(Retrying))),
+        Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(Retrying))),
         Effect.forkChild,
       );
       yield* TestClock.adjust("2 seconds");

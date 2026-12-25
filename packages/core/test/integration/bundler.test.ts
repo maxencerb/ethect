@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Option, Redacted, Schedule } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { generatePrivateKey } from "viem/accounts";
 import { anvil } from "../../src/chains.ts";
 import { Bundler, EntryPoint, Passkey, SmartAccount, UserOperation } from "../../src/erc4337.ts";
@@ -32,6 +33,7 @@ const Node = Transport.layer(anvil.pipe(Transport.http(url)));
 const up = Effect.retry(BundlerRpc.supportedEntryPoints(), Schedule.spaced("1 second")).pipe(
   Effect.timeout("45 seconds"),
   Effect.provide(Transport.layer(anvil.pipe(Transport.http(bundlerUrl ?? "")))),
+  Effect.provide(FetchHttpClient.layer),
 );
 
 /** The entry points, the contracts of the accounts and a token, once for every test. */
@@ -49,6 +51,7 @@ const contracts = Effect.gen(function* () {
 
 const Live = Bundler.layer(anvil.pipe(Transport.http(bundlerUrl ?? ""))).pipe(
   Layer.provideMerge(Node),
+  Layer.provide(FetchHttpClient.layer),
 );
 
 const said: Array<string> = [];

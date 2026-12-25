@@ -14,6 +14,7 @@ import { base } from "@ethect/core/chains";
 import { Safe, SafeQueue } from "@ethect/core/safe";
 import { Effect, Layer, type Option, type Redacted, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const safe: Address.Address;
@@ -47,12 +48,23 @@ const Bot = Safe.signer(safe).pipe(
   Layer.provide(Signer.privateKey(key)),
   Layer.provideMerge(SafeQueue.hosted({ apiKey: key })),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
+  Layer.provide(FetchHttpClient.layer),
 );
 expectType<Same<Extract<Layer.Success<typeof Bot>, Signer.Sender>, Signer.Sender>>();
 
 // --- the queue ---
-expectType<Same<ReturnType<typeof SafeQueue.hosted>, Layer.Layer<SafeQueue.SafeQueue>>>();
-expectType<Same<ReturnType<typeof SafeQueue.at>, Layer.Layer<SafeQueue.SafeQueue>>>();
+expectType<
+  Same<
+    ReturnType<typeof SafeQueue.hosted>,
+    Layer.Layer<SafeQueue.SafeQueue, never, HttpClient.HttpClient>
+  >
+>();
+expectType<
+  Same<
+    ReturnType<typeof SafeQueue.at>,
+    Layer.Layer<SafeQueue.SafeQueue, never, HttpClient.HttpClient>
+  >
+>();
 expectType<
   Same<
     typeof SafeQueue.stored,
@@ -61,9 +73,11 @@ expectType<
 >();
 expectType<Same<typeof SafeQueue.memory, Layer.Layer<SafeQueue.SafeQueue>>>();
 // @ts-expect-error a key is a secret, and is given as one
-SafeQueue.hosted({ apiKey: "a key" });
+SafeQueue.hosted({ apiKey: "a key" }).pipe(Layer.provide(FetchHttpClient.layer));
 // @ts-expect-error the key of Safe{Wallet} goes to no other service
-SafeQueue.at("https://queue.example.com", { apiKey: key });
+SafeQueue.at("https://queue.example.com", { apiKey: key }).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 // --- one step at a time, each with what it needs in its type ---
 export const byHand = Effect.gen(function* () {

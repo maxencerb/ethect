@@ -4,6 +4,7 @@ import { base } from "@ethect/core/chains";
 import { type Safe, SafeApp } from "@ethect/core/safe";
 import { TestSafe } from "@ethect/core/testing";
 import { Effect, Layer, type Option, type Scope, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 type Asking<A> = Effect.Effect<A, SafeApp.Error, SafeApp.SafeApp>;
@@ -18,6 +19,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
+  Layer.provide(FetchHttpClient.layer),
 );
 type Provided = Layer.Success<typeof App>;
 expectType<

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Logger, Redacted, References, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { assertSealed, marker, recorded } from "../harness/leaks.ts";
@@ -170,7 +171,7 @@ describe("the log of a socket", () => {
         ),
         [],
       );
-      const opening = Layer.succeed(Transport.WebSocketConstructor)(
+      const opening = Layer.succeed(Socket.WebSocketConstructor)(
         () => Object.assign(new EventTarget(), { readyState: 0, close() {} }) as WebSocket,
       );
       const lines = yield* logging(() =>
@@ -185,7 +186,7 @@ describe("the log of a socket", () => {
   it.effect("does not hold a secret URL, and names a plain one by its host", () =>
     Effect.gen(function* () {
       const said = (url: Transport.Url) => {
-        const refusing = Layer.succeed(Transport.WebSocketConstructor)((at) => {
+        const refusing = Layer.succeed(Socket.WebSocketConstructor)((at) => {
           throw new SyntaxError(`${at} is refused, as ${marker} is`);
         });
         return TestClock.adjust("1 second").pipe(

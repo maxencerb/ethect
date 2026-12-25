@@ -124,6 +124,25 @@ anvil("Tx.sendOnce of what gave its receipts, whose signer does not know it", (i
     }).pipe(Effect.scoped, Effect.provide(Stored)),
   );
 
+  it.effect("a wallet whose prompt was left open: the key is free once somebody has looked", () =>
+    Effect.gen(function* () {
+      const silent = yield* TestWallet.make({
+        accounts: [alice.address],
+        atomic: "supported",
+        approve: () => Effect.never,
+      });
+      const lost = yield* Tx.sendOnce(several, { key, timeout: "1 second" }).pipe(
+        Effect.flip,
+        Effect.provide(Signer.wallet(silent.provider)),
+      );
+      if (lost._tag !== "TxLost") return assert.fail(`${lost._tag}: ${lost.message}`);
+      assert.strictEqual(lost.pending?._tag, "Handle");
+      yield* Tx.forget(key);
+      yield* Effect.provide(payAll, yield* wallet);
+      assert.strictEqual(yield* Eth.getBalance(nobody), 7n);
+    }).pipe(Effect.scoped, Effect.provide(Stored)),
+  );
+
   it.effect("a Safe paid, and its owner is connected as themselves: the same receipts", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: [alice.address] });

@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer } from "effect";
+import { Socket } from "effect/socket";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Signer from "@ethect/core/Signer";
 import { mainnet, optimism } from "@ethect/core/chains";
@@ -15,7 +16,7 @@ const appOn = (chain: typeof mainnet | typeof optimism) =>
     projectId: "0".repeat(32),
     metadata: { name: "Example", description: "", url: "https://example.com", icons: [] },
     chains: [chain],
-  }).pipe(Layer.provide(KeyValueStore.layerMemory));
+  }).pipe(Layer.provide([KeyValueStore.layerMemory, Socket.layerWebSocketConstructorGlobal]));
 
 const PAGE = "walletconnect/guides/wallet";
 const FILES = ["wallet.ts", "confirm.ts", "answers.ts"];

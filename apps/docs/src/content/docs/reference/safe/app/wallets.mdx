@@ -120,6 +120,9 @@ library works with it unchanged.
   ten minutes. `Tx.wait` fails with `SignerError` when that gave nothing three times in a row, after
   about half an hour. The transaction still waits for its owners: wait again. One that an owner
   deleted looks the same.
+- **An id Safe\{Wallet} never answered about has one minute,** and `Tx.wait` fails after about three. It
+  is most often the id of a prompt that went with the page: the user loaded it again before they answered.
+  An outage of Safe's service looks the same. Look in the queue of the Safe before you send it again.
 - **What a transaction signs is checked.** `"0x"` is given once the Safe itself says that it signed
   this message.
 

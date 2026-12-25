@@ -13,7 +13,9 @@ const HEADING = "### The compiler names what is missing";
 /** The page that says what a write that nobody sends fails with. */
 const WRITES = "apps/docs/src/content/docs/reference/fn/view.mdx";
 
-const BEFORE = `import { Effect, ManagedRuntime, type Redacted, Stream } from "effect";
+const BEFORE = `import { Effect, Layer, ManagedRuntime, type Redacted, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Address, Connection, Erc20, Signer, Transport, Tx, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -25,36 +27,44 @@ declare const name: string;
 const chain = mainnet;
 const token = Erc20(Address.zero);
 const node = Transport.layer(chain);
-const runtime = ManagedRuntime.make(node);
-export const unused = [runtime, Stream, Effect, Connection, Signer, Tx, Wallets, base, Ens, Eth, key, url, name, token, node];
+const socket = Transport.layer(chain.pipe(Transport.webSocket(url)));
+const runtime = ManagedRuntime.make(node.pipe(Layer.provide(FetchHttpClient.layer)));
+export const unused = [runtime, Stream, Effect, FetchHttpClient, Socket, Connection, Signer, Tx, Wallets, base, Ens, Eth, key, url, name, token, node, socket];
 `;
 
 /** A program that lacks one thing, by what the compiler calls it, and the same with what the page gives. */
 const PROGRAMS: { readonly [name: string]: (given: string | undefined) => string } = {
-  Reader: (layer) => run("token.balanceOf(Address.zero)", layer),
-  Transport: (layer) => run("Eth.blockNumber()", layer),
+  Reader: (layer) => run("token.balanceOf(Address.zero)", layer, HTTP),
+  Transport: (layer) => run("Eth.blockNumber()", layer, HTTP),
+  HttpClient: (layer) => run("token.balanceOf(Address.zero)", "node", layer),
   Subscriptions: (transport) =>
-    run(HEADS, transport === undefined ? "node" : `Transport.layer(chain.pipe(${transport}))`),
-  Chains: (layer) => run("token.balanceOf(Address.zero).pipe(Transport.on(base))", layer),
-  Sender: (layer) => run("token.approve(Address.zero, 1n).pipe(Tx.send)", layer, "node"),
+    transport === undefined
+      ? run(HEADS, "node", HTTP)
+      : run(HEADS, `Transport.layer(chain.pipe(${transport}))`, WEB_SOCKET),
+  WebSocketConstructor: (layer) => run("token.balanceOf(Address.zero)", "socket", layer),
+  Chains: (layer) => run("token.balanceOf(Address.zero).pipe(Transport.on(base))", layer, HTTP),
+  Sender: (layer) => run("token.approve(Address.zero, 1n).pipe(Tx.send)", layer, "node", HTTP),
   Signer: (layer) => run('Signer.signMessage("hello")', layer),
   Connection: (layer) => run("Connection.get", layer, "Wallets.browser"),
   Wallets: (layer) => run("Connection.get", "Connection.layer()", layer),
-  Ens: (layer) => run('Ens.address("vitalik.eth")', layer, "node"),
+  Ens: (layer) => run('Ens.address("vitalik.eth")', layer, "node", HTTP),
   Once: (layer) =>
     run(
       'Tx.sendOnce(token.approve(Address.zero, 1n), { key: "approve" })',
       layer,
       "Signer.privateKey(key)",
       "node",
+      HTTP,
     ),
   Scope: (verb) =>
     `Effect.acquireRelease(Effect.void, () => Effect.void).pipe(${verb === undefined ? "" : `${verb}, `}Effect.runPromise);`,
   // a write that is not sent: its own error, then this one where the program runs
   unknown: (verb) =>
-    `Effect.gen(function* () { yield* token.approve(Address.zero, 1n)${verb === undefined ? "" : `.pipe(${verb})`}; }).pipe(Effect.provide(Signer.privateKey(key)), Effect.provide(node), Effect.runPromise);`,
+    `Effect.gen(function* () { yield* token.approve(Address.zero, 1n)${verb === undefined ? "" : `.pipe(${verb})`}; }).pipe(Effect.provide(Signer.privateKey(key)), Effect.provide(node), Effect.provide(${HTTP}), Effect.runPromise);`,
 };
+const WEB_SOCKET = "Socket.layerWebSocketConstructorGlobal";
 const HEADS = "Eth.subscribe.newHeads().pipe(Stream.runDrain)";
+const HTTP = "FetchHttpClient.layer";
 
 /** A program that runs `effect`: with nothing provided when its first layer is the missing one. */
 function run(effect: string, ...layers: ReadonlyArray<string | undefined>): string {

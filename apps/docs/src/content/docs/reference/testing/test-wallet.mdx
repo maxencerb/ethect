@@ -95,8 +95,9 @@ layer(Chain, { buildPerTest: true, excludeTestServices: true })(
 Each test has its own node and its own answers: see
 [What a test keeps](/reference/testing/anvil-node/#what-a-test-keeps).
 
-The wallet is made inside the test, over the test's node. `wallet.provider` goes wherever a
-provider goes: [`Eip1193.layer`](/reference/eip1193/#layer) here. The examples below
+The wallet is made inside the test, over the test's node, and sends through it for as long as it is
+used. In a script, provide the transport once, around the whole program. `wallet.provider` goes
+wherever a provider goes: [`Eip1193.layer`](/reference/eip1193/#layer) here. The examples below
 leave the node out.
 
 ### Several calls as one

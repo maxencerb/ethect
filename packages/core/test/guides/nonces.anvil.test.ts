@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Layer, Result } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { anvil as local } from "../../src/chains.ts";
 import { Address, type Call, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
 import { Eth, type Receipt } from "../../src/rpc.ts";
@@ -91,7 +92,11 @@ const minedWhile = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 /** A second transport to the node of the test, as a second process has: it counts on its own. */
 const another = Effect.gen(function* () {
   const node = yield* AnvilNode.AnvilNode;
-  return yield* Layer.build(Transport.layer(local.pipe(Transport.http(node.httpUrl))));
+  return yield* Layer.build(
+    Transport.layer(local.pipe(Transport.http(node.httpUrl))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  );
 });
 
 /** Every field set, and the same for both: nothing of one is asked after the other was sent. */

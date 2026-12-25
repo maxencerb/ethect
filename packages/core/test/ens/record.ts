@@ -10,24 +10,24 @@
  */
 import { writeFileSync } from "node:fs";
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Call as Reads, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { answerOf, lookups } from "./lookups.ts";
 import { type Call, type Fetch, folder, write } from "./recorded.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import { alone } from "../harness/transports.ts";
 
 const [url, only] = process.argv.slice(2);
 if (url === undefined) throw new Error("Give the HTTP URL of a mainnet node");
 
-/** A `fetch` that writes down what it sends and what comes back, and passes both on. */
+/** Effect's client over a `fetch` that writes down what it sends and what comes back, and passes both on. */
 const recording = (
   record: (
     request: { method: string; url: string; body?: unknown },
     response: Fetch["response"],
   ) => void,
 ) =>
-  Layer.succeed(FetchHttpClient.Fetch)(async (input, init = {}) => {
+  MockFetch.over(async (input, init = {}) => {
     const response = await fetch(input, init);
     const text = await response.text();
     const type = response.headers.get("content-type") ?? "";

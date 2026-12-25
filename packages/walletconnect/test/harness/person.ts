@@ -1,5 +1,7 @@
 /** A phone with a wallet, and the person who holds it: what they are asked, and what they say. */
 import { Context, Effect, Layer, Redacted, type Scope } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Address from "@ethect/core/Address";
 import * as Signer from "@ethect/core/Signer";
@@ -31,7 +33,13 @@ export const phone = (name = "Pocket"): Effect.Effect<Phone, never, Scope.Scope>
         }),
         Signer.privateKey(key),
         Transport.chains([mainnet]),
-      ).pipe(Layer.provide(KeyValueStore.layerMemory)),
+      ).pipe(
+        Layer.provide([
+          KeyValueStore.layerMemory,
+          Socket.layerWebSocketConstructorGlobal,
+          FetchHttpClient.layer,
+        ]),
+      ),
     ).pipe(Effect.orDie);
     const asked: Array<string> = [];
     let said: "yes" | "no" | "never" = "yes";

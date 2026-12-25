@@ -24,6 +24,7 @@ import * as Base58 from "../../src/relay/base58.ts";
 import { Relay } from "../../src/relay.ts";
 import type { RelayServer } from "../../src/server.ts";
 import { get } from "node:http";
+import { Socket } from "effect/socket";
 import { start, store } from "../harness/app.ts";
 import {
   idOf,
@@ -793,7 +794,12 @@ const client = (url: string) =>
   Effect.gen(function* () {
     const kept = yield* store;
     const context = yield* Layer.build(
-      Relay.webSocket(url).pipe(Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(kept))),
+      Relay.webSocket(url).pipe(
+        Layer.provide([
+          Layer.succeed(KeyValueStore.KeyValueStore)(kept),
+          Socket.layerWebSocketConstructorGlobal,
+        ]),
+      ),
     );
     return Context.get(context, Relay.Relay);
   });

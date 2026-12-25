@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Block, Ev, type Hash, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -29,7 +30,11 @@ const patience = "3 seconds";
 
 /** A WebSocket to the node of the test, beside the HTTP transport a test mines over. */
 const webSocket = Effect.flatMap(AnvilNode.AnvilNode, (node) =>
-  Layer.build(alone(Transport.webSocket(node.wsUrl))),
+  Layer.build(
+    alone(Transport.webSocket(node.wsUrl)).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    ),
+  ),
 );
 
 /**

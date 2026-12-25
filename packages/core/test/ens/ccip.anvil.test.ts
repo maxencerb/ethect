@@ -41,7 +41,10 @@ const setup = (
       data: configure(urls, BigInt(hops), sender, batched),
     });
     yield* Eth.sendTransactionSync({ from: from!, to: resolver, data });
-    return { resolver, names: Ens.layer({ resolver }).pipe(Layer.provide(http.layer)) };
+    return {
+      resolver,
+      names: Ens.layer({ resolver }).pipe(Layer.provide(http.layer)),
+    };
   });
 
 /** The call of a resolver that `Ens.text(name, key)` asks for, which a gateway is given. */

@@ -59,7 +59,7 @@
 import { Effect, Predicate } from "effect";
 import { randomBytes } from "../../crypto/random.ts";
 import { ofEach, setIn } from "../../internal/fields.ts";
-import { leaves, own } from "../../internal/limit.ts";
+import { answered, leaves, own } from "../../internal/limit.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -252,14 +252,16 @@ export const make = (
   const one = (request: Submission): Effect.Effect<Tx.Transactions, Failure> => {
     const { calls, chainId, from } = request;
     const transaction = Request.transaction(from, chainId, calls[0]!, fieldsOf(request)[0]);
-    return prompt(
-      from,
-      chainId,
-      Effect.andThen(
-        leaves("unnamed"),
-        wallet(Wallet.sendTransaction(transaction)).pipe(Effect.mapError(refusedAlone(request))),
-      ),
-    ).pipe(Effect.map((hash) => ({ _tag: "Transactions", hashes: [hash], from, chainId })));
+    const sent = wallet(Wallet.sendTransaction(transaction)).pipe(
+      Effect.mapError(refusedAlone(request)),
+      Effect.map((hash): Tx.Transactions => ({
+        _tag: "Transactions",
+        hashes: [hash],
+        from,
+        chainId,
+      })),
+    );
+    return prompt(from, chainId, Effect.andThen(leaves("unnamed"), answered(sent)));
   };
 
   /** The calls as one batch: a handle. Nothing is asked of a wallet that could not take them. */
@@ -304,10 +306,12 @@ export const make = (
       // the wallet has this batch already: asked again, it is the same one
       Effect.catchReason("RpcError", "DuplicateId", () => Effect.succeed({ id })),
       Effect.mapError(afterAskingBatch(handle)),
+      Effect.map((answer): Tx.Handle => {
+        const hashes = named(answer, chainId);
+        return { ...handle, id: answer.id, ...(hashes !== undefined && { hashes }) };
+      }),
     );
-    const answer = yield* prompt(from, chainId, Effect.andThen(leaves(handle), sent));
-    const hashes = named(answer, chainId);
-    return { ...handle, id: answer.id, ...(hashes !== undefined && { hashes }) };
+    return yield* prompt(from, chainId, Effect.andThen(leaves(handle), answered(sent)));
   });
 
   /** Whether the account is a contract, whose wallet takes each of its calls as a batch. */
