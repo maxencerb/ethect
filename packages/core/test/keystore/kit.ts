@@ -1,5 +1,6 @@
 import { createCipheriv, pbkdf2Sync, randomBytes, scryptSync } from "node:crypto";
 import { Effect, Redacted } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Hash, Hex, Keystore } from "../../src/index.ts";
 
 /** The key of anvil's first account, and its address. */
@@ -96,3 +97,15 @@ export const written = ({
     version: 3,
   };
 };
+
+/**
+ * What `cast wallet` prints. Its home is the folder of the test too: whatever it is asked, the
+ * keystores of the person who runs the tests are out of its reach.
+ */
+export const cast = (home: string, ...args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    return yield* spawner.string(
+      ChildProcess.make("cast", ["wallet", ...args], { env: { HOME: home }, extendEnv: true }),
+    );
+  });

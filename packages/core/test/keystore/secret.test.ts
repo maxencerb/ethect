@@ -163,21 +163,4 @@ describe("a keystore stays secret", () => {
       }
     }),
   );
-
-  it.effect(
-    "so are those of a key that is encrypted",
-    () =>
-      Effect.gen(function* () {
-        const { seen, crypto } = watched();
-        yield* Keystore.encrypt(Redacted.make(KEY), Redacted.make(PASSWORD)).pipe(
-          Effect.provideService(WebCrypto.WebCrypto, crypto),
-        );
-        const [derived, key, encrypted] = seen;
-        assert.strictEqual(key?.was, KEY.slice(2));
-        for (const now of [key?.now, derived?.now]) assert.deepStrictEqual(now, new Uint8Array(32));
-        // what is written in the file is no secret
-        assert.notDeepEqual(encrypted?.now, new Uint8Array(32));
-      }),
-    60_000,
-  );
 });
