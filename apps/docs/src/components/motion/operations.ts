@@ -1463,10 +1463,10 @@ export const operations = {
         },
         names: ["Mark", "Sign", "Keep"],
         steps: [
-          ["Store", "Hold nothing under the key. `asked` is written there.", "asked"],
+          ["Service", "Hold nothing under the key. `asked` is written there.", "asked"],
           ["Wallet", "Approve and submit the payment, once. Return the hash.", "One signature"],
           [
-            "Store",
+            "Service",
             "Take what was sent in the place of `asked`. The wait for its receipt begins after that.",
             "Tx.toJson(pending)",
           ],
@@ -1484,7 +1484,7 @@ export const operations = {
         },
         names: ["Read", "Wait"],
         steps: [
-          ["Store", "Return what the last visit sent.", "Tx.fromJson"],
+          ["Service", "Return what the last visit sent.", "Tx.fromJson"],
           ["Node", "Return the successful receipt of the hash.", "Mined receipt"],
         ],
       },
@@ -1500,7 +1500,7 @@ export const operations = {
         },
         names: ["Read", "Stop"],
         steps: [
-          ["Store", "Return `asked`: no answer of the wallet was kept.", "asked"],
+          ["Service", "Return `asked`: no answer of the wallet was kept.", "asked"],
           [
             "Program",
             "Fail with `Tx.Lost`. A person looks in the wallet, and removes the key to pay again.",

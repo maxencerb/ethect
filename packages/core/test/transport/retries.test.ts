@@ -153,6 +153,28 @@ describe("Transport.Retries, and a server that says how long to wait", () => {
     }),
   );
 
+  it.effect("the longest a read lasts is 4 answers just in time, and 3 waits of 10 seconds", () =>
+    Effect.gen(function* () {
+      const seconds = (program: Effect.Effect<unknown, unknown, Transport.Transport>) => {
+        const server = MockHttp.make((body) =>
+          body.method === "eth_chainId"
+            ? Effect.succeed(MockHttp.json(MockHttp.result(body, "0x1")))
+            : Effect.succeed(
+                new Response("busy", { status: 503, headers: { "retry-after": "10" } }),
+              ).pipe(Effect.delay("29 seconds")),
+        );
+        const on = Transport.http("https://node.test");
+        return run(Effect.flip(program).pipe(Effect.andThen(Clock.currentTimeMillis)), (chain) => {
+          const { transport, ...given } = on(chain);
+          return { ...given, transport: Layer.provide(transport, server.layer) } as ReturnType<
+            typeof on
+          >;
+        }).pipe(Effect.map(Result.map((ended) => ended / 1_000)));
+      };
+      assert.deepStrictEqual(yield* seconds(Eth.blockNumber()), Result.succeed(4 * 29 + 3 * 10));
+    }),
+  );
+
   it.effect("a pause that is longer already is kept", () =>
     Effect.gen(function* () {
       const a = node(() => Effect.fail(busy(Duration.millis(10))));
@@ -203,7 +225,7 @@ describe("Transport.Retries, and a server that says how long to wait", () => {
 });
 
 describe("Transport.Retries, and what is never sent twice", () => {
-  const always = Effect.provideService(Transport.Retries, { when: () => true });
+  const always = Effect.provideService(Transport.Retries, { while: () => true });
 
   it.effect.each([
     "eth_accounts",
@@ -269,7 +291,7 @@ describe("Transport.Retries, and what is never sent twice", () => {
     "acme_newFilter",
     "wallet_newFilter",
     "personal_signFilter",
-  ])("%s is sent once, whatever `when` says", (method) =>
+  ])("%s is sent once, whatever `while` says", (method) =>
     Effect.gen(function* () {
       for (const error of [down, busy()]) {
         const a = node(() => Effect.fail(error));
@@ -322,7 +344,7 @@ describe("Transport.Retries, and what is never sent twice", () => {
       let looked = 0;
       const a = node(() => Effect.fail(failed({ _tag: "Closed" })));
       const endless = Effect.provideService(Transport.Retries, {
-        when: () => (looked++, true),
+        while: () => (looked++, true),
         schedule: Schedule.spaced("500 millis"),
       });
       const failure = yield* run(endless(Eth.blockNumber()), a.connector);
@@ -347,16 +369,16 @@ describe("Transport.Retries, and what is never sent twice", () => {
 });
 
 describe("Transport.Retries, as it is set", () => {
-  it.effect("for one call: `when` says which failures, and `schedule` the pauses", () =>
+  it.effect("for one call: `while` says which failures, and `schedule` the pauses", () =>
     Effect.gen(function* () {
       const a = node(() => Effect.fail(down));
-      const never = Effect.provideService(Transport.Retries, { when: () => false });
+      const never = Effect.provideService(Transport.Retries, { while: () => false });
       yield* run(never(Eth.blockNumber()), a.connector);
       assert.lengthOf(a.asked, 1);
 
       const b = node(() => Effect.fail(failed({ _tag: "Timeout" })));
       const patient = Effect.provideService(Transport.Retries, {
-        when: (error) => error._tag === "TransportError" && error.reason._tag === "Timeout",
+        while: (error) => error._tag === "TransportError" && error.reason._tag === "Timeout",
         schedule: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(5)]),
       });
       yield* run(patient(Eth.blockNumber()), b.connector);

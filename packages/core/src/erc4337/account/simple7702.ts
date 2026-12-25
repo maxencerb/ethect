@@ -29,7 +29,8 @@ const contractOf = ({ owner, version = "0.8" }: Simple7702Options) => {
         ? Delegation.simple7702.address
         : ("0xa46cc63ebf4bd77888aa327837d20b23a63a56b5" as Address.Address),
     encode: (calls) =>
-      calls.length === 1 && calls[0]
+      // without a `to` it is a deployment: refused in the words of a batch
+      calls.length === 1 && calls[0]?.to
         ? Fn.encode(execute(calls[0].to, calls[0].value, calls[0].data))
         : Delegation.simple7702.encode(calls),
   };

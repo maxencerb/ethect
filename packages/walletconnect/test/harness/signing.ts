@@ -70,6 +70,7 @@ export const scripted = (script: {
   readonly status?: SenderService["status"];
   readonly signTransaction?: SenderService["signTransaction"];
   readonly signMessage?: SignerService["signMessage"];
+  readonly signTypedData?: SignerService["signTypedData"];
   /** What the node of a chain answers. */
   readonly node?: (method: string, params: readonly [string], chainId: number) => unknown;
 }) => {
@@ -110,7 +111,7 @@ export const scripted = (script: {
       Layer.succeed(Signer.Signer)({
         accounts: Effect.succeed([alice]),
         signMessage: script.signMessage ?? (() => Effect.succeed("0x5161")),
-        signTypedData: () => Effect.succeed("0x5162"),
+        signTypedData: script.signTypedData ?? (() => Effect.succeed("0x5162")),
       }),
       Transport.chains([mainnet.pipe(nodeOf(1)), base.pipe(nodeOf(8453))]),
     ),

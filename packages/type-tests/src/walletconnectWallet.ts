@@ -1,5 +1,13 @@
 /** A wallet on WalletConnect as an application writes it: its layers, a proposal, a request. */
-import { type Address, type Call, type Hex, Signer, Transport, type Tx } from "@ethect/core";
+import {
+  type AbiError,
+  type Address,
+  type Call,
+  type Hex,
+  Signer,
+  Transport,
+  type Tx,
+} from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 import { Relay } from "@ethect/walletconnect/relay";
@@ -52,6 +60,11 @@ expectType<
     Effect.Effect<Wallet.Session, Signer.Error | Wallet.Error | Relay.Error, Signer.Signer>
   >
 >();
+export const shownFirst = ({ preview }: Wallet.Proposal) =>
+  preview({ chains: [mainnet], accounts: [] });
+expectType<Same<ReturnType<typeof shownFirst>, Effect.Effect<Wallet.Approved, Wallet.Error>>>();
+export const needed = ({ required }: Wallet.Proposal) => required.chainIds;
+expectType<Same<ReturnType<typeof needed>, ReadonlyArray<number>>>();
 // @ts-expect-error a session has the accounts of somebody
 export const nobody = (proposal: Wallet.Proposal) => proposal.approve({ chains: [mainnet] });
 
@@ -89,6 +102,23 @@ expectType<
   Same<
     ReturnType<typeof handled>,
     Effect.Effect<object | string | number | boolean | null, Wallet.Refusal, Needs>
+  >
+>();
+
+export const cost = (request: Wallet.Request) => Wallet.estimate(request);
+expectType<
+  Same<
+    ReturnType<typeof cost>,
+    Effect.Effect<
+      { readonly fee: bigint; readonly maxFee: bigint; readonly request: Wallet.Request },
+      | Tx.Reverted<never>
+      | Tx.Unsupported
+      | Signer.Error
+      | AbiError.AbiError
+      | Transport.Error
+      | Transport.UnknownChain,
+      Transport.Chains
+    >
   >
 >();
 
@@ -151,3 +181,9 @@ export const all = Effect.gen(function* () {
   expectType<Same<typeof accounts, ReadonlyArray<Wallet.Account>>>();
   return accounts;
 });
+
+expectType<Same<typeof Wallet.ended, Stream.Stream<Wallet.Ended, never, Wallet.Wallet>>>();
+export const whoEnded = ({ _tag, session }: Wallet.Ended) => {
+  expectType<Same<typeof _tag, "App" | "Wallet" | "Expired">>();
+  return session.app.name;
+};

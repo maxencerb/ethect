@@ -12,7 +12,7 @@ import { alone } from "../../src/relay/locks.ts";
 import type { Relay } from "../../src/relay.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
-import { drowsy } from "../harness/clock.ts";
+import { drowsy, settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 
@@ -66,9 +66,6 @@ const failing = (
       Effect.suspend(() => (isOne(name) ? Effect.fail(broken) : before(name, ...rest))),
   });
 };
-
-/** Real time for the timers and the locks of the platform, which the clock of a test does not move. */
-const settled = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
 describe("a request", () => {
   it.effect("is shown as it is, answered, and gone", () =>
@@ -178,6 +175,27 @@ describe("a request", () => {
           2,
         );
       }),
+  );
+
+  it.effect("is not the one of another app that has the same id", () =>
+    Effect.gen(function* () {
+      const { app, relay, wallet } = yield* Phone.reached();
+      const shown = yield* Dapp.show(relay);
+      yield* wallet.pair(shown.uri);
+      const settling = yield* Effect.forkChild(shown.settle());
+      yield* Effect.flatMap(Phone.next(wallet.proposals), ({ approve }) =>
+        approve({ chains: App.chains, accounts: [alice] }),
+      );
+      const other = yield* Fiber.join(settling);
+      const answers = [
+        yield* app.ask("personal_sign", [Dapp.hexOf("one"), alice], { id: 7 }),
+        yield* other.ask("personal_sign", [Dapp.hexOf("two"), alice], { id: 7 }),
+      ];
+      yield* Stream.runForEach(Stream.take(wallet.requests, 2), ({ answerWith, ask }) =>
+        answerWith(Effect.succeed(`signed ${ask._tag === "Message" ? ask.text : ""}`)),
+      );
+      assert.deepStrictEqual(yield* Effect.all(answers), ["signed one", "signed two"]);
+    }),
   );
 
   it.effect("has the first answer, whoever gives a second one", () =>
@@ -473,6 +491,48 @@ describe("an answer", () => {
   );
 });
 
+describe("an answer that waits for another tab", () => {
+  /** A request whose lock another tab has. */
+  const held = Effect.gen(function* () {
+    const { app, session, store, wallet } = yield* Phone.reached();
+    const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }], { expiry: 60 });
+    const request = yield* Phone.next(wallet.requests);
+    const [name] = (yield* store.keys).filter((key) => key.includes("/request/"));
+    const there = yield* Effect.scope.pipe(Effect.flatMap(Scope.fork));
+    yield* Scope.provide(alone(name!), there);
+    return { asking, name: name!, release: Scope.close(there, Exit.void), request, session, store };
+  });
+
+  it.effect("and is given up after its time closes the question", () =>
+    Effect.gen(function* () {
+      const { release, request } = yield* held;
+      const answering = yield* Effect.forkChild(request.answerWith(Effect.succeed("0x01")));
+      yield* settled;
+      yield* TestClock.adjust("1 minute");
+      yield* Fiber.interrupt(answering);
+      yield* release;
+      const over = yield* Effect.forkChild(request.over);
+      yield* settled;
+      assert.isDefined(over.pollUnsafe());
+    }),
+  );
+
+  it.effect("and finds that it was closed in the middle tells the app so, and does nothing", () =>
+    Effect.gen(function* () {
+      const { asking, name, release, request, store } = yield* held;
+      const { times, work } = counted();
+      const answering = yield* Effect.forkChild(request.answerWith(work));
+      yield* settled;
+      const begun = { ...JSON.parse((yield* store.get(name))!), state: "begun" };
+      yield* store.set(name, JSON.stringify(begun));
+      yield* release;
+      assert.isFalse(yield* Fiber.join(answering));
+      assert.strictEqual(times(), 0);
+      assert.include((yield* Effect.flip(asking)).message, "It may have signed and sent it");
+    }),
+  );
+});
+
 describe("a yes that comes late", () => {
   it.effect("does nothing once the time is over: the app may have asked again", () =>
     Effect.gen(function* () {
@@ -541,6 +601,30 @@ describe("a yes that comes late", () => {
       yield* request.answerWith(work);
       assert.strictEqual(times(), 0);
       assert.strictEqual((yield* Effect.flip(asking)).code, 4100);
+    }),
+  );
+
+  it.effect("is refused when only the store, or only this tab, knows that it is not allowed", () =>
+    Effect.gen(function* () {
+      const { app, session, store, wallet } = yield* Phone.reached();
+      const { times, work } = counted();
+      // another tab took the account back, and nothing said so here yet
+      const asking = yield* app.ask("personal_sign", sign);
+      const request = yield* Phone.next(wallet.requests);
+      const [name = ""] = (yield* store.keys).filter((key) => key.includes("/session/"));
+      const written = (yield* store.get(name))!;
+      yield* store.set(name, written.replaceAll(new RegExp(alice, "gi"), bob));
+      yield* request.answerWith(work);
+      assert.strictEqual((yield* Effect.flip(asking)).code, 4100);
+      // this one takes it back, and the store does not take it
+      yield* store.set(name, written);
+      const again = yield* app.ask("personal_sign", sign);
+      const next = yield* Phone.next(wallet.requests);
+      failing(store, "set", (key) => key === name);
+      yield* session.update({ chains: App.chains, accounts: [bob] });
+      yield* next.answerWith(work);
+      assert.strictEqual((yield* Effect.flip(again)).code, 4100);
+      assert.strictEqual(times(), 0);
     }),
   );
 

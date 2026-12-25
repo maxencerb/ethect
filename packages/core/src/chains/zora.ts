@@ -2,7 +2,11 @@ import { Duration } from "effect";
 import * as Chain from "../chain/Chain.ts";
 import { multicall3, opStack } from "./deployments.ts";
 
-/** Zora, an OP Stack chain that settles on Ethereum. */
+/**
+ * Zora, an OP Stack chain that settles on Ethereum.
+ *
+ * Given no transport, it is read at a public node: `rpc.zora.energy`.
+ */
 export const zora: Chain.OpStack = Chain.make({
   id: 7_777_777,
   name: "Zora",

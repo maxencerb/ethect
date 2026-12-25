@@ -1,5 +1,5 @@
 import { assert } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import { Deferred, Effect, Fiber, Layer, Logger, Redacted, References } from "effect";
 import { Address, Call, Delegation, Signer, SignOnly, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { ExceededMaxDeposit, Probe, Token } from "../contract/definitions.ts";
@@ -543,9 +543,30 @@ anvil("what a signer that batches refuses", (it) => {
       const { reason, message, methods } = yield* refusal([pay, pay]);
       assert.strictEqual(reason, "Atomic");
       assert.match(message!, new RegExp(`no contract at ${simple7702.address} on chain ${ANVIL}`));
-      assert.deepStrictEqual(methods, ["eth_getCode", "eth_getCode"]);
-      // Tx.send goes on, a transaction per call
-      assert.strictEqual((yield* Tx.send(deposit(kit, 10n))).length, 2);
+      // the account once, and the contract three times: a node may be behind
+      assert.deepStrictEqual(methods, Array(4).fill("eth_getCode"));
+      // Tx.send goes on, a transaction per call, and says why at the level of debug
+      const logs: Array<string> = [];
+      const counter = Counting.make();
+      const receipts = yield* Tx.send(deposit(kit, 10n)).pipe(
+        counter.provide,
+        Effect.provide(
+          Logger.layer([Logger.map(Logger.formatLogFmt, (line) => void logs.push(line))]),
+        ),
+        Effect.provideService(References.MinimumLogLevel, "Debug"),
+      );
+      assert.strictEqual(receipts.length, 2);
+      const said = logs.filter((line) => line.includes("go one by one"));
+      assert.lengthOf(said, 1);
+      assert.include(said[0], `There is no contract at ${simple7702.address}`);
+      // it is not waited for again
+      const asked = paramsOf(counter.requests, "eth_getCode").filter(
+        ([address]) => (address as string).toLowerCase() === simple7702.address,
+      );
+      assert.lengthOf(asked, 1);
+      // what the account runs is said first: the owner can do something about it
+      yield* Anvil.setCode(kit.alice, Delegation.toCode(basic.address));
+      assert.include((yield* refusal([pay, pay])).message, `delegates to ${basic.address} already`);
     }).pipe(Effect.provide(Batching), quickly),
   );
 
@@ -875,6 +896,35 @@ anvil("a contract that would ignore the batch", (it) => {
       assert.strictEqual(refused._tag, "TxUnsupported");
       assert.strictEqual(receipts.length, 2);
       assert.strictEqual(yield* delegateOf(alice.address), undefined);
+    }).pipe(quickly),
+  );
+
+  it.effect.each([
+    ["that says so itself", Basic],
+    ["of any other kind", Delegation.simple7702],
+  ] as const)("is asked again when a node does not have it yet: one %s", ([, delegate]) =>
+    Effect.gen(function* () {
+      yield* deployed;
+      let isLate = true;
+      const receipts = yield* Tx.send(pay).pipe(
+        Effect.provide(Alice.pipe(Delegation.batching(delegate))),
+        Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) => {
+              const [first] = params as ReadonlyArray<string | { readonly to: string }>;
+              const to = typeof first === "object" ? first.to : first;
+              if (!isLate || !/^eth_(call|getCode)$/.test(method)) {
+                return inner.request(method, params);
+              }
+              if (to?.toLowerCase() !== delegate.address) return inner.request(method, params);
+              isLate = false;
+              return Effect.succeed("0x");
+            },
+          }),
+        ),
+      );
+      assert.strictEqual(receipts.length, 1);
+      assert.strictEqual(yield* delegateOf(alice.address), delegate.address);
     }).pipe(quickly),
   );
 

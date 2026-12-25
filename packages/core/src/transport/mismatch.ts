@@ -1,5 +1,6 @@
 import type * as Chain from "../chain/Chain.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { called } from "./connector.ts";
 import type { Error } from "./service.ts";
 
 /**
@@ -13,5 +14,5 @@ export const isMismatch = (error: Error): boolean => error.reason._tag === "Wron
 export const mismatch = (chain: Chain.Any, name: string, actual: number): TransportError =>
   new TransportError({
     reason: { _tag: "WrongChain", expected: chain.id, actual },
-    message: `The transport ${name} given for chain ${chain.id} is on chain ${actual}`,
+    message: `The transport ${name} given for ${called(chain)} is on chain ${actual}`,
   });
