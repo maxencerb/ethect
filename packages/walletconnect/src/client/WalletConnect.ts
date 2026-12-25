@@ -45,8 +45,9 @@ export interface ConnectOptions {
   /** The methods the app calls. Default: every one that `Signer` and `Connection` send. */
   readonly methods?: ReadonlyArray<string>;
   /**
-   * How long the code is good for: five minutes at most, the default. The wallet is told, and
-   * `approval` fails with `NoAnswer` once it is over.
+   * How long the code is good for. Five minutes is the default and the most: a longer one, such as
+   * `"1 hour"`, is five minutes. The wallet is told, and `approval` fails with `NoAnswer` once it is
+   * over. One that is no duration, or none above zero, makes no code: `InvalidOption`.
    */
   readonly timeout?: Duration.Input;
   /** Told to the wallet as they are (CAIP-25). */

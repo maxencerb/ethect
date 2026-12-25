@@ -189,6 +189,7 @@ removed, so the address is safe to use in a link.
 | `NoAnswer` | For a code: no wallet approved before its `timeout`. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
 | `Unsupported` | The wallet approved no account on a chain that was asked, or cannot do what was asked. |
 | `InvalidUri` | A text is no WalletConnect code, or its time is over. |
+| `InvalidOption` | A `timeout` is no duration, such as `"120"`, or none above zero. No code was made. |
 | `Ended` | The session is over. Or its identity at the relay was lost: the message says which. |
 | `Closed` | The layer the session comes from is closed. Keep it open with a `ManagedRuntime`, or use the session inside the program. |
 | `Storage` | The `KeyValueStore` could not be read or written. Its error is the `cause`. |

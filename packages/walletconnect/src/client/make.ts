@@ -94,9 +94,26 @@ const Waiting = Schema.Struct({
   /** Nobody wants its answer any more: the wallet is told so. */
   givenUp: Schema.optionalKey(Schema.Literal(true)),
 });
-/** How long a code is good for, in seconds. The relay keeps its proposal for no longer. */
-const lasting = (timeout: Duration.Input): number =>
-  Math.min(Math.max(1, Math.floor(Duration.toSeconds(timeout))), Messages.PROPOSAL_TTL);
+/**
+ * How long a code is good for, in seconds: one at least, and no longer than the relay keeps its
+ * proposal. A `timeout` may come from a configuration, as anything.
+ */
+const lasting = (timeout: Duration.Input): Effect.Effect<number, WalletConnectError> => {
+  const seconds = Option.match(Duration.fromInput(timeout), {
+    onNone: () => 0,
+    onSome: Duration.toSeconds,
+  });
+  if (seconds > 0) {
+    return Effect.succeed(Math.min(Math.max(1, Math.floor(seconds)), Messages.PROPOSAL_TTL));
+  }
+  const given = typeof timeout === "number" ? String(timeout) : JSON.stringify(timeout);
+  return Effect.fail(
+    new WalletConnectError({
+      reason: { _tag: "InvalidOption" },
+      message: `\`timeout\` is a duration above zero, as "2 minutes" is, and ${given} is not: no code was made`,
+    }),
+  );
+};
 
 type Waiting = typeof Waiting.Type;
 
@@ -419,7 +436,7 @@ export const make = (
           scopedProperties = app.scopedProperties,
           timeout = app.timeout ?? { seconds: Messages.PROPOSAL_TTL },
         } = options;
-        const lasts = lasting(timeout);
+        const lasts = yield* lasting(timeout);
         const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
         const secret = yield* Keys.random;
         const waiting: Waiting = {

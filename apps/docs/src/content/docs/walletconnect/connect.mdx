@@ -115,7 +115,7 @@ Each field that is left out is the one of the [layer](/walletconnect/#layer).
 | --- | --- | --- |
 | `chains` | at least one [chain](/reference/chains/) | The session starts on the first one the wallet approves. |
 | `methods` | `ReadonlyArray<string>` | The methods your app calls. |
-| `timeout` | `Duration.Input` | How long the code is good for. Five minutes at most, the default. |
+| `timeout` | `Duration.Input` | How long the code is good for. Five minutes is the default and the most: `"1 hour"` is five minutes too. |
 | `sessionProperties` | `Record<string, string>` | Told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>` | The same, by chain. |
 
@@ -140,6 +140,7 @@ What a wallet is asked for when neither the layer nor `connect` says `methods`.
 | `SignerRejected` | | the user refused on the phone |
 | `WalletConnectError` | `NoAnswer` | no wallet approved before the `timeout`, or a wallet approved, and never sent its accounts |
 | `WalletConnectError` | `Unsupported` | no account on a chain that was asked, a session that is over already, or the wallet refused for a reason of its own |
+| `WalletConnectError` | `InvalidOption` | the `timeout` is no duration, or none above zero. `"120"` is none: `"120 seconds"` is. Nobody was asked |
 | `WalletConnectError` | `Closed` | the layer was closed first. The code goes on at the next start |
 | `WalletConnectError` | `Storage` | the session could not be kept |
 | `RelayError` | [any](/walletconnect/relay/#errors) | the relay cannot be reached, or refuses |

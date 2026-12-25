@@ -251,6 +251,38 @@ describe("connect", () => {
     }),
   );
 
+  it.effect.each([0, -5, Number.NaN, "0 seconds", "120", "", { seconds: -1 }])(
+    "takes no `timeout` of %j, as a configuration may have: nobody is asked",
+    (given) =>
+      Effect.gen(function* () {
+        const { published, relay } = tap(yield* memory);
+        const kept = yield* store;
+        const timeout = given as "1 minute";
+        const service = yield* start(relay, kept);
+        const wrong = yield* start(relay, kept, { timeout });
+        for (const connecting of [service.connect({ timeout }), wrong.connect()]) {
+          const error = yield* Effect.flip(connecting);
+          assert(error._tag === "WalletConnectError");
+          assert.deepStrictEqual(error.reason, { _tag: "InvalidOption" });
+          assert.match(
+            error.message,
+            /^`timeout` is a duration above zero, as "2 minutes" is, and .+ is not: no code was made$/,
+          );
+        }
+        assert.deepStrictEqual(published, []);
+        assert.isDefined(yield* wrong.connect({ timeout: "1 minute" }));
+      }),
+  );
+
+  it.effect("is good for as long as the `timeout` of the layer says", () =>
+    Effect.gen(function* () {
+      const service = yield* start(yield* memory, yield* store, { timeout: "2 minutes" });
+      assert.include((yield* service.connect()).uri, "expiryTimestamp=120&");
+      const { uri } = yield* service.connect({ timeout: "1 minute" });
+      assert.include(uri, "expiryTimestamp=60&");
+    }),
+  );
+
   it.effect("is hidden at its end, however long the relay took for it", () =>
     Effect.gen(function* () {
       const relay = yield* memory;

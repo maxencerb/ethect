@@ -25,10 +25,11 @@ export const store = Effect.map(Effect.scoped(Layer.build(KeyValueStore.layerMem
 export const start = (
   relay: Relay.Relay["Service"],
   store: KeyValueStore.KeyValueStore,
+  options: WalletConnect.ConnectOptions = {},
 ): Effect.Effect<WalletConnect.WalletConnect["Service"], never, Scope.Scope> =>
   Effect.map(
     Layer.build(
-      WalletConnect.onRelay({ metadata, chains }).pipe(
+      WalletConnect.onRelay({ metadata, chains, ...options }).pipe(
         Layer.provide(Layer.succeed(Relay.Relay)(relay)),
         Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(store)),
       ),
