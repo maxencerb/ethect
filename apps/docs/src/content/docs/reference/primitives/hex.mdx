@@ -1,11 +1,11 @@
 ---
 title: Hex
-description: A 0x-prefixed hexadecimal string, the wire format of every byte value in Ethereum JSON-RPC. The module has the type, its schemas, the conversions to and from bytes and text, and the ways to pad, cut and trim a value.
+description: A 0x-prefixed hexadecimal string, the wire format of every byte value in Ethereum JSON-RPC. The module has the type, its schemas, the conversions to and from bytes, text and numbers, and the ways to pad, cut and trim a value.
 ---
 
 A `0x`-prefixed hexadecimal string, the wire format of every byte value in Ethereum JSON-RPC.
-The module has the type, its schemas, the conversions to and from bytes and text, and the ways
-to pad, cut and trim a value.
+The module has the type, its schemas, the conversions to and from bytes, text and numbers, and the
+ways to pad, cut and trim a value.
 
 ```ts
 import { Effect } from "effect";
@@ -38,6 +38,10 @@ literal, so a string literal that starts with `0x` is one without a conversion.
 | [`fromUtf8`](#fromutf8) | function | Encodes a string as UTF-8, in hex. |
 | [`toUtf8`](#toutf8) | function | Reads the bytes as UTF-8 text, as an `Effect`. |
 | [`toUtf8Result`](#toutf8result) | function | The same, as a `Result`. |
+| [`fromBigInt`](#frombigint) | function | Writes a number, with a size and a sign when asked, as an `Effect`. |
+| [`fromBigIntResult`](#frombigintresult) | function | The same, as a `Result`. |
+| [`toBigInt`](#tobigint) | function | Reads a number, with a sign when asked, as an `Effect`. |
+| [`toBigIntResult`](#tobigintresult) | function | The same, as a `Result`. |
 | [`size`](#size) | function | The number of bytes a hex string represents. |
 | [`concat`](#concat) | function | Joins hex strings into one. |
 | [`slice`](#slice) | function | Takes some of the bytes. |
@@ -281,6 +285,67 @@ The same as a `Result`, for code that is not inside an `Effect`.
 - **Parameters:** `hex` (`Hex.Hex`).
 - **Returns:** `Result<string, Hex.Error>`.
 
+## fromBigInt
+
+Writes a number as hex. With a `size` it fills that many bytes, as a `uint` of Solidity does.
+
+```ts
+import { Effect } from "effect";
+import { Hex } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const chain = yield* Hex.fromBigInt(8453n); // "0x2105"
+  const id = yield* Hex.fromBigInt(8453n, { size: 4 }); // "0x00002105"
+  const tick = yield* Hex.fromBigInt(-60n, { size: 3, signed: true });
+  // "0xffffc4", as an int24
+  return Hex.concat(id, tick);
+});
+```
+
+- **Parameters:** `value` (`bigint`), then `options`.
+- **`options.size`** (`number`, optional): how many bytes, from 1 to 32. Without it the number has
+  the digits it needs, which can be odd: `"0x1b4"`. Give a size to what you join or hash.
+- **`options.signed`** (`boolean`, optional): writes an `int` rather than a `uint`. It needs a size,
+  whose first bit is the sign.
+- **Returns:** `Effect<Hex.Hex, Hex.Error>`. A number that does not fit fails with the reason
+  `OutOfRange`: `256 does not fit in uint8`. Nothing is cut.
+
+For a `number`, write `BigInt(count)`. For bytes, give the hex to [`toBytes`](#tobytes).
+
+## fromBigIntResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `value` and `options`, as above.
+- **Returns:** `Result<Hex.Hex, Hex.Error>`.
+
+## toBigInt
+
+Reads the number hex writes: a storage slot, a word of a log, the data a node gave.
+
+```ts
+import { Effect } from "effect";
+import { Hex } from "@ethect/core";
+
+const program = Effect.gen(function* () {
+  const units = yield* Hex.toBigInt("0x1b4"); // 436n
+  const tick = yield* Hex.toBigInt("0xffffc4", { signed: true }); // -60n
+  return { units, tick };
+});
+```
+
+- **Parameters:** `hex` (`Hex.Hex`), then `options`.
+- **`options.signed`** (`boolean`, optional): the first bit of its bytes is the sign. Keep the zeros
+  in front: `0xff` is `-1n`, and `0x00ff` is `255n`.
+- **Returns:** `Effect<bigint, Hex.Error>`. `"0x"` is `0n`. What is no hex fails.
+
+## toBigIntResult
+
+The same as a `Result`, for code that is not inside an `Effect`.
+
+- **Parameters:** `hex` and `options`, as above.
+- **Returns:** `Result<bigint, Hex.Error>`.
+
 ## size
 
 Returns the number of bytes a hex string represents.
@@ -444,6 +509,7 @@ const receipt = (hash: Hex.Hex) =>
 | `reason` | `Characters` | it does not start with `0x`, or a character after that is no hex digit |
 | | `Length` | it is hex, of another number of bytes than what it is for: a hash has 32 |
 | | `NotText` | of `toUtf8` alone: the bytes are no UTF-8 |
+| | `OutOfRange` | of `fromBigInt` alone: the number does not fit. `value` is its digits |
 | `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it |
 

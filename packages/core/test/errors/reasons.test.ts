@@ -238,6 +238,7 @@ failure<Hex.Error>((reason) => new Hex.Error({ reason, value: "0x", message }), 
   Characters: bare,
   Length: bare,
   NotText: bare,
+  OutOfRange: bare,
 });
 failure<Siwe.Refused>((reason) => new Siwe.Refused({ reason, message }), {
   Domain: bare,

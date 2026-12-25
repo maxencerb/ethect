@@ -22,11 +22,13 @@ class HexError extends Data.TaggedError("HexError")<{
    * - `Characters`: it does not start with `0x`, or a character after that is no hex digit
    * - `Length`: it is hex, of another number of bytes than what it is for: a hash has 32
    * - `NotText`: of {@link toUtf8} alone. The bytes are no UTF-8
+   * - `OutOfRange`: of {@link fromBigInt} alone. The number does not fit, and `value` is its digits
    */
   readonly reason:
     | { readonly _tag: "Characters" }
     | { readonly _tag: "Length" }
-    | { readonly _tag: "NotText" };
+    | { readonly _tag: "NotText" }
+    | { readonly _tag: "OutOfRange" };
   /**
    * The text, as it was given, for a form that shows it. It may hold what was typed by mistake,
    * such as a private key, so do not log it.
@@ -259,6 +261,69 @@ export const toBytes = (hex: string): Effect.Effect<Uint8Array, HexError> =>
 
 /** Number of bytes {@link toBytes} reads from a hex string. */
 export const size = (hex: Hex): number => Math.ceil((hex.length - 2) / 2);
+
+/** The most bytes a number of a contract takes: those of a `uint256`. */
+const WORD = 32;
+
+/** {@link fromBigInt} as a `Result`, for callers that compose `Result`s. */
+export const fromBigIntResult = (
+  value: bigint,
+  options?:
+    | { readonly size?: number; readonly signed?: false }
+    | { readonly size: number; readonly signed: true },
+): Result.Result<Hex, HexError> => {
+  const { size, signed = false } = options ?? {};
+  const refused = (message: string) =>
+    Result.fail(new HexError({ reason: { _tag: "OutOfRange" }, value: String(value), message }));
+  if (typeof value !== "bigint") return refused(`Expected a bigint, got ${typed(value)}`);
+  if (size === undefined) {
+    return value < 0n || signed
+      ? refused(`Expected a size in bytes and signed: true, to write ${value} with a sign`)
+      : Result.succeed(`0x${value.toString(16)}` as const);
+  }
+  if (!(Number.isInteger(size) && size >= 1 && size <= WORD)) {
+    return refused(`Expected a size from 1 to ${WORD} bytes, got ${size}`);
+  }
+  const bits = size * 8;
+  // what is left of it once cut to the size is the same number, or it does not fit
+  if ((signed ? BigInt.asIntN(bits, value) : BigInt.asUintN(bits, value)) !== value) {
+    return refused(`${value} does not fit in ${signed ? "int" : "uint"}${bits}`);
+  }
+  const digits = BigInt.asUintN(bits, value).toString(16);
+  return Result.succeed(`0x${digits.padStart(size * 2, "0")}` as const);
+};
+
+/**
+ * A number as hex. With a `size`, it fills that many bytes, 1 to 32, as a `uint` of Solidity does,
+ * or as an `int` with `signed: true`. With none, it has the digits it needs: `436n` is `0x1b4`.
+ *
+ * It fails when the number does not fit, and cuts nothing.
+ */
+export const fromBigInt = (
+  value: bigint,
+  options?:
+    | { readonly size?: number; readonly signed?: false }
+    | { readonly size: number; readonly signed: true },
+): Effect.Effect<Hex, HexError> => Effect.fromResult(fromBigIntResult(value, options));
+
+/** {@link toBigInt} as a `Result`, for callers that compose `Result`s. */
+export const toBigIntResult = (
+  hex: Hex,
+  options?: { readonly signed?: boolean },
+): Result.Result<bigint, HexError> => {
+  if (!isHex(hex)) return invalidHex(hex);
+  const value = hex.length === 2 ? 0n : BigInt(hex);
+  return Result.succeed(options?.signed === true ? BigInt.asIntN(size(hex) * 8, value) : value);
+};
+
+/**
+ * The number hex writes: `0x1b4` is `436n`, and no digit at all is `0n`. With `signed: true` the
+ * first bit of its bytes is the sign, as in an `int` of Solidity that has as many: `0xff` is `-1n`.
+ */
+export const toBigInt = (
+  hex: Hex,
+  options?: { readonly signed?: boolean },
+): Effect.Effect<bigint, HexError> => Effect.fromResult(toBigIntResult(hex, options));
 
 /** Joins hex strings into one, each in the case it came in. */
 export const concat = (...values: ReadonlyArray<Hex>): Hex => {
