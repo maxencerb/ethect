@@ -1,0 +1,100 @@
+# What is too long for the day, or depends on code that is not in this repository. A job that fails
+# opens an issue, and the issue is closed by the first night where the job passes.
+name: Night
+
+on:
+  schedule:
+    - cron: "41 3 * * *" # every night, 03:41 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: night-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # All of them are run: nothing is replayed.
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yml
+
+  # The real wallets: each extension in a Chromium, against local chains (`packages/wallet-tests`).
+  # They are downloaded from the releases of each wallet, pinned by their SHA-256, and nothing they
+  # ask leaves the runner once they run.
+  wallets:
+    name: Real wallets (${{ matrix.wallet }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        wallet: [ambire, metamask, rabby, rainbow]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/foundry
+      # What was downloaded. The browser profile where the wallet is set up is made again each
+      # night: that is a part of what is tested.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/ethect-wallet-tests/releases
+            ~/.cache/ethect-wallet-tests/code
+          key: wallet-${{ matrix.wallet }}-${{ hashFiles(format('packages/wallet-tests/src/extension/wallets/{0}.ts', matrix.wallet)) }}
+      - name: Chromium
+        run: vp exec playwright install --with-deps chromium
+        working-directory: packages/wallet-tests
+      - name: The closed network, then every scenario on the extension
+        run: vp test run test/extensions/network.test.ts test/extensions/${{ matrix.wallet }}.test.ts
+        working-directory: packages/wallet-tests
+      # What the browser did: `playwright show-trace` opens the traces.
+      - name: Keep what a failure left
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.wallet }}
+          path: packages/wallet-tests/artifacts
+          retention-days: 14
+
+  # Each profile of `TestWallet` (`packages/core/src/testing/profiles.ts`) cites the files of a
+  # wallet its behaviour was read in, at the commit of a release. Each file is fetched again at the
+  # wallet's latest release: a file that differs fails the job, and its summary says which, and
+  # whether the lines cited are still there.
+  drift:
+    name: Wallet profiles against the latest releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch each cited file at the latest release, and compare
+        run: node packages/core/scripts/wallet-drift.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # GitHub tells nobody that a scheduled run failed but who wrote its schedule. An issue is seen.
+  report:
+    name: An issue for each job that failed
+    needs: [checks, wallets, drift]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/night-report.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NEEDS: ${{ toJSON(needs) }}

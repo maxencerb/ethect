@@ -1,0 +1,141 @@
+# Everything that is checked, written once. `ci.yml` calls it for a pull request, `release.yml` for
+# `main` before a version is made or published, and `night.yml` with the tests that are too long
+# for the day.
+#
+# The jobs run side by side and wait for nothing. Each runs scripts of the root `package.json`, as a
+# person does at home: `vp run ready` and `vp run examples` are all of them.
+name: Checks
+
+on:
+  workflow_call:
+    inputs:
+      replay:
+        description: Whether a task that passed before on the same files is replayed, and not run.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  code:
+    name: Lint and type checkers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # `changeset status --since` needs the history of the base branch
+      - uses: ./.github/actions/setup
+        with:
+          tasks: code
+          replay: ${{ inputs.replay }}
+      - name: Format, lint, and the types under TypeScript 7, bun check and tsrs
+        run: vp run check:code
+
+      # For information (continue-on-error): a pull request that changes no published code
+      # has no changeset, and that is right.
+      - name: Changeset present?
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
+        run: vp exec changeset status --since origin/main
+        continue-on-error: true
+
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          tasks: docs
+          replay: ${{ inputs.replay }}
+      - name: Build everything, then check the code and the coverage of the pages
+        run: vp run check:docs
+
+  # Against anvil and recorded exchanges, never the network. One worker per core, as vitest picks:
+  # with more, a test that counts on the pace of its anvil is too slow for it.
+  core:
+    name: Core (${{ matrix.shard }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          tasks: core-${{ matrix.shard }}
+          replay: ${{ inputs.replay }}
+      - uses: ./.github/actions/foundry
+      - name: Tests
+        run: vp run @ethect/core#test -- --shard=${{ matrix.shard }}/4
+
+  # Every other package, then the wallets that apps are tested with, held to the real ones, and the
+  # code MetaMask and Rainbow publish. The extensions themselves run at night.
+  wallets:
+    name: WalletConnect, and wallets in Node
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # this job runs the packages of MetaMask and Rainbow
+      - uses: ./.github/actions/setup
+        with:
+          tasks: wallets
+          replay: ${{ inputs.replay }}
+      - uses: ./.github/actions/foundry
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ethect-wallet-tests/handlers
+          key: wallet-handlers-${{ hashFiles('packages/wallet-tests/handlers/**', 'packages/wallet-tests/src/node/handlers.ts') }}
+      - name: Tests of the packages beside the core
+        run: vp run --filter './packages/*' --filter '!@ethect/core' test
+      - name: Tests of the wallets
+        run: vp run @ethect/wallet-tests#test:node
+
+  # The apps of `examples/`, as a person uses them: in a browser, on anvils. The tests ask nothing of
+  # the network. A page is never skipped: without Chromium the job fails.
+  #
+  # Shared out by the seconds each app takes on a runner. The last job has every app that the others do
+  # not name, so a new one is tested from its first day.
+  examples:
+    name: Examples (${{ matrix.apps }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - apps: script, treasury
+            filters: --filter @ethect/example-script --filter @ethect/example-treasury
+          - apps: wallet, morpho-deposit, bridge
+            filters: --filter @ethect/example-wallet --filter @ethect/example-morpho-deposit --filter @ethect/example-bridge
+          - apps: keeper, weth
+            filters: --filter @ethect/example-keeper --filter @ethect/example-weth
+          - apps: the others
+            filters: >-
+              --filter './examples/*'
+              --filter '!@ethect/example-script' --filter '!@ethect/example-treasury'
+              --filter '!@ethect/example-wallet' --filter '!@ethect/example-morpho-deposit' --filter '!@ethect/example-bridge'
+              --filter '!@ethect/example-keeper' --filter '!@ethect/example-weth'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          tasks: examples-${{ strategy.job-index }}
+          replay: ${{ inputs.replay }}
+      - uses: ./.github/actions/foundry
+      # The one of the Playwright of the lockfile. The runner has the libraries it needs.
+      - name: Chromium
+        run: node_modules/.bin/playwright install --only-shell chromium
+        working-directory: examples/devnet
+      - name: Build the packages
+        run: vp run build:packages
+      # Two apps at once, and no more: the machine has four cores, and each app has up to four pages
+      # open. `check:code` checks their types.
+      - name: Tests
+        run: vp run --concurrency-limit 2 ${{ matrix.filters }} test

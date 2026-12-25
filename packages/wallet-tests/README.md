@@ -6,7 +6,7 @@ chains, signatures, transactions, EIP-5792 batches, and a wallet that locks.
 Nothing here is published, and `vp run -r test` does not run it.
 
 The same scenarios run in two places. Install the repository first (`vp install`), and
-[Foundry](https://getfoundry.sh) for `anvil`: CI has v1.9.0.
+[Foundry](https://getfoundry.sh) for `anvil`: CI has the version in `.github/actions/foundry`.
 
 |                                   | Runs on                                                 | Takes                     | Downloads, the first time      |
 | --------------------------------- | ------------------------------------------------------- | ------------------------- | ------------------------------ |
