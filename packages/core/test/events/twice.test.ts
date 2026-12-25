@@ -66,5 +66,17 @@ describe("logs a node gives twice", () => {
         assert.deepStrictEqual(yield* counted, each);
       }),
     );
+
+    it.effect(
+      `${name} keeps two logs with one index and one transaction that do not hold the same`,
+      () =>
+        Effect.gen(function* () {
+          const same = { logIndex: "0x0", transactionHash: `0x${"11".repeat(32)}` };
+          const counted = events.pipe(
+            answering(filled(), (logs) => logs.map((log) => ({ ...log, ...same }))),
+          );
+          assert.deepStrictEqual(yield* counted, each);
+        }),
+    );
   }
 });

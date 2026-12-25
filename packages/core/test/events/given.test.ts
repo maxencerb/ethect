@@ -38,11 +38,18 @@ const range = (
 });
 
 /** What a source gives, as `+block/index` or `-block/index`, with the fork when it is not the first. */
-const shown = (logs: ReadonlyArray<Log.Log>) =>
-  logs.map(({ removed, blockNumber, blockHash, logIndex }) => {
+const shown = (logs: ReadonlyArray<Log.Log> | undefined) =>
+  (logs ?? []).map(({ removed, blockNumber, blockHash, logIndex }) => {
     const fork = Number(blockHash!.slice(0, 4));
     return `${removed ? "-" : "+"}${blockNumber}/${logIndex}${fork === 0 ? "" : ` of ${fork}`}`;
   });
+
+/** The heights a source goes on from. */
+const endsOf = (given: Given.Given) =>
+  given
+    .ends()
+    .map(({ number }) => Number(number))
+    .sort((a, b) => a - b);
 
 const removed = (log: Log.Log): Log.Log => ({ ...log, removed: true });
 
@@ -54,8 +61,6 @@ describe("what a source remembers of the logs it gave", () => {
     assert.deepStrictEqual(take(log(10)), ["+10/0"]);
     assert.deepStrictEqual(take(log(10)), []);
     assert.deepStrictEqual(take(log(10, 1)), ["+10/1"]);
-    // the same place in another version of the block is another log
-    assert.deepStrictEqual(take(log(10, 0, 1)), ["+10/0 of 1"]);
     // a log that is in no block is not one a source gives
     assert.deepStrictEqual(take({ ...log(11), blockHash: null }), []);
     assert.deepStrictEqual(take({ ...log(11), blockNumber: null }), []);
@@ -79,11 +84,59 @@ describe("what a source remembers of the logs it gave", () => {
     take(log(356));
     // still known, as far back as a reorg is followed
     assert.deepStrictEqual(take(removed(log(100))), ["-100/0"]);
-    assert.deepStrictEqual(take(log(100)), ["+100/0"]);
+    assert.deepStrictEqual(take(removed(log(356))), ["-356/0"]);
+    take(log(100));
     take(log(500));
-    // forgotten
-    assert.deepStrictEqual(take(removed(log(100))), []);
+    // forgotten, and not given again
+    assert.deepStrictEqual(take(log(100)), []);
     assert.deepStrictEqual(take(log(500)), []);
+  });
+
+  it("reads again when a log says that the chain was replaced below what it holds", () => {
+    const blocks = [90, 93, 95].map((block) => log(block));
+    const held = () => {
+      const given = Given.from(0n);
+      given.take(range(0, 80, []));
+      blocks.forEach(given.take);
+      return given;
+    };
+    // the same block, or one below it, of another chain: the ends that are before it are asked about
+    for (const [block, ends] of [
+      [95, [80, 90, 93]],
+      [91, [80, 90]],
+      [3, [80]],
+    ] as const) {
+      const given = held();
+      assert.isUndefined(given.take(log(block, 0, 1)));
+      assert.deepStrictEqual(endsOf(given), [...ends]);
+      // it is given with what is read, after what was replaced, however short the new chain is
+      const read = range(0, block, [log(block, 0, 1)], { fork: 1 });
+      const gone = blocks.map(({ blockNumber }) => `-${blockNumber}/0`);
+      assert.deepStrictEqual(shown(given.take(read)), [...gone, `+${block}/0 of 1`]);
+      // and what the node tells of it from then on is given
+      assert.deepStrictEqual(shown(given.take(log(block + 1, 0, 1))), [`+${block + 1}/0 of 1`]);
+    }
+    // a node that takes its blocks back first tells of a reorg itself
+    const given = held();
+    assert.deepStrictEqual(shown(given.take(removed(log(95)))), ["-95/0"]);
+    assert.deepStrictEqual(shown(given.take(log(94, 0, 1))), ["+94/0 of 1"]);
+  });
+
+  it("asks about the last block it forgot when the chain is replaced before that one", () => {
+    const deep = () => {
+      const given = Given.from(0n);
+      given.take(range(0, 10, []));
+      for (let block = 100; block <= 500; block += 100) given.take(log(block));
+      return given;
+    };
+    // the logs of blocks 100 and 200 are forgotten
+    assert.strictEqual(deep().floor(), 201n);
+    for (const told of [log(60, 0, 1), log(200, 0, 1), removed(log(100))]) {
+      const given = deep();
+      assert.isUndefined(given.take(told));
+      assert.deepStrictEqual(endsOf(given), [10, 200]);
+    }
+    assert.deepStrictEqual(deep().take(log(200)), []);
   });
 
   it("a range takes back what its blocks no longer hold, before it gives what is new", () => {
@@ -125,10 +178,7 @@ describe("what a source remembers of the logs it gave", () => {
     given.take(log(93));
     given.take(log(95));
     // the blocks up to 94 were all given: more logs of block 95 may come
-    assert.deepStrictEqual(
-      given.ends().map(({ number }) => number),
-      [90n, 50n, 93n],
-    );
+    assert.deepStrictEqual(endsOf(given), [50, 90, 93]);
   });
 
   it("goes on from well before when a reading was not over", () => {
@@ -137,16 +187,10 @@ describe("what a source remembers of the logs it gave", () => {
     const over = given.ends();
     given.take(log(120));
     // the node may be ahead of the one that is read: what is between them was not given
-    assert.deepStrictEqual(
-      given.ends().map(({ number }) => number),
-      [50n],
-    );
+    assert.deepStrictEqual(endsOf(given), [50]);
     // a reading that was left says nothing: another one is under way
     given.take({ fromBlock: 75n, toBlock: 106n, logs: [log(75), log(95)], over });
-    assert.deepStrictEqual(
-      given.ends().map(({ number }) => number),
-      [90n, 50n, 75n],
-    );
+    assert.deepStrictEqual(endsOf(given), [50, 75, 90]);
   });
 
   it("follows what the node tells once a reading is over", () => {

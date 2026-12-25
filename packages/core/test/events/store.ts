@@ -25,14 +25,12 @@ export const storing = () => {
   return {
     logs: () => logs,
     ends: () => ends,
-    save: ({ fromBlock, toBlock, hash, events, replaces }: Page) => {
-      const before = <A>(list: ReadonlyArray<A>, number: (each: A) => bigint) =>
-        replaces ? list.filter((each) => number(each) < fromBlock) : list;
+    save: ({ fromBlock, events, replaces, ends: last }: Page) => {
       logs = [
-        ...before(logs, (log) => BigInt(log.split(" ")[0]!)),
+        ...(replaces ? logs.filter((log) => BigInt(log.split(" ")[0]!) < fromBlock) : logs),
         ...events.map(({ log, value }) => `${log.blockNumber} ${log.blockHash} ${value}`),
       ];
-      ends = [...before(ends, (end) => end.toBlock), { toBlock, hash }].slice(-64);
+      ends = last;
     },
   };
 };
