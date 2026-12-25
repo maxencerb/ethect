@@ -145,7 +145,7 @@ export const isSettled = (block: BlockId.BlockId | undefined): boolean =>
   typeof block === "object" && "blockHash" in block && block.requireCanonical !== true;
 
 /** Whether a key which has a block is at a settled one: a hash, 66 characters, with no `!`. */
-const atSettled = (key: string): boolean => key.startsWith("0x") && key[66] !== "!";
+const atSettled = (key: string): boolean => key.startsWith("0x") && key[66] === ":";
 
 /** The key of a request in the memory of its function. */
 export const keyOf = (blockless: boolean, request: Request): string => {

@@ -255,7 +255,8 @@ export const cacheOf = <A, E, F>(
  */
 const requestOf = (blockless: boolean, key: string, weight: bigint | undefined): Request => {
   const parts = key.split(":");
-  const block = blockless ? "latest" : parts.shift()!;
+  // a wallet given for no chain keeps nothing for good, and `Call.keyOf` gives its keys no block
+  const block = blockless || parts[0]!.length === 42 ? "latest" : parts.shift()!;
   const [to, data, from] = parts as [Address.Address, Hex.Hex, Address.Address?];
   return {
     to,

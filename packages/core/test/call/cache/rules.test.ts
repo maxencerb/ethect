@@ -222,6 +222,19 @@ describe("the key", () => {
     }),
   );
 
+  it.effect("two spellings of an address are one read: one request", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const fn = echo({ timeToLive: "Infinity" });
+      const typed = `0x${"aB".repeat(20)}` as Address.Address;
+      const lower = typed.toLowerCase() as Address.Address;
+      assert.strictEqual(yield* Call.keyOf(fn(1n).at(typed)), yield* Call.keyOf(fn(1n).at(lower)));
+      yield* fn(1n).at(typed).pipe(node.provide);
+      yield* fn(1n).at(lower).pipe(node.provide);
+      assert.strictEqual(node.count("eth_call"), 1);
+    }),
+  );
+
   it.effect("ends with the sender, when one is said", () =>
     Effect.gen(function* () {
       const call = echo()(1n).at(TOKEN);

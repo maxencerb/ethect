@@ -14,6 +14,7 @@ import {
   TransportError,
   Tx,
 } from "../../src/index.ts";
+import { TestClock } from "effect/testing";
 import { Eth } from "../../src/rpc.ts";
 import { MockProvider } from "../../src/testing.ts";
 import * as FakeNode from "../call/fakeNode.ts";
@@ -497,6 +498,53 @@ describe("a wallet given for a chain, which its user moves with no word", () => 
     }).pipe(Effect.scoped),
   );
 
+  it.effect("a read leaves beside the question, and what is no read after it", () =>
+    Effect.gen(function* () {
+      const said = yield* Deferred.make<void>();
+      const { provider, layer } = moved(
+        {},
+        { before: (method) => (method === "eth_chainId" ? Deferred.await(said) : Effect.void) },
+      );
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        const reading = yield* Effect.forkChild(request("eth_blockNumber", []));
+        const sending = yield* Effect.forkChild(request("eth_sendTransaction", [{}]));
+        for (let turn = 0; turn < 50; turn++) yield* Effect.yieldNow;
+        // both ask, and the read did not wait for the answer
+        assert.deepStrictEqual(methodsOf(provider).toSorted(), [
+          "eth_blockNumber",
+          "eth_chainId",
+          "eth_chainId",
+        ]);
+        yield* Deferred.succeed(said, undefined);
+        yield* Fiber.join(reading);
+        assert.strictEqual(yield* Fiber.join(sending), HASH);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("one that does not say its chain in time fails the read", () =>
+    Effect.gen(function* () {
+      const { layer } = moved(
+        {},
+        { before: (method) => (method === "eth_chainId" ? Effect.never : Effect.void) },
+      );
+      const reading = yield* Effect.forkChild(
+        Erc20(TOKEN)
+          .totalSupply()
+          .pipe(
+            Effect.provideService(Transport.Timeout, "5 seconds"),
+            Effect.provide(layer),
+            Effect.exit,
+          ),
+      );
+      yield* TestClock.adjust("4 seconds");
+      assert.isUndefined(reading.pollUnsafe());
+      yield* TestClock.adjust("1 second");
+      assert.strictEqual(yield* reasonOf(Effect.flatten(Fiber.join(reading))), "Timeout");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("a revert is given once the wallet said its chain, as an answer is", () =>
     Effect.gen(function* () {
       const { base, current, layer } = moved({
@@ -746,6 +794,27 @@ describe("a wallet given for a chain, which its user moves with no word", () => 
         assert.strictEqual(yield* Queue.take(items), NEXT);
         // and the wallet is told to push no more, wherever it is
         assert.include(methodsOf(provider), "eth_unsubscribe");
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("one that does not say its chain in time was given nothing: the next one sends", () =>
+      Effect.gen(function* () {
+        const silent = MockProvider.make([{ method: "eth_chainId", respond: () => Effect.never }]);
+        const next = Transport.fromLayer(
+          Layer.succeed(Transport.Transport)({
+            request: (method) => Effect.succeed(method === "eth_chainId" ? "0xa" : HASH),
+          }),
+        );
+        const list = Transport.fallback([Transport.eip1193(silent), next]);
+        const sending = yield* Effect.forkChild(
+          Transport.Transport.use(({ request }) => request("eth_sendTransaction", [{}])).pipe(
+            Effect.provideService(Transport.Timeout, "5 seconds"),
+            Effect.provide(Transport.layer(chain(10).pipe(list))),
+          ),
+        );
+        yield* TestClock.adjust("5 seconds");
+        assert.strictEqual(yield* Fiber.join(sending), HASH);
+        assert.deepStrictEqual(methodsOf(silent), ["eth_chainId"]);
       }).pipe(Effect.scoped),
     );
 
