@@ -149,6 +149,23 @@ describe("socket transport", () => {
     }),
   );
 
+  it.effect("an answer whose id is an object is nobody's, whatever is in it", () =>
+    Effect.gen(function* () {
+      const socket = node({ silent: ["eth_gasPrice"] });
+      yield* Effect.gen(function* () {
+        const inFlight = yield* Effect.forkChild(Eth.gasPrice());
+        yield* sent(socket, "eth_gasPrice");
+        const { id } = socket.sent.at(-1);
+        // no text can be made of it
+        socket.push({ id: { toString: 1, valueOf: 1 }, result: "0x1" });
+        socket.push({ id: [id], result: "0x2" });
+        socket.push({ id, result: "0x3" });
+        assert.strictEqual(yield* Fiber.join(inFlight), 3n);
+        assert.strictEqual(socket.connections(), 1);
+      }).pipe(over(socket));
+    }),
+  );
+
   it.effect("starts over on a new connection after text that is not JSON", () =>
     Effect.gen(function* () {
       const socket = node({ silent: ["eth_gasPrice"] });
@@ -224,6 +241,27 @@ describe("socket reconnection", () => {
         assert.isTrue(error._tag === "TransportError" && error.reason._tag === "Unreachable");
         assert.strictEqual(error._tag === "TransportError" && error.cause, socket.broken);
         socket.broken = undefined;
+        yield* TestClock.adjust("500 millis");
+        assert.strictEqual(typeof (yield* Eth.blockNumber()), "bigint");
+      }).pipe(over(socket));
+    }),
+  );
+
+  it.effect("never says that a call was not sent, once the connection had opened", () =>
+    Effect.gen(function* () {
+      const socket = node({ silent: ["eth_sendRawTransaction"] });
+      yield* Effect.gen(function* () {
+        const { request } = yield* Transport.Transport;
+        const inFlight = yield* Effect.forkChild(
+          Effect.flip(request("eth_sendRawTransaction", ["0x"])),
+        );
+        yield* sent(socket, "eth_sendRawTransaction");
+        socket.breaks(new RangeError("a bug of the socket"));
+        const error = yield* Fiber.join(inFlight);
+        assert.deepInclude(error, {
+          reason: { _tag: "ConnectionLost" },
+          message: "The socket closed before the node answered: a bug of the socket",
+        });
         yield* TestClock.adjust("500 millis");
         assert.strictEqual(typeof (yield* Eth.blockNumber()), "bigint");
       }).pipe(over(socket));

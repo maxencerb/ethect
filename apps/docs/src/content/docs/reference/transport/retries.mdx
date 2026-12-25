@@ -158,14 +158,19 @@ There are two places to say it:
 
 ### The longest one request can last
 
-A time limit is for one request to one node. Tries and nodes add up:
+A time limit is for one request to one node. Tries and nodes add up. With the defaults:
 
-| With the defaults | A read | What sends |
-| --- | --- | --- |
-| a node that refuses the connection | 2 seconds: 4 tries, and the pauses between them | at once |
-| a node that is silent | 30 seconds: it is not asked again | 30 seconds, and 30 more when it is the first request, which waits for the chain |
-| two silent nodes in a `fallback` | 60 seconds | the same for each |
-| a server in trouble that takes its 30 seconds to say so, each time, and asks to wait 10 | 2 minutes 30 seconds | 30 seconds |
+| | One read | Three reads made together | What sends |
+| --- | --- | --- | --- |
+| a node that refuses the connection | 2 s | 2 s | 2 s |
+| a silent node | 30 s | 30 s | 30 s |
+| two silent nodes in a `fallback` | 1 min | 1 min | 1 min |
+| a server in trouble, which takes 29 s to say so and asks to wait 10 | 2 min 26 s | 2 min 26 s | 30 s |
+| two of those in a `fallback` | 4 min 22 s | 4 min 22 s | 58 s |
+
+Reads made together leave as [one `eth_call`](/reference/call/batching/), so they wait once. Reads
+made one after the other wait one after the other. A node that answers one request and is silent at
+the next has its time for each: the first request waits for `eth_chainId` too.
 
 For a limit on the whole of a read, use `Effect.timeout`. For a send, use the `timeout` of
 [`Tx.send`](/reference/tx/send/), which knows whether something was sent.

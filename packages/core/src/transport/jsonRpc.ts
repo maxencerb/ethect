@@ -66,13 +66,26 @@ export const read = (message: unknown, http?: RpcError.Http): Message => {
   return { _tag: "Unreadable", id };
 };
 
+/**
+ * An id as text, to find its call: a node may echo a number as a string. No call has one that is
+ * anything else, of which a text cannot always be made.
+ */
+export const keyOf = (id: unknown): string =>
+  typeof id === "string" || typeof id === "number" ? String(id) : "";
+
 /** How much of an answer that cannot be read is said. */
 const shown = 100;
+
+/**
+ * Where the title of a page is looked for: its start. In a long one made for it, the search would
+ * hold the thread for seconds.
+ */
+const head = 1024;
 
 /** What an answer starts with, as it came, on one line. A page of HTML is said by its title. */
 export const startOf = (body: unknown): string => {
   const said = typeof body === "string" ? body : JSON.stringify(toJson(body));
-  const title = /^\s*<[^]{0,4000}?<title[^>]*>([^<]+)/i.exec(said)?.[1];
+  const title = /^\s*<[^]*?<title[^>]*>([^<]+)/i.exec(said.slice(0, head))?.[1];
   const line = (title ?? said)
     .slice(0, 4 * shown)
     .replace(/\s+/g, " ")
