@@ -2,6 +2,7 @@ import { NodeServices, NodeSocket } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Schedule, Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
+import { FetchHttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -14,7 +15,11 @@ type Node = AnvilNode.AnvilNode["Service"];
 const options = { reconnect: Schedule.spaced("20 millis") };
 
 /** Mines a block on `node`, over a connection of its own. */
-const mine = (node: Node) => Anvil.mine().pipe(Effect.provide(alone(Transport.http(node.httpUrl))));
+const mine = (node: Node) =>
+  Anvil.mine().pipe(
+    Effect.provide(alone(Transport.http(node.httpUrl))),
+    Effect.provide(FetchHttpClient.layer),
+  );
 
 /** Where the node of the moment is reached: the address stays, the node behind it changes. */
 interface Address {

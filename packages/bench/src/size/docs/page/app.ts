@@ -1,5 +1,6 @@
 // What a page that wraps ether needs, and what it does: the three files beside this one show it.
 import { Effect, Layer, ManagedRuntime, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import {
   Abi,
   Address,
@@ -26,6 +27,7 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer({ initial: Connection.fromCookie(document.cookie) })),
   Layer.provideMerge(Wallets.browser),
   Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(URL)))),
+  Layer.provide(FetchHttpClient.layer),
 );
 const runtime = ManagedRuntime.make(App);
 

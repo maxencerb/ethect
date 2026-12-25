@@ -1,6 +1,8 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Layer, Redacted, Schedule, Scope, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { Block, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
@@ -28,7 +30,8 @@ const beforeAndAfter = <A, E>(
 describe("a secret URL stays secret, with a real node behind it", () => {
   it.live("over HTTP: the node answers at the URL, and once it is gone no failure holds it", () =>
     beforeAndAfter(
-      (node) => alone(Transport.http(keyed(node.httpUrl))),
+      (node) =>
+        alone(Transport.http(keyed(node.httpUrl))).pipe(Layer.provide(FetchHttpClient.layer)),
       (alive) =>
         Effect.gen(function* () {
           if (alive) return assert.strictEqual(yield* Eth.chainId(), 31337);
@@ -46,7 +49,10 @@ describe("a secret URL stays secret, with a real node behind it", () => {
 
   it.live("over WebSocket: a dropped socket, then nobody listening", () =>
     beforeAndAfter(
-      (node) => alone(Transport.webSocket(keyed(node.wsUrl), { reconnect: Schedule.recurs(1) })),
+      (node) =>
+        alone(Transport.webSocket(keyed(node.wsUrl), { reconnect: Schedule.recurs(1) })).pipe(
+          Layer.provide(Socket.layerWebSocketConstructorGlobal),
+        ),
       (alive) =>
         Effect.gen(function* () {
           if (alive) {

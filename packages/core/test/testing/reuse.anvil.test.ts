@@ -11,7 +11,8 @@ import * as Leased from "../harness/leased.ts";
 import { alone } from "../harness/transports.ts";
 
 /** Runs `effect` over HTTP against the node at `url`. */
-const over = (url: string) => Effect.provide(alone(Transport.http(url)));
+const over = (url: string) =>
+  Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(FetchHttpClient.layer)));
 
 const [alice, bob, carol] = [
   "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",

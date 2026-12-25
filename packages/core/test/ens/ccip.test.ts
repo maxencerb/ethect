@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Option, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import {
   decodeAbiParameters,
@@ -11,6 +10,7 @@ import {
 } from "viem";
 import { type Call, type Hex, Transport } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 import * as Names from "./names.ts";
@@ -309,9 +309,9 @@ describe("the hosts of Ens.layer", () => {
 });
 
 describe("what fetch is told of a lookup", () => {
-  /** A `fetch` whose server answers every request with a redirect, as the platform's handles one. */
+  /** Effect's client over a `fetch` whose server answers every request with a redirect, as the platform's handles one. */
   const redirecting = (asked: Array<RequestInit>) =>
-    Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
+    MockFetch.over(async (_, init = {}) => {
       asked.push(init);
       if (init.redirect === "manual") {
         return new Response(null, { status: 302, headers: { location: "https://b.test/?key=1" } });

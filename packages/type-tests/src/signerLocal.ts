@@ -13,6 +13,7 @@ import {
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 import { Config, Effect, Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const treasury: Address.Address;
@@ -175,6 +176,7 @@ void toBoth(
   Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))).pipe(
     // a node on another chain is a mistake of the program
     Layer.orDie,
+    Layer.provide(FetchHttpClient.layer),
   ),
 );
 // @ts-expect-error a broadcast gives the hash of what it sent

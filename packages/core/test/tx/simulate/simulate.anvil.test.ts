@@ -153,6 +153,7 @@ anvil("Tx.simulate", (it) => {
         { from: bob },
       ).pipe(
         Effect.provide(alone(Transport.http(httpUrl, { batch: {} }))),
+        Effect.provide(FetchHttpClient.layer),
         Effect.provideService(FetchHttpClient.Fetch, recorded),
       );
       // the executor's answer, for an account: it waited for no request more

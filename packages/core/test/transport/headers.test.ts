@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
+import type { HttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
@@ -19,7 +20,7 @@ const node = () => {
 
 const over = (
   url: Transport.Url,
-  server: Layer.Layer<never>,
+  server: Layer.Layer<HttpClient.HttpClient>,
   options?: Transport.HttpOptions,
 ): Layer.Layer<Transport.Transport> =>
   alone(Transport.http(url, options)).pipe(Layer.provide(server));

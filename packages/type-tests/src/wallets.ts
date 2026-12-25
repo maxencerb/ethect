@@ -10,6 +10,7 @@ import {
 } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const provider: Eip1193.Provider;
@@ -61,6 +62,7 @@ export const App = (cookie: string | undefined) =>
         base.pipe(Transport.http("https://base.example")),
       ]),
     ),
+    Layer.provide(FetchHttpClient.layer),
   );
 expectType<
   Same<

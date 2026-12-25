@@ -1,4 +1,5 @@
 import { Effect, Layer, ManagedRuntime, Option, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import { Ens } from "../../src/ens.ts";
 import { Call, Connection, Transport, Wallets } from "../../src/index.ts";
@@ -16,6 +17,7 @@ const Nodes = (urls: Urls) =>
         base.pipe(Transport.http(urls.base)),
       ]),
     ),
+    Layer.provide(FetchHttpClient.layer),
   );
 
 // 2. As long as a request: its visitor. The cookie is the state, and there is no wallet.

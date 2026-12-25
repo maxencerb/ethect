@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect, Layer, Schedule } from "effect";
+import { Socket } from "effect/socket";
 import { Ev, Transport } from "../../src/index.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { Transfer } from "../contract/definitions.ts";
@@ -16,7 +17,7 @@ const droppable = Effect.gen(function* () {
   const node = yield* AnvilNode.AnvilNode;
   const sockets: Array<globalThis.WebSocket> = [];
   let down = false;
-  const constructor = Layer.succeed(Transport.WebSocketConstructor)((url) => {
+  const constructor = Layer.succeed(Socket.WebSocketConstructor)((url) => {
     if (down) throw new Error("the node cannot be reached");
     const socket = new globalThis.WebSocket(url);
     sockets.push(socket);

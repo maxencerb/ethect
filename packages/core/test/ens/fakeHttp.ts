@@ -1,4 +1,5 @@
 import { Effect, type Layer } from "effect";
+import type { HttpClient } from "effect/http";
 import * as MockFetch from "../harness/mockFetch.ts";
 
 /** A request as a server sees it. */
@@ -11,11 +12,11 @@ export interface Asked {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-/** A scripted server, as the `fetch` the lookups ask gateways and metadata with. */
+/** A scripted server, as the client the lookups ask gateways and metadata with. */
 export interface FakeHttp {
   /** Every request received, in order. */
   readonly requests: ReadonlyArray<Asked>;
-  readonly layer: Layer.Layer<never>;
+  readonly layer: Layer.Layer<HttpClient.HttpClient>;
 }
 
 /** A response with a JSON body, which says it is JSON. */

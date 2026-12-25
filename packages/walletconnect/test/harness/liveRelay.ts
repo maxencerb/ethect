@@ -15,7 +15,7 @@
  */
 import { Clock, Effect, Layer, Result } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import { WebSocketConstructor } from "@ethect/core/Transport";
+import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import * as Read from "../../src/protocol/read.ts";
 
@@ -142,7 +142,7 @@ export class LiveRelay {
   }
 
   /** What a program opens its sockets with, to reach this relay. */
-  readonly layer = Layer.succeed(WebSocketConstructor)((url) => {
+  readonly layer = Layer.succeed(Socket.WebSocketConstructor)((url) => {
     const socket = new FakeSocket(this, String(url));
     this.dialed.push(socket.url);
     this.sockets.add(socket);

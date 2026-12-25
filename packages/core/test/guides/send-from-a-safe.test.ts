@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as Service from "../harness/safeService.ts";
 import { alice, nobody } from "../safe/owners.ts";
 
@@ -43,9 +44,7 @@ describe("guides/send-from-a-safe, server.ts", () => {
       // and what the page asks is asked of the server
       const Page = SafeQueue.at("https://example.com/safe").pipe(
         Layer.provide(
-          Layer.succeed(FetchHttpClient.Fetch)((input, init) =>
-            safeQueue(new Request(input as string, init), "the-key"),
-          ),
+          MockFetch.over((input, init) => safeQueue(new Request(input as string, init), "the-key")),
         ),
       );
 
@@ -110,9 +109,7 @@ describe("guides/send-from-a-safe, server.ts", () => {
       );
       const Page = SafeQueue.at("https://example.com/safe").pipe(
         Layer.provide(
-          Layer.succeed(FetchHttpClient.Fetch)((input, init) =>
-            safeQueue(new Request(input as string, init), "the-key"),
-          ),
+          MockFetch.over((input, init) => safeQueue(new Request(input as string, init), "the-key")),
         ),
       );
       const refused = yield* SafeQueue.SafeQueue.use((queue) =>

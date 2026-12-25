@@ -1,9 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { json, serve } from "../call/ccip/gateway.ts";
+import { clients, until } from "../harness/clients.ts";
 import { observed, written } from "../harness/leaks.ts";
 import * as MockFetch from "../harness/mockFetch.ts";
 import { alone } from "../harness/transports.ts";
@@ -50,34 +51,72 @@ const failed = (url: Transport.Url, answer: () => Response) =>
 const to = (location: string) => () =>
   new Response("Moved", { status: 301, headers: { location } });
 
-describe("a node that redirects", () => {
-  it.live.each([301, 302, 307, 308])("is not followed, and names the other host: %s", (status) =>
-    Effect.gen(function* () {
-      const { node, other } = yield* moved(status);
-      const error = yield* sending.pipe(
-        Effect.flip,
-        Effect.provide(alone(Transport.http(`${node.url}/v2`))),
-      );
-      assert.deepInclude(error, {
-        message: `${node.host} redirects to ${other.host}, and is not followed: give the URL it leads to`,
-        // it took the request, and may be the one that passes it on: nobody says that it was not sent
-        reason: { _tag: "HttpStatus", status, body: "" },
-      });
-      assert.notInclude(written(error), "of-the-other");
-      assert.lengthOf(node.requests, 1);
-      assert.lengthOf(other.requests, 0);
-    }).pipe(Effect.scoped),
+describe.each(clients)("a node that redirects, asked with %s", (_, client) => {
+  const over = (url: Transport.Url) =>
+    Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(client)));
+
+  it.live.each([301, 302, 303, 307, 308])(
+    "is not followed, and names the other host: %s",
+    (status) =>
+      Effect.gen(function* () {
+        const { node, other } = yield* moved(status);
+        const error = yield* sending.pipe(Effect.flip, over(`${node.url}/v2`));
+        assert.deepInclude(error, {
+          message: `${node.host} redirects to ${other.host}, and is not followed: give the URL it leads to`,
+          // it took the request, and may be the one that passes it on: nobody says that it was not sent
+          reason: { _tag: "HttpStatus", status, body: "" },
+        });
+        assert.notInclude(written(error), "of-the-other");
+        assert.lengthOf(node.requests, 1);
+        assert.lengthOf(other.requests, 0);
+      }).pipe(Effect.scoped),
   );
 
-  it.live("is followed when RequestInit says so", () =>
+  it.live("is let go: what it writes beside its redirect is not waited for", () =>
+    Effect.gen(function* () {
+      let isClosed = false;
+      const node = yield* serve((_, response) => {
+        response.on("close", () => (isClosed = true));
+        // and it never ends
+        response.writeHead(302, { location: "https://other.test/" }).write("<html>");
+      });
+      const error = yield* sending.pipe(Effect.flip, over(node.url));
+      assert.include(error.message, `${node.host} redirects to other.test, `);
+      yield* until(() => isClosed);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("a node that redirects", () => {
+  const follows = Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" });
+
+  it.live.each([
+    ["around the call", FetchHttpClient.layer, follows],
+    ["beside the client", Layer.merge(FetchHttpClient.layer, follows), Layer.empty],
+    ["to the client", FetchHttpClient.layer.pipe(Layer.provide(follows)), Layer.empty],
+  ] as const)("is followed when the RequestInit given %s says so", ([, client, around]) =>
     Effect.gen(function* () {
       const { node, other } = yield* moved(307);
       const sent = yield* sending.pipe(
-        Effect.provide(alone(Transport.http(`${node.url}/v2`))),
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "follow" }),
+        Effect.provide(alone(Transport.http(`${node.url}/v2`)).pipe(Layer.provide(client))),
+        Effect.provide(around),
       );
       assert.strictEqual(sent, hash);
       assert.include(other.requests[0]!.body, raw);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("is followed by a client that the program made to follow", () =>
+    Effect.gen(function* () {
+      const { node, other } = yield* moved(307);
+      const following = Layer.effect(HttpClient.HttpClient)(
+        Effect.map(HttpClient.HttpClient, HttpClient.followRedirects()),
+      ).pipe(Layer.provide(FetchHttpClient.layer));
+      const sent = yield* sending.pipe(
+        Effect.provide(alone(Transport.http(node.url)).pipe(Layer.provide(following))),
+      );
+      assert.strictEqual(sent, hash);
+      assert.lengthOf(other.requests, 1);
     }).pipe(Effect.scoped),
   );
 
@@ -103,20 +142,6 @@ describe("a node that redirects", () => {
       const { error } = yield* failed("http://node.test/v2", answer);
       assert.include(error.message, message);
     }),
-  );
-
-  it.live("says the same to a client that does not follow", () =>
-    Effect.gen(function* () {
-      const { node, other } = yield* moved(302);
-      const error = yield* sending.pipe(
-        Effect.flip,
-        Effect.provide(alone(Transport.httpClient(node.url))),
-        Effect.provide(FetchHttpClient.layer),
-        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-      );
-      assert.include(error.message, `${node.host} redirects to ${other.host}, `);
-      assert.notInclude(written(error), "of-the-other");
-    }).pipe(Effect.scoped),
   );
 
   it.effect("of a secret URL does not name the other: it may have the key", () =>

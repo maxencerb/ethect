@@ -36,13 +36,25 @@ const Chains = Transport.chains([
   base,
 ]);
 // the chains, and the reader that batches
-expectType<Same<typeof Chains, Layer.Layer<Transport.Chains | Call.Reader>>>();
+// and the HTTP client the program gives, once for all of them
+expectType<
+  Same<typeof Chains, Layer.Layer<Transport.Chains | Call.Reader, never, HttpClient.HttpClient>>
+>();
 // the chains alone, for a program that reads no contract
 const BareChains = Transport.bareChains([mainnet.pipe(Transport.http(keyed)), base]);
-expectType<Same<typeof BareChains, Layer.Layer<Transport.Chains>>>();
+expectType<Same<typeof BareChains, Layer.Layer<Transport.Chains, never, HttpClient.HttpClient>>>();
 // what the transports of the list need is what the layer needs
 const Pushed = Transport.chains([mainnet.pipe(Transport.webSocket("wss://mainnet.example")), base]);
-expectType<Same<typeof Pushed, Layer.Layer<Transport.Chains | Call.Reader>>>();
+expectType<
+  Same<
+    typeof Pushed,
+    Layer.Layer<
+      Transport.Chains | Call.Reader,
+      never,
+      HttpClient.HttpClient | Socket.WebSocketConstructor
+    >
+  >
+>();
 // @ts-expect-error a transport alone is on no chain: it is piped into one
 Transport.chains([Transport.http("https://mainnet.example")]);
 // @ts-expect-error the list replaced the record of transports by chain id
@@ -101,21 +113,34 @@ expectType<Same<keyof Transport.Subscriptions["Service"], "subscribe" | "opened"
 // --- an application on one chain --------------------------------------------------------------
 const One = Transport.layer(base.pipe(Transport.http("https://base.example")));
 expectType<
-  Same<typeof One, Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain>>
+  Same<
+    typeof One,
+    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+  >
 >();
 expectType<Same<ReturnType<typeof Transport.layer<Chain.Chain>>, typeof One>>();
 // the transport alone, without the reader
 const Lean = Transport.bare(base.pipe(Transport.http("https://base.example")));
-expectType<Same<typeof Lean, Layer.Layer<Transport.Transport, Transport.UnknownChain>>>();
+expectType<
+  Same<typeof Lean, Layer.Layer<Transport.Transport, Transport.UnknownChain, HttpClient.HttpClient>>
+>();
 expectType<Same<ReturnType<typeof Transport.bare<Chain.Chain>>, typeof Lean>>();
 // it is a transport: the program says no chain
+void Effect.runPromise(
+  read.pipe(Effect.provide(Transport.layer(anvil)), Effect.provide(FetchHttpClient.layer)),
+);
+// @ts-expect-error a node over HTTP is asked with the client the program gives
 void Effect.runPromise(read.pipe(Effect.provide(Transport.layer(anvil))));
 // a transport that pushes still does
 const Live = Transport.layer(base.pipe(Transport.webSocket("wss://base.example")));
 expectType<
   Same<
     typeof Live,
-    Layer.Layer<Transport.Transport | Transport.Subscriptions | Call.Reader, Transport.UnknownChain>
+    Layer.Layer<
+      Transport.Transport | Transport.Subscriptions | Call.Reader,
+      Transport.UnknownChain,
+      Socket.WebSocketConstructor
+    >
   >
 >();
 // @ts-expect-error a transport alone is no layer: nothing says its chain
@@ -143,19 +168,28 @@ expectType<
 >();
 // a chain with its transport is still that chain
 const connected = mine.pipe(Transport.http("https://rpc.mine.example"));
-expectType<Same<typeof connected, Transport.Connected>>();
+expectType<Same<typeof connected, Transport.Connected<HttpClient.HttpClient>>>();
 expectType<Same<typeof connected.id, number>>();
 // and no longer a chain alone: a list tells the two apart, and keeps what each transport needs
 expectType<Same<typeof connected extends Chain.Chain ? true : false, false>>();
 expectType<Same<typeof connected extends Chain.Any ? true : false, true>>();
 const list = [mine, base.pipe(Transport.webSocket("wss://base.example"))];
 const Listed = Transport.chains(list);
-expectType<Same<typeof Listed, Layer.Layer<Transport.Chains | Call.Reader>>>();
+expectType<
+  Same<
+    typeof Listed,
+    Layer.Layer<
+      Transport.Chains | Call.Reader,
+      never,
+      HttpClient.HttpClient | Socket.WebSocketConstructor
+    >
+  >
+>();
 const Measured = Transport.chains(list.map(Transport.measured));
 expectType<Same<typeof Measured, typeof Listed>>();
 // a service that is missing is a compile error: an HTTP client alone leaves the socket wanted
 const Asking = Transport.chains([
-  mine.pipe(Transport.httpClient("https://rpc.mine.example")),
+  mine.pipe(Transport.http("https://rpc.mine.example")),
   base.pipe(Transport.ipc()),
 ]);
 expectType<

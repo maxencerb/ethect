@@ -1,11 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Option } from "effect";
 import { afterEach, vi } from "vite-plus/test";
 import { createPublicClient, custom, encodeAbiParameters, RpcRequestError } from "viem";
 import { parseAvatarRecord } from "viem/ens";
 import type { Address, Call } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as FakeHttp from "./fakeHttp.ts";
 import * as Names from "./names.ts";
 
@@ -330,7 +330,7 @@ describe("an avatar record that names a token", () => {
   it.effect("follows a redirect to the metadata, with no cookie, unless hosts are named", () =>
     Effect.gen(function* () {
       const asked: Array<RequestInit> = [];
-      const fetch = Layer.succeed(FetchHttpClient.Fetch)(async (_, init = {}) => {
+      const layer = MockFetch.over(async (_, init = {}) => {
         asked.push(init);
         if (init.redirect === "manual") return new Response(null, { status: 302 });
         return new Response(json({ image: PNG }).body);
@@ -342,10 +342,10 @@ describe("an avatar record that names a token", () => {
             Names.make({
               answer: (_, index) =>
                 index === 0 ? Names.resolved(text(erc721)) : text("ar://rgW4h3ff/42.json"),
+              http: { layer },
               ...(hosts && { hosts }),
             }).layer,
           ),
-          Effect.provide(fetch),
         );
       assert.deepStrictEqual(yield* avatar(), Option.some(PNG));
       assert.deepStrictEqual(yield* avatar(["arweave.net"]), Option.none());

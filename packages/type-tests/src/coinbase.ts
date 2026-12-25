@@ -13,6 +13,7 @@ import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
 import { TestCoinbase, type TestWallet } from "@ethect/core/testing";
 import { Effect, Layer, type Option, type Scope, type Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
+import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 const metadata = { name: "Test dapp", icons: ["https://example.com/icon.png"] };
@@ -47,6 +48,7 @@ export const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all([Wallets.browser, CoinbaseWallet.wallets])),
   Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
+  Layer.provide(FetchHttpClient.layer),
 );
 // nothing is left to give, and only the node can fail
 expectType<Same<Layer.Services<typeof App>, never>>();
@@ -57,7 +59,7 @@ export const everything = CoinbaseWallet.layer({
   chains: [base],
   url: "https://keys.example.com/connect",
   loadTimeout: "10 seconds",
-});
+}).pipe(Layer.provide(FetchHttpClient.layer));
 
 export const renamed = CoinbaseWallet.wallets.pipe(
   Wallets.map((wallet) => ({ ...wallet, name: "Passkey wallet" })),

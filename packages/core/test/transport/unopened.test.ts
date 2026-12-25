@@ -1,8 +1,10 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { NodeSocket } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, Schedule } from "effect";
 import { TestClock } from "effect/testing";
+import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { alone } from "../harness/transports.ts";
@@ -29,7 +31,7 @@ const failingTwice = (
       this.readyState = 3;
     }
   }
-  const given = Layer.succeed(Transport.WebSocketConstructor)(
+  const given = Layer.succeed(Socket.WebSocketConstructor)(
     () => new Failing() as unknown as WebSocket,
   );
   return Effect.all([Effect.flip(Eth.chainId()), Effect.flip(Eth.chainId())]).pipe(
@@ -42,7 +44,7 @@ const failing = (fail: (socket: EventTarget) => void) =>
 
 it.effect("a WebSocket goes to the address a `URL` holds, as to a text", () => {
   const seen: Array<string | URL> = [];
-  const given = Layer.succeed(Transport.WebSocketConstructor)((url) => {
+  const given = Layer.succeed(Socket.WebSocketConstructor)((url) => {
     seen.push(url);
     throw new Error("no socket");
   });
@@ -132,7 +134,9 @@ describe("a WebSocket that closes", () => {
 });
 
 describe("a WebSocket URL with a user and a password", () => {
-  it.live("sends them, and does not write them", () =>
+  const authorization = `Basic ${btoa("me:p@ssword")}`;
+
+  it.live("sends them where the constructor takes headers, and does not write them", () =>
     Effect.gen(function* () {
       const heard: Array<string | undefined> = [];
       const server = yield* Effect.acquireRelease(
@@ -147,13 +151,59 @@ describe("a WebSocket URL with a user and a password", () => {
         (server) => Effect.sync(() => server.close()),
       );
       const { port } = server.address() as AddressInfo;
+      const over = alone(Transport.webSocket(`ws://me:p%40ssword@127.0.0.1:${port}/rpc`));
       const error = yield* Eth.chainId().pipe(
         Effect.flip,
-        Effect.provide(alone(Transport.webSocket(`ws://me:p%40ssword@127.0.0.1:${port}/rpc`))),
+        Effect.provide(over.pipe(Layer.provide(NodeSocket.layerWebSocketConstructor))),
       );
-      assert.strictEqual(heard[0], `Basic ${btoa("me:p@ssword")}`);
+      assert.strictEqual(heard[0], authorization);
       assert.include(message(error), `127.0.0.1:${port} cannot be reached`);
       assert.notInclude(message(error), "ssword");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    ["that takes no headers has the URL as it is", true],
+    ["that takes them has the URL as it is, too", false],
+  ] as const)("a constructor %s", ([, isThrowing]) =>
+    Effect.gen(function* () {
+      const url = "wss://me:p%40ssword@node.test/rpc";
+      const asked: Array<unknown> = [];
+      const given = Layer.succeed(Socket.WebSocketConstructor)((at, options) => {
+        asked.push([at, options]);
+        // as the `WebSocket` of a browser does: this is no list of protocols
+        if (isThrowing && options !== undefined) throw new TypeError("not an iterable");
+        const socket = new EventTarget();
+        queueMicrotask(() => socket.dispatchEvent(new Event("error")));
+        return Object.assign(socket, { close: () => {}, readyState: 0 }) as unknown as WebSocket;
+      });
+      const error = yield* Eth.chainId().pipe(
+        Effect.flip,
+        Effect.provide(
+          alone(Transport.webSocket(url, { reconnect: Schedule.recurs(0) })).pipe(
+            Layer.provide(given),
+          ),
+        ),
+      );
+      assert.include(message(error), "node.test cannot be reached");
+      assert.deepStrictEqual(asked.slice(0, isThrowing ? 2 : 1), [
+        [url, { headers: { authorization } }],
+        ...(isThrowing ? [[url, undefined]] : []),
+      ]);
+    }),
+  );
+
+  it.effect("a URL with neither is given with no headers", () =>
+    Effect.gen(function* () {
+      const asked: Array<unknown> = [];
+      const given = Layer.succeed(Socket.WebSocketConstructor)((_, options) => {
+        asked.push(options);
+        throw new Error("no socket");
+      });
+      yield* Effect.flip(Eth.chainId()).pipe(
+        Effect.provide(alone(Transport.webSocket("wss://node.test")).pipe(Layer.provide(given))),
+      );
+      assert.isUndefined(asked[0]);
     }),
   );
 });

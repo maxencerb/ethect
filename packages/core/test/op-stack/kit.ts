@@ -10,6 +10,7 @@
 import { assert, it } from "@effect/vitest";
 import { readFileSync } from "node:fs";
 import { Effect, Layer, type Scope } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet, optimism } from "../../src/chains.ts";
 import { type Address, Block, Call, type Hex, Signer, Transport, Tx } from "../../src/index.ts";
 import { MintableErc20, Withdrawal } from "../../src/op-stack.ts";
@@ -120,7 +121,7 @@ const Recorded = Layer.unwrap(
       base.pipe(replayed(read<Answers>("base"))),
       optimism.pipe(replayed(read<Answers>("optimism"))),
     ]);
-    return Layer.merge(chains, as(alice));
+    return Layer.merge(chains, as(alice)).pipe(Layer.provide(FetchHttpClient.layer));
   }),
 );
 
@@ -135,7 +136,7 @@ const Local = Layer.unwrap(
       { concurrency: "unbounded" },
     );
     const chains = Transport.chains([mainnet.pipe(l1), base.pipe(l2)]);
-    return Layer.merge(chains, as(alice));
+    return Layer.merge(chains, as(alice)).pipe(Layer.provide(FetchHttpClient.layer));
   }),
 );
 

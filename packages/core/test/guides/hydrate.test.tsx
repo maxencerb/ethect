@@ -11,6 +11,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Window } from "happy-dom";
 import { StrictMode, useEffect, useState } from "react";
 import { renderToString } from "react-dom/server";
@@ -86,7 +87,9 @@ const accountIn = (url: string) =>
 
 // --- `render.tsx` ------------------------------------------------------------------------------
 
-const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")));
+const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL"))).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const page = (url: string) =>
   Effect.gen(function* () {
@@ -182,7 +185,11 @@ const mounted = (mount: () => { readonly unmount: () => void }) =>
 /** What `browser.tsx` does as it loads. Gives what React reported, and every text it showed. */
 const loaded = Effect.fnUntraced(function* (contract = token) {
   const { node, over } = machine(contract);
-  const runtime = yield* over(Transport.layer(mainnet.pipe(Transport.http(PUBLIC))));
+  const runtime = yield* over(
+    Transport.layer(mainnet.pipe(Transport.http(PUBLIC))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  );
   // It reads what the page is as it loads: `window` is there first.
   const { createRoot, hydrateRoot } = yield* Effect.promise(() => import("react-dom/client"));
   const reported: Array<unknown> = [];
@@ -433,6 +440,7 @@ const card = Effect.fnUntraced(function* (accounts: ReadonlyArray<Address.Addres
     Connection.layer({ initial: Connection.fromCookie(cookies) }).pipe(
       Layer.provideMerge(Wallets.of([wallet])),
       Layer.provideMerge(Transport.layer(mainnet.pipe(Transport.http(PUBLIC)))),
+      Layer.provide(FetchHttpClient.layer),
     ),
   );
   const memories = yield* Effect.promise(() => runtime.context());

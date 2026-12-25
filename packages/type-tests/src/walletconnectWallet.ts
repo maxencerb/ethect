@@ -8,6 +8,7 @@ import * as Entry from "@ethect/walletconnect/wallet";
 import * as Alone from "@ethect/walletconnect/wallet/Wallet";
 import { Context, type DateTime, Effect, Layer, type Redacted, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
+import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 expectType<Same<keyof typeof Entry, "Wallet">>();
@@ -162,6 +163,7 @@ export const robot = Wallet.unattended({ chains: [mainnet, base] });
 expectType<Same<typeof robot, Effect.Effect<never, never, Needs>>>();
 export const running = robot.pipe(
   Effect.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
+  Effect.provide(FetchHttpClient.layer),
   Effect.provide(Live),
 );
 
