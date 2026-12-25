@@ -65,7 +65,7 @@ the clock: the call is then the same after a reload.
 ```ts title="swap.ts"
 import { type Address, Fn, Tx } from "@ethect/core";
 
-const swap = Fn.make("function swap(uint256 amount, uint256 deadline)");
+const swap = Fn.parse("function swap(uint256 amount, uint256 deadline)");
 
 interface Order {
   readonly id: string;
@@ -242,8 +242,10 @@ export const resume = Effect.fnUntraced(function* (
 ) {
   const isSigned = ({ kept }: Payout) => kept.includes('"Sent"');
   const others = begun.filter((payout) => !isSigned(payout));
-  for (const payout of [...begun.filter(isSigned), ...others]) {
-    yield* pay(usdc, payout);
+  for (const payouts of [begun.filter(isSigned), others]) {
+    yield* Effect.forEach(payouts, (payout) => pay(usdc, payout), {
+      concurrency: "unbounded",
+    });
   }
 });
 ```
