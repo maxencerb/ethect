@@ -43,9 +43,8 @@
  *
  * Requires the packages to be built first (`vp run -r build` at the repo root): each resolves
  * through its dist/ types. The compiler is TypeScript 7, the one the library itself is
- * checked with (the `typescript-7` alias: the plain `typescript` of this app is version 6, which
- * `astro check` needs). Run via `bun run check:snippets` or `vp run @ethect/docs#check:snippets`
- * (plain Node, no Vite+ needed).
+ * checked with. Run via `bun run check:snippets` or `vp run @ethect/docs#check:snippets` (plain
+ * Node, no Vite+ needed).
  */
 
 import { spawnSync } from "node:child_process";
@@ -339,7 +338,7 @@ console.log(
 // The workspace's TypeScript 7, run on the current Node (no package-manager executor needed).
 // Its `exports` map only opens `package.json`, so the binary is found next to it.
 const tscBin = join(
-  dirname(fileURLToPath(import.meta.resolve("typescript-7/package.json"))),
+  dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))),
   "bin/tsc",
 );
 const tsc = spawnSync(

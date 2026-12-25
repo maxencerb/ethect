@@ -38,7 +38,7 @@ export default defineConfig({
         rules: { "typescript/no-meaningless-void-operator": "off" },
       },
     ],
-    // The docs app is an Astro site: `astro check` types it (`vp run @ethect/docs#typecheck`).
+    // The docs app is an Astro site: `vp run @ethect/docs#typecheck` types it, `.astro` files too.
     // The fixtures of `packages/type-tests` use the built package, which does not exist before
     // a build: `vp run typecheck:checkers` checks them, under every type checker.
     // The bench reads the built package too: `vp run @ethect/bench#typecheck` types it after a build.

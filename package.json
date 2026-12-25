@@ -65,15 +65,15 @@
     "entry-point-0.9": "npm:@account-abstraction/contracts@0.9.0-rc.1",
     "happy-dom": "^21.0.4",
     "micro-eth-signer": "^0.21.0",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "viem": "^2.58.8",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
     "vite-plus": "1.12.0"
   },
   "catalogs": {
     "docs": {
-      "@astrojs/check": "^0.9.10",
       "@astrojs/starlight": "^0.43.4",
+      "@astrojs/ts-content-mapper": "^0.2.1",
       "@expressive-code/plugin-collapsible-sections": "^0.44.4",
       "@types/react": "^19.3.3",
       "astro": "^7.5.3",
@@ -81,9 +81,7 @@
       "cf": "^1.4.0",
       "react": "^19.3.1",
       "satteri": "^0.10.3",
-      "starlight-links-validator": "^0.27.2",
-      "typescript": "^6.0.3",
-      "typescript-7": "npm:typescript@^7.0.2"
+      "starlight-links-validator": "^0.27.2"
     },
     "examples": {
       "@effect/sql-sqlite-node": "4.2.1",

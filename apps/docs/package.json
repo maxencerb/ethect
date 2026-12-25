@@ -11,7 +11,7 @@
     "dev": "astro dev",
     "format:code": "node scripts/format-code.ts",
     "preview": "astro preview",
-    "typecheck": "astro check"
+    "typecheck": "astro sync && tsc --noEmit --runExternalCode"
   },
   "dependencies": {
     "@astrojs/starlight": "catalog:docs",
@@ -21,7 +21,7 @@
     "starlight-links-validator": "catalog:docs"
   },
   "devDependencies": {
-    "@astrojs/check": "catalog:docs",
+    "@astrojs/ts-content-mapper": "catalog:docs",
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
     "@ethect/core": "workspace:*",
@@ -36,8 +36,7 @@
     "micro-eth-signer": "catalog:",
     "react": "catalog:docs",
     "react-dom": "catalog:examples",
-    "typescript": "catalog:docs",
-    "typescript-7": "catalog:docs",
+    "typescript": "catalog:",
     "viem": "catalog:"
   }
 }
