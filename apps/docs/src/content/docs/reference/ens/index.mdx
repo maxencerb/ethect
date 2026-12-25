@@ -103,6 +103,7 @@ refused. Every lookup that takes a name normalises it before it is hashed, by th
 | an emoji with the selector that asks for one | the same emoji, without the selector |
 | `vitаlik.eth`, with a Cyrillic `а` | refused: `illegal mixture: Latin + Cyrillic "а" {430}` |
 | `a_b.eth` | refused: `underscore allowed only at start` |
+| `alice.`, as it is while somebody types | refused: a part of it is missing |
 
 - **The rules are ported**, not a dependency: the algorithm of the reference implementation,
   `@adraffy/ens-normalize`, with its tables for Unicode 17. It passes the 38,613 names of the

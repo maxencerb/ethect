@@ -57,6 +57,15 @@ const NO_NAME = "Not a valid name: 64 hex digits, which may be a private key. No
  */
 const ADDRESS = /^(?:0x[^.]*|[0-9a-f]{40,})$/i;
 
+/**
+ * A name with nothing before or after one of its dots, as each is while it is typed. It is answered
+ * before `normalize` is asked, which reads its tables to say so.
+ */
+const UNFINISHED = /^\.|\.\.|\.$/;
+
+const MISSING =
+  "Not a valid name: a part of it is missing, before or after a dot. A name reads as alice.eth";
+
 /** What is wrong with an address typed where a name goes, as `Address.make` says it. */
 const noName = (typed: string): string =>
   Result.match(Address.makeResult(typed), {
@@ -71,6 +80,7 @@ const noName = (typed: string): string =>
  * who mistyped one would read that the name is fine.
  */
 const spelled = (name: string): Result.Result<string, EnsError> => {
+  if (UNFINISHED.test(name)) return Result.fail(invalidName(MISSING));
   const normal = normalize(name);
   // full width letters are normalised to those of an address
   const read = Result.getOrElse(normal, () => name);
