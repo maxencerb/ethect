@@ -15,7 +15,8 @@
  *                                                   deep                                → dropped
  *                                                   and less than that                  → pending
  *                                                   nobody says                         → below
- *                                                   (the next look starts where this one ended)
+ *                                                   (the next look is for the same blocks, and
+ *                                                   those that came since)
  *                                                   the node did not answer, and the bundler
  *                                                   does not know it either: nobody can say
  *                                                                                       → the failure
@@ -298,12 +299,7 @@ export const statusOf: (
           break;
         case "open":
           unread = fate.unread;
-          if (flight !== undefined) flight.since = fate.seen ?? flight.since;
-          else {
-            const { nonce, deploys } = looked;
-            const { seen: since } = fate;
-            Bounded.set(others, hash, since === undefined ? looked : { nonce, deploys, since });
-          }
+          if (flight === undefined) Bounded.set(others, hash, { ...looked, ...fate.next });
       }
     }
     if (found !== undefined) return told(found);

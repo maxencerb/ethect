@@ -702,28 +702,42 @@ anvil("A payment is made once", (it) => {
     }).pipe(Effect.provide(Manual));
   const nowhere = `0x${"ab".repeat(32)}` as Hash.Hash;
 
-  /** A payment that ran, a bundler that forgot it, and what the node answers to `eth_getLogs`. */
-  const forgotten = Effect.fnUntraced(function* (says: {
-    logs?: Effect.Effect<never, Transport.Error> | undefined;
-  }) {
+  /** What a node answers to `eth_getLogs` at a look, from so many blocks below: what it has, or this. */
+  type Logs = (look: number, blocks: bigint) => Effect.Effect<unknown, Transport.Error> | undefined;
+
+  /**
+   * A payment that ran `depth` blocks ago, a bundler that forgot it, and the logs of the node. The
+   * page is opened again with what `stored` makes of the handle.
+   */
+  const forgotten = Effect.fnUntraced(function* (
+    logs: Logs = () => undefined,
+    depth = 0,
+    stored: (handle: Tx.Handle) => Tx.Handle = (handle) => handle,
+  ) {
     const { token } = yield* setup;
     let isForgotten = false;
+    let look = 0;
     const forgetting = between(
       (request) => (method, params) =>
         isForgotten && method.startsWith("eth_getUserOperation")
           ? Effect.succeed(null)
           : request(method, params),
     );
-    const refusing = betweenNode(
-      (request) => (method, params) =>
-        (method === "eth_getLogs" ? says.logs : undefined) ?? request(method, params),
-    );
+    const refusing = betweenNode((request) => (method, params) => {
+      if (method !== "eth_getLogs" || !isForgotten) return request(method, params);
+      const [{ fromBlock }] = params as unknown as [{ fromBlock: string }];
+      return Effect.flatMap(
+        request("eth_blockNumber", []),
+        (head) => logs(look, BigInt(head as string) - BigInt(fromBlock)) ?? request(method, params),
+      );
+    });
     const clock = aheadOfTime();
     /** What ten minutes of looks at it say, each once. */
     const looks = (pending: Tx.Pending) =>
       Effect.gen(function* () {
         const said = new Set<string>();
-        for (const _ of Array(20)) {
+        for (const index of Array(20).keys()) {
+          look = index + 1;
           const one = yield* Effect.result(clock.provide(lookAt(pending)));
           said.add(
             Result.isSuccess(one)
@@ -737,20 +751,79 @@ anvil("A payment is made once", (it) => {
     return yield* Effect.gen(function* () {
       const { pending } = yield* waiting(token);
       yield* bundled;
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      yield* Anvil.mine(depth);
       isForgotten = true;
+      assert(pending._tag === "Handle");
       return {
         inSession: yield* looks(pending),
-        opened: yield* looks(pending).pipe(Effect.provide(Mine())),
+        opened: yield* looks(stored(pending)).pipe(Effect.provide(Mine())),
       };
     }).pipe(Effect.provide(Mine()), forgetting, refusing);
   });
 
   it.effect("and not when its page is opened again, and the bundler has forgotten it", () =>
     Effect.gen(function* () {
-      const { inSession, opened } = yield* forgotten({});
+      const { inSession, opened } = yield* forgotten();
       assert.deepStrictEqual([inSession, opened], [["included"], ["included"]]);
     }).pipe(Effect.provide(Manual)),
   );
+
+  it.effect("nor with a text that has its hash alone, as those of before", () =>
+    Effect.gen(function* () {
+      const { opened } = yield* forgotten(undefined, 500, ({ kind, id, from, chainId }) => ({
+        _tag: "Handle",
+        kind,
+        id,
+        from,
+        chainId,
+      }));
+      assert.deepStrictEqual(opened, ["included"]);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  for (const [what, depth, first, logs] of [
+    ["the node has no logs yet at the first look", 500, "pending", (look) => look === 1 && []],
+    ["the same, in one session, 100 blocks later", 100, "pending", (look) => look === 1 && []],
+    [
+      "the first look for its logs takes too long",
+      500,
+      "Unknown",
+      (look, blocks) => look === 1 && blocks > 100n && [-32000, "query timeout exceeded"],
+    ],
+    [
+      "the node is a block behind at the first look",
+      500,
+      "Unknown",
+      (look, blocks) => look === 1 && blocks > 100n && [-32000, "header not found"],
+    ],
+    [
+      "the node takes no question about logs for two minutes",
+      500,
+      "pending",
+      (look) => look <= 5 && [-32600, "eth_getLogs is not for you"],
+    ],
+  ] as ReadonlyArray<
+    readonly [
+      string,
+      number,
+      string,
+      (look: number, blocks: bigint) => false | readonly [] | readonly [number, string],
+    ]
+  >) {
+    it.effect(`and not when ${what}: it is found once the node is well`, () =>
+      Effect.gen(function* () {
+        const { inSession, opened } = yield* forgotten((look, blocks) => {
+          const said = logs(look, blocks);
+          if (said === false) return undefined;
+          return said.length === 0 ? Effect.succeed([]) : answered(...said);
+        }, depth);
+        assert.strictEqual(inSession.at(-1), "included");
+        assert.strictEqual(opened.at(-1), "included");
+        assert.isTrue(opened[0]!.startsWith(first), opened[0]);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
 
   for (const [what, logs] of [
     ["has too many requests: HTTP 429", httpStatus(429)],
@@ -760,7 +833,7 @@ anvil("A payment is made once", (it) => {
   ] as const) {
     it.effect(`and not because the node ${what}: each look fails, and says at what`, () =>
       Effect.gen(function* () {
-        const { inSession, opened } = yield* forgotten({ logs });
+        const { inSession, opened } = yield* forgotten(() => logs);
         for (const [said, ...others] of [inSession, opened]) {
           assert.match(said!, /^Unknown: .* 0x[0-9a-f]{64}, and .*: eth_getLogs failed with "/);
           assert.deepStrictEqual(others, []);
@@ -772,7 +845,7 @@ anvil("A payment is made once", (it) => {
   it.effect("and is lost when the node never says it, with what it refuses", () =>
     Effect.gen(function* () {
       const refused = answered(-32600, "eth_getLogs is limited to a range of 10 blocks");
-      const { inSession, opened } = yield* forgotten({ logs: refused });
+      const { inSession, opened } = yield* forgotten(() => refused);
       for (const [first, second, ...others] of [inSession, opened]) {
         assert.strictEqual(first, "pending");
         assert.match(second!, /^UnknownBatch: .*: eth_getLogs failed with "eth_getLogs is limited/);
@@ -1442,7 +1515,7 @@ anvil("An operation is dropped when the chain proves it", (it) => {
     }).pipe(Effect.provide(TestBundler.layer())),
   );
 
-  it.effect("and each look starts where the last one ended, 64 blocks below", () =>
+  it.effect("and each look is from 64 blocks below where it was given: its logs may be late", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
       const node = yield* Transport.Transport;
@@ -1467,13 +1540,11 @@ anvil("An operation is dropped when the chain proves it", (it) => {
         const pending = yield* Tx.submit(Token(token).transfer(bob, 4n));
         // used by hand: no event ever says by whom
         yield* incrementNonce(me);
-        const heads: Array<bigint> = [];
         for (let look = 0; look < 3; look++) {
           yield* node.request("anvil_mine", ["0xc8"]);
-          heads.push(yield* head);
           assert.strictEqual(yield* statusOf(pending), "pending");
         }
-        assert.deepStrictEqual(from, [given - 64n, heads[0]! - 64n, heads[1]! - 64n]);
+        assert.deepStrictEqual(from, Array(3).fill(given - 64n));
       }).pipe(Effect.provide(Mine()), looking);
     }).pipe(Effect.provide(Manual)),
   );

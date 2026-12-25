@@ -40,8 +40,8 @@ export interface Lane {
 export interface Flight extends Pick<Given, "deploys"> {
   readonly nonce: bigint;
   readonly lane: Lane;
-  /** Where the next look for it starts: the block it was given at, then the last one looked at. */
-  since: bigint;
+  /** The block it was given at. */
+  readonly since: bigint;
 }
 
 type Asked<A> = Effect.Effect<A, AbiError | Error, Transport>;
