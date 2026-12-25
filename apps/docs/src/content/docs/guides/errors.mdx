@@ -353,7 +353,7 @@ const widened = (calls: ReadonlyArray<Call.Call<unknown, unknown>>) =>
 | `WithdrawalNoGame` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/) | No claim on Ethereum agrees with your node of the L2 yet |
 | `WithdrawalUndone` | [`Withdrawal.prove`](/reference/op-stack/withdrawal/prove/#when-the-l2-took-it-back) | The L2 took the withdrawal back. Start it again |
 | `WithdrawalUnsupported` | [`Withdrawal.status`](/reference/op-stack/withdrawal/status/) | The portal of the chain is older than version 4 |
-| `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization. `reason` says why |
+| `DelegationSkipped` | [`Delegation.check`](/reference/delegation/check/#skipped) | The chain would pass over an authorization, or it is for another contract. `reason` says why |
 | `BlobError` | [`Blob`](/reference/blob/#failures) | A blob that cannot be written, proven or found. `reason` says which |
 | `InvalidAddressError` | `Address.make`, `Address.fromCreate` | The text is not an address, its checksum is wrong, or a nonce is none. `reason` says which |
 | `InvalidHexError` | `Hex.toBytes`, `Hex.toUtf8`, `Hash.keccak256Hex`, `Address.fromCreate2` | The text is not hex, its bytes are no text, or a salt is not 32 bytes |

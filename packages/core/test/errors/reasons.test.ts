@@ -127,7 +127,7 @@ failure<Tx.Unsupported>(
 );
 failure<Delegation.Skipped>(
   (reason) => new Delegation.Skipped({ reason, message }),
-  { Chain: bare, Nonce: bare, Code: bare, Signature: bare },
+  { Chain: bare, Nonce: bare, Code: bare, Delegate: bare, Signature: bare },
   Err.schema(Delegation.Skipped),
 );
 failure<Safe.Error>(

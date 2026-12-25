@@ -14,7 +14,7 @@ import {
   Transport,
   Tx,
 } from "../../src/index.ts";
-import { Anvil, type Authorization, Eth } from "../../src/rpc.ts";
+import { Anvil, Eth } from "../../src/rpc.ts";
 import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import { Failed, Probe } from "../contract/definitions.ts";
 import { ok } from "../crypto/keys.ts";
@@ -399,8 +399,8 @@ anvil("an account that delegates in the transaction of another", (it) => {
   it.effect("what the chain would pass over is said before it is sent", () =>
     Effect.gen(function* () {
       yield* deployed;
-      const skipped = (authorization: Authorization.Authorization) =>
-        Effect.map(Effect.flip(Delegation.check(authorization)), (error) => {
+      const skipped = (...given: Parameters<typeof Delegation.check>) =>
+        Effect.map(Effect.flip(Delegation.check(...given)), (error) => {
           assert.strictEqual(error._tag, "DelegationSkipped");
           return error._tag === "DelegationSkipped"
             ? { reason: error.reason, authority: error.authority, message: error.message }
@@ -428,6 +428,18 @@ anvil("an account that delegates in the transaction of another", (it) => {
       const late = yield* skipped(yield* signedByBob(simple7702.address, { nonce: 4 }));
       assert.strictEqual(late?.reason._tag, "Nonce");
       assert.match(late!.message, /signed for the nonce 4, and 0x[0-9a-f]{40} is at 0/);
+
+      // whoever signs chooses the contract, and the one who pays says which
+      const { address } = simple7702;
+      assert.strictEqual(yield* Delegation.check(good, { delegate: address }), bob.address);
+      const other = yield* skipped(good, { delegate: basic.address }).pipe(counter.provide);
+      assert.deepStrictEqual([other?.reason._tag, other?.authority], ["Delegate", bob.address]);
+      assert.include(other!.message, `for the contract ${address}, and not for ${basic.address}`);
+      assert.deepStrictEqual(counter.requests, []);
+      const revoke = yield* signedByBob(Address.zero);
+      assert.strictEqual((yield* skipped(revoke, { delegate: address }))?.reason._tag, "Delegate");
+      const { zero } = Address;
+      assert.strictEqual(yield* Delegation.check(revoke, { delegate: zero }), bob.address);
 
       // one for every chain is taken here
       const every = yield* signedByBob(simple7702.address, { everyChain: true });
