@@ -12,7 +12,7 @@ import {
 import type * as Fiber from "effect/Fiber";
 import type { Http } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { type Answered, asking, inSpan, leadsTo } from "../internal/fetch.ts";
+import { type Answered, asking, inSpan, leadsTo, notFollowed } from "../internal/fetch.ts";
 import type * as Chain from "../chain/Chain.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Connector, located } from "./connector.ts";
@@ -153,8 +153,6 @@ export const over = <R>(
       const seal = sealing(url, options.headers);
       const name = named(url);
       // the key of a secret URL may be in the host it leads to
-      const to = (elsewhere: string) =>
-        elsewhere === "" || Redacted.isRedacted(url) ? "" : ` to ${elsewhere}`;
       let nextId = 0;
 
       // Sends a request and returns what came back as JSON, with the failure of whatever in it
@@ -192,7 +190,7 @@ export const over = <R>(
                     message:
                       elsewhere === undefined
                         ? `${name} answered with HTTP status ${status}`
-                        : `${name} redirects${to(elsewhere)}, and is not followed: give the URL it leads to`,
+                        : `${name} ${notFollowed(elsewhere, Redacted.isRedacted(url))}`,
                   }),
             ),
           ));

@@ -38,6 +38,10 @@ export const leadsTo = (
   }
 };
 
+/** What a node the program named did, when it redirects. The host is not said of a secret URL. */
+export const notFollowed = (elsewhere: string, isSecret: boolean): string =>
+  `redirects${elsewhere === "" || isSecret ? "" : ` to ${elsewhere}`}, and is not followed: give the URL it leads to`;
+
 /**
  * A request in a span of its own, named by its method. Its attributes say where it goes, and never
  * the URL, which may hold a key. `span` is what the trace headers name, where there are any. There

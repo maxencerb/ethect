@@ -12,6 +12,8 @@ What breaks: a node behind a 307 or a 308. Give the URL it leads to, or follow i
 Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" });
 ```
 
+The node of `Blob.beacon` is not followed either: its URL often holds a key.
+
 The gateways of offchain names and lookups were never followed. The failure names the host now, in
 place of "it cannot be reached, or it answered with a redirect". They are asked with
 `redirect: "manual"`, and no more with `"error"`, which
