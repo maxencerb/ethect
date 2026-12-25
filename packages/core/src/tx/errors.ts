@@ -1,5 +1,5 @@
 import { Data, Predicate, type Schema } from "effect";
-import { callOf, hint, inWords, isDeployment, unread } from "../contract/internal/asked.ts";
+import { callOf, hint, inWords, unread } from "../contract/internal/asked.ts";
 import { inLine } from "../contract/internal/text.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -166,16 +166,14 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
       return `${which} reverted: it ran out of gas. Send it with more: its \`gas\`, or \`Tx.GasMargin\``;
     }
     const who = this.cause?._tag === "TransportError" ? "no answer" : "the node said";
-    const said = this.cause === undefined ? "" : ` (${who}: ${inLine(this.cause.message)})`;
+    const { cause, reason } = this;
+    const isEmpty =
+      Predicate.isTagged(reason, "RevertUnknown") && (reason as Revert.Unknown).data === "0x";
+    // what the node says of it comes first: it ran out of gas, or met an opcode it does not have
+    const said =
+      cause !== undefined ? ` (${who}: ${inLine(cause.message)})` : isEmpty ? hint(this) : "";
     const from = Beside.isNobody(this) ? " (simulated from the zero address: give `from`)" : "";
-    const { reason } = this;
-    const isSilent =
-      this.cause === undefined &&
-      Predicate.isTagged(reason, "RevertUnknown") &&
-      (reason as Revert.Unknown).data === "0x";
-    // the bytecode is the first thing to look at, when it is a deployment
-    const look = isSilent && call !== undefined && isDeployment(call) ? hint(call) : "";
-    return `${which} reverted${named(reason)}${said}${look}${from}`;
+    return `${which} reverted${named(this.reason)}${said}${from}`;
   }
 
   /**

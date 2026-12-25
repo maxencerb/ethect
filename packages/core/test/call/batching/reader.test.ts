@@ -392,6 +392,43 @@ describe("a group", () => {
     }),
   );
 
+  it.effect("says of a call that reverts with nothing that the others may have had the gas", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({
+        contract: ({ data }) => (data.endsWith("07") ? { revert: "0x" } : undefined!),
+      });
+      const failed = <A, E extends Error>(
+        read: Effect.Effect<A, E, Call.Reader | Transport.Transport>,
+      ) => Effect.map(Effect.flip(read), ({ message }) => message).pipe(node.provide);
+      const which = `echo(7) at ${TOKEN} reverted without data`;
+      const starved = (count: number) =>
+        `${which}, in a multicall of ${count}: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`), or there is no such function there`;
+      const others = [echo(1n).at(TOKEN), echo(2n).at(TOKEN)];
+      assert.strictEqual(yield* failed(Call.all([...others, echo(7n).at(TOKEN)])), starved(3));
+      assert.strictEqual(
+        yield* failed(
+          Call.all([others[0]!, Call.raw({ to: TOKEN, data: `0x${"00".repeat(31)}07` })]),
+        ),
+        `0x00000000 at ${TOKEN} reverted without data, in a multicall of 2: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`), or there is no such function there`,
+      );
+      // alone, by itself or as the only one left, nothing else had the gas
+      const alone = `${which}: there may be no such function there`;
+      assert.strictEqual(yield* failed(echo(7n).at(TOKEN)), alone);
+      assert.strictEqual(yield* failed(Call.all([echo(7n).at(TOKEN)])), alone);
+      assert.strictEqual(
+        yield* failed(Call.all([...others, echo(7n).at(TOKEN)]).pipe(Call.unbatched)),
+        alone,
+      );
+      // kept under a rule, it is told as it was read
+      const kept = Fn.rules(echo, { cache: { timeToLive: () => "1 minute" } });
+      const both = Call.all([others[0]!, kept(7n).at(TOKEN)]);
+      yield* Effect.gen(function* () {
+        assert.strictEqual((yield* Effect.flip(both)).message, starved(2));
+        assert.strictEqual((yield* Effect.flip(kept(7n).at(TOKEN))).message, starved(2));
+      }).pipe(node.provide);
+    }),
+  );
+
   it.effect("fails only the call that reverts", () =>
     Effect.gen(function* () {
       const node = FakeNode.make({

@@ -191,6 +191,29 @@ describe("Tx.simulate: what a node answers", () => {
     }),
   );
 
+  it.effect("says of a call that reverted with nothing that the function may be missing", () =>
+    Effect.gen(function* () {
+      const { provide } = node({
+        eth_simulateV1: () =>
+          block(simulated({ error: { code: 3, message: "execution reverted" } })),
+      });
+      const missing = yield* Effect.flip(
+        Tx.simulate([calls[0]], { method: "simulateV1", from: alice }),
+      ).pipe(provide);
+      assert.instanceOf(missing, Tx.Reverted);
+      assert.strictEqual(
+        missing.message,
+        `set(7) at ${probe} reverted without data: there may be no such function there`,
+      );
+      // ether sent with no data calls no function
+      const ether = yield* Effect.flip(
+        Tx.simulate([{ to: probe, value: 1n }], { method: "simulateV1", from: alice }),
+      ).pipe(provide);
+      assert.instanceOf(ether, Tx.Reverted);
+      assert.strictEqual(ether.message, `a call without data to ${probe} reverted without data`);
+    }),
+  );
+
   it.effect("gives each call's gas used and half as much again, rounded down", () =>
     Effect.gen(function* () {
       const { provide } = node({

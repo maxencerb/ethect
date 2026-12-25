@@ -54,6 +54,13 @@ The message of a revert says which read it was, and what to look at when the con
 symbol() at 0xa0b8…eb48 reverted without data: there may be no such function there
 ```
 
+In a [multicall](/reference/call/batching/), a call that had no gas left gives nothing either, and the
+message says so:
+
+```text wrap
+quote(5) at 0x61ff…a4ff reverted without data, in a multicall of 40: it may have run out of gas beside the others (read it alone with `Call.unbatched`), or there is no such function there
+```
+
 A [deployment](/reference/deploy/#reverted-without-data) has a hint of its own, on its bytecode.
 
 A `Revert.Reason` keeps the words of the contract alone.

@@ -1,7 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { type Address, Call } from "../../../src/index.ts";
-import { Eth } from "../../../src/rpc.ts";
+import { Anvil, Eth } from "../../../src/rpc.ts";
 import { Failed, Nft, NonexistentToken, Probe, Token } from "../../contract/definitions.ts";
 import * as CompiledNft from "../../fixtures/contracts/Nft.ts";
 import * as CompiledProbe from "../../fixtures/contracts/Probe.ts";
@@ -73,6 +73,25 @@ anvil("batched reads on a node", (it) => {
         sent.filter(({ calls }) => calls === undefined).map(({ to }) => to),
         [probe, address],
       );
+    }),
+  );
+
+  it.effect("a function that burns its gas is not said to be missing", () =>
+    Effect.gen(function* () {
+      yield* deployed();
+      const address = yield* funded;
+      const burning = holders[8]!;
+      yield* Anvil.setCode(burning, "0xfe");
+      const read = Token(burning).totalSupply();
+      const together = yield* Effect.flip(Call.all([Token(address).totalSupply(), read]));
+      assert.strictEqual(
+        together.message,
+        `totalSupply() at ${burning} reverted without data, in a multicall of 2: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`), or there is no such function there`,
+      );
+      // what the message says to do gives the reason
+      const alone = yield* Effect.flip(read.pipe(Call.unbatched));
+      assert.strictEqual(alone._tag, "RpcError");
+      assert.match(alone.message, /OpcodeNotFound|InvalidFEOpcode|OutOfGas/);
     }),
   );
 

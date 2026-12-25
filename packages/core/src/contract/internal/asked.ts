@@ -83,22 +83,40 @@ export const hold = (error: object, call: Any, ownStack: boolean): void => {
 export const unread = (data: Hex.Hex): string =>
   data === "0x" ? "without data" : `with data no declared error matches: ${brief(data, GIVEN)}`;
 
+/** How many calls ran in one `eth_call` with the one that reverted. */
+const multicalls = new WeakMap<object, number>();
+
+/** Says of a revert that it came back from a multicall of `count` calls. */
+export const amongCalls = <E extends object>(revert: E, count: number | undefined): E => {
+  if (count !== undefined) multicalls.set(revert, count);
+  return revert;
+};
+
+/** The calls of the multicall a revert came back from, when it came from one. */
+export const callsBeside = (revert: object): number | undefined => multicalls.get(revert);
+
 /** A contract is made by a call to nobody, or by the factory, which is given the bytecode too. */
-export const isDeployment = ({ to, data }: Any): boolean =>
+const isDeployment = ({ to, data }: Any): boolean =>
   to === undefined || (typeof data === "object" && "bytecode" in data);
 
 /**
- * The first thing to look at when a call reverted with no data. A contract gives none for a
- * function it does not have, for ether its constructor does not take, and when its runtime
- * bytecode is deployed in place of the creation one. Nothing for a call without data.
+ * What to look at first when a call reverted with no data, as it follows "without data": of a
+ * read, a send, a simulation and a deployment. A contract gives no data for a function it does not
+ * have, nor for ether its constructor does not take. In a multicall, a call that had no gas left
+ * and one that met an invalid opcode give none either, where the node says so of one alone.
  */
-export const hint = (call: Any | undefined): string => {
+export const hint = (error: object): string => {
+  const call = callOf(error);
   if (call === undefined) return "";
   if (isDeployment(call)) {
     const ether = (call.value ?? 0n) > 0n ? ", and does the constructor take ether" : "";
     return `: is it the creation bytecode${ether}?`;
   }
-  return nameOf(call) === "0x" ? "" : ": there may be no such function there";
+  const isNamed = nameOf(call) !== "0x";
+  const count = callsBeside(error);
+  if (count === undefined) return isNamed ? ": there may be no such function there" : "";
+  const missing = isNamed ? ", or there is no such function there" : "";
+  return `, in a multicall of ${count}: it may have run out of gas beside the others (read it alone with \`Call.unbatched\`)${missing}`;
 };
 
 /** What a revert says of itself when the call is not known, else the call and how it reverted. */

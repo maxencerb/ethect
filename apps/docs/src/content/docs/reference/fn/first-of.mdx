@@ -229,6 +229,9 @@ like one. Its memory stands alone:
 - **Read alone, on a [reader of your own](/reference/call/reader/#reader) that has
   `callMany`**, each function is asked through `call`. Inside a `Call.all`, they join its
   `callMany`.
+- **An answer lost to the gas of a neighbour reads as "no such function".** Inside a multicall, a
+  call that had no gas left reverts with no data: the next function is taken in its place. Read
+  one that takes a lot of gas with [`Call.unbatched`](/reference/call/options/#unbatched).
 - **[`Fn.decode`](/reference/fn/decode/)** of it reads bytes a node answered with the first of its
   functions they fit.
 - **A program that does not name it ships none of it.**
