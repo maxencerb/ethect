@@ -299,6 +299,35 @@ export const make = ({
       return after;
     });
 
+    /**
+     * Tells the app what came of a request that a program which is gone began, or `why` one that
+     * waits cannot be answered any more.
+     */
+    const resume = Effect.fnUntraced(function* (
+      session: Kept,
+      name: string,
+      why?: Messages.Refusal,
+    ) {
+      const record = yield* Effect.scoped(
+        Effect.gen(function* () {
+          // the tab that is at it has the lock for as long as it is there
+          yield* alone(lockOf(name));
+          const record = yield* records.get(name);
+          if (record?.state === "begun") {
+            return yield* done(name, record, Result.fail(interrupted));
+          }
+          return record?.state === "waiting" && why !== undefined
+            ? yield* refusing({ name, record }, why)
+            : record;
+        }),
+      );
+      if (record?.state === "done") yield* deliver(session, name, { record });
+    });
+
+    /** The same, beside what goes on: another tab may be at it for as long as its person takes. */
+    const resuming = (session: Kept, name: string, why?: Messages.Refusal) =>
+      Effect.forkIn(noted(resume(session, name, why)), session.scope);
+
     /** What came of the work. One that ended with no word of its own may have been done. */
     const outcomeOf = (exit: Exit.Exit<unknown, Messages.Refusal>): Outcome =>
       Exit.match(exit, {
@@ -364,8 +393,12 @@ export const make = ({
               // another tab may be at it, for as long as its person takes
               yield* restore(alone(lockOf(live.name)));
               const left = yield* Effect.result(isLeft(live));
-              if (Result.isSuccess(left))
-                return left.success ? yield* answering(restore) : undefined;
+              if (Result.isSuccess(left)) {
+                if (left.success) return yield* answering(restore);
+                // the tab that was at it may have been closed before it told the app
+                yield* resuming(live.session, live.name);
+                return undefined;
+              }
               yield* Effect.logWarning(left.failure.message, left.failure);
               return { record: withAnswer(live.record, Result.fail(unread)), isUnread: true };
             }).pipe(Effect.scoped);
@@ -382,8 +415,14 @@ export const make = ({
             return true;
           }),
         ).pipe(
-          // given up before it was begun: it still waits
-          Effect.onInterrupt(() => Effect.sync(() => void (live.taken = false))),
+          // given up before it was begun: it still waits, unless what ended it found it taken
+          Effect.onInterrupt(() => {
+            live.taken = false;
+            return Effect.flatMap(
+              Effect.orElseSucceed(isLeft(live), () => true),
+              (isLeft) => (isLeft ? Effect.void : close(live)),
+            );
+          }),
         );
       });
 
@@ -549,31 +588,6 @@ export const make = ({
 
     // --- the next start -------------------------------------------------------------------------
 
-    /**
-     * Tells the app what came of a request that an earlier program began, or `why` one that waits
-     * cannot be answered any more.
-     */
-    const resume = Effect.fnUntraced(function* (
-      session: Kept,
-      name: string,
-      why?: Messages.Refusal,
-    ) {
-      const record = yield* Effect.scoped(
-        Effect.gen(function* () {
-          // the tab that is at it has the lock for as long as it is there
-          yield* alone(lockOf(name));
-          const record = yield* records.get(name);
-          if (record?.state === "begun") {
-            return yield* done(name, record, Result.fail(interrupted));
-          }
-          return record?.state === "waiting" && why !== undefined
-            ? yield* refusing({ name, record }, why)
-            : record;
-        }),
-      );
-      if (record?.state === "done") yield* deliver(session, name, { record });
-    });
-
     const restore = Effect.gen(function* () {
       const byTopic = new Map((yield* sessions.all).map((session) => [session.topic, session]));
       const now = yield* seconds;
@@ -588,10 +602,7 @@ export const make = ({
       for (const { name, record } of left) {
         const session = byTopic.get(record.topic)!;
         const goOn = (why?: Messages.Refusal) =>
-          Effect.andThen(
-            forgetting(session, name, record.expiry),
-            Effect.forkIn(noted(resume(session, name, why)), session.scope),
-          );
+          Effect.andThen(forgetting(session, name, record.expiry), resuming(session, name, why));
         if (record.state !== "waiting") {
           yield* goOn();
           continue;

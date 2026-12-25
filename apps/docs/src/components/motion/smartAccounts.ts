@@ -454,7 +454,7 @@ export const smartAccounts = {
           api: "TestPaymaster.layer({ approve: () => false })",
           moves: [
             ["Paymaster", "approve", "Operation", "Refused"],
-            ["Program", "fails", "Error", "Paymaster"],
+            ["decode", "refusal", "Error", "Paymaster"],
           ],
         },
         names: ["Refuse", "Fail"],

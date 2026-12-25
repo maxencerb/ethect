@@ -1,4 +1,4 @@
-/** A machine that sleeps, for a test: the time goes on, and no timer runs until it is awake. */
+/** The time of a test: a machine that sleeps, and what the clock of a test does not move. */
 import { Clock, Effect } from "effect";
 
 /** Runs a program on a machine that sleeps for as many milliseconds as it is told. */
@@ -22,3 +22,14 @@ export const drowsy = <A, E, R>(
       clock,
     );
   });
+
+/** How many turns of the event loop what was sent takes to arrive, be read, and be written down. */
+const TURNS = 50;
+
+/**
+ * Lets all that is on its way arrive. The locks of the platform answer in the turns of the event
+ * loop, which no `TestClock` moves. Turns and not milliseconds: a slow machine has as many.
+ */
+export const settled = Effect.promise(async () => {
+  for (let turn = 0; turn < TURNS; turn++) await new Promise((resolve) => setImmediate(resolve));
+});
