@@ -14,7 +14,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import { creating, glamsterdam } from "../harness/glamsterdam.ts";
-import { Alice, alice, bob, carol } from "../signer/local/kit.ts";
+import { Alice, alice, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { quickly } from "../tx/kit.ts";
 import { Batching, deployed, oneByOne } from "./kit.ts";
 
@@ -177,6 +177,26 @@ anvil(
         const price = header.baseFeePerGas! + fields[0].maxPriorityFeePerGas!;
         assert.strictEqual(fee / price, 58_006n);
         assert.deepStrictEqual(yield* Effect.flatMap(set, spent), [69_607n, 58_006n]);
+      }).pipe(Effect.provide(Alice), quickly),
+    );
+
+    it.effect("nor is it what the authorizations of others cost together", () =>
+      Effect.gen(function* () {
+        yield* deployed;
+        const signedBy = (account: typeof bob) =>
+          Signer.signAuthorization(simple7702.address).pipe(
+            Effect.provide(Signer.privateKey(keyOf(account))),
+          );
+        const authorizationList = yield* Effect.forEach([bob, carol], signedBy);
+        const fields = { authorizationList };
+        const call = { to: alice.address };
+        const { fee, fields: found } = yield* Tx.estimate(call, { fields }).pipe(delegates);
+        const header = (yield* Eth.getBlockByNumber("latest", false))!;
+        const price = header.baseFeePerGas! + found[0].maxPriorityFeePerGas!;
+        const [gas, used] = yield* Effect.flatMap(Tx.send(call, { fields }).pipe(delegates), spent);
+        assert.strictEqual(found[0].gas, gas);
+        assert.strictEqual(fee / price, used);
+        assert.strictEqual(gas, (used * 6n) / 5n);
       }).pipe(Effect.provide(Alice), quickly),
     );
   },

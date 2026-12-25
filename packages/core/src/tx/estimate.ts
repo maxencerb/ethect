@@ -228,8 +228,9 @@ export const summed = (each: ReadonlyArray<Costing>): Cost => ({
  * ```text
  * service   Transport, and Sender when no `from` is given
  * RPC       eth_estimateGas for one call, eth_simulateV1 for several, and once more with a
- *           balance as a state override when the node refuses. Since Glamsterdam, eth_simulateV1
- *           again with the limits found, and eth_getCode of the account with `Tx.delegate`
+ *           balance as a state override when the node refuses. With `Tx.delegate`, the gas without
+ *           the authorization too. Since Glamsterdam, eth_simulateV1 again with the limits found,
+ *           and eth_getCode of the account with `Tx.delegate`
  *           eth_getBlockByNumber("latest") and eth_maxPriorityFeePerGas, and eth_blobBaseFee
  *           for a call that carries blobs
  * ```

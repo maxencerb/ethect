@@ -230,12 +230,12 @@ Signing happens in the process. Everything else is asked of the `Transport` in c
     </Case>
     <Case when="the gas, unless set">
       <Case when="one call">
-        <Request to="node" method="eth_estimateGas">and a fifth more. A plain transfer estimated at 21,000 keeps it</Request>
+        <Request to="node" method="eth_estimateGas">and a fifth more. A plain transfer estimated at 21,000 keeps it. With an authorization, [asked without it too](/reference/delegation/batching/#under-the-hood)</Request>
       </Case>
       <Case when="several">
         <Request to="node" method="eth_simulateV1">of the sequence: what each call used, and half as much again</Request>
         <Request to="node" method="the same, with fewer calls">only to find [a call that took all the gas](/reference/tx/simulate/#behavior)</Request>
-        <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork. Once for most calls, and [12 times at most](/reference/tx/simulate/#under-the-hood). When the node refuses, nothing is signed</Request>
+        <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork. Once for most calls, and [more](/reference/tx/simulate/#under-the-hood) for one that needs far more than it uses. When the node refuses, nothing is signed</Request>
       </Case>
     </Case>
     <Case when="the first send, or one that asks for the fees or the gas: in the same round">

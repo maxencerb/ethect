@@ -129,13 +129,13 @@ number or `NaN` adds nothing.
 
 <Requests>
   <Phase when="one call">
-    <Request to="node" method="eth_estimateGas(call)">the gas</Request>
+    <Request to="node" method="eth_estimateGas(call)">the gas. With `Tx.delegate` or an `authorizationList`, [without the authorization too](/reference/delegation/batching/#under-the-hood)</Request>
     <Request to="node" method='eth_getBlockByNumber("latest")'>the limit of a block. It is the request that gives the base fee: one for both</Request>
     <Case when="21,000, or no margin">the block is not read for the gas</Case>
   </Phase>
   <Phase when="several calls">
     <Request to="node" method="eth_simulateV1">what each call used, and the limit of the block</Request>
-    <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork. Once for most calls, and [12 times at most](/reference/tx/simulate/#under-the-hood)</Request>
+    <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork. Once for most calls, and [more](/reference/tx/simulate/#under-the-hood) for one that needs far more than it uses</Request>
     <Case when="on Monad" fails='`Tx.Unsupported` `Gas`'>nothing is asked. `Tx.send` goes on one by one</Case>
   </Phase>
 </Requests>
