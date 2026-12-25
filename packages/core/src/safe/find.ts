@@ -69,17 +69,27 @@ const back: (
     }
   });
 
-/** The nonce of the Safe before the block of an execution, when these are all that come after it. */
+/** How many of these executions the nonce of the Safe counts: one may be newer than it. */
+const counted = (all: ReadonlyArray<Execution>, now: Standing): number =>
+  all.filter(({ block }) => block <= now.block).length;
+
+/**
+ * The Safe before the block of an execution, when these are all that come after it, and the nonces
+ * it used in that block. The logs do not say which is whose: a transaction that the Safe runs
+ * inside another of its own has its log first, and the later nonce.
+ */
 const beforeBlock = (
   all: ReadonlyArray<Execution>,
   found: Execution,
   now: Standing,
-): { readonly since: Since; readonly nonce: number } => {
-  const known = all.filter(({ block }) => block <= now.block).length;
-  // the nonce of the first one of them, and from there one each
-  const nonce = now.nonce - known + all.indexOf(found);
-  const inBlock = all.slice(0, all.indexOf(found)).filter(({ block }) => block === found.block);
-  return { nonce, since: { block: found.block - 1n, nonce: nonce - inBlock.length } };
+): { readonly since: Since; readonly nonces: ReadonlyArray<number> } => {
+  const first = all.findIndex(({ block }) => block === found.block);
+  const nonce = now.nonce - counted(all, now) + first;
+  const inBlock = all.filter(({ block }) => block === found.block);
+  return {
+    since: { block: found.block - 1n, nonce },
+    nonces: inBlock.map((_, index) => nonce + index),
+  };
 };
 
 /**
@@ -117,11 +127,14 @@ type Executed = readonly [
   signatures: Hex.Hex,
 ];
 
-/** The transaction of a hash in the calldata of the one that executed it, wherever it is there. */
+/**
+ * The transaction of a hash in the calldata of the one that executed it, wherever it is there. The
+ * calldata does not have its nonce: it is the one of `nonces` that gives the hash.
+ */
 const inCalldata = (
   { safe, chainId }: Of,
   safeTxHash: Hash.Hash,
-  nonce: number,
+  nonces: ReadonlyArray<number>,
   since: Since,
   input: Hex.Hex,
 ): Safe.Transaction | undefined => {
@@ -133,30 +146,24 @@ const inCalldata = (
     if (Result.isFailure(read)) continue;
     const [to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, by] =
       read.success as unknown as Executed;
-    const made = Result.getOrUndefined(
-      of(
-        {
-          safe,
-          chainId,
-          fields: {
-            to,
-            value,
-            data,
-            operation: Number(operation) === 1 ? "delegatecall" : "call",
-            safeTxGas,
-            baseGas,
-            gasPrice,
-            gasToken,
-            refundReceiver,
-            nonce,
-          },
-        },
-        { since },
-      ),
-    );
-    if (made?.safeTxHash !== safeTxHash) continue;
-    const bytes = Result.getOrUndefined(bytesOf(made));
-    return { ...made, confirmations: bytes === undefined ? [] : unpack(bytes, by) };
+    const fields = {
+      to,
+      value,
+      data,
+      operation: Number(operation) === 1 ? "delegatecall" : "call",
+      safeTxGas,
+      baseGas,
+      gasPrice,
+      gasToken,
+      refundReceiver,
+    } as const;
+    for (const nonce of nonces) {
+      const hashed = { safe, chainId, fields: { ...fields, nonce } };
+      const made = Result.getOrUndefined(of(hashed, { since }));
+      if (made?.safeTxHash !== safeTxHash) continue;
+      const bytes = Result.getOrUndefined(bytesOf(made));
+      return { ...made, confirmations: bytes === undefined ? [] : unpack(bytes, by) };
+    }
   }
   return undefined;
 };
@@ -193,10 +200,10 @@ export const get: (
     return { ...known, since };
   }
   if (found !== undefined) {
-    const { nonce, since } = beforeBlock(all, found, now);
+    const { nonces, since } = beforeBlock(all, found, now);
     const { hash } = found.outcome;
     const by = yield* ask(getTransactionByHash(hash));
-    const made = by && inCalldata(of, safeTxHash, nonce, since, by.input ?? "0x");
+    const made = by && inCalldata(of, safeTxHash, nonces, since, by.input ?? "0x");
     if (made) return made;
     return yield* new SafeError({
       reason: { _tag: "Unreadable" },

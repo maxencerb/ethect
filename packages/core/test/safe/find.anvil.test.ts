@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { encodeFunctionData, parseAbi } from "viem";
-import { type Address, type Hash, Tx } from "../../src/index.ts";
+import { type Address, type Hash, type Hex, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
@@ -32,6 +32,17 @@ const empty = Effect.provide(failing());
 const ran = (transaction: Safe.Transaction, options?: Parameters<typeof Safe.execute>[1]) =>
   Effect.flatMap(Safe.execute(transaction, options), (sent) => Tx.wait(sent));
 
+const aggregated = (
+  calls: ReadonlyArray<{ target: Address.Address; allowFailure: boolean; callData: Hex.Hex }>,
+) =>
+  encodeFunctionData({
+    abi: parseAbi([
+      "struct Call { address target; bool allowFailure; bytes callData; }",
+      "function aggregate3(Call[] calls) payable",
+    ]),
+    args: [calls],
+  });
+
 /** Runs these in one transaction of an account that owns none of the Safes. */
 const together = Effect.fnUntraced(function* (all: ReadonlyArray<Safe.Transaction>) {
   yield* placeMulticall3();
@@ -41,13 +52,7 @@ const together = Effect.fnUntraced(function* (all: ReadonlyArray<Safe.Transactio
   const { status, transactionHash } = yield* Eth.sendTransactionSync({
     from: Safes.stranger.address,
     to: MULTICALL3,
-    data: encodeFunctionData({
-      abi: parseAbi([
-        "struct Call { address target; bool allowFailure; bytes callData; }",
-        "function aggregate3(Call[] calls) payable",
-      ]),
-      args: [calls],
-    }),
+    data: aggregated(calls),
   });
   expect(status).toBe("success");
   return transactionHash;
@@ -125,6 +130,24 @@ anvil("The transaction of a hash", (it) => {
       expect(found.confirmations).toEqual([]);
       expect((yield* Safe.status(found))._tag).toBe("Executed");
     }).pipe(quickly, empty),
+  );
+
+  it.effect("is found when the Safe ran it inside another one of its own", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* placeMulticall3();
+      const inner = yield* Safe.sign(yield* Safe.prepare(safe, [pay(7n)], { nonce: 1 }));
+      const data = aggregated([
+        { target: safe, allowFailure: false, callData: yield* bytesOf(inner) },
+      ]);
+      const outer = yield* Safe.sign(yield* Safe.prepare(safe, [{ to: MULTICALL3, data }]));
+      yield* ran(outer);
+      for (const { fields, safeTxHash } of [outer, inner]) {
+        const found = yield* Safe.get(safe, safeTxHash);
+        expect(found.fields).toEqual(fields);
+        expect(yield* Safe.status(found)).toMatchObject({ _tag: "Executed" });
+      }
+    }).pipe(quickly, as(alice), empty),
   );
 
   it.effect("has the signature of a contract, and none of who approved by sending", () =>
