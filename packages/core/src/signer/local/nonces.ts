@@ -1,4 +1,5 @@
-import { Context, Effect, Exit, Semaphore } from "effect";
+import { Context, Effect, Exit } from "effect";
+import { type Turns, turns } from "../../internal/alive.ts";
 import { chainId as transportChainId } from "../../internal/chainId.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
@@ -28,7 +29,7 @@ export const Filler: Context.Reference<Fill | undefined> = Context.Reference<Fil
 /** The sends of one counter under one strategy. */
 interface Flight {
   /** One permit per send that may be on its way. */
-  readonly permits: Semaphore.Semaphore;
+  readonly permits: Turns;
   /** The sends asked for and not over yet, those that wait included. */
   asked: number;
 }
@@ -118,7 +119,7 @@ export const isElsewhere = (nonces: Nonces): boolean => !ours.has(nonces);
 const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
   const flights = new WeakMap<Counter.Counter, Flight>();
   const flightOf = (counter: Counter.Counter): Flight => {
-    const flight = flights.get(counter) ?? { permits: Semaphore.makeUnsafe(inFlight), asked: 0 };
+    const flight = flights.get(counter) ?? { permits: turns(inFlight), asked: 0 };
     flights.set(counter, flight);
     return flight;
   };
@@ -154,7 +155,7 @@ const strategy = (inFlight: number, gap: "fill" | "leave"): Nonces => {
               (error) => isUnsent && Refusals.of(error) === "nonceTooLow",
               () => once,
             ),
-            Semaphore.withPermit(flight.permits),
+            flight.permits,
             Effect.exit,
           ),
         () => Effect.sync(() => flight.asked--),

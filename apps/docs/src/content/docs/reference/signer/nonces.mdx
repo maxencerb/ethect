@@ -144,6 +144,28 @@ on, since only one of the two can be paid:
 The node does not say whether it has 0x5e… (nonce 5), a send that was cut: the method eth_getTransactionByHash does not exist. Nothing else is sent until it does. To go on, send at that nonce with fields: { nonce: 5 }: only one of the two can be paid
 ```
 
+### A send that its server stopped
+
+Cloudflare Workers stop what a request had asked once its visitor leaves, and its timers too. Nothing
+is interrupted. With one runtime for all requests, that send still has the turn of its account.
+
+A send says every six seconds that it is alive. The one that waits behind it ends the one that said
+nothing for seven seconds, and goes on.
+
+| The send that was stopped | Its nonce |
+| --- | --- |
+| had sent nothing | is free: the next send takes it |
+| had sent its bytes, or was about to | is that of [a send that is cut](#a-send-that-is-cut) |
+
+- **What was ended never goes on**, whenever its answer comes. Two sends never have the same nonce.
+- **A signer that is slow keeps its turn.** A person who takes ten minutes to approve is still there.
+- **With [`pipelined`](#pipelined), what left above that nonce meanwhile waits** for the next send, which
+  takes it. With `gap: "fill"` too: nobody else notices.
+- **A nonce that your program set is given to nobody else.** What is sent after it waits, or fails with
+  [`MissingNonce`](#a-missing-nonce). Send at that nonce again to go on.
+- **It is about one runtime.** A Worker runs in several places at once, each with a counter of its own:
+  see [two processes](#one-key-two-transports-or-two-processes).
+
 ## What the node forgets
 
 A node can forget a transaction it accepted: a reorg takes its block back, or the pool drops it.

@@ -11,6 +11,9 @@ written anywhere.
 **It sends one transaction at a time, also with `concurrency: 20`.** The next one waits until the node
 took the one before it. [More at once](#more-transactions-at-once) is an option.
 
+One that waits behind a request that Cloudflare Workers stopped
+[goes on after seven seconds](/reference/signer/nonces/#a-send-that-its-server-stopped).
+
 ## Usage
 
 ```ts title="script.ts"
