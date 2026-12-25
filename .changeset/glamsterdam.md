@@ -4,23 +4,32 @@
 
 pr: #126
 
-Ready for the Glamsterdam fork, on mainnet from 26 January 2027.
+**Ready for the Glamsterdam fork, on mainnet from 26 January 2027: a program that works before it works after it.**
 
-Ether that moves leaves a log from then on: an ERC-20 `Transfer`, from one address. That address is `Ev.ether`.
+Ether that moves leaves a log from then on: an ERC-20 `Transfer`, from one address.
 
 ```ts
 // the ether an account received, also from a contract
 yield* Ev.logs(Erc20.Transfer, { address: Ev.ether, args: { to: me }, fromBlock });
 ```
 
-A read of `Erc20.Transfer` with no `address` gets these logs too, once the fork is there. To keep tokens only, before and after:
+**What to look at in your program**
 
-```ts
-const transfers = yield* Ev.logs(Erc20.Transfer, { args: { to: me }, fromBlock });
-const tokens = transfers.filter(({ log }) => log.address !== Ev.ether);
-```
+| Your program | Since the fork |
+| --- | --- |
+| reads `Erc20.Transfer` with no `address` | It gets ether too. For tokens only, before and after: `.filter(({ log }) => log.address !== Ev.ether)` |
+| sets `gas` itself | It is used as it is, and a new slot costs five times more: the first transfer of a token to somebody no longer fits `gas: 80_000n`. Measure it again |
+| takes 21,000 for any transfer of ether | To an account that is not there yet, it is 204,600. `Tx.estimate` says which |
 
-A `gas` you set yourself is used as it is. The fork makes a new slot five times dearer: the first transfer of a token to someone no longer fits `gas: 80_000n`. Measure such limits again.
+**New**
 
-- Several calls sent with a local key, and `Tx.simulate` with `eth_simulateV1`, give each call enough gas for the slots it adds and clears again. Half as much again as what a call used was no longer enough. On a chain that runs the fork, the calls are simulated again with their limits, and a limit that is too low is doubled, up to what the block has left. Most calls need one more `eth_simulateV1`.
-- `Eth.getBlockAccessList` reads what geth answers. Its fields have other names there, and the call failed with a `CodecError`.
+- **[`Ev.ether`](https://ethect.dev/reference/ev/ether/)** is the address that the logs of ether come from.
+
+**Repaired**
+
+- Several calls sent from a key, and `Tx.simulate` with `eth_simulateV1`, had too little gas for a slot that is filled and emptied again. On a chain that runs the fork they are simulated again with their limits, and a limit that is too low is doubled. Most calls need one more `eth_simulateV1`.
+- A gas limit stopped at 2^24, which the fork no longer asks: a call that needed almost that much had no margin left.
+- `Tx.wait` said that a batch had succeeded when the account ran none of it. The gas of such a transaction is another one since the fork.
+- `Tx.preview` counted ether twice on a node that gives its own log of a transfer beside that of the chain, as anvil does.
+- `Tx.Reverted` had no `outOfGas` for a transaction with a limit above 2^24: it burns 2^24, and the rest comes back.
+- `Eth.getBlockAccessList` failed with a `CodecError` on geth, whose fields have other names.
