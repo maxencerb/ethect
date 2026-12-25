@@ -182,11 +182,11 @@ export const submit: <
   | Reverted<I extends Step<infer E, any> ? E : Reverts<I>>
   // what a type of your own in the calls fails with
   | (I extends Step<any, infer F> ? F : Fails<I>)
-  | Unsaved
+  | NoInfer<Unsaved>
   | AbiError
   | SignerError
   | Transport.Error,
-  Sender | Transport.Transport | Needs
+  Sender | Transport.Transport | NoInfer<Needs>
 > = Effect.fnUntraced(function* (input: Input | Step<unknown, unknown>, given?: Asked) {
   const options: Asked = merge(yield* Options, given);
   let step = isStep(input) ? input : undefined;

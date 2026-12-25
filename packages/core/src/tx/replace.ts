@@ -286,8 +286,8 @@ export const speedUp: <E = never, R = never>(
   options?: ReplaceOptions & OnSigned<E, R>,
 ) => Effect.Effect<
   Transactions,
-  SignerRejected | TxUnsupported | TxLost | TxPartial | SignerError | Transport.Error | E,
-  Sender | Transport.Transport | R
+  SignerRejected | TxUnsupported | TxLost | TxPartial | SignerError | Transport.Error | NoInfer<E>,
+  Sender | Transport.Transport | NoInfer<R>
 > = replacing(
   (places) => places,
   ({ call, fields }) => ({ call, replaces: [contentWith(call, fields)] }),
@@ -304,8 +304,8 @@ export const cancel: <E = never, R = never>(
   options?: ReplaceOptions & OnSigned<E, R>,
 ) => Effect.Effect<
   Transactions,
-  SignerRejected | TxUnsupported | TxLost | TxPartial | SignerError | Transport.Error | E,
-  Sender | Transport.Transport | R
+  SignerRejected | TxUnsupported | TxLost | TxPartial | SignerError | Transport.Error | NoInfer<E>,
+  Sender | Transport.Transport | NoInfer<R>
 > = replacing(
   (places) => places.toReversed(),
   ({ call, content, fields }, { from }) => {

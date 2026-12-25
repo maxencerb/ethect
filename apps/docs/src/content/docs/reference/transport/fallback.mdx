@@ -181,8 +181,7 @@ Nothing is done for `route`: no member is asked a second time, and none cools do
 what `fallback` and `weighted` are written with, so anything they do can be written here.
 
 ```ts
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 
 declare const one: string;
@@ -194,7 +193,7 @@ const fastest = Transport.routed(
   [Transport.http(one), Transport.http(other)],
   (request, members) =>
     Effect.raceAll(members.map((member) => member.request(request))),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 ## One in another

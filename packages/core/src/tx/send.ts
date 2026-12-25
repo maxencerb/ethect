@@ -275,8 +275,8 @@ export const send: <
   options?: SendOptions & OnSigned<Unsaved, Requires>,
 ) => Effect.Effect<
   I extends ReadonlyArray<unknown> ? ReadonlyArray<Receipt.Receipt> : Receipt.Receipt,
-  Failure<Reverts<I>, Fails<I>> | Unsaved,
-  Sender | Transport.Transport | Requires
+  Failure<Reverts<I>, Fails<I>> | NoInfer<Unsaved>,
+  Sender | Transport.Transport | NoInfer<Requires>
 > = Effect.fnUntraced(function* (
   input: Input,
   given?: Asked,
