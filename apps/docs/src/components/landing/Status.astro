@@ -1,11 +1,11 @@
 ---
-import PeakIcon from '../PeakIcon.astro';
-import { inlineHtml, limits, release, status } from './content.ts';
+import PeakIcon from "../PeakIcon.astro";
+import { inlineHtml, limits, release, status } from "./content.ts";
 
 const groups = [
-  { title: 'What’s included', items: status.holds.map(inlineHtml) },
+  { title: "What’s included", items: status.holds.map(inlineHtml) },
   {
-    title: 'What it does not have',
+    title: "What it does not have",
     items: limits.map(({ what, so }) => `<strong>${what}.</strong> ${inlineHtml(so)}`),
   },
 ];
@@ -13,25 +13,40 @@ const groups = [
 
 <div class="status">
   <div class="notice">
-    <a class="landing-release" href={release.href}>{release.version} <PeakIcon name="external" size={13} /></a>
+    <a class="landing-release" href={release.href}>
+      {release.version} <PeakIcon name="external" size={13} />
+    </a>
     <p>{status.notice}</p>
   </div>
   <div class="coverage">
     <dl>
       {status.tests.map(({ icon, label, targets }) => (
         <div>
-          <dt><span><PeakIcon name={icon} size={22} /></span>{label}</dt>
-          <dd>{targets.join(' · ')}</dd>
+          <dt>
+            <span>
+              <PeakIcon name={icon} size={22} />
+            </span>
+            {label}
+          </dt>
+          <dd>{targets.join(" · ")}</dd>
         </div>
       ))}
     </dl>
-    <a class="landing-secondary" href={status.clientList}>View all clients <PeakIcon name="arrow" size={18} /></a>
+    <a class="landing-secondary" href={status.clientList}>
+      View all clients <PeakIcon name="arrow" size={18} />
+    </a>
   </div>
   <div class="ledger">
     {groups.map(({ title, items }) => (
       <details>
-        <summary>{title} <PeakIcon name="chevron" size={18} /></summary>
-        <ul>{items.map((item) => <li set:html={item} />)}</ul>
+        <summary>
+          {title} <PeakIcon name="chevron" size={18} />
+        </summary>
+        <ul>
+          {items.map((item) => (
+            <li set:html={item} />
+          ))}
+        </ul>
       </details>
     ))}
   </div>
@@ -51,7 +66,9 @@ const groups = [
     font-size: 1.125rem;
   }
 
-  p, dl, dd {
+  p,
+  dl,
+  dd {
     margin: 0;
   }
 
@@ -127,7 +144,8 @@ const groups = [
     display: none;
   }
 
-  summary:hover, details[open] summary {
+  summary:hover,
+  details[open] summary {
     color: var(--peak-action);
   }
 

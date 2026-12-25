@@ -1,42 +1,40 @@
 ---
-import type { StarlightRouteData } from '@astrojs/starlight/route-data';
+import type { StarlightRouteData } from "@astrojs/starlight/route-data";
 
-import PeakIcon from './PeakIcon.astro';
+import PeakIcon from "./PeakIcon.astro";
 
-type Entries = StarlightRouteData['sidebar'];
+type Entries = StarlightRouteData["sidebar"];
 
 interface Props {
   entries: Entries;
   path?: string;
 }
 
-const { entries, path = 'Guides' } = Astro.props;
+const { entries, path = "Guides" } = Astro.props;
 
 function includesPage(item: Entries[number]): boolean {
-  return item.type === 'link' ? item.isCurrent : item.entries.some(includesPage);
+  return item.type === "link" ? item.isCurrent : item.entries.some(includesPage);
 }
 ---
 
 <ul>
-  {
-    entries.map((item) => (
-      <li>
-        {item.type === 'link' ? (
-          <a href={item.href} {...item.attrs} aria-current={item.isCurrent ? 'page' : undefined}>
+  {entries.map((item) => (
+    <li>
+      {item.type === "link" ? (
+        <a href={item.href} {...item.attrs} aria-current={item.isCurrent ? "page" : undefined}>
+          <span>{item.label}</span>
+          {item.badge && <code translate="no">{item.badge.text}</code>}
+        </a>
+      ) : (
+        <details data-group={`${path}/${item.label}`} open={!item.collapsed || includesPage(item)}>
+          <summary>
             <span>{item.label}</span>
             {item.badge && <code translate="no">{item.badge.text}</code>}
-          </a>
-        ) : (
-          <details data-group={`${path}/${item.label}`} open={!item.collapsed || includesPage(item)}>
-            <summary>
-              <span>{item.label}</span>
-              {item.badge && <code translate="no">{item.badge.text}</code>}
-              <PeakIcon name="chevron" size={16} />
-            </summary>
-            <Astro.self entries={item.entries} path={`${path}/${item.label}`} />
-          </details>
-        )}
-      </li>
-    ))
-  }
+            <PeakIcon name="chevron" size={16} />
+          </summary>
+          <Astro.self entries={item.entries} path={`${path}/${item.label}`} />
+        </details>
+      )}
+    </li>
+  ))}
 </ul>

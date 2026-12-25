@@ -1,17 +1,21 @@
 ---
-import PeakIcon from '../PeakIcon.astro';
-import { dependencies, entries, peers } from './content.ts';
+import PeakIcon from "../PeakIcon.astro";
+import { dependencies, entries, peers } from "./content.ts";
 ---
 
 <p class="summary">
-  Start with the core APIs or import a specific module. The package uses <code>{dependencies[0]}</code>{' '}
-  for secp256k1 signatures and <code>{dependencies[1]}</code> for hashes. Its only peer dependency is <code>{peers.join(', ')}</code>.
+  Start with the core APIs or import a specific module. The package uses{" "}
+  <code>{dependencies[0]}</code> for secp256k1 signatures and <code>{dependencies[1]}</code> for
+  hashes. Its only peer dependency is <code>{peers.join(", ")}</code>.
 </p>
 <div class="catalog">
   {entries.map((entry) => (
     <a href={entry.href}>
       <code translate="no">{entry.path}</code>
-      <div><strong>{entry.title}</strong><small translate="no">{entry.names}</small></div>
+      <div>
+        <strong>{entry.title}</strong>
+        <small translate="no">{entry.names}</small>
+      </div>
       <span>{entry.detail}</span>
       <PeakIcon name="arrow" size={18} />
     </a>
@@ -55,14 +59,21 @@ import { dependencies, entries, peers } from './content.ts';
     font-size: 0.875rem;
   }
 
-  small, span {
+  small,
+  span {
     color: var(--peak-text);
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    a { transition: color .18s; }
-    a :global(svg) { transition: transform .2s var(--ethect-ease-out); }
-    a:is(:hover, :focus-visible) :global(svg) { transform: translateX(4px); }
+    a {
+      transition: color 0.18s;
+    }
+    a :global(svg) {
+      transition: transform 0.2s var(--ethect-ease-out);
+    }
+    a:is(:hover, :focus-visible) :global(svg) {
+      transform: translateX(4px);
+    }
   }
 
   @media (max-width: 900px) {
@@ -76,7 +87,8 @@ import { dependencies, entries, peers } from './content.ts';
       grid-column: 2;
     }
 
-    a div, span {
+    a div,
+    span {
       grid-column: 1 / -1;
     }
   }

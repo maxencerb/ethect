@@ -2,7 +2,7 @@
 // The pages of an indexer, and a block that is replaced. One grid for both rows, so that the
 // new blocks sit under the ones they replace. Past pages cover a range, a page at the head is
 // one block.
-import DiagramFrame from './DiagramFrame.astro';
+import DiagramFrame from "./DiagramFrame.astro";
 ---
 
 <DiagramFrame name="IndexerPages">
@@ -13,8 +13,12 @@ import DiagramFrame from './DiagramFrame.astro';
     <span class="ethect-ip-page">200</span>
     <span class="ethect-ip-page is-gone">201</span>
     <span class="ethect-ip-page is-gone">202</span>
-    <span class="ethect-dg-note ethect-dg-said ethect-ip-under is-past">the past: one page per range</span>
-    <span class="ethect-dg-note ethect-dg-said ethect-ip-under is-head">the head: one page per block</span>
+    <span class="ethect-dg-note ethect-dg-said ethect-ip-under is-past">
+      the past: one page per range
+    </span>
+    <span class="ethect-dg-note ethect-dg-said ethect-ip-under is-head">
+      the head: one page per block
+    </span>
     <p class="ethect-dg-said ethect-dg-title ethect-ip-label">block 201 is replaced</p>
     <span class="ethect-dg-note ethect-dg-said ethect-ip-kept">kept as they are</span>
     <span class="ethect-ip-page is-new">201</span>

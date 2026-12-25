@@ -1,9 +1,9 @@
 ---
-import ExampleArt from '../landing/ExampleArt.astro';
-import { initialSize } from './portfolio';
+import ExampleArt from "../landing/ExampleArt.astro";
+import { initialSize } from "./portfolio";
 
-const colors = ['#84e7ca', '#b5a2ff', '#ffa9bc', '#ffd76e'];
-const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2} more`];
+const colors = ["#84e7ca", "#b5a2ff", "#ffa9bc", "#ffd76e"];
+const rows = ["blockNumber", "balanceOf #1", "balanceOf #2", `+${initialSize - 2} more`];
 ---
 
 <div class="scene" aria-hidden="true">
@@ -27,13 +27,18 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
   </svg>
   <div class="actor sign execution" hidden>
     <div>getBlockNumber()</div>
-    <div><span>{initialSize}</span> × balanceOf()</div>
+    <div>
+      <span>{initialSize}</span> × balanceOf()
+    </div>
   </div>
   {rows.map((_, index) => (
-    <div class="actor slot" style={`top:${(84 + index * 46) / 288 * 100}%`}></div>
+    <div class="actor slot" style={`top:${((84 + index * 46) / 288) * 100}%`}></div>
   ))}
   {rows.map((label, index) => (
-    <div class="actor sign entry" style={`--color:${colors[index]};top:${(84 + index * 46) / 288 * 100}%`}>
+    <div
+      class="actor sign entry"
+      style={`--color:${colors[index]};top:${((84 + index * 46) / 288) * 100}%`}
+    >
       <span>{label}</span>
     </div>
   ))}
@@ -43,9 +48,14 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
       <rect x="2" y="4" width="166" height="76" rx="8" fill="var(--wrap)" />
       <path fill="var(--flap)" stroke-linejoin="round" d="M4 6L85 62 166 6Z" />
     </svg>
-    <div class="stamp"><span></span><small></small></div>
+    <div class="stamp">
+      <span></span>
+      <small></small>
+    </div>
   </div>
-  <svg class="actor peak" viewBox="-12 -12 24 24"><use href="#run-peak" /></svg>
+  <svg class="actor peak" viewBox="-12 -12 24 24">
+    <use href="#run-peak" />
+  </svg>
   <svg class="actor burst" viewBox="-120 -90 240 180" data-hidden>
     {Array.from({ length: 12 }, (_, index) => (
       <path fill={colors[index % 4]} stroke="#201939" d="M-2-7h4v5h5v4H2v5h-4V2h-5v-4h5Z" />
@@ -76,7 +86,7 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
     text-align: center;
     forced-color-adjust: none;
   }
-  :global([data-theme='light']) .scene {
+  :global([data-theme="light"]) .scene {
     --sky: #e6eaff;
     --far: #cfdbff;
     --near: #b9c9fb;
@@ -95,10 +105,12 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
     position: absolute;
     transform: translate(-50%, -50%);
   }
-  .actor[hidden], .actor[data-hidden] {
+  .actor[hidden],
+  .actor[data-hidden] {
     display: none;
   }
-  .sign, .stamp {
+  .sign,
+  .stamp {
     display: grid;
     align-content: center;
     background: var(--cream);
@@ -114,7 +126,8 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
     background: var(--outline);
     color: var(--cream);
   }
-  .node-label, .node {
+  .node-label,
+  .node {
     left: 85.6%;
   }
   .node-label {
@@ -122,7 +135,8 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
     width: 9.5em;
     font-size: 0.94em;
   }
-  .node-label[data-active], .node [data-active] {
+  .node-label[data-active],
+  .node [data-active] {
     background: var(--mint);
     fill: var(--mint);
   }
@@ -138,7 +152,8 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
     min-height: 4.875em;
     width: max(33%, 11.5em);
   }
-  .entry, .slot {
+  .entry,
+  .slot {
     left: 16.47%;
     width: clamp(25%, 8.8em, 32%);
     height: 2.125em;
@@ -150,17 +165,24 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
   .entry {
     background: var(--color);
   }
-  .entry[data-face='packed'] span {
+  .entry[data-face="packed"] span {
     width: 72%;
     height: 0.25em;
     margin-inline: auto;
-    background: repeating-linear-gradient(to right, #483568 0 15%, transparent 15% 23%, #483568 23% 43%, transparent 43% 48%);
+    background: repeating-linear-gradient(
+      to right,
+      #483568 0 15%,
+      transparent 15% 23%,
+      #483568 23% 43%,
+      transparent 43% 48%
+    );
   }
-  .entry[data-face='bytes'] {
+  .entry[data-face="bytes"] {
     background: var(--outline);
     color: var(--cream);
   }
-  .entry[data-face='bytes'], .entry[data-face='result'] {
+  .entry[data-face="bytes"],
+  .entry[data-face="result"] {
     z-index: 1;
   }
   .envelope {
@@ -172,7 +194,8 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
     --wrap: var(--mint);
     --flap: #51c6b3;
   }
-  .envelope svg, .burst {
+  .envelope svg,
+  .burst {
     display: block;
     width: 100%;
     overflow: visible;
@@ -196,13 +219,13 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
     width: max(8.82%, 2.875em);
     height: auto;
   }
-  .peak[data-face='happy'] {
+  .peak[data-face="happy"] {
     --happy: 1;
   }
-  .peak[data-face='blink'] {
+  .peak[data-face="blink"] {
     --blink: 1;
   }
-  .peak[data-face='surprise'] {
+  .peak[data-face="surprise"] {
     --oh: 1;
   }
   .burst {
@@ -212,7 +235,8 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
     .node-label {
       width: 8.4em;
     }
-    .entry, .slot {
+    .entry,
+    .slot {
       left: 17%;
     }
     .stamp {
@@ -226,7 +250,8 @@ const rows = ['blockNumber', 'balanceOf #1', 'balanceOf #2', `+${initialSize - 2
       width: 27%;
       font-size: 0.625rem;
     }
-    .entry, .execution {
+    .entry,
+    .execution {
       font-size: 0.625rem;
     }
   }

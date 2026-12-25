@@ -29,7 +29,9 @@ interface Props {
 const { apart = false } = Astro.props;
 ---
 
-<ol class:list={['ethect-rq', 'not-content', { 'is-apart': apart }]}><slot /></ol>
+<ol class:list={["ethect-rq", "not-content", { "is-apart": apart }]}>
+  <slot />
+</ol>
 
 <style is:global>
   .ethect-rq,
@@ -127,7 +129,7 @@ const { apart = false } = Astro.props;
   }
 
   .ethect-rq-who::before {
-    content: '';
+    content: "";
     position: absolute;
     top: 0.375rem;
     left: 0;
@@ -143,7 +145,7 @@ const { apart = false } = Astro.props;
      name, so that it is as long as the row is tall. */
   .ethect-rq-row:has(+ .ethect-rq-row)::after,
   .ethect-rq-row:has(+ .ethect-rq-case)::after {
-    content: '';
+    content: "";
     position: absolute;
     top: 1.25rem;
     bottom: -0.5rem;
@@ -156,31 +158,31 @@ const { apart = false } = Astro.props;
     bottom: 0;
   }
 
-  .ethect-rq-row[data-to='node'] {
+  .ethect-rq-row[data-to="node"] {
     --ethect-rq-tone: var(--ethect-rq-node);
   }
 
-  .ethect-rq-row[data-to='wallet'] {
+  .ethect-rq-row[data-to="wallet"] {
     --ethect-rq-tone: var(--ethect-rq-wallet);
   }
 
   /* Who signs is a wallet or a key: the colour of the wallet, and a mark that is not filled. */
-  .ethect-rq-row[data-to='signer'] {
+  .ethect-rq-row[data-to="signer"] {
     --ethect-rq-tone: var(--ethect-rq-wallet);
   }
 
-  .ethect-rq-row[data-to='node'] > .ethect-rq-who,
-  .ethect-rq-row[data-to='wallet'] > .ethect-rq-who,
-  .ethect-rq-row[data-to='signer'] > .ethect-rq-who {
+  .ethect-rq-row[data-to="node"] > .ethect-rq-who,
+  .ethect-rq-row[data-to="wallet"] > .ethect-rq-who,
+  .ethect-rq-row[data-to="signer"] > .ethect-rq-who {
     color: var(--ethect-rq-tone);
   }
 
-  .ethect-rq-row[data-to='node'] > .ethect-rq-who::before {
+  .ethect-rq-row[data-to="node"] > .ethect-rq-who::before {
     border-radius: 1px;
     background-color: var(--ethect-rq-tone);
   }
 
-  .ethect-rq-row[data-to='wallet'] > .ethect-rq-who::before {
+  .ethect-rq-row[data-to="wallet"] > .ethect-rq-who::before {
     background-color: var(--ethect-rq-tone);
   }
 
@@ -228,7 +230,7 @@ const { apart = false } = Astro.props;
   }
 
   .ethect-rq-case::before {
-    content: '';
+    content: "";
     position: absolute;
     top: 0.875rem;
     left: 0.21875rem;
@@ -238,7 +240,7 @@ const { apart = false } = Astro.props;
 
   /* The rail goes down to the tick, and past it when the sequence goes on after the case. */
   .ethect-rq-case::after {
-    content: '';
+    content: "";
     position: absolute;
     top: 0;
     left: 0.21875rem;
