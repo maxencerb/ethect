@@ -36,12 +36,15 @@ export const scripted = (script: {
     const keys = yield* Sealing.generate;
     const windows: Array<Shown> = [];
     const heard: Array<Heard> = [];
-    const browser = { blocks: false, loads: true };
+    const browser = { blocks: false, clicked: false, loads: true };
     const layer = Layer.succeed(Popup.Popup)({
       available: true,
       open: (_url, receive) =>
         Effect.gen(function* () {
-          if (browser.blocks) return yield* new Popup.Refused({ message: "no" });
+          const { blocks, clicked } = browser;
+          if (blocks) {
+            return yield* new Popup.Refused({ message: clicked ? "Not here" : "Not now", clicked });
+          }
           const window: Shown = {
             closed: false,
             tell: (message) => {

@@ -2,6 +2,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Option, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import type { CoinbaseWallet } from "../../src/coinbase.ts";
 import * as Http from "../ens/fakeHttp.ts";
 import { HASH, wire } from "../signer/wallet/scripted.ts";
 import { SIGNATURE, store, until } from "./app.ts";
@@ -234,6 +235,46 @@ describe("CoinbaseWallet: the chain of a request", () => {
       // a read is on the chain of the page
       yield* Effect.flip(app.ask("eth_blockNumber"));
       assert.isTrue(http.requests.at(-1)!.url.endsWith("/mainnet"));
+    }),
+  );
+});
+
+describe("CoinbaseWallet.blocked: what the person reads", () => {
+  it.live("a click that opens nothing changes the message, once", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      const seen: Array<CoinbaseWallet.Blocked | undefined> = [];
+      yield* Effect.forkChild(
+        Stream.runForEach(app.blocked, (blocked) =>
+          Effect.sync(() => void seen.push(Option.getOrUndefined(blocked))),
+        ),
+      );
+      yield* until(() => seen.length === 1);
+      wallet.browser.blocks = true;
+      const connecting = yield* Effect.forkChild(app.ask("eth_requestAccounts"));
+      yield* until(() => seen.length === 2);
+      wallet.browser.clicked = true;
+      yield* seen[1]!.open;
+      yield* until(() => seen.length === 3);
+      yield* seen[2]!.open;
+      yield* Effect.sleep(5);
+      const said = seen.map((blocked) => blocked?.message);
+      assert.deepStrictEqual(said, [undefined, "Not now", "Not here"]);
+      // allowed by now
+      wallet.browser.blocks = false;
+      yield* seen[2]!.open;
+      assert.deepStrictEqual(yield* Fiber.join(connecting), [wire.alice]);
+    }),
+  );
+
+  it.live("with nobody to show it, the failure says the same", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      Object.assign(wallet.browser, { blocks: true, clicked: true });
+      const error = yield* Effect.flip(app.ask("eth_requestAccounts"));
+      assert.strictEqual(error.message, "Not here");
     }),
   );
 });

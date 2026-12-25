@@ -38,7 +38,7 @@ import { type Ask, asking } from "../internal/fetch.ts";
 import { failureOf } from "../internal/rejection.ts";
 import type { Blocked } from "./CoinbaseWallet.ts";
 import { type Failure, internal, Refused, rejected, unopened, unsent } from "./failures.ts";
-import { type Page, Popup } from "./Popup.ts";
+import { type Page, Popup, type Refused as Closed } from "./Popup.ts";
 import * as Protocol from "./protocol.ts";
 import * as Sealing from "./sealing.ts";
 
@@ -84,11 +84,13 @@ interface Opened extends Conversation {
 /** A request the browser refused a window to, until somebody clicks. */
 interface Waiting {
   readonly window: Deferred.Deferred<Opened, Failure>;
+  /** Why the browser refused, the last time. */
+  why: Closed;
 }
 
 /** A window that is on its way. */
 interface Opening {
-  readonly window: Deferred.Deferred<Opened, Failure | undefined>;
+  readonly window: Deferred.Deferred<Opened, Failure | Closed>;
   /** Why nobody wants it any more. */
   stopped?: Failure;
 }
@@ -119,9 +121,15 @@ const closed = rejected("The window of Coinbase Wallet was closed before it answ
 const unsure = ({ message }: Failure) =>
   internal(`${message}. If you approved the payment, it may be on its way`);
 
-const refused = unopened(
-  "The browser blocked the popup of the wallet: open it from a click, or show `CoinbaseWallet.blocked`",
-);
+const refused = ({ clicked, message }: Closed) =>
+  unopened(
+    clicked === true
+      ? message
+      : `${message}: open it from a click, or show \`CoinbaseWallet.blocked\``,
+  );
+
+/** Whether it is the browser that refused the window. */
+const isClosed = (error: Failure | Closed): error is Closed => "_tag" in error;
 
 /** The hosts of this machine. */
 const isLocal = (host: string) =>
@@ -196,10 +204,10 @@ export const make = Effect.fnUntraced(function* (options: {
       return settle(Exit.fail(failure));
     });
 
-  /** Opens the window now, or fails with `undefined` when the browser refuses. */
+  /** Opens the window now, or fails with why the browser refuses. */
   const start = Effect.fnUntraced(function* (
     mine: Opening,
-  ): Effect.fn.Return<Opened, Failure | undefined> {
+  ): Effect.fn.Return<Opened, Failure | Closed> {
     // In the click: nothing here waits.
     yield* Sealing.available;
     const url = yield* addressOf(options.url);
@@ -237,7 +245,6 @@ export const make = Effect.fnUntraced(function* (options: {
     const page = yield* popup.open(url, receive).pipe(
       Scope.provide(own),
       Effect.onError(() => Scope.close(own, Exit.void)),
-      Effect.mapError(() => undefined),
     );
     if (mine.stopped !== undefined) {
       yield* Scope.close(own, Exit.void);
@@ -311,7 +318,7 @@ export const make = Effect.fnUntraced(function* (options: {
   });
 
   /** One window at a time: asked for again while it opens, it is the same one. */
-  const attempt: Effect.Effect<Opened, Failure | undefined> = Effect.suspend(() => {
+  const attempt: Effect.Effect<Opened, Failure | Closed> = Effect.suspend(() => {
     if (opening !== undefined) return Deferred.await(opening.window);
     const mine: Opening = { window: Deferred.makeUnsafe() };
     opening = mine;
@@ -332,7 +339,9 @@ export const make = Effect.fnUntraced(function* (options: {
     return Effect.sleep(LISTENER).pipe(
       Effect.andThen(
         Effect.suspend(() =>
-          mine === alone && listeners === 0 && waiting !== undefined ? stop(refused) : Effect.void,
+          mine === alone && listeners === 0 && waiting !== undefined
+            ? stop(refused(waiting.why))
+            : Effect.void,
         ),
       ),
       Effect.forkIn(scope),
@@ -340,22 +349,32 @@ export const make = Effect.fnUntraced(function* (options: {
   });
 
   /** Waits for somebody to click on the button. */
-  const click = (method: string): Effect.Effect<Opened, Failure> =>
+  const click = (method: string, why: Closed): Effect.Effect<Opened, Failure> =>
     Effect.suspend(() => {
       if (waiting !== undefined) return Deferred.await(waiting.window);
-      const mine: Waiting = { window: Deferred.makeUnsafe<Opened, Failure>() };
+      const mine: Waiting = { window: Deferred.makeUnsafe<Opened, Failure>(), why };
       waiting = mine;
-      const still = <A>(effect: Effect.Effect<A, unknown>) =>
-        Effect.suspend(() => (waiting === mine ? Effect.ignore(effect) : Effect.void));
-      const shown: Blocked = {
-        method,
-        open: still(attempt),
-        cancel: still(stop(rejected("The popup of the wallet was not opened"))),
-      };
-      return SubscriptionRef.set(blocked, Option.some(shown)).pipe(
-        Effect.andThen(unheard),
-        Effect.andThen(Deferred.await(mine.window)),
-      );
+      const still = <A>(effect: Effect.Effect<A>) =>
+        Effect.suspend(() => (waiting === mine ? Effect.asVoid(effect) : Effect.void));
+      const show = (refusal: Closed): Effect.Effect<void> =>
+        Effect.suspend(() => {
+          mine.why = refusal;
+          return SubscriptionRef.set(
+            blocked,
+            Option.some({
+              method,
+              message: refusal.message,
+              open: still(
+                Effect.catch(Effect.asVoid(attempt), (error) =>
+                  // the page draws it again when there is something new to say
+                  isClosed(error) && error.message !== mine.why.message ? show(error) : Effect.void,
+                ),
+              ),
+              cancel: still(stop(rejected("The popup of the wallet was not opened"))),
+            }),
+          );
+        });
+      return show(why).pipe(Effect.andThen(unheard), Effect.andThen(Deferred.await(mine.window)));
     });
 
   /** Waits for a window that has answered to go. One that does not is there for the next request. */
@@ -374,8 +393,10 @@ export const make = Effect.fnUntraced(function* (options: {
         return yield* Effect.as(there.page.focus, there);
       }
       return yield* Effect.catch(attempt, (failure) => {
-        if (failure !== undefined) return Effect.fail(failure);
-        return current === undefined ? click(method) : Effect.andThen(leave(current), open(method));
+        if (!isClosed(failure)) return Effect.fail(failure);
+        return current === undefined
+          ? click(method, failure)
+          : Effect.andThen(leave(current), open(method));
       });
     },
   );

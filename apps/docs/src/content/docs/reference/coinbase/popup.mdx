@@ -83,5 +83,6 @@ fails with `Popup.Refused`.
 
 ## Refused
 
-A tagged error: its `_tag` is `"PopupRefused"`, and it has a `message`. `CoinbaseWallet` catches it: the
+A tagged error: its `_tag` is `"PopupRefused"`, and it has a `message` for the user to read. `clicked: true`
+says that the window was asked for in a click, so that another click changes nothing. `CoinbaseWallet` catches it: the
 request waits in [`CoinbaseWallet.blocked`](/reference/coinbase/#blocked), or fails with `SignerError`.

@@ -48,7 +48,7 @@ const connect = Effect.gen(function* () {
 | [`CoinbaseWallet.provider`](#provider) | effect | The EIP-1193 provider, for a program without `Connection`. |
 | [`CoinbaseWallet.CoinbaseWallet`](#the-service) | service | What the four above are read from. |
 | [`CoinbaseWallet.Options`](#layer) | type | What `layer` and `onPopup` take. |
-| [`CoinbaseWallet.Blocked`](#blocked) | type | A request that waits for a click: `method`, `open`, `cancel`. |
+| [`CoinbaseWallet.Blocked`](#blocked) | type | A request that waits for a click: `method`, `message`, `open`, `cancel`. |
 
 ## layer
 
@@ -166,13 +166,15 @@ const watch = CoinbaseWallet.blocked.pipe(
 | Field | Type | Holds |
 | --- | --- | --- |
 | `method` | `string` | the request that waits: `"eth_requestAccounts"`, `"wallet_sendCalls"` |
+| `message` | `string` | why no popup opened, for the user to read. It changes when `open` is refused in a click too |
 | `open` | `Effect<void>` | opens the popup. Run it from a click, and the request goes on |
 | `cancel` | `Effect<void>` | gives the request up: it fails with [`Signer.Rejected`](/reference/signer/) |
 
 - **A request waits only while this stream runs.** With nobody to show the button for one second, it
   fails with `SignerError`, and the message says that the popup was blocked. A dialog that is drawn
   because a wallet is asked is in time.
-- **`open` may be blocked too.** The request then still waits.
+- **`open` may be blocked too.** The browser blocks the popups of this page, or the frame that the page
+  is in does. The request still waits, and `message` says what the user can do.
 - **Several requests wait for one click.** They go out in the same popup, and a second click opens no
   other.
 

@@ -47,6 +47,11 @@ export interface Options {
 export interface Blocked {
   /** The method that waits: `"eth_requestAccounts"`, `"wallet_sendCalls"`. */
   readonly method: string;
+  /**
+   * Why no popup opened, for the person who reads the page. It changes when `open` is refused in a
+   * click too: the browser blocks the popups of the page, or the frame the page is in does.
+   */
+  readonly message: string;
   /** Opens the popup. Run it from a click, and the request goes on. */
   readonly open: Effect.Effect<void>;
   /** Gives the request up: whoever waits for it gets `Signer.Rejected`. */

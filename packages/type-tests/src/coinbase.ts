@@ -76,6 +76,7 @@ expectType<
   >
 >();
 expectType<Same<CoinbaseWallet.Blocked["open"], Effect.Effect<void>>>();
+expectType<Same<CoinbaseWallet.Blocked["message"], string>>();
 expectType<
   Same<
     typeof CoinbaseWallet.provider,
