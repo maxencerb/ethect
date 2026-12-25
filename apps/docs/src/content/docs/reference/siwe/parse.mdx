@@ -10,7 +10,7 @@ It checks no signature and no rule of yours: [`Siwe.verify`](/reference/siwe/ver
 
 ## Usage
 
-```ts {6}
+```ts
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -27,7 +27,7 @@ const chainOf = (signed: Siwe.Signed) =>
 The same reading as a `Result`, for code that is not inside an `Effect`: a component that shows
 a message, a test.
 
-```ts {4}
+```ts
 import { Result } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -40,6 +40,11 @@ const isSignIn = (text: string) => Result.isSuccess(Siwe.parseResult(text));
 | --- | --- |
 | `parse(text)` | `Effect<Siwe.Message, Siwe.Malformed>` |
 | `parseResult(text)` | `Result<Siwe.Message, Siwe.Malformed>` |
+
+:::caution[A contract is an account of one chain]
+The text is not verified yet: its sender chose the chain. The same address on another chain can be
+someone else's. Accept the chains you name, and keep `chainId` in the session beside the address.
+:::
 
 ## Message
 

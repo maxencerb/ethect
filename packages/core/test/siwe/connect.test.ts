@@ -274,9 +274,15 @@ describe("Siwe.connect", () => {
   it.effect("opens no prompt for fields that make no message", () =>
     Effect.gen(function* () {
       const provider = walletWith(refuses(4001));
-      const wrong = { ...fields, statement: "Two\nlines" };
-      const error = yield* Effect.flip(Siwe.connect(listed("one.wallet", provider), wrong));
-      assert.strictEqual(error._tag, "SiweMalformed");
+      const wrong = [
+        { ...fields, statement: "Two\nlines" },
+        // the server refused to give one, and the page did not look
+        { ...fields, nonce: JSON.parse("{}").nonce },
+      ];
+      for (const given of wrong) {
+        const error = yield* Effect.flip(Siwe.connect(listed("one.wallet", provider), given));
+        assert.strictEqual(error._tag, "SiweMalformed");
+      }
       assert.deepStrictEqual(asked(provider), []);
     }).pipe(app(), node()),
   );

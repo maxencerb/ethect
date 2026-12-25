@@ -50,11 +50,12 @@ export const quoted = (value: string) => JSON.stringify(shown(value));
 const malformed = (field: SiweMalformed["field"], message: string) =>
   Result.fail(new SiweMalformed({ field, message }));
 
-const wrong = (field: Field, value: string) =>
-  malformed(
-    field,
-    `The ${called(field)} of a sign-in message is ${expected[field]}: got ${quoted(value)}`,
-  );
+/** What came instead: a text between quotes, and of anything else what it is. */
+const got = (value: unknown) =>
+  typeof value === "string" ? quoted(value) : value === null ? "null" : typeof value;
+
+const wrong = (field: Field, value: unknown, is = expected[field]) =>
+  malformed(field, `The ${called(field)} of a sign-in message is ${is}: got ${got(value)}`);
 
 /** The value of a field when its rule reads it. */
 const checked = (field: Field, is: (value: string) => boolean, value: string) =>
@@ -62,6 +63,9 @@ const checked = (field: Field, is: (value: string) => boolean, value: string) =>
 
 const read = <A>(field: Field, value: string, by: (value: string) => Option.Option<A>) =>
   Option.match(by(value), { onNone: () => wrong(field, value), onSome: (a) => Result.succeed(a) });
+
+const readAddress = (value: string) =>
+  read("address", value, (text) => Result.getSuccess(Address.makeResult(text)));
 
 /** {@link parse} as a `Result`, for code that is not inside an `Effect`. */
 export const parseResult = (text: string): Result.Result<Message, SiweMalformed> =>
@@ -95,9 +99,7 @@ export const parseResult = (text: string): Result.Result<Message, SiweMalformed>
       Grammar.isAuthority,
       colon === -1 ? origin : origin.slice(colon + 3),
     );
-    const address = yield* read("address", account, (value) =>
-      Result.getSuccess(Address.makeResult(value)),
-    );
+    const address = yield* readAddress(account);
 
     // An empty line, then the statement and an empty line, or that last line alone.
     if (lines[2] !== "") return yield* structure(2, "empty");
@@ -176,13 +178,13 @@ export const parse = (text: string): Effect.Effect<Message, SiweMalformed> =>
   Effect.fromResult(parseResult(text));
 
 /** The lines of a message. A statement or a request id that is empty is left out. */
-const write = (fields: Fields, issuedAt: DateTime.DateTime): string => {
+const write = (fields: Fields, address: Address.Address, issuedAt: DateTime.DateTime): string => {
   const { scheme, statement, expirationTime, notBefore, requestId, resources } = fields;
   const line = (label: string, value: string | undefined) => (value ? [`${label}: ${value}`] : []);
   const time = (value: DateTime.DateTime | undefined) => value && DateTime.formatIso(value);
   return [
-    `${scheme === undefined ? "" : `${scheme}://`}${fields.domain}${WANTS}`,
-    Address.checksum(fields.address),
+    `${scheme ? `${scheme}://` : ""}${fields.domain}${WANTS}`,
+    Address.checksum(address),
     "",
     ...(statement ? [statement] : []),
     "",
@@ -194,12 +196,46 @@ const write = (fields: Fields, issuedAt: DateTime.DateTime): string => {
     ...line("Expiration Time", time(expirationTime)),
     ...line("Not Before", time(notBefore)),
     ...line("Request ID", requestId),
-    ...(resources === undefined ? [] : ["Resources:", ...resources.map((uri) => `- ${uri}`)]),
+    ...(resources ? ["Resources:", ...resources.map((uri) => `- ${uri}`)] : []),
   ].join("\n");
 };
 
-/** The other fields that are text. A line break in one would write another line. */
-const TEXTS = ["statement", "uri", "nonce", "requestId"] as const;
+// The fields that are written as they are given, in two lists: a message always has the first.
+const REQUIRED = ["domain", "uri", "nonce"] as const;
+const OPTIONAL = ["scheme", "statement", "requestId"] as const;
+const TIMES = ["issuedAt", "expirationTime", "notBefore"] as const;
+
+/** Whether a value is a text of one line: a line break in it would write another line. */
+const isLine = (value: unknown) => typeof value === "string" && !value.includes("\n");
+
+/**
+ * The account a message is for, once each field is what its type says. What a page reads of an
+ * answer is `any`: a nonce that never came would be written as the nonce `undefined`, which is
+ * nine letters, and signed.
+ */
+const given = (fields: Fields): Result.Result<Address.Address, SiweMalformed> => {
+  for (const field of [...REQUIRED, ...OPTIONAL.filter((name) => fields[name] != null)]) {
+    if (!isLine(fields[field])) return wrong(field, fields[field]);
+  }
+  for (const field of TIMES) {
+    const time: unknown = fields[field];
+    if (time != null && !DateTime.isDateTime(time)) {
+      return wrong(field, time, "given as a DateTime of Effect");
+    }
+  }
+  const { address, domain, resources, scheme } = fields;
+  if (resources != null) {
+    if (!Array.isArray(resources)) return wrong("resources", resources);
+    const at = resources.findIndex((resource) => !isLine(resource));
+    if (at !== -1) return wrong("resources", resources[at]);
+  }
+  if (typeof address !== "string") return wrong("address", address);
+  // Read back, `https://app.example.com` would be a scheme and a domain: it is a common slip.
+  return checked("domain", Grammar.isAuthority, domain).pipe(
+    Result.andThen(scheme == null ? Result.void : checked("scheme", Grammar.isScheme, scheme)),
+    Result.andThen(readAddress(address)),
+  );
+};
 
 /**
  * Makes a sign-in message of its fields. The address is written with its
@@ -210,16 +246,7 @@ const TEXTS = ["statement", "uri", "nonce", "requestId"] as const;
  */
 export const make: (fields: Fields) => Effect.Effect<Message, SiweMalformed> = Effect.fnUntraced(
   function* (fields) {
-    // Read back, `https://app.example.com` would be a scheme and a domain: it is a common slip.
-    const { domain, scheme } = fields;
-    yield* Effect.fromResult(checked("domain", Grammar.isAuthority, domain));
-    if (scheme !== undefined) yield* Effect.fromResult(checked("scheme", Grammar.isScheme, scheme));
-    for (const field of TEXTS) {
-      const value = fields[field];
-      if (value?.includes("\n")) return yield* Effect.fromResult(wrong(field, value));
-    }
-    const broken = fields.resources?.find((resource) => resource.includes("\n"));
-    if (broken !== undefined) return yield* Effect.fromResult(wrong("resources", broken));
-    return yield* parse(write(fields, fields.issuedAt ?? (yield* DateTime.now)));
+    const address = yield* Effect.fromResult(given(fields));
+    return yield* parse(write(fields, address, fields.issuedAt ?? (yield* DateTime.now)));
   },
 );

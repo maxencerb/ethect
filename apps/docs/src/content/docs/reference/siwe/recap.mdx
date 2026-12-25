@@ -9,7 +9,7 @@ Ask for permissions in the same signature as the sign-in, such as "this site may
 The user reads each one in the wallet, and your server reads them back as data. The format is
 ReCap ([ERC-5573](https://eips.ethereum.org/EIPS/eip-5573)).
 
-```ts {6-10,16,23}
+```ts
 import { Effect, Option } from "effect";
 import { Recap, Siwe } from "@ethect/core/siwe";
 
@@ -115,7 +115,7 @@ allowed wherever one of them allows it.
 
 The URI is `urn:recap:` and the JSON of the ReCap in base64url, with its keys in order.
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Recap } from "@ethect/core/siwe";
 

@@ -72,7 +72,7 @@ const serverOf = (nonces: Layer.Layer<Siwe.Nonces> = Siwe.noncesInMemory()) =>
           return yield* refuse(403, `This server is for ${site.origin}`);
         }
         const body = yield* Effect.tryPromise(() => request.json());
-        const signed = yield* Schema.decodeUnknownEffect(Siwe.signedSchema)(body);
+        const signed = yield* Schema.decodeUnknownEffect(Siwe.Signed)(body);
         const { address } = yield* Siwe.verify(signed, { domain: site.host });
         return Response.json(
           { address: Address.checksum(address) },

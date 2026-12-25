@@ -11,7 +11,7 @@ Writes the sign-in message and has the connected wallet, or any other
 
 ## Usage
 
-```ts {6-11}
+```ts
 import { Effect } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
@@ -35,7 +35,7 @@ signs messages too.
 
 A key signs in without a prompt. [`SignOnly`](/reference/sign-only/) is enough: nothing is sent.
 
-```ts {5-7,9-15}
+```ts
 import { Config, Effect, Layer } from "effect";
 import { SignOnly } from "@ethect/core";
 import { Siwe } from "@ethect/core/siwe";
@@ -52,6 +52,39 @@ const signIn = (nonce: string) =>
     nonce,
   }).pipe(Effect.provide(Key));
 ```
+
+### From a phone
+
+A session of [WalletConnect](/walletconnect/) holds the signer of the phone. Provide it to `signIn`.
+Two prompts open on the phone: one to connect, one to sign.
+
+```ts
+import { Effect } from "effect";
+import { Siwe } from "@ethect/core/siwe";
+import { WalletConnect } from "@ethect/walletconnect";
+
+declare const showQrCode: (text: string) => void;
+
+const signIn = (nonce: string) =>
+  Effect.gen(function* () {
+    // The phone of an earlier visit, when it is still connected.
+    let [session] = yield* WalletConnect.sessions;
+    if (session === undefined) {
+      const { uri, approval } = yield* WalletConnect.connect();
+      showQrCode(uri);
+      session = yield* approval;
+    }
+    return yield* Siwe.signIn({
+      domain: location.host,
+      uri: location.origin,
+      chainId: 1,
+      nonce,
+    }).pipe(Effect.provide(session.signer));
+  });
+```
+
+Your server verifies it as any other. At the next visit, the cookie of your server says who is signed
+in: the phone is asked nothing.
 
 ## Returns
 

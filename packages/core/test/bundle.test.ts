@@ -108,6 +108,29 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.isBelow(code.length, 300);
   });
 
+  it("a definition nobody uses takes with it what its arguments spread and read", async () => {
+    const modules = {
+      probe: `import { Schema } from "effect";
+        const texts = { low: ["nonce too low"], known: ["already known"] };
+        const words = (texts) => new RegExp(texts.join("|"));
+        const base = { hash: Schema.String };
+        export const Pending = Schema.Struct({ ...base, place: Schema.Null });
+        export const low = words(texts.low);
+        export const named = new Map([["low", words(texts.low)]]);
+        export const zero = "0x00";`,
+    };
+    const unused = await bundled(`import { zero } from "probe"; console.log(zero);`, { modules });
+    for (const gone of ["Schema", "texts", "RegExp", "hash"]) assert.notInclude(unused, gone);
+    const used = await bundled(
+      `import { low, named } from "probe"; globalThis.probed = [low, named.get("low")].join();`,
+      { modules },
+    );
+    assert.notInclude(used, "Schema");
+    const context: { probed?: string } = {};
+    runInNewContext(used, context);
+    assert.strictEqual(context.probed, "/nonce too low/,/nonce too low/");
+  });
+
   it("a program over HTTP or a WebSocket ships Effect's HTTP client when it names it, and only then", async () => {
     const over = (transport: string) =>
       bundled(`import { Transport } from ${entry("index")}; import { mainnet } from ${entry("chains")};
@@ -533,6 +556,22 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.include(browser, "wants you to sign in");
     for (const other of [validator, nonces, prompt, recap, "eth_call"]) {
       assert.notInclude(browser, other);
+    }
+    // nor, with the wallet that signs, what a node says of a transaction
+    const page = await bundled(
+      `import { Effect } from "effect";
+       import { SignOnly } from ${entry("index")};
+       import { Siwe } from ${entry("siwe")};
+       globalThis.signIn = (wallet, fields) =>
+         Siwe.signIn(fields).pipe(Effect.provide(SignOnly.wallet(wallet)));`,
+    );
+    assert.include(page, "personal_sign");
+    for (const other of ["nonce too low", "blockTimestamp"]) assert.notInclude(page, other);
+    // nor, when it connects by signing in, what a signer can do beyond that
+    const connecting = await using("Siwe.connect");
+    for (const its of [prompt, "personal_sign"]) assert.include(connecting, its);
+    for (const other of ["eth_signTypedData_v4", "eth_sendTransaction"]) {
+      assert.notInclude(connecting, other);
     }
     const server = await using("Siwe.nonce, Siwe.noncesInMemory, Siwe.verify");
     assert.include(server, validator);

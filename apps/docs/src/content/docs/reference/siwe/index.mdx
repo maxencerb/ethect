@@ -10,7 +10,7 @@ message that names your site and holds a nonce, and a server checks it. The impo
 `@ethect/core/siwe`. To add it to an app, start with
 [the guide](/guides/sign-in/).
 
-```ts {8-12,20,22}
+```ts
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -72,8 +72,7 @@ yourself.
 | [`Siwe.make(fields)`](/reference/siwe/make/) | function | Fields to a message. |
 | [`Siwe.parse(text)`](/reference/siwe/parse/) | function | A text to its fields. |
 | [`Siwe.parseResult(text)`](/reference/siwe/parse/#parseresult) | function | The same, as a `Result`. |
-| [`Siwe.signedSchema`](#signed) | schema | What a browser sends to the server, for the body of a request. |
-| [`Siwe.Signed`](#signed) | type | A message and its signature. |
+| [`Siwe.Signed`](#signed) | type and schema | A message and its signature: what a browser sends to the server. |
 | [`Siwe.Fields`](/reference/siwe/make/#fields) | type | What a message says. |
 | [`Siwe.Message`](/reference/siwe/parse/#message) | type | What it says, and its text. |
 | [`Siwe.Expected`](/reference/siwe/verify/#expected) | type | What a server expects of a sign-in. |
@@ -87,14 +86,14 @@ To ask for permissions in the same signature, see [`Recap`](/reference/siwe/reca
 ## Signed
 
 A sign-in is two strings: the text that was signed, and the signature. It is plain data, sent
-as JSON. `Siwe.signedSchema` reads it where it enters your server.
+as JSON. `Siwe.Signed` is its type, and the schema that reads it where it enters your server.
 
-```ts {5}
+```ts
 import { Effect, Schema } from "effect";
 import { Siwe } from "@ethect/core/siwe";
 
-const read = (body: unknown) =>
-  Schema.decodeUnknownEffect(Siwe.signedSchema)(body); // { message, signature }
+// { message, signature }, or a `SchemaError`
+const read = (body: unknown) => Schema.decodeUnknownEffect(Siwe.Signed)(body);
 ```
 
 | Field | Type | Is |
@@ -111,10 +110,10 @@ of contract signatures and no node to ask. A server that calls `Siwe.verify` has
 
 | What is added | Minified |
 | --- | --- |
-| `Siwe.signIn`, to a page whose connected wallet signs a message | 7.4 kB, or 3.0 kB gzipped |
-| `Siwe.connect`, to a page that connects a wallet and signs messages | 9.6 kB, or 3.8 kB gzipped |
-| `Siwe.connect`, to a page that only connects a wallet | 25.1 kB, or 9.3 kB gzipped |
-| `Siwe.nonce`, `Siwe.verify` and the nonces in memory, to a server that verifies a message | 8.9 kB, or 3.7 kB gzipped |
+| `Siwe.signIn`, to a page whose connected wallet signs a message | 7.9 kB, or 3.3 kB gzipped |
+| `Siwe.connect`, to a page that connects a wallet and signs messages | 10.0 kB, or 3.9 kB gzipped |
+| `Siwe.connect`, to a page that only connects a wallet | 12.4 kB, or 4.9 kB gzipped |
+| `Siwe.nonce`, `Siwe.verify` and the nonces in memory, to a server that verifies a message | 9.3 kB, or 3.9 kB gzipped |
 
 Bundled and minified with rolldown, on `effect` 4.2.2, as on the
 [bundle size page](/getting-started/bundle-size/).
