@@ -510,7 +510,7 @@ const receipt = (hash: Hex.Hex) =>
 | `reason` | `Characters` | it does not start with `0x`, or a character after that is no hex digit |
 | | `Length` | it is hex, of another number of bytes than what it is for: a hash has 32 |
 | | `NotText` | of `toUtf8` alone: the bytes are no UTF-8 |
-| | `OutOfRange` | of `fromBigInt` alone: the number does not fit. `value` is its digits |
+| | `OutOfRange` | of `fromBigInt`: the number does not fit, and `value` is its digits. Of [`Address.fromPublicKey`](/reference/primitives/address/#frompublickey): the key is no point of secp256k1 |
 | `value` | `string` | the text, as it was given. It may hold what was typed by mistake, so do not log it |
 | `message` | `string` | what is wrong with it |
 
