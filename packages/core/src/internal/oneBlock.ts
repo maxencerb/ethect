@@ -16,6 +16,7 @@
  */
 import { Effect, Result } from "effect";
 import { simulateV1 } from "../rpc/namespaces/eth/execution.ts";
+import type * as Hash from "../primitives/Hash.ts";
 import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Simulate from "../rpc/shapes/execution/Simulate.ts";
 import type * as TransactionRequest from "../rpc/shapes/execution/TransactionRequest.ts";
@@ -28,6 +29,9 @@ export type Asked = Omit<Simulate.Payload["blockStateCalls"][number], "calls"> &
   Pick<Simulate.Payload, "traceTransfers"> & {
     readonly calls: ReadonlyArray<TransactionRequest.TransactionRequest>;
   };
+
+/** The block the calls made, and the one of the chain that they ran on. */
+export type Made = Simulate.Simulate[number] & { readonly on: Hash.Hash };
 
 /**
  * The most gas that one transaction can have on Ethereum (EIP-7825). Where a chain allows more, a
@@ -58,7 +62,7 @@ const isWithoutGas = (error: Error): boolean =>
 export const run = (
   { calls, traceTransfers, ...pretended }: Asked,
   block: BlockId.BlockId = "latest",
-): Effect.Effect<Simulate.Simulate[number] | undefined, Error, Transport> => {
+): Effect.Effect<Made | undefined, Error, Transport> => {
   const first = (count: number) =>
     Effect.map(
       ask(
@@ -71,7 +75,10 @@ export const run = (
         ),
       ),
       // the last: a node fills the blocks up to a `number` that is pretended with empty ones
-      (blocks) => blocks.at(-1),
+      (blocks): Made | undefined => {
+        const made = blocks.at(-1);
+        return made && { ...made, on: blocks[0]!.parentHash };
+      },
     );
   const search = Effect.fnUntraced(function* (refusal: Error) {
     // that many calls run together, and that many are refused

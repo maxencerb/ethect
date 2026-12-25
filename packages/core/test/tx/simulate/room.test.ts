@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { RpcError, Transport, Tx } from "../../../src/index.ts";
 import type { Address, Hex } from "../../../src/index.ts";
-import type * as Simulate from "../../../src/rpc/shapes/execution/Simulate.ts";
+import type { Made } from "../../../src/internal/oneBlock.ts";
 import { room } from "../../../src/tx/simulate/room.ts";
 import * as Counting from "../../harness/counting.ts";
 
@@ -96,11 +96,11 @@ const finding = Effect.fnUntraced(function* (
     logs: [],
   }));
   const answered = {
-    parentHash: PARENT,
+    on: PARENT,
     gasLimit: block,
     ...(fork && { blockAccessListHash: HASH }),
     calls,
-  } as unknown as Simulate.Simulate[number];
+  } as unknown as Made;
   const stateOverrides = { [to]: { balance: 7n } } as const;
   const found = yield* room({ calls: models.map(() => ({ to })), stateOverrides }, answered).pipe(
     counter.provide,

@@ -29,10 +29,19 @@ export const outcome = ({ status, returnData, error, logs }: Simulate.Call): Out
 };
 
 /** What the calls did, and what was run around them. */
-export interface Between extends Answer {
+interface Between extends Pick<Answer, "outcomes"> {
   readonly before: Outcome | undefined;
   /** Nothing when a call burnt the gas of the block. */
   readonly after: Outcome | undefined;
+  /**
+   * The gas limit of each call, and what each did with it. More requests since Glamsterdam: the
+   * last thing to ask, once nothing else is wanted of the calls.
+   */
+  readonly limits: Effect.Effect<
+    Pick<Answer, "outcomes"> & { readonly gas: ReadonlyArray<bigint> },
+    never,
+    Transport
+  >;
 }
 
 /**
@@ -40,7 +49,7 @@ export interface Between extends Answer {
  * that left no gas to the next. `around`, which changes nothing, is run before them and again after
  * them.
  */
-export const run: (
+export const between: (
   simulated: Simulated,
   around?: TransactionRequest.TransactionRequest,
 ) => Effect.Effect<Between, NotServed | Error, Transport> = Effect.fnUntraced(function* (
@@ -82,12 +91,17 @@ export const run: (
   }
   const [before, after] = around ? [done[0], done[calls.length + 1]] : [];
   const own = done.slice(beside.length, beside.length + calls.length);
-  // as a signer with a key sends several
-  const found = yield* room({ ...on, calls: requests }, { ...simulated, calls: own });
   return {
     before: before && outcome(before),
-    outcomes: found.calls.map(outcome),
+    outcomes: own.map(outcome),
     after: after && outcome(after),
-    gas: found.limits,
+    // as a signer with a key sends several
+    limits: room({ ...on, calls: requests }, { ...simulated, calls: own }).pipe(
+      Effect.map(({ calls, limits }) => ({ outcomes: calls.map(outcome), gas: limits })),
+    ),
   };
 });
+
+/** Runs the calls with nothing around them: what each did, and its gas limit. */
+export const run = (simulated: Simulated): Effect.Effect<Answer, NotServed | Error, Transport> =>
+  Effect.flatMap(between(simulated), ({ limits }) => limits);

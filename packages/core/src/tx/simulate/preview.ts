@@ -9,6 +9,7 @@
  *   the second request          the same with what was found. What appears only there is `unread`.
  *                               Asked too when the node gives back fees that it did not take: the
  *                               balance of who sends has them, so ether is told from its transfers
+ *   the gas limits              room.ts: the calls again, alone, on a chain that runs Glamsterdam
  * read                          contracts/Reader.sol, at an address nobody has: a list of reads,
  *                               each a STATICCALL with a limit of gas
  * what is read, and told        assets.ts
@@ -79,7 +80,7 @@ const look = Effect.fnUntraced(function* (
   const reads = [...list.map(Assets.readOf(account)), ...contracts.flatMap(Assets.describe)];
   const balances = [account, Assets.wordOf(ASKER)].map(etherOf);
   const data = pack([...balances, ...reads]);
-  const answer = yield* SimulateV1.run(
+  const answer = yield* SimulateV1.between(
     { ...simulated, stateOverride: { ...simulated.stateOverride, [READER]: { code: runtime } } },
     // not from the sender: the address of a contract that it creates comes from its nonce
     { from: ASKER, to: READER, data },
@@ -91,11 +92,10 @@ const look = Effect.fnUntraced(function* (
       BlockGasLimitExceeded: (_, { message }) => tooMuch(message),
     }),
   );
-  const { outcomes } = answer;
-  const gas = answer.gas!;
+  const { outcomes, limits } = answer;
   // The failure of a call is the failure of the whole: what the others moved is not looked at.
   if (!outcomes.every(({ success }) => success)) {
-    return { outcomes, gas, ...nothing, found: Assets.items([]), credits: false };
+    return { limits, ...nothing, found: Assets.items([]), credits: false };
   }
   if (!outcomes.every(({ logs }) => logs)) {
     return yield* refused("the node gives no logs, which say what moves");
@@ -133,8 +133,7 @@ const look = Effect.fnUntraced(function* (
   const ether = Assets.moved(before.ether, simulated.traceTransfers ? transferred : after.ether);
   const { changes, approvals, unread } = Assets.tell(readings, described);
   return {
-    outcomes,
-    gas,
+    limits,
     changes: ether.diff === 0n ? changes : [{ _tag: "Ether" as const, ...ether }, ...changes],
     approvals,
     unread,
@@ -161,13 +160,19 @@ const measure = Effect.fnUntraced(function* (
   ]);
   const seen = yield* look(simulated, account, wanted, metadata);
   const { credits, found } = seen;
-  if (!credits && [...found.keys()].every((key) => wanted.has(key))) return seen;
+  if (!credits && [...found.keys()].every((key) => wanted.has(key))) {
+    return { ...seen, ...(yield* seen.limits) };
+  }
   const all = Assets.items([...wanted.values(), ...found.values()]);
   const traced = { ...simulated, traceTransfers: credits };
   const again = yield* look(traced, account, all, metadata);
   // a contract that names others each time it runs: they are not chased, they are said
   const late = [...again.found].filter(([key]) => !all.has(key)).map(([, item]) => item);
-  return { ...again, unread: [...again.unread, ...late.map(Assets.unreadOf)] };
+  return {
+    ...again,
+    ...(yield* again.limits),
+    unread: [...again.unread, ...late.map(Assets.unreadOf)],
+  };
 });
 
 /**
@@ -185,7 +190,8 @@ const measure = Effect.fnUntraced(function* (
  * ```text
  * service   Transport, and Sender when no `from` is given
  * RPC       eth_simulateV1, and a second time when an event names what was not read, or when the
- *           node gives back a fee that it did not take: Mantle's and Katana's do.
+ *           node gives back a fee that it did not take: Mantle's and Katana's do. Since
+ *           Glamsterdam, again until each call has room for the gas that comes back, as `Tx.simulate`.
  *           Then eth_getCode of an ERC-20 whose transfer, approve or transferFrom returned nothing
  * ```
  */

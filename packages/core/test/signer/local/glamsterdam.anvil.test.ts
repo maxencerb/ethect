@@ -211,6 +211,11 @@ anvil(
         const pretended = yield* Tx.simulate(nowhere, { ...options, stateOverride });
         assert.deepStrictEqual(pretended.gas, [ROOM, 31_500n]);
 
+        // nor does a block that is pretended change what they need: the node makes those before it
+        const head = yield* Eth.blockNumber();
+        const later = { ...options, blockOverride: { number: head + 5n } };
+        assert.deepStrictEqual((yield* Tx.simulate(calls, later)).gas, [ROOM, 31_500n]);
+
         // and it does something else since the block that is asked for
         const once = yield* deploy(TakesBackOnce);
         const block = yield* Eth.blockNumber();
