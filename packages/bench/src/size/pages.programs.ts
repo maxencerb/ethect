@@ -22,7 +22,7 @@ import { Mnemonic } from "@ethect/core/mnemonic";
 import { english } from "@ethect/core/mnemonic/english";
 import { Eth } from "@ethect/core/rpc";
 import { Siwe } from "@ethect/core/siwe";
-import { ACCOUNT, KEY, MESSAGE, TO, URL, WSS } from "./programs/constants.ts";
+import { ACCOUNT, KEY, MESSAGE, TO, URL, WSS } from "./constants.ts";
 
 // One `eth_getBalance` over HTTP, with something around the transport.
 

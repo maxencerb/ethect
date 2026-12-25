@@ -7,7 +7,7 @@
 import { join } from "node:path";
 import { bundle, type Bundler, type Size } from "./bundle.ts";
 import type * as Pages from "./pages.programs.ts";
-import { folder, here } from "./programs.ts";
+import { here } from "./programs.ts";
 
 const ENTRY = "pages-entry";
 
@@ -28,7 +28,7 @@ const page = (name: keyof typeof Pages): Promise<Size> =>
   });
 
 /** A program of the suite. */
-const suite = (path: string, bundler: Bundler = "rolldown") => bundle(bundler, join(folder, path));
+const suite = (path: string, bundler: Bundler = "rolldown") => bundle(bundler, join(here, path));
 
 type Row = readonly [title: string, program: Promise<Size>, comparedWith?: Promise<Size>];
 
@@ -40,9 +40,9 @@ const signs = page("pageSigns");
 
 const tables: Readonly<Record<string, ReadonlyArray<Row>>> = {
   "installation: one eth_getBalance": [
-    ["Effect alone", suite("effect-http/effect.ts")],
-    ["Transport.bare", suite("get-balance/ethect-bare.ts")],
-    ["Transport.layer", suite("get-balance/ethect.ts")],
+    ["Effect alone", suite("docs/effect.ts")],
+    ["Transport.bare", suite("docs/balance-bare.ts")],
+    ["Transport.layer", suite("programs/balance/ethect.ts")],
     ["+ Transport.fallback over two URLs", page("httpFallback"), http],
   ],
   "installation: around Transport.http": [
@@ -56,17 +56,22 @@ const tables: Readonly<Record<string, ReadonlyArray<Row>>> = {
     ["+ Transport.measuredSubscriptions", page("socketMeasuredSubscriptions"), socket],
   ],
   "installation: with esbuild": [
-    ["Effect alone", suite("effect-http/effect.ts", "esbuild")],
-    ["Transport.bare", suite("get-balance/ethect-bare.ts", "esbuild")],
-    ["Transport.bare, by path", suite("get-balance/ethect-bare-subpaths.ts", "esbuild")],
+    ["Effect alone", suite("docs/effect.ts", "esbuild")],
+    ["Transport.bare", suite("docs/balance-bare.ts", "esbuild")],
+    ["Transport.bare, by path", suite("docs/balance-bare-paths.ts", "esbuild")],
   ],
   "installation, signing: one Signer.signMessage": [
-    ["Signing.privateKey", suite("sign-message/ethect.ts")],
+    ["Signing.privateKey", suite("docs/sign-message.ts")],
     ["Signer.privateKey", page("signerPrivateKey")],
   ],
   "installation: a seed phrase, to a program that sends with a key": [
     ["+ Mnemonic.make and Mnemonic.signer", mnemonic, sends],
     ["+ the word list, english", page("sendMnemonicEnglish"), mnemonic],
+  ],
+  "installation: a whole page": [
+    ["on the DOM", suite("docs/page/dom.ts")],
+    ["React and react-dom alone", suite("docs/page/react-alone.ts")],
+    ["in React", suite("docs/page/react.ts")],
   ],
   "siwe: a sign-in": [
     ["+ Siwe.signIn, to a page that signs", page("pageSignsAndSignsIn"), signs],

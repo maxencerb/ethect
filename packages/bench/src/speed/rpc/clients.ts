@@ -1,101 +1,61 @@
-/**
- * The clients of the per-call benches, each over the in-memory node of
- * `node.ts`: ethect runtimes (a layer built once in a `ManagedRuntime`, then
- * `runPromise` per call) and viem clients, over the same provider or `fetch`.
- */
+/** The clients of each library over the node of `node.ts`: over a provider, and over HTTP. */
+import { Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
 import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Signer, Transport } from "@ethect/core";
-import { mainnet as ethectMainnet } from "@ethect/core/chains";
+import * as Ethers from "ethers";
 import { createPublicClient, createWalletClient, custom, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { mainnet as viemMainnet } from "viem/chains";
 import * as Node from "./node.ts";
 
-/** Anvil's first key: a well-known test key, never a secret. */
-export const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+/** The first key of anvil: public, worthless. */
+const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 const URL = "http://node.invalid/rpc";
+const fetch = Node.fetch as unknown as typeof globalThis.fetch;
 
-// ---------------------------------------------------------------------------
-// ethect
-
-/** The service with nothing in it: answers at once, synchronously. The floor of a transport. */
-export const rawLayer = Layer.succeed(Transport.Transport, {
-  request: (method, params) =>
-    Effect.sync(() => Node.answer(method, params as ReadonlyArray<unknown>)),
-});
-
-/** A transport of your own over the provider: one `Effect.promise` per call. */
-export const promiseLayer = Layer.succeed(Transport.Transport, {
-  request: (method, params) => Effect.promise(() => Node.provider.request({ method, params })),
-});
-
-const fetchLayer = FetchHttpClient.layer.pipe(
-  Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, Node.fetch as typeof globalThis.fetch)),
-);
-
-/** What a chain's transport can be wrapped with, as a program would write it. */
-const passthrough = Transport.wrap({ request: (request, next) => next(request) });
-
-export const ethectLayers = {
-  /** The bare service, no chain: the floor. */
-  raw: rawLayer,
-  /** `Transport.layer` over a layer of your own that awaits a promise. */
-  promise: Transport.layer(ethectMainnet.pipe(Transport.fromLayer(promiseLayer))),
-  /** `Transport.eip1193(provider)`: what viem's `custom(provider)` is to viem. */
-  eip1193: Transport.layer(ethectMainnet.pipe(Transport.eip1193(Node.provider))),
-  eip1193Wrapped: Transport.layer(
-    ethectMainnet.pipe(Transport.eip1193(Node.provider), passthrough),
-  ),
-  eip1193Measured: Transport.layer(
-    ethectMainnet.pipe(Transport.eip1193(Node.provider), Transport.measured),
-  ),
-  eip1193Fallback: Transport.layer(
-    ethectMainnet.pipe(Transport.fallback([Transport.eip1193(Node.provider)])),
-  ),
-  http: Transport.layer(ethectMainnet.pipe(Transport.http(URL))).pipe(
-    Layer.provideMerge(fetchLayer),
-  ),
-  httpBatch: Transport.layer(ethectMainnet.pipe(Transport.http(URL, { batch: {} }))).pipe(
-    Layer.provideMerge(fetchLayer),
+export const layers = {
+  provider: Transport.layer(mainnet.pipe(Transport.eip1193(Node.provider))),
+  http: Transport.layer(mainnet.pipe(Transport.http(URL))).pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
   ),
 };
+export const signer = Signer.privateKey(Redacted.make(KEY));
 
-/** The signer of the send benches: the key as a `Redacted`, as the library wants it. */
-export const signerLayer = Signer.privateKey(Redacted.make(KEY));
-
-/** A runtime built once: what an app keeps and runs every call in. */
+/** A runtime built once: what an app keeps, and runs every call in. */
 export const runtimeOf = async <R, E>(layer: Layer.Layer<R, E>) => {
   const runtime = ManagedRuntime.make(layer);
   await runtime.runPromise(Effect.void);
   return runtime;
 };
 
-// ---------------------------------------------------------------------------
-// viem
-
-const fetchFn = Node.fetch as unknown as typeof globalThis.fetch;
-
-export const viemTransports = {
-  custom: custom(Node.provider),
-  http: http(URL, { fetchFn }),
-  httpBatch: http(URL, { fetchFn, batch: true }),
+export const viem = {
+  provider: createPublicClient({ chain: viemMainnet, transport: custom(Node.provider) }),
+  http: createPublicClient({ chain: viemMainnet, transport: http(URL, { fetchFn: fetch }) }),
 };
-
-/** A public client; `multicall` turns on its batching of `eth_call`s, as viem's `batch.multicall` takes it. */
-export const viemClient = (
-  transport: keyof typeof viemTransports,
-  multicall?: true | { readonly batchSize?: number; readonly wait?: number },
-) =>
-  createPublicClient({
-    chain: viemMainnet,
-    transport: viemTransports[transport],
-    ...(multicall !== undefined && { batch: { multicall } }),
-  });
-
-export const viemWallet = (transport: keyof typeof viemTransports) =>
+export const viemWallet = () =>
   createWalletClient({
     account: privateKeyToAccount(KEY),
     chain: viemMainnet,
-    transport: viemTransports[transport],
+    transport: custom(Node.provider),
   });
+
+// ethers keeps an answer for 250 ms and gives it again: told not to, or it is timed on nothing.
+const options = { staticNetwork: true, cacheTimeout: -1, batchMaxCount: 1 };
+const request = new Ethers.FetchRequest(URL);
+request.getUrlFunc = async ({ url, body }) => {
+  const response = await Node.fetch(url, { body: Ethers.toUtf8String(body!) });
+  return {
+    statusCode: 200,
+    statusMessage: "OK",
+    headers: { "content-type": "application/json" },
+    body: new Uint8Array(await response.arrayBuffer()),
+  };
+};
+const provider = new Ethers.BrowserProvider(Node.provider, 1, options);
+export const ethers = {
+  provider,
+  http: new Ethers.JsonRpcProvider(request, 1, options),
+  wallet: new Ethers.Wallet(KEY, provider),
+};
