@@ -17,6 +17,7 @@
  * given up by the app, a connection or a signature of a message closes the popup. It stays for a
  * transaction that waits in it, whose hash is wanted
  * a window that is over while a payment waits in it is -32603, and says that it may be sent
+ * whatever fails before the wallet is asked for a payment says that it was not sent
  * an answer with 4100, anywhere: the wallet does not know this page any more. The keys and the
  * account are dropped, and `accountsChanged` is []. So are keys that do not fit together
  * an answer is kept if the page did not give the request up, and if the store still has the keys
@@ -43,6 +44,7 @@ import {
   rejected,
   sent,
   unauthorized,
+  unsent,
   unsupported,
 } from "./failures.ts";
 import { make as keeping, nodeOf, none, type Session } from "./kept.ts";
@@ -298,9 +300,11 @@ export const make = Effect.fnUntraced(function* (options: {
     );
 
   /** Asks the person, in the popup. */
-  const person = (request: Request): Effect.Effect<unknown, Failure> =>
+  const person = (request: Request): Effect.Effect<unknown, Failure> => {
+    const pays = PAYS.has(request.method);
+    let asked = false;
     // First, and before anything is waited for: the browser wants the window in the click.
-    windows.use(request.method, (window) =>
+    const answered = windows.use(request.method, (window) =>
       Effect.gen(function* () {
         const then = given;
         const { accounts, chain } = yield* kept.read;
@@ -308,19 +312,22 @@ export const make = Effect.fnUntraced(function* (options: {
           return yield* Effect.fail(elsewhere);
         }
         const { keys, secret } = yield* agreed(then, window, accounts.length === 0);
-        const asked: Asked = { given: then, keys: keys.public };
+        const before: Asked = { given: then, keys: keys.public };
         const action =
           request.method === "eth_requestAccounts"
             ? { method: "wallet_connect", params: [{ version: "1", capabilities: {} }] }
             : request;
         const encrypted = yield* Sealing.seal(secret, { action, chainId: chain });
-        const answer = yield* window.ask(keys.public, { encrypted }, PAYS.has(request.method));
-        const { learn, said } = yield* read(asked, answer, secret);
+        asked = true;
+        const answer = yield* window.ask(keys.public, { encrypted }, pays);
+        const { learn, said } = yield* read(before, answer, secret);
         // Kept or not, the answer is the wallet's: a transaction it sent is sent.
-        yield* keep(asked, learn);
-        return yield* settled(asked, request, yield* said);
+        yield* keep(before, learn);
+        return yield* settled(before, request, yield* said);
       }),
     );
+    return Effect.mapError(answered, (failure) => (pays && !asked ? unsent(failure) : failure));
+  };
 
   /** The same, known for as long as the person is asked. */
   const ask = (request: Request): Effect.Effect<unknown, Failure> =>

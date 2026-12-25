@@ -1,9 +1,9 @@
 /** What the page believes of a wallet whose words a test writes, and what it says of a payment. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Stream } from "effect";
+import { Effect, Exit, Fiber, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HASH, wire } from "../signer/wallet/scripted.ts";
-import { SIGNATURE, store } from "./app.ts";
+import { SIGNATURE, store, until } from "./app.ts";
 import { connects, type Heard, type Said, scripted } from "./scripted.ts";
 
 const HELLO = ["0x68656c6c6f", wire.alice];
@@ -119,4 +119,60 @@ describe("CoinbaseWallet: what it tells beside its answer", () => {
       }),
     );
   }
+});
+
+describe("CoinbaseWallet: a payment the wallet was not asked for", () => {
+  const NOT_SENT = { sent: false };
+
+  it.live("keys that do not fit: nothing was sent", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const kept = store();
+      const app = yield* wallet.page(kept.layer);
+      yield* app.ask("eth_requestAccounts");
+      const [[key, session]] = [...kept.values] as [[string, string]];
+      kept.values.set(key, JSON.stringify({ ...JSON.parse(session), wallet: "30" }));
+      const error = yield* Effect.flip(app.ask("eth_sendTransaction", PAYMENT));
+      assert.include(error.message, "do not fit together");
+      assert.deepStrictEqual(error.data, NOT_SENT);
+    }),
+  );
+
+  it.live("what cannot be written as JSON: nothing was sent", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      yield* app.ask("eth_requestAccounts");
+      const error = yield* Effect.flip(
+        app.ask("eth_sendTransaction", [{ ...PAYMENT[0], value: 1n }]),
+      );
+      assert.deepStrictEqual(error.data, NOT_SENT);
+    }),
+  );
+
+  it.live("the app lets go of the wallet: nothing was sent, unless it was asked", () =>
+    Effect.gen(function* () {
+      for (const reached of [false, true]) {
+        const wallet = yield* scripted({
+          answer: (heard) =>
+            heard.action.method === "eth_sendTransaction" ? undefined : yes(heard),
+        });
+        const scope = yield* Scope.make();
+        const app = yield* Scope.provide(wallet.page(), scope);
+        yield* app.ask("eth_requestAccounts");
+        // a window that is open, and still loads
+        wallet.browser.loads = reached;
+        const paying = yield* Effect.forkChild(
+          Effect.flip(app.ask("eth_sendTransaction", PAYMENT)),
+          { startImmediately: true },
+        );
+        if (reached) yield* until(() => wallet.heard.length === 2);
+        else yield* Effect.sleep(20);
+        yield* Scope.close(scope, Exit.void);
+        const { data, message } = yield* Fiber.join(paying);
+        assert.deepStrictEqual(data, reached ? undefined : NOT_SENT);
+        assert.strictEqual(message.includes("may be on its way"), reached);
+      }
+    }),
+  );
 });

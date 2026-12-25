@@ -36,7 +36,7 @@ export const scripted = (script: {
     const keys = yield* Sealing.generate;
     const windows: Array<Shown> = [];
     const heard: Array<Heard> = [];
-    const browser = { blocks: false };
+    const browser = { blocks: false, loads: true };
     const layer = Layer.succeed(Popup.Popup)({
       available: true,
       open: (_url, receive) =>
@@ -54,7 +54,9 @@ export const scripted = (script: {
           };
           windows.push(window);
           yield* Effect.addFinalizer(() => Effect.sync(() => void (window.closed = true)));
-          queueMicrotask(() => window.tell({ event: "PopupLoaded", id: "hello" }));
+          if (browser.loads) {
+            queueMicrotask(() => window.tell({ event: "PopupLoaded", id: "hello" }));
+          }
           const reply = Effect.fnUntraced(function* (message: any) {
             const secret = yield* Sealing.secret(keys, message.sender);
             let said: Said = { result: { value: null } };

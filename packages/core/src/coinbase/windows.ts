@@ -37,7 +37,7 @@ import {
 import { type Ask, asking } from "../internal/fetch.ts";
 import { failureOf } from "../internal/rejection.ts";
 import type { Blocked } from "./CoinbaseWallet.ts";
-import { type Failure, internal, Refused, rejected, unopened } from "./failures.ts";
+import { type Failure, internal, Refused, rejected, unopened, unsent } from "./failures.ts";
 import { type Page, Popup } from "./Popup.ts";
 import * as Protocol from "./protocol.ts";
 import * as Sealing from "./sealing.ts";
@@ -58,7 +58,8 @@ const HEADERS = "5 seconds";
 export interface Conversation {
   /**
    * Posts a request, once the window is loaded, and waits for its answer. A window that is over
-   * says no for the person, except to what `pays` and was posted: that one may be sent.
+   * says no for the person, except to what `pays` and was posted: that one may be sent. One that
+   * `pays` and was not posted says that it was not sent.
    */
   readonly ask: (
     sender: string,
@@ -251,9 +252,10 @@ export const make = Effect.fnUntraced(function* (options: {
       leaving: false,
       ask: (sender, content, pays = false) => {
         let posted = false;
-        const ended = Effect.mapError(Deferred.await(over), (failure) =>
-          pays && posted ? unsure(failure) : failure,
-        );
+        const ended = Effect.mapError(Deferred.await(over), (failure) => {
+          if (!pays) return failure;
+          return posted ? unsure(failure) : unsent(failure);
+        });
         const answered = Effect.gen(function* () {
           yield* Deferred.await(ready);
           const id = crypto.randomUUID();
