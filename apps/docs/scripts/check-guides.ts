@@ -85,7 +85,6 @@ const NOT_YET = new Set([
   "guides/send-errors",
   "guides/send-from-a-safe",
   "guides/send-once",
-  "guides/sign-in",
   "guides/simulation",
   "guides/smart-accounts",
   "guides/ssr",

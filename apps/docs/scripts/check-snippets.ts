@@ -344,7 +344,8 @@ await writeFile(
         // The JSX of a tsx fence, typed by `@types/react`: `react/jsx-runtime` is resolved from
         // this app like any other import.
         jsx: "react-jsx",
-        types: [],
+        // `process.env` of a script or a server, whichever pages are checked
+        types: ["node"],
       },
       include: ["**/*.ts", "**/*.tsx"],
     },
