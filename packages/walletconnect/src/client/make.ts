@@ -489,8 +489,10 @@ export const make = (
         const uri = Uri.write({ topic: room.topic, key, expiry });
         const current: Code = { uri, cancel: giveUp };
         yield* SubscriptionRef.set(shown, Option.some(current));
-        // its time is over, though the relay may still be asked for an answer that came before
-        yield* Effect.sleep(lasts * 1000).pipe(Effect.andThen(hidden), Effect.forkIn(code));
+        // its time is over, though the relay may still be asked for an answer that came before. It
+        // counts from before the relay had the proposal, which may have taken it a while
+        const left = expiry * 1000 - (yield* Clock.currentTimeMillis);
+        yield* Effect.sleep(Math.max(0, left)).pipe(Effect.andThen(hidden), Effect.forkIn(code));
         yield* follow(
           waiting,
           Effect.tap(answer, () => hidden),

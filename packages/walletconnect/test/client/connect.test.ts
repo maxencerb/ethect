@@ -251,6 +251,25 @@ describe("connect", () => {
     }),
   );
 
+  it.effect("is hidden at its end, however long the relay took for it", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const slow: Relay.Relay["Service"] = {
+        ...relay,
+        publish: (message) => Effect.delay(relay.publish(message), "9 seconds"),
+      };
+      const service = yield* start(slow, yield* store);
+      const codes = yield* shown(service);
+      yield* Queue.take(codes);
+      const connecting = yield* Effect.forkChild(service.connect({ timeout: "10 seconds" }));
+      yield* TestClock.adjust("9 seconds");
+      assert.include((yield* Fiber.join(connecting)).uri, "expiryTimestamp=10&");
+      assert.isDefined(yield* Queue.take(codes));
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(yield* Queue.clear(codes), [undefined]);
+    }),
+  );
+
   it.effect("fails with `NoAnswer` when a wallet approves and does not say what", () =>
     Effect.gen(function* () {
       const { relay, service } = yield* app;
