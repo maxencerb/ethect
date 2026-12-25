@@ -17,7 +17,7 @@ import { Effect } from "effect";
 import { Address, Erc1155, Signer, Tx } from "@ethect/core";
 
 const ITEMS = Address.makeUnsafe("0x76BE3b62873462d2142405439777e971754E8E77");
-const TO = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+const TO = Address.makeUnsafe("0x…"); // who gets them
 
 const give = (ids: ReadonlyArray<bigint>) =>
   Effect.gen(function* () {

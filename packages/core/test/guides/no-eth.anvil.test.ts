@@ -22,7 +22,7 @@ import { chain } from "../erc4337/delegated.ts";
 import { ether, key } from "../erc4337/kit.ts";
 import { page } from "../harness/browser.ts";
 import { browser } from "./browser.ts";
-import { edited, guide, paid, type Post, served, USDC, usdc, World } from "./gasless.ts";
+import { edited, guide, paid, type Post, served, SHOP, USDC, usdc, World } from "./gasless.ts";
 
 // The programs of `guides/no-eth`, taken from the page. The wallet that takes a paymaster is a
 // smart account that asks the URL it is given, as ERC-7677 has it.
@@ -51,7 +51,6 @@ interface Guide {
   readonly Account: Account;
 }
 
-const SHOP = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 /** One USDC. */
 const USD = 1_000_000n;
 

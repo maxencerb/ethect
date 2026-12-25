@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer } from "effect";
-import { Signer } from "../../../src/index.ts";
+import { Signer, SignOnly } from "../../../src/index.ts";
 import { marker, written } from "../../harness/leaks.ts";
 
 // The first account of anvil: its key is public.
@@ -10,12 +10,15 @@ const ADDRESS = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266";
 const environment = (variables: Record<string, string>) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: variables }));
 
-const signer = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const signers: Readonly<Record<string, Layer.Layer<Signer.Signer, Signer.Error>>> = {
+  "Signer.privateKeyFromEnv": Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  "SignOnly.privateKeyFromEnv": SignOnly.privateKeyFromEnv("PRIVATE_KEY"),
+};
 
-const failureIn = (variables: Record<string, string>) =>
-  Layer.build(signer).pipe(Effect.scoped, Effect.flip, Effect.provide(environment(variables)));
+describe.each(Object.entries(signers))("%s", (_, signer) => {
+  const failureIn = (variables: Record<string, string>) =>
+    Layer.build(signer).pipe(Effect.scoped, Effect.flip, Effect.provide(environment(variables)));
 
-describe("Signer.privateKeyFromEnv", () => {
   it.effect("signs with the key of the variable", () =>
     Effect.gen(function* () {
       for (const value of [KEY, ` ${KEY}\n`]) {

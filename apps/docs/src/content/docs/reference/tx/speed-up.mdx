@@ -226,7 +226,7 @@ The pending, for the same calls, with what was sent. Give it to
 | `limit` | `bigint`, in wei | none |
 | `fees` | `maxFeePerGas`, `maxPriorityFeePerGas`, `gasPrice`: each a `bigint`, optional | [an eighth more](#the-fees), or what the node suggests. With one given, the other is an eighth higher, and the node is not asked |
 | `timeout` | `Duration.Input` | none, or what [`Tx.timeout`](/reference/tx/options/#timeout) said around it. Then it fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `TimedOut` |
-| `onSigned` | `(signed: Signer.Signed) => Effect<unknown, E, R>` | none. It has the new transaction [before it leaves](/reference/tx/storing/#before-it-leaves), to save it. When it fails, nothing is sent, and what waits stays |
+| `onSigned` | [`(signed, { call, kind }) => Effect<unknown, E, R>`](/reference/tx/submit/#optionsonsigned-optional) | none. It has the new transaction before it leaves. `kind` is `raise`, or `cancel` for one that pays nobody. When it fails, nothing is sent, and what waits stays |
 
 A transaction priced by `gasPrice` keeps its type, and has its `gasPrice` raised. With `fees`, it
 takes `gasPrice`, or `maxFeePerGas` when that is what you give.
@@ -256,8 +256,8 @@ takes `gasPrice`, or `maxFeePerGas` when that is what you give.
 - **One that is cut short in another way, by an `Effect.timeout` for one, may have left.** The signer
   remembers it, and your pending does not. Press the same one again. After a cancellation cut short,
   `Tx.speedUp` sends nothing.
-- **After a crash, nobody remembers it.** Give `onSigned`, and
-  [save what it has](/reference/tx/storing/#before-it-leaves): a wait on it finds what was mined.
+- **After a crash, the bytes of the payment are enough.** [Save those](/reference/tx/storing/#before-it-leaves),
+  and nothing of a raise or of a cancellation: a wait on the payment finds what took its nonce.
 - **Two at once take turns.** The second one looks at what the first one left.
 - **What went through a [`Tx.Broadcast`](/reference/tx/broadcast/) of yours** has to be replaced
   through the same one: provide it around both.

@@ -1,8 +1,8 @@
 import { assert } from "@effect/vitest";
-import { Deferred, Effect, Exit, Layer, Result } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Result } from "effect";
 import { anvil as local } from "../../src/chains.ts";
-import { Address, type Call, Signer, Transport, Tx } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Address, type Call, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
+import { Eth, type Receipt } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
@@ -28,10 +28,30 @@ interface Guide {
     never,
     Signer.Signer | Signer.Sender | Call.Reader | Transport.Transport
   >;
+  readonly raise: (
+    lost: Tx.Lost,
+  ) => Effect.Effect<Receipt.Receipt, Tx.Failure<never>, Signer.Sender | Transport.Transport>;
   readonly oneCount: Signer.Nonces;
 }
 
-const guide = programs<Guide>("guides/nonces", ["payouts.ts", "payAll.ts", "oneCount.ts"]);
+/** Whom the page pays is for its reader to say. Here they are accounts of the node. */
+const THREE = [
+  "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+  "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+  "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+];
+const filled = (code: string) => THREE.reduce((code, one) => code.replace("0x…", one), code);
+
+/** The files of the page, `limit` in place of its five minutes. */
+const guideWith = (limit: string) =>
+  programs<Guide>(
+    "guides/nonces",
+    ["payouts.ts", "payAll.ts", "raise.ts", "oneCount.ts"],
+    undefined,
+    {},
+    (code) => filled(code).replaceAll("5 minutes", limit),
+  );
+const guide = guideWith("5 minutes");
 
 /** The hash at the end of a line of `payAll`. */
 const hashIn = (line: string) => line.slice(line.lastIndexOf(" ") + 1) as `0x${string}`;
@@ -49,6 +69,24 @@ const inARow = (first: number, length: number) =>
 /** An account that holds nothing, so that its balance is what it was paid. */
 const nobody = Address.makeUnsafe("0x00000000000000000000000000000000000b0b00");
 const held = Eth.getBalance(nobody, "latest");
+
+/** A payment that is in no block when its time is over. The node mines nothing by itself. */
+const hanging = (value: bigint) =>
+  Effect.gen(function* () {
+    const lost = yield* Effect.flip(Tx.send({ to: nobody, value }, { timeout: "1 second" }));
+    assert(lost._tag === "TxLost", lost._tag);
+    return lost;
+  });
+const hashOf = (lost: Tx.Lost) => (lost.pending as Tx.Transactions).hashes[0];
+
+/** Runs an effect while the node mines a block, half a second later. */
+const minedWhile = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const running = yield* Effect.forkChild(effect);
+    yield* Effect.sleep("500 millis");
+    yield* Chain.mine();
+    return yield* Fiber.join(running);
+  });
 
 /** A second transport to the node of the test, as a second process has: it counts on its own. */
 const another = Effect.gen(function* () {
@@ -112,6 +150,46 @@ anvil("guides/nonces", (it) => {
       paid.forEach((line) => assert.include(line, " paid: 0x"));
       // the one that was not sent leaves no hole
       assert.deepStrictEqual(yield* noncesOf(paid.map(hashIn)), inARow(0, payouts.length));
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("a payment that hangs: a line for each, and raise.ts pays each one once", () =>
+    Effect.gen(function* () {
+      const { payAll, raise } = yield* guideWith("2 seconds");
+      yield* Chain.automine(false);
+      const two = [1n, 2n].map((value) => ({ to: nobody, value }));
+      const lines = yield* payAll(two);
+      lines.forEach((line) => assert.match(line, new RegExp(`^${nobody} TxLost: The time limit`)));
+
+      const lost = yield* hanging(4n);
+      const receipt = yield* minedWhile(raise(lost));
+      // another transaction at the nonce it had, and one payment
+      assert.notStrictEqual(receipt.transactionHash, hashOf(lost));
+      assert.deepStrictEqual(yield* noncesOf([receipt.transactionHash]), [2]);
+      assert.strictEqual(yield* held, 7n);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
+  it.effect("raise.ts: when the raise is refused, or comes too late, the first one is told", () =>
+    Effect.gen(function* () {
+      const { raise } = yield* guide;
+      yield* Chain.automine(false);
+      const refused = yield* hanging(4n);
+      const first = yield* raise(refused).pipe(
+        Effect.provideService(Tx.Broadcast, {
+          send: () =>
+            Effect.fail(
+              RpcError.fromWire({ code: -32000, message: "replacement transaction underpriced" }),
+            ),
+        }),
+        minedWhile,
+      );
+      assert.strictEqual(first.transactionHash, hashOf(refused));
+
+      const late = yield* hanging(8n);
+      yield* Chain.mine();
+      assert.strictEqual((yield* raise(late)).transactionHash, hashOf(late));
+      assert.strictEqual(yield* held, 12n);
     }).pipe(Effect.provide(Alice), quickly),
   );
 

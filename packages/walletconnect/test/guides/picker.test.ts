@@ -19,7 +19,7 @@ type Component = Parameters<Browser["open"]>[number];
 /** A visit: the files of the pages are loaded. */
 const visit = Effect.gen(function* () {
   const files = yield* programs<{
-    readonly default: Component;
+    readonly Wallets: Component;
     readonly Offline: Component;
     readonly runtime: { readonly disposeEffect: Effect.Effect<void> };
   }>(
@@ -29,7 +29,7 @@ const visit = Effect.gen(function* () {
       "app.ts",
       "ScanCode.tsx",
       "Offline.tsx",
-      "App.tsx",
+      "Wallets.tsx",
       "guides/wallet-selection/wallet.ts",
       "guides/wallet-selection/ethect.tsx",
       "guides/wallet-selection/Account.tsx",
@@ -40,7 +40,7 @@ const visit = Effect.gen(function* () {
     drawn,
   );
   yield* Effect.addFinalizer(() => files.runtime.disposeEffect);
-  return { App: files.default, Offline: files.Offline };
+  return { App: files.Wallets, Offline: files.Offline };
 });
 
 describe("walletconnect/guides/picker", () => {

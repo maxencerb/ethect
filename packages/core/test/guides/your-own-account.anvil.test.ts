@@ -32,7 +32,7 @@ import { basic, simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
 import { deploy } from "../harness/deploy.ts";
 import { initCode } from "../harness/entryPoints.ts";
-import { filesOf, programs } from "../harness/page.ts";
+import { environment, filesOf, programs } from "../harness/page.ts";
 import { Alice, alice, bob, carol, keyOf } from "../signer/local/kit.ts";
 import { quickly, sendNow } from "../tx/kit.ts";
 
@@ -117,15 +117,14 @@ describe("the contracts of the pages", () => {
 
 anvil("guides/your-own-account: the programs one runs", (it) => {
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
   it.effect("deploy.ts, main.ts twice, and move.ts from another contract", () =>
     Effect.gen(function* () {
       yield* money;
-      vi.stubEnv("RPC_URL", (yield* AnvilNode.AnvilNode).httpUrl);
-      vi.stubEnv("PRIVATE_KEY", alice.hex);
+      const { httpUrl } = yield* AnvilNode.AnvilNode;
+      yield* environment({ PRIVATE_KEY: alice.hex, RPC_URL: httpUrl });
       const printed: Array<string> = [];
       vi.spyOn(console, "log").mockImplementation((line) => void printed.push(line));
       const run = (...names: ReadonlyArray<string>) =>

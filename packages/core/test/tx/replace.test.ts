@@ -198,12 +198,12 @@ describe("Tx.speedUp: a payment that is over", { concurrent: true }, () => {
     on((node) =>
       Effect.gen(function* () {
         const first = yield* send(set, 7n);
-        node.state.refuses = () => "nonce too low: next nonce 1, tx nonce 0";
-        for (const replace of [Tx.speedUp, Tx.cancel]) {
-          // the node is asked for these bytes for 3 seconds: they may be what used it
-          const replacing = yield* Effect.forkChild(replace(first, { fees }));
-          yield* TestClock.adjust("5 seconds");
-          assert.strictEqual(yield* Fiber.join(replacing), first);
+        node.use(0, first.hashes[0]);
+        for (const words of ["nonce too low: next nonce 1, tx nonce 0", "OldNonce"]) {
+          node.state.refuses = () => words;
+          for (const replace of [Tx.speedUp, Tx.cancel]) {
+            assert.strictEqual(yield* replace(first, { fees }), first);
+          }
         }
       }),
     ),
@@ -855,11 +855,9 @@ describe("Tx.speedUp and Tx.cancel, cut short or too late", { concurrent: true }
     first: Tx.Transactions,
     press: typeof Tx.speedUp,
   ) {
-    node.state.refuses = () => "nonce too low";
-    const pressing = yield* Effect.forkChild(press(first, { fees: more }));
-    yield* TestClock.adjust("5 seconds");
-    assert.strictEqual(yield* Fiber.join(pressing), first);
-    node.state.refuses = () => undefined;
+    node.use(0, first.hashes[0]);
+    assert.strictEqual(yield* press(first, { fees: more }), first);
+    node.unuse();
   });
 
   it.effect("mined by then, and a reorg takes it back: the payment goes again, once", () =>
@@ -894,12 +892,10 @@ describe("Tx.speedUp and Tx.cancel, cut short or too late", { concurrent: true }
   it.effect("a send that chose its nonce, too late: what was there is kept", () =>
     on((node) =>
       Effect.gen(function* () {
-        yield* send(set, 7n);
-        node.state.refuses = () => "nonce too low";
-        const sending = yield* Effect.forkChild(Effect.exit(send({ ...set, nonce: 0 }, 3n)));
-        yield* TestClock.adjust("5 seconds");
-        assert.isTrue(Exit.isFailure(yield* Fiber.join(sending)));
-        node.state.refuses = () => undefined;
+        const { hashes } = yield* send(set, 7n);
+        node.use(0, hashes[0]);
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(send({ ...set, nonce: 0 }, 3n))));
+        node.unuse();
         yield* node.forget(0);
         yield* looks;
         assert.deepStrictEqual(node.paid(), [7n]);

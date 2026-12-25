@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Redacted } from "effect";
-import type { TransactionSerializable } from "viem";
+import { Effect, Option, Redacted } from "effect";
+import { parseTransaction, type TransactionSerializable } from "viem";
 import * as Message from "../../../src/crypto/Message.ts";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import * as Signature from "../../../src/crypto/Signature.ts";
@@ -9,6 +9,7 @@ import * as TypedData from "../../../src/crypto/TypedData.ts";
 import {
   Address,
   type Call,
+  Delegation,
   Hex,
   RpcError,
   Signer,
@@ -16,10 +17,11 @@ import {
   TransportError,
   Tx,
 } from "../../../src/index.ts";
-import { Eth } from "../../../src/rpc.ts";
+import { Anvil, Eth } from "../../../src/rpc.ts";
 import { ExceededMaxDeposit, Token, Vault } from "../../contract/definitions.ts";
 import { accounts, compact, mirrored, ok } from "../../crypto/keys.ts";
 import * as Fixtures from "../../crypto/typedData.fixtures.ts";
+import { simple7702 } from "../../fixtures/delegates.ts";
 import { hurriedAnvil as anvil } from "../../harness/anvil.ts";
 import * as Chain from "../../harness/chain.ts";
 import * as Counting from "../../harness/counting.ts";
@@ -436,6 +438,29 @@ anvil("Signer.signTransaction looks before it signs, as Tx.submit does", (it) =>
       // raw bytes are what was asked for, and so is ether alone
       yield* Signer.signTransaction({ to: NOWHERE, data: "0x12345678" });
       yield* Signer.signTransaction({ to: NOWHERE, value: 1n });
+    }).pipe(Effect.provide(Alice)),
+  );
+
+  it.effect("a bundle: what an earlier transaction deploys is called, and delegated to", () =>
+    Effect.gen(function* () {
+      const { address, code } = simple7702;
+      const counter = Counting.make();
+      const call = { ...transfer, to: address };
+      const fees = { maxFeePerGas: 3n * 10n ** 9n, maxPriorityFeePerGas: 1n };
+      const fields = { ...fees, gas: 100_000n };
+      const [called, delegated] = yield* Effect.all([
+        Signer.signTransaction(call, { fields, deployedLater: true }),
+        Signer.signTransaction(pay(bob.address), { fields, deployedLater: true }).pipe(
+          Tx.delegate(address),
+        ),
+      ]).pipe(counter.provide);
+      assert.strictEqual(counter.count("eth_getCode"), 0);
+      assert.strictEqual(parseTransaction(called.raw).to?.toLowerCase(), address);
+      // the transaction before it in the bundle
+      yield* Anvil.setCode(address, code);
+      yield* Eth.sendRawTransaction(delegated.raw);
+      yield* Tx.wait(Tx.fromSigned(delegated));
+      assert.deepStrictEqual(yield* Delegation.of(alice.address), Option.some(address));
     }).pipe(Effect.provide(Alice)),
   );
 

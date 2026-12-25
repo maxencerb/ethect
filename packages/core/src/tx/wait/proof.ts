@@ -24,15 +24,14 @@
  *     on top of its own
  *     the same, in the last block        the wait goes on. That block is the last one for a
  *                                        minute → those calls are over
- *   the first time it says so            has its block been there for long? eth_getBlockByNumber
- *     ten blocks, and two minutes,       → those calls are over. It is not asked again
- *     before a head of this minute
+ *   the first time it says so            is its block final? eth_getBlockByNumber("finalized")
+ *     it is, and as deep as asked        → those calls are over. It is not asked again
  * ```
  *
  * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
  * mined after all. Receipts that all say a success ask for nothing.
  */
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
 import * as Lookout from "../../internal/lookout.ts";
@@ -43,7 +42,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { type Confirmations, isDeep, reachOf } from "./depth.ts";
 import { isKnown } from "./known.ts";
 import * as Receipts from "./receipts.ts";
-import { isFresh, isLongBefore, isSure, seen, UNREAD } from "./signs.ts";
+import { isSure, seen, UNREAD } from "./signs.ts";
 import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
 
@@ -135,33 +134,30 @@ export const placeOf: (
 );
 
 /**
- * Whether what took the place of other calls did so long before anybody asked: as deep as asked, ten
- * blocks and two minutes before a head of this minute. No reorganization is likely to undo that, so
- * its signer says it once. A node that cannot say proves nothing.
+ * Whether what took the place of other calls did so for good: in the chain, at or below its final
+ * block, and as deep as asked. Its signer then says it once. A node that cannot say proves nothing.
  */
-export const isLongPast: (
+export const isFinal: (
   hash: Hash.Hash,
   confirmations: Confirmations,
 ) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
   function* (hash, confirmations) {
     const receipt = yield* Receipts.of(hash);
     if (receipt === undefined) return false;
-    const { blockHash, blockNumber } = receipt;
-    const [head, block, reach] = yield* Effect.all(
+    // what is final is "safe" too
+    const depth = typeof confirmations === "string" ? "finalized" : confirmations;
+    const [block, final, reach] = yield* Effect.all(
       [
-        ask(getBlockByNumber("latest", false)),
-        ask(getBlockByNumber(blockNumber, false)),
-        reachOf(confirmations),
+        ask(getBlockByNumber(receipt.blockNumber, false)),
+        reachOf("finalized"),
+        depth === "finalized" ? Effect.undefined : reachOf(depth),
       ],
       { concurrency: "unbounded" },
     );
-    if (head?.number == null || block?.hash !== blockHash) return false;
-    const at = { number: blockNumber, timestamp: block.timestamp };
-    const { number, timestamp } = head;
     return (
-      isFresh({ number, timestamp }, yield* Clock.currentTimeMillis) &&
-      isLongBefore(at, { number, timestamp }) &&
-      isDeep(confirmations, receipt, reach)
+      block?.hash === receipt.blockHash &&
+      isDeep("finalized", receipt, final) &&
+      (depth === "finalized" || isDeep(depth, receipt, reach))
     );
   },
   Effect.orElseSucceed(() => false),

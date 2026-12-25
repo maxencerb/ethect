@@ -64,8 +64,8 @@ export const Node = Transport.layer(
 );
 ```
 
-When the first node does not answer, the second one is asked, and goes first for 30 seconds. A payment signed with a
-key may reach both: it is one transaction, paid once.
+When the first node does not answer, the second one is asked, and the first one is left alone for 30 seconds. A payment
+signed with a key may reach both: it is paid once.
 
 ## Another way to reach it
 
@@ -75,8 +75,6 @@ key may reach both: it is one transaction, paid once.
 | a `wss://` URL | [`Transport.webSocket(url)`](/reference/transport/web-socket/) | events and blocks, pushed as they come |
 | a node on this machine | [`Transport.ipc()`](/reference/transport/ipc/) | an indexer beside its node |
 | the wallet of a user | [`Transport.eip1193(provider)`](/reference/transport/eip1193/) | reads with no node of yours |
-
-Each one goes where `Transport.http` goes.
 
 ## Variations
 
@@ -143,9 +141,29 @@ With a key that sends, it is about money too: two transports [count its nonces a
 
 ## When a node fails
 
+A node that is down ends the program:
+
+```text wrap
+TransportError: The HTTP request to <redacted:RPC_URL> failed: connect ECONNREFUSED <redacted:RPC_URL>
+```
+
+To go on without it, catch the reason:
+
+```ts title="height.ts"
+import { Effect } from "effect";
+import { Call } from "@ethect/core";
+
+export const height = Call.blockNumber.pipe(
+  Effect.catchReason("TransportError", "Unreachable", () =>
+    Effect.succeed("The node is away"),
+  ),
+);
+```
+
 | What happened | What the layer does | What you get |
 | --- | --- | --- |
-| a read: too many requests, no connection, HTTP 5xx | asks again, 3 times in 2 seconds | the last failure |
+| a read, and the node is down | asks again, 3 times in 2 seconds | `TransportError`, reason `Unreachable` |
+| a read, and the node answers HTTP 429 or 5xx | the same | `TransportError`, reason `HttpStatus` |
 | no answer for 30 seconds | does not ask that node again | `TransportError`, reason `Timeout` |
 | a payment signed with a key: no answer | the signer sends the same bytes again for 2 minutes. They are paid once | a hash, which may be mined or not: [wait for it](/reference/tx/wait/) |
 | the node is on another chain | gives no answer of it, and sends nothing | `TransportError`, reason `WrongChain` |

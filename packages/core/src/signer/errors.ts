@@ -1,4 +1,4 @@
-import { Data } from "effect";
+import { type Cause, Data } from "effect";
 import type { CodecError } from "../errors/CodecError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
 import type { SafeQueueError } from "../internal/safeError.ts";
@@ -67,9 +67,10 @@ export class SignerError extends Data.TaggedError("SignerError")<{
   /**
    * What the wallet or the node answered, when it answered: its refusal, or an answer that
    * cannot be read, which the `CodecError` holds as its `value`. For a Safe,
-   * why the queue of its transactions failed.
+   * why the queue of its transactions failed. For an `onSigned` that failed after others of a list
+   * went out, what it failed with is the `cause` of an `UnknownError`.
    */
-  readonly cause?: RpcError | CodecError | SafeQueueError;
+  readonly cause?: RpcError | CodecError | SafeQueueError | Cause.UnknownError;
 }> {}
 
 /**

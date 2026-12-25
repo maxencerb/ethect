@@ -10,7 +10,7 @@
  */
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { vi } from "@effect/vitest";
-import { Effect, type Scope } from "effect";
+import { ConfigProvider, Effect, type Scope } from "effect";
 import { AnvilNode } from "../../src/testing.ts";
 
 const test = new URL("../", import.meta.url);
@@ -89,6 +89,21 @@ export const programs = <Exports>(
     return Object.assign({}, ...modules) as Exports;
   });
 
+/**
+ * The variables that a program reads with `Config`, for as long as the scope. Effect reads
+ * `process.env` once per process, which test files share: what a test sets there may come too late.
+ */
+export const environment = Effect.fnUntraced(function* (
+  variables: Readonly<Record<string, string>>,
+) {
+  const provider = yield* ConfigProvider.ConfigProvider;
+  const { load } = ConfigProvider.fromUnknown(variables);
+  yield* Effect.acquireRelease(
+    Effect.sync(() => vi.spyOn(provider, "load").mockImplementation(load)),
+    (given) => Effect.sync(() => given.mockRestore()),
+  );
+});
+
 /** The key the pages give in their commands: the first of anvil. */
 const KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 
@@ -106,22 +121,20 @@ const local = (url: string) => `
 /**
  * What the files `names` of a page print, run whole as `node` runs them: they answer as they load.
  * Every chain they import is the anvil of the test, `RPC_URL` is its URL, and `PRIVATE_KEY` is the
- * key of its first account.
+ * key of its first account. `edit` writes what the page leaves to its reader, such as who is paid.
  */
-export const printed = (page: string, names: ReadonlyArray<string>) =>
+export const printed = (
+  page: string,
+  names: ReadonlyArray<string>,
+  edit?: (code: string) => string,
+) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
     const lines: Array<unknown> = [];
+    yield* environment({ PRIVATE_KEY: KEY, RPC_URL: httpUrl });
     const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(line));
-    vi.stubEnv("PRIVATE_KEY", KEY);
-    vi.stubEnv("RPC_URL", httpUrl);
-    yield* programs(page, names, local(httpUrl)).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          log.mockRestore();
-          vi.unstubAllEnvs();
-        }),
-      ),
+    yield* programs(page, names, local(httpUrl), {}, edit).pipe(
+      Effect.ensuring(Effect.sync(() => log.mockRestore())),
     );
     return lines;
-  });
+  }).pipe(Effect.scoped);

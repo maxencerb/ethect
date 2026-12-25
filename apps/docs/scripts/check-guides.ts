@@ -7,8 +7,14 @@
  *   code says what the mark shows, with the word "marked": "The marked line is what sends.";
  * - the exact requests of a function (`<Requests>`) are in the reference. A guide has a picture,
  *   one sentence, and the link;
+ * - no two files of a page, of any page of the site, have names that differ by case or by extension
+ *   alone: `signIn.ts` and `SignIn.tsx` are one file on macOS and on Windows, or one import;
  * - no two pages of the site have the same title, and no other page has the label of a guide;
  * - the label of a guide is three words at most, and a group of guides seven pages at most.
+ *
+ * On every page of the site, a program that can run on a real chain pays nobody whose key is public,
+ * as those of anvil's accounts are: whoever copies it with money would lose it. It leaves the
+ * address to its reader, `Address.makeUnsafe("0x…")`, and says whose it is.
  *
  * A page a reader looks things up in ({@link LOOKUP}) may be longer, and may have more tables. Its
  * paragraphs and its code have the same budgets as the others.
@@ -150,6 +156,35 @@ const readOf = (block: Block): number =>
 const marksOf = (meta: string): string | undefined =>
   /(?:^|\s)(\{[\d,\s-]+\})/.exec(meta.replace(/[\w-]+=(\{[^}]*\}|"[^"]*")/g, " "))?.[1];
 
+/** The files a page shows, by the line of the first fence of each, and those it takes from another. */
+function filesOf(source: string): Map<string, number> {
+  const files = new Map<string, number>();
+  source.split("\n").forEach((text, at) => {
+    const meta = /^\s*`{3,}\S*\s+(.*)$/.exec(text)?.[1] ?? "";
+    const title = /\btitle=(["'])(.*?)\1/.exec(meta)?.[2];
+    const taken = [...meta.matchAll(/\buses=(["'])(.*?)\1/g)].flatMap((use) =>
+      use[2]!.split(/[\s,]+/).map((path) => path.slice(path.lastIndexOf("/") + 1)),
+    );
+    for (const name of [title, ...taken])
+      if (name && /^\S+\.\w+$/.test(name) && !files.has(name)) files.set(name, at + 1);
+  });
+  return files;
+}
+
+/** The files of a page that a reader cannot have beside each other, or cannot import apart. */
+function twinsOf(slug: string, source: string): string[] {
+  const found: string[] = [];
+  const seen = new Map<string, string>();
+  for (const [name, line] of filesOf(source)) {
+    // `./savings` finds a `.ts` or a `.tsx`, and never the `Savings.sol` beside it
+    const key = name.replace(/\.[mc]?[jt]sx?$/, "").toLowerCase();
+    const twin = seen.get(key);
+    if (twin) found.push(`${slug}.mdx:${line}  ${name} is one name with ${twin}. Rename one`);
+    else seen.set(key, name);
+  }
+  return found;
+}
+
 // ── the budgets ──────────────────────────────────────────────────────────────
 
 function broken(slug: string, source: string): string[] {
@@ -206,6 +241,32 @@ function broken(slug: string, source: string): string[] {
   const requests = source.split("\n").findIndex((line) => line.trim() === "<Requests>");
   if (requests !== -1)
     say(requests + 1, "lists exact requests. Keep the picture, and link the reference for them");
+  return found;
+}
+
+// ── who is paid ──────────────────────────────────────────────────────────────
+
+/** The accounts of anvil after the first, that examples pay. */
+const PUBLIC =
+  /0x(70997970|3C44CdDd|90F79bf6|15d34AAf|9965507D|976EA740|14dC7996|23618e81|a0Ee7A14)\w+/i;
+/** On the chain `anvil`, or from its first account: whoever has money has no key for that one. */
+const LOCAL = /\banvil\b|0xf39Fd6e5/i;
+/** What sends, or signs what somebody else can send. */
+const SENDS =
+  /\bTx\.(send|sendOnce|submit|sync)\b|\b(sendTransaction|walletSendTransaction|sendCalls|signTransaction|writeContract)\(|\bDeposit\./;
+
+/** The programs of a page that pay an account whose key is public. A guide has files: any may. */
+function givenAway(slug: string, source: string): string[] {
+  const found: string[] = [];
+  for (const { 1: code, index } of source.matchAll(/^```tsx?.*\n([\s\S]*?)^```$/gm)) {
+    const paid = PUBLIC.exec(code!)?.[0];
+    if (paid === undefined || LOCAL.test(code!)) continue;
+    if (!isGuide(slug) && !SENDS.test(code!)) continue;
+    const line = source.slice(0, index).split("\n").length;
+    found.push(
+      `${slug}.mdx:${line}  pays ${paid}, whose key is public. Write Address.makeUnsafe("0x…"), and whose it is`,
+    );
+  }
   return found;
 }
 
@@ -296,8 +357,11 @@ if (filters.length === 0) {
     if (!pages.has(slug))
       problems.push(`check-guides.ts  NOT_YET has ${slug}, and no page is there`);
 }
+for (const [slug, source] of pages)
+  if (filters.length === 0 || filters.some((filter) => slug.includes(filter)))
+    problems.push(...givenAway(slug, source));
 for (const [slug, source] of guides) {
-  const found = broken(slug, source);
+  const found = [...broken(slug, source), ...twinsOf(slug, source)];
   if (!NOT_YET.has(slug) || filters.length > 0) problems.push(...found);
   else if (found.length === 0)
     problems.push(`${slug}.mdx  keeps every rule now. Take it out of NOT_YET in check-guides.ts`);

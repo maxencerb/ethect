@@ -57,12 +57,12 @@ A key can only make one call per transaction. A contract can make several, so th
 run the code of one (EIP-7702). Its address, its key and its tokens stay the same.
 
 <Files>
-```ts title="app.ts"
+```ts title="script.ts"
 import { Layer } from "effect";
 import { Delegation, Signer, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-export const App = Layer.merge(
+export const Script = Layer.merge(
   Signer.privateKeyFromEnv("PRIVATE_KEY").pipe(
     Delegation.batching(Delegation.simple7702), // the code it runs
   ),
@@ -71,10 +71,13 @@ export const App = Layer.merge(
 ```
 ```ts title="main.ts"
 import { Effect } from "effect";
-import { App } from "./app.ts";
+import { Script } from "./script.ts";
 import { deposit } from "./deposit.ts";
 
-const hash = await deposit("100").pipe(Effect.provide(App), Effect.runPromise);
+const hash = await deposit("100").pipe(
+  Effect.provide(Script),
+  Effect.runPromise,
+);
 console.log(`Deposited: ${hash}`);
 ```
 ```tsx title="DepositButton.tsx" uses="guides/wallet-selection/ethect.tsx"
@@ -124,13 +127,13 @@ The account keeps the contract after the script ends. This is how to stop, on ea
 ```ts title="stop.ts"
 import { Effect } from "effect";
 import { Delegation } from "@ethect/core";
-import { App } from "./app.ts";
+import { Script } from "./script.ts";
 
-await Delegation.revoke.pipe(Effect.provide(App), Effect.runPromise);
+await Delegation.revoke.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
 - **It does not save a leaked key.** Whoever has the key can delegate again.
-- **One transaction waits at a time**, on most nodes. For many at once, [use another key](/guides/nonces/#an-account-that-delegates).
+- **One transaction waits at a time**, on most nodes. For many at once, [use another key](/reference/signer/nonces/#an-account-that-delegates).
 - **The account has code now.** Some contracts refuse it for that.
 
 ## Run it
@@ -150,7 +153,7 @@ node main.ts
 import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 import { Anvil } from "@ethect/core/rpc";
-import { App } from "./app.ts";
+import { Script } from "./script.ts";
 import { USDC } from "./contracts.ts";
 
 const fund = Effect.gen(function* () {
@@ -159,7 +162,7 @@ const fund = Effect.gen(function* () {
   yield* Anvil.dealERC20(me, USDC, 100_000_000n); // 100 USDC
 });
 
-await fund.pipe(Effect.provide(App), Effect.runPromise);
+await fund.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 </Files>
 
