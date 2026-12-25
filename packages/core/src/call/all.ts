@@ -134,39 +134,48 @@ export type Failures<C> = [Calls] extends [C]
         ? Failures<U>
         : { [K in keyof C]: Failures<C[K]> }[keyof C];
 
-/**
- * Whether an entry is a call. Raw bytes are `{ to, data }`, as a record of two calls may be: a call
- * has a string there, an address or bytes, and a record has none.
- */
-const isCall = (entry: Internal.Any) =>
-  typeof entry.to === "string" || typeof entry.data === "string";
+/** An entry with the answer of each of its calls in its place, `given` being those of all calls. */
+type Filled = (given: ReadonlyArray<unknown>) => unknown;
 
-/**
- * Puts the calls of `entry` in `flat`, in order. Gives where it met what is no call, no list and
- * no record, as `[0].symbol`, and nothing when all is well.
- */
-const gather = (entry: unknown, flat: Array<Internal.Any>): string | undefined => {
-  if (typeof entry !== "object" || entry === null) return "";
-  if (isCall(entry)) {
-    flat.push(entry);
-    return undefined;
-  }
-  if (Effect.isEffect(entry)) return "";
-  const list = Array.isArray(entry);
-  for (const [key, inner] of Object.entries(entry)) {
-    const wrong = gather(inner, flat);
-    if (wrong !== undefined) return `${list ? `[${key}]` : `.${key}`}${wrong}`;
-  }
-  return undefined;
+/** Whether `entry` is an object of plain keys: no instance of a class, no effect, no `Map`. */
+const isRecord = (entry: object): entry is Readonly<Record<string, unknown>> => {
+  const prototype: unknown = Object.getPrototypeOf(entry);
+  // the one of another realm, an iframe's, is another object: it is known by having none itself
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
 };
 
-/** `entry` with what `next` gives in the place of each call, taken in the order of {@link gather}. */
-const shaped = (entry: object, next: () => unknown): unknown =>
-  isCall(entry)
-    ? next()
-    : Array.isArray(entry)
-      ? entry.map((inner) => shaped(inner, next))
-      : Object.fromEntries(Object.entries(entry).map(([key, inner]) => [key, shaped(inner, next)]));
+/**
+ * Puts the calls of `entry` in `flat`, in order, and keeps its shape as it is now: the program may
+ * change its list while the node answers. What is no call, no list and no record gives where it
+ * was met, as `[0].symbol`.
+ */
+const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
+  if (typeof entry !== "object" || entry === null) return "";
+  const { to, data }: Internal.Any = entry;
+  // raw bytes are `{ to, data }`, as a record of two calls may be: a call has a string there, an
+  // address or bytes, and a record has none
+  if (typeof to === "string" || typeof data === "string") {
+    const place = flat.push(entry) - 1;
+    return (given) => given[place];
+  }
+  if (Array.isArray(entry)) {
+    const filled: Array<Filled> = [];
+    for (const [index, inner] of entry.entries()) {
+      const one = gather(inner, flat);
+      if (typeof one === "string") return `[${index}]${one}`;
+      filled.push(one);
+    }
+    return (given) => filled.map((fill) => fill(given));
+  }
+  if (!isRecord(entry)) return "";
+  const filled: Array<readonly [string, Filled]> = [];
+  for (const [key, inner] of Object.entries(entry)) {
+    const one = gather(inner, flat);
+    if (typeof one === "string") return `.${key}${one}`;
+    filled.push([key, one]);
+  }
+  return (given) => Object.fromEntries(filled.map(([key, fill]) => [key, fill(given)]));
+};
 
 /**
  * Reads several calls together: lists and records of them, nested as you like. The answer has the
@@ -211,24 +220,24 @@ export const all: {
     calls: C,
     options?: ReadOptions,
   ): Effect.Effect<Answers<C>, Failures<C> | ReadError, Transport.Transport | Reader>;
-} = Effect.fnUntraced(function* (
-  calls: any,
-  options?: ReadOptions & { readonly mode?: "result" },
-): Effect.fn.Return<any, any, Transport.Transport | Reader> {
+} = (
+  calls: unknown,
+  options?: ReadOptions & { readonly mode?: "result" | undefined },
+): Effect.Effect<any, any, Transport.Transport | Reader> => {
   const { mode, ...read } = options ?? {};
   const flat: Array<Internal.Any> = [];
-  const wrong = gather(calls, flat);
+  const filled = gather(calls, flat);
   // the types refuse it: a program that silenced them is told what it gave, before anyone is asked
-  if (wrong !== undefined) {
-    return yield* Effect.die(
+  if (typeof filled === "string") {
+    return Effect.die(
       new Error(
-        `Call.all takes calls that read, and lists and records of them: calls${wrong} is none of these. Run another effect beside it, with Effect.all`,
+        `Call.all takes calls that read, and lists and records of them: calls${filled} is none of these. Run another effect beside it, with Effect.all`,
       ),
     );
   }
-  const outcomes = yield* outcomesOf(flat, read);
-  // in order: the first call that failed is the failure of the whole
-  const given = mode === "result" ? outcomes : yield* Effect.forEach(outcomes, Effect.fromResult);
-  let index = 0;
-  return shaped(calls, () => given[index++]);
-});
+  const outcomes = outcomesOf(flat, read);
+  return mode === "result"
+    ? Effect.map(outcomes, filled)
+    : // in order: the first call that failed is the failure of the whole
+      Effect.flatMap(outcomes, (all) => Effect.map(Effect.fromResult(Result.all(all)), filled));
+};
