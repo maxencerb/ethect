@@ -17,4 +17,5 @@ export interface schema extends Schema.Struct<typeof fields> {
  * `blocks` is a JSON number on the wire: anvil refuses a quantity there.
  */
 export const schema: schema = Schema.Struct(fields);
+/** How many blocks to mine, one by default, and the timestamp of the first. */
 export interface MineOptions extends Schema.Struct.Type<typeof fields> {}

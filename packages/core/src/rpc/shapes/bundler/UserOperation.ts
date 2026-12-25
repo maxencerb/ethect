@@ -74,6 +74,7 @@ export interface schema extends Schema.Struct<typeof fields> {
  * - `paymaster` and its three fields: who pays, when it is not the sender.
  */
 export const schema: schema = Schema.Struct(fields);
+/** An operation for an entry point from 0.7. */
 export interface UserOperation extends Schema.Struct.Type<typeof fields> {}
 
 const v06Fields = {
@@ -91,10 +92,12 @@ export interface v06Schema extends Schema.Struct<typeof v06Fields> {
  * `paymasterAndData` the paymaster followed by its own: `"0x"` for none.
  */
 export const v06Schema: v06Schema = Schema.Struct(v06Fields);
+/** An operation for entry point 0.6. */
 export interface V06 extends Schema.Struct.Type<typeof v06Fields> {}
 
 /** An operation in either form. */
 export const anySchema = Schema.Union([v06Schema, schema]);
+/** An operation in either form. */
 export type Any = typeof anySchema.Type;
 
 /** An operation nobody has signed yet, in either form: what a paymaster is shown. */
@@ -102,6 +105,7 @@ export const unsignedSchema = Schema.Union([
   v06Schema.mapFields(Struct.omit(["signature"])),
   schema.mapFields(Struct.omit(["signature"])),
 ]);
+/** An operation nobody has signed yet, in either form: what a paymaster is shown. */
 export type Unsigned = typeof unsignedSchema.Type;
 
 const gasFields = {
@@ -121,6 +125,7 @@ export interface gasSchema extends Schema.Struct<typeof gasFields> {
  * 0.7, when the operation has a paymaster.
  */
 export const gasSchema: gasSchema = Schema.Struct(gasFields);
+/** The gas an operation needs. */
 export interface Gas extends Schema.Struct.Type<typeof gasFields> {}
 
 const feesFields = {
@@ -134,6 +139,7 @@ export interface feesSchema extends Schema.Struct<typeof feesFields> {
 
 /** What an operation pays per gas. */
 export const feesSchema: feesSchema = Schema.Struct(feesFields);
+/** What an operation pays per gas. */
 export interface Fees extends Schema.Struct.Type<typeof feesFields> {}
 
 const foundFields = {
@@ -150,6 +156,7 @@ export interface foundSchema extends Schema.Struct<typeof foundFields> {
 
 /** An operation a bundler knows, and where it is: its place is `null` while it is pending. */
 export const foundSchema: foundSchema = Schema.Struct(foundFields);
+/** An operation a bundler knows, and where it is: its place is `null` while it is pending. */
 export interface Found extends Schema.Struct.Type<typeof foundFields> {}
 
 const receiptFields = {
@@ -183,4 +190,5 @@ export interface receiptSchema extends Schema.Struct<typeof receiptFields> {
  * paid, some bundlers write the zero address as the paymaster, and others none.
  */
 export const receiptSchema: receiptSchema = Schema.Struct(receiptFields);
+/** What became of an operation. */
 export interface OperationReceipt extends Schema.Struct.Type<typeof receiptFields> {}

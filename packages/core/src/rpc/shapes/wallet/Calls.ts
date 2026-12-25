@@ -20,6 +20,7 @@ export interface callSchema extends Schema.Struct<typeof callFields> {
 
 /** One call of a batch. */
 export const callSchema: callSchema = Schema.Struct(callFields);
+/** One call of a batch. */
 export interface Call extends Schema.Struct.Type<typeof callFields> {}
 
 const fields = {
@@ -48,6 +49,7 @@ export interface schema extends Schema.Struct<typeof fields> {
  *   answers name their own, whatever it is.
  */
 export const schema: schema = Schema.Struct(fields);
+/** A batch of calls for a wallet to send in order, on one chain. */
 export interface Calls extends Schema.Struct.Type<typeof fields> {}
 
 const Result = Schema.Struct({
@@ -69,4 +71,5 @@ export const resultSchema = Schema.Union([
     }),
   ),
 ]);
+/** What `wallet_sendCalls` answers: the id to ask for the batch's status with. */
 export type Result = typeof resultSchema.Type;

@@ -39,6 +39,10 @@ export interface payloadSchema extends Schema.Struct<typeof payloadFields> {
  * - `validation`: check nonces, balances and fees as a real block would.
  */
 export const payloadSchema: payloadSchema = Schema.Struct(payloadFields);
+/**
+ * What to simulate: blocks, each with its overrides and its calls, where every call sees the state
+ * the ones before it left.
+ */
 export interface Payload extends Schema.Struct.Type<typeof payloadFields> {}
 
 const fullPayloadFields = {
@@ -52,6 +56,7 @@ export interface fullPayloadSchema extends Schema.Struct<typeof fullPayloadField
 
 /** A payload asking for the simulated blocks with their transactions in full. */
 export const fullPayloadSchema: fullPayloadSchema = Schema.Struct(fullPayloadFields);
+/** A payload asking for the simulated blocks with their transactions in full. */
 export interface FullPayload extends Schema.Struct.Type<typeof fullPayloadFields> {}
 
 // Monad gives a message and no code. -32000 is the code geth gives an error that has none.
@@ -80,14 +85,17 @@ export interface callSchema extends Schema.Struct<typeof callFields> {
  * before refunds.
  */
 export const callSchema: callSchema = Schema.Struct(callFields);
+/** The outcome of one simulated call. */
 export interface Call extends Schema.Struct.Type<typeof callFields> {}
 
 const calls = { calls: Schema.Array(callSchema) };
 
 /** The simulated blocks, each with the outcomes of its calls. */
 export const schema = Schema.Array(Schema.Struct({ ...Block.schema.fields, ...calls }));
+/** The simulated blocks, each with the outcomes of its calls. */
 export type Simulate = typeof schema.Type;
 
 /** The simulated blocks with their transactions in full. */
 export const fullSchema = Schema.Array(Schema.Struct({ ...Block.fullSchema.fields, ...calls }));
+/** The simulated blocks with their transactions in full. */
 export type Full = typeof fullSchema.Type;

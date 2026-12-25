@@ -22,6 +22,7 @@ const types = {
 
 /** Transaction types by the name of the EIP that introduced them. */
 export const typeSchema = named(types);
+/** Transaction types by the name of the EIP that introduced them. */
 export type Type = typeof typeSchema.Type;
 
 const knownType = Schema.decodeUnknownOption(typeSchema);
@@ -108,6 +109,7 @@ export interface legacySchema extends Schema.Struct<typeof legacyFields> {
  * zkSync does, sends no `type`: it is read as `legacy`.
  */
 export const legacySchema: legacySchema = Schema.Struct(legacyFields);
+/** A transaction from before typed transactions. */
 export interface Legacy extends Schema.Struct.Type<typeof legacyFields> {}
 
 const eip2930Fields = {
@@ -123,6 +125,7 @@ export interface eip2930Schema extends Schema.Struct<typeof eip2930Fields> {
 
 /** An EIP-2930 transaction: a gas price and an access list. */
 export const eip2930Schema: eip2930Schema = Schema.Struct(eip2930Fields);
+/** An EIP-2930 transaction: a gas price and an access list. */
 export interface Eip2930 extends Schema.Struct.Type<typeof eip2930Fields> {}
 
 const eip1559Fields = {
@@ -138,6 +141,7 @@ export interface eip1559Schema extends Schema.Struct<typeof eip1559Fields> {
 
 /** An EIP-1559 transaction: a fee cap and a priority fee. */
 export const eip1559Schema: eip1559Schema = Schema.Struct(eip1559Fields);
+/** An EIP-1559 transaction: a fee cap and a priority fee. */
 export interface Eip1559 extends Schema.Struct.Type<typeof eip1559Fields> {}
 
 const eip4844Fields = {
@@ -156,6 +160,7 @@ export interface eip4844Schema extends Schema.Struct<typeof eip4844Fields> {
 
 /** An EIP-4844 transaction: it carries blobs, named by their versioned hashes. */
 export const eip4844Schema: eip4844Schema = Schema.Struct(eip4844Fields);
+/** An EIP-4844 transaction: it carries blobs, named by their versioned hashes. */
 export interface Eip4844 extends Schema.Struct.Type<typeof eip4844Fields> {}
 
 const eip7702Fields = {
@@ -173,6 +178,7 @@ export interface eip7702Schema extends Schema.Struct<typeof eip7702Fields> {
 
 /** An EIP-7702 transaction: it sets code on the accounts that authorized it. */
 export const eip7702Schema: eip7702Schema = Schema.Struct(eip7702Fields);
+/** An EIP-7702 transaction: it sets code on the accounts that authorized it. */
 export interface Eip7702 extends Schema.Struct.Type<typeof eip7702Fields> {}
 
 const unknownFields = {
@@ -210,6 +216,7 @@ export interface unknownSchema extends Schema.Struct<typeof unknownFields> {
  * contract, and absent when the node says nothing.
  */
 export const unknownSchema: unknownSchema = Schema.Struct(unknownFields);
+/** A transaction of a type this library does not know, such as an L2's deposit transaction. */
 export interface Unknown extends Schema.Struct.Type<typeof unknownFields> {}
 
 /** `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way. */
@@ -254,6 +261,7 @@ export const schema: schema = Schema.Union(members).annotate({
   // what a value that is no object is told, as before the copies, which would be listed by type
   expected: "object",
 });
+/** A transaction of any type, told apart by `type`. */
 export type Transaction = Legacy | Eip2930 | Eip1559 | Eip4844 | Eip7702 | Unknown;
 
 // What a transaction gains by being signed and mined.
@@ -278,4 +286,5 @@ export const unsignedSchema = Schema.Union([
   eip4844Schema.mapFields(Struct.omit(signedTyped)),
   eip7702Schema.mapFields(Struct.omit(signedTyped)),
 ]);
+/** Any transaction before it is signed, as `eth_fillTransaction` returns it. */
 export type Unsigned = typeof unsignedSchema.Type;

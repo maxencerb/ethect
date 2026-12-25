@@ -50,16 +50,16 @@ const padded = (key: Uint8Array): Uint8Array => {
 
 /**
  * The private key a keystore holds, as `Signer.privateKey` and `SignOnly.privateKey` take it.
- * `file` is the text of the file. The password is checked before anything is decrypted, and the
+ * `json` is the text of the file. The password is checked before anything is decrypted, and the
  * address the file names, when it names one, against the key.
  */
 export const decrypt = (
-  file: string,
+  json: string,
   password: Redacted.Redacted<string>,
 ): Effect.Effect<Redacted.Redacted<string>, KeystoreError> =>
   Effect.gen(function* () {
     const subtle = yield* subtleCrypto();
-    const { kdf, iv, ciphertext, mac, address } = yield* Effect.fromResult(read(file));
+    const { kdf, iv, ciphertext, mac, address } = yield* Effect.fromResult(read(json));
     return yield* wiping(derived(subtle, kdf, textOf(password)), (derived) =>
       Effect.gen(function* () {
         if (macOf(derived, ciphertext) !== mac)

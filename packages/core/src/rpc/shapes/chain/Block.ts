@@ -47,6 +47,7 @@ const header = {
 
 /** A block header, as `newHeads` pushes it and `eth_getHeaderByNumber` returns it. */
 export const headerSchema = Schema.Struct(header);
+/** A block header, as `newHeads` pushes it and `eth_getHeaderByNumber` returns it. */
 export interface Header extends Schema.Schema.Type<typeof headerSchema> {}
 
 const body = {
@@ -67,6 +68,7 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** A block with the hashes of its transactions. */
 export const schema: schema = Schema.Struct(fields);
+/** A block with the hashes of its transactions. */
 export interface Block extends Schema.Struct.Type<typeof fields> {}
 
 const fullFields = {
@@ -81,8 +83,10 @@ export interface fullSchema extends Schema.Struct<typeof fullFields> {
 
 /** A block with its transactions in full. */
 export const fullSchema: fullSchema = Schema.Struct(fullFields);
+/** A block with its transactions in full. */
 export interface Full extends Schema.Struct.Type<typeof fullFields> {}
 
 /** A block with its transactions either way, for a caller who learns which as the program runs. */
 export const anySchema = Schema.Union([schema, fullSchema]);
+/** A block with its transactions either way. */
 export type Any = Block | Full;

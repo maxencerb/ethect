@@ -16,4 +16,5 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** A withdrawal. `amount` is in gwei. */
 export const schema: schema = Schema.Struct(fields);
+/** A withdrawal of a validator. `amount` is in gwei. */
 export interface Withdrawal extends Schema.Struct.Type<typeof fields> {}

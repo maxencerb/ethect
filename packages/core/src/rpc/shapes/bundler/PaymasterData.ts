@@ -23,6 +23,7 @@ export interface schema extends Schema.Struct<typeof fields> {
  * string of bytes, `paymasterAndData`.
  */
 export const schema: schema = Schema.Struct(fields);
+/** The fields of the operation that are the paymaster's. */
 export interface PaymasterData extends Schema.Struct.Type<typeof fields> {}
 
 const sponsorFields = {
@@ -36,6 +37,7 @@ export interface sponsorSchema extends Schema.Struct<typeof sponsorFields> {
 
 /** Who the service pays for, as it wants to be shown to a person. `icon` is a data URI. */
 export const sponsorSchema: sponsorSchema = Schema.Struct(sponsorFields);
+/** Who the service pays for, as it wants to be shown to a person. */
 export interface Sponsor extends Schema.Struct.Type<typeof sponsorFields> {}
 
 const stubFields = {
@@ -53,4 +55,5 @@ export interface stubSchema extends Schema.Struct<typeof stubFields> {
  * real ones. With `isFinal`, they are the real ones, and the service is not asked again.
  */
 export const stubSchema: stubSchema = Schema.Struct(stubFields);
+/** The fields to estimate the gas with, before the service signs. */
 export interface Stub extends Schema.Struct.Type<typeof stubFields> {}

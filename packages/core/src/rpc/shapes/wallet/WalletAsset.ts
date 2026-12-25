@@ -32,6 +32,10 @@ export interface filterSchema extends Schema.Struct<typeof filterFields> {
  * ignore the two other filters.
  */
 export const filterSchema: filterSchema = Schema.Struct(filterFields);
+/**
+ * Which of an account's assets to report: of some types, on some chains, or the very assets named
+ * per chain in `assetFilter`, which makes the wallet ignore the two other filters.
+ */
 export interface Filter extends Schema.Struct.Type<typeof filterFields> {}
 
 const fields = {
@@ -47,8 +51,10 @@ export interface schema extends Schema.Struct<typeof fields> {
 
 /** An asset and the account's balance of it. */
 export const schema: schema = Schema.Struct(fields);
+/** An asset and the account's balance of it. */
 export interface WalletAsset extends Schema.Struct.Type<typeof fields> {}
 
 /** Assets by chain id. */
 export const byChainSchema = record(Quantity.numberSchema, Schema.Array(schema));
+/** Assets by chain id. */
 export type ByChain = typeof byChainSchema.Type;

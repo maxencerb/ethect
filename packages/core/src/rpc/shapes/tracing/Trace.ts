@@ -12,6 +12,10 @@ import { optional } from "../../../internal/schema.ts";
 
 /** The `4byteTracer`: how many calls each function selector got, under `selector-calldata size` keys. */
 export const fourByteSchema = Schema.Record(Schema.String, Schema.Number);
+/**
+ * The `4byteTracer`: how many calls each function selector got, under `selector-calldata size`
+ * keys.
+ */
 export type FourByte = typeof fourByteSchema.Type;
 
 /**
