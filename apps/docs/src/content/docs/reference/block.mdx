@@ -106,6 +106,9 @@ it, with `Stream.take`, `Stream.runHead` or by interrupting its fiber.
   in between are read and given in order. A head more than 256 blocks ahead of the last block
   given is given alone, and nothing in between is asked for: a process that slept a night does
   not read every block of that night.
+- **Behind one URL with several nodes, none is skipped either.** The node that is asked may not have
+  the block before a head yet: it is asked for again, after 250 ms, 500 ms and 1 s, then with the next
+  head. When nobody gives it and the head is more than 16 blocks ahead, the stream starts over.
 - **A reorg is shown.** The new blocks are given from the common ancestor, so a number can
   come twice. See [What a reorg looks like](#what-a-reorg-looks-like).
 - **The latest block is read once the node has the subscription.** On each connection the
@@ -170,7 +173,7 @@ The `Transport` is asked, and its `Subscriptions` when the transport has one.
     <Request to="program">nothing is asked: the head is given alone, and the stream starts over</Request>
   </Phase>
   <Phase when="the head does not follow the last block given: a reorg">
-    <Request to="node" method="eth_getBlockByHash(parentHash, false)">its parents, back to a block that was given, and no further back than 256 blocks</Request>
+    <Request to="node" method="eth_getBlockByHash(parentHash, false)">its parents, back to a block that was given, and no further back than 256 blocks. A node that does not have one is asked for it by its number, then again up to 3 times</Request>
   </Phase>
   <Phase when="the head is below every block remembered">
     <Request to="node" method="eth_getBlockByNumber(oldest, false)">the oldest block remembered. Still there: the head is an older block, and nothing new</Request>

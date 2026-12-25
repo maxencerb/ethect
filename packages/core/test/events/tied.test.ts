@@ -391,7 +391,7 @@ describe("the pages are tied to each other", () => {
     Effect.gen(function* () {
       const node = MockNode.make({ length: 101 });
       const store = storing();
-      // a node that is late does not have the block before the head
+      // no node gives the block before the head, however often it is asked for
       let missing: string | undefined;
       const transport = Transport.Transport.of({
         request: (method, params) => {
@@ -405,13 +405,13 @@ describe("the pages are tied to each other", () => {
         yield* noting(
           pages({ fromBlock: 100n }).pipe(
             Stream.tap((page) => Effect.sync(() => store.save(page))),
-            Stream.tap((page) => Effect.sleep(page.toBlock === 100n ? "3500 millis" : 0)),
+            Stream.tap((page) => Effect.sleep(page.toBlock === 100n ? "6500 millis" : 0)),
           ),
         );
         yield* until(() => store.ends().length === 1);
         for (let block = 101; block <= 117; block++) node.emit();
         missing = node.chain.at(116).hash;
-        yield* poll;
+        for (let second = 0; second < 4; second++) yield* poll;
         missing = undefined;
         for (let block = 118; block <= 130; block++) node.emit();
         yield* poll;
