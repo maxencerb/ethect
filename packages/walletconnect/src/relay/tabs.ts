@@ -353,8 +353,7 @@ export const make = (
       return Effect.forkIn(Scope.close(followed.scope, Exit.void), scope);
     };
 
-    // --- every tab
-    // --------------------------------------------------------------------------------
+    // --- every tab -------------------------------------------------------------------------------
 
     const hear = (what: Said): Effect.Effect<unknown> => {
       switch (what._tag) {
@@ -475,8 +474,7 @@ export const make = (
       Effect.forkScoped,
     );
 
-    // --- who is first
-    // -----------------------------------------------------------------------------
+    // --- who is first ----------------------------------------------------------------------------
 
     /** Open while the browser lets this tab run. */
     const awake = Latch.makeUnsafe(true);
