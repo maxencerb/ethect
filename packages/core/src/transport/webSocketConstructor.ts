@@ -1,5 +1,9 @@
-import { Context, Layer } from "effect";
-import * as Socket from "effect/socket/Socket";
+import { Context } from "effect";
+import type * as Socket from "effect/socket/Socket";
+
+/** The WebSocket of the platform. */
+export const platform: Socket.WebSocketConstructor["Service"] = (url, options) =>
+  new globalThis.WebSocket(url, options as string | Array<string> | undefined);
 
 /**
  * Reference: how a WebSocket is made, `new WebSocket(url)` of the platform by default. A runtime
@@ -15,16 +19,5 @@ import * as Socket from "effect/socket/Socket";
 export const WebSocketConstructor: Context.Reference<Socket.WebSocketConstructor["Service"]> =
   Context.Reference<Socket.WebSocketConstructor["Service"]>(
     "@ethect/core/Transport/WebSocketConstructor",
-    {
-      defaultValue: () => (url, options) =>
-        new globalThis.WebSocket(url, options as string | Array<string> | undefined),
-    },
+    { defaultValue: () => platform },
   );
-
-/** Provides the constructor of the reference to what asks Effect's service for one. */
-export const constructing = <A, E, R>(
-  sockets: Layer.Layer<A, E, R>,
-): Layer.Layer<A, E, Exclude<R, Socket.WebSocketConstructor>> =>
-  // made at each call: a layer kept in a constant is built once for a whole program, with the
-  // constructor of the first part of it that asks
-  Layer.provide(sockets, Layer.effect(Socket.WebSocketConstructor)(WebSocketConstructor));

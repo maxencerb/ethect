@@ -9,6 +9,7 @@ import type { Relay } from "../../src/relay.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
 import { memory } from "../harness/ask.ts";
+import { settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 import { scripted } from "../harness/signing.ts";
@@ -24,10 +25,8 @@ type Needs = Wallet.Wallet | Signer.Signer | Signer.Sender | Transport.Chains;
 
 /** The text of a message, to tell the questions of a test apart. */
 const textOf = ({ ask }: Wallet.Request) => (ask._tag === "Message" ? ask.text : ask._tag);
+const textOfApp = ({ optional }: Wallet.Proposal) => `chains ${optional.chainIds.join(", ")}`;
 const message = (text: string) => [Dapp.hexOf(text), alice];
-
-/** Lets what was sent arrive, and be read. */
-const settled = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
 /** A wallet that runs on the screens of a test, and apps that find it. */
 const running = (
@@ -111,19 +110,45 @@ describe("a wallet that runs", () => {
     }),
   );
 
-  it.effect("answers a read while a question is open, and lets another app in", () =>
+  it.effect("answers a read while a question is open", () =>
     Effect.gen(function* () {
       const { events, open, show } = screens();
       const { app } = yield* running({ onRequest: (request) => show(textOf(request)) });
-      const one = yield* app;
+      const [one, two] = [yield* app, yield* app];
       yield* one.ask("personal_sign", message("open"));
       yield* settled;
-      const two = yield* app;
       for (const { ask } of [one, two]) {
         assert.strictEqual(yield* Effect.flatten(ask("eth_chainId", [])), "0x1");
       }
       assert.deepStrictEqual(open, ["open"]);
       assert.deepStrictEqual(events, ["open open"]);
+    }),
+  );
+
+  it.effect("opens no app over a request, and none that left while it waited its turn", () =>
+    Effect.gen(function* () {
+      const { events, open, show } = screens();
+      const { app, logged, relay, wallet } = yield* running({
+        onRequest: (request) => show(textOf(request)),
+        onProposal: (proposal) =>
+          textOfApp(proposal) === "chains 1, 8453"
+            ? proposal.approve({ chains: App.chains, accounts: [alice] })
+            : show(textOfApp(proposal)),
+      });
+      const one = yield* app;
+      yield* one.ask("personal_sign", message("pay"));
+      yield* settled;
+      const left = yield* Dapp.show(relay, Dapp.wishing([1]));
+      yield* wallet.pair(left.uri);
+      const stays = yield* Dapp.show(relay, Dapp.wishing([8453]));
+      yield* wallet.pair(stays.uri);
+      yield* settled;
+      assert.deepStrictEqual(open, ["pay"]);
+      yield* left.channel.tell(left.pairing, "wc_pairingDelete", { code: 6000, message: "" });
+      yield* one.say("wc_sessionDelete", { code: 6000, message: "" });
+      yield* settled;
+      assert.deepStrictEqual(events, ["open pay", "close pay", "open chains 8453"]);
+      assert.deepStrictEqual(logged, []);
     }),
   );
 
@@ -153,6 +178,7 @@ describe("a wallet that runs", () => {
         requests: Stream.empty,
         sessions: Effect.succeed([]),
         changes: Stream.empty,
+        ended: Stream.empty,
         batches: {
           get: () => Effect.succeed(undefined),
           set: () => Effect.void,
@@ -353,6 +379,52 @@ describe("a wallet that runs", () => {
       assert.lengthOf(logged, 1);
       assert.include(logged[0], "personal_sign of Test dapp was not answered");
       assert.strictEqual(textOf(yield* Phone.next(wallet.requests)), "left");
+    }),
+  );
+
+  it.effect("says of a yes that failed whether its question still waits", () =>
+    Effect.gen(function* () {
+      const told: Array<string> = [];
+      const { logged, relay, wallet } = yield* running(
+        {
+          onProposal: ({ approve, app }) =>
+            approve({ chains: App.chains, accounts: [alice] }).pipe(
+              Effect.tapError(({ message }) => Effect.sync(() => void told.push(message))),
+              // one handler catches it, and the other one does not
+              Effect.catch((error) =>
+                told.length === 2 ? Effect.fail(error) : Effect.succeed(app),
+              ),
+            ),
+        },
+        {
+          relayOf: (relay) => ({
+            ...relay,
+            publish: (message) =>
+              message.tag === 1102
+                ? Effect.fail(new RelayError({ reason: { _tag: "Unreachable" }, message: "away" }))
+                : relay.publish(message),
+          }),
+        },
+      );
+      const proposing = Effect.fnUntraced(function* (chain: number) {
+        const { answer, uri } = yield* Dapp.show(relay, Dapp.wishing([chain]));
+        yield* wallet.pair(uri);
+        yield* settled;
+        return answer;
+      });
+      // the two share no chain: the app was told, and nobody waits
+      const answer = yield* proposing(10);
+      assert.strictEqual((yield* Effect.flip(answer)).code, 5100);
+      assert.lengthOf(told, 1);
+      assert.deepStrictEqual(logged, []);
+      yield* proposing(10);
+      assert.lengthOf(logged, 1);
+      assert.include(logged[0], "A proposal of Test dapp is over");
+      // the relay does not have this yes: it can be said again
+      yield* proposing(1);
+      assert.lengthOf(logged, 2);
+      assert.include(logged[1], "its handler ended, and the question still waits");
+      assert.strictEqual((yield* Phone.next(wallet.proposals)).optional.chainIds[0], 1);
     }),
   );
 

@@ -91,14 +91,16 @@ const around = (page: TestSafe.TestSafe, queue = page.queue): Around =>
   Layer.merge(page.layer, queue);
 
 const connected = (renders: ReadonlyArray<Connection.State>) =>
-  eventually(() => last(renders).status === "connected");
+  eventually(() => last(renders)._tag === "Connected");
 
 /** The app, with this page around it, once it has run the last line of its `ethect.tsx`. */
 const opened = (page: Around, browser: Layer.Layer<Wallets.Wallets> = Wallets.of([])) =>
   Effect.gen(function* () {
-    const app = yield* ethect(Wallets.all(SafeApp.wallets, browser).pipe(Layer.provideMerge(page)));
+    const app = yield* ethect(
+      Wallets.all([SafeApp.wallets, browser]).pipe(Layer.provideMerge(page)),
+    );
     app.fork(Connection.reconnect);
-    return { app, connection: app.useConnection({ status: "disconnected" }) };
+    return { app, connection: app.useConnection({ _tag: "Disconnected" }) };
   });
 
 /** The same, once the Safe is connected. */
@@ -179,7 +181,7 @@ anvil("guides/inside-a-safe", (it) => {
       yield* Effect.gen(function* () {
         const { app, connection } = yield* loaded(around(page));
         assert.deepStrictEqual(last(connection.renders), {
-          status: "connected",
+          _tag: "Connected",
           wallet: "safe",
           accounts: [page.address],
           chainId: 31337,
@@ -248,9 +250,9 @@ anvil("guides/inside-a-safe", (it) => {
       const here = component.show(submitted(mine));
       const there = component.show(followed(payment!));
       yield* page.reject(payment!.safeTxHash);
-      yield* eventually(() => last(here) === "The owners did something else instead");
-      // the node says it alone: once no reorg can bring the payment back
+      // said once no reorg can bring the payment back
       yield* Anvil.mine(10);
+      yield* eventually(() => last(here) === "The owners did something else instead");
       yield* eventually(() => last(there) === "The owners did something else instead");
     }),
   );

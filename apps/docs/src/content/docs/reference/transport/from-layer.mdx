@@ -148,7 +148,7 @@ const accepted = Transport.fromLayer(Layer.orDie(Mine));
   `MethodNotFound`, as any method it does not know, is used.
 - **A read it fails is asked again**, as with any transport. In a test that counts requests,
   provide [`Transport.Retries`](/reference/transport/retries/#for-one-call) with
-  `{ when: () => false }`.
+  `{ while: () => false }`.
 - **It has no time limit.** `Transport.Timeout` is for HTTP, WebSocket and IPC: set your own.
 - **What the chain sets applies to it.** The layer is the transport of the chain: reads
   through it know [where Multicall3 is and how often blocks come](/reference/transport/layer/#what-the-chain-sets).

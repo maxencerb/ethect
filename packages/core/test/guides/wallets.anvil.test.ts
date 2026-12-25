@@ -217,7 +217,7 @@ anvil("guide: talk to a wallet directly", (it) => {
         yield* Connection.connect(wallet.wallet);
         // `Connection.get` asks the wallet nothing.
         const before = yield* asked(wallet);
-        assert.strictEqual((yield* Connection.get).status, "connected");
+        assert.strictEqual((yield* Connection.get)._tag, "Connected");
         assert.deepStrictEqual(yield* asked(wallet), before);
         // The wallet gets the request, whatever it answers.
         yield* Effect.ignore(permissions);

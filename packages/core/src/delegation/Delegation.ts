@@ -86,6 +86,9 @@ export const digest = (
  * The account that signed an authorization, when the chain would apply it now. A chain passes
  * over one it does not take and says nothing: this says why, with {@link Skipped}.
  *
+ * Whoever signs chooses the contract. Name the one you pay for with `delegate`: one for another
+ * contract fails too, before a node is asked.
+ *
  * ```text
  * service   Transport
  * RPC       eth_getCode and eth_getTransactionCount of the account, together, at the block piped
@@ -94,8 +97,12 @@ export const digest = (
  */
 export const check = (
   authorization: Authorization.Authorization,
+  options?: {
+    /** The contract it has to be for. The zero address is how an account stops. */
+    readonly delegate: Address.Address;
+  },
 ): Effect.Effect<Address.Address, DelegationSkipped | Transport.Error, Transport.Transport> =>
-  checkOf(authorization);
+  checkOf(authorization, options);
 
 /**
  * The account that sends delegates to a contract, and does nothing else: a transaction to the

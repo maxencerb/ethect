@@ -30,7 +30,7 @@ export interface Asking {
   readonly left?: string | undefined;
 }
 
-/** The state an app sees is `connecting` for `asking`, or else `settled`. */
+/** The state an app sees is `Connecting` for `asking`, or else `settled`. */
 export interface Kept {
   /** What the wallet last said, or what storage held. */
   readonly settled: Disconnected | Reconnecting | Connected;
@@ -39,7 +39,10 @@ export interface Kept {
   readonly session?: Open | undefined;
   /** How many chains the wallet answered with that no `chainChanged` has said yet. */
   readonly unsaid?: number;
-  /** The remembered wallet that gave nothing at this visit. It may still have the app connected. */
+  /**
+   * The remembered wallet that gave nothing at this visit, or the connected one that has no account
+   * any more. It may still have the app connected.
+   */
   readonly unanswered?: string | undefined;
 }
 
@@ -48,7 +51,7 @@ export interface Kept {
  */
 export const settle = (now: Kept, from: Kept["settled"], to: Disconnected | Reconnecting): Kept => {
   if (now.settled !== from) return now;
-  const missed = from.status === "reconnecting" && to.status === "disconnected";
+  const missed = from._tag === "Reconnecting" && to._tag === "Disconnected";
   return { ...now, settled: to, ...(missed && { unanswered: from.wallet }) };
 };
 
@@ -60,10 +63,10 @@ export const shown = ({ asking, settled }: Kept): State => {
   const known = connecting.get(asking);
   if (known?.over === settled) return known.state;
   const state: Connecting = {
-    status: "connecting",
+    _tag: "Connecting",
     wallet: asking.wallet.id,
     ...(asking.left !== undefined && { left: asking.left }),
-    ...(settled.status !== "disconnected" && { replaces: unasked(settled) }),
+    ...(settled._tag !== "Disconnected" && { replaces: unasked(settled) }),
   };
   connecting.set(asking, { over: settled, state });
   return state;
@@ -71,7 +74,7 @@ export const shown = ({ asking, settled }: Kept): State => {
 
 /** Disconnected by the user, who left the wallet that was connected, asked or remembered. */
 export const leaving = ({ settled, asking, session, unanswered }: Kept): Disconnected => {
-  const known = settled.status === "disconnected" ? settled.left : settled.wallet;
+  const known = settled._tag === "Disconnected" ? settled.left : settled.wallet;
   const left = session?.wallet.id ?? asking?.wallet.id ?? known ?? unanswered;
   return left === undefined ? disconnected : { ...disconnected, left };
 };

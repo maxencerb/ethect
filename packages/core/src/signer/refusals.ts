@@ -282,11 +282,26 @@ const says = (error: RpcError, words: RegExp): boolean =>
 /** The selectors of `Error(string)` and `Panic(uint256)`: no node writes them of its own. */
 const REVERT_DATA = /^0x(?:08c379a0|4e487b71)/i;
 
-/** The data of a revert an error holds: as its `data`, or in the error a wallet wraps. */
-const revertIn = (data: unknown): Hex.Hex | undefined => {
-  if (Predicate.isString(data)) return REVERT_DATA.test(data) ? (data as Hex.Hex) : undefined;
-  return Predicate.hasProperty(data, "data") ? revertIn(data.data) : undefined;
+/**
+ * All that the `data` of an error holds, itself first: the errors a wallet and its node wrap, each
+ * in the one before. Once each: an error may hold itself.
+ */
+const within = (data: unknown): ReadonlyArray<unknown> => {
+  const found = new Set([data]);
+  for (const layer of found) {
+    if (!Predicate.isReadonlyObject(layer)) continue;
+    for (const key of ["data", "originalError", "cause"]) {
+      if (Predicate.hasProperty(layer, key)) found.add(layer[key]);
+    }
+  }
+  return [...found];
 };
+
+/** The data of a revert an error holds. */
+const revertIn = (data: unknown): Hex.Hex | undefined =>
+  within(data).find(
+    (layer): layer is Hex.Hex => Predicate.isString(layer) && REVERT_DATA.test(layer),
+  );
 
 /**
  * Whether an error says that a contract reverted, in the word or in the data, whatever its code.
@@ -361,9 +376,14 @@ const TOO_LONG = /\btime-? ?out too long\b/i;
  */
 export const isUnnamed = (error: RpcError): boolean => !reverted(error) && says(error, refusing);
 
-/** Whether a node says that it takes no authorization: its chain does not have EIP-7702. */
+/**
+ * Whether a node says that it takes no authorization: its chain does not have EIP-7702. The words
+ * of a revert are those of a contract, and say nothing of the chain.
+ */
 export const isWithoutDelegation = (error: { readonly _tag: string }): boolean =>
-  Predicate.isTagged(error, "RpcError") && says(error as RpcError, undelegating);
+  Predicate.isTagged(error, "RpcError") &&
+  !reverted(error as RpcError) &&
+  says(error as RpcError, undelegating);
 
 /** The codes a bundler refuses an operation with (ERC-7769), the revert of its calls included. */
 const isOfBundler = (code: number): boolean =>
@@ -435,18 +455,30 @@ export const isUnasked = (error: Error, method: string): boolean => {
 
 /**
  * What is written of a transaction that reverted in a block: by a node that mined it before it
- * answered, by web3.js, and by ethers, which writes the receipt it waited for.
+ * answered, by web3.js, and by ethers and viem, which waited for the receipt. In their case: the
+ * timelock of Compound says "Transaction execution reverted" of a call.
  */
-const MINED = /\bwas mined\b|\breverted by the EVM\b|\breceipt=\{/i;
+const MINED = new RegExp(
+  [
+    "\\bwas mined\\b|\\breverted by the EVM\\b",
+    "\\btransaction execution reverted\\b|\\breceipt=\\{", // ethers
+    '\\b0x[0-9a-fA-F]{64}"? reverted\\b', // viem
+  ].join("|"),
+);
 
-/** Whether the `data` of an error names a transaction, as Hardhat does of one it mined. */
-const namesOne = (data: unknown): boolean => {
-  if (!Predicate.isReadonlyObject(data)) return false;
-  const { txHash, transactionHash, data: inner } = data as Readonly<Record<string, unknown>>;
-  if (Predicate.isString(txHash ?? transactionHash)) return true;
-  const wrapped = innerOf(data);
-  return namesOne(inner) || (wrapped !== data && namesOne(wrapped));
-};
+const HASH = /^0x[0-9a-f]{64}$/i;
+
+/**
+ * Whether the `data` of an error names a transaction, as Hardhat (`txHash`) and Ganache (`hash`) do
+ * of one they mined. Of an estimate, Ganache gives an empty `hash`.
+ */
+const namesOne = (data: unknown): boolean =>
+  within(data).some((layer) =>
+    ["txHash", "transactionHash", "hash"].some((key) => {
+      const hash = Predicate.hasProperty(layer, key) ? layer[key] : undefined;
+      return Predicate.isString(hash) && HASH.test(hash);
+    }),
+  );
 
 /**
  * The revert an error is, whatever its code, with its data when it holds any. Not of a transaction

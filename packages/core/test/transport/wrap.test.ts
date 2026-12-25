@@ -336,7 +336,10 @@ describe("Transport.wrap", () => {
         Effect.flip,
       );
       assert.strictEqual(error._tag, "TransportError");
-      assert.strictEqual(error.message, "The transport custom given for chain 10 is on chain 1");
+      assert.strictEqual(
+        error.message,
+        "The transport custom given for Chain 10 (chain 10) is on chain 1",
+      );
       const asked = ["wrap eth_chainId", "wrap eth_chainId", "wrap eth_blockNumber"];
       assert.deepStrictEqual(seen, asked);
     }),

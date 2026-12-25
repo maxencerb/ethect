@@ -24,7 +24,7 @@ const Waiting = VITE_SAFE_SERVICE ? SafeQueue.at(VITE_SAFE_SERVICE) : SafeQueue.
 const App = Signer.connected().pipe(
   // The Safe is connected with no click. In a tab, the wallet of the last visit is, with no prompt.
   Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(Around),
   Layer.provideMerge(Waiting),
   Layer.provideMerge(Ens.layer()),
@@ -40,5 +40,5 @@ export const run = <A>(effect: Effect.Effect<A, never, Services>) => runtime.run
 export const isFramed = window.self !== window.top;
 /** What the page shows first. In a frame there is nothing to remember: the Safe is asked. */
 export const remembered: Connection.State = isFramed
-  ? { status: "disconnected" }
+  ? { _tag: "Disconnected" }
   : Connection.fromCookie(document.cookie);

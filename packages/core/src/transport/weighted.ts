@@ -6,7 +6,7 @@ import type { Connector, Member, Needs, ProvidesSome, Retrying } from "./Transpo
 /**
  * Transport: several transports for one chain, each with a weight: a request goes to a member drawn
  * at random, a member of weight 3 three times as often as one of weight 1. When it fails, and
- * `when` says that the failure is the node's, the others are asked in the order of the list.
+ * `while` says that the failure is the node's, the others are asked in the order of the list.
  *
  * ```ts
  * mainnet.pipe(

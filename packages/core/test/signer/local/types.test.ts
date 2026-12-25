@@ -71,7 +71,7 @@ describe("types of the local signers", () => {
     expectTypeOf(authorization).toEqualTypeOf<
       Effect.Effect<
         Authorization.Authorization,
-        Signer.Rejected | Signer.Error | Transport.Error,
+        Signer.Rejected | Signer.Error | Tx.NoContract | Transport.Error,
         Signer.Authorizer | Transport.Transport
       >
     >();

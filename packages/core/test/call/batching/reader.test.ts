@@ -341,7 +341,7 @@ describe("a group", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const hurried = Effect.provideService(Transport.Timeout, "2 seconds");
-      const once = Effect.provideService(Transport.Retries, { when: () => false });
+      const once = Effect.provideService(Transport.Retries, { while: () => false });
       const [a, b, c, d, e, f, g] = reads(7);
       const reading = yield* Effect.forkChild(
         Effect.all(

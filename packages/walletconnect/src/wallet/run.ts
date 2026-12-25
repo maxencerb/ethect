@@ -2,18 +2,19 @@
  * The loop of a wallet with a person in front of it.
  *
  * ```text
- * a proposal    onProposal, one at a time
- * a read        answered at once, beside the others: nobody has to be asked
- * a request     onRequest, one at a time
+ * a proposal    onProposal   one question at a time, of the two kinds together
+ * a request     onRequest
+ * a read        answered at once, beside the question: nobody has to be asked
  *
  * nobody waits for an answer any more      the handler is interrupted, and what it shows closes
  * the handler has begun to answer          it goes on to its end, whatever closes meanwhile
  * that answer fails, and nobody waits      it has 5 seconds to say why, then it is interrupted
  * the handler fails, or breaks             it is logged, and the next one is heard
- * it ends, and gave no answer              the same: the question still waits
+ * it ends, and the question still waits    the same
+ * nobody waits once its turn comes         its handler does not run
  * ```
  */
-import { Effect, Latch, Stream } from "effect";
+import { Effect, Latch, Semaphore, Stream } from "effect";
 import type * as Signer from "@ethect/core/Signer";
 import type * as Transport from "@ethect/core/Transport";
 import { answer } from "./handle.ts";
@@ -24,6 +25,10 @@ const SAYING = "5 seconds";
 
 /** Marks that a handler gives its answer, for as long as that does not fail. */
 type Answering = <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+
+/** Whether nobody waits for an answer any more, as it is now. */
+const isOver = (over: Effect.Effect<void>): Effect.Effect<boolean> =>
+  Effect.raceFirst(Effect.as(over, true), Effect.as(Effect.yieldNow, false));
 
 /** Runs a handler for as long as somebody waits for its answer. */
 const heard = <R>(
@@ -39,13 +44,13 @@ const heard = <R>(
         silent.closeUnsafe();
         return Effect.onError(work, () => Effect.sync(() => silent.openUnsafe()));
       });
-    const ended = Effect.suspend(() =>
-      silent.isOpen()
-        ? Effect.logWarning(
-            `${what} was not answered: its handler ended, and the question still waits`,
-          )
-        : Effect.void,
-    );
+    const ended = Effect.gen(function* () {
+      // a yes that failed may have ended the question: its app was told why
+      if (!silent.isOpen() || (yield* isOver(over))) return;
+      yield* Effect.logWarning(
+        `${what} was not answered: its handler ended, and the question still waits`,
+      );
+    });
     const left = Effect.gen(function* () {
       yield* over;
       if (silent.isOpen()) return;
@@ -57,7 +62,14 @@ const heard = <R>(
   }).pipe(
     Effect.asVoid,
     Effect.catchCause((cause) =>
-      Effect.logError(`${what} was not answered: its handler did not come to its end`, cause),
+      Effect.flatMap(isOver(over), (isOver) =>
+        Effect.logError(
+          isOver
+            ? `${what} is over, and its handler did not come to its end`
+            : `${what} was not answered: its handler did not come to its end, and the question still waits`,
+          cause,
+        ),
+      ),
     ),
   );
 
@@ -66,9 +78,9 @@ const heard = <R>(
  * one asks, the first one first. Each has the person asked, then answers. It runs until it is
  * interrupted.
  *
- * One question of each kind is open at a time. A handler is interrupted once nobody waits for its
- * answer: the app is gone, the time is over, or another tab answered. What only reads the wallet is
- * answered at once, and is no question.
+ * One question is open at a time: the next one comes when the handler of this one ended. A handler
+ * is interrupted once nobody waits for its answer: the app is gone, the time is over, or another tab
+ * answered. What only reads the wallet is answered at once, and is no question.
  *
  * A handler that fails is logged, and the next question comes. What it did not answer is not
  * refused: it waits until its time is over, and is asked again when the wallet next starts.
@@ -83,6 +95,12 @@ export const run = <R1, R2>(handlers: {
 > =>
   Wallet.use(({ proposals, requests }) => {
     const isRead = ({ ask }: Request) => ask._tag === "Read";
+    /** A yes to an app that comes up over a transaction would be a yes to the transaction. */
+    const screen = Semaphore.makeUnsafe(1);
+    const inTurn = <R>(over: Effect.Effect<void>, question: Effect.Effect<void, never, R>) =>
+      Effect.flatMap(isOver(over), (isOver) => (isOver ? Effect.void : question)).pipe(
+        Semaphore.withPermit(screen),
+      );
     const onProposal = (proposal: Proposal) =>
       heard(`A proposal of ${proposal.app.name}`, proposal.over, (answering) =>
         handlers.onProposal({
@@ -101,7 +119,7 @@ export const run = <R1, R2>(handlers: {
       );
     return Effect.all(
       [
-        Stream.runForEach(proposals, onProposal),
+        Stream.runForEach(proposals, (proposal) => inTurn(proposal.over, onProposal(proposal))),
         requests.pipe(
           Stream.filter(isRead),
           Stream.mapEffect(answer, { concurrency: "unbounded" }),
@@ -109,7 +127,7 @@ export const run = <R1, R2>(handlers: {
         ),
         requests.pipe(
           Stream.filter((request) => !isRead(request)),
-          Stream.runForEach(onRequest),
+          Stream.runForEach((request) => inTurn(request.over, onRequest(request))),
         ),
       ],
       { concurrency: "unbounded", discard: true },

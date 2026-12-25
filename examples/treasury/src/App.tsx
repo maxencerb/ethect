@@ -13,13 +13,13 @@ export function App() {
 
 function Here() {
   switch (usePlace()) {
-    case "asking":
+    case "Asking":
       return <p>Looking for your Safe…</p>;
-    case "safe":
+    case "Safe":
       return <SafePage />;
-    case "tab":
+    case "Tab":
       return <TabPage />;
-    case "frame":
+    case "Frame":
       // The site around could hide what is clicked on: no wallet is offered here.
       return (
         <p role="alert">

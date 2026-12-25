@@ -1,7 +1,7 @@
 import { Effect, Layer, Redacted } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import { variable } from "../internal/variable.ts";
-import { type Connector, connect, named, nowhereFor } from "./connector.ts";
+import { called, type Connector, connect, named, nowhereFor } from "./connector.ts";
 import { fetching, over, schemes as httpSchemes } from "./http.ts";
 import type { Subscriptions, Transport } from "./service.ts";
 import type { HttpOptions, SocketOptions } from "./Transport.ts";
@@ -11,7 +11,7 @@ import { layer as overSocket, schemes as socketSchemes } from "./webSocket.ts";
 
 /** What is wrong with a variable that has to hold the URL of a chain. */
 const message = (verb: string, name: string, chain: Chain.Any, wrong: string) =>
-  `${verb} has no URL for chain ${chain.id}: ${wrong.replace("{name}", `the variable ${name}`)}`;
+  `${verb} has no URL for ${called(chain)}: ${wrong.replace("{name}", `the variable ${name}`)}`;
 
 /** The connector of a URL that is read from the environment when the layer is built. */
 const fromEnv =
