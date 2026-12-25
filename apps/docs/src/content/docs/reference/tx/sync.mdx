@@ -163,7 +163,7 @@ const pay = <A, E>(call: Call.Call<A, E>) =>
   });
 ```
 
-[Send once, never twice](/guides/send-once/) gives each payment a key, so that asking again signs nothing.
+[Never pay twice](/guides/send-once/) gives each payment a key, so that asking again signs nothing.
 What the signer does with a send that was cut is in
 [its nonces](/reference/signer/nonces/#a-send-that-is-cut).
 

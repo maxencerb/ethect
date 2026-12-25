@@ -1,5 +1,5 @@
 ---
-title: Send once, never twice
+title: Never pay twice
 description: A double click, a reload, a second tab or a crash can make somebody pay twice. Give each payment a key, in a page and on a server, and it is made once.
 ---
 
@@ -62,6 +62,9 @@ export const notThere = ({ id }: Order) => Tx.forget(id);
 ```
 
 ## 3. Wire it
+
+This `PayButton.tsx` takes the place of the one in [Send a transaction](/guides/transactions/) or [When a send
+fails](/guides/send-errors/), if you have it:
 
 <Files>
 ```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
