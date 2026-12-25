@@ -62,23 +62,40 @@ To read what was signed, use [`Transaction.parse`](/reference/transaction/parse/
 ### Every field set
 
 What `fields` sets is used as it is, and nothing is asked for it. With the nonce, the gas and the
-fees set, the node is asked its chain, and whether there is a contract where the call goes. With no
-network, a transport of a chain of `@ethect/core/chains` signs after two seconds at most.
+fees set, two questions are left: the chain of the node, once for a transport, and whether there is a
+contract where the call goes. [`Call.encode`](/reference/call/encode/) gives bytes, for which the
+second is not asked.
 
-```ts
-import { Effect } from "effect";
-import { type Call, Signer } from "@ethect/core";
+With no network, a transport that says its chain is enough:
 
-const offline = (call: Call.Call<unknown>, nonce: number) =>
-  Signer.signTransaction(call, {
-    fields: {
-      nonce,
-      gas: 80_000n,
-      maxFeePerGas: 30n * 10n ** 9n,
-      maxPriorityFeePerGas: 10n ** 9n,
-    },
-  });
+```ts title="offline.ts"
+import { Effect, Layer } from "effect";
+import { Call, Signer, Transport } from "@ethect/core";
+
+/** It answers which chain it is on, and nothing else. */
+const Offline = Layer.succeed(Transport.Transport, {
+  request: (method) =>
+    method === "eth_chainId" ? Effect.succeed("0x1") : Effect.never,
+});
+
+export const signOffline = (call: Call.Call<unknown>, nonce: number) =>
+  Effect.gen(function* () {
+    const encoded = yield* Call.encode(call);
+    return yield* Signer.signTransaction(encoded, {
+      fields: {
+        nonce,
+        gas: 80_000n,
+        maxFeePerGas: 30n * 10n ** 9n,
+        maxPriorityFeePerGas: 10n ** 9n,
+      },
+    });
+  }).pipe(Effect.provide(Offline));
 ```
+
+- **A transport of a node that is away fails**, with a `Transport.Error`, until that node has said its
+  chain once.
+- **After that, a call of a function takes two seconds** when nobody answers, and is signed: the look
+  for its contract ends there. Bytes take no time.
 
 ### Options piped around it
 
