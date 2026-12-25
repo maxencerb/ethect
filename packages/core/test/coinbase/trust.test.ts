@@ -176,3 +176,31 @@ describe("CoinbaseWallet: a payment the wallet was not asked for", () => {
     }),
   );
 });
+
+describe("CoinbaseWallet: the chain of a request", () => {
+  it.live("is the one the page was told, whatever another tab does meanwhile", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const kept = store();
+      const [app, other] = [yield* wallet.page(kept.layer), yield* wallet.page(kept.layer)];
+      yield* app.ask("eth_requestAccounts");
+      assert.strictEqual(yield* app.ask("eth_chainId"), "0x2105");
+      yield* other.ask("wallet_switchEthereumChain", [{ chainId: "0x1" }]);
+      yield* app.ask("eth_sendTransaction", PAYMENT);
+      assert.strictEqual(wallet.heard.at(-1)!.chainId, 8453);
+    }),
+  );
+
+  it.live("is the one it names, when it names one", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const app = yield* wallet.page();
+      yield* app.ask("eth_requestAccounts");
+      yield* app.ask("eth_sendTransaction", [{ ...PAYMENT[0], chainId: "0x1" }]);
+      assert.strictEqual(wallet.heard.at(-1)!.chainId, 1);
+      yield* app.ask("wallet_sendCalls", [{ chainId: "0x1", calls: PAYMENT }]);
+      assert.strictEqual(wallet.heard.at(-1)!.chainId, 1);
+      assert.strictEqual(yield* app.ask("eth_chainId"), "0x2105");
+    }),
+  );
+});

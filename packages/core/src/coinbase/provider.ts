@@ -12,6 +12,8 @@
  *           a transaction with a nonce, gas, fees or an access list: the wallet decides them
  * 4100      what needs an account, before one is connected
  *
+ * each request in the popup says which chain it is for: the one a payment names, else the one the
+ * page was last told, whatever another tab did since
  * in the popup, `eth_requestAccounts` is a handshake, then `wallet_connect`
  * the same connection asked twice at once is asked once: both get its answer
  * given up by the app, a connection or a signature of a message closes the popup. It stays for a
@@ -145,6 +147,14 @@ const chainAsked = ({ method, params }: Request): number | undefined =>
   method === "wallet_switchEthereumChain"
     ? Option.getOrUndefined(Option.map(switched(params), ([{ chainId }]) => chainId))
     : undefined;
+
+/** The chain a payment names, when it names one. */
+const chainNamed = ({ method, params }: Request): number | undefined => {
+  const asked = first(params);
+  return PAYS.has(method) && Predicate.hasProperty(asked, "chainId")
+    ? Option.getOrUndefined(idOf(asked.chainId))
+    : undefined;
+};
 
 /** What the wallet can do, on the chains asked for, and on every chain: `0x0`. */
 const capabilities = (
@@ -302,12 +312,14 @@ export const make = Effect.fnUntraced(function* (options: {
   /** Asks the person, in the popup. */
   const person = (request: Request): Effect.Effect<unknown, Failure> => {
     const pays = PAYS.has(request.method);
+    // As the page was last told it. Another tab may switch before this is sealed.
+    const chainId = chainNamed(request) ?? kept.now().chain;
     let asked = false;
     // First, and before anything is waited for: the browser wants the window in the click.
     const answered = windows.use(request.method, (window) =>
       Effect.gen(function* () {
         const then = given;
-        const { accounts, chain } = yield* kept.read;
+        const { accounts } = yield* kept.read;
         if (accounts.length === 0 && !CONNECTS.has(request.method)) {
           return yield* Effect.fail(elsewhere);
         }
@@ -317,7 +329,7 @@ export const make = Effect.fnUntraced(function* (options: {
           request.method === "eth_requestAccounts"
             ? { method: "wallet_connect", params: [{ version: "1", capabilities: {} }] }
             : request;
-        const encrypted = yield* Sealing.seal(secret, { action, chainId: chain });
+        const encrypted = yield* Sealing.seal(secret, { action, chainId });
         asked = true;
         const answer = yield* window.ask(keys.public, { encrypted }, pays);
         const { learn, said } = yield* read(before, answer, secret);
