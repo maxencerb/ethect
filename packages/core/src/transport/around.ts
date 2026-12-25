@@ -1,7 +1,8 @@
 /**
  * What `Transport.wrap` and `Transport.wrapSubscriptions` share. Each is made as a merged
- * transport is, of one transport: the one the chain was given. A wrap asks nothing by itself: whoever holds it, the layer of the chain or a merged
- * transport, checks the chain of the node through it.
+ * transport is, of one transport: the one the chain was given. A wrap asks nothing by itself:
+ * whoever holds it, the layer of the chain or a merged transport, checks the chain of the node
+ * through it.
  *
  * ```text
  * built     the transport it is around, then `init`, once: in the scope of the layer
@@ -34,23 +35,22 @@ export const around = <R>(
     pusher: Subscriptions["Service"] | undefined,
     where: Place,
   ) => Effect.Effect<Assembled, never, R>,
-): Connected<any, any> => {
-  const wrapped = given(chain);
-  // It is the same transport to whoever names it: a member of a fallback, another wrap.
-  const node = nodeOf(wrapped);
-  return assembled(chain, [wrapped], node, ([inner], [pusher]) =>
-    Effect.map(assemble(inner!, pusher, { chain, transport: node.name }), (made) => {
+): Connected<any, any> =>
+  assembled(chain, [given(chain)], ([inner], [pusher]) => {
+    const node = nodeOf(inner!);
+    return Effect.map(assemble(inner!, pusher, { chain, transport: node.name }), (made) => {
       const pushed = hereOf(inner!) && pusher && hereOf(pusher);
       return {
         ...made,
+        // it is the same transport to whoever names it: a member of a fallback, another wrap
+        node,
         here: hereOf(inner!),
         // a wallet says so for what it pushes: see `provider.ts`
         subscriptions:
           made.subscriptions && pushed ? checking(made.subscriptions, pushed) : made.subscriptions,
       };
-    }),
-  );
-};
+    });
+  });
 
 /**
  * The model of a wrap, made by its `init`, with what its function is given each time and what

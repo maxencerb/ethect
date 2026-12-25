@@ -176,7 +176,7 @@ Nothing is sent: the layer fails before the program starts.
 
 | Failure | What happened |
 | --- | --- |
-| `SignerError`, reason `MissingKey` | the variable is not set, or is empty. The message names it |
+| `SignerError`, reason `MissingKey` | the variable is not set, is empty, or cannot be read. The message names it |
 | `SignerError`, reason `InvalidKey` | what is there is no key. The message does not repeat it |
 | `ConfigError` | `MNEMONIC` or `KEYSTORE` is not set. The message names it |
 | `PlatformError`, reason `NotFound` | there is no file at `KEYSTORE` |

@@ -12,6 +12,7 @@ import {
   Semaphore,
   Stream,
 } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import { TestClock } from "effect/testing";
 import { flow } from "effect/Function";
 import { Address, Call, RpcError, Transport, TransportError } from "../../src/index.ts";
@@ -136,6 +137,26 @@ describe("Transport.wrap", () => {
         { method: "eth_blockNumber", params: [] },
         { method: "eth_getBalance", params: [Address.zero, "latest"] },
       ]);
+    }),
+  );
+
+  it.effect("is told the name of a transport of ethect that a layer of your own holds", () =>
+    Effect.gen(function* () {
+      const names: Array<string> = [];
+      const told = Transport.wrap({
+        init: ({ transport }) => Effect.sync(() => void names.push(transport)),
+        request: (request, next) => next(request),
+      });
+      const http = chain(1).pipe(Transport.http("https://a.example/v1/key"));
+      const { layer: client } = web(() => "0x1");
+      /** A layer that has its client: nothing is left to give. */
+      const mine = (layer: Layer.Layer<Transport.Transport, unknown, HttpClient.HttpClient>) =>
+        Transport.fromLayer(layer.pipe(Layer.provide(client), Layer.orDie));
+      const members = [mine(Transport.bare(http)), mine(Transport.layer(http)), node(7).connector];
+      for (const member of members) {
+        yield* Effect.provide(Effect.void, Transport.layer(chain(1).pipe(member, told)));
+      }
+      assert.deepStrictEqual(names, ["a.example", "a.example", "custom"]);
     }),
   );
 

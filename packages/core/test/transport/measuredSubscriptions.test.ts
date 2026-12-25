@@ -101,10 +101,10 @@ describe("Transport.measuredSubscriptions", () => {
         }).pipe(over(chain(1).pipe(a.connector, Transport.measuredSubscriptions))),
       );
       assert.deepStrictEqual(seen.metrics, [
-        `ethect_transport_pushed ${about("logs", "custom")} 1`,
-        `ethect_transport_pushed ${about("newHeads", "custom")} 3`,
-        `ethect_transport_subscriptions ${about("logs", "custom")} 1`,
-        `ethect_transport_subscriptions ${about("newHeads", "custom")} 2`,
+        `ethect_transport_pushed ${about("logs", "ipc")} 1`,
+        `ethect_transport_pushed ${about("newHeads", "ipc")} 3`,
+        `ethect_transport_subscriptions ${about("logs", "ipc")} 1`,
+        `ethect_transport_subscriptions ${about("newHeads", "ipc")} 2`,
       ]);
     }),
   );
@@ -128,8 +128,8 @@ describe("Transport.measuredSubscriptions", () => {
         }).pipe(over(chain(1).pipe(a.connector, Transport.measuredSubscriptions))),
       );
       assert.deepStrictEqual(seen.metrics, [
-        `ethect_transport_pushed ${about("newHeads", "custom")} 2`,
-        `ethect_transport_subscriptions ${about("newHeads", "custom")} 2`,
+        `ethect_transport_pushed ${about("newHeads", "ipc")} 2`,
+        `ethect_transport_subscriptions ${about("newHeads", "ipc")} 2`,
       ]);
     }),
   );
@@ -160,10 +160,10 @@ describe("Transport.measuredSubscriptions", () => {
         }).pipe(over(chain(1).pipe(a.connector, Transport.measuredSubscriptions))),
       );
       assert.deepStrictEqual(seen.metrics, [
-        `ethect_transport_pushed ${about("logs", "custom")} 1`,
-        `ethect_transport_pushed ${about("unknown", "custom")} 1`,
-        `ethect_transport_subscriptions ${about("logs", "custom")} 1`,
-        `ethect_transport_subscriptions ${about("unknown", "custom")} 1`,
+        `ethect_transport_pushed ${about("logs", "ipc")} 1`,
+        `ethect_transport_pushed ${about("unknown", "ipc")} 1`,
+        `ethect_transport_subscriptions ${about("logs", "ipc")} 1`,
+        `ethect_transport_subscriptions ${about("unknown", "ipc")} 1`,
       ]);
       assert.notInclude(seen.metrics.join("\n").toLowerCase(), "ab".repeat(20));
       assert.notInclude(seen.metrics.join("\n").toLowerCase(), "cd".repeat(32));
@@ -237,7 +237,7 @@ describe("Transport.measuredSubscriptions", () => {
           ),
         ),
       );
-      const whole = "fallback(custom, custom)";
+      const whole = "fallback(ipc, ipc)";
       assert.deepStrictEqual(seen.metrics, [
         `ethect_transport_pushed ${about("newHeads", whole)} 2`,
         `ethect_transport_subscriptions ${about("newHeads", whole)} 2`,

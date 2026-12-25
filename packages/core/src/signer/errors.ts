@@ -29,7 +29,7 @@ export class SignerError extends Data.TaggedError("SignerError")<{
    * - `Disconnected`: no wallet is connected, or the wallet is not connected to its chain
    * - `InvalidKey`: the key is not one, or it signed for another account
    * - `MissingKey`: the `Config` that has to give the key found none. Its `variable` is the name of
-   *   what is not set
+   *   what is not set, or cannot be read
    * - `UnknownBatch`: the wallet does not know the batch it is asked about
    * - `Unknown`: anything else. `message` holds the words of the wallet
    * - `MissingNonce`: with a key, nothing is at a nonce below the next one, and all that is sent

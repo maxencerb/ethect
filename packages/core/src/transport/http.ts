@@ -15,13 +15,22 @@ import {
 } from "../internal/client.ts";
 import * as JsonRpc from "./jsonRpc.ts";
 import { type Batching, batched } from "./batched.ts";
-import { called, type Connector, located, nowhere } from "./connector.ts";
+import { called, connect, type Connector, located, named as nodeAt, nowhere } from "./connector.ts";
 import { isHeld, isRead } from "./methods.ts";
 import { type Error, Transport } from "./service.ts";
 import type { HttpOptions as Options } from "./Transport.ts";
 import { limited } from "./timeout.ts";
 import { Apart } from "./apart.ts";
-import { asked, attributesOf, headersOf, named, sealing, type Url, whyOf } from "./url.ts";
+import {
+  asked,
+  attributesOf,
+  headersOf,
+  named,
+  sealing,
+  type Url,
+  whyOf,
+  wrongWith,
+} from "./url.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { HttpOptions as Options } from "./Transport.ts";
@@ -256,11 +265,15 @@ export const http = (url: Url | URL, options: Options = {}): Connector<HttpClien
  * of a chain that has no public node fails with `TransportUnknownChain`.
  */
 export const publicNode: Connector<HttpClient.HttpClient> = (chain) => {
-  const [url] = chain.rpc.http;
-  return url === undefined
-    ? nowhere(
-        chain,
-        `${called(chain)} has no public node. Give it one of yours, chain.pipe(Transport.http(url))`,
-      )
-    : connector(url, over(url, {}, undefined))(chain);
+  const [url = ""] = chain.rpc.http;
+  const wrong = wrongWith(url);
+  if (wrong === undefined) {
+    return connect(chain, nodeAt(over(url, {}, undefined), { name: named(url) }));
+  }
+  return nowhere(
+    chain,
+    wrong === "absent"
+      ? `${called(chain)} has no public node. Give it one of yours, chain.pipe(Transport.http(url))`
+      : `The public node of ${called(chain)}, the first of its rpc.http, is a URL that cannot be read: it starts with ${schemes}`,
+  );
 };

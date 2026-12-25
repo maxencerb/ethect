@@ -363,7 +363,7 @@ What `request` is told, as its third argument. The `subscribe` of a
 | Field | Type | Holds |
 | --- | --- | --- |
 | `chain` | [`Chain.Chain`](/reference/chain/) | the chain the transport is for |
-| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted>` for a secret one, `ipc`, `eip1193`, `custom` for a layer of your own, `fallback(a.example, b.example)` for a merged one |
+| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted>` for a secret one, `ipc`, `eip1193`, `custom` for a transport you wrote, `fallback(a.example, b.example)` for a merged one |
 | `model` | `Model` | what `init` made for this transport. `undefined` without an `init` |
 
 ## Behavior

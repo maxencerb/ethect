@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Config, ConfigProvider, Effect, Layer, Redacted } from "effect";
+import { Config, ConfigProvider, Effect, Layer, Redacted, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Socket } from "effect/socket";
 import { base, mainnet } from "../../src/chains.ts";
@@ -201,35 +201,186 @@ describe("Transport.httpConfig", () => {
     }),
   );
 
-  it.effect("names what was asked for last, or all of what a wrong URL is made of", () =>
-    Effect.gen(function* () {
-      const failing = (
-        config: Config.Config<Transport.Url | URL>,
-        variables: Record<string, string>,
-      ) =>
-        failureOf(
-          Transport.layer(mainnet.pipe(Transport.httpConfig(config))).pipe(
-            Layer.provide(FetchHttpClient.layer),
-          ),
-          variables,
+  /** What the failure says after the chain, for a `Config` in an environment. */
+  const saidOf = (
+    config: Config.Config<Transport.Url | URL>,
+    provider: ConfigProvider.ConfigProvider,
+  ) =>
+    Layer.build(
+      Transport.layer(mainnet.pipe(Transport.httpConfig(config))).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    ).pipe(
+      Effect.scoped,
+      Effect.flip,
+      Effect.provide(ConfigProvider.layer(provider)),
+      Effect.map((error) => {
+        assert.instanceOf(error, Transport.UnknownChain);
+        assert.notInclude(written(error), marker);
+        const [, said] = error.message.split(
+          /^Transport\.httpConfig found no URL for Ethereum \(chain 1\)/,
         );
-      const either = Config.Redacted("RPC_URL").pipe(
-        Config.orElse(() => Config.Redacted("RPC_BACKUP")),
+        return said;
+      }),
+    );
+
+  const env = (variables: Record<string, string>) => ConfigProvider.fromEnv({ env: variables });
+  const absent = (name: string) => `: the variable ${name} is not set, or is empty`;
+  const refused = (names: string) => ` in the ${names}: one starts with https://, or http://`;
+  const url = Config.Redacted("RPC_URL");
+  const alchemy = Config.all({
+    key: Config.Redacted("ALCHEMY_KEY"),
+    network: Config.String("NETWORK").pipe(Config.withDefault("eth-mainnet")),
+  }).pipe(
+    Config.map(({ key, network }) => Redacted.make(`${network}.test/${Redacted.value(key)}`)),
+  );
+  const parts = Config.all([Config.String("HOST"), Config.Redacted("KEY")]).pipe(
+    Config.map(([host, key]) => Redacted.make(`${host}/${Redacted.value(key)}`)),
+  );
+  const first = Config.all([Config.String("HOST"), Config.String("KEY")]).pipe(
+    Config.map(([host]) => host),
+  );
+  const struct = Config.schema(
+    Schema.Struct({ HOST: Schema.String, PORT: Schema.FiniteFromString }),
+  );
+
+  it.effect.each<
+    readonly [
+      what: string,
+      config: Config.Config<Transport.Url | URL>,
+      provider: ConfigProvider.ConfigProvider,
+      said: string,
+    ]
+  >([
+    [
+      "the name of the variable starts that of another",
+      url,
+      env({ RPC_URL_BASE: `https://base.test/${marker}` }),
+      absent("RPC_URL"),
+    ],
+    [
+      "the last one asked for has a default",
+      alchemy,
+      env({ RPC_URL: marker }),
+      absent("ALCHEMY_KEY"),
+    ],
+    ["the one after it is set", alchemy, env({ NETWORK: "base-mainnet" }), absent("ALCHEMY_KEY")],
+    ["the first is not set", parts, env({ KEY: marker }), absent("HOST")],
+    ["the second is not set", parts, env({ HOST: "1.test" }), absent("KEY")],
+    ["the one that is taken is empty", first, env({ HOST: " ", KEY: marker }), absent("HOST")],
+    [
+      "what several make is no URL",
+      parts,
+      env({ HOST: "1.test", KEY: marker }),
+      refused("variables HOST and KEY"),
+    ],
+    [
+      "the Config refuses it itself",
+      Config.URL("RPC_URL"),
+      env({ RPC_URL: marker }),
+      refused("variable RPC_URL"),
+    ],
+    [
+      "it is none of those the Config takes",
+      Config.schema(Schema.Literals(["https://a.test", "https://b.test"]), "RPC_URL"),
+      env({ RPC_URL: marker }),
+      refused("variable RPC_URL"),
+    ],
+    [
+      "neither it nor the one after it is set",
+      url.pipe(Config.orElse(() => Config.Redacted("RPC_BACKUP"))),
+      env({}),
+      absent("RPC_BACKUP"),
+    ],
+    [
+      "the one after it is set, and is no URL",
+      url.pipe(Config.orElse(() => Config.Redacted("RPC_BACKUP"))),
+      env({ RPC_BACKUP: marker }),
+      refused("variable RPC_BACKUP"),
+    ],
+    [
+      "the provider puts a word before each name",
+      url,
+      env({ RPC_URL: marker }).pipe(ConfigProvider.nested("APP")),
+      absent("APP_RPC_URL"),
+    ],
+    [
+      "the provider writes each name another way",
+      Config.Redacted("rpcUrl"),
+      env({}).pipe(ConfigProvider.constantCase),
+      absent("RPC_URL"),
+    ],
+    [
+      "it is a file, after an environment that puts a word before",
+      url,
+      env({}).pipe(ConfigProvider.nested("APP"), ConfigProvider.orElse(env({ RPC_URL: marker }))),
+      refused("variable RPC_URL"),
+    ],
+    [
+      "a part of a struct is not set",
+      struct.pipe(Config.map(({ HOST, PORT }) => `https://${HOST}:${PORT}`)),
+      env({ HOST: marker }),
+      absent("PORT"),
+    ],
+    [
+      "a part of a struct is refused",
+      struct.pipe(
+        Config.nested("RPC"),
+        Config.map(({ HOST, PORT }) => `https://${HOST}:${PORT}`),
+      ),
+      env({ RPC_HOST: "1.test", RPC_PORT: marker }),
+      refused("variable RPC_PORT"),
+    ],
+    [
+      "what is wrong is a key of what is in the variable",
+      Config.Record(Schema.String, Schema.Literal("yes"), "RPC").pipe(
+        Config.map(() => "https://1.test"),
+      ),
+      env({ RPC: `${marker}=no` }),
+      refused("variable RPC"),
+    ],
+    [
+      "a function of the Config throws",
+      url.pipe(Config.map((value) => new URL(Redacted.value(value)))),
+      env({ RPC_URL: `1.test/${marker}` }),
+      ": the Config threw on what is in the variable RPC_URL",
+    ],
+    [
+      "the source throws",
+      url,
+      ConfigProvider.make(() => {
+        throw new Error(marker);
+      }),
+      ": the Config threw on what is in the variable RPC_URL",
+    ],
+    ["the Config asks for nothing", Config.succeed(marker), env({}), refused("Config")],
+  ])(
+    "names the variable that is wrong, and nothing of its value: %s",
+    ([, config, provider, said]) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* saidOf(config, provider), said);
+      }),
+  );
+
+  it.effect("one chain in a constant, built in two environments, is two nodes with two names", () =>
+    Effect.gen(function* () {
+      // both are on another chain, and the failure is made with the first request: after both were built
+      const wrong = MockFetch.make(({ body }) =>
+        Effect.succeed(MockHttp.json(MockHttp.result(JSON.parse(body), "0x5"))),
       );
-      const none = yield* failing(either, {});
-      assert.include(none.message, "the variable RPC_BACKUP is not set, or is empty");
-      const parts = Config.all([Config.String("HOST"), Config.Redacted("KEY")]).pipe(
-        Config.map(([host, key]) => Redacted.make(`${host}/${Redacted.value(key)}`)),
+      const Live = Transport.layer(
+        mainnet.pipe(Transport.fallback([Transport.httpConfig(Config.String("RPC_URL"))])),
+      ).pipe(Layer.provide(wrong));
+      const names = ["a.test", "b.test"];
+      const built = yield* Effect.forEach(names, (host) =>
+        Layer.build(Layer.fresh(Live)).pipe(
+          Effect.provide(environment({ RPC_URL: `https://${host}/rpc` })),
+        ),
       );
-      const half = yield* failing(parts, { HOST: "1.test" });
-      assert.include(half.message, "the variable KEY is not set, or is empty");
-      const wrong = yield* failing(parts, { HOST: "1.test", KEY: marker });
-      assert.include(wrong.message, " in the variables HOST and KEY: one starts with https://");
-      assert.notInclude(written(wrong), marker);
-      // a value that the Config itself refuses is there, and is not said either
-      const refused = yield* failing(Config.URL("RPC_URL"), { RPC_URL: marker });
-      assert.include(refused.message, " in the variable RPC_URL: one starts with https://");
-      assert.notInclude(written(refused), marker);
+      for (const [index, context] of built.entries()) {
+        const error = yield* Effect.flip(Eth.blockNumber().pipe(Effect.provideContext(context)));
+        assert.include(error.message, `The transport ${names[index]} given for Ethereum (chain 1)`);
+      }
     }),
   );
 

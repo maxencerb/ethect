@@ -105,7 +105,7 @@ fails with names the variable, and never what is in it.
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Error` | `InvalidKey` | the value is no key: the layer is not built |
-| `Signer.Error` | `MissingKey` | the variable of `privateKeyConfig` is not set, or is empty: the layer is not built |
+| `Signer.Error` | `MissingKey` | the variable of `privateKeyConfig` is not set, is empty, or cannot be read: the layer is not built |
 | `Signer.Error` | `Unauthorized` | `from` is not the address of the key |
 | `Signer.Error` | `Unknown` | the typed data cannot be hashed: `message` says which type or field |
 

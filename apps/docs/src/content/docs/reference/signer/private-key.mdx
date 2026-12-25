@@ -146,8 +146,9 @@ import { Signer } from "@ethect/core";
 const Holder = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 ```
 
-A variable that is not set, or is empty, fails the layer with `Signer.Error` `MissingKey`. One that
-holds no key fails it with `InvalidKey`. The message names the variable, and never what is in it.
+A variable that is not set, is empty, or cannot be read fails the layer with `Signer.Error`
+`MissingKey`. One that holds no key fails it with `InvalidKey`. The message names the variable, and
+never what is in it.
 
 A `Config.String` does not compile here: the key would be a plain string.
 
@@ -206,7 +207,7 @@ A key that has to be written down is a [seed phrase](/guides/keys/):
 | Error | Reason | When |
 | --- | --- | --- |
 | `Signer.Error` | `InvalidKey` | the value is no key: the layer is not built |
-| `Signer.Error` | `MissingKey` | the variable of `privateKeyConfig` is not set, or is empty: the layer is not built. The reason has its name, `variable` |
+| `Signer.Error` | `MissingKey` | the variable of `privateKeyConfig` is not set, is empty, or cannot be read: the layer is not built. The reason has its name, `variable` |
 | `Signer.Error` | `Unauthorized` | `from` is not the address of the key |
 | `Signer.Error` | `ChainMismatch` | the calls are for another chain than the transport's |
 | `Signer.Error` | `MissingNonce` | an earlier nonce of the account [is missing](/reference/signer/nonces/#a-missing-nonce): nothing was sent |

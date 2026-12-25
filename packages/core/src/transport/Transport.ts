@@ -266,7 +266,7 @@ export interface Self<Model> {
   readonly chain: Chain.Chain;
   /**
    * Where the transport goes, and never its URL: the host of the URL, `<redacted>` for a
-   * secret one, `ipc`, `eip1193`, `custom` for a layer of your own, and
+   * secret one, `ipc`, `eip1193`, `custom` for a transport you wrote, and
    * `fallback(a.example, b.example)` for a merged one.
    */
   readonly transport: string;

@@ -174,7 +174,7 @@ is one transport of the list:
 | Field | Type | Holds |
 | --- | --- | --- |
 | `index` | `number` | its place in the list |
-| `name` | `string` | what it is: the host of its URL, `<redacted>` for a secret URL, `ipc`, `eip1193`, or `custom` for a layer of your own. A merged member is `fallback(a.example, b.example)` |
+| `name` | `string` | what it is: the host of its URL, `<redacted>` for a secret URL, `ipc`, `eip1193`, or `custom` for a transport you wrote. A merged member is `fallback(a.example, b.example)` |
 | `request` | `(request: Transport.Request) => Effect<unknown, Transport.Error>` | sends a request to that member alone |
 
 Nothing is done for `route`: no member is asked a second time, and none cools down. It is

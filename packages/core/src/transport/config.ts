@@ -35,8 +35,6 @@ const fromConfig =
     timeout: Duration.Input | undefined,
   ): Connector<R, Provided> =>
   (chain) => {
-    /** The node is named once its URL is known: by its host, or by the variable of a secret one. */
-    const node = { name: "<redacted>", timeout };
     const failed = (wrong: string) =>
       Effect.fail(nowhereFor(chain, `${verb} found no URL for ${called(chain)}${wrong}`));
     const refused = (names: ReadonlyArray<string>) =>
@@ -49,13 +47,13 @@ const fromConfig =
           if (wrongWith(url) !== undefined || !starts.test(String(reveal(url)))) {
             return refused(names);
           }
-          node.name = nameOfUrl(url);
-          return Effect.succeed(transport(url));
+          // each build reads its own URL, and is named by it
+          return Effect.succeed(named(transport(url), { name: nameOfUrl(url), timeout }));
         },
       }),
     );
     // its failure is in the type of a layer made of a chain, and of no transport
-    return connect(chain, named(read as Layer.Layer<Provided, never, R>, node));
+    return connect(chain, read as Layer.Layer<Provided, never, R>);
   };
 
 /**

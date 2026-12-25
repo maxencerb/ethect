@@ -179,11 +179,31 @@ describe("a chain in the list", () => {
     }),
   );
 
-  it.effect("given alone, by a program whose types nobody checks, says what to write", () =>
+  it.effect("with a public node that is no URL, says that its own is to be corrected", () =>
+    Effect.gen(function* () {
+      const mine = chain(5, { rpc: { http: ["rpc.mine.test"] } }).pipe(Transport.publicNode);
+      const error = yield* Eth.blockNumber().pipe(
+        Effect.provide(Transport.layer(mine)),
+        Effect.provide(serving(MockChain.make()).layer),
+        Effect.flip,
+      );
+      assert.strictEqual(
+        error.message,
+        "The public node of Chain 5 (chain 5), the first of its rpc.http, is a URL that cannot be read: it starts with https://, or http://",
+      );
+    }),
+  );
+
+  // it has a public node, and is not sent there unasked: that is somebody else's
+  const own = chain(5, { rpc: { http: ["https://public.test"] } });
+  it.effect.each<readonly [how: string, chain: any]>([
+    ["alone", own],
+    ["with none", { ...own, transport: undefined }],
+    ["with a URL", { ...own, transport: "https://1.test" }],
+    ["from JSON", JSON.parse(JSON.stringify(own.pipe(Transport.publicNode)))],
+  ])("given by a program whose types nobody checks, %s, says what to write", ([, alone]) =>
     Effect.gen(function* () {
       const other = chain(1).pipe(Transport.fromLayer(transportOf(MockChain.make()).layer));
-      // it has a public node, and is not sent there unasked: that is somebody else's
-      const alone = chain(5, { rpc: { http: ["https://public.test"] } }) as any;
       const server = serving(MockChain.make({ chainId: 5 }));
       const asked = Eth.blockNumber();
       const wrapped = Transport.wrap({ request: (request, next) => next(request) })(alone);

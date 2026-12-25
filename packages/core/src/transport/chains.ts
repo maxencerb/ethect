@@ -6,7 +6,7 @@ import { Reader } from "../call/Reader.ts";
 import { register, silence } from "../internal/chain.ts";
 import { checked } from "./checked.ts";
 import { closedOf } from "./closed.ts";
-import { called, type Connected, given, nodeOf } from "./connector.ts";
+import { called, type Connected, given, goingTo, nodeOf } from "./connector.ts";
 import { checking, type Here, hereOf } from "./here.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import { inContext } from "./streamContext.ts";
@@ -69,9 +69,9 @@ const onChain = (
       const own = hereOf(inner);
       const { through, here } =
         own === undefined
-          ? yield* checked(chain, nodeOf(chain), request)
+          ? yield* checked(chain, nodeOf(inner), request)
           : { through: (send: typeof request) => send, here: checkedOnce(sent, own) };
-      const service = checking(Transport.of({ request: through(request) }), here);
+      const service = checking(goingTo({ request: through(request) }, nodeOf(inner)), here);
       register(service, chain);
       const provided = Context.make(Transport, service);
       const pusher = Context.getOption(context as Context.Context<never>, Subscriptions);

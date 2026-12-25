@@ -143,6 +143,9 @@ const Node = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
+For a `wss://` URL, write each chain whole:
+`url ? mainnet.pipe(Transport.webSocket(url)) : mainnet.pipe(Transport.publicNode)`.
+
 ## Provide it once
 
 A layer is built where it is provided. A script does it once, around the program. An app that runs effects from event

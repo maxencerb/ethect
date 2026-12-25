@@ -299,7 +299,7 @@ a plain class too, `Err.schema(Signer.Error)` is its Schema, and its `cause` is 
 | `UnknownChain` | the wallet does not know the chain. [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) offers to add it |
 | `Disconnected` | no wallet is connected, or it cannot be reached. From a send, the wallet may have sent it |
 | `InvalidKey` | what was given as a key is not one |
-| `MissingKey` | the variable [`Signer.privateKeyConfig`](/reference/signer/private-key/#privatekeyconfig) reads is not set, or is empty. Its `variable` is the name |
+| `MissingKey` | the variable [`Signer.privateKeyConfig`](/reference/signer/private-key/#privatekeyconfig) reads is not set, is empty, or cannot be read. Its `variable` is the name |
 | `MissingNonce` | an earlier nonce of a local key is missing, so what you send would wait for good. Its `nonce` is [the one to fill](/reference/signer/nonces/#a-missing-nonce) |
 | `UnknownBatch` | the signer does not know the batch it is asked about: it did not take it, it has forgotten it, or it gave up on it. The batch may still be mined: a wait gives it as the `cause` of a [`TxLost`](/reference/tx/failures/#txlost) |
 | `InsufficientFunds` | the account cannot pay the value and the gas |

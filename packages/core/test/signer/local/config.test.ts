@@ -43,6 +43,19 @@ describe.each(Object.entries(signers))("%s", (_, signer) => {
     }),
   );
 
+  it.effect("a variable whose name goes on after its own is another one", () =>
+    Effect.gen(function* () {
+      for (const PRIVATE_KEY of [undefined, ""]) {
+        const variables = {
+          PRIVATE_KEY_PASSWORD: marker,
+          ...(PRIVATE_KEY === "" && { PRIVATE_KEY }),
+        };
+        const error = yield* failureIn(variables);
+        assert.deepStrictEqual(error.reason, { _tag: "MissingKey", variable: "PRIVATE_KEY" });
+      }
+    }),
+  );
+
   it.effect("fails with the name of a variable that holds no key, and never its value", () =>
     Effect.gen(function* () {
       // a key that lost its last digit, one too large for the curve, and a word
@@ -58,6 +71,26 @@ describe.each(Object.entries(signers))("%s", (_, signer) => {
     }),
   );
 });
+
+it.effect("a Config that throws on the key fails, and the error it threw is left behind", () =>
+  Effect.gen(function* () {
+    const reading = Config.Redacted("KEYSTORE").pipe(
+      Config.map((text) => Redacted.make(String(JSON.parse(Redacted.value(text)).key))),
+    );
+    const error = yield* Layer.build(Signer.privateKeyConfig(reading)).pipe(
+      Effect.scoped,
+      Effect.flip,
+      Effect.provide(environment({ KEYSTORE: marker })),
+    );
+    assert.strictEqual(error.reason._tag, "InvalidKey");
+    assert.strictEqual(
+      error.message,
+      "There is no private key: the Config threw on what is in the variable KEYSTORE",
+    );
+    // `JSON.parse` quotes what it cannot read
+    assert.notInclude(written(error), marker);
+  }),
+);
 
 it.effect("the Config of a key is any: a default, a nested name, one that asks for nothing", () =>
   Effect.gen(function* () {
@@ -77,11 +110,9 @@ it.effect("the Config of a key is any: a default, a nested name, one that asks f
     // the name is the one the environment has, whichever way the Config says it
     const nested = yield* failureOf(Config.Redacted("KEY").pipe(Config.nested("SIGNER")));
     assert.deepStrictEqual(nested.reason, { _tag: "MissingKey", variable: "SIGNER_KEY" });
+    // no variable is missing
     const empty = yield* failureOf(Config.succeed(Redacted.make("")));
-    assert.deepStrictEqual(empty.reason, { _tag: "MissingKey", variable: "" });
-    assert.strictEqual(
-      empty.message,
-      "There is no private key: the Config is not set, or is empty",
-    );
+    assert.strictEqual(empty.reason._tag, "InvalidKey");
+    assert.isTrue(empty.message.startsWith("There is no private key in the Config: "));
   }),
 );

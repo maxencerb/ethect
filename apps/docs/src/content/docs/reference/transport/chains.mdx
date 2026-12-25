@@ -150,11 +150,11 @@ const chains = [
 ];
 
 const Chains = Transport.chains(chains);
-// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains | Call.Reader, never, HttpClient | WebSocketConstructor>
 
 // every chain measured
 const Measured = Transport.chains(chains.map(Transport.measured));
-// Layer<Transport.Chains, never, HttpClient | WebSocketConstructor>
+// Layer<Transport.Chains | Call.Reader, never, HttpClient | WebSocketConstructor>
 
 // nothing is left to give
 const Live = Chains.pipe(
@@ -163,7 +163,7 @@ const Live = Chains.pipe(
     FetchHttpClient.layer,
   ]),
 );
-// Layer<Transport.Chains>
+// Layer<Transport.Chains | Call.Reader>
 ```
 
 Leave the type of the list to TypeScript: it says that each chain has a node, and what its transport

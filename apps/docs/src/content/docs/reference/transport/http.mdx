@@ -413,6 +413,11 @@ TransportUnknownChain: Transport.httpConfig found no URL for Ethereum (chain 1):
 [`Transport.chains`](/reference/transport/chains/), the chain fails where it is first used, and
 the other chains answer. The message never holds what is in the variable.
 
+| The `Config` | The failure names |
+| --- | --- |
+| `Config.orElse`, with no variable set | the last one it tried: that one is enough |
+| `Config.map`, with a function that throws | the variable, and not what was thrown: it may quote the value |
+
 ### A URL made of a key
 
 A `Config` can be mapped. Here the environment holds the key alone, and the program writes the rest of

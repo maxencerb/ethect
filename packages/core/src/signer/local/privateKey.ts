@@ -1,6 +1,6 @@
 import { type Config, Effect, type Layer, Predicate, Redacted, Result } from "effect";
 import * as Secp256k1 from "../../crypto/Secp256k1.ts";
-import { configured, last, missed, placed, type Unread } from "../../internal/configured.ts";
+import { configured, missed, placed, type Unread } from "../../internal/configured.ts";
 import { SignerError } from "../errors.ts";
 import type { Authorizer, Digests, Sender, Signer } from "../service.ts";
 import { type OfDigests, ofDigests, sending } from "./digests.ts";
@@ -16,14 +16,15 @@ const invalid = (names?: ReadonlyArray<string>) => {
   });
 };
 
-/** A `Config` that gave no key. One that refused what is there may have found a key that is none. */
-const unread = (config: Unread) =>
-  config.wrong === "refused"
-    ? invalid(config.names)
-    : new SignerError({
-        reason: { _tag: "MissingKey", variable: last(config.names) },
-        message: `There is no private key: ${missed(config)}`,
-      });
+/** A `Config` that gave no key. One that is set, and that it did not take, is a key that is none. */
+const unread = (config: Unread) => {
+  if (config.wrong === "refused") return invalid(config.names);
+  const [variable = ""] = config.names;
+  return new SignerError({
+    reason: config.wrong === "threw" ? { _tag: "InvalidKey" } : { _tag: "MissingKey", variable },
+    message: `There is no private key: ${missed(config)}`,
+  });
+};
 
 /**
  * The one place the key is read. Its bytes are made from the `Redacted` for
