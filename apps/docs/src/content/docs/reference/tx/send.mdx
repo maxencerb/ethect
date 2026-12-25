@@ -213,7 +213,8 @@ const fromTreasury = (
 
 ### A time limit
 
-Nothing times out by itself. `timeout` is a limit on the whole send, the prompt of a wallet included.
+A send waits for as long as it takes. Only a question to a phone over [WalletConnect](/walletconnect/session/) ends by
+itself, after 15 minutes. `timeout` is a limit on the whole send, the prompt of a wallet included.
 
 ```ts
 import { Effect } from "effect";

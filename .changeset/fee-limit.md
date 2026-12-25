@@ -20,5 +20,6 @@
 
 - **[`Signer.Error`](https://ethect.dev/reference/signer/#failures) has the reason `FeeTooHigh`,** with the `fee` and the `limit`. Nothing was signed, and the key of a `Tx.sendOnce` is free. A `Record` of every reason needs it.
 - **A wallet or a Safe keeps no limit:** the send fails with `Tx.Unsupported` `Signing`, and nobody is asked.
+- **[`TestSigner`](https://ethect.dev/reference/testing/test-signer/)** keeps one, as a signer with a key does.
 - **[`Tx.Options`](https://ethect.dev/reference/tx/options/#txoptions)** is what was piped around a send, for a sending verb of your own.
 - **A [`Signer.Sender`](https://ethect.dev/reference/signer/#a-sender-of-your-own) of your own** that picks its fees says so with `picksFees`, and is given the `limit`.

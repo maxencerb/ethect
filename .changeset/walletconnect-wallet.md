@@ -29,7 +29,6 @@ For several questions at once, run `Wallet.proposals` and `Wallet.requests` your
 
 - **[`Wallet.ended`](https://ethect.dev/walletconnect/wallet/session/)** is a stream of the sessions that end, and of who ended each: `App`, `Wallet` or `Expired`.
 - **[`Relay.changes`](https://ethect.dev/walletconnect/relay/)** says whether an answer can go out now.
-- **[`Tx.limit`](https://ethect.dev/reference/tx/options/#limit) around the wallet holds** for all an app has it sign and send. While gas costs more, nothing is signed, and the app is told to ask again later.
 
 **Repaired**
 
