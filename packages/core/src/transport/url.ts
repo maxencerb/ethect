@@ -288,11 +288,31 @@ const messageOf = (error: unknown): string => {
 
 /**
  * Why a request was not answered, as whoever knows says it: `connect ECONNREFUSED 127.0.0.1:8545`.
- * A runtime says `fetch failed`, and the reason is the last cause of that.
+ * A runtime says `fetch failed`, and the reason is the last cause of that. The event of a socket has
+ * its reason in `error`.
  */
 export const whyOf = (error: unknown, level = 0): string => {
-  const cause = has(error, "cause") && level < depth ? whyOf(error.cause, level + 1) : "";
-  return cause === "" ? (typeof error === "string" ? error : messageOf(error)) : cause;
+  const under = has(error, "cause") ? error.cause : has(error, "error") ? error.error : undefined;
+  const cause = under !== undefined && level < depth ? whyOf(under, level + 1) : "";
+  return cause === "" ? plainly(typeof error === "string" ? error : messageOf(error)) : cause;
+};
+
+/** What Chrome, Safari and Firefox say of a request that has no answer, whatever the reason is. */
+const untold = /^(?:Failed to fetch|Load failed|NetworkError when)/;
+
+/** What OpenSSL says, between its numbers and the file it says it in. */
+const tls = /:SSL routines:[^:]*:([^:]+):/;
+
+/** The words of a platform that say too little, or too much, in words of ours. */
+const plainly = (said: string): string => {
+  if (untold.test(said)) {
+    return `${said} (a page is told no more: the console of the browser says whether the node was out of reach, or CORS keeps this site from it)`;
+  }
+  const reason = tls.exec(said)?.[1];
+  if (reason === undefined) return said;
+  return reason === "wrong version number"
+    ? "the server does not speak TLS there: its URL may start with http://, or ws://"
+    : `TLS, ${reason}`;
 };
 
 const codeOf = (error: unknown): string | number | undefined =>

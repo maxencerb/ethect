@@ -229,7 +229,7 @@ describe("http, to a URL that is a secret", () => {
         Effect.provide(alone(Transport.http(keyed)).pipe(Layer.provide(server))),
       );
       assert.deepStrictEqual(asked, ["http://node.test/v1/a-key"]);
-      assert.strictEqual(error.message, "<redacted:mainnet> answered with HTTP status 503");
+      assert.strictEqual(error.message, "<redacted:mainnet> answered with HTTP status 503: down");
     }),
   );
 });

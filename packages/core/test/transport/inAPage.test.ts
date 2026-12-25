@@ -180,7 +180,7 @@ describe("what is given for a URL", () => {
         Effect.flip,
         inAPage,
       );
-      assert.strictEqual(error.message, "The HTTP request to app.example failed: Failed to fetch");
+      assert.include(error.message, "The HTTP request to app.example failed: Failed to fetch (");
     }),
   );
 

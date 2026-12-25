@@ -67,6 +67,8 @@ export interface Posted {
   readonly status: number;
   readonly retryAfter: string | null | undefined;
   readonly text: string;
+  /** Whether another address answered, where the one that was asked sent the request to. */
+  readonly redirected?: boolean;
 }
 
 /** A way to post: `fetch`, or the `HttpClient` of the program. It fails with what it met. */
@@ -83,6 +85,7 @@ export const fetching: Effect.Effect<Post> = Effect.map(asking, (ask) => ({
       status: response.status,
       retryAfter: response.headers.get("retry-after"),
       text: await response.text(),
+      redirected: response.redirected,
     })),
 }));
 
@@ -99,6 +102,26 @@ const traceOf = ({ parent, sampled, spanId, traceId }: Tracer.Span) => ({
   b3: `${traceId}-${spanId}-${sampled ? "1" : "0"}${Option.match(parent, { onNone: () => "", onSome: (parent) => `-${parent.spanId}` })}`,
   traceparent: `00-${traceId.padStart(32, "0")}-${spanId}-${sampled ? "01" : "00"}`,
 });
+
+/**
+ * The failure of an answer that is none, in words that say what came. They are added once `failure`
+ * is sealed: they start as its body does, and a key that was cut in two is found no more.
+ */
+const saying = (failure: Error, redirected: boolean | undefined): Error => {
+  if (failure._tag === "RpcError") return failure;
+  const { cause, message, reason } = failure;
+  const said = reason._tag === "HttpStatus" ? JsonRpc.startOf(reason.body) : "";
+  const moved = redirected
+    ? ". The server redirected the request, and a redirect may drop its body: give the URL it leads to"
+    : "";
+  if (said === "" && moved === "") return failure;
+  return new TransportError({
+    reason,
+    message: `${message}${said === "" ? "" : `: ${said}`}${moved}`,
+    // a failure that had no cause gets none
+    ...(cause === undefined ? {} : { cause }),
+  });
+};
 
 /** The failure of an answer to another request, such as one a cache gave out twice. */
 const elsewhere = (id: number, { reason }: TransportError) =>
@@ -141,7 +164,7 @@ export const over = <R>(
             }),
           );
         });
-        const { status, text } = answer;
+        const { redirected, status, text } = answer;
         // An error status, kept with whatever error the body holds.
         const http =
           status >= 200 && status < 300
@@ -149,13 +172,16 @@ export const over = <R>(
             : { status, ...(yield* retryAfter(answer.retryAfter)) };
         let failure: Error | undefined;
         const unanswered = (): Error =>
-          (failure ??= seal(
-            http === undefined
-              ? JsonRpc.malformed(text)
-              : new TransportError({
-                  reason: { _tag: "HttpStatus", body: text, ...http },
-                  message: `${name} answered with HTTP status ${status}`,
-                }),
+          (failure ??= saying(
+            seal(
+              http === undefined
+                ? JsonRpc.malformed(text)
+                : new TransportError({
+                    reason: { _tag: "HttpStatus", body: text, ...http },
+                    message: `${name} answered with HTTP status ${status}`,
+                  }),
+            ),
+            redirected,
           ));
         answered(status, unanswered);
         const json = yield* Effect.mapError(JsonRpc.parse(text), unanswered);
