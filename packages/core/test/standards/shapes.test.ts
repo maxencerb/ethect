@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import { toFunctionSelector } from "viem";
-import { type Address, AbiError, Call, Erc20, Fn, type Hex } from "../../src/index.ts";
+import { type Address, Abi, Call, Erc20, Fn, type Hex } from "../../src/index.ts";
 import * as Erc20Module from "../../src/standards/Erc20.ts";
 import { callsOf } from "../call/aggregates.ts";
 import * as FakeNode from "../call/fakeNode.ts";
@@ -82,7 +82,7 @@ describe("Erc20.symbol and Erc20.name, in both shapes", () => {
       const ticker: string = yield* Erc20Module.symbol().at(MKR).pipe(node.provide);
       assert.strictEqual(ticker, "MKR");
       // decoded as a program decodes bytes it has, too
-      assert.strictEqual(yield* Fn.decode(Erc20.name, MAINNET[MKR]![NAME]!), "Maker");
+      assert.strictEqual(yield* Fn.decodeOutput(Erc20.name, MAINNET[MKR]![NAME]!), "Maker");
       assert.strictEqual(Erc20.symbol.signature, "symbol()");
     }),
   );
@@ -105,11 +105,11 @@ describe("Erc20.symbol and Erc20.name, in both shapes", () => {
       );
       for (const result of refused) {
         assert.isTrue(Result.isFailure(result));
-        assert.instanceOf((result as Result.Failure<never, unknown>).failure, AbiError.AbiError);
+        assert.instanceOf((result as Result.Failure<never, unknown>).failure, Abi.Error);
       }
       // each says which word is no text
       const messages = refused.map(
-        (result) => (result as Result.Failure<never, AbiError.AbiError>).failure.message,
+        (result) => (result as Result.Failure<never, Abi.Error>).failure.message,
       );
       assert.include(
         messages[0],

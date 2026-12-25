@@ -7,7 +7,6 @@
  */
 import {
   Abi,
-  AbiError,
   Address,
   Block,
   Call,
@@ -53,7 +52,7 @@ export const decimals = Fn.view("decimals", {
 
 // A string, else text in 32 bytes: MKR and SAI answer that way.
 export const symbol = Fn.view("symbol", {
-  outputs: Abi.oneOf(Abi.string, text32),
+  outputs: Abi.oneOf([Abi.string, text32]),
   cache: { timeToLive: "Infinity" },
 });
 export const symbol32 = Fn.view("symbol", { outputs: text32 });
@@ -451,7 +450,7 @@ expectType<
     typeof got,
     Effect.Effect<
       number,
-      Revert.Unknown | AbiError.AbiError | Transport.Error,
+      Revert.Unknown | Abi.Error | Transport.Error,
       Transport.Transport | Call.Reader
     >
   >
@@ -497,7 +496,7 @@ export const cacheFor = <A, E, F>(fn: Fn.Fn<string, any, A, E, "view", F>) => Ca
 export const keyFor = <A, E, F>(call: Call.View<A, E, F>) => Call.cacheKey(call, { block: "safe" });
 export const forgetFor = <A, E, F>(call: Call.View<A, E, F>) => Call.forget(call);
 export const forgotten = Call.forget(Erc20(USDC).balanceOf(me), { block: "safe" });
-expectType<Same<typeof forgotten, Effect.Effect<void, AbiError.AbiError, Transport.Transport>>>();
+expectType<Same<typeof forgotten, Effect.Effect<void, Abi.Error, Transport.Transport>>>();
 export const cachingWith = <E, R>(store: Effect.Effect<Call.Store, E, R>) =>
   Call.caching({ store, capacity: 10 });
 // A contract whose functions are not known takes no rule by name: only `{}`.
@@ -525,7 +524,7 @@ expectType<
       Cache.Cache<
         string,
         bigint,
-        Revert.Unknown | AbiError.AbiError | Transport.Error,
+        Revert.Unknown | Abi.Error | Transport.Error,
         Transport.Transport | Call.Reader
       >,
       never,

@@ -173,7 +173,7 @@ describe("a wallet given for no chain keeps nothing by a rule", () => {
           (w: Eip1193.Provider) => ten.pipe(Transport.weighted([[Transport.eip1193(w), 1]])),
           (w: Eip1193.Provider) =>
             ten.pipe(
-              Transport.custom([Transport.eip1193(w)], (request, [only]) => only.request(request)),
+              Transport.routed([Transport.eip1193(w)], (request, [only]) => only.request(request)),
             ),
         ];
         const counts: Array<number> = [];

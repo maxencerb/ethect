@@ -45,7 +45,7 @@ written. [`Call.Error`](/reference/call/#what-a-read-fails-with) and
 
 ```ts
 import { Schema } from "effect";
-import { AbiError, Call, Err, Signer } from "@ethect/core";
+import { Abi, Call, Err, Signer } from "@ethect/core";
 
 class EnforcedPause extends Err.make("EnforcedPause") {}
 
@@ -56,7 +56,7 @@ const ReadFailure = Schema.Union([Err.schema(EnforcedPause), Call.Error]);
 const SignFailure = Schema.Union([
   Err.schema(Signer.Rejected),
   Err.schema(Signer.Error),
-  Err.schema(AbiError.AbiError),
+  Err.schema(Abi.Error),
 ]);
 ```
 
@@ -96,7 +96,7 @@ The class.
 | `error` is | Its Schema writes |
 | --- | --- |
 | a custom error, of [`Err.make`](/reference/err/make/) or [`Err.of`](/reference/err/of/) | its tag and its fields, [by their Solidity types](#how-a-field-is-written) |
-| [`AbiError.AbiError`](/reference/errors/abi-error/) | its tag and its `message` |
+| [`Abi.Error`](/reference/abi/error/) | its tag and its `message` |
 | [`Ev.Replaced`](/reference/ev/pages/#replaced) | its tag and its `message` |
 | [`Revert.Reason`, `Revert.Panic`, `Revert.Unknown`](/reference/revert/) | its tag and its fields: the `message`, the `code`, the `selector` and the `data` |
 | [`Signer.Error`, `Signer.Rejected`](/reference/signer/#failures) | its tag, its `reason` and its `message`, and its `cause` when it has one |

@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
 import { toEventSelector } from "viem";
-import { Abi, AbiError, type Address, Call, Err, Ev, Fn } from "../../../src/index.ts";
+import { Abi, type Address, Call, Err, Ev, Fn } from "../../../src/index.ts";
 import { topicsOf } from "../../../src/contract/internal/topics.ts";
 import * as Reader from "../../call/fakeReader.ts";
 import { logOf } from "../../contract/logs.ts";
@@ -87,8 +87,8 @@ describe("a signature that does not parse", () => {
       const fn = Fn.parse(signature as string);
       const message = `${fn.name}: Cannot parse ${JSON.stringify(signature)}: ${reason}, ${where}`;
       assert.include(["transfer", "fill"], fn.name);
-      assert.strictEqual((yield* Effect.flip(Fn.encode(fn()))).message, message);
-      assert.strictEqual((yield* Effect.flip(Fn.decode(fn, "0x"))).message, message);
+      assert.strictEqual((yield* Effect.flip(Fn.encodeCall(fn()))).message, message);
+      assert.strictEqual((yield* Effect.flip(Fn.decodeOutput(fn, "0x"))).message, message);
       // in a list, it is there under its name, and the others are read
       const contract = Abi.parse([
         signature,
@@ -96,7 +96,7 @@ describe("a signature that does not parse", () => {
       ] as Array<string>);
       const call = { to: TOKEN, data: functionAt(contract, fn.name)(1n) };
       const failure = yield* Effect.flip(Call.encode(call));
-      assert.instanceOf(failure, AbiError.AbiError);
+      assert.instanceOf(failure, Abi.Error);
       assert.strictEqual(failure.message, message);
       assert.strictEqual(functionAt(contract, "decimals").selector, "0x313ce567");
     }),
@@ -113,7 +113,7 @@ describe("a signature that does not parse", () => {
       const silent = Reader.make(() => "0x");
       const call = data.at(TOKEN) as Call.Read;
       const failure = yield* silent.provide(Effect.flip(call));
-      assert.instanceOf(failure, AbiError.AbiError);
+      assert.instanceOf(failure, Abi.Error);
       assert.include(failure.message, 'balanceOf: Cannot parse "function balanceOf(adress owner)');
       assert.lengthOf(silent.requests, 0);
     }),
@@ -126,19 +126,19 @@ describe("a signature that does not parse", () => {
       "error Failed(uint256 indexed code)",
       "error Paused(",
     ] as Array<string>);
-    const events = Object.values(contract).filter(Ev.is);
-    const errors = Object.values(contract).filter(Err.is);
+    const events = Object.values(contract).filter(Ev.isEv);
+    const errors = Object.values(contract).filter(Err.isErr);
     assert.sameMembers(Object.keys(contract), ["Transfer", "Approval", "Failed", "Paused"]);
     assert.sameMembers(events, [contract["Transfer"], contract["Approval"]]);
     assert.sameMembers(errors, [contract["Failed"], contract["Paused"]]);
     const reasonOf = (key: string) => {
       const event = contract[key];
-      assert(Ev.is(event), `${key} is an event`);
+      assert(Ev.isEv(event), `${key} is an event`);
       return (
         Result.getOrThrowWith(
           Result.flip(topicsOf(event)),
           () => new Error("it parsed"),
-        ) as AbiError.AbiError
+        ) as Abi.Error
       ).message;
     };
     assert.strictEqual(
@@ -189,7 +189,7 @@ describe("a signature that does not parse", () => {
   it.effect.each(structs)("%s, where it is used", ([struct, reason]) =>
     Effect.gen(function* () {
       const contract = Abi.parse([struct, "function fill(Order order) payable"] as Array<string>);
-      const failure = yield* Effect.flip(Fn.encode(functionAt(contract, "fill")()));
+      const failure = yield* Effect.flip(Fn.encodeCall(functionAt(contract, "fill")()));
       assert.strictEqual(
         failure.message,
         `fill: Cannot parse "function fill(Order order) payable": ${reason}, at character 14: "Order order) payable"`,
@@ -206,9 +206,9 @@ describe("a signature that does not parse", () => {
         "function first(A a)",
         "function last(C c)",
       ] as Array<string>);
-      const first = yield* Effect.flip(Fn.encode(functionAt(contract, "first")()));
+      const first = yield* Effect.flip(Fn.encodeCall(functionAt(contract, "first")()));
       assert.include(first.message, "The struct A holds itself");
-      const last = yield* Effect.flip(Fn.encode(functionAt(contract, "last")()));
+      const last = yield* Effect.flip(Fn.encodeCall(functionAt(contract, "last")()));
       assert.include(last.message, "The struct C holds itself");
     }),
   );
@@ -235,7 +235,7 @@ describe("a signature that does not parse", () => {
         const deep = functionAt(contract, "deep");
         assert.strictEqual(deep.signature, `deep(${tuples(32)})`);
         for (const name of ["deeper", "lists", "endless", "endlessLists", "chained"]) {
-          const failure = yield* Effect.flip(Fn.encode(functionAt(contract, name)(1)));
+          const failure = yield* Effect.flip(Fn.encodeCall(functionAt(contract, name)(1)));
           assert.include(failure.message, "A type nests 32 arrays and tuples at most", name);
         }
         // a struct that is too deep in one place is read where it is not
@@ -244,7 +244,7 @@ describe("a signature that does not parse", () => {
           "function whole(S0 first)",
           "function end(S20 from)",
         ] as Array<string>);
-        const whole = yield* Effect.flip(Fn.encode(functionAt(chained, "whole")(1)));
+        const whole = yield* Effect.flip(Fn.encodeCall(functionAt(chained, "whole")(1)));
         assert.include(whole.message, "A type nests 32 arrays and tuples at most");
         assert.strictEqual(functionAt(chained, "end").signature, `end(${tuples(21)})`);
       }),

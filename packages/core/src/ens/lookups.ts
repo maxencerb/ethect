@@ -132,7 +132,7 @@ const record = Effect.fnUntraced(function* (
 
 /** What a function of a resolver returned, from the bytes the Universal Resolver passed on. */
 const decoded = <A>(fn: Fn.Fn<string, any, A, any, any>, data: Hex.Hex) =>
-  Effect.mapError(Fn.decode(fn, data), ({ message }) =>
+  Effect.mapError(Fn.decodeOutput(fn, data), ({ message }) =>
     resolver(`The resolver of the name answered what is not a record: ${message}`),
   );
 
@@ -186,8 +186,8 @@ export const address: (
     const normal = yield* normalized(name);
     const answer = yield* record(ens, normal, (node) =>
       coinType === undefined
-        ? Fn.encode(Resolver.addr(node))
-        : Fn.encode(Resolver.addrOf(node, coinType)),
+        ? Fn.encodeCall(Resolver.addr(node))
+        : Fn.encodeCall(Resolver.addrOf(node, coinType)),
     );
     const found = Option.isNone(answer)
       ? Option.none()
@@ -236,7 +236,7 @@ export const name: (
 export const text: (ens: Resolving) => (name: string, key: string) => Lookup<string> = (ens) =>
   Effect.fnUntraced(function* (name, key) {
     const normal = yield* normalized(name);
-    const answer = yield* record(ens, normal, (node) => Fn.encode(Resolver.text(node, key)));
+    const answer = yield* record(ens, normal, (node) => Fn.encodeCall(Resolver.text(node, key)));
     if (Option.isNone(answer)) return answer;
     const value = yield* decoded(Resolver.text, answer.value);
     return value === "" ? Option.none() : Option.some(value);

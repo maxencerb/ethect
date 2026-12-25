@@ -26,7 +26,7 @@ const plain = (error: unknown): Result.Result<Hex.Hex, AbiError> | undefined => 
         : [];
   if (selector === undefined) return undefined;
   return Result.mapBoth(encodeParameters([type], [value]), {
-    onSuccess: (body) => Hex.concat(selector, Hex.fromBytes(body)),
+    onSuccess: (body) => Hex.concat([selector, Hex.fromBytes(body)]),
     onFailure: (failure) => failure as AbiError,
   });
 };

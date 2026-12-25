@@ -176,7 +176,7 @@ describe("a read: the request it builds", () => {
         beside: () => Effect.succeed([]),
         overridden: () => Effect.die("no override"),
       };
-      const state: Call.State = { _tag: "balance", account: alice, reads };
+      const state: Call.State = { _tag: "Balance", account: alice, reads };
       const ofState = { to: balanceOf.to, data: balanceOf.data, state };
       const request = yield* requestOf(ofState, { block: 5n });
       assert.deepStrictEqual(request, { to: TOKEN, data, block: 5n, batch: true, state });

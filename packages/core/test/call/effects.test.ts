@@ -96,7 +96,7 @@ describe("an option, piped", () => {
       const program = Effect.gen(function* () {
         const first = yield* echo(1n).at(TOKEN);
         const [second] = yield* Call.all([echo(2n).at(TOKEN)]);
-        const third = yield* Call.raw({ to: TOKEN, data: yield* Fn.encode(echo(3n)) });
+        const third = yield* Call.raw({ to: TOKEN, data: yield* Fn.encodeCall(echo(3n)) });
         return [first, second, BigInt(third)];
       });
       assert.deepStrictEqual(yield* program.pipe(Call.block(6n)), [1n, 2n, 3n]);

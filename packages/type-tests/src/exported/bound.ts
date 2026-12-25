@@ -69,7 +69,7 @@ export const own = Effect.gen(function* () {
     );
 
   // The definitions are on the contract.
-  const data = yield* Fn.encode(Nft.ownerOf(1n));
+  const data = yield* Fn.encodeCall(Nft.ownerOf(1n));
   expectType<Same<typeof reserve0, bigint>>();
   expectType<Same<typeof minted, Receipt.Receipt | undefined>>();
   return { reserve0, minted, data };
@@ -93,7 +93,7 @@ export const lone = Effect.gen(function* () {
   const [pair, usdc] = yield* Call.all([getReserves().at(PAIR), Erc20(USDC).balanceOf(PAIR)]);
 
   // Without an address it is the data of a call: its bytes.
-  const bytes = yield* Fn.encode(skim(me));
+  const bytes = yield* Fn.encodeCall(skim(me));
   expectType<Same<typeof reserves.reserve0, bigint>>();
   expectType<Same<typeof before, typeof reserves>>();
   expectType<Same<typeof pair, typeof reserves>>();

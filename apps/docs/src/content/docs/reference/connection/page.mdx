@@ -67,7 +67,7 @@ Write them out for another store than a cookie. A page that only signs messages 
 | `wallets` | `Layer<Wallets.Wallets, E, R>` | required | [`Wallets.browser`](/reference/wallets/#browser), or several sources with [`Wallets.all`](/reference/wallets/#all) |
 | `remember` | `boolean \| Connection.CookieOptions` | `true` | whether the page finds its wallet again. Give [the options of the cookie](/reference/connection/cookie/#parameters) to change it |
 | `reconnectTimeout` | `Duration.Input` | `"2 seconds"` | how long the wallet of the last visit is waited for: to show up, then to answer |
-| `onWrongChain`, `capabilitiesRequestTimeout` | | | those of [`Signer.wallet`](/reference/signer/wallet/#parameters) |
+| `onWrongChain`, `capabilitiesTimeout` | | | those of [`Signer.wallet`](/reference/signer/wallet/#parameters) |
 
 ```ts
 import { Connection, Wallets } from "@ethect/core";

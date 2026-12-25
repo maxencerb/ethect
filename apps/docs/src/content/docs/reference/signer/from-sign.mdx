@@ -78,7 +78,7 @@ import { Treasury } from "./treasury";
 
 const Team = // the first account is the one of the key:
   // the sender when no `from` is given
-  Signer.all(Signer.privateKeyFromEnv("PRIVATE_KEY"), Treasury);
+  Signer.all([Signer.privateKeyFromEnv("PRIVATE_KEY"), Treasury]);
 ```
 
 ## Returns

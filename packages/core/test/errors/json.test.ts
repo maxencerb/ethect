@@ -8,7 +8,6 @@ import { assert, describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 import {
   Abi,
-  AbiError,
   Address,
   Call,
   CodecError,
@@ -103,11 +102,7 @@ const sent: Tx.Transactions = {
 
 /** Each error, and the Schema it is written with. */
 const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> = [
-  [
-    "AbiError",
-    Err.schema(AbiError.AbiError),
-    new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
-  ],
+  ["AbiError", Err.schema(Abi.Error), new Abi.Error({ message: "uint8 takes 0 to 255, got 256" })],
   ["Ev.Replaced", Err.schema(Ev.Replaced), new Ev.Replaced({ message: "Another chain" })],
   [
     "Revert.Reason",
@@ -319,7 +314,7 @@ const errors: ReadonlyArray<readonly [string, Schema.Codec<any, any>, object]> =
     }),
   ],
   ["Call.Error rpc", Call.Error, limited],
-  ["Call.Error abi", Call.Error, new AbiError.AbiError({ message: "No" })],
+  ["Call.Error abi", Call.Error, new Abi.Error({ message: "No" })],
   ["Call.Error panic", Call.Error, new Revert.Panic({ code: 1 })],
   ["Transport.Error", Transport.Error, reverted],
 ];

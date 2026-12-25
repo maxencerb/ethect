@@ -14,7 +14,7 @@ import { platform, WebSocketConstructor } from "./webSocketConstructor.ts";
  * those of a subscription.
  */
 const sealed =
-  (url: Url) =>
+  (url: Url | URL) =>
   <R>(
     layer: Layer.Layer<Transport | Subscriptions, never, R>,
   ): Layer.Layer<Transport | Subscriptions, never, R> => {
@@ -84,7 +84,7 @@ const constructing = <A, E, R>(
 
 /** The layer of the WebSocket transport: the node at `url`, whatever its chain. */
 export const layer = (
-  url: Url,
+  url: Url | URL,
   options?: SocketTransport.Options,
 ): Layer.Layer<Transport | Subscriptions> =>
   SocketTransport.layer(
@@ -94,7 +94,7 @@ export const layer = (
     sealing(url),
   ).pipe(
     // asked for at each connection: a secret URL is unwrapped there, and nowhere else
-    Layer.provide(constructing(Socket.layerWebSocket(Effect.sync(() => reveal(url))))),
+    Layer.provide(constructing(Socket.layerWebSocket(Effect.sync(() => String(reveal(url)))))),
     sealed(url),
   );
 
@@ -120,7 +120,7 @@ const connector = located({
  * holds it, host included.
  */
 export const webSocket = (
-  url: Url,
+  url: Url | URL,
   options?: SocketTransport.Options,
 ): Connector<never, Transport | Subscriptions> =>
   connector(url, layer(url, options), options?.timeout);

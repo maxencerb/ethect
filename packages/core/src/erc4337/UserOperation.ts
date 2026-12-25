@@ -17,7 +17,7 @@ export { pack, unpack } from "./operation/pack.ts";
 export { logs } from "./operation/logs.ts";
 export { pending } from "./operation/pending.ts";
 export { prepare, prepareSponsored } from "./operation/prepare.ts";
-export { refused, UserOperationRefused as Refused } from "./operation/refused.ts";
+export { reasonOf, UserOperationRefused as Refused } from "./operation/refused.ts";
 export type { Reason } from "./operation/refused.ts";
 export { send } from "./operation/send.ts";
 export { sign } from "./operation/sign.ts";

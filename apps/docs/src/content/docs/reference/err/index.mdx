@@ -41,7 +41,7 @@ const owner = (nft: Address.Address, tokenId: bigint) =>
 | [`Err.encode(error)`](/reference/err/encode/) | function | The revert data of an error: `Err.decode` the other way. |
 | [`Err.of(calls)`](/reference/err/of/) | function | The errors that a set of calls declares. |
 | [`Err.schema(error)`](/reference/err/schema/) | function | The Schema of an error class, a custom error or one of the package's: to write a failure as JSON and read it back as its class. |
-| [`Err.is(definition)`](/reference/err/is/) | function | Whether a definition is an error class, and not a function or an event: what tells them apart in a record read from an ABI that is not `as const`. |
+| [`Err.isErr(definition)`](/reference/err/is-err/) | function | Whether a definition is an error class, and not a function or an event: what tells them apart in a record read from an ABI that is not `as const`. |
 | `Err.Any` | type | Any custom error class. |
 | [`Err.Class<Name, Values>`](/reference/err/make/#returns) | type | What `Err.make` gives: the class, with its `signature` and its `selector`. |
 | [`Err.Instance<Name, Values>`](/reference/err/make/#returns) | type | An instance of it: an error, its values, and its tag. |

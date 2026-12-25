@@ -32,7 +32,7 @@ const contractOf = ({ owner, version = "0.8" }: Simple7702Options) => {
     encode: (calls) =>
       // without a `to` it is a deployment: refused in the words of a batch
       calls.length === 1 && calls[0]?.to
-        ? Fn.encode(execute(calls[0].to, calls[0].value, calls[0].data))
+        ? Fn.encodeCall(execute(calls[0].to, calls[0].value, calls[0].data))
         : Delegation.simple7702.encode(calls),
   };
   const options: Eip7702Options = { entryPoint: version === "0.8" ? v08 : v09, owner };

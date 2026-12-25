@@ -2,7 +2,6 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, type Layer, type Result } from "effect";
 import {
   Abi,
-  type AbiError,
   Address,
   Call,
   Contract,
@@ -40,7 +39,7 @@ const deposit = Fn.payable("deposit");
 class Paused extends Err.make("Paused") {}
 
 /** What any read can fail with, beyond the errors of its function. */
-type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+type ReadError = Revert.Revert | Abi.Error | Transport.Error;
 
 /** What a read needs: a transport, and the reader its layer gives. */
 type Needs = Transport.Transport | Call.Reader;
@@ -172,8 +171,8 @@ describe("the types of Call.all", () => {
     ).toEqualTypeOf<
       Effect.Effect<
         readonly [
-          Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError>,
-          Result.Result<Address.Address, NonexistentToken | Revert.Revert | AbiError.AbiError>,
+          Result.Result<Hex.Hex, Revert.Revert | Abi.Error>,
+          Result.Result<Address.Address, NonexistentToken | Revert.Revert | Abi.Error>,
         ],
         Transport.Error,
         Needs
@@ -212,8 +211,8 @@ describe("the types of Call.all", () => {
     expectTypeOf(read).toEqualTypeOf<
       Effect.Effect<
         readonly [
-          Result.Result<string, Revert.Revert | AbiError.AbiError>,
-          Result.Result<Address.Address, NonexistentToken | Revert.Revert | AbiError.AbiError>,
+          Result.Result<string, Revert.Revert | Abi.Error>,
+          Result.Result<Address.Address, NonexistentToken | Revert.Revert | Abi.Error>,
         ],
         Transport.Error,
         Needs
@@ -224,9 +223,7 @@ describe("the types of Call.all", () => {
       { mode: "result" },
     );
     expectTypeOf<Effect.Success<typeof many>>().toEqualTypeOf<
-      ReadonlyArray<
-        Result.Result<Address.Address, NonexistentToken | Revert.Revert | AbiError.AbiError>
-      >
+      ReadonlyArray<Result.Result<Address.Address, NonexistentToken | Revert.Revert | Abi.Error>>
     >();
   });
 
@@ -256,7 +253,7 @@ describe("the types of Call.all", () => {
         Needs
       >
     >();
-    type Outcome<A, E = never> = Result.Result<A, E | Revert.Revert | AbiError.AbiError>;
+    type Outcome<A, E = never> = Result.Result<A, E | Revert.Revert | Abi.Error>;
     expectTypeOf(Call.all(nested, { mode: "result" })).toEqualTypeOf<
       Effect.Effect<
         {
@@ -319,7 +316,7 @@ describe("the types of Call.all", () => {
     const maybe = undefined as { to: Address.Address; data: Hex.Hex } | undefined;
     const settled = Call.all([maybe, undefined], { mode: "result" });
     expectTypeOf<Effect.Success<typeof settled>>().toEqualTypeOf<
-      readonly [Result.Result<Hex.Hex, Revert.Revert | AbiError.AbiError> | undefined, undefined]
+      readonly [Result.Result<Hex.Hex, Revert.Revert | Abi.Error> | undefined, undefined]
     >();
     // the errors are those of the calls, whether they are asked or not
     const owner = undefined as Call.Read<Address.Address, NonexistentToken> | undefined;
@@ -492,9 +489,7 @@ describe("the types of Call.suffix", () => {
   });
 
   it("codes can be refused, and the suffix is bytes", () => {
-    expectTypeOf(Call.attribution(["my-app"])).toEqualTypeOf<
-      Effect.Effect<Hex.Hex, AbiError.AbiError>
-    >();
+    expectTypeOf(Call.attribution(["my-app"])).toEqualTypeOf<Effect.Effect<Hex.Hex, Abi.Error>>();
     // @ts-expect-error a code is no suffix: `Call.attribution` writes it as one
     void (() => Call.suffix("my-app"));
   });

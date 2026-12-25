@@ -1,7 +1,6 @@
 /** Sending, as an application writes it against the built package: the four functions of `Tx`. */
 import {
   Abi,
-  type AbiError,
   type Address,
   type Blob,
   Contract,
@@ -103,7 +102,7 @@ expectType<
     | Tx.Unsupported
     | Tx.NoContract
     | Tx.Partial
-    | AbiError.AbiError
+    | Abi.Error
     | Signer.Error
     | Node
   >
@@ -184,7 +183,7 @@ expectType<
     typeof cost,
     Effect.Effect<
       Tx.Cost,
-      Tx.Reverted<Declared> | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
+      Tx.Reverted<Declared> | Tx.Unsupported | Signer.Error | Abi.Error | Node,
       Transport.Transport
     >
   >

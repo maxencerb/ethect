@@ -52,30 +52,30 @@ const getBlockHash = Fn.view<[blockNumber: _]>()("getBlockHash", {
 });
 
 /** Reads the number of the block the read is at. */
-export const blockNumber: Read<bigint> = reading(getBlockNumber(), { _tag: "blockNumber", reads });
+export const blockNumber: Read<bigint> = reading(getBlockNumber(), { _tag: "BlockNumber", reads });
 
 /** Reads the time of that block, in seconds. */
 export const timestamp: Read<bigint> = reading(getCurrentBlockTimestamp(), {
-  _tag: "timestamp",
+  _tag: "Timestamp",
   reads,
 });
 
 /** Reads the id of the chain. */
-export const chainId: Read<number> = reading(getChainId(), { _tag: "chainId", reads });
+export const chainId: Read<number> = reading(getChainId(), { _tag: "ChainId", reads });
 
 /** Reads the base fee of that block, in wei per gas. It reverts on a chain that has none. */
-export const baseFee: Read<bigint> = reading(getBasefee(), { _tag: "baseFee", reads });
+export const baseFee: Read<bigint> = reading(getBasefee(), { _tag: "BaseFee", reads });
 
 /** Reads the gas limit of that block. */
 export const gasLimit: Read<bigint> = reading(getCurrentBlockGasLimit(), {
-  _tag: "gasLimit",
+  _tag: "GasLimit",
   reads,
 });
 
 /** Reads the ether an account holds, in wei. */
 export const balance = (account: Address.Address): Read<bigint> =>
-  reading(getEthBalance(account), { _tag: "balance", account, reads });
+  reading(getEthBalance(account), { _tag: "Balance", account, reads });
 
 /** Reads the hash of a block, by its number. */
 export const blockHash = (block: bigint): Read<Hash.Hash> =>
-  reading(getBlockHash(block), { _tag: "blockHash", block, reads });
+  reading(getBlockHash(block), { _tag: "BlockHash", block, reads });

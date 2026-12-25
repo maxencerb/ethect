@@ -111,7 +111,7 @@ most: then it has no capability, and plans one step per call (`Atomic` fails wit
 `TxUnsupported`). The ask is not stopped. Its answer is kept, and the next plan has it at
 once.
 
-The wait is `capabilitiesRequestTimeout`, an option of
+The wait is `capabilitiesTimeout`, an option of
 [`Signer.wallet`](/reference/signer/wallet/#parameters) and
 [`Signer.connected`](/reference/signer/connected/). Asked when the wallet connects, while it is
 unlocked, the answer is there before the first plan:

@@ -83,7 +83,7 @@ const sponsor = (body: string) =>
     yield* Tx.send({ to: Address.zero }, { fields: { authorizationList: [authorization] } }).pipe(
       Effect.tapError(() => Effect.sync(() => paid.delete(key))),
     );
-    return yield* Delegation.of(account);
+    return yield* Delegation.get(account);
   });
 
 // --- its surroundings ---------------------------------------------------------------------------
@@ -195,7 +195,7 @@ anvil("guides/batch-from-a-key", (it) => {
       const [receipt] = failed.receipts;
       assert.strictEqual(receipt!.status, "success");
       assert.lengthOf(transfersIn(receipt), 0);
-      const ran = yield* Delegation.of(alice).pipe(Call.block(receipt!.blockNumber));
+      const ran = yield* Delegation.get(alice).pipe(Call.block(receipt!.blockNumber));
       assert.isTrue(Option.isNone(ran));
     }).pipe(Effect.provide(Alice), quickly),
   );

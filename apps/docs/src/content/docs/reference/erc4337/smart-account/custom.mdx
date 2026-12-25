@@ -53,9 +53,9 @@ export const simpleAccount = (factory: Address.Address) =>
       entryPoint: EntryPoint.v08,
       deployment: {
         factory,
-        factoryData: yield* Fn.encode(Factory.createAccount(owner, 0n)),
+        factoryData: yield* Fn.encodeCall(Factory.createAccount(owner, 0n)),
       },
-      encodeCalls: (calls) => Fn.encode(executeBatch(calls)),
+      encodeCalls: (calls) => Fn.encodeCall(executeBatch(calls)),
       stubSignature: `0x${"f".repeat(31)}${"0".repeat(33)}7${"a".repeat(63)}1c`,
       signUserOperation: ({ hash }) => signDigest(owner, hash),
       signMessage: refuses,

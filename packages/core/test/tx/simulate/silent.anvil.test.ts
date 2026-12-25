@@ -1,17 +1,7 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
 import { getContractAddress } from "viem";
-import {
-  Abi,
-  AbiError,
-  Address,
-  Call,
-  Contract,
-  Erc20,
-  Erc4626,
-  Fn,
-  Tx,
-} from "../../../src/index.ts";
+import { Abi, Address, Call, Contract, Erc20, Erc4626, Fn, Tx } from "../../../src/index.ts";
 import { Eth } from "../../../src/rpc.ts";
 import * as CompiledSilent from "../../fixtures/contracts/Silent.ts";
 import * as CompiledToken from "../../fixtures/contracts/Token.ts";
@@ -107,7 +97,7 @@ anvil("Tx.simulate on a token that returns nothing", (it) => {
             ...way,
           }),
         );
-        assert.instanceOf(failure, AbiError.AbiError);
+        assert.instanceOf(failure, Abi.Error);
         assert.strictEqual(failure.message, missing("transfer", NOBODY));
       }
       const alone = yield* Effect.flip(

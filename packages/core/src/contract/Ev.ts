@@ -214,7 +214,7 @@ export const make = <const Name extends string, const F extends Abi.Fields = {}>
  * Whether a definition is an event class `Ev.make` built: what tells it from a function or an
  * error in a contract read from an ABI that is not `as const`.
  */
-export const is = (definition: unknown): definition is Any =>
+export const isEv = (definition: unknown): definition is Any =>
   Internal.definitionOf(definition) !== undefined;
 
 const isList = (events: Events | Readonly<Record<string, Any>>): events is ReadonlyArray<Any> =>

@@ -24,10 +24,10 @@ export const Team = Layer.unwrap(
     const treasury = yield* Address.make(
       yield* Config.String("TREASURY_ADDRESS"),
     );
-    return Signer.all(
+    return Signer.all([
       Signer.privateKey(key),
       Signer.fromSign({ address: treasury, sign: kmsSign }),
-    );
+    ]);
   }),
 );
 
@@ -56,7 +56,10 @@ what its signers need and can fail with.
 import { type Eip1193, Signer } from "@ethect/core";
 
 const withWallet = (provider: Eip1193.Provider) =>
-  Signer.all(Signer.wallet(provider), Signer.privateKeyFromEnv("PRIVATE_KEY"));
+  Signer.all([
+    Signer.wallet(provider),
+    Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  ]);
 // it provides Signer, Sender, Authorizer and Digests:
 // the last two for the account of the key
 ```

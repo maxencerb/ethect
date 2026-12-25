@@ -49,7 +49,7 @@ const reasonOf = <R>(verified: Effect.Effect<Siwe.Message, unknown, R>) =>
   );
 
 const server = (node: Layer.Layer<Transport.Transport> = silent) =>
-  Effect.provide(Layer.merge(Siwe.noncesInMemory(), node));
+  Effect.provide(Layer.merge(Siwe.Nonces.memory(), node));
 
 const now = TestClock.setTime(Date.parse(NOW));
 

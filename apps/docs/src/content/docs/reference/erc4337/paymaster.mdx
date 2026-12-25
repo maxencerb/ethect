@@ -121,7 +121,7 @@ const paidBy = ({ url, context = {} }: PaymasterService) =>
 - **Someone else chose that URL.** Take `https` only, and ask it from the device of the user,
   not from your server's network.
 - **The app may not pay after all.** Its service can refuse one operation. The failure is a
-  [refusal](/reference/erc4337/user-operation/refused/) of reason `Paymaster`: offer to pay with
+  [refusal](/reference/erc4337/user-operation/reason-of/) of reason `Paymaster`: offer to pay with
   the account.
 - **Say it in your capabilities.** Answer `paymasterService: { supported: true }` to
   `wallet_getCapabilities`, for the chains where you do this.
@@ -131,7 +131,7 @@ const paidBy = ({ url, context = {} }: PaymasterService) =>
 - **It signs the gas and the fees.** Nothing in the operation changes after `data`.
 - **It is asked for every operation.** It may pay for one and not for the next.
 - **A refusal is not a failure of the network.** What the service answers with an error is a
-  [refusal](/reference/erc4337/user-operation/refused/) of reason `Paymaster`, with its words. A
+  [refusal](/reference/erc4337/user-operation/reason-of/) of reason `Paymaster`, with its words. A
   service that is down, or that limits your requests, is an `RpcError` or a `TransportError`.
 - **An answer that names nobody is a refusal.** The zero address would have the account pay. The
   owner is not asked to sign.

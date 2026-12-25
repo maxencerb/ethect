@@ -27,7 +27,7 @@ import { Signer } from "@ethect/core";
 | [`Signer.generatePrivateKey`](/reference/signer/private-key/#generateprivatekey) | effect | A new private key each time it is run, as `Signer.privateKey` takes it. |
 | [`Signer.fromSign(account, options?)`](/reference/signer/from-sign/) | layer | Anything that signs a digest: a KMS, an HSM. |
 | [`Signer.make(account, options?)`](/reference/signer/make/) | layer | An account that signs transactions, messages and typed data itself. |
-| [`Signer.all(...signers)`](/reference/signer/all/) | layer | Several signers as one: `from` picks the account. |
+| [`Signer.all(signers)`](/reference/signer/all/) | layer | Several signers as one: `from` picks the account. |
 | [`Signer.wallet(provider, options?)`](/reference/signer/wallet/) | layer | An EIP-1193 wallet. |
 | [`Signer.connected(options?)`](/reference/signer/connected/) | layer | The wallet the app is connected to, whichever it is at the time. |
 | [`Signer.accounts`](/reference/signer/accounts/) | effect | The accounts the signer holds. |
@@ -54,7 +54,7 @@ import { Signer } from "@ethect/core";
 | [`Signer.UnsignedAuthorization`](/reference/signer/sign-authorization/#unsignedauthorization) | type | What is signed of an authorization: `chainId`, `address`, `nonce`. |
 | [`Signer.LocalOptions`](/reference/signer/nonces/#localoptions) | type | The options of a signer that signs here: `nonces`. |
 | [`Signer.DigestAccount`](/reference/signer/from-sign/#parameters) | type | What `Signer.fromSign` takes: an `address`, and the `sign` of a digest. |
-| [`Signer.WalletOptions`](/reference/signer/wallet/#parameters) | type | The options of `Signer.wallet` and `Signer.connected`: `onWrongChain`, `capabilitiesRequestTimeout`. |
+| [`Signer.WalletOptions`](/reference/signer/wallet/#parameters) | type | The options of `Signer.wallet` and `Signer.connected`: `onWrongChain`, `capabilitiesTimeout`. |
 
 The accounts of a seed phrase are a signer too, with an import of its own:
 [`Mnemonic.signer`](/reference/mnemonic/signer/).

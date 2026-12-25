@@ -181,7 +181,7 @@ anvil("Tx.submit: a call that would revert", (it) => {
     Effect.gen(function* () {
       const { alice, bob, token } = yield* setup;
       // the same call as bytes: a raw call declares no error to read the revert with
-      const data = yield* Fn.encode(Token.transferFrom(alice, bob, 2n));
+      const data = yield* Fn.encodeCall(Token.transferFrom(alice, bob, 2n));
       const error = yield* Tx.submit({ to: token, data }, { from: bob }).pipe(Effect.flip);
       assert.instanceOf(error, Tx.Reverted);
       assert.strictEqual(error.reason._tag, "RevertUnknown");

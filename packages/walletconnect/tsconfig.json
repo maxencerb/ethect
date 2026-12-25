@@ -7,7 +7,7 @@
       "@ethect/core": ["../core/src/index.ts"],
       "@ethect/core/chains": ["../core/src/chains.ts"],
       "@ethect/core/testing": ["../core/src/testing.ts"],
-      "@ethect/core/AbiError": ["../core/src/errors/AbiError.ts"],
+      "@ethect/core/Abi": ["../core/src/abi/Abi.ts"],
       "@ethect/core/Address": ["../core/src/primitives/Address.ts"],
       "@ethect/core/Call": ["../core/src/call/Call.ts"],
       "@ethect/core/Chain": ["../core/src/chain/Chain.ts"],

@@ -1,7 +1,6 @@
 /** The built-in contracts and `extend`, as an application reads a token, a vault and their own contract. */
 import {
   Abi,
-  type AbiError,
   type Address,
   type Call,
   Contract,
@@ -26,7 +25,7 @@ declare const me: Address.Address;
 declare const logs: ReadonlyArray<Log.Log>;
 
 /** What any read can fail with, beyond the errors of its contract. */
-type ReadError = Revert.Revert | AbiError.AbiError | Transport.Error;
+type ReadError = Revert.Revert | Abi.Error | Transport.Error;
 
 // --- a token and a vault, out of the box ----------------------------------------
 expectType<Same<ReturnType<typeof Erc20.balanceOf>, Fn.Data<bigint, never, "view">>>();

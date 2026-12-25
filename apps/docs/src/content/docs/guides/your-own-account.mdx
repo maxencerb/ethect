@@ -452,7 +452,7 @@ const PlainAccount = Abi.parse([
 
 export const Mine: Delegation.Delegate = {
   address: Address.makeUnsafe("0x46d20687a2Ec5D4eb3B1fF972f11eA36EA383331"),
-  encode: (calls) => Fn.encode(PlainAccount.executeBatch(calls)),
+  encode: (calls) => Fn.encodeCall(PlainAccount.executeBatch(calls)),
 };
 ```
 </Files>

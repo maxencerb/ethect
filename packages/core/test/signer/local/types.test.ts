@@ -2,7 +2,7 @@ import { describe, expectTypeOf, it } from "@effect/vitest";
 import { type Context, Effect, Layer, Redacted } from "effect";
 import type * as Transaction from "../../../src/crypto/Transaction.ts";
 import {
-  type AbiError,
+  Abi,
   Address,
   type Call,
   type CodecError,
@@ -95,25 +95,25 @@ describe("types of the local signers", () => {
   });
 
   it("several signers as one fail and need as any of them does", () => {
-    expectTypeOf(Signer.all(Signer.make(account))).toEqualTypeOf<
+    expectTypeOf(Signer.all([Signer.make(account)])).toEqualTypeOf<
       Layer.Layer<Signer.Signer | Signer.Sender>
     >();
     // one of them authorizes, and signs digests: so do they together
-    expectTypeOf(Signer.all(Signer.privateKey(key), Signer.make(account))).toEqualTypeOf<
+    expectTypeOf(Signer.all([Signer.privateKey(key), Signer.make(account)])).toEqualTypeOf<
       Layer.Layer<Local | Signer.Digests, Signer.Error>
     >();
-    expectTypeOf(Signer.all(Signer.make(authorizing), Signer.make(account))).toEqualTypeOf<
+    expectTypeOf(Signer.all([Signer.make(authorizing), Signer.make(account)])).toEqualTypeOf<
       Layer.Layer<Local>
     >();
-    expectTypeOf(Signer.all(Signer.privateKey(key), remote)).toEqualTypeOf<
+    expectTypeOf(Signer.all([Signer.privateKey(key), remote])).toEqualTypeOf<
       Layer.Layer<Local | Signer.Digests, Signer.Error | "down", Transport.Transport>
     >();
-    expectTypeOf(Signer.all(remote, Signer.make(account))).toEqualTypeOf<
+    expectTypeOf(Signer.all([remote, Signer.make(account)])).toEqualTypeOf<
       Layer.Layer<Signer.Signer | Signer.Sender, "down", Transport.Transport>
     >();
     // each of them sends: a signer that only signs is not one of them
     // @ts-expect-error `SignOnly.privateKey` provides no `Signer.Sender`
-    void Signer.all(Signer.privateKey(key), SignOnly.privateKey(key));
+    void Signer.all([Signer.privateKey(key), SignOnly.privateKey(key)]);
   });
 
   it("a strategy for nonces is one function, which adds a node's failures to those of the send", () => {
@@ -157,7 +157,7 @@ describe("types of the local signers", () => {
         | Tx.Unsupported
         | Tx.NoContract
         | Tx.Reverted<never>
-        | AbiError.AbiError
+        | Abi.Error
         | Signer.Error
         | Transport.Error,
         Signer.Sender | Transport.Transport

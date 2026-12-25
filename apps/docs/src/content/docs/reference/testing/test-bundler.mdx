@@ -121,7 +121,7 @@ Keeps the operations until [`TestBundler.bundle`](#several-operations-in-one-tra
 ## Behavior
 
 - **It refuses as a bundler does.** A wrong signature, a used nonce or an account without ETH
-  gives a [`UserOperation.Refused`](/reference/erc4337/user-operation/refused/) with the code of
+  gives a [`UserOperation.Refused`](/reference/erc4337/user-operation/reason-of/) with the code of
   the entry point.
 - **The same operation given twice is "already known"** until it is in a block, as a real bundler
   says. Another one with its nonce is refused until then.

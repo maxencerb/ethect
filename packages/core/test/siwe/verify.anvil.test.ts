@@ -64,7 +64,7 @@ anvil("Siwe.verify on a node", (it) => {
         yield* reasonOf(Siwe.verify(elsewhere, { domain: "app.example.com" })),
         "Chain",
       );
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("asks an account that is not deployed yet", () =>
@@ -84,7 +84,7 @@ anvil("Siwe.verify on a node", (it) => {
       const verified = yield* Siwe.verify({ message, signature: wrapped }, expected);
       assert.strictEqual(verified.address, account);
       assert.strictEqual(yield* Eth.getCode(account, "latest"), "0x");
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("asks a deployed account as it is, whatever call comes with the signature", () =>
@@ -117,7 +117,7 @@ anvil("Siwe.verify on a node", (it) => {
       assert.strictEqual(verified.address, account);
       const asked = counting.requests.map(({ method }) => method);
       assert.deepStrictEqual(asked, ["eth_chainId", "eth_getCode", "eth_call"]);
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("looks for the account at the block piped with Call.block, where it asks it", () =>
@@ -163,7 +163,7 @@ anvil("Siwe.verify on a node", (it) => {
       });
       const owner = Siwe.verify({ message: hers.message, signature: wrapped }, expected);
       assert.strictEqual((yield* owner.pipe(Call.block(before))).address, account);
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("refuses bytes that end as a signature with a call and hold none", () =>
@@ -182,7 +182,7 @@ anvil("Siwe.verify on a node", (it) => {
         const verified = Siwe.verify({ message, signature: `0x${body}${end}` }, expected);
         assert.strictEqual(yield* reasonOf(verified), "Signature", body);
       }
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect(
@@ -210,7 +210,7 @@ anvil("Siwe.verify on a node", (it) => {
         // as an account does whose owners approved the message beforehand: it answers 0x1626ba7e
         yield* Anvil.setCode(account, "0x631626ba7e60e01b60005260206000f3");
         assert.strictEqual((yield* Siwe.verify(empty, expected)).address, account);
-      }).pipe(Effect.provide(Siwe.noncesInMemory())),
+      }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 
   it.effect("goes to the node of the message's chain, on a server that has several", () =>
@@ -228,6 +228,6 @@ anvil("Siwe.verify on a node", (it) => {
         Effect.provide(Nodes),
       );
       assert.strictEqual(verified.address, account);
-    }).pipe(Effect.provide(Siwe.noncesInMemory())),
+    }).pipe(Effect.provide(Siwe.Nonces.memory())),
   );
 });

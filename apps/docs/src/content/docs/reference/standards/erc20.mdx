@@ -194,7 +194,7 @@ const approval = (me: Address.Address, amount: bigint) =>
 - **The shares of a vault are read this way too.** [`Erc4626`](/reference/standards/erc4626/) has
   the same three functions.
 - **No other function is.** For `balanceOf`, or `deposit` of `Erc4626`, no data is an `AbiError`.
-- **[`Fn.decode`](/reference/fn/decode/) reads as the function is declared.** It has no address to
+- **[`Fn.decodeOutput`](/reference/fn/decode-output/) reads as the function is declared.** It has no address to
   ask about, so no data is an `AbiError` for these three too.
 - **An ABI of your own is read as it is written.** If it says `approve` returns `bool`, USDT fails
   with an `AbiError`, also when the ABI extends `Erc20`. Leave the three functions out of it.
@@ -244,7 +244,7 @@ import type { Address } from "@ethect/core";
 declare const owner: Address.Address;
 
 // the data alone: the bytes of the call, with no address
-const data = Fn.encode(Erc20.balanceOf(owner));
+const data = Fn.encodeCall(Erc20.balanceOf(owner));
 ```
 
 Each is a [function](/reference/fn/#what-a-function-holds), with its `signature` and its
@@ -464,7 +464,7 @@ Erc20.transfer.selector === FromViem.transfer.selector; // true
 | Error | When |
 | --- | --- |
 | [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
-| [`AbiError`](/reference/errors/abi-error/) | using a function of a contract given to `Contract.extend`, when its signature did not parse |
+| [`AbiError`](/reference/abi/error/) | using a function of a contract given to `Contract.extend`, when its signature did not parse |
 | `AbiError` | reading `name` or `symbol` of a token that answers neither a string nor text in 32 bytes: see [two shapes](#name-and-symbol-in-two-shapes) |
 
 A revert of a token is a [`Revert`](/reference/revert/): `Revert.Reason` for a

@@ -166,7 +166,7 @@ describe("values come back the same: the bytes the contract answered travel", ()
     () =>
       Effect.gen(function* () {
         const fn = Fn.view("either", {
-          outputs: Abi.oneOf(Abi.string, Abi.uint256),
+          outputs: Abi.oneOf([Abi.string, Abi.uint256]),
           cache: forever,
         });
         const server = machine({ contract: () => FakeNode.word(42) });

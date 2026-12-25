@@ -67,7 +67,7 @@ const Team = Layer.unwrap(
   Effect.map(
     Effect.all([Config.Redacted("KEY_A"), Config.Redacted("KEY_B")]),
     ([a, b]) =>
-      Signer.all(Signer.privateKey(a), Signer.privateKey(b)).pipe(
+      Signer.all([Signer.privateKey(a), Signer.privateKey(b)]).pipe(
         Delegation.batching(Delegation.simple7702),
       ),
   ),
@@ -141,7 +141,7 @@ const executeBatch = Fn.payable<[calls: _]>()("executeBatch", {
 
 const Mine: Delegation.Delegate = {
   address: Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3"),
-  encode: (calls) => Fn.encode(executeBatch(calls)),
+  encode: (calls) => Fn.encodeCall(executeBatch(calls)),
 };
 ```
 
@@ -155,7 +155,7 @@ always has a `to`: an account deploys nothing. Fewer than 4 bytes from `encode` 
 send fails with `Signer.Error`.
 
 The contracts of the library are of the type `Delegation.Known`: their `encode` takes what `Call.encode`
-gives. It fails with [`AbiError`](/reference/errors/abi-error/) for a call the account would not run
+gives. It fails with [`AbiError`](/reference/abi/error/) for a call the account would not run
 as it is written:
 
 - **A deployment**, a call with no `to`: an account that runs a batch creates no contract.
@@ -219,7 +219,7 @@ Nobody was paid. Send the calls again: the account delegates again.
 - **A doubt is a success.** So is a batch with another transaction of the account after it in its
   block, or one the node says nothing of.
 - **Not seen on Arbitrum, Monad and zkSync**, which count gas in another way, nor for a contract with
-  a batch function of its own. There, read [`Delegation.of`](/reference/delegation/of/#at-a-block) at the
+  a batch function of its own. There, read [`Delegation.get`](/reference/delegation/get/#at-a-block) at the
   block of the receipt.
 
 ### A function of the account itself

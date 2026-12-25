@@ -45,7 +45,7 @@ const setup = (
   });
 
 /** The call of a resolver that `Ens.text(name, key)` asks for, which a gateway is given. */
-const textCall = (name: string, key: string) => Fn.encode(Resolver.text(namehash(name), key));
+const textCall = (name: string, key: string) => Fn.encodeCall(Resolver.text(namehash(name), key));
 
 /** A text record as a gateway answers it. */
 const record = (value: string) =>

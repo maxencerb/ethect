@@ -40,6 +40,23 @@ const failingTwice = (
 const failing = (fail: (socket: EventTarget) => void) =>
   Effect.map(failingTwice(fail), ([first]) => first);
 
+it.effect("a WebSocket goes to the address a `URL` holds, as to a text", () => {
+  const seen: Array<string | URL> = [];
+  const given = Layer.succeed(Transport.WebSocketConstructor)((url) => {
+    seen.push(url);
+    throw new Error("no socket");
+  });
+  const asked = (url: string | URL) =>
+    Effect.flip(Eth.chainId()).pipe(
+      Effect.provide(alone(Transport.webSocket(url)).pipe(Layer.provide(given))),
+    );
+  return Effect.gen(function* () {
+    yield* asked(new URL("wss://node.test/k3y"));
+    yield* asked("wss://node.test/k3y");
+    assert.deepStrictEqual([...new Set(seen)], ["wss://node.test/k3y"]);
+  });
+});
+
 const event = (type: string, fields: object) => Object.assign(new Event(type), fields);
 
 const message = (error: { readonly message: string }) => error.message;

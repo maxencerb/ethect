@@ -6,8 +6,8 @@ import { Effect, type Layer } from "effect";
 import { Recap, Siwe } from "@ethect/core/siwe";
 
 export const nonce = Siwe.nonce;
-export const inMemory = Siwe.noncesInMemory;
-export const memory = Siwe.noncesInMemory();
+export const inMemory = Siwe.Nonces.memory;
+export const memory = Siwe.Nonces.memory();
 export const body = Siwe.Signed;
 export const parts = { make: Siwe.make, parse: Siwe.parse, parseResult: Siwe.parseResult };
 /** A page that says why a sign-in failed, with a failure of its own beside them. */

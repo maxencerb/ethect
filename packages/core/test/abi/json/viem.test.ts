@@ -113,8 +113,8 @@ const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
           assert.strictEqual(data, encodeFunctionData({ abi: [item], args } as never), item.name);
           // the name alone takes the same arguments, also when several functions share it
           const named = contract[item.name];
-          if (named === undefined || Ev.is(named) || Err.is(named)) continue;
-          assert.strictEqual(yield* Fn.encode(named(...args)), data, item.name);
+          if (named === undefined || Ev.isEv(named) || Err.isErr(named)) continue;
+          assert.strictEqual(yield* Fn.encodeCall(named(...args)), data, item.name);
         }
       }),
     );
@@ -124,7 +124,7 @@ const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
         for (const item of items(abi, "function")) {
           if (item.outputs.length === 0) continue;
           const data = encodeFunctionResult({ abi: [item], result: result(item) } as never);
-          const value = yield* Fn.decode(functionOf(contract, item), data);
+          const value = yield* Fn.decodeOutput(functionOf(contract, item), data);
           assert.deepStrictEqual(value, returned(item), item.name);
         }
       }),
@@ -133,7 +133,7 @@ const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
     it("gives each event the topic viem hashes, and decodes the log viem encodes", () => {
       for (const item of items(abi, "event") as ReadonlyArray<AbiEvent>) {
         const event = contract[keyOf(contract, "event", item)];
-        assert(Ev.is(event), item.name);
+        assert(Ev.isEv(event), item.name);
         assert.strictEqual(eventOf(event)?.signature, toFunctionSignature(item as never));
         assert.strictEqual(eventOf(event)?.topic, toEventSelector(item));
         // viem encodes by name: an event with a field that has none is compared by its topic alone
@@ -167,7 +167,7 @@ const comparing = (name: string, contract: Declared, abi: ViemAbi) =>
     it("gives each error the selector viem hashes, and decodes the revert data viem encodes", () => {
       for (const item of items(abi, "error")) {
         const error = contract[keyOf(contract, "error", item)];
-        assert(!Ev.is(error) && Err.is(error), item.name);
+        assert(!Ev.isEv(error) && Err.isErr(error), item.name);
         assert.strictEqual(errorOf(error)?.signature, toFunctionSignature(item as never));
         assert.strictEqual(errorOf(error)?.selector, toFunctionSelector(item as never));
         const args = samples(item.inputs);

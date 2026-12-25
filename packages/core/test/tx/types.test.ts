@@ -1,7 +1,7 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
 import { Effect, type Option, pipe } from "effect";
 import {
-  type AbiError,
+  Abi,
   type Address,
   type Call,
   Erc20,
@@ -147,7 +147,7 @@ describe("types of Tx.send", () => {
       | Tx.Unsupported
       | Tx.NoContract
       | Tx.Partial
-      | AbiError.AbiError
+      | Abi.Error
       | Signer.Error
       | Node
     >();
@@ -252,7 +252,7 @@ describe("types of Tx.estimate", () => {
   type One = readonly [Tx.EstimatedFields];
   type Estimated<E, C = Tx.Cost<One>, R = Env> = Effect.Effect<
     C,
-    Tx.Reverted<E> | Tx.Unsupported | Signer.Error | AbiError.AbiError | Node,
+    Tx.Reverted<E> | Tx.Unsupported | Signer.Error | Abi.Error | Node,
     R
   >;
 
@@ -334,7 +334,7 @@ describe("types of Tx.plan and Tx.submit", () => {
       | Tx.Partial
       | Tx.Lost
       | Tx.Reverted<E>
-      | AbiError.AbiError
+      | Abi.Error
       | Signer.Error
       | Node,
       Env

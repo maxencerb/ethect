@@ -27,7 +27,7 @@ const metadata = {
 const Apps = DEV
   ? Wallet.onRelay({ metadata }).pipe(
       Layer.provideMerge(
-        Relay.acrossTabs(Relay.webSocket({ url: VITE_RELAY_URL ?? "ws://localhost:8787" })),
+        Relay.acrossTabs(Relay.webSocket(VITE_RELAY_URL ?? "ws://localhost:8787")),
       ),
     )
   : Wallet.layer({ metadata, projectId: VITE_REOWN_PROJECT_ID ?? "" });

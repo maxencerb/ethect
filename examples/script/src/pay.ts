@@ -28,7 +28,7 @@ const doubtsOf = Effect.fnUntraced(function* (
   { logs, blockNumber }: Receipt.Receipt,
 ) {
   // Ether leaves no log. But without its code, the account runs nothing of a batch, and succeeds.
-  const code = yield* Delegation.of(from).pipe(Call.block(blockNumber));
+  const code = yield* Delegation.get(from).pipe(Call.block(blockNumber));
   const ran = payments.length === 1 || Option.getOrUndefined(code) === BATCH.address;
   const transfers = [...Ev.decode(Erc20.Transfer, logs)];
   return payments

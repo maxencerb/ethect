@@ -62,7 +62,7 @@ export interface Fn<
 
 /**
  * A call of a function, as data: the function and its arguments. Nothing is encoded:
- * `Fn.encode` gives the bytes, and `at` puts it at an address, `balanceOf(owner).at(USDC)`.
+ * `Fn.encodeCall` gives the bytes, and `at` puts it at an address, `balanceOf(owner).at(USDC)`.
  *
  * ```text
  * A   what the function returns: what a read gives
@@ -349,27 +349,27 @@ export const payable: Definer<"payable"> = definer("payable");
  * Whether a definition is a function, and not a name that several functions share, an event or
  * an error: what tells them apart in a contract read from an ABI that is not `as const`.
  */
-export const is = (definition: unknown): definition is Any =>
+export const isFn = (definition: unknown): definition is Any =>
   Predicate.hasProperty(definition, Internal.TypeId);
 
 /**
  * The calldata of a call of a function: its selector, then its arguments. No network, no reader.
  * An argument a type of your own refuses fails with its error, beside `AbiError`.
  */
-export const encode = <F>(data: Data<any, any, any, F>): Effect.Effect<Hex.Hex, AbiError | F> =>
+export const encodeCall = <F>(data: Data<any, any, any, F>): Effect.Effect<Hex.Hex, AbiError | F> =>
   effectOf(() => Internal.encodeData(data)) as Effect.Effect<Hex.Hex, AbiError | F>;
 
 /** What the function returned, from the bytes a node answered. */
-export const decode = <A, F>(
+export const decodeOutput = <A, F>(
   fn: Fn<string, any, A, any, any, F>,
   data: Hex.Hex,
 ): Effect.Effect<A, AbiError | F> =>
   effectOf(() => Internal.decodeOutput(fn, data)) as Effect.Effect<A, AbiError | F>;
 
 /**
- * The bytes a node answers when a call of a function returned `output`: `Fn.decode` the other
+ * The bytes a node answers when a call of a function returned `output`: `Fn.decodeOutput` the other
  * way. For what answers in place of a contract: a mock of a node, a gateway of offchain lookups.
- * The calldata of a call is `Fn.encode`.
+ * The calldata of a call is `Fn.encodeCall`.
  *
  * ```ts
  * const answer = yield* Fn.encodeOutput(Erc20.balanceOf, 7n); // "0x0000…0007"
@@ -544,7 +544,7 @@ export type FirstOf<F extends ReadonlyArray<Any>> = Fn<
  * - Past the cache it has no memory: it remembers nothing and asks every function at each read.
  *   So under `Call.caching(false)`, `Call.rule(fn, false)` and `Call.uncached`, and for a read
  *   with `gas`, a `stateOverride` or a `blockOverride`.
- * - `Fn.decode` of it reads the bytes a node answered, with the first of its functions they
+ * - `Fn.decodeOutput` of it reads the bytes a node answered, with the first of its functions they
  *   fit.
  *
  * ```ts

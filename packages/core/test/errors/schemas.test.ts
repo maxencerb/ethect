@@ -9,7 +9,6 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Equal, Hash, Schema } from "effect";
 import {
   Abi,
-  AbiError,
   Address,
   Call,
   CodecError,
@@ -72,8 +71,8 @@ type Crossing = Err.Schemable & (new (...args: Array<any>) => Error);
 /** A class, an instance of it, and the data that instance is written as. */
 const crossing: ReadonlyArray<readonly [Crossing, Error & { readonly _tag: string }, unknown]> = [
   [
-    AbiError.AbiError,
-    new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
+    Abi.Error,
+    new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
     { _tag: "AbiError", message: "uint8 takes 0 to 255, got 256" },
   ],
   [
@@ -521,10 +520,7 @@ describe("errors and their Schemas", () => {
       Equal.equals(new Revert.Panic({ code: 0x11 }), new Revert.Panic({ code: 0x12 })),
     );
     assert.isFalse(
-      Equal.equals(
-        new Signer.Rejected({ message: "No" }),
-        new AbiError.AbiError({ message: "No" }),
-      ),
+      Equal.equals(new Signer.Rejected({ message: "No" }), new Abi.Error({ message: "No" })),
     );
   });
 
@@ -757,13 +753,13 @@ describe("the errors of a node or a wallet, and their Schemas", () => {
   it("Transport.Error and Call.Error read each of their errors as its class, and no other", () => {
     const [revert, abi, rpc, transport] = [
       new Revert.Panic({ code: 0x11 }),
-      new AbiError.AbiError({ message: "uint8 takes 0 to 255, got 256" }),
+      new Abi.Error({ message: "uint8 takes 0 to 255, got 256" }),
       RpcError.fromWire({ code: -32005, message: "Too many requests" }),
       new TransportError.TransportError({ reason: { _tag: "ConnectionLost" }, message: "Lost" }),
     ];
     const pairs: ReadonlyArray<readonly [unknown, new (...args: Array<any>) => unknown]> = [
       [revert, Revert.Panic],
-      [abi, AbiError.AbiError],
+      [abi, Abi.Error],
       [rpc, RpcError.RpcError],
       [transport, TransportError.TransportError],
     ];
@@ -1140,7 +1136,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       new Signer.Rejected({ message: "No" }),
       new Tx.Unsupported({ reason: { _tag: "Gas" }, message: "No estimate" }),
       new Tx.Reverted({ reason: new Revert.Reason({ message: "no" }), receipts: [] }),
-      new AbiError.AbiError({ message: "No number" }),
+      new Abi.Error({ message: "No number" }),
     ].map((cause) => new Tx.Partial({ sent, receipts: [], failedAt: 1, cause }));
     for (const failure of [...lost, ...partial]) {
       const Class = failure.constructor as typeof Tx.Lost | typeof Tx.Partial;
@@ -1178,7 +1174,7 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
       Err.schema(Tx.Partial),
       Err.schema(Signer.Rejected),
       Err.schema(Signer.Error),
-      Err.schema(AbiError.AbiError),
+      Err.schema(Abi.Error),
       Transport.Error,
       Err.schema(Transport.UnknownChain),
     ]);

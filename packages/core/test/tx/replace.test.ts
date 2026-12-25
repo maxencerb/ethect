@@ -1040,7 +1040,7 @@ describe("Tx.speedUp and Tx.cancel: who can", { concurrent: true }, () => {
   it.effect("several signers as one: the one that holds the account does it", () =>
     Effect.gen(function* () {
       const node = Ledger.make();
-      const both = Signer.all(Signer.privateKey(keyOf(bob)), Alice);
+      const both = Signer.all([Signer.privateKey(keyOf(bob)), Alice]);
       yield* Effect.gen(function* () {
         const first = (yield* Tx.submit(pay(bob.address, 7n), {
           from: alice.address,

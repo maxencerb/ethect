@@ -11,7 +11,7 @@ Several transports for one chain, as one. There are three ways to merge them:
 | --- | --- | --- |
 | [`Transport.fallback(members, options?)`](#usage) | the first member | the next one is asked |
 | [`Transport.weighted(members, options?)`](#weighted) | a member drawn at random, by weight | the others are asked, in order |
-| [`Transport.custom(members, route)`](#custom) | where your function sends it | nothing is done for you |
+| [`Transport.routed(members, route)`](#routed) | where your function sends it | nothing is done for you |
 
 Each one is a transport like [`Transport.http`](/reference/transport/http/): a chain is piped
 into it, and it can be a member of another one.
@@ -137,7 +137,7 @@ those of `fallback`: [`while` and `cooldown`](#options-optional).
 - **The draw reads Effect's `Random`.** Provide a seed, with `Random.withSeed`, to make it the
   same on every run.
 
-## custom
+## routed
 
 Each request goes where `route` sends it. The members come built, in the order of the list.
 
@@ -150,7 +150,7 @@ declare const node: string;
 // Transactions go to a private RPC, and everything else to your node.
 const Optimism = Transport.layer(
   optimism.pipe(
-    Transport.custom(
+    Transport.routed(
       [Transport.http(node), Transport.http("https://protect.example")],
       (request, [mine, protect]) =>
         request.method === "eth_sendRawTransaction"
@@ -182,7 +182,7 @@ declare const other: string;
 
 // Both nodes at once: the first answer wins,
 // and the other request is interrupted.
-const fastest = Transport.custom(
+const fastest = Transport.routed(
   [Transport.http(one), Transport.http(other)],
   (request, members) =>
     Effect.raceAll(members.map((member) => member.request(request))),
@@ -277,7 +277,7 @@ the list it does not compile, since a wrap says nothing of how a node is reached
 
 - **Type:** `Transport.Retrying`
 
-The options of `fallback` and `weighted`. `custom` takes none.
+The options of `fallback` and `weighted`. `routed` takes none.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -288,7 +288,7 @@ The options of `fallback` and `weighted`. `custom` takes none.
 
 - **Type:** `(request: Transport.Request, members: [Transport.Member, …]) => Effect<unknown, Transport.Error>`
 
-The third argument of `custom`: where a request goes. `members` is a tuple, one
+The second argument of `routed`: where a request goes. `members` is a tuple, one
 `Transport.Member` for each transport of the list, so `[mine, protect]` are both there.
 
 ## isNodeFailure
@@ -392,7 +392,7 @@ Each member is asked through its own `Transport`.
     <Request to="program">one member is drawn by weight, among those not cooling down</Request>
     <Request to="other" label="that member">the request, then as `fallback`: the others in the order of the list</Request>
   </Phase>
-  <Phase when="`Transport.custom`: a request">
+  <Phase when="`Transport.routed`: a request">
     <Request to="program">`route(request, members)` is called, and its result is the result</Request>
   </Phase>
   <Phase when="a subscription">

@@ -60,12 +60,12 @@ anvil("an account that delegates", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
-  it.effect("Delegation.of, at a block: what it was then", () =>
+  it.effect("Delegation.get, at a block: what it was then", () =>
     Effect.gen(function* () {
       yield* deployed;
       const before = yield* Eth.blockNumber();
       yield* Delegation.set(simple7702.address);
-      const at = yield* Delegation.of(alice.address).pipe(Call.block(before));
+      const at = yield* Delegation.get(alice.address).pipe(Call.block(before));
       assert.strictEqual(at._tag, "None");
       // a contract delegates to nothing
       assert.strictEqual(yield* delegateOf(simple7702.address), undefined);
@@ -232,7 +232,7 @@ anvil("a transaction that is signed and not sent", (it) => {
     Effect.gen(function* () {
       yield* deployed;
       const { parse } = Transaction;
-      const all = Effect.provide(Signer.all(Alice, Signer.privateKey(keyOf(bob))));
+      const all = Effect.provide(Signer.all([Alice, Signer.privateKey(keyOf(bob))]));
       const said = yield* Signer.signTransaction(pay).pipe(
         Tx.from(bob.address),
         Tx.fields([{ nonce: 7, gas: 50_000n }]),

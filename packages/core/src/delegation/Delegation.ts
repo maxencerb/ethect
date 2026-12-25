@@ -3,7 +3,7 @@
  * its own: it then does what that contract does, such as several calls in one transaction.
  *
  * - {@link batching} makes a signer with a key send several calls as one transaction.
- * - {@link of} says which contract an account delegates to, {@link set} and {@link revoke}
+ * - {@link get} says which contract an account delegates to, {@link set} and {@link revoke}
  *   change it, and `Tx.delegate` changes it in the transaction of other calls.
  * - `Signer.signAuthorization` signs it for a transaction someone else sends, and {@link check}
  *   says whether the chain would apply what was signed.
@@ -15,7 +15,7 @@ import { Effect, type Layer, type Option, type Result } from "effect";
 import type * as Call from "../call/Call.ts";
 import { Options } from "../call/read.ts";
 import * as Signed from "../crypto/authorization.ts";
-import type { TransactionError } from "../crypto/errors.ts";
+import type * as Transaction from "../crypto/Transaction.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import { ask } from "../internal/ask.ts";
 import * as Address from "../primitives/Address.ts";
@@ -36,10 +36,6 @@ import { check as checkOf } from "./check.ts";
 import * as Code from "./code.ts";
 import type { DelegationSkipped } from "./errors.ts";
 
-/**
- * What {@link digest} fails with: a field that no authorization holds. It is `Transaction.Error`.
- */
-export { TransactionError as Error } from "../crypto/errors.ts";
 export { DelegationSkipped as Skipped } from "./errors.ts";
 
 /**
@@ -51,7 +47,7 @@ export { DelegationSkipped as Skipped } from "./errors.ts";
  * RPC       eth_getCode, at the block piped with Call.block or "latest"
  * ```
  */
-export const of = (
+export const get = (
   account: Address.Address,
 ): Effect.Effect<Option.Option<Address.Address>, Transport.Error, Transport.Transport> =>
   Effect.flatMap(Options, ({ block = "latest" }) =>
@@ -72,7 +68,7 @@ export const toCode = (delegate: Address.Address): Hex.Hex => Code.toCode(delega
 /** {@link digest} as a `Result`, for code that is not inside an `Effect`. */
 export const digestResult = (
   authorization: UnsignedAuthorization | Authorization.Authorization,
-): Result.Result<Hash.Hash, TransactionError> => Signed.digest(authorization);
+): Result.Result<Hash.Hash, Transaction.Error> => Signed.digest(authorization);
 
 /**
  * The 32 bytes an account signs to authorize: `keccak256(0x05 ‖ rlp([chainId, address, nonce]))`.
@@ -80,7 +76,7 @@ export const digestResult = (
  */
 export const digest = (
   authorization: UnsignedAuthorization | Authorization.Authorization,
-): Effect.Effect<Hash.Hash, TransactionError> => Effect.fromResult(digestResult(authorization));
+): Effect.Effect<Hash.Hash, Transaction.Error> => Effect.fromResult(digestResult(authorization));
 
 /**
  * The account that signed an authorization, when the chain would apply it now. A chain passes
@@ -139,7 +135,7 @@ export interface Execution extends Call.Encoded {
 
 /**
  * A contract an account can delegate to, and how the account is told to run several calls. For one
- * with a batch function of its own, `Fn.encode` writes the data: `(calls) => Fn.encode(run(calls))`.
+ * with a batch function of its own, `Fn.encodeCall` writes the data: `(calls) => Fn.encodeCall(run(calls))`.
  */
 export interface Delegate {
   readonly address: Address.Address;

@@ -26,7 +26,7 @@ describe("an overloaded name", () => {
       assert.strictEqual(withData.fn, Erc721[four]);
       assert.deepStrictEqual(without.args, [alice, bob, 1n]);
       assert.strictEqual(
-        yield* Fn.encode(without),
+        yield* Fn.encodeCall(without),
         encodeFunctionData({
           abi: erc721Abi,
           functionName: "safeTransferFrom",
@@ -34,7 +34,7 @@ describe("an overloaded name", () => {
         }),
       );
       assert.strictEqual(
-        yield* Fn.encode(withData),
+        yield* Fn.encodeCall(withData),
         encodeFunctionData({
           abi: erc721Abi,
           functionName: "safeTransferFrom",
@@ -50,7 +50,7 @@ describe("an overloaded name", () => {
       assert.strictEqual(Erc721[three].selector, toFunctionSelector(`function ${three}`));
       assert.strictEqual(Erc721[four].selector, toFunctionSelector(`function ${four}`));
       assert.strictEqual(
-        yield* Fn.encode(Erc721[four](alice, bob, 1n, "0x")),
+        yield* Fn.encodeCall(Erc721[four](alice, bob, 1n, "0x")),
         encodeFunctionData({
           abi: erc721Abi,
           functionName: "safeTransferFrom",
@@ -67,8 +67,8 @@ describe("an overloaded name", () => {
     assert.deepStrictEqual(Object.keys(Erc721.safeTransferFrom), []);
     assert.strictEqual(Erc721.safeTransferFrom.name, "safeTransferFrom");
     assert.isUndefined(Erc721.safeTransferFrom.signature);
-    assert.isFalse(Fn.is(Erc721.safeTransferFrom));
-    assert.isTrue(Fn.is(Erc721[three]));
+    assert.isFalse(Fn.isFn(Erc721.safeTransferFrom));
+    assert.isTrue(Fn.isFn(Erc721[three]));
   });
 
   it.effect("picks by the number of arguments, then by their types", () =>
@@ -88,10 +88,13 @@ describe("an overloaded name", () => {
       // one function takes two arguments: it is the one, whatever they are
       const wrong = (set as Loose)("no key", 1n);
       assert.strictEqual(wrong.fn.signature, "set(bytes32,uint256)");
-      assert.include((yield* Effect.flip(Fn.encode(wrong))).message, "set: Cannot encode bytes32");
+      assert.include(
+        (yield* Effect.flip(Fn.encodeCall(wrong))).message,
+        "set: Cannot encode bytes32",
+      );
       // none takes three: the data is still given, and encoding it says so
       const none = (set as Loose)(1n, 2n, 3n);
-      assert.include((yield* Effect.flip(Fn.encode(none))).message, "takes 1 value, not 3");
+      assert.include((yield* Effect.flip(Fn.encodeCall(none))).message, "takes 1 value, not 3");
       // an argument no function of that many takes is given to the first of them
       const unfit = (set as Loose)("nothing");
       assert.strictEqual(unfit.fn.signature, "set(uint256)");
@@ -124,7 +127,7 @@ describe("an overloaded name", () => {
         const paid = { to: NFT, data: contract["wrap(address)"](alice), value: 7n };
         const encoded = yield* Call.encode(paid);
         assert.strictEqual(encoded.value, 7n);
-        assert.strictEqual(encoded.data, yield* Fn.encode(wrap(alice)));
+        assert.strictEqual(encoded.data, yield* Fn.encodeCall(wrap(alice)));
         assert.strictEqual((yield* Call.encode({ to: NFT, data: contract["wrap()"]() })).value, 0n);
       }),
   );
