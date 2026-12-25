@@ -131,8 +131,8 @@ describe.runIf(process.env["NIGHT"]).concurrent("in a tab, at night", () => {
       }),
     );
     await app.run(Anvil.mine());
-    // The page gives a payment that the node does not know two minutes.
-    await app.faster(60);
+    // The page gives a payment that the node does not know two minutes: six seconds here.
+    await app.faster(20);
     await app.page.goto("/");
     await expect(async () => {
       await app.mine();
