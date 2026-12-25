@@ -17,7 +17,7 @@ import { merge } from "../internal/merge.ts";
 const none: SendOptions = {};
 
 /**
- * What was said of sending, around whoever sends: for a sending verb of one's own over
+ * Reference: what was said of sending, around whoever sends, for a sending verb of one's own over
  * `Signer.Sender`. The verbs of `Tx` read it themselves, each the keys of its step.
  *
  * It holds what was piped, and gives none of it to a signer. A `limit` goes to one whose
