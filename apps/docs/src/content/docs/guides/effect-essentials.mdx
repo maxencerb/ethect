@@ -196,7 +196,7 @@ Type 'Sender' is not assignable to type 'never'.
 | `Sender`, `Signer` | [`Signer.privateKeyConfig(config)`](/reference/signer/private-key/#privatekeyconfig), or [another signer](/reference/signer/) |
 | `Subscriptions` | a node that pushes: [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain |
 | `WebSocketConstructor` | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, after the node: it opens the socket |
-| `Chains` | [`Transport.chains([…])`](/reference/transport/chains/), which `Transport.on` picks from |
+| `Chains` | [`Transport.chains([mainnet, base].map(Transport.publicNode))`](/reference/transport/chains/), which `Transport.on` picks from |
 | `Connection`, `Wallets` | [`Connection.page({ wallets: Wallets.browser })`](/reference/connection/page/), the wallets of a page and the signer of the connected one |
 | `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
 
