@@ -12,9 +12,13 @@ import * as MockFetch from "../harness/mockFetch.ts";
 // A server that a contract names, or a record: it is asked what the lookup asks, and is told
 // nothing of the program, whatever the program tells its own servers.
 
-/** Asks `url` as a lookup does, for a program that names its host. */
-const asking = (url: string, options?: Parameters<typeof send>[2]) =>
-  Effect.flatMap(servers([new URL(url).host]), (of) =>
+/** Asks `url` as a lookup does, for a program that names its host, and `others`. */
+const asking = (
+  url: string,
+  options?: Parameters<typeof send>[2],
+  others: ReadonlyArray<string> = [],
+) =>
+  Effect.flatMap(servers([new URL(url).host, ...others]), (of) =>
     Effect.flatMap(within(of), (http) => send(http, url, options)),
   );
 
@@ -65,12 +69,15 @@ describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("is followed where an answer may be elsewhere, as a picture is", () =>
+  it.live("is followed where an answer may be elsewhere, to a host that may be asked", () =>
     Effect.gen(function* () {
       const { other, server } = yield* moved;
-      const { body } = yield* asking(server.url, { redirect: "follow" }).pipe(
-        Effect.provide(client),
-      );
+      const follow = { redirect: "follow" } as const;
+      const why = yield* Effect.flip(asking(server.url, follow)).pipe(Effect.provide(client));
+      // only a machine that is named is asked over http
+      assert.strictEqual(why, "it is not an https URL");
+      assert.lengthOf(other.requests, 0);
+      const { body } = yield* asking(server.url, follow, [other.host]).pipe(Effect.provide(client));
       assert.strictEqual(body, '{"data":"0x"}');
       assert.lengthOf(other.requests, 1);
     }).pipe(Effect.scoped),
@@ -143,12 +150,11 @@ describe("what fetch is told of a server of a lookup", () => {
         const inits: Array<RequestInit> = [];
         const server = MockFetch.make(({ init }) => {
           inits.push(init);
-          return Effect.succeed(new Response("{}"));
+          // as a page answers: it is asked again, for the browser to follow
+          return Effect.succeed(
+            init.redirect === "manual" ? MockFetch.opaque() : new Response("{}"),
+          );
         });
-        yield* asking("https://gateway.test/").pipe(
-          Effect.provide(around),
-          Effect.provide(Layer.merge(server, beside)),
-        );
         yield* asking("https://gateway.test/", { redirect: "follow" }).pipe(
           Effect.provide(around),
           Effect.provide(Layer.merge(server, beside)),
@@ -163,6 +169,46 @@ describe("what fetch is told of a server of a lookup", () => {
           assert.deepStrictEqual([...new Headers(inits[index]!.headers)], []);
         }
       }),
+  );
+});
+
+describe("a redirect that is followed", () => {
+  const follow = { redirect: "follow" } as const;
+  const again = () =>
+    new Response(null, { status: 302, headers: { location: "https://gateway.test/" } });
+  const lookup = Effect.flatMap(servers(undefined), within);
+
+  it.effect.each([
+    ["that is checked here", again, 6],
+    ["that a browser follows", MockFetch.opaque, 2],
+  ] as const)("takes one of the 256 requests of its lookup: one %s", ([, answer, each]) =>
+    Effect.gen(function* () {
+      let asked = 0;
+      const client = MockFetch.make(() => Effect.sync(() => (asked++, answer())));
+      const why = yield* Effect.gen(function* () {
+        const http = yield* lookup;
+        const one = Effect.flip(send(http, "https://gateway.test/", follow));
+        for (let left = 256; left >= each; left -= each) yield* one;
+        assert.strictEqual(asked, 256 - (256 % each));
+        return yield* one;
+      }).pipe(Effect.provide(client));
+      assert.strictEqual(why, "the lookup has made its 256 requests");
+      assert.strictEqual(asked, 256);
+    }),
+  );
+
+  it.effect("has the ten seconds of one request, with all that comes after it", () =>
+    Effect.gen(function* () {
+      const slow = MockFetch.make(() => Effect.delay(Effect.sync(again), "4 seconds"));
+      const asked = yield* lookup.pipe(
+        Effect.flatMap((http) => Effect.flip(send(http, "https://gateway.test/", follow))),
+        Effect.provide(slow),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      for (let second = 0; second < 10; second++) yield* TestClock.adjust("1 second");
+      assert.strictEqual(asked.pollUnsafe()?._tag, "Success");
+      assert.strictEqual(yield* Fiber.join(asked), "it did not answer within 10 seconds");
+    }),
   );
 });
 

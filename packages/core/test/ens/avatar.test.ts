@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { afterEach, vi } from "vite-plus/test";
 import { createPublicClient, custom, encodeAbiParameters, RpcRequestError } from "viem";
 import { parseAvatarRecord } from "viem/ens";
@@ -327,35 +328,110 @@ describe("an avatar record that names a token", () => {
     }),
   );
 
-  it.effect("follows a redirect to the metadata, with no cookie, unless hosts are named", () =>
+  /** A client of the program's own, which is not `fetch`: it gives a redirect as it came. */
+  const plain = (answer: (url: string) => Response, asked: Array<string>) =>
+    Layer.succeed(HttpClient.HttpClient)(
+      HttpClient.make((request, url) =>
+        Effect.sync(() => {
+          asked.push(url.href);
+          return HttpClientResponse.fromWeb(request, answer(url.href));
+        }),
+      ),
+    );
+
+  const fetching = (answer: (url: string) => Response, asked: Array<string>) =>
+    MockFetch.make(({ url }) =>
+      Effect.sync(() => {
+        asked.push(url);
+        return answer(url);
+      }),
+    );
+
+  /** The avatar of a token whose metadata is at `ar://rgW4h3ff/42.json`. */
+  const over = (layer: Layer.Layer<HttpClient.HttpClient>, hosts?: ReadonlyArray<string>) =>
+    Ens.avatar("a.eth").pipe(
+      Effect.provide(
+        Names.make({
+          answer: (_, index) =>
+            index === 0 ? Names.resolved(text(erc721)) : text("ar://rgW4h3ff/42.json"),
+          http: { layer },
+          ...(hosts && { hosts }),
+        }).layer,
+      ),
+    );
+
+  const first = "https://arweave.net/rgW4h3ff/42.json";
+  const metadata = () => new Response(json({ image: PNG }).body);
+  const to = (location: string) => new Response(null, { status: 302, headers: { location } });
+
+  describe.each([
+    ["fetch", fetching],
+    ["a client that is not fetch", plain],
+  ] as const)("metadata behind a redirect, asked with %s", (_, client) => {
+    it.effect("is followed to another domain, and to a path there", () =>
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        const answers: Record<string, () => Response> = {
+          [first]: () => to("https://sandbox.test/a/42.json"),
+          "https://sandbox.test/a/42.json": () => to("../b/42.json"),
+          "https://sandbox.test/b/42.json": metadata,
+        };
+        const avatar = yield* over(client((url) => answers[url]!(), asked));
+        assert.deepStrictEqual(avatar, Option.some(PNG));
+        assert.deepStrictEqual(asked, Object.keys(answers));
+      }),
+    );
+
+    it.effect.each([
+      "http://sandbox.test/42.json",
+      "https://169.254.169.254/latest",
+      "https://metadata/42.json",
+    ])("is not asked at %s", (location) =>
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        const layer = client((url) => (url === first ? to(location) : metadata()), asked);
+        assert.deepStrictEqual(yield* over(layer), Option.none());
+        assert.deepStrictEqual(asked, [first]);
+      }),
+    );
+
+    it.effect("is given up after five", () =>
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        assert.deepStrictEqual(yield* over(client(() => to(first), asked)), Option.none());
+        assert.lengthOf(asked, 6);
+      }),
+    );
+
+    it.effect("is not followed when the layer names its hosts", () =>
+      Effect.gen(function* () {
+        const asked: Array<string> = [];
+        const layer = client((url) => (url === first ? to(`${first}?2`) : metadata()), asked);
+        assert.deepStrictEqual(yield* over(layer, ["arweave.net"]), Option.none());
+        assert.deepStrictEqual(asked, [first]);
+      }),
+    );
+  });
+
+  it.effect("in a page, which is not told where a redirect leads, the browser follows it", () =>
     Effect.gen(function* () {
-      const asked: Array<RequestInit> = [];
-      const layer = MockFetch.over(async (_, init = {}) => {
-        asked.push(init);
-        if (init.redirect === "manual") return new Response(null, { status: 302 });
-        return new Response(json({ image: PNG }).body);
-      });
-      // Arweave's own gateway answers with one
-      const avatar = (hosts?: ReadonlyArray<string>) =>
-        Ens.avatar("a.eth").pipe(
-          Effect.provide(
-            Names.make({
-              answer: (_, index) =>
-                index === 0 ? Names.resolved(text(erc721)) : text("ar://rgW4h3ff/42.json"),
-              http: { layer },
-              ...(hosts && { hosts }),
-            }).layer,
-          ),
-        );
-      assert.deepStrictEqual(yield* avatar(), Option.some(PNG));
-      assert.deepStrictEqual(yield* avatar(["arweave.net"]), Option.none());
+      const asked: Array<readonly [string, RequestInit]> = [];
+      const layer = MockFetch.make(({ init, url }) =>
+        Effect.sync(() => {
+          asked.push([url, init]);
+          return init.redirect === "manual" ? MockFetch.opaque() : metadata();
+        }),
+      );
+      assert.deepStrictEqual(yield* over(layer), Option.some(PNG));
       assert.deepStrictEqual(
-        asked.map(({ credentials, redirect }) => ({ credentials, redirect })),
+        asked.map(([url, { credentials, redirect }]) => [url, credentials, redirect]),
         [
-          { credentials: "omit", redirect: "follow" },
-          { credentials: "omit", redirect: "manual" },
+          [first, "omit", "manual"],
+          [first, "omit", "follow"],
         ],
       );
+      assert.deepStrictEqual(yield* over(layer, ["arweave.net"]), Option.none());
+      assert.lengthOf(asked, 3);
     }),
   );
 
