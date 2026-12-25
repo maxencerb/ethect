@@ -12,7 +12,6 @@
  * ```
  */
 import { Effect, Result } from "effect";
-import { execute } from "../call/direct.ts";
 import { unpiped } from "../call/read.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import * as Message from "../crypto/Message.ts";
@@ -87,9 +86,9 @@ const byContract = (
   legacy: boolean,
 ): Effect.Effect<boolean, Transport.Error, Transport.Transport> =>
   legacy
-    ? execute({ to: owner, data: question(bytes, signature), block: "latest", batch: false }).pipe(
-        Effect.map((answer) => answer === YES),
-        Effect.catchTag("RevertUnknown", () => Effect.succeed(false)),
+    ? Effect.map(
+        Account.answer(owner, question(bytes, signature), "latest"),
+        (said) => said === YES,
       )
     : unpiped(Account.ask(owner, hashOf(bytes), signature));
 

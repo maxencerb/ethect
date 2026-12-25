@@ -14,3 +14,5 @@ store.set("1:latest:0xa0b8…", "1797422480000:0x00…06", timeToLive);
 ```
 
 A value written before is read once more from the node. A store no longer has to let a key expire, and its `get` can give `null`, as `localStorage`, Redis and Cloudflare KV do.
+
+A value with no time, or with one of a time to come, is read from the node.

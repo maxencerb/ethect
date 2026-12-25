@@ -144,6 +144,8 @@ describe("Siwe.verify", () => {
         [{}, { uri: "https://app.example.com" }, undefined],
         [{}, { uri: "https://app.example.com/login" }, "Uri"],
         [{}, { address: alice.address }, undefined],
+        // as a session may keep it
+        [{}, { address: Address.checksum(alice.address) as string as Address.Address }, undefined],
         [{}, { address: bob.address }, "Address"],
         [{ chainId: 10 }, { chainId: 10 }, undefined],
         [{ chainId: 10 }, { chainId: 1 }, "Chain"],

@@ -213,23 +213,25 @@ anvil("A Safe, one step at a time", (it) => {
   );
 
   it.effect.each(Safes.versions)(
-    "takes no signature from an owner that answers what it is asked: %s",
+    "takes no signature from an owner that answers what it is asked, or crashes: %s",
     (version) =>
       Effect.gen(function* () {
-        yield* Anvil.setCode(nobody, echo);
         const { safe } = yield* Safes.make({ version, owners: [nobody, alice.address] });
         const prepared = yield* Safe.prepare(safe, []);
         const transaction = {
           ...prepared,
           confirmations: [{ owner: nobody, signature: "0x01" as Hex.Hex, contract: true }],
         };
-        expect(yield* Safe.status(transaction)).toMatchObject({
-          _tag: "Confirming",
-          confirmedBy: [],
-        });
-        expect(
-          yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger))),
-        ).toMatchObject({ reason: { _tag: "NotEnough" } });
+        for (const code of [echo, "0xfe"] as const) {
+          yield* Anvil.setCode(nobody, code);
+          expect(yield* Safe.status(transaction)).toMatchObject({
+            _tag: "Confirming",
+            confirmedBy: [],
+          });
+          expect(
+            yield* Effect.flip(Safe.execute(transaction).pipe(as(Safes.stranger))),
+          ).toMatchObject({ reason: { _tag: "NotEnough" } });
+        }
       }).pipe(Effect.provide(SafeQueue.memory)),
   );
 

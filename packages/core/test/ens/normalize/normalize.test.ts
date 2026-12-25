@@ -44,6 +44,26 @@ describe("normalize", () => {
     );
   });
 
+  it("gives an answer or a reason for a text of any length", () => {
+    const marks = "\u0300\u0591";
+    const long = (text: string) => normalize(text.repeat(400_000 / text.length));
+    for (const part of [
+      "a",
+      "a.",
+      ".",
+      "\u00e9",
+      "\ud83e\udd8a",
+      "\u1112\u1161",
+      "\ud800",
+      "\u0301",
+    ])
+      assert.isTrue(Result.isResult(long(part)));
+    // one accent composes with its letter, and the others stay behind it
+    assert.match(reason(`e${"\u0301".repeat(400_000)}`), /^illegal mixture: Latin \+ /);
+    // marks that have to be put in order, all of them
+    assert.match(reason(`e${marks.repeat(200_000)}`), /^illegal mixture: Latin \+ Hebrew /);
+  });
+
   it("names the label that is wrong, unless it is the only one", () => {
     assert.strictEqual(reason("a_b"), "underscore allowed only at start");
     assert.strictEqual(
