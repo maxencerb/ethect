@@ -216,7 +216,8 @@ const signedBy = (
  *   one is what a Safe has for a message its owners signed on chain.
  *
  * A signature that is malformed, or that the account refuses, is `false`: it
- * is the answer. Only a node that does not answer is a failure.
+ * is the answer. So is an account that crashes. Only a node that does not
+ * answer is a failure.
  *
  * It needs the transport alone, and asks the node itself: its `eth_call` goes
  * out on its own, and no reader is used, so `Transport.bare` is enough. It is
@@ -227,7 +228,9 @@ const signedBy = (
  * RPC       none when the signature recovers to the address, else one eth_call
  *           with no `to`, at the block piped with Call.block or "latest". It is to
  *           the account for less than 32 bytes. When the signature says how to deploy
- *           the account, eth_getCode comes first, and the call is to an account that is there
+ *           the account, eth_getCode comes first, and the call is to an account that is there.
+ *           A call to the account that ends in an error that is no revert: one eth_call more,
+ *           which says whether the account crashed
  * ```
  */
 export const verify = (claim: {
