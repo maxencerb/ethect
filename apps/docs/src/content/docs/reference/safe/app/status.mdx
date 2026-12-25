@@ -31,8 +31,8 @@ const missing = (pending: Tx.Pending) =>
 
 `Effect<Safe.Status, SafeApp.Error, SafeApp.SafeApp>`
 
-A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Executed`, `Failed` or
-`Replaced`.
+A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `NonceUsed`, `Executed`,
+`Failed` or `Replaced`.
 
 ## Parameters
 
@@ -88,8 +88,9 @@ itself, so it has to be asked.
 - **`Replaced` is proven.** Safe's service calls a transaction cancelled as soon as its nonce is used,
   also when it was executed a moment ago and the service has not seen it. So the node of
   Safe\{Wallet} is asked what took the nonce. `Replaced` comes once that is another transaction, 10
-  blocks deep, whose record at Safe's service has this nonce. Until then the status stays `Confirming`
-  or `Confirmed`.
+  blocks deep, whose record at Safe's service has this nonce. Until then the status is `NonceUsed`.
+- **`NonceUsed` asks nobody for anything.** The Safe has used the nonce, by this transaction or by another
+  one: nobody has to sign, and it is too early to send again. It can last, on a node that has no old logs.
 - **`Confirmed` may last.** An owner has to execute the transaction, and those before it first.
 - **An execution that reverts leaves it `Confirmed`.** Nothing is used up, and an owner can try
   again. See [`Safe.Status`](/reference/safe/#safestatus).

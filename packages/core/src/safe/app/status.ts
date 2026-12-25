@@ -8,7 +8,7 @@
  * | `SUCCESS`, with its `txHash`           | `"Executed"`   |
  * | `FAILED`, with its `txHash`            | `"Failed"`     |
  * | either of them with no `txHash`        | `"Confirmed"`: which transaction it was is not known yet |
- * | `CANCELLED`                            | what `taken.ts` finds on the node of the page. `"Replaced"` once the record of the one that took its nonce has that nonce, and a transaction that ran it. Until then who signed says which of the first two it is |
+ * | `CANCELLED`                            | what `taken.ts` finds on the node of the page. `"Replaced"` once the record of the one that took its nonce has that nonce, and a transaction that ran it. Until then `"NonceUsed"` |
  *
  * The page asks Safe's service, and answers "Request failed" when that one fails, whatever the
  * reason: an outage, or a transaction an owner deleted. A question that is refused or gets no
@@ -111,8 +111,7 @@ const proven = Effect.fnUntraced(function* (
   );
   if (found !== undefined && found._tag !== "Other") return { ...status, ...found };
   if (found !== undefined && (yield* isTaken(safe, status.nonce, found.by))) return status;
-  const isSigned = status.confirmedBy.length >= status.required;
-  return { ...status, _tag: isSigned ? "Confirmed" : "Confirming" };
+  return { ...status, _tag: "NonceUsed" };
 });
 
 /** Asks with this hash, the one its owners sign and no other. */

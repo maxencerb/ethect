@@ -119,8 +119,8 @@ export const balances = (options?: {
 /**
  * Where what was submitted stands: who signed, who has not, and the transaction once there is one.
  * It is asked once, and again when the page around fails to say, four times over 7.5 seconds.
- * `"Replaced"` is said once the node of Safe{Wallet} proves it, 10 blocks deep: Safe's service says
- * "cancelled" of a transaction that was executed a moment ago too.
+ * `Replaced` is said once the node of Safe{Wallet} proves it, 10 blocks deep: Safe's service says
+ * "cancelled" of a transaction that was executed a moment ago too. Until then it is `NonceUsed`.
  *
  * What another account sent fails with `Outside`: the visitor of a page in a Safe may have picked
  * another wallet. `Tx.wait` follows that one.

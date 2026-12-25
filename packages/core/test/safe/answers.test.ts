@@ -210,18 +210,16 @@ describe("where a transaction stands", () => {
     const others = [{ of: other(7) }, { of: other(8) }, { of: other(9) }];
 
     /** The records of Safe's service: it has not seen this one run, and the others it has. */
-    const records =
-      (signed = [bob]) =>
-      ({ safeTxHash }: { readonly safeTxHash: Hash.Hash }) => {
-        if (safeTxHash === ID) return details("CANCELLED", signed);
-        const nonce = Array.from({ length: 20 }, (_, n) => n).find((n) => other(n) === safeTxHash)!;
-        const { detailedExecutionInfo, ...rest } = details("SUCCESS", signed, ranIn(safeTxHash));
-        return { ...rest, detailedExecutionInfo: { ...detailedExecutionInfo, safeTxHash, nonce } };
-      };
+    const records = ({ safeTxHash }: { readonly safeTxHash: Hash.Hash }) => {
+      if (safeTxHash === ID) return details("CANCELLED", [bob]);
+      const nonce = Array.from({ length: 20 }, (_, n) => n).find((n) => other(n) === safeTxHash)!;
+      const { detailedExecutionInfo, ...rest } = details("SUCCESS", [bob], ranIn(safeTxHash));
+      return { ...rest, detailedExecutionInfo: { ...detailedExecutionInfo, safeTxHash, nonce } };
+    };
 
-    const said = (node: ReturnType<typeof history>, signed = [bob], script: Script = {}) =>
+    const said = (node: ReturnType<typeof history>, script: Script = {}) =>
       Effect.map(
-        inside(saying({ getTxBySafeTxHash: records(signed), rpcCall: node, ...script }))(
+        inside(saying({ getTxBySafeTxHash: records, rpcCall: node, ...script }))(
           SafeApp.status(pending),
         ),
         (status) => ("hash" in status ? [status._tag, status.hash] : [status._tag]),
@@ -268,8 +266,7 @@ describe("where a transaction stands", () => {
     it.effect("was replaced once another one that took its nonce is ten blocks deep", () =>
       Effect.gen(function* () {
         const ran = after(500, ...others);
-        assert.deepStrictEqual(yield* said(history(safe, 509, ran)), ["Confirming"]);
-        assert.deepStrictEqual(yield* said(history(safe, 509, ran), [bob, alice]), ["Confirmed"]);
+        assert.deepStrictEqual(yield* said(history(safe, 509, ran)), ["NonceUsed"]);
         assert.deepStrictEqual(yield* said(history(safe, 510, ran)), ["Replaced"]);
         assert.deepStrictEqual(yield* said(history(safe, 9_000_000, ran)), ["Replaced"]);
       }),
@@ -298,7 +295,7 @@ describe("where a transaction stands", () => {
             ? answer.filter((log) => log.blockNumber !== "0x1f4")
             : answer;
         };
-        assert.deepStrictEqual(yield* said(late), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(late), ["NonceUsed"]);
       }),
     );
 
@@ -311,7 +308,7 @@ describe("where a transaction stands", () => {
           let asked = 0;
           const node: typeof here = (question) => (asked++ < answers ? here : there)(question);
           const getSafeInfo = () => (asked > answers ? { ...info, chainId: 10 } : info);
-          assert.deepStrictEqual(yield* said(node, [bob], { getSafeInfo }), ["Confirming"]);
+          assert.deepStrictEqual(yield* said(node, { getSafeInfo }), ["NonceUsed"]);
         }
         // nor when it is another Safe by then
         const getSafeInfo = () => (asked > 0 ? { ...info, safeAddress: wire(alice) } : info);
@@ -320,7 +317,7 @@ describe("where a transaction stands", () => {
           asked++;
           return there(question);
         };
-        assert.deepStrictEqual(yield* said(node, [bob], { getSafeInfo }), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(node, { getSafeInfo }), ["NonceUsed"]);
       }),
     );
 
@@ -328,10 +325,10 @@ describe("where a transaction stands", () => {
       Effect.gen(function* () {
         const node = history(safe, 520, after(500, ...others));
         const getTxBySafeTxHash = ({ safeTxHash }: { readonly safeTxHash: Hash.Hash }) => ({
-          ...records()({ safeTxHash }),
+          ...records({ safeTxHash }),
           txHash: null,
         });
-        assert.deepStrictEqual(yield* said(node, [bob], { getTxBySafeTxHash }), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(node, { getTxBySafeTxHash }), ["NonceUsed"]);
       }),
     );
 
@@ -339,17 +336,17 @@ describe("where a transaction stands", () => {
       Effect.gen(function* () {
         const ran = after(500, ...others);
         // it reads the logs of a few blocks at once, and these are too far back
-        assert.deepStrictEqual(yield* said(history(safe, 90_000, ran, 5_000)), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(history(safe, 90_000, ran, 5_000)), ["NonceUsed"]);
         // it is behind Safe's service
-        assert.deepStrictEqual(yield* said(history(safe, 499, ran)), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(history(safe, 499, ran)), ["NonceUsed"]);
         // it has lost the logs
         const full = history(safe, 90_000, ran);
         const bare: typeof full = (asked) => (asked.call === "eth_getLogs" ? [] : full(asked));
-        assert.deepStrictEqual(yield* said(bare), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(bare), ["NonceUsed"]);
         const down = () => {
           throw new Refusal("Request failed");
         };
-        assert.deepStrictEqual(yield* said(down), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(down), ["NonceUsed"]);
       }),
     );
 
@@ -377,7 +374,11 @@ describe("where a transaction stands", () => {
           yield* turn;
           yield* TestClock.adjust("5 seconds");
         }
-        assert.deepStrictEqual(yield* Fiber.join(followed), ["Confirming", "Executed"]);
+        assert.deepStrictEqual(yield* Fiber.join(followed), [
+          "Confirming",
+          "NonceUsed",
+          "Executed",
+        ]);
       }),
     );
   });
