@@ -20,21 +20,19 @@ Connecting, signing and sending are the same code as for any wallet. Three thing
 
 ```ts
 import { Effect, Layer } from "effect";
-import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
-const App = Signer.connected().pipe(
-  Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(CoinbaseWallet.wallets),
-  Layer.provideMerge(
-    CoinbaseWallet.layer({
-      metadata: { name: "Test dapp" },
-      chains: [base, mainnet],
-    }),
-  ),
+const Coinbase = CoinbaseWallet.layer({
+  metadata: { name: "Test dapp" },
+  chains: [base, mainnet],
+});
+
+const App = Connection.page({ wallets: CoinbaseWallet.wallets }).pipe(
+  Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base)),
-  Layer.provide(Wallets.storage),
+  Layer.provideMerge(Wallets.storage),
 );
 
 // Run it from a click: it opens the popup.

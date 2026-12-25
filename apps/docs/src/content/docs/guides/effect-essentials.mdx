@@ -190,6 +190,7 @@ Type 'Sender' is not assignable to type 'never'.
 | `Subscriptions` | a node that pushes: [`Transport.webSocket(url)`](/reference/transport/web-socket/) for the chain |
 | `Chains` | [`Transport.chains([mainnet, base])`](/reference/transport/chains/), which `Transport.on` picks from |
 | `Connection`, `Wallets` | [`Connection.page({ wallets: Wallets.browser })`](/reference/connection/page/), the wallets of a page and the signer of the connected one |
+| `Once` | [`Tx.Once.page`](/reference/tx/send-once/#txonce) in a page, `Tx.Once.stored` in a program: what `Tx.sendOnce` sent |
 | `Ens` | [`Ens.layer()`](/reference/ens/layer/), before the transport |
 | `Scope` | nothing: pipe the program to `Effect.scoped` |
 
