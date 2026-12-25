@@ -12,16 +12,15 @@ its connection, and the transport does not manage it.
 
 ## One connection
 
-```ts {7-9}
-import { Effect, Layer, Stream } from "effect";
-import { Socket } from "effect/socket";
+```ts {6-7}
+import { Effect, Stream } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
 const WebSocket = Transport.layer(
   anvil.pipe(Transport.webSocket("ws://127.0.0.1:8545")),
-).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+);
 
 const program = Effect.gen(function* () {
   // both travel on the same socket, at the same time
@@ -71,9 +70,8 @@ The default schedule is an exponential backoff that starts at 500 ms, is capped 
 never ends. A node that accepts connections and closes them is therefore dialled at that pace,
 not in a loop.
 
-```ts {7-8}
-import { Layer, Schedule } from "effect";
-import { Socket } from "effect/socket";
+```ts {6-7}
+import { Schedule } from "effect";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
@@ -82,9 +80,7 @@ const node = Transport.webSocket("ws://127.0.0.1:8545", {
   reconnect: Schedule.max([Schedule.spaced("1 second"), Schedule.recurs(10)]),
 });
 
-const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
-  Layer.provide(Socket.layerWebSocketConstructorGlobal),
-);
+const WebSocket = Transport.layer(anvil.pipe(node));
 ```
 
 When the schedule ends, the transport gives up for good: every call and every subscription

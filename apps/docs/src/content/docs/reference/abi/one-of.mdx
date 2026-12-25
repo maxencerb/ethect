@@ -16,7 +16,7 @@ import { Abi, Fn } from "@ethect/core";
 const text = Abi.oneOf(Abi.string, Abi.bytes32);
 
 // function symbol() view returns (string), in either shape
-export const symbol = Fn.view()("symbol", { inputs: [], output: text });
+export const symbol = Fn.view("symbol", { outputs: text });
 
 const MKR =
   "0x4d4b520000000000000000000000000000000000000000000000000000000000";

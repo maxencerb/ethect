@@ -66,8 +66,8 @@ export class Failed extends Err.make("Failed", { sender: Abi.address, value: Abi
 
 /** The contract `contracts/test/Probe.sol`, as far as these tests call it. */
 export const Probe = Contract.make({
-  value: Fn.view()("value", { inputs: [], output: Abi.uint256 }),
-  set: Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256], output: Abi.uint256 }),
-  fail: Fn.nonpayable()("fail", { inputs: [], errors: [Failed] }),
-  pay: Fn.payable()("pay", { inputs: [], output: Abi.uint256 }),
+  value: Fn.view("value", { outputs: Abi.uint256 }),
+  set: Fn.nonpayable<[next: _]>()("set", { inputs: [Abi.uint256], outputs: Abi.uint256 }),
+  fail: Fn.nonpayable("fail", { errors: [Failed] }),
+  pay: Fn.payable("pay", { outputs: Abi.uint256 }),
 });

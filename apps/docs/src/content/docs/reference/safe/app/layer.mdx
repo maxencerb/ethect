@@ -10,9 +10,8 @@ server it does nothing, so the same layers serve every page.
 
 ## Usage
 
-```ts {10}
+```ts {9}
 import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
@@ -22,7 +21,6 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

@@ -72,7 +72,7 @@ export const getResolver = Fn.view<[name: _]>()("getResolver", {
 /** Whether a contract has an interface (ERC-165). */
 export const supportsInterface = Fn.view<[id: _]>()("supportsInterface", {
   inputs: [Abi.bytes4],
-  output: Abi.bool,
+  outputs: Abi.bool,
 });
 
 /** The primary name of an address on the chain of a coin type, checked to resolve back to it. */
@@ -83,7 +83,7 @@ export const reverse = Fn.view<[address: _, coinType: _, gateways: _]>()("revers
 });
 
 /** A resolver's address record, for Ethereum. */
-export const addr = Fn.view<[node: _]>()("addr", { inputs: [Abi.bytes32], output: Abi.address });
+export const addr = Fn.view<[node: _]>()("addr", { inputs: [Abi.bytes32], outputs: Abi.address });
 
 /**
  * A resolver's address record for the chain of a coin type (ENSIP-9): the address as that chain
@@ -91,11 +91,11 @@ export const addr = Fn.view<[node: _]>()("addr", { inputs: [Abi.bytes32], output
  */
 export const addrOf = Fn.view<[node: _, coinType: _]>()("addr", {
   inputs: [Abi.bytes32, Abi.uint256],
-  output: Abi.bytes,
+  outputs: Abi.bytes,
 });
 
 /** A resolver's text record. */
 export const text = Fn.view<[node: _, key: _]>()("text", {
   inputs: [Abi.bytes32, Abi.string],
-  output: Abi.string,
+  outputs: Abi.string,
 });

@@ -13,9 +13,8 @@ batches. [`Transport.on`](#on) says which chain a part of a program is on, and
 
 ## Usage
 
-```ts {9-12,15-16}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {8-10,14-15}
+import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
@@ -25,7 +24,7 @@ import { Eth } from "@ethect/core/rpc";
 const Chains = Transport.chains([
   mainnet.pipe(Transport.http("https://rpc.example.com")),
   base,
-]).pipe(Layer.provide(FetchHttpClient.layer));
+]);
 
 const program = Effect.gen(function* () {
   const onMainnet = yield* Eth.blockNumber().pipe(Transport.on(mainnet));
@@ -48,16 +47,13 @@ The chains come from [`@ethect/core/chains`](/reference/chains/), or from
 `Transport.chains` provides `Transport.Chains`, and no `Transport`. A call that is on no chain
 still needs its transport, so it cannot run.
 
-```ts {13,16-17}
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {10,13-14}
+import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
 
-const Chains = Transport.chains([mainnet, base]).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Chains = Transport.chains([mainnet, base]);
 
 // Effect<bigint, …, Transport>: the chains
 //   were provided, and they are no transport
@@ -96,18 +92,14 @@ const heightOf = (chainId: number) =>
 Read it from the environment as a secret, and give it as it is. See
 [the `url` of `Transport.http`](/reference/transport/http/#url).
 
-```ts {8-9}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {4-7}
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
-const Chains = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.chains([mainnet.pipe(Transport.http(url)), base]);
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Chains = Transport.chains([
+  mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
+  base,
+]);
 // Layer<Transport.Chains, ConfigError>
 ```
 
@@ -116,9 +108,7 @@ const Chains = Layer.unwrap(
 [`Transport.fallback`](/reference/transport/fallback/) and its siblings make one transport of
 several. They pipe into a chain like any other.
 
-```ts {9-14}
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts {7-10}
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
@@ -131,7 +121,7 @@ const Chains = Transport.chains([
       Transport.http("https://mainnet.base.org"),
     ]),
   ),
-]).pipe(Layer.provide(FetchHttpClient.layer));
+]);
 ```
 
 ### A list in a variable
@@ -196,22 +186,14 @@ The chains, each as it is or piped into a transport.
 A transport that can push gives its [`Subscriptions`](/reference/transport/#subscriptions) to
 what is on its chain.
 
-```ts {8-9,11-14}
-import { Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { Socket } from "effect/socket";
+```ts {5-6}
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
 const Chains = Transport.chains([
   mainnet.pipe(Transport.webSocket("wss://rpc.example.com/ws")),
   base.pipe(Transport.http("https://base.example", { batch: {} })),
-]).pipe(
-  Layer.provide([
-    Socket.layerWebSocketConstructorGlobal,
-    FetchHttpClient.layer,
-  ]),
-);
+]);
 ```
 
 Of two entries with the same id, the last one is the chain.
@@ -288,9 +270,8 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 layer that takes a transport and keeps it, as [`Ens.layer`](/reference/ens/layer/) does. The names of
 an app are on mainnet: when the app reads mainnet too, both use one node.
 
-```ts {8-14}
+```ts {7-12}
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { type Address, Call, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -304,7 +285,6 @@ const App = Ens.layer().pipe(
       base,
     ]),
   ),
-  Layer.provide(FetchHttpClient.layer),
 );
 
 const profile = (user: Address.Address) =>

@@ -267,7 +267,7 @@ console.log(`20 holders: first run ${firstRequests} eth_call, later run ${take()
 // `symbol` of a token that answers a string: what `Abi.oneOf` costs on its first shape. A version
 // without it decodes `Erc20.symbol` as a string.
 const oneOf = (Abi as { readonly oneOf?: (...types: ReadonlyArray<unknown>) => unknown }).oneOf;
-const asString = Fn.view()("symbol", { inputs: [], output: Abi.string });
+const asString = Fn.view("symbol", { outputs: Abi.string });
 await run(
   "decode: symbol, a string",
   () => ({

@@ -197,9 +197,8 @@ export const accountOf = (state: Connection.State) =>
     ? state.accounts[0]
     : undefined;
 ```
-```ts title="load.ts" {22-23,27-28,30-32}
-import { Config, Effect, Layer, ManagedRuntime, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts title="load.ts" {16-17,21-22,24-26}
+import { Effect, ManagedRuntime, Schema } from "effect";
 import { Call, Connection, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { accountOf } from "./account";
@@ -207,15 +206,10 @@ import { Page, read } from "./page";
 
 // The server's node, for as long as the server.
 // Its URL holds a key, and stays here.
-const Node = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.layer(mainnet.pipe(Transport.http(url)));
-  }),
+const Node = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
 );
-const server = ManagedRuntime.make(
-  Node.pipe(Layer.provide(FetchHttpClient.layer)),
-);
+const server = ManagedRuntime.make(Node);
 
 /** What `Card` starts from, for the visitor these cookies are of. */
 export const load = async (cookies: string | null) => {
@@ -299,10 +293,9 @@ export function Card({
   );
 }
 ```
-```tsx title="ethect.tsx" {7-8,11-13,43-51,53-58}
+```tsx title="ethect.tsx" {6-7,10-11,41-46,51-55}
 import { useEffect, useState } from "react";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
@@ -315,7 +308,6 @@ const App = Signer.connected().pipe(
   ),
   Layer.provideMerge(Wallets.browser), // an empty list on a server
   Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
 );
 type Services = Layer.Success<typeof App>;
 
@@ -429,9 +421,8 @@ export const accountIn = (url: string) =>
     Effect.runSync,
   );
 ```
-```tsx title="render.tsx" {26-30,39,44-45}
-import { Config, Effect, Layer, ManagedRuntime, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
+```tsx title="render.tsx" {20-24,33,38-39}
+import { Effect, ManagedRuntime, Schema } from "effect";
 import { renderToString } from "react-dom/server";
 import { Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -440,15 +431,10 @@ import { Page, read } from "./page";
 import { accountIn } from "./url";
 
 // The server's node. Its URL holds a key, and stays here.
-const Node = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.layer(mainnet.pipe(Transport.http(url)));
-  }),
+const Node = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
 );
-const server = ManagedRuntime.make(
-  Node.pipe(Layer.provide(FetchHttpClient.layer)),
-);
+const server = ManagedRuntime.make(Node);
 
 const page = (url: string) =>
   Effect.gen(function* () {
@@ -476,17 +462,8 @@ const page = (url: string) =>
 export const load = (request: Request) =>
   server.runPromise(page(request.url), { signal: request.signal });
 ```
-```tsx title="browser.tsx" {25-30,41,55-58}
-import {
-  Effect,
-  Fiber,
-  Layer,
-  ManagedRuntime,
-  Option,
-  Schema,
-  Stream,
-} from "effect";
-import { FetchHttpClient } from "effect/http";
+```tsx title="browser.tsx" {14-19,30,44-47}
+import { Effect, Fiber, ManagedRuntime, Option, Schema, Stream } from "effect";
 import { useEffect, useState } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { Block, Call, Transport } from "@ethect/core";
@@ -496,9 +473,7 @@ import { Page, read, type Shown } from "./page";
 import { accountIn } from "./url";
 
 // The browser's node: a URL that anyone may see.
-const runtime = ManagedRuntime.make(
-  Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer)),
-);
+const runtime = ManagedRuntime.make(Transport.layer(mainnet));
 
 // What the server sent, or `None` when it does not decode.
 const first = Effect.gen(function* () {

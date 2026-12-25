@@ -10,9 +10,8 @@ app. It signs with the wallet that is connected, whichever it is at the time.
 
 ## Usage
 
-```ts {13,24-31}
+```ts {12,22-28}
 import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import {
   type Address,
   Connection,
@@ -28,7 +27,6 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()), // 3. which wallet is connected
   Layer.provideMerge(Wallets.browser), // 2. which wallets are installed
   Layer.provideMerge(Transport.layer(mainnet)), // 1. the node it reads from
-  Layer.provide(FetchHttpClient.layer),
 );
 
 // A click on a wallet, then a payment from the account the user picked.

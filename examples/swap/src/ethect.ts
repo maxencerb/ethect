@@ -1,5 +1,4 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { anvil, mainnet } from "@ethect/core/chains";
 
@@ -9,7 +8,7 @@ const url = import.meta.env["VITE_RPC_URL"];
 const network = import.meta.env.DEV ? anvil : mainnet;
 export const chain = url ? network.pipe(Transport.http(url, { timeout: "10 seconds" })) : network;
 
-const Network = Transport.layer(chain).pipe(Layer.provide(FetchHttpClient.layer));
+const Network = Transport.layer(chain);
 
 /** The wallets that are installed, and the one of the last visit: a cookie remembers it. */
 const Wallet = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));

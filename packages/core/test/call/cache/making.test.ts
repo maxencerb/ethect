@@ -32,7 +32,7 @@ it("a memory that cannot be made at once: the read, Call.all and Call.cacheOf di
 
   const echo = Fn.view<[value: bigint]>()("echo", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     cache: { timeToLive: "Infinity" },
   });
   /** Whether an exit is a defect that says the memory could not be made. */

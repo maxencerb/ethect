@@ -14,7 +14,6 @@ that as for any other gas, unless you use [`sponsored`](#sponsored).
 
 ```ts title="account.ts"
 import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Signing, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, SmartAccount } from "@ethect/core/erc4337";
@@ -29,7 +28,6 @@ const Service = Bundler.layer(
 export const App = SmartAccount.signer(SmartAccount.coinbase()).pipe(
   Layer.provide([Owner, Service]),
   Layer.provideMerge(Transport.layer(base)),
-  Layer.provide(FetchHttpClient.layer),
 );
 ```
 

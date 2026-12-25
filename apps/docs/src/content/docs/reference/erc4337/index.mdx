@@ -11,7 +11,6 @@ import { OperationPath } from '~/components/docs';
 
 ```ts title="treasury.ts"
 import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Signing, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
@@ -29,7 +28,7 @@ export const Treasury = Layer.unwrap(
       Layer.provideMerge(Transport.layer(base)),
     );
   }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 ```ts
