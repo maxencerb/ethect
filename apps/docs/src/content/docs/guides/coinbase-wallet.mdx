@@ -25,10 +25,10 @@ const Coinbase = CoinbaseWallet.layer({
   Layer.provide(Wallets.storage),
 );
 
-export const Sources = Wallets.all(
+export const Sources = Wallets.all([
   Wallets.browser,
   CoinbaseWallet.wallets,
-).pipe(Layer.provideMerge(Coinbase));
+]).pipe(Layer.provideMerge(Coinbase));
 ```
 ```tsx title="ethect.tsx" {6,17}
 import { useEffect, useState } from "react";

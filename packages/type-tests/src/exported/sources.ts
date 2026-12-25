@@ -9,11 +9,11 @@ declare const Phone: Layer.Layer<Wallets.Wallets, Signer.Error, HttpClient.HttpC
 
 type Needy = Layer.Layer<Wallets.Wallets, Signer.Error, HttpClient.HttpClient>;
 
-export const Every = Wallets.all(Wallets.browser, Phone);
+export const Every = Wallets.all([Wallets.browser, Phone]);
 export const Hosted = Phone.pipe(Wallets.map((wallet) => ({ ...wallet, host: true })));
 export const Forgetting = Phone.pipe(Wallets.map(Wallets.revoking));
 export const forgetful = (wallet: Wallets.Wallet) => Wallets.revoking(wallet);
-export const Together = Wallets.all(Hosted, Wallets.of([])).pipe(
+export const Together = Wallets.all([Hosted, Wallets.of([])]).pipe(
   Wallets.map((wallet) => ({ ...wallet, disconnect: Effect.void })),
 );
 expectType<Same<typeof Every, Needy>>();
@@ -22,7 +22,9 @@ expectType<Same<typeof Together, Needy>>();
 
 // Through a function of an application: what the source needs is still in the type.
 export const beside = <E, R>(source: Layer.Layer<Wallets.Wallets, E, R>) =>
-  Wallets.all(Wallets.browser, source).pipe(Wallets.map((wallet) => ({ ...wallet, host: false })));
+  Wallets.all([Wallets.browser, source]).pipe(
+    Wallets.map((wallet) => ({ ...wallet, host: false })),
+  );
 export const Beside = beside(Phone);
 expectType<Same<typeof Beside, Needy>>();
 

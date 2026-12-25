@@ -175,7 +175,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 
 const Phone = WalletConnect.wallets;
 const Passkey = CoinbaseWallet.wallets;
-const Every = Wallets.all(SafeApp.wallets, Wallets.browser, Passkey, Phone);
+const Every = Wallets.all([SafeApp.wallets, Wallets.browser, Passkey, Phone]);
 ```
 
 ### Test against anvil

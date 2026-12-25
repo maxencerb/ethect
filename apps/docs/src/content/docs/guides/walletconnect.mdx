@@ -128,7 +128,7 @@ const WalletConnectLive = WalletConnect.layer({
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   // The wallets of the browser first, then WalletConnect.
-  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
   Layer.provideMerge(WalletConnectLive),
   Layer.provideMerge(Transport.layer(mainnet)),
   Layer.provide([

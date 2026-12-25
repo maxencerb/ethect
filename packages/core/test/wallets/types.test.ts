@@ -41,19 +41,19 @@ describe("types of Wallets", () => {
   it("comes from layers that need nothing and cannot fail to be built", () => {
     expectTypeOf(Wallets.browser).toEqualTypeOf<Layer.Layer<Wallets.Wallets>>();
     expectTypeOf(Wallets.of([wallet])).toEqualTypeOf<Layer.Layer<Wallets.Wallets>>();
-    expectTypeOf(Wallets.all(Wallets.browser, Wallets.of([wallet]))).toEqualTypeOf<
+    expectTypeOf(Wallets.all([Wallets.browser, Wallets.of([wallet])])).toEqualTypeOf<
       Layer.Layer<Wallets.Wallets>
     >();
-    expectTypeOf(Wallets.all()).toEqualTypeOf<Layer.Layer<Wallets.Wallets>>();
+    expectTypeOf(Wallets.all([])).toEqualTypeOf<Layer.Layer<Wallets.Wallets>>();
     // @ts-expect-error a source is a layer of wallets, not a list
     void Wallets.all([wallet]);
     const needy = Wallets.browser as Layer.Layer<Wallets.Wallets, never, Transport.Transport>;
     // what a source needs or fails with is said of the list it is part of
     const failing = Wallets.browser as Layer.Layer<Wallets.Wallets, Signer.Error>;
-    expectTypeOf(Wallets.all(Wallets.browser, needy, failing)).toEqualTypeOf<
+    expectTypeOf(Wallets.all([Wallets.browser, needy, failing])).toEqualTypeOf<
       Layer.Layer<Wallets.Wallets, Signer.Error, Transport.Transport>
     >();
-    const all = Wallets.all(needy, failing).pipe(
+    const all = Wallets.all([needy, failing]).pipe(
       Wallets.map((wallet) => ({ ...wallet, host: true })),
       Wallets.map(Wallets.revoking),
     );

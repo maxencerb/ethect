@@ -824,7 +824,7 @@ describe("Connection.reconnect", () => {
         }).pipe(
           app(
             { initial: injected },
-            Wallets.all(Wallets.browser, Wallets.of([listed("injected", provider)])),
+            Wallets.all([Wallets.browser, Wallets.of([listed("injected", provider)])]),
           ),
         );
       }),

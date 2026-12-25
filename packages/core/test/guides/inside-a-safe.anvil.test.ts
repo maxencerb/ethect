@@ -94,7 +94,9 @@ const connected = (renders: ReadonlyArray<Connection.State>) =>
 /** The app, with this page around it, once it has run the last line of its `ethect.tsx`. */
 const opened = (page: Around, browser: Layer.Layer<Wallets.Wallets> = Wallets.of([])) =>
   Effect.gen(function* () {
-    const app = yield* ethect(Wallets.all(SafeApp.wallets, browser).pipe(Layer.provideMerge(page)));
+    const app = yield* ethect(
+      Wallets.all([SafeApp.wallets, browser]).pipe(Layer.provideMerge(page)),
+    );
     app.fork(Connection.reconnect);
     return { app, connection: app.useConnection({ _tag: "Disconnected" }) };
   });

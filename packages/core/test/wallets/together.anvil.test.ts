@@ -31,7 +31,7 @@ anvil("The wallets of an app, in a Safe", (it) => {
       } as const;
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer({ initial })),
-        Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets, SafeApp.wallets)),
+        Layer.provideMerge(Wallets.all([Wallets.browser, CoinbaseWallet.wallets, SafeApp.wallets])),
         Layer.provideMerge(
           CoinbaseWallet.onPopup({ metadata: { name: "Test dapp" }, chains: [local] }),
         ),

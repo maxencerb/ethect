@@ -35,7 +35,7 @@ const extension = listed(
 /** The app, with this page around it, and a wallet of the browser beside. */
 const app = (page: Around | undefined, initial?: Connection.State) =>
   Connection.layer(initial === undefined ? {} : { initial }).pipe(
-    Layer.provideMerge(Wallets.all(wallets, Wallets.of([extension]))),
+    Layer.provideMerge(Wallets.all([wallets, Wallets.of([extension])])),
     Layer.provideMerge(Layer.effect(SafeApp)(make(page))),
   );
 

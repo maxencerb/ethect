@@ -33,7 +33,7 @@ Effect.runFork(
 | --- | --- | --- |
 | [`Wallets.browser`](#browser) | layer | Injected wallets: EIP-6963 announcements, or `window.ethereum` when there is none. |
 | [`Wallets.of(wallets)`](#of) | layer | A fixed list: none on a server, a fake in a test, a wallet of your own. |
-| [`Wallets.all(...sources)`](#all) | layer | Several sources as one list. |
+| [`Wallets.all(sources)`](#all) | layer | Several sources as one list. |
 | [`Wallets.map(change)`](#map) | function | The wallets of a source, each changed: another name, a host, a `disconnect`. |
 | [`Wallets.revoking`](#revoking) | function | The same wallet, which also forgets the page when the user disconnects. For `Wallets.map`. |
 | [`Wallets.storage`](#storage) | layer | The `localStorage` of the page, for the wallets that keep something. Memory when the browser refuses it. |
@@ -248,13 +248,12 @@ const Watching = Layer.unwrap(
   }),
 );
 
-const Sources = Wallets.all(Wallets.browser, Watching);
+const Sources = Wallets.all([Wallets.browser, Watching]);
 ```
 
 ## all
 
-Several sources as one list: the lists one after the other, in the order the sources are
-given.
+Several sources as one list, in the order the sources are given.
 
 ```ts
 import { Wallets } from "@ethect/core";
@@ -262,7 +261,7 @@ import { Wallets } from "@ethect/core";
 declare const ledger: Wallets.Wallet;
 
 // The wallets of the browser first, then yours.
-const Sources = Wallets.all(Wallets.browser, Wallets.of([ledger]));
+const Sources = Wallets.all([Wallets.browser, Wallets.of([ledger])]);
 ```
 
 [`WalletConnect.wallets`](/walletconnect/wallets/) is a source too, for the wallet of a phone.
@@ -290,7 +289,7 @@ declare global {
 // Nothing on a server, and nothing in a browser without a wallet.
 const provider = typeof window === "undefined" ? undefined : window.ethereum;
 
-const Sources = Wallets.all(
+const Sources = Wallets.all([
   Wallets.browser,
   Wallets.of(
     provider === undefined
@@ -303,7 +302,7 @@ const Sources = Wallets.all(
           },
         ],
   ),
-);
+]);
 ```
 
 Keep the id `"injected"`: it is the one `Wallets.browser` gives, so the wallet is never listed twice
@@ -372,7 +371,7 @@ import { Wallets } from "@ethect/core";
 // Stands for the wallet of a phone, which keeps its session.
 declare const Phone: Layer.Layer<Wallets.Wallets, never, KeyValueStore>;
 
-const Sources = Wallets.all(Wallets.browser, Phone).pipe(
+const Sources = Wallets.all([Wallets.browser, Phone]).pipe(
   Layer.provide(Wallets.storage),
 );
 ```
@@ -428,7 +427,7 @@ const Paired = Layer.effect(Wallets.Wallets)(
   }),
 );
 
-const Sources = Wallets.all(Wallets.browser, Paired);
+const Sources = Wallets.all([Wallets.browser, Paired]);
 ```
 
 ## Under the hood

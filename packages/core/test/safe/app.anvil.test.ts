@@ -332,7 +332,7 @@ anvil("An app in a Safe", (it) => {
       const other = yield* TestWallet.make({ accounts: [alice] });
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.of([other.wallet])])),
         Layer.provideMerge(layer),
       );
       yield* Effect.gen(function* () {
@@ -358,7 +358,7 @@ anvil("An app in a Safe", (it) => {
       const other = yield* TestWallet.make({ accounts: [alice] });
       const App = Signer.connected().pipe(
         Layer.provideMerge(Connection.layer()),
-        Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.of([other.wallet]))),
+        Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.of([other.wallet])])),
         Layer.provideMerge(page.layer),
       );
       yield* Effect.gen(function* () {

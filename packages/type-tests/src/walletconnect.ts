@@ -124,7 +124,7 @@ expectType<
 >();
 export const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.layer()),
-  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
   Layer.provideMerge(Live),
   Layer.provideMerge(
     Transport.chains([

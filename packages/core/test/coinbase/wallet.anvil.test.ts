@@ -34,7 +34,7 @@ const App = (
 ) =>
   Signer.connected().pipe(
     Layer.provideMerge(Connection.layer(initial && { initial })),
-    Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets)),
+    Layer.provideMerge(Wallets.all([Wallets.browser, CoinbaseWallet.wallets])),
     Layer.provideMerge(CoinbaseWallet.onPopup({ ...options, chains })),
     Layer.provide([coinbase.layer, kept]),
   );

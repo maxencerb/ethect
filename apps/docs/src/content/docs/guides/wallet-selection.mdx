@@ -272,12 +272,12 @@ const metadata = {
 };
 const app = { metadata, chains: [mainnet] } as const;
 
-const Every = Wallets.all(
+const Every = Wallets.all([
   SafeApp.wallets, // the Safe around the page
   Wallets.browser, // the extensions, or the app the page is open in
   CoinbaseWallet.wallets, // a passkey, in a popup
   WalletConnect.wallets, // a phone
-);
+]);
 
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),

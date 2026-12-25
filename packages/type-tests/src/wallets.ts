@@ -23,7 +23,7 @@ export const ledger: Wallets.Wallet = {
   name: "Ledger",
   provider: Effect.succeed(provider),
 };
-export const Sources = Wallets.all(Wallets.browser, Wallets.of([ledger]));
+export const Sources = Wallets.all([Wallets.browser, Wallets.of([ledger])]);
 expectType<Same<typeof Sources, Layer.Layer<Wallets.Wallets>>>();
 expectType<Same<typeof Wallets.browser, Layer.Layer<Wallets.Wallets>>>();
 expectType<

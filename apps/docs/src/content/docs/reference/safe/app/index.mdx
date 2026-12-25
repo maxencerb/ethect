@@ -17,7 +17,7 @@ import { SafeApp } from "@ethect/core/safe";
 // `Connection.reconnect` then connects the Safe, with no click.
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
+  Layer.provideMerge(Wallets.all([SafeApp.wallets, Wallets.browser])),
   Layer.provideMerge(SafeApp.layer()),
   Layer.provideMerge(Transport.layer(base)),
   Layer.provide(FetchHttpClient.layer),

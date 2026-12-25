@@ -20,7 +20,7 @@ import { SafeApp } from "@ethect/core/safe";
 
 // In Safe{Wallet}: the Safe, then what the browser has.
 // Anywhere else: what the browser has.
-const Sources = Wallets.all(SafeApp.wallets, Wallets.browser).pipe(
+const Sources = Wallets.all([SafeApp.wallets, Wallets.browser]).pipe(
   Layer.provideMerge(SafeApp.layer()),
 );
 ```

@@ -17,7 +17,7 @@ import { WalletConnect } from "@ethect/walletconnect";
 
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
-  Layer.provideMerge(Wallets.all(Wallets.browser, WalletConnect.wallets)),
+  Layer.provideMerge(Wallets.all([Wallets.browser, WalletConnect.wallets])),
 );
 // It needs `WalletConnect`: provide `WalletConnect.layer`,
 // which has the chains of the app.

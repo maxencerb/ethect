@@ -205,7 +205,7 @@ describe("reference: Wallets, Connection", () => {
           _tag: "Disconnected",
           left: "test.wallet",
         });
-      }).pipe(Effect.provide(App(Wallets.all(Paired, Wallets.of([ledger])))));
+      }).pipe(Effect.provide(App(Wallets.all([Paired, Wallets.of([ledger])]))));
     }).pipe(node()),
   );
 
