@@ -421,7 +421,8 @@ export const isOutcome = <E>(
  * - `Atomic`: the signer does not run these calls as one, or not with these fields.
  * - `UpgradeRejected`: the user refused the upgrade of the account that a batch needs.
  * - `Capability`: the signer lacks a capability that was asked for, and not as optional.
- * - `Gas`: nobody can say how much gas the calls take together, or with their authorizations.
+ * - `Gas`: nobody can say how much gas the calls take together, or with their authorizations. From
+ *   `Safe.execute`: the gas limit is too low for the calls of the Safe.
  * - `Signing`: it does not sign this: a field it decides itself, or one it cannot send.
  * - `Simulation`: the node cannot simulate these calls.
  * - `Creation`: a deployment, which goes in no batch and takes no capability.

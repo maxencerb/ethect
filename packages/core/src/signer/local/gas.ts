@@ -33,7 +33,7 @@ type Request = TransactionRequest.TransactionRequest;
  * access list changes what the call costs, the authorizations what code it runs, and a contract
  * can read the names of the blobs.
  */
-const request = (
+export const request = (
   from: Address.Address,
   { to, data, value }: Call.Encoded,
   { accessList, authorizationList, blobVersionedHashes }: Tx.Fields,
