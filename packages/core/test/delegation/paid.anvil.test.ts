@@ -5,11 +5,11 @@
  */
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Fiber } from "effect";
-import { Address, Delegation, Signer, Transport, Tx } from "../../src/index.ts";
+import { Address, Delegation, type Hex, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
-import { alice, keyOf } from "../signer/local/kit.ts";
+import { Alice, alice, keyOf } from "../signer/local/kit.ts";
 import { fees, more, quickly } from "../tx/kit.ts";
 import { Basic, Batching, delegateOf, deployed } from "./kit.ts";
 
@@ -252,5 +252,32 @@ anvil("a batch with authorizations in its fields", (it) => {
       yield* Tx.wait(pending);
       assert.deepStrictEqual(yield* held(1), [1n, 1n]);
     }).pipe(Effect.provide(Pipelined), quickly),
+  );
+});
+
+/** Code that reverts with `Error(text)`, whatever it is sent. */
+const reverting = (text: string): Hex.Hex => {
+  const word = (n: number) => n.toString(16).padStart(64, "0");
+  const said = Buffer.from(text).toString("hex");
+  const data = `08c379a0${word(32)}${word(text.length)}${said.padEnd(64, "0")}`;
+  const size = (data.length / 2).toString(16);
+  return `0x60${size}600c60003960${size}6000fd${data}`;
+};
+
+anvil("a batch that is refused", (it) => {
+  it.effect.each(["auto", "atomic"] as const)(
+    "by a contract, in words a node has for its chain (%s): nobody is paid",
+    (batch) =>
+      Effect.gen(function* () {
+        yield* deployed;
+        const [to] = paidBy(9);
+        yield* Anvil.setCode(to!, reverting("unsupported transaction type"));
+        const failed = yield* Effect.flip(
+          Tx.send([calls(1)[0]!, { to: to!, data: "0x12345678" }], { batch }),
+        );
+        assert(failed._tag === "TxReverted");
+        assert.include(String(failed.reason), "unsupported transaction type");
+        assert.deepStrictEqual(yield* held(1), [0n, 0n]);
+      }).pipe(Effect.provide(Alice.pipe(Delegation.batching(Basic))), quickly),
   );
 });
