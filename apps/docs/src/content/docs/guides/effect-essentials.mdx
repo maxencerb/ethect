@@ -9,8 +9,8 @@ ethect is built on [Effect](https://effect.website). You need five ideas from it
 a counterpart in the `async` code you already write. The example reads a balance, sends a
 transfer and handles one failure: the five are numbered in it.
 
-```ts title="pay.ts" {9-10,12-14,17-20,23-24,35-39}
-import { Config, Effect, Layer } from "effect";
+```ts title="pay.ts" {9-10,12-14,17-20,23-24,29-33}
+import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Erc20, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -33,15 +33,9 @@ const pay = (amount: bigint) =>
   );
 
 // 4. What the program needs: a node, and someone who signs.
-const Script = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("RPC_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(mainnet.pipe(Transport.http(url))),
-    );
-  }),
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 // 5. It runs here, once, and gives a `Promise`.
@@ -160,8 +154,8 @@ send.pipe(Effect.provide(Node), Effect.runPromise);
 
 - **The program names no URL and no key.** The same program runs over HTTP, a WebSocket or a
   wallet: see [Choose a transport](/guides/transports/).
-- **`Layer.unwrap`**, in `pay.ts`, is a layer built by an effect. There the effect reads two
-  secrets from the environment with `Config.Redacted`, so neither is ever a plain string.
+- **`privateKeyFromEnv` and `httpFromEnv`**, in `pay.ts`, read a key and a URL from the environment
+  when the layer is built. Both are secrets: neither is ever a plain string.
 - **`Layer.merge(a, b)`** is both layers, and `Layer.provide` gives a layer what it needs.
 
 ### The compiler names what is missing

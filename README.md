@@ -125,7 +125,7 @@ mainnet.pipe(Transport.http("https://eth.example"), limited, Transport.measured)
 The key is read from the environment as a `Redacted`: it never ends up in a log or an error.
 
 ```ts
-const Key = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
+const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
 const Script = Layer.merge(Mainnet, Key).pipe(Layer.provide(FetchHttpClient.layer));
 
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);

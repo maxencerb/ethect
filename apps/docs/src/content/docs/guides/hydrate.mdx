@@ -197,8 +197,8 @@ export const accountOf = (state: Connection.State) =>
     ? state.accounts[0]
     : undefined;
 ```
-```ts title="load.ts" {22-23,27-28,30-32}
-import { Config, Effect, Layer, ManagedRuntime, Schema } from "effect";
+```ts title="load.ts" {19-20,24-25,27-29}
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Call, Connection, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -207,11 +207,8 @@ import { Page, read } from "./page";
 
 // The server's node, for as long as the server.
 // Its URL holds a key, and stays here.
-const Node = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.layer(mainnet.pipe(Transport.http(url)));
-  }),
+const Node = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
 );
 const server = ManagedRuntime.make(
   Node.pipe(Layer.provide(FetchHttpClient.layer)),
@@ -429,8 +426,8 @@ export const accountIn = (url: string) =>
     Effect.runSync,
   );
 ```
-```tsx title="render.tsx" {26-30,39,44-45}
-import { Config, Effect, Layer, ManagedRuntime, Schema } from "effect";
+```tsx title="render.tsx" {23-27,36,41-42}
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { renderToString } from "react-dom/server";
 import { Call, Transport } from "@ethect/core";
@@ -440,11 +437,8 @@ import { Page, read } from "./page";
 import { accountIn } from "./url";
 
 // The server's node. Its URL holds a key, and stays here.
-const Node = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.layer(mainnet.pipe(Transport.http(url)));
-  }),
+const Node = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
 );
 const server = ManagedRuntime.make(
   Node.pipe(Layer.provide(FetchHttpClient.layer)),
@@ -549,9 +543,9 @@ Option.match(first, {
 Everything in the HTML is public. `Page` is the whole list of what is sent, so a secret has to be
 written there to leave.
 
-- **Read the URL of a node with `Config.Redacted`.** Encoding `Page` with a `Redacted` where it says
-  `Schema.String` fails, and no page is sent. Do not write `Schema.Redacted` in `Page`: it is the one
-  way to encode the value.
+- **Read the URL of a node with `Transport.httpFromEnv`, or as a `Redacted`.** Encoding `Page` with
+  a `Redacted` where it says `Schema.String` fails, and no page is sent. Do not write
+  `Schema.Redacted` in `Page`: it is the one way to encode the value.
 - **A field that `Page` does not name is not written**, even when the object has it.
 - **Do not send a chain.** The page imports it. A chain is plain data: a URL with a key in its
   `rpc.http` is read by whoever gets the chain. Give the URL to `Transport.http` instead, which

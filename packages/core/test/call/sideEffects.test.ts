@@ -131,7 +131,7 @@ describe("sideEffects: false", () => {
     // @ts-expect-error only false: a function with side effects says nothing
     Contract.rules(QuoterV2, { quote: { sideEffects: true } });
     // @ts-expect-error a payable function sends ether: it is no read
-    Fn.rules(Fn.payable()("deposit", { inputs: [] }), { sideEffects: false });
+    Fn.rules(Fn.payable("deposit"), { sideEffects: false });
     // @ts-expect-error a read rule on a nonpayable function says it has no side effects first
     Fn.rules(Erc20.transfer, { cache: { timeToLive: 0 } });
     // @ts-expect-error a view has nothing to say about side effects, in a contract too
@@ -177,12 +177,12 @@ describe("gas, and maxGas on the batching reader", () => {
       const node = FakeNode.make();
       const heavy = Fn.view<[value: bigint]>()("heavy", {
         inputs: [Abi.uint256],
-        output: Abi.uint256,
+        outputs: Abi.uint256,
         gas: 2_000_000n,
       });
       const light = Fn.view<[value: bigint]>()("light", {
         inputs: [Abi.uint256],
-        output: Abi.uint256,
+        outputs: Abi.uint256,
       });
       const reads = [light(1n), heavy(2n), light(3n), light(4n)].map((data) => data.at(TOKEN));
       yield* Call.all(reads).pipe(
@@ -197,7 +197,11 @@ describe("gas, and maxGas on the batching reader", () => {
     Effect.gen(function* () {
       const node = FakeNode.make();
       const weighing = (gas: bigint) =>
-        Fn.view<[value: bigint]>()("weighing", { inputs: [Abi.uint256], output: Abi.uint256, gas });
+        Fn.view<[value: bigint]>()("weighing", {
+          inputs: [Abi.uint256],
+          outputs: Abi.uint256,
+          gas,
+        });
       const reads = [30_000_000n, -30_000_000n, 30_000_000n, 30_000_000n].map((gas, index) =>
         weighing(gas)(BigInt(index)).at(TOKEN),
       );
@@ -257,7 +261,7 @@ describe("gas, and maxGas on the batching reader", () => {
       const node = FakeNode.make({ before: () => Effect.yieldNow });
       const weighed = Fn.view<[value: bigint]>()("weighed", {
         inputs: [Abi.uint256],
-        output: Abi.uint256,
+        outputs: Abi.uint256,
         gas: 1n,
       });
       const read = weighed(1n).at(TOKEN);
@@ -285,8 +289,8 @@ describe("gas, and maxGas on the batching reader", () => {
   );
 
   it("is refused on a function that writes", () => {
-    Fn.view()("f", { inputs: [], gas: 1n });
+    Fn.view("f", { gas: 1n });
     // @ts-expect-error a function that writes is not read: it takes no gas to count
-    Fn.nonpayable()("f", { inputs: [], gas: 1n });
+    Fn.nonpayable("f", { gas: 1n });
   });
 });

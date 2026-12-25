@@ -35,7 +35,7 @@ import { Abi, Address, Contract, Fn, type _ } from "@ethect/core";
 export const Factory = Contract.make({
   getPool: Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
     inputs: [Abi.address, Abi.address, Abi.uint24],
-    output: Abi.address,
+    outputs: Abi.address,
     cache: {
       timeToLive: (exit) =>
         Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0,
@@ -191,7 +191,7 @@ import { Abi, Address, Contract, Fn, type _ } from "@ethect/core";
 export const Factory = Contract.make({
   getPool: Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
     inputs: [Abi.address, Abi.address, Abi.uint24],
-    output: Abi.address,
+    outputs: Abi.address,
     cache: {
       timeToLive: (exit) =>
         Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0,
@@ -309,21 +309,19 @@ revert are asked at each read: 10 calls in 3 requests.
 alone, and keeps the answer as its rule says.
 
 <Files>
-```ts title="underlying.ts" {16-21,24}
+```ts title="underlying.ts" {14-19,22}
 import { Abi, Fn, type Address } from "@ethect/core";
 
 // ERC-4626
-export const asset = Fn.view()("asset", { inputs: [], output: Abi.address });
-export const underlying = Fn.view()("underlying", {
-  inputs: [],
-  output: Abi.address,
+export const asset = Fn.view("asset", { outputs: Abi.address });
+export const underlying = Fn.view("underlying", {
+  outputs: Abi.address,
 }); // Compound
-export const UNDERLYING_ASSET_ADDRESS = Fn.view()("UNDERLYING_ASSET_ADDRESS", {
-  inputs: [],
-  output: Abi.address,
+export const UNDERLYING_ASSET_ADDRESS = Fn.view("UNDERLYING_ASSET_ADDRESS", {
+  outputs: Abi.address,
 }); // Aave
 // Yearn v2
-export const token = Fn.view()("token", { inputs: [], output: Abi.address });
+export const token = Fn.view("token", { outputs: Abi.address });
 
 export const underlyingOf = Fn.firstOf(
   [asset, underlying, UNDERLYING_ASSET_ADDRESS, token],

@@ -8,8 +8,8 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 A bot that sees a block and has its transaction in the next one. Each new block is the
 trigger, and sending is one request.
 
-```ts title="bot.ts" {36-40,42-61}
-import { Config, Effect, Layer, Result, Stream } from "effect";
+```ts title="bot.ts" {30-34,36-55}
+import { Effect, Layer, Result, Stream } from "effect";
 import { Socket } from "effect/socket";
 import {
   Abi,
@@ -31,15 +31,9 @@ const ORACLE = Address.makeUnsafe("0x5FbDB2315678afecb367f032d93F642f64180aa3");
 
 // A WebSocket pushes each new block.
 // The key signs here, and counts its own nonces.
-const Bot = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("WS_URL");
-    const key = yield* Config.Redacted("PRIVATE_KEY");
-    return Layer.merge(
-      Signer.privateKey(key),
-      Transport.layer(mainnet.pipe(Transport.webSocket(url))),
-    );
-  }),
+const Bot = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.webSocketFromEnv("WS_URL"))),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
 
 // Every field set: nothing is estimated.

@@ -25,7 +25,7 @@ const ran = (node: ReturnType<typeof FakeNode.make>) => sent(node).reduce((a, b)
 const echo = (cache?: Fn.Cache<bigint, Fn.Failure<never>>) =>
   Fn.view<[value: bigint]>()("echo", {
     inputs: [Abi.uint256],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
     ...(cache !== undefined && { cache }),
   });
 

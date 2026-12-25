@@ -96,18 +96,16 @@ const heightOf = (chainId: number) =>
 Read it from the environment as a secret, and give it as it is. See
 [the `url` of `Transport.http`](/reference/transport/http/#url).
 
-```ts {8-9}
-import { Config, Effect, Layer } from "effect";
+```ts {7}
+import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 
-const Chains = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.chains([mainnet.pipe(Transport.http(url)), base]);
-  }),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Chains = Transport.chains([
+  mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")),
+  base,
+]).pipe(Layer.provide(FetchHttpClient.layer));
 // Layer<Transport.Chains, ConfigError>
 ```
 
@@ -377,6 +375,7 @@ their types, it never throws.
 | `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has 1, 8453` |
 | `Transport.http` was given a URL that is absent | `Transport.http was given no URL for chain 1. Give one, or leave Transport.http out: a chain with no transport is read at its public URL.` |
 | `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for chain 1: it starts with https://, or http://` |
+| the variable of [`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv) is not set | `Transport.httpFromEnv has no URL for chain 1: the variable RPC_URL is not set, or is empty` |
 | a chain was given no transport, and has no URL in `rpc.http` | `Chain 10 has no transport and no public URL: give it one, as in chain.pipe(Transport.http(url))` |
 
 ## Behavior
@@ -399,6 +398,8 @@ their types, it never throws.
   per chain, shared by every part of the program on that chain.
 - **What the transports need is taken where the layer is provided.** The `HttpClient` of the
   transports is the one `Transport.chains` was built with.
+- **A URL is checked where its chain is first used.** A wrong one, or a variable of the environment
+  that is not set, fails what is on that chain with `TransportUnknownChain`. The other chains answer.
 
 ## Errors
 

@@ -25,14 +25,13 @@ export const page = (token: Account, feed: Account, me: Account) =>
     Feed(feed).latestAnswer(), // kept a minute
   ]);
 ```
-```ts title="contracts.ts" {8}
+```ts title="contracts.ts" {7}
 import { Abi, Contract, Fn } from "@ethect/core";
 
 // A Chainlink price feed. A price a minute old is fine for this page.
 export const Feed = Contract.make({
-  latestAnswer: Fn.view()("latestAnswer", {
-    inputs: [],
-    output: Abi.int256,
+  latestAnswer: Fn.view("latestAnswer", {
+    outputs: Abi.int256,
     cache: { timeToLive: "1 minute" },
   }),
 });

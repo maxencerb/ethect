@@ -133,7 +133,7 @@ describe("Call.suffix", () => {
 
   it.effect("so is one through the factory: its address would be another one", () =>
     Effect.gen(function* () {
-      const deployment = Deploy.make()("0x6001", { inputs: [Abi.uint256] })(5n).pipe(
+      const deployment = Deploy.make("0x6001", { inputs: [Abi.uint256] })(5n).pipe(
         Deploy.deterministic(Hash.keccak256Utf8("v1")),
       );
       const suffixed = deployment.pipe(Call.suffix(BASEAPP));

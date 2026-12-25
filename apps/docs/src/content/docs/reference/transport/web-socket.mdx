@@ -120,22 +120,7 @@ its host. A node that repeats the key alone still shows the key of a plain one.
 | the reason a node gave when it closed the connection | with the host, where the node repeats the URL or its path | with `<redacted>`, where the node repeats the URL or a part of it |
 | the message of the node's own error | the same | the same |
 
-```ts {7-12}
-import { Config, Effect, Layer } from "effect";
-import { Socket } from "effect/socket";
-import { Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
-
-const WebSocket = Layer.unwrap(
-  // a Redacted<string>, read from the environment
-  Effect.map(Config.Redacted("RPC_WS_URL"), (url) =>
-    Transport.layer(
-      mainnet.pipe(Transport.webSocket(url, { keepAlive: "20 seconds" })),
-    ),
-  ),
-).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
-// Layer<Transport | Subscriptions, ConfigError | Transport.UnknownChain>
-```
+[`webSocketFromEnv`](#websocketfromenv) reads it from the environment.
 
 This holds for the failures of calls and of subscriptions, read with `subscribe` or with
 [`opened`](/reference/transport/#opened). The `message` of a socket failure never names the
@@ -171,6 +156,26 @@ const WebSocket = Transport.layer(anvil.pipe(node)).pipe(
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 ```
+
+## webSocketFromEnv
+
+`(name: string, options?: Transport.SocketOptions) => Transport.Connector<WebSocketConstructor, Transport | Subscriptions>`
+
+`Transport.webSocket` to the URL in a variable of the environment.
+
+```ts {7}
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const WebSocket = Transport.layer(
+  mainnet.pipe(Transport.webSocketFromEnv("RPC_WS_URL")),
+).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
+```
+
+The variable is read, and one that is missing or wrong is named, as with
+[`Transport.httpFromEnv`](/reference/transport/http/#httpfromenv).
 
 ## Behavior
 

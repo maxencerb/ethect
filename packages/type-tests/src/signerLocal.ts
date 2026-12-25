@@ -12,7 +12,7 @@ import {
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
-import { Config, Effect, Layer, type Redacted } from "effect";
+import { Effect, Layer, type Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
@@ -25,8 +25,8 @@ expectType<Same<TypedData.TypedData, Signer.TypedData>>();
 
 // --- a key from the environment --------------------------------------------------------------
 // a key is read as a secret and given as it is: the layer fails on a value that is no key
-const Script = Layer.unwrap(Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey));
-expectType<Same<Layer.Error<typeof Script>, Signer.Error | Config.ConfigError>>();
+const Script = Signer.privateKeyFromEnv("PRIVATE_KEY");
+expectType<Same<Layer.Error<typeof Script>, Signer.Error>>();
 // it signs messages, it sends, it signs authorizations, and any 32 bytes
 type Local = Signer.Signer | Signer.Sender | Signer.Authorizer | Signer.Digests;
 expectType<Same<Layer.Success<typeof Script>, Local>>();

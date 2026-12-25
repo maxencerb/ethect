@@ -388,10 +388,10 @@ anvil("a gateway that is hostile", (it) => {
 });
 
 anvil("a contract that asks for what it may not", (it) => {
-  const configure = Fn.nonpayable()("configure", {
+  const configure = Fn.nonpayable("configure", {
     inputs: [Abi.array(Abi.string), Abi.uint256, Abi.address, Abi.bool],
   });
-  const resolve = Fn.view()("resolveWithGateways", {
+  const resolve = Fn.view("resolveWithGateways", {
     inputs: [Abi.bytes, Abi.bytes, Abi.array(Abi.string)],
     outputs: { result: Abi.bytes, resolver: Abi.address },
   });
@@ -442,10 +442,10 @@ anvil("a contract that asks for what it may not", (it) => {
 });
 
 anvil("a Call.all with a contract that is hostile", (it) => {
-  const lie = Fn.nonpayable()("configure", {
+  const lie = Fn.nonpayable("configure", {
     inputs: [Abi.array(Abi.string), Abi.uint256, Abi.address, Abi.bool],
   });
-  const resolve = Fn.view()("resolveWithGateways", {
+  const resolve = Fn.view("resolveWithGateways", {
     inputs: [Abi.bytes, Abi.bytes, Abi.array(Abi.string)],
     outputs: { result: Abi.bytes, resolver: Abi.address },
   });

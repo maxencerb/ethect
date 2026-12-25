@@ -79,9 +79,12 @@ export const webSocket = (
 ): Connector<Socket.WebSocketConstructor, Transport | Subscriptions> =>
   connector(url, layer(url, options), options?.timeout);
 
+/** How the URLs of this transport start. */
+export const schemes = "wss://, or ws://";
+
 const connector = located({
   verb: "Transport.webSocket",
-  schemes: "wss://, or ws://",
+  schemes,
   // no chain has a public URL of a WebSocket that is used for it
   instead: () => "use Transport.http",
 });

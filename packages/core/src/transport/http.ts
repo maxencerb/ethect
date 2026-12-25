@@ -299,9 +299,12 @@ export const layer = (
 export const http = (url: Url | URL, options: Options = {}): Connector<HttpClient.HttpClient> =>
   connector(url, layer(url, options), options.timeout);
 
+/** How the URLs of this transport start. */
+export const schemes = "https://, or http://";
+
 const connector = located({
   verb: "Transport.http",
-  schemes: "https://, or http://",
+  schemes,
   instead: (chain) =>
     chain.rpc.http.length === 0
       ? undefined

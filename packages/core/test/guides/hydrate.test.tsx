@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   BigDecimal,
-  Config,
   ConfigProvider,
   Effect,
   Fiber,
@@ -88,12 +87,7 @@ const accountIn = (url: string) =>
 
 // --- `render.tsx` ------------------------------------------------------------------------------
 
-const Node = Layer.unwrap(
-  Effect.gen(function* () {
-    const url = yield* Config.Redacted("MAINNET_RPC_URL");
-    return Transport.layer(mainnet.pipe(Transport.http(url)));
-  }),
-);
+const Node = Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL")));
 
 const page = (url: string) =>
   Effect.gen(function* () {

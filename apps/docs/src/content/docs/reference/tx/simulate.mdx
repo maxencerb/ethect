@@ -54,7 +54,7 @@ export const Vault = Contract.extend(
 );
 
 // Not a standard: WETH takes ether with `deposit()`.
-export const wrap = Fn.payable()("deposit", { inputs: [] });
+export const wrap = Fn.payable("deposit");
 ```
 
 The simulation says what sending would do. Here the user has to hold the 100 USDC, or it

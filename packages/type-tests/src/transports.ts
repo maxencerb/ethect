@@ -20,6 +20,8 @@ type Pushing = Transport.Transport | Transport.Subscriptions;
 const http = Transport.http("http://localhost:8545");
 const batched = Transport.http("http://localhost:8545", { batch: { maxSize: 10 } });
 const webSocket = Transport.webSocket("ws://localhost:8545");
+const httpFromEnv = Transport.httpFromEnv("RPC_URL", { batch: { maxSize: 10 } });
+const webSocketFromEnv = Transport.webSocketFromEnv("RPC_WS_URL");
 const ipc = Transport.ipc();
 declare const provider: Eip1193.Provider;
 const wallet = Transport.eip1193(provider);
@@ -28,6 +30,9 @@ const wallet = Transport.eip1193(provider);
 expectType<Same<typeof http, Transport.Connector<HttpClient.HttpClient>>>();
 expectType<Same<typeof batched, typeof http>>();
 expectType<Same<typeof webSocket, Transport.Connector<Socket.WebSocketConstructor, Pushing>>>();
+// a URL read from the environment changes nothing of it
+expectType<Same<typeof httpFromEnv, typeof http>>();
+expectType<Same<typeof webSocketFromEnv, typeof webSocket>>();
 expectType<Same<typeof ipc, Transport.Connector<Socket.Socket, Pushing>>>();
 expectType<Same<typeof wallet, Transport.Connector<never, Pushing>>>();
 // a wallet is on the chain its user chose: its provider alone is a layer, with the reader, or

@@ -6,7 +6,7 @@ import { type Context, Data, type Duration, type Effect, type Stream } from "eff
 import type * as Abi from "../abi/Abi.ts";
 import { effectOf } from "../abi/codec/parameters.ts";
 import type { AbiError } from "../errors/AbiError.ts";
-import type { ErrorOf, IndexedOf, Solidity, TypeOf } from "../internal/abi.ts";
+import type { ErrorOf, IndexedOf, Solidity } from "../internal/abi.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -64,6 +64,13 @@ export type Of<E> =
 
 /** The value of a field, from its type. */
 type ValueOf<T> = T extends Abi.Type<infer V, any> ? V : never;
+
+/**
+ * What an event of these fields holds. `as K` has it read from the definition and from nothing
+ * else: as an entry of `Contract.make({ … })`, an event with no fields holds nothing, and not
+ * whatever any event holds.
+ */
+type FieldsOf<F> = { readonly [K in keyof F as K]: ValueOf<F[K]> } & {};
 
 /**
  * What a filter of these events fails with beside an `AbiError` and a transport's error: the
@@ -153,28 +160,32 @@ export const Source: Context.Reference<Source> = source;
 /**
  * An event: a class whose instances are its decoded logs.
  *
+ * An event with no fields is its name: `class Ping extends Ev.make("Ping") {}`.
+ *
  * An instance is the fields and the `log` it comes from. `new` checks
  * nothing, so an instance built from a decoded log cannot throw. The class
  * says what a node knows the event by: its `signature` and its `topic`. Its
  * `indexed` holds the types of the fields stored in topics, which a filter
  * encodes its values with.
  */
-export const make = <const Name extends string, const F extends Abi.Fields>(
+export const make = <const Name extends string, const F extends Abi.Fields = {}>(
   name: Name,
-  fields: F & Solidity<F>,
-): (new (value: TypeOf<F> & Emitted) => TypeOf<F> & Emitted & { readonly _tag: Name }) & {
+  fields?: F & Solidity<F>,
+): (new (value: FieldsOf<F> & Emitted) => FieldsOf<F> & Emitted & { readonly _tag: Name }) & {
   /** `Transfer(address,address,uint256)` */
   readonly signature: string;
   /** The hash of the signature: the first topic of its logs. */
   readonly topic: Hash.Hash;
   readonly indexed: IndexedOf<F>;
 } => {
-  const definition = Internal.define(name, fields);
+  const definition = Internal.define(name, fields ?? {});
   return class extends Data.TaggedClass(name)<{ readonly [field: string]: unknown }> {
     static readonly [Internal.TypeId] = definition;
     static readonly signature = definition.signature;
-    static readonly topic = definition.topic;
     static readonly indexed = named(definition.indexed.names, definition.indexed.types);
+    static get topic() {
+      return definition.topic;
+    }
   } as never;
 };
 

@@ -147,7 +147,7 @@ import { anvil } from "@ethect/core/chains";
 // Wrapped ether is an ERC-20 token with one more function: `deposit() payable`.
 const Weth = Contract.extend(Erc20, {
   // the first `()` is for the names of the parameters: `deposit` has none
-  deposit: Fn.payable()("deposit", { inputs: [] }),
+  deposit: Fn.payable("deposit"),
 });
 const weth = Weth(
   Address.makeUnsafe("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"),

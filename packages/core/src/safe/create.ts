@@ -34,7 +34,7 @@ import type * as Safe from "./Safe.ts";
 const Factory = Contracts.make({
   createProxyWithNonce: Fn.nonpayable<[singleton: _, initializer: _, salt: _]>()(
     "createProxyWithNonce",
-    { inputs: [address, bytes, uint256], output: address },
+    { inputs: [address, bytes, uint256], outputs: address },
   ),
 });
 const setupToL2 = Fn.nonpayable<[singleton: _]>()("setupToL2", { inputs: [address] });

@@ -132,6 +132,13 @@ describe("types", () => {
     expectTypeOf(Transport.webSocket("ws://localhost:8545")).toEqualTypeOf<
       Transport.Connector<Socket.WebSocketConstructor, Pushing>
     >();
+    // a URL read from the environment changes nothing of it
+    expectTypeOf(Transport.httpFromEnv("RPC_URL")).toEqualTypeOf<
+      Transport.Connector<HttpClient.HttpClient>
+    >();
+    expectTypeOf(Transport.webSocketFromEnv("RPC_WS_URL")).toEqualTypeOf<
+      Transport.Connector<Socket.WebSocketConstructor, Pushing>
+    >();
     expectTypeOf(Transport.ipc()).toEqualTypeOf<Transport.Connector<Socket.Socket, Pushing>>();
     // given a chain, it is the layer of that chain, with the reader
     expectTypeOf(

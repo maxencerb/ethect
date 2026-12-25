@@ -20,65 +20,64 @@ import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 
 /** The withdrawal was finalised before. */
-export class AlreadyFinalized extends Err.make("OptimismPortal_AlreadyFinalized", {}) {}
+export class AlreadyFinalized extends Err.make("OptimismPortal_AlreadyFinalized") {}
 
 /** The address called is one the portal refuses: its own, or the one of its ether. */
-export class BadTarget extends Err.make("OptimismPortal_BadTarget", {}) {}
+export class BadTarget extends Err.make("OptimismPortal_BadTarget") {}
 
 /** The data of a deposit is past 120,000 bytes. */
-export class CalldataTooLarge extends Err.make("OptimismPortal_CalldataTooLarge", {}) {}
+export class CalldataTooLarge extends Err.make("OptimismPortal_CalldataTooLarge") {}
 
 /** The portal is paused: nothing is proved nor finalised until it is not. */
-export class CallPaused extends Err.make("OptimismPortal_CallPaused", {}) {}
+export class CallPaused extends Err.make("OptimismPortal_CallPaused") {}
 
 /**
  * The target is an account with delegated code that refused the call: it can be finalised again.
  */
 export class DelegatedTargetCallFailed extends Err.make(
   "OptimismPortal_DelegatedTargetCallFailed",
-  {},
 ) {}
 
 /** The gas bought for a deposit is less than its data needs: 21,000, and 40 per byte. */
-export class GasLimitTooLow extends Err.make("OptimismPortal_GasLimitTooLow", {}) {}
+export class GasLimitTooLow extends Err.make("OptimismPortal_GasLimitTooLow") {}
 
 /** The game is not one the portal takes: blacklisted, retired, or of another factory. */
-export class ImproperDisputeGame extends Err.make("OptimismPortal_ImproperDisputeGame", {}) {}
+export class ImproperDisputeGame extends Err.make("OptimismPortal_ImproperDisputeGame") {}
 
 /**
  * The game is of a type that was not trusted when it was created, or its claim was proved false.
  */
-export class InvalidDisputeGame extends Err.make("OptimismPortal_InvalidDisputeGame", {}) {}
+export class InvalidDisputeGame extends Err.make("OptimismPortal_InvalidDisputeGame") {}
 
 /** The withdrawal is not in the state of the L2 the game is about. */
-export class InvalidMerkleProof extends Err.make("OptimismPortal_InvalidMerkleProof", {}) {}
+export class InvalidMerkleProof extends Err.make("OptimismPortal_InvalidMerkleProof") {}
 
 /** The state given is not the one the game claims. */
-export class InvalidOutputRootProof extends Err.make("OptimismPortal_InvalidOutputRootProof", {}) {}
+export class InvalidOutputRootProof extends Err.make("OptimismPortal_InvalidOutputRootProof") {}
 
 /** The proof is not later than the game it was made with. */
-export class InvalidProofTimestamp extends Err.make("OptimismPortal_InvalidProofTimestamp", {}) {}
+export class InvalidProofTimestamp extends Err.make("OptimismPortal_InvalidProofTimestamp") {}
 
 /** The game of the proof is not settled yet, or its claim was proved false. */
-export class InvalidRootClaim extends Err.make("OptimismPortal_InvalidRootClaim", {}) {}
+export class InvalidRootClaim extends Err.make("OptimismPortal_InvalidRootClaim") {}
 
 /** The messenger of the L1 refused the message, a token's included: it can be finalised again. */
-export class L1CDMCallFailed extends Err.make("OptimismPortal_L1CDMCallFailed", {}) {}
+export class L1CDMCallFailed extends Err.make("OptimismPortal_L1CDMCallFailed") {}
 
 /** The gas token of the chain is not ether: no ether goes in or out. */
-export class NotAllowedOnCGTMode extends Err.make("OptimismPortal_NotAllowedOnCGTMode", {}) {}
+export class NotAllowedOnCGTMode extends Err.make("OptimismPortal_NotAllowedOnCGTMode") {}
 
 /**
  * The deposits of this block of the L1 buy more gas than the portal sells in one, 20,000,000 on
  * most chains: this one alone, or with those before it. A later block may take it.
  */
-export class OutOfGas extends Err.make("OutOfGas", {}) {}
+export class OutOfGas extends Err.make("OutOfGas") {}
 
 /** The proof is too recent. */
-export class ProofNotOldEnough extends Err.make("OptimismPortal_ProofNotOldEnough", {}) {}
+export class ProofNotOldEnough extends Err.make("OptimismPortal_ProofNotOldEnough") {}
 
 /** Nobody proved the withdrawal, or not the account that was named. */
-export class Unproven extends Err.make("OptimismPortal_Unproven", {}) {}
+export class Unproven extends Err.make("OptimismPortal_Unproven") {}
 
 const depositErrors = [
   BadTarget,
@@ -177,17 +176,17 @@ export const checkWithdrawal = Fn.view<[withdrawalHash: _, proofSubmitter: _]>()
 
 export const finalizedWithdrawals = Fn.view<[withdrawalHash: _]>()("finalizedWithdrawals", {
   inputs: [bytes32],
-  output: bool,
+  outputs: bool,
 });
 
 export const numProofSubmitters = Fn.view<[withdrawalHash: _]>()("numProofSubmitters", {
   inputs: [bytes32],
-  output: uint256,
+  outputs: uint256,
 });
 
 export const proofSubmitters = Fn.view<[withdrawalHash: _, index: _]>()("proofSubmitters", {
   inputs: [bytes32, uint256],
-  output: address,
+  outputs: address,
 });
 
 /** The proof an account made: the game, and when, in Unix seconds. Zeros when it made none. */
@@ -197,28 +196,25 @@ export const provenWithdrawals = Fn.view<[withdrawalHash: _, proofSubmitter: _]>
 );
 
 /** How long after a proof its withdrawal can be finalised, in seconds. */
-export const proofMaturityDelaySeconds = Fn.view()("proofMaturityDelaySeconds", {
-  inputs: [],
-  output: uint256,
+export const proofMaturityDelaySeconds = Fn.view("proofMaturityDelaySeconds", {
+  outputs: uint256,
 });
 
 /** How long after a game is resolved a withdrawal can be finalised with it, in seconds. */
-export const disputeGameFinalityDelaySeconds = Fn.view()("disputeGameFinalityDelaySeconds", {
-  inputs: [],
-  output: uint256,
+export const disputeGameFinalityDelaySeconds = Fn.view("disputeGameFinalityDelaySeconds", {
+  outputs: uint256,
 });
 
-export const paused = Fn.view()("paused", { inputs: [], output: bool });
+export const paused = Fn.view("paused", { outputs: bool });
 
-export const disputeGameFactory = Fn.view()("disputeGameFactory", { inputs: [], output: address });
+export const disputeGameFactory = Fn.view("disputeGameFactory", { outputs: address });
 
 /** The contract that says which games are trusted. The portals before version 4 have none. */
-export const anchorStateRegistry = Fn.view()("anchorStateRegistry", {
-  inputs: [],
-  output: address,
+export const anchorStateRegistry = Fn.view("anchorStateRegistry", {
+  outputs: address,
 });
 
-export const systemConfig = Fn.view()("systemConfig", { inputs: [], output: address });
+export const systemConfig = Fn.view("systemConfig", { outputs: address });
 
 /** A deposit went in. `opaqueData` is its value, its gas and its data, packed. */
 export const TransactionDeposited = Ev.make("TransactionDeposited", {

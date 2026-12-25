@@ -9,7 +9,7 @@ ENS through its Universal Resolver, on the chain of the transport it is given.
 
 ## Usage
 
-```ts {9-12}
+```ts {8-10}
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
@@ -86,20 +86,19 @@ const App = Ens.layer().pipe(
 
 Read the URL as a secret. It is then in no failure, log or span, and no gateway is told it.
 
-```ts {8-11}
-import { Config, Effect, Layer } from "effect";
+```ts {7-11}
+import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
-const Names = Layer.unwrap(
-  Effect.map(Config.Redacted("MAINNET_RPC_URL"), (url) =>
-    Ens.layer().pipe(
-      Layer.provide(Transport.layer(mainnet.pipe(Transport.http(url)))),
-    ),
+const Names = Ens.layer().pipe(
+  Layer.provide(
+    Transport.layer(mainnet.pipe(Transport.httpFromEnv("MAINNET_RPC_URL"))),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+  Layer.provide(FetchHttpClient.layer),
+);
 ```
 
 ### Only the servers you name

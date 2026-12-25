@@ -10,8 +10,7 @@ import { address } from "../abi/types/hex.ts";
 import * as Contract from "../contract/Contract.ts";
 import * as Fn from "../contract/Fn.ts";
 
-const says = <const Name extends string>(name: Name) =>
-  Fn.view()(name, { inputs: [], output: address });
+const says = <const Name extends string>(name: Name) => Fn.view(name, { outputs: address });
 
 /** The token it stands for on the other chain. It never changes: asked once, and kept for good. */
 export const remoteToken = Fn.firstOf([says("remoteToken"), says("l1Token")], {

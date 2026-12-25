@@ -6,6 +6,7 @@
  *
  * ```text
  * one node             Transport.http(url), webSocket(url), ipc(), eip1193(provider)
+ * by the environment   Transport.httpFromEnv("RPC_URL"), webSocketFromEnv("RPC_WS_URL")
  * several, as one      Transport.fallback([…]), weighted([…]), custom([…], route)
  * one of your own      Transport.fromLayer(layer)
  * around its requests  Transport.wrap({ init, request }), Transport.measured
@@ -49,6 +50,7 @@ export {
 } from "./chains.ts";
 export { fromLayer } from "./connector.ts";
 export { custom } from "./custom.ts";
+export { httpFromEnv, webSocketFromEnv } from "./env.ts";
 export { fallback } from "./fallback.ts";
 export { eip1193 } from "./provider.ts";
 export { http } from "./http.ts";

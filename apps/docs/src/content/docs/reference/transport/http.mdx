@@ -68,25 +68,22 @@ own beside it: it [checks the chain of the node](/reference/transport/layer/). S
 
 ### A URL with a key in it
 
-A provider's URL often has an API key in it. Read it from the environment as a secret, and
-give it as it is: the transport never writes it.
+A provider's URL often has an API key in it. [`httpFromEnv`](#httpfromenv) reads it from the
+environment as a secret: a failure names the variable, and nothing writes the URL.
 
-```ts {7-9}
-import { Config, Effect, Layer } from "effect";
+```ts {7}
+import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 
-const Http = Layer.unwrap(
-  // a Redacted<string>: printing it gives "<redacted>"
-  Effect.map(Config.Redacted("RPC_URL"), (url) =>
-    Transport.layer(mainnet.pipe(Transport.http(url))),
-  ),
+const Http = Transport.layer(
+  mainnet.pipe(Transport.httpFromEnv("RPC_URL")),
 ).pipe(Layer.provide(FetchHttpClient.layer));
-// Layer<Transport, ConfigError | Transport.UnknownChain>
+// a failure says: The HTTP request to <redacted:RPC_URL> failed: …
 ```
 
-A failure then names the URL `<redacted>`. See [`url`](#url) for all that changes.
+See [`url`](#url) for all that a secret URL changes.
 
 ### Headers and authentication
 
@@ -264,6 +261,36 @@ a long first call does not make it late.
 
 In a batch, a call waits for the whole answer. Beside a trace of a minute, the other calls of its
 batch run out of their own time.
+
+## httpFromEnv
+
+`(name: string, options?: Transport.HttpOptions) => Transport.Connector<HttpClient>`
+
+`Transport.http` to the URL in a variable of the environment. The variable is read through
+Effect's `Config` when the layer is built, so a `ConfigProvider` of the program answers too.
+
+```ts {8}
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+).pipe(Layer.provide(FetchHttpClient.layer));
+```
+
+The URL is a secret, named `<redacted:RPC_URL>`. A variable that is not set, or that holds no
+URL, is a chain with no node:
+
+```txt
+TransportUnknownChain: Transport.httpFromEnv has no URL for chain 1: the variable RPC_URL is not set, or is empty
+```
+
+[`Transport.layer`](/reference/transport/layer/) fails with it as it is built. With
+[`Transport.chains`](/reference/transport/chains/), the chain fails where it is first used, and
+the other chains answer. The message never holds what is in the variable.
 
 ## Behavior
 
