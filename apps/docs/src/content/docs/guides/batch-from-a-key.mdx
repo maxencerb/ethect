@@ -130,7 +130,7 @@ await Delegation.revoke.pipe(Effect.provide(App), Effect.runPromise);
 ```
 
 - **It does not save a leaked key.** Whoever has the key can delegate again.
-- **One transaction waits at a time**, on most nodes. For many at once, [use another key](/guides/nonces/#an-account-that-delegates).
+- **One transaction waits at a time**, on most nodes. For many at once, [use another key](/guides/nonces/#more-at-once).
 - **The account has code now.** Some contracts refuse it for that.
 
 ## Run it
