@@ -1458,7 +1458,7 @@ export const guides = {
         demo: {
           api: "Tx.send(call, { capabilities })",
           moves: [
-            ["Wallet", "100 USDC + sponsor", "Payment", "Asked"],
+            ["Wallet", "40 USDC + sponsor", "Payment", "Asked"],
             ["Server", "Who pays the gas?", "Sponsor", "You"],
             ["Server", "Sign that you pay", "Sponsor", "Signed"],
             ["Wallet", "Confirm", "Payment", "Paid"],
@@ -1477,11 +1477,7 @@ export const guides = {
             "Once the gas is known, the paymaster signs that it pays.",
             "pm_getPaymasterData",
           ],
-          [
-            "Wallet",
-            "The person confirms. They pay 100 USDC, and no fee.",
-            "wallet_getCallsStatus",
-          ],
+          ["Wallet", "The person confirms. They pay 40 USDC, and no fee.", "wallet_getCallsStatus"],
         ],
       },
       {
@@ -1490,10 +1486,10 @@ export const guides = {
         demo: {
           api: "SmartAccount.sponsored → Tx.send",
           moves: [
-            ["pack", "transfer 100", "Operation", "1 call"],
+            ["pack", "transfer 40", "Operation", "1 call"],
             ["Paymaster", "Sign that you pay", "Sponsor", "Signed"],
             ["sign", "finger or face", "Operation", "Signed"],
-            ["Bundler", "Send the operation", "Payment", "100 USDC"],
+            ["Bundler", "Send the operation", "Payment", "40 USDC"],
           ],
         },
         names: ["Call", "Sponsor", "Owner", "Send"],
@@ -1509,7 +1505,7 @@ export const guides = {
         summary:
           "The wallet takes no paymaster and the account has no ETH: the page says it first.",
         demo: {
-          api: "way(payment, me)",
+          api: "way(me)",
           moves: [
             ["Wallet", "Capabilities?", "Paymaster", "None", true],
             ["Node", "Estimate the gas", "Needed", "0.00002 ETH"],

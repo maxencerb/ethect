@@ -118,8 +118,12 @@ export const served = Effect.gen(function* () {
   return { origin, asked, routes };
 });
 
-/** Files of a page, whose `base` is read from the anvil of the test. */
-export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
+/** Files of a page, whose `base` is read from the anvil of the test, and what a test changes in them. */
+export const edited = <Guide>(
+  edit: (code: string) => string,
+  page: string,
+  ...names: ReadonlyArray<string>
+) =>
   Effect.gen(function* () {
     const { httpUrl } = yield* AnvilNode.AnvilNode;
     return yield* programs<Guide>(
@@ -128,5 +132,11 @@ export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
       `import * as Chain from "../../../src/chain/Chain.ts";
      import { base as real } from "../../../src/chains.ts";
      export const base = Chain.make({ ...real, rpc: { http: [${JSON.stringify(httpUrl)}] } });`,
+      {},
+      edit,
     );
   });
+
+/** The same, as they are. */
+export const guide = <Guide>(page: string, ...names: ReadonlyArray<string>) =>
+  edited<Guide>((code) => code, page, ...names);
