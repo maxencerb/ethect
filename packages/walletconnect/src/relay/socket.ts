@@ -21,6 +21,8 @@
  *                                       socket is dead, and a new one is opened
  * the machine slept, the network is     a new socket at once: the one there is may be dead, and
  * back                                  say nothing
+ * the browser stops the page            the socket closes first, or the relay would go on giving
+ *                                       messages to a page that reads none
  * ```
  *
  * A call fails for certain only when it never went out: the socket that takes a message and the
@@ -119,6 +121,8 @@ export const make = (
     const calls = new Map<string, Call>();
     let closed = false;
     let link: Link | undefined;
+    /** The socket of the platform, the last one that was made. */
+    let platform: Socket.WebSocketLike | undefined;
     /** The one that was opened last, once it is lost too. */
     let latest: Link | undefined;
     const hasServed = () => latest?.served === true;
@@ -437,7 +441,10 @@ export const make = (
     const connection = Effect.gen(function* () {
       const url = yield* Effect.mapError(dial, (error): Ending => ({ error }));
       const socket = yield* Socket.makeWebSocket(url).pipe(
-        Effect.provideService(Socket.WebSocketConstructor, makeSocket),
+        Effect.provideService(
+          Socket.WebSocketConstructor,
+          (...at) => (platform = makeSocket(...at)),
+        ),
       );
       const writer = yield* socket.writer;
       const reader = yield* Effect.mapError(socket.reader, ending);
@@ -510,7 +517,13 @@ export const make = (
      * Open when another connection is to take the place of the one there is, or of the wait for it.
      */
     const anew = Latch.makeUnsafe(false);
+    const awake = Latch.makeUnsafe(true);
     yield* Waking.listen({
+      asleep: () => {
+        awake.closeUnsafe();
+        platform?.close();
+      },
+      awake: () => awake.openUnsafe(),
       online: () => anew.openUnsafe(),
       inFront: () => {
         if (link === undefined || wasAway(clock.currentTimeMillisUnsafe())) anew.openUnsafe();
@@ -521,6 +534,7 @@ export const make = (
       let misses = 0;
       while (true) {
         yield* busy.await;
+        yield* awake.await;
         anew.closeUnsafe();
         latest = undefined;
         const since = yield* Clock.currentTimeMillis;

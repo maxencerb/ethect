@@ -6,6 +6,7 @@ import { Relay } from "../../src/relay.ts";
 import { store } from "../harness/app.ts";
 import { drowsy } from "../harness/clock.ts";
 import * as LiveRelay from "../harness/liveRelay.ts";
+import * as Page from "../harness/page.ts";
 
 const topic = "0a".repeat(32);
 const other = "0b".repeat(32);
@@ -55,31 +56,6 @@ const listening = (relay: Relay.Relay["Service"], name = topic) =>
     yield* relay.subscribe(name, ({ message }) => Effect.sync(() => void heard.push(message)));
     return heard;
   });
-
-/** The page a program is in, for one that has none: it is in front, or not, and has a network. */
-const visible = (state: "visible" | "hidden") =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const network = new EventTarget();
-      const page = Object.assign(new EventTarget(), {
-        state,
-        online: () => network.dispatchEvent(new Event("online")),
-      });
-      Object.defineProperty(page, "visibilityState", { get: () => page.state });
-      Object.assign(globalThis, {
-        document: page,
-        addEventListener: network.addEventListener.bind(network),
-        removeEventListener: network.removeEventListener.bind(network),
-      });
-      return page;
-    }),
-    () =>
-      Effect.sync(() => {
-        for (const name of ["document", "addEventListener", "removeEventListener"]) {
-          Reflect.deleteProperty(globalThis, name);
-        }
-      }),
-  );
 
 describe("a relay over a WebSocket", () => {
   it.effect("opens no socket before it has something to listen to or to say", () =>
@@ -580,7 +556,8 @@ describe("a machine that was away", () => {
   it.effect("asks first when it is a page that is not in front, whose timers are always late", () =>
     drowsy((sleep) =>
       Effect.gen(function* () {
-        const page = yield* visible("hidden");
+        const page = yield* Page.install;
+        page.state = "hidden";
         const live = yield* LiveRelay.make;
         yield* listening(yield* client(live));
         yield* TestClock.adjust("6 seconds");
@@ -591,11 +568,11 @@ describe("a machine that was away", () => {
         assert.strictEqual(live.dialed.length, 1);
         // in front again a little later: nothing was late, and the socket stays
         page.state = "visible";
-        page.dispatchEvent(new Event("visibilitychange"));
+        page.dispatch("visibilitychange");
         yield* settled;
         assert.strictEqual(live.dialed.length, 1);
         sleep(60_000);
-        page.dispatchEvent(new Event("visibilitychange"));
+        page.dispatch("visibilitychange");
         yield* until(() => live.dialed.length === 2);
       }),
     ),
@@ -632,14 +609,14 @@ describe("a machine that was away", () => {
   it.effect("tries at once when it is awake, after a relay that refused it", () =>
     drowsy((sleep) =>
       Effect.gen(function* () {
-        const page = yield* visible("visible");
+        const page = yield* Page.install;
         const live = yield* LiveRelay.make;
         const relay = yield* client(live);
         live.refusal = "JWT validation error: JWT Token is not yet valid";
         yield* Effect.flip(listening(relay));
         live.refusal = undefined;
         sleep(3_600_000);
-        page.dispatchEvent(new Event("visibilitychange"));
+        page.dispatch("visibilitychange");
         yield* until(() => live.sockets.size === 1);
       }),
     ),
@@ -647,7 +624,7 @@ describe("a machine that was away", () => {
 
   it.effect("tries at once when the network is back", () =>
     Effect.gen(function* () {
-      const page = yield* visible("visible");
+      const page = yield* Page.install;
       const live = yield* LiveRelay.make;
       live.unreachable = true;
       const relay = yield* client(live);
@@ -657,7 +634,7 @@ describe("a machine that was away", () => {
         yield* settled;
       }
       live.unreachable = false;
-      page.online();
+      page.dispatch("online");
       yield* Fiber.join(publishing);
     }),
   );

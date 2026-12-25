@@ -88,7 +88,10 @@ export const acrossTabs = <E, R>(relay: Layer.Layer<Relay, E, R>): Layer.Layer<R
         // The number is of what the tabs say to each other: those of another version of this page
         // are left alone.
         const name = `walletconnect/relay/1/${id.value}`;
-        return yield* overTabs(own, { locks, name, channel: new BroadcastChannel(name) });
+        const channel = yield* Effect.option(Effect.try(() => new BroadcastChannel(name)));
+        return Option.isNone(channel)
+          ? own
+          : yield* overTabs(own, { locks, name, channel: channel.value });
       });
       // At the first call: a visit that connects nothing draws no identity, and joins no tab.
       const all = yield* Effect.cached(

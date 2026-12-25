@@ -1,7 +1,8 @@
 /**
  * What tells a program in a browser that it may have been away: the network is back, or the page is
- * in front again after a time behind, or after the machine slept. A program on a server is told
- * nothing, and never needs it.
+ * in front again after a time behind, or after the machine slept. And that it is about to be: the
+ * browser stops a page nobody looks at, or keeps it whole for when somebody comes back to it.
+ * A program on a server is told nothing, and never needs it.
  */
 import { Effect, type Scope } from "effect";
 
@@ -10,23 +11,32 @@ export const isInFront = (): boolean =>
   (globalThis.document as Document | undefined)?.visibilityState !== "hidden";
 
 /**
- * Runs `online` when the network is back, and `inFront` when the page is, until the scope closes.
+ * Runs `online` when the network is back, and `inFront` when the page is. It runs `asleep` right
+ * before the page is stopped, where nothing that waits would run any more, and `awake` when the
+ * page goes on. Until the scope closes.
  */
 export const listen = (on: {
-  readonly online: () => void;
-  readonly inFront: () => void;
+  readonly online?: () => void;
+  readonly inFront?: () => void;
+  readonly asleep: () => void;
+  readonly awake: () => void;
 }): Effect.Effect<void, never, Scope.Scope> => {
   const seen = () => {
-    if (isInFront()) on.inFront();
+    if (isInFront()) on.inFront?.();
   };
+  const page = globalThis.document as Document | undefined;
   const targets = [
     [globalThis, "online", on.online],
-    [globalThis.document as Document | undefined, "visibilitychange", seen],
+    [page, "visibilitychange", seen],
+    [page, "freeze", on.asleep],
+    [page, "resume", on.awake],
+    [globalThis, "pagehide", on.asleep],
+    [globalThis, "pageshow", on.awake],
   ] as const;
   return Effect.forEach(
     targets,
     ([target, event, listener]) =>
-      typeof target?.addEventListener !== "function"
+      typeof target?.addEventListener !== "function" || listener === undefined
         ? Effect.void
         : Effect.acquireRelease(
             Effect.sync(() => target.addEventListener(event, listener)),
