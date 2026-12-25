@@ -60,6 +60,9 @@ const GWEI = 10n ** 9n;
 const BASE_FEE = GWEI;
 const TIP = GWEI;
 const GAS_LIMIT = 30_000_000n;
+/** The most bytes the code that creates a contract may have (EIP-3860). */
+const MAX_INIT_CODE = 49_152;
+
 /** A transaction the node took. */
 interface Entry {
   readonly hash: Hash.Hash;
@@ -108,6 +111,20 @@ const intrinsicOf = ({
 
 /** The most a transaction may take from its sender. */
 const costOf = ({ value, gas, cap }: Entry) => value + gas * cap;
+
+const tooLong = (to: Address.Address | null | undefined, data: Hex.Hex = "0x") =>
+  !to && data.length > 2 + 2 * MAX_INIT_CODE;
+
+/** A request that says two things, which a node takes for neither. */
+const contradicts = (request: TransactionRequest.TransactionRequest) => {
+  const { gasPrice, maxFeePerGas, maxPriorityFeePerGas, input, data } = request;
+  if (gasPrice !== undefined && (maxFeePerGas ?? maxPriorityFeePerGas) !== undefined) {
+    return "both gasPrice and (maxFeePerGas or maxPriorityFeePerGas) specified";
+  }
+  return input !== undefined && data !== undefined && input.toLowerCase() !== data.toLowerCase()
+    ? 'both "data" and "input" are set and not equal. Please use "input" to pass transaction call data'
+    : undefined;
+};
 
 /** The three bits of each address and topic, where a reader of the bloom looks for them. */
 const bloomOf = (logs: NonNullable<Outcome["logs"]>): Hex.Hex => {
@@ -339,12 +356,13 @@ export const node = ({
 
   /** Takes a transaction in the pool, or says why not, in the words of a node. */
   const take = (entry: Entry) => {
-    const { from, nonce, gas, cap, tip } = entry;
+    const { from, to, nonce, gas, cap, tip } = entry;
     const at = key(from, nonce);
     const there = pool.get(at);
     if (there?.hash === entry.hash) return refused("already known");
     if (nonce < nonceOf(from)) return refused("nonce too low", -32003);
     if (gas > GAS_LIMIT) return refused("exceeds block gas limit");
+    if (tooLong(to, entry.transaction.input)) return refused("max initcode size exceeded", -32003);
     if (gas < entry.intrinsic) return refused("intrinsic gas too low");
     if (tip > cap) return refused("max priority fee per gas higher than max fee per gas");
     if (cap < BASE_FEE) return refused("max fee per gas less than block base fee", -32003);
@@ -457,6 +475,8 @@ export const node = ({
     if (request.chainId !== undefined && request.chainId !== chainId) {
       return refused(`invalid chain id for signer: have ${request.chainId} want ${chainId}`);
     }
+    const contradiction = contradicts(request);
+    if (contradiction !== undefined) return refused(contradiction, -32602);
     const fields = filled(request, from);
     return Transaction.digest(fields).pipe(
       Effect.catch((error) => refused(error.message, -32602)),
@@ -494,11 +514,22 @@ export const node = ({
   const estimate = (request: TransactionRequest.TransactionRequest) => {
     if (request.authorizationList) return unserved("eip7702");
     if (request.blobVersionedHashes ?? request.blobs) return unserved("eip4844");
-    const { from = Address.zero, gas = 0n } = request;
+    const contradiction = contradicts(request);
+    if (contradiction !== undefined) return refused(contradiction, -32602);
+    const { from = Address.zero } = request;
     const { value, ...call } = filled(request, from);
-    const price = request.maxFeePerGas ?? request.gasPrice ?? 0n;
+    if (tooLong(call.to, call.data)) return refused("max initcode size exceeded", -32003);
     const cost = intrinsicOf(call);
-    return balanceOf(from) < value + (gas > cost ? gas : cost) * price
+    const { gas = cost } = request;
+    if (gas < cost) {
+      return refused(`Out of gas: gas required exceeds allowance: ${gas}`, -32003);
+    }
+    const price = request.maxFeePerGas ?? request.gasPrice ?? 0n;
+    // a call that names no price is run for nothing
+    if (price > 0n && price < BASE_FEE) {
+      return refused("max fee per gas less than block base fee", -32003);
+    }
+    return balanceOf(from) < value + gas * price
       ? refused("insufficient funds for gas * price + value")
       : Effect.succeed(cost);
   };

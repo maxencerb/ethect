@@ -4,6 +4,7 @@ import * as Secp256k1 from "../../src/crypto/Secp256k1.ts";
 import * as Transaction from "../../src/crypto/Transaction.ts";
 import { Eip1193, Hex, Signer, type Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
+import type * as TransactionRequest from "../../src/rpc/shapes/execution/TransactionRequest.ts";
 import * as Refusals from "../../src/signer/refusals.ts";
 import { AnvilNode, MockProvider, TestSigner } from "../../src/testing.ts";
 import * as Leased from "../harness/leased.ts";
@@ -46,6 +47,9 @@ const signed = (fields: Partial<Transaction.Unsigned>): Hex.Hex => {
 const legacy = { type: "legacy", maxFeePerGas: undefined, maxPriorityFeePerGas: undefined };
 
 const SIX_THOUSAND = 6_000n * 10n ** 18n;
+const creation = (bytes: number) =>
+  ({ to: undefined, value: 0n, gas: 5_000_000n, data: `0x${"00".repeat(bytes)}` }) as const;
+
 /** Raw transactions sent one after the other, and what the node says of the last. */
 const cases: Record<string, ReadonlyArray<Partial<Transaction.Unsigned>>> = {
   "a transfer": [{}],
@@ -81,6 +85,22 @@ const cases: Record<string, ReadonlyArray<Partial<Transaction.Unsigned>>> = {
     { value: SIX_THOUSAND, nonce: 1 },
     { value: SIX_THOUSAND },
   ],
+  "more gas than a block has": [{ gas: 30_000_001n }],
+  "the longest code that creates a contract": [creation(49_152)],
+  "a byte more than that": [creation(49_153)],
+};
+
+/** Requests that say something wrong, or nearly: an estimate, and a send by the node. */
+const requests: Record<string, Partial<TransactionRequest.TransactionRequest>> = {
+  "less gas than it costs": { gas: 20_999n },
+  "the gas it costs": { gas: 21_000n },
+  "a fee below the base fee": { maxFeePerGas: 1n, maxPriorityFeePerGas: 1n },
+  "a price below the base fee": { gasPrice: 1n },
+  "both styles of fee": { gasPrice: 3n * GWEI, maxFeePerGas: 3n * GWEI },
+  "a price and a tip": { gasPrice: 3n * GWEI, maxPriorityFeePerGas: 1n },
+  "an input that is not its data": { input: "0x01", data: "0x02" },
+  "its data twice": { input: "0x01", data: "0x01" },
+  "code that is too long": { data: `0x${"00".repeat(49_153)}` },
 };
 
 describe("MockProvider.node, beside anvil", () => {
@@ -111,6 +131,35 @@ describe("MockProvider.node, beside anvil", () => {
           }),
         );
         assert.deepStrictEqual(answers[1], answers[0]);
+      }),
+    );
+  }
+
+  for (const [name, fields] of Object.entries(requests)) {
+    it.live(`says of a request with ${name} what anvil says`, () =>
+      Effect.gen(function* () {
+        const isCreation = name === "code that is too long";
+        const request = { from: alice, ...(!isCreation && { to: bob }), ...fields };
+        const said = <A, E extends { readonly message: string }, R>(
+          asked: Effect.Effect<A, E, R>,
+        ) =>
+          Effect.match(asked, {
+            onSuccess: (value) => ({ value }),
+            onFailure: (error) => ({
+              code: (error as { code?: number }).code,
+              says: error.message,
+            }),
+          });
+        const [anvil, mock] = yield* both(
+          Effect.all([
+            said(Eth.estimateGas(request)),
+            // its hash is one of the node
+            said(Effect.as(Eth.sendTransaction(request), "sent")),
+          ]),
+        );
+        assert.deepStrictEqual(mock[0], anvil[0]);
+        // anvil fills in the gas before it looks at the rest of a send, and has other words for it
+        assert.strictEqual("value" in mock[1], "value" in anvil[1]);
       }),
     );
   }
