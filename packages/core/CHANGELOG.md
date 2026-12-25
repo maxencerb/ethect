@@ -1,5 +1,796 @@
 # @ethect/core
 
+## 0.1.0-alpha.9
+
+### Minor Changes
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A signed operation of a smart account is a `Tx.Pending`: it is stored, sent, waited for and sent again as one value.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `UserOperation.send(entryPoint, signed)`, which gave a hash | `UserOperation.send(yield* UserOperation.pending(signed, { entryPoint, chainId }))`, which gives what `Tx.wait` takes |
+  | `Effect.catchTag("EstimateReverted", …)`, and `UserOperation.Reverted` | `Effect.catchTag("TxReverted", ({ reason }) => …)`: the reason is typed from the calls |
+  | `UserOperation.refused(error)` | `UserOperation.reasonOf(error)` |
+  | `Passkey.credentialSchema` | `Passkey.Credential`, the type and the schema |
+  | `Delegation.of(account)` | `Delegation.get(account)` |
+  | `Delegation.Error` | `Transaction.Error` |
+  | `Effect.forEach(list, Delegation.check)` | `Effect.forEach(list, (each) => Delegation.check(each))` |
+  | `Delegation.simple7702.encode(calls)` could not fail, and `metaMask`, `calibur`, `erc7821(…)` | It fails with `AbiError` for a call the account would not run as written |
+  
+  - **`Tx.toJson` of an operation is longer,** since it holds the operation: 936 characters for a transfer, and 2,326 for a first one with a passkey, where it took 234. A cookie holds 4,096. Who reads the text can send the operation.
+  - **A page that is reloaded** gets `Tx.Dropped` when another operation took the nonce, where it got `Tx.Lost`.
+  - **`Delegation.Skipped`** has the reason `Delegate` too.
+  - **A `Passkey.Passkey` service of your own** needs `pick`.
+  
+  ```ts
+  const pending = yield* UserOperation.pending(signed, { entryPoint: account.entryPoint, chainId });
+  localStorage.setItem("deposit", Tx.toJson(pending));
+  yield* UserOperation.send(pending);
+  yield* Tx.wait(pending);
+  ```
+  
+  **New**
+  
+  - **[`UserOperation.send(lost.pending)`](https://ethect.dev/reference/erc4337/user-operation/)** sends an operation that was lost again. It runs once.
+  - **[`Passkey.pick()`](https://ethect.dev/reference/erc4337/passkey/)** asks a person who comes back which passkey is theirs, and gives its `id`.
+  - **[`Delegation.check(authorization, { delegate })`](https://ethect.dev/reference/delegation/check/)** also says whether the authorization is for the contract you pay for.
+  - **`receipts`** in the status a signer of your own gives saves `Tx.wait` a request.
+  
+  **Repaired**
+  
+  - An operation could be paid twice with two bundlers in a `Transport.fallback`: the first knew nothing of what the second had, and it was called lost. Each one is asked.
+  - An operation in a block was called lost when the bundler had forgotten it and a read failed, or when the machine's clock changed. The chain is asked again.
+  - A batch of `Delegation.batching` sent beside a revoke, or after one, could say `success` with none of its calls run. They take turns, and such a batch is `Tx.Reverted`.
+  - A deployment in a batch was written as a payment to the zero address, and its ether was lost.
+  - A send that was interrupted, as by `Effect.timeout`, blocked the next ones of the account, or had them end as `Tx.Lost`.
+  - `Delegation.batching` sent calls one by one without a word when the node was behind. It asks again twice, and the log says why.
+  - On a chain without EIP-7702, such as Avalanche, or whose node cannot measure the batch, such as Scroll, `Tx.send` of several calls with `Delegation.batching` failed. It sends them one by one, and `batch: "atomic"` fails with `Tx.Unsupported`.
+  - The first batch on a chain takes one round trip less, and `Tx.wait` of an operation one request less.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **`Call.all` takes calls in any shape and answers in that shape, and an answer that is kept is never older than its rule.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Call.keyOf(call)` | `Call.cacheKey(call)` |
+  | `request.state?._tag === "blockNumber"` in a reader of your own | `"BlockNumber"`, and `"Timestamp"`, `"ChainId"`, `"BaseFee"`, `"GasLimit"`, `"Balance"`, `"BlockHash"` |
+  | A `Call.Request` written by hand with a `state` | Its `state` needs `reads` too |
+  | `Erc20.symbol` and `Erc20.name` were kept for good | They are kept for a day, by block |
+  | `Call.caching({ capacity: 200 })` held for `Erc20.decimals`, `symbol`, `name` and `Erc4626.asset` | They keep 10,000. Write `Call.rule(Erc20.decimals, { capacity: 200 })` |
+  | A `Call.Store` held `"0x00…06"` | `"1797422480000:0x00…06"`: when the node was asked, then the bytes |
+  | `{ answer, until }` in what `Call.dehydrate` gives | `{ answer, at, until }` |
+  
+  - **What a store holds already** is read once more from the node. What an older server sent to a page is still taken.
+  - **A rule of a minute** counts from the question to the node. It counted from the answer, so a slow node made it longer.
+  - **To keep a token's name for good:** `Call.caching({ functions: [Call.rule(Erc20.symbol, { timeToLive: "Infinity" })] })`.
+  
+  A reader of your own no longer writes how a value of the chain is read:
+  
+  ```ts
+  Call.reader({
+    call: (request) =>
+      request.state ? request.state.reads.plain(request.state, request.block) : ask(request),
+  });
+  ```
+  
+  **New**
+  
+  - **[`Call.all`](https://ethect.dev/reference/call/all/)** takes lists and records nested as you like, with `mode: "result"` too. `undefined` in the place of a call is given back.
+  
+    ```ts
+    Call.all(
+      tokens.map((token) => ({
+        symbol: Erc20(token).symbol(),
+        units: user && Erc20(token).balanceOf(user),
+      })),
+    );
+    ```
+  
+  - **[`Call.forget(call)`](https://ethect.dev/reference/call/cache/)** drops what a read kept, so the next one asks the node: `yield* Call.forget(token.allowance(me, spender))` after an approval.
+  - **[`Call.caching({ store: KeyValueStore.KeyValueStore })`](https://ethect.dev/reference/call/caching/)** keeps answers across restarts, in a table, a folder or the storage of a browser. A store of your own can have a `remove`, and its `get` can give `null`.
+  - **`Call.Calls`, `Call.Answers`, `Call.Outcomes` and `Call.Failures`** are the types for a function of yours over any calls.
+  
+  **Repaired**
+  
+  - On a server that stops a request when its visitor leaves, like Cloudflare Workers, a cut read of `decimals`, or a cut batch with a `window`, held all later ones.
+  - A read joined the same one on its way over another node of the chain, and failed when that node was down. Readers join over one transport only.
+  - A page that moved its wallet to another chain could be given the `decimals` of the chain it had left.
+  - An answer from a store that lets nothing expire, such as `localStorage`, was given for ever. A store that hung held the read for ever: it has one second.
+  - After a reorg, a read at `{ blockHash, requireCanonical: true }` still said that the block was on the chain: its answer was kept for good.
+  - A page sent on from hydrated answers could be sent with the full time of the rule, in place of what was left.
+  - 400 reads at a block the node had pruned sent 799 requests. They stop after three or four.
+  - A program that gave up a read, with `Effect.timeout`, stayed open for up to 30 seconds. A silent node is also waited for once, where many reads waited twice.
+  - A read that reverts without data says that there may be no such function at that address, or that it ran out of gas in its multicall.
+  - 4,000 reads, each at a block hash, take 0.06 seconds of the program's time where they took 9. A hundred reads in a multicall take a third less.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A payment with Coinbase Wallet goes out on the chain it was asked for, and a blocked popup says what to do.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `if (blocked) show(blocked.open)` on `CoinbaseWallet.blocked` | `if (Option.isSome(blocked)) show(blocked.value.open)` |
+  | A `CoinbaseWallet.Blocked` written by hand | It needs its `message` |
+  
+  The old `if (blocked)` still compiles in places: an `Option` is always there, so it is always true.
+  
+  **New**
+  
+  - **[`message`](https://ethect.dev/reference/coinbase/popup/)** of what `CoinbaseWallet.blocked` gives says why no popup opened, and tells the user to allow popups, or to open the page outside of its frame.
+  
+  **Repaired**
+  
+  - A payment could go out on another chain, when the page or another tab had changed chain before the click that opens the popup, or just before the request.
+  - A payment that was made could end as `Tx.Lost`: the wallet wrote something else beside its hash, or the page was on another chain than the batch.
+  - A payment the wallet was never asked for ended as `Tx.Lost`. It is a `Signer.Error`, and can be sent again.
+  - A request made as the popup closed was lost: a signature ended as a refusal, a payment as `Tx.Lost`. It has a popup of its own.
+  - An extension that blocks the popup made the request fail with a `TypeError`. `CoinbaseWallet.blocked` has it.
+  - A popup gone before it loaded was blamed on the page alone. The message also says that it may have been closed.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A function, an error or a deployment is defined in one call, and what a function returns has one key: `outputs`.**
+  
+  **What breaks**
+  
+  Install `effect` 4.2.2 or later first: it is the version the package asks for.
+  
+  | Before | Now |
+  | --- | --- |
+  | `Fn.view()("totalSupply", { inputs: [], output: Abi.uint256 })` | `Fn.view("totalSupply", { outputs: Abi.uint256 })` |
+  | `Fn.encode(call.data)` | `Fn.encodeCall(call.data)` |
+  | `Fn.decode(Erc20.balanceOf, data)` | `Fn.decodeOutput(Erc20.balanceOf, data)` |
+  | `Fn.is(value)`, `Ev.is(value)`, `Err.is(value)` | `Fn.isFn(value)`, `Ev.isEv(value)`, `Err.isErr(value)` |
+  | `Abi.oneOf(Abi.string, Abi.bytes32)` | `Abi.oneOf([Abi.string, Abi.bytes32])` |
+  | `AbiError.AbiError`, and the entry point `@ethect/core/AbiError` | `Abi.Error`, from `@ethect/core/Abi`. The tag is still `"AbiError"` |
+  | `Err.Class<"TooMuch", { asked: typeof Abi.uint256 }>`, and so for `Err.Instance` | `Err.Class<"TooMuch", { readonly asked: bigint }>` |
+  
+  `output` is gone everywhere, also after names: `Fn.view<[owner: Address.Address]>()("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 })`.
+  
+  A function of yours that builds an error of any class spreads the arguments, since an error with no fields has none:
+  
+  ```ts
+  // before
+  const build = <N extends string, F extends Abi.Fields>(
+    C: Err.Class<N, F>,
+    value: ConstructorParameters<Err.Class<N, F>>[0],
+  ) => new C(value);
+  
+  // now
+  const build = <N extends string, V>(
+    C: Err.Class<N, V>,
+    ...value: ConstructorParameters<Err.Class<N, V>>
+  ) => new C(...value);
+  ```
+  
+  **New**
+  
+  - **[`outputs`](https://ethect.dev/reference/fn/view/)** takes a type, types by name, or a list of types.
+  
+    ```ts
+    Fn.view("totalSupply", { outputs: Abi.uint256 }); // bigint
+    Fn.view("getReserves", { outputs: { reserve0: Abi.uint112, reserve1: Abi.uint112 } }); // { reserve0, reserve1 }
+    Fn.view("getSlot", { outputs: [Abi.uint160, Abi.int24] }); // readonly [bigint, number]
+    ```
+  
+  - **[`Deploy.make(bytecode, { inputs: [Abi.address] })`](https://ethect.dev/reference/deploy/)** defines a deployment in one call. Without arguments, `Deploy.make(bytecode)` is enough.
+  - **[`Err.make("Paused")`](https://ethect.dev/reference/err/make/)** and **[`Ev.make("Ping")`](https://ethect.dev/reference/ev/make/)** define an error and an event with no fields.
+  - **[`Abi.decodeResult`](https://ethect.dev/reference/abi/decode/)** and **[`Abi.encodePackedResult`](https://ethect.dev/reference/abi/encode-packed/)** give a `Result`, for code that is no effect.
+  - **The editor says more.** A call such as `Erc20(usdc).approve(…)` says what it does, a custom error shows its values, and a method names its types.
+  
+  **Repaired**
+  
+  - With two copies of the package in one program, `Erc20(token).transfer("0xnope", 1n)` was encoded as a transfer to the zero address. It is an `AbiError`.
+  - A deployment that reverts without data says what to look at: the creation bytecode, or ether for a constructor that takes none.
+  - A bytecode with a space or a line break at its end, or the object a compiler writes around it, is refused with a message that says so.
+  - `bytes` of 5 kB and more encode in a tenth of the time on Node 26.
+  - The hash of a signature is taken when it is first asked for, so `console.log` of a function shows its `selector` as a getter.
+  - An answer dropped with `Cache.invalidate` on the memory of `Call.cacheOf` could come back, from a read that was on its way.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **`Ens.lookup` reads what a person typed, a name or an address, and the records of a name are written in one transaction.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Ens.address("0x1234")` gave `Option.none()` | `Ens.Error`, reason `InvalidName`, with a message for the person who typed it |
+  | `Ens.address("0xd8da…6045.eth")` gave the account of whoever registered that name | `Ens.Error`, reason `InvalidName`, unless it leads to that very address |
+  | `Ens.avatar` gave `https://ipfs.io/ipfs/…` for `https://my.site/ipfs/…` | It gives the record as its owner wrote it |
+  | A busy gateway, HTTP 429, was "no address" | `Ens.Error`, reason `Gateway`, once each gateway was asked |
+  | An `Ens.Ens` service of your own | It needs `canWrite: () => Effect.succeed(false)` |
+  | An `Ens.Resolver` written by hand | It needs `multicall: true` or `false` |
+  
+  To have every avatar on IPFS go through one gateway, as before: `Ens.layer({ gateways: { ipfs: "https://ipfs.io" } })`.
+  
+  **New**
+  
+  - **[`Ens.lookup(typed)`](https://ethect.dev/reference/ens/lookup/)** gives an address and the name that points to it, from either one. A mistyped address fails with a message for the person, and nothing is asked. `{ chainId: 8453 }` gives those of Base.
+  - **[`records.set`](https://ethect.dev/reference/ens/records/)** writes several records at once, both or none. A text that is `undefined` is left alone, so a form can give all its fields.
+  
+    ```ts
+    const records = yield* Ens.records("alice.eth");
+    yield* Tx.send(records.set({ text: { url, avatar } }));
+    ```
+  
+  - **[`Ens.canWrite("alice.eth", account)`](https://ethect.dev/reference/ens/can-write/)** says whether an account may change the records, before a button is shown.
+  
+  **Repaired**
+  
+  - A record could be written where no lookup reads it, for a name nobody made under one of ENSv2. `Ens.records` fails before anything is sent.
+  - The metadata of an NFT avatar was followed wherever its server redirected, even to an address or a machine of your server's own network. Each redirect is now checked as the first address is (`https`, on a domain name), and five at most are followed.
+  - On a server that stops a request when its visitor leaves, as Cloudflare Workers do, every offchain name stopped resolving after sixteen lookups were cut.
+  - No name with a gateway could be read on Cloudflare Workers, which refuse the way redirects were turned off.
+  - A text of tens of thousands of labels, such as a book pasted in a form, ended the program with a `RangeError`. It is an `Ens.Error`.
+  - The tables that normalise a name are 15.2 kB gzipped, from 20.6. The first plain name, such as `vitalik.eth`, takes 0.1 ms, from 125.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **An indexer saves one value to go on from, and a watch goes on after a node that was away: nothing is missed, and nothing comes twice.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Ev.watch` and `Ev.pages` failed with a `TransportError`, reason `MalformedResponse`, when every block they remember was replaced | They fail with `Ev.Replaced`, tag `"EvReplaced"` |
+  | The error type of `Ev.watch`, `Ev.pages` and `Ev.Source` | It has `Ev.Replaced` too |
+  | An `Ev.Page` made by hand, in a test | It needs `ends` and `replaces` |
+  
+  A program that asked again after every failure went on for ever there, with a table that stayed wrong. Empty the store first:
+  
+  ```ts
+  index.pipe(
+    Effect.tapErrorTag("EvReplaced", () => store.empty),
+    Effect.retry(Schedule.spaced("10 seconds")),
+  );
+  ```
+  
+  **New**
+  
+  - **[`page.ends`](https://ethect.dev/reference/ev/pages/)** is what to save to go on from a page, and `after` takes it back as it is. A program kept the ends of 64 pages itself. What was saved before still goes on.
+  
+    ```ts
+    save({ fromBlock, events, ends }) {
+      this.deposits = [...this.deposits.filter((one) => one.log.blockNumber < fromBlock), ...events];
+      this.ends = ends;
+    }
+    ```
+  
+  - **[`page.replaces`](https://ethect.dev/reference/ev/pages/)** is `true` when a reorg replaced blocks of the pages before: what was saved from `fromBlock` on is wrong.
+  - **[`retry`](https://ethect.dev/reference/ev/watch/)** of `Ev.watch` and `Ev.pages` asks again after a node that was away, and goes on after the last event it gave: `Ev.watch(Deposit, { address: vault, retry: Schedule.spaced("5 seconds") })`.
+  - **[`Block.Retry`](https://ethect.dev/reference/block/)** is the same for `Block.watch`: `Stream.provideService(Block.Retry, Schedule.spaced("5 seconds"))`.
+  
+  **Repaired**
+  
+  - When a node started again as another chain, such as an anvil, a store could hold the events of both. `Ev.watch` gives the old ones again with `log.removed`.
+  - `Ev.watch` missed an event on a node that counts the logs of each transaction from 0. `Ev.logs` and `Ev.pages` gave one twice when the node did.
+  - `Block.watch` skipped blocks when the nodes behind one URL were a few blocks apart.
+  - On a server that stops a request when its visitor leaves, as Cloudflare Workers do, `Block.watch` gave one block and then nothing, and `Tx.wait` never ended.
+  - `Ev.watch` and `Block.watch` over a transport that is read one way and pushes another went silent after a read that failed.
+  - `Ev.pages` waited 60 seconds, or stopped, after a reorg deeper than its pages. It starts again after the first block, or from `fromBlock`.
+
+- [#126](https://github.com/maxencerb/ethect/pull/126) [`ee19653`](https://github.com/maxencerb/ethect/commit/ee196536cfcce0d6498140f8c6482dbae2615384) Thanks [@maxencerb](https://github.com/maxencerb)! - **Ready for the Glamsterdam fork, on mainnet from 26 January 2027: the gas that a signer with a key measures covers the new prices.**
+  
+  Ether that moves leaves a log from then on: an ERC-20 `Transfer`, from one address.
+  
+  ```ts
+  // the ether an account received, also from a contract
+  yield* Ev.logs(Erc20.Transfer, { address: Ev.ether, args: { to: me }, fromBlock });
+  ```
+  
+  **What to look at in your program**
+  
+  | Your program | Since the fork |
+  | --- | --- |
+  | reads `Erc20.Transfer` with no `address` | It gets ether too. For tokens only, before and after: `.filter(({ log }) => log.address !== Ev.ether)` |
+  | sets `gas` itself | It is used as it is, and a new slot costs five times more: the first transfer of a token to somebody no longer fits `gas: 80_000n`. Measure it again |
+  | takes 21,000 for any transfer of ether | To an account that is not there yet, it is 204,600. `Tx.estimate` says which |
+  
+  **New**
+  
+  - **[`Ev.ether`](https://ethect.dev/reference/ev/ether/)** is the address that the logs of ether come from.
+  - **`missedGas`**, an optional field of a [`SmartAccount` of your own](https://ethect.dev/reference/erc4337/smart-account/custom/), is the gas that an estimate leaves out: it is added to the limits.
+  
+  **Repaired**
+  
+  - Several calls sent from a key, and `Tx.simulate` with `eth_simulateV1`, had too little gas for a slot that is filled and emptied again. On a chain that runs the fork they are simulated again with their limits, and one that falls short is doubled. Most calls need one more `eth_simulateV1`. On a block of 200,000,000 gas a call takes 12 more at most, and each call after it two. When the node refuses one of them, the send or the simulation fails with what it says, before anything is signed.
+  - A transaction in which an account of a key takes the code of a contract (`Tx.delegate`, `Delegation.set`, a first batch) is measured with what that code costs since the fork. So is one behind a revoke that is not mined yet, also with an authorization of the account that you signed and gave in `fields`. An authorization that somebody else could use up no longer stands in for the one that is not signed yet.
+  - The same transaction, with much data, was refused with "it left them out" by any node.
+  - A `verificationGasLimit` for the account of a passkey has room for the check of the passkey on top of the estimate: since the fork, its deployment alone takes more than the least there was.
+  - A gas limit stopped at 2^24, which the fork no longer asks: a call that needed almost that much had no margin left.
+  - `Tx.wait` said that a batch had succeeded when the account ran none of it. The gas of such a transaction is another one since the fork.
+  - `Tx.preview` counted ether twice on a node that gives its own log of a transfer beside that of the chain, as anvil does.
+  - `Tx.Reverted` had no `outOfGas` for a transaction with a limit above 2^24: it burns 2^24, and the rest comes back.
+  - `AnvilNode.placeSafe` succeeded without the contracts on an anvil that runs the fork, whose blocks are too small for them. It fails, and says with which `--gas-limit` to start it.
+  - `Eth.getBlockAccessList` failed with a `CodecError` on geth, whose fields have other names.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A withdrawal is found again by its sender, and is followed on the day its chain changes its dispute games.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Fee.estimate(call)` ran from the zero address | It runs from the signer, and needs one. Or `Fee.estimate(call, { from: me })` |
+  | Failures of `Deposit.wait` | `Tx.Lost` and `Tx.Unsupported` too |
+  
+  **New**
+  
+  - **[`Withdrawal.MessagePassed`](https://ethect.dev/reference/op-stack/withdrawal/)** is the event of each withdrawal that is started, for a person who lost the hash of theirs:
+  
+    ```ts
+    const found = yield* Ev.logs(Withdrawal.MessagePassed, { args: { sender }, fromBlock });
+    yield* Withdrawal.of(base, { logs: found.map(({ log }) => log) });
+    ```
+  
+  - **[`Deposit.of(base, { logs })`](https://ethect.dev/reference/op-stack/deposit/)** takes logs, so nobody guesses which receipt of an approval and a deposit holds the deposit. A receipt is still one.
+  - **`timeout` of [`Deposit.wait`](https://ethect.dev/reference/op-stack/deposit/)** ends it with `Tx.Lost`, reason `TimedOut`.
+  
+  **Repaired**
+  
+  - `Withdrawal.status` could say `ReadyToProve` of a withdrawal that was just proved, when a node was behind. A second proof was paid, and the wait started over.
+  - `Withdrawal.status`, `changes` and `delays` failed when a chain moved to another kind of dispute game: the factory went through 29,000 games on Base.
+  - `Deposit.retry` of a deposit with a lot of gas asked for more than an L2 takes, and was refused.
+  - `Withdrawal.status` asks the node 2 requests for a withdrawal that can be finalised, from 4, and `Fee.estimate` waits for 3 round trips, from 4.
+
+- [#175](https://github.com/maxencerb/ethect/pull/175) [`5ae224c`](https://github.com/maxencerb/ethect/commit/5ae224cb8e91df8731bf6e2163cbc41dda1c014f) Thanks [@maxencerb](https://github.com/maxencerb)! - **A program says how a chain is reached: a chain alone does not compile. `Transport.http()` asks the node that the chain names.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Transport.layer(mainnet)`, and `Transport.bare` | `Transport.layer(mainnet.pipe(Transport.http()))` |
+  | `Transport.chains([mainnet, base])`, and `Transport.bareChains` | `Transport.chains([mainnet, base].map(Transport.http()))` |
+  | `mainnet.pipe(logged)`, a wrap on a chain alone | `mainnet.pipe(Transport.http(), logged)` |
+  | `url ? mainnet.pipe(Transport.http(url)) : mainnet` | `mainnet.pipe(url ? Transport.http(url) : Transport.http())` |
+  | the same with `Transport.webSocket(url)` | `url ? mainnet.pipe(Transport.webSocket(url)) : mainnet.pipe(Transport.http())` |
+  | `Chain.Any` | `Chain.Chain`: a chain with its node is one too |
+  | `Transport.Needs<typeof mainnet>` was `HttpClient` | `never`: a chain alone has no transport |
+  | `custom`, the name in metrics and failures of `Transport.fromLayer` over a transport of ethect | the name of that transport: its host, or `ipc` |
+  
+  In plain JavaScript, a chain alone now fails with `TransportUnknownChain`, and the message says what to write.
+  
+  **New**
+  
+  - **[`Transport.http()`](https://ethect.dev/reference/transport/http/#the-node-of-the-chain)**, with no URL, asks the first URL of the chain's `rpc.http`. A chain you define names your node, `anvil` the one on your machine, and the others of `@ethect/core/chains` a public one, which takes few requests.
+  
+    ```ts
+    const mine = Chain.make({
+      id: 4242,
+      name: "My chain",
+      nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+      rpc: { http: ["http://10.0.0.5:8545"] },
+    });
+  
+    const Node = Transport.layer(mine.pipe(Transport.http())).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
+    ```
+  
+  - **[`Transport.webSocket()`](https://ethect.dev/reference/transport/web-socket/#the-node-of-the-chain)** opens the first URL of the chain's `rpc.webSocket`, in the same way.
+  - A URL that is `undefined` is not one that was left out: `Transport.http(process.env.RPC_URL)` does not compile, and where no type says it, the layer fails. No call goes to a public node unasked.
+  - A program that reads through its wallet, or over a WebSocket, ships no HTTP client.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A queue says whose server sees the proposals of a Safe, a payment is found again by its hash, and one that was made is no longer said to be replaced.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `SafeQueue.layer({ apiKey, origin })` | `SafeQueue.hosted({ apiKey, origin })` |
+  | `SafeQueue.layer({ url: "https://safe.example.com/queue" })` | `SafeQueue.at("https://safe.example.com/queue")` |
+  | `SafeQueue.Options` | `SafeQueue.HostedOptions` and `SafeQueue.AtOptions` |
+  | `put` of a `SafeQueue` of your own gave nothing | It gives `"Added"`, `"Signed"`, `"Unchanged"` or `"Unknown"` |
+  | `around === "safe"` in what `app.changes` of `SafeApp` gives | `around._tag === "Safe"`. `"asking"` is `"Asking"`, and `"other"` is `"Outside"` |
+  | `Safe.status` and `SafeApp.status` said `Confirming` of a nonce that was just used | `NonceUsed`: a `switch` needs the case |
+  | `Tx.Reverted` with `GS013` for a Safe without the ether | `Signer.Error`, reason `InsufficientFunds` |
+  | A queue that redirects was followed | It is `Refused`, and the message names the host |
+  
+  - **On `NonceUsed`** nobody has to sign, and nobody pays again: `Executed`, `Failed` or `Replaced` follows.
+  - **The API key** goes to `https://api.safe.global` alone. For Safe's staging service, write `SafeQueue.at("https://api.5afe.dev/queue", { headers })`.
+  - **The reasons of `SafeQueue.Error`** have `LogsMissing` too, from `Safe.get`: the node lacks logs that would say whether the Safe executed it. Do not propose the payment again before you asked a node that has them.
+  
+  **New**
+  
+  - **[`Safe.get(safe, safeTxHash)`](https://ethect.dev/reference/safe/get/)** gives the transaction of a hash, executed or not, also when the queue has dropped it.
+  - **[`SafeQueue.stored`](https://ethect.dev/reference/safe/queue/)** keeps the proposals in a `KeyValueStore` of the program, such as a table. Nobody else sees them.
+  
+    ```ts
+    const Queue = SafeQueue.stored.pipe(
+      Layer.provide(KeyValueStore.layerSql({ table: "safe_queue" })),
+    );
+    ```
+  
+  - **[`queued`](https://ethect.dev/reference/safe/propose/)** in what `Safe.propose` gives says whether the queue had the transaction already, so a program that runs again does not tell the owners twice.
+  - **[`Safe.describe(transaction, contracts, { tokens })`](https://ethect.dev/reference/safe/info/)** says amounts after their units, `1500.5 USDC`, and an approval without an end as `unlimited`. A rejection says what it cancels.
+  
+  **Repaired**
+  
+  - A payment of a Safe could be made twice. Its owner's wallet had not said whether it sent it, and `Tx.wait` could call it dropped. It ends with `Tx.Lost`.
+  - In Safe{Wallet}, a payment that was just executed was said to be `Replaced`, and its user could pay again. The logs of the Safe are asked first.
+  - With `HttpClient.retryTransient`, a proposal the queue had taken could be said to be refused, and be made twice. `Safe.propose` gives its handle.
+  - When the queue took a transaction and refused the read after it, as with a 429, `Safe.propose` said that nothing was proposed, and a second try put the payment there twice. It gives its handle.
+  - A page left open in Safe{Wallet} could propose a payment to the owners of another Safe. It fails with `Signer.Error`, reason `Unauthorized`.
+  - `Safe.sign` asked owners to sign at a nonce already used. It fails with the reason `Nonce`.
+  - `Safe.execute` could use the nonce of a transaction whose calls fail inside, and do nothing. It fails with `Tx.Reverted`, or raises a gas limit that is too low.
+  - After a reload, `Tx.wait` of a prompt the owner never answered took half an hour to end. It takes about three minutes.
+  - An app did not connect in an older Safe{Wallet} that does not tell the version of its Safe.
+  - A wait in Safe{Wallet} asks Safe's service about 300 times in its first hour, where it asked 1,800 times.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **`Tx.sendOnce(calls, { key })` makes one payment for one key, whatever happens to the page or the server.**
+  
+  A double click, a reload, a second tab or a crash asks for no second signature. What was sent under the key is waited for, and gives the same receipt.
+  
+  ```ts
+  const pay = Tx.sendOnce(Erc20(USDC).transfer(shop, 25_000_000n), {
+    key: "invoice-7",
+    timeout: "2 minutes",
+    onSent: (sent) => Effect.log("on its way", Tx.id(sent)),
+  }).pipe(Effect.provide(Tx.Once.page));
+  ```
+  
+  **New**
+  
+  - **[`Tx.sendOnce`](https://ethect.dev/reference/tx/send-once/)** sends, waits and gives the receipts. `onSent` runs once the payment is out, before the wait, so a page can show the hash. It runs again in a program that starts again and finds the payment.
+  - **`Tx.Once`** says where the keys are kept. `Tx.Once.page` is `localStorage` with a lock that the tabs share. `Tx.Once.stored` is one process over a `KeyValueStore`. `Tx.Once.make({ claim, swap })` is several servers over a table of yours.
+  - **`Tx.forget(key)`** frees a key, once a person has looked in their wallet.
+  
+  **What a key does**
+  
+  - **Other calls under the same key are not sent.** They fail with `Tx.Unsupported`, reason `OtherCalls`, and `sent` is what was sent.
+  - **Two alike payments under two keys are both made.** The last digits of the fees tell them apart, 65,535 wei for a unit of gas at most. [Four cases](https://ethect.dev/reference/tx/send-once/#two-payments-alike) cannot be told apart, such as fees of your own or a Safe.
+  - **A page closed while the wallet was asking** leaves a payment nobody knows of. The next call is a `Tx.Lost` that says so, and the key stays.
+  - **A call that ended before the wallet was asked** frees its key. One that ended with the prompt open keeps what the person answers, while the page is there.
+  - **A payment of a Safe that another account sent, and that reverted,** can still be executed by anybody. The key stays, and the next call asks the Safe before anything is signed.
+  - **A server that was killed** sends the same signed bytes again when the node, or the bundler of a smart account, does not have them.
+  
+  The [guide](https://ethect.dev/guides/send-once/) has a page and a server.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A send has a time limit that says what may have left, and `Tx.isUnsent` says whether it may be made again.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Tx.send(Erc20(usdc).balanceOf(me))` paid for an answer nobody got | It does not compile. `yield* Erc20(usdc).balanceOf(me)` |
+  | `Tx.simulate(call)`, `Tx.estimate`, `Tx.preview` ran from the zero address | They run from the signer, and need one. Or `Tx.simulate(call, { from: Address.zero })` |
+  | `Tx.pendingSchema` | `Tx.Pending`, the type and the schema |
+  | `Tx.PreviewOptions<true>` | `Tx.PreviewOptions` |
+  | `status: () => Effect.succeed({ _tag: "included", hashes })` in a signer of your own | `"Included"`, and `"Pending"`, `"Reverted"`, `"Dropped"` |
+  | `confirmations: 0` was read as a depth | `Tx.Unsupported`, reason `InvalidOption`, before anything is signed |
+  | `Tx.Reverted` when a wallet said that a transaction reverted in a block | `Tx.Lost`, reason `Unanswered`: it was sent |
+  
+  - **A read that a cast lets through** fails as it runs, with `Tx.Unsupported`, reason `Read`. A list typed as reads and writes together is refused too. To send a read all the same, send its bytes: `yield* Call.encode(call)`.
+  - **`Tx.from(account)` piped around a simulation** still asks for a signer in the type. So does a `from` that may be `undefined`: write `{ from: visitor ?? Address.zero }`.
+  
+  A `switch` over every case has more of them:
+  
+  | Type | New |
+  | --- | --- |
+  | reasons of `Tx.Unsupported` | `Read`, `InvalidOption`, `OtherCalls` |
+  | reasons of `Tx.Lost` and of `Signer.Error` | `TimedOut` |
+  | failures of `Tx.wait` | `Tx.Unsupported` |
+  | failures of `Tx.speedUp` and `Tx.cancel` | `Tx.Lost` |
+  | `cause` of a `Signer.Error` | an `UnknownError` of Effect |
+  
+  `ReturnType<typeof Tx.speedUp>`, and of `Tx.cancel`, now fails with `unknown`: write the type of what you give.
+  
+  **New**
+  
+  - **[`timeout`](https://ethect.dev/reference/tx/options/)** is a key of `Tx.send`, `Tx.submit`, `Tx.wait`, `Tx.speedUp` and `Tx.cancel`, and `Tx.timeout("2 minutes")` is piped. `Signer.Error` `TimedOut` means that nothing was sent. `Tx.Lost` `TimedOut` means that it may have been, with its `pending` when there is one. Giving up takes nothing back: wait again, or `Tx.cancel(pending)`.
+  - **[`Tx.isUnsent(error)`](https://ethect.dev/reference/tx/failures/)** is `true` only when nothing was sent and nobody holds it.
+  
+    ```ts
+    Tx.send(call, { timeout: "2 minutes" }).pipe(
+      Effect.retry({
+        while: (error) => Tx.isUnsent(error) && Transport.isTransient(error),
+        times: 3,
+      }),
+    );
+    ```
+  
+  - **[`onSigned`](https://ethect.dev/reference/tx/submit/)** runs once the bytes exist and before they leave: `Tx.send(call, { onSigned: (signed) => save(signed) })`. When it fails, nothing is sent. It takes a signer with a key.
+  - **[`Tx.wait(pending, { calls })`](https://ethect.dev/reference/tx/wait/)** says which call reverted, and types the reason by the errors the calls declare. `errors` is still there.
+  - **[`Tx.id(pending)`](https://ethect.dev/reference/tx/storing/)** is the hash or the id to show of a pending.
+  - **`Tx.Sendable`, `Tx.Simulatable`, `Tx.Reverts` and `Tx.Fails`** are the types for a function of yours over any calls.
+  
+  **Repaired**
+  
+  - Several calls from a private key failed on the public nodes of Sepolia and World Chain: one wants the block of `eth_simulateV1` named, and the other says in words of its own that it does not serve it.
+  - `Tx.preview` said that an account gained ether on Mantle and Katana, whose nodes give back fees that they never took. On Sepolia and Hoodi, which log ether since their last fork, it listed ether as a token that could not be read.
+  - A payment from a key could be made twice in Chromium, which repeats a request by itself. It signs again only when a block holds another transaction at that nonce.
+  - A clock set ahead during a wait ended it with `Tx.Lost` after a few seconds, and a payment signed again could be paid twice. Clock changes no longer matter.
+  - For a list sent with a signer from a second copy of the package, a wallet that did not answer was read as "not sent". It is `Tx.Lost`.
+  - A clock that was changed could end a send whose node was silent, or keep it asking for an hour. It asks for two minutes.
+  - A loop of short waits never ended when another transaction had taken the nonce. The first look now answers, once that block is final.
+  - `Tx.wait` found what replaced a transaction with about ten requests, or not at all on a node without old state. Where the node has the method, one request does.
+  - A refusal, or an account with no funds, in a wallet built on MetaMask's newer errors came as `Tx.Lost`. They are `Signer.Rejected` and `InsufficientFunds`.
+  - `Tx.Lost` for a wallet that did not answer is one sentence. What the wallet said is in its `cause`.
+  - A send, an estimate or a simulation that reverts without data says that there may be no such function at that address.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A server refuses a sign-in that a stranger could have made, and a person has a set time to sign.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Siwe.noncesInMemory({ lifetime: "5 minutes" })` | `Siwe.Nonces.memory({ timeToLive: "5 minutes" })` |
+  | `Siwe.signedSchema` | `Siwe.Signed`, the type and the schema |
+  | `Siwe.verify(signed, { domain: "localhost:3000" })` took a message for `http` | `Siwe.verify(signed, { domain: "localhost:3000", scheme: "http" })`. Else it is refused with `Scheme` |
+  | A message with its address in lowercase was read | `Siwe.Malformed`, field `address`: write `Address.checksum(address)` |
+  | `Signature.verify` ran the deployment in a signature on an account that was deployed | A deployed account is asked as it is |
+  | `Signature.verify` failed when an account crashed, and a login route answered 500 | `false`, and `Siwe.Refused` |
+  
+  - **`Siwe.make`, `Siwe.signIn` and `Siwe.connect`** write the address in the right form. Only a page that writes its text by hand has to change.
+  - **A deployed account whose owner is a contract not deployed yet** no longer signs in: deploy the owner first. Such a signature costs one `eth_getCode` more. `verifyMessage` and `verifyTypedData` are the same.
+  - **`field` of `Siwe.Malformed`** can be `"timeout"` too.
+  
+  **New**
+  
+  - **[`Siwe.signIn(fields, { timeout: "2 minutes" })`](https://ethect.dev/reference/siwe/sign-in/)** fails with `Signer.Error`, reason `TimedOut`, when nobody signed. A phone over WalletConnect drops the question.
+  
+    ```ts
+    Siwe.signIn(fields, { timeout: "2 minutes" }).pipe(
+      Effect.catchReason("SignerError", "TimedOut", () => Effect.succeed("Nobody signed")),
+    );
+    ```
+  
+  **Repaired**
+  
+  - A stranger could sign in as a deployed account that a call can hand over, such as one owned by whoever holds an NFT. The call was in their signature.
+  - A nonce that never came was signed as the text `undefined`, and the server refused it. That, or a field of a wrong type, fails before any prompt.
+  - `Siwe.verify` refused the right person when the `address` it was told to expect was in its checksum form.
+  - Typed data that contains itself froze the page or the server that hashed it. It is refused at once.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A key comes from the environment, a layer that only signs has a name that says so, and nothing is signed for a contract that is not there.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Signing.privateKey(key)`, and the entry point `@ethect/core/Signing` | `SignOnly.privateKey(key)`, from `@ethect/core/SignOnly` |
+  | `Signer.all(first, second)` | `Signer.all([first, second])` |
+  | `Signer.Nonces.pipelined({ inFlight: 16 })` | `Signer.Nonces.pipelined({ inFlight: 16, gap: "fill" })` |
+  | `Signer.signTransaction(call)` signed a token transfer to an address with no contract | `Tx.NoContract` |
+  | `RpcError`, reason `ExecutionReverted`, from `Signer.signTransaction` | `Tx.Reverted`, with the error the function declares |
+  | `Signer.signAuthorization(future)` signed for a contract not deployed yet | `Signer.signAuthorization(future, { deployedLater: true })` |
+  | `Signer.signMessage({ raw: "0x123" })` signed `0x0123` | It fails. Write `"0x0123"` |
+  
+  - **`gap: "fill"`** is what `pipelined` did: after a refused transaction, it may send and pay for an empty one. `"leave"` does not.
+  - **In a bundle,** a call to a contract that an earlier transaction deploys is signed with `Signer.signTransaction(call, { deployedLater: true })`. So is `Tx.delegate` to one.
+  - **Types.** `Signer.signTransaction` can also fail with `Tx.NoContract`, `Tx.Reverted` and what a type of your own in the call fails with. `Signer.signAuthorization` can also fail with `Tx.NoContract`. The reasons of `Signer.Error` have `MissingKey` and `TimedOut` too.
+  
+  **New**
+  
+  - **[`Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"))`](https://ethect.dev/reference/signer/private-key/#privatekeyconfig)** takes the key that a `Config` of Effect says. One that is not set fails with `Signer.Error`, reason `MissingKey`, and the name of the variable.
+  - **[`SignOnly.privateKeyConfig`](https://ethect.dev/reference/sign-only/private-key/#privatekeyconfig)** is the same for a key that sends nothing.
+  - **[`Signature.fromDer`](https://ethect.dev/reference/signature/from-der/)** reads the signature of a KMS, for `Signer.fromSign`:
+  
+    ```ts
+    sign: (digest) =>
+      askKms(digest).pipe(
+        Effect.flatMap(Signature.fromDer),
+        Effect.mapError(
+          ({ message }) => new Signer.Error({ reason: { _tag: "Disconnected" }, message }),
+        ),
+      ),
+    ```
+  
+  - **[`Address.fromPublicKey`](https://ethect.dev/reference/primitives/address/)** gives the address of that key.
+  
+  **Repaired**
+  
+  - On a server that stops a request when its visitor leaves, as Cloudflare Workers do, one payment that was cut held every later payment of its account, until the Worker started anew. The next one now notices after seven seconds, and goes on. The same for `Safe.signer`, and for the first operation of a smart account.
+  - After a payment at a nonce that is far off, such as a time in milliseconds, the next send never ended. It fails with `Signer.Error`, reason `MissingNonce`.
+  - When the clock of the machine was set back an hour, a send after one that was cut waited for that hour. It waits for three seconds at most.
+  - With 2,000 transactions pending on a node that does not count them, each send took more than 15 ms. It takes less than 1 ms.
+  - An interrupted `Keystore.decrypt` or `Mnemonic.signer` could leave the key or the seed in memory. Every step wipes what it made.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **Most programs are 1 to 10 kB larger, gzipped: that is what keeps a payment from being made twice, and says what went wrong.** A sign-in is 7 kB smaller, and a name lookup and a page that sends with its wallet 5 kB each.
+  
+  | A whole program, Effect included, gzipped | alpha.8 | Now |
+  | --- | ---: | ---: |
+  | Reads a balance | 79.6 kB | 81.0 kB |
+  | Reads a contract | 85.8 kB | 87.2 kB |
+  | Looks a name up | 115.1 kB | 110.3 kB |
+  | Sends with the wallet of a page | 111.6 kB | 106.4 kB |
+  | Sends from a key | 136.5 kB | 142.6 kB |
+  | Signs in with a wallet | 60.9 kB | 53.5 kB |
+  | A smart account whose gas is paid | 149.8 kB | 159.4 kB |
+  | Proposes to a Safe | 128.7 kB | 135.0 kB |
+  
+  | Time of the processor, the trip to the node left out | alpha.8 | Now |
+  | --- | ---: | ---: |
+  | Reads 100 balances in one call | 382 µs | 212 µs |
+  | Parses a contract of five signatures | 18.8 µs | 15.6 µs |
+  | Reads a block of 295 transactions | 460 µs | 397 µs |
+  | Prepares, signs and sends | 314 µs | 329 µs |
+  | Reads a contract through a wallet | 3.7 µs | 9.2 µs |
+  | Waits for a transaction | 11.5 µs | 15.4 µs |
+  
+  - A read through a wallet asks it for its chain too, so that an answer never comes from another chain.
+  - A send and a wait make the checks that keep a payment from being made twice.
+  
+  [Bundle size](https://ethect.dev/getting-started/bundle-size/) says what each part adds to a program.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A test of a send needs no node, and one that wants a node gets it at once.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `AnvilNode.AnvilError` | `AnvilNode.Error`. The tag is still `"AnvilError"` |
+  | A `TestSafe` executed or replaced a payment, and `Replaced` came at once | Mine 10 blocks after `page.reject` |
+  | `TestCoinbase` closed its popup in the turn of its answer | It closes 200 ms later. A test that counts popups runs `coinbase.close` first |
+  | `TestPasskey` took any `rpId` | It refuses one that is not the domain of the page. Give the page with `origin` |
+  | A `TestWallet` over a `MockProvider` took a batch for two transactions | It says that a batch needs anvil |
+  
+  **New**
+  
+  - **[`MockProvider.node()`](https://ethect.dev/reference/testing/mock-provider/)** takes a transaction with no node: it keeps balances, nonces and blocks, and refuses what a node refuses. **`MockProvider.read`** answers a function of a contract.
+  
+    ```ts
+    const provider = MockProvider.make([
+      MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)),
+      ...MockProvider.node(),
+    ]);
+    ```
+  
+  - **[`AnvilNode.layer({ reuse: true })`](https://ethect.dev/reference/testing/anvil-node/)** gives each test a node as new, without starting one.
+  - **[`AnvilNode.http()` and `AnvilNode.webSocket()`](https://ethect.dev/reference/testing/anvil-node/)** are the transports of the node of a test.
+  - **[`AnvilNode.placeSafe(read)`](https://ethect.dev/reference/testing/place-safe/)** puts Safe's contracts on a fresh anvil, from the package Safe publishes.
+  - **[`TestPaymaster`](https://ethect.dev/reference/testing/test-paymaster/)** pays for the operations of a test, and `approve` says which it refuses.
+  - **[`TestSigner.keys`](https://ethect.dev/reference/testing/test-signer/)** are the private keys of `TestSigner.accounts`: `Signer.privateKey(TestSigner.keys[0])`.
+  - **[`page.goTo` and `page.lag`](https://ethect.dev/reference/testing/test-safe/)** of `TestSafe` have the user go to another Safe, and Safe's service be late.
+  
+  **Repaired**
+  
+  - A `TestWallet` like Rainbow refused an open payment once it was moved to another chain. It sends it there, as Rainbow does, so a test sees the loss.
+  - The package is tested on anvil 1.11. There, and on geth, `limit` of `Debug.traceTransaction` is a size in bytes, as its page now says.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **A URL and its secrets come from the environment, a node can have headers of its own, and one that does not answer says why.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Transport.fallback(nodes, { when: isLate })`, and `Transport.weighted` | `Transport.fallback(nodes, { while: isLate })` |
+  | `Effect.provideService(Transport.Retries, { when: () => false })` | `Effect.provideService(Transport.Retries, { while: () => false })` |
+  | `Transport.custom(members, route)` | `Transport.routed(members, route)` |
+  | `Transport.When` | `(error: Transport.Error) => boolean` |
+  | A node that answers 307 or 308 was followed: the host it named got your transaction | The call fails with `HttpStatus`. Give the URL the message names |
+  | `mainnet.pipe(Transport.eip1193(provider))` read whatever chain the wallet had moved to | `TransportError`, reason `WrongChain`, until the wallet is back |
+  | A read through a wallet waited without end | It fails with `Timeout` after 30 seconds. `Transport.Timeout` changes that |
+  
+  In plain JavaScript nothing tells of an old `when`: it is ignored, and the default applies.
+  
+  To follow a redirect as before, give this beside `FetchHttpClient.layer`:
+  
+  ```ts
+  Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "follow" });
+  ```
+  
+  **New**
+  
+  - **[`Transport.httpConfig`](https://ethect.dev/reference/transport/http/#httpconfig)**, **[`Transport.webSocketConfig`](https://ethect.dev/reference/transport/web-socket/#websocketconfig)** and **[`Signer.privateKeyConfig`](https://ethect.dev/reference/signer/private-key/#privatekeyconfig)** take a `Config` of Effect. A failure names the variable, and never its value.
+  
+    ```ts
+    const Script = Layer.merge(
+      Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY")),
+      Transport.layer(mainnet.pipe(Transport.httpConfig(Config.Redacted("RPC_URL")))),
+    ).pipe(Layer.provide(FetchHttpClient.layer));
+    ```
+  
+  - **[`headers`](https://ethect.dev/reference/transport/http/)** of `Transport.http` go to that node alone: `Transport.http(url, { headers: { authorization: Redacted.make(token) } })`. No failure, log or span holds a `Redacted`.
+  - **A user and a password in a URL** are sent as an `Authorization` header, over HTTP, and over a WebSocket whose constructor takes headers. No failure, log or span holds them.
+  - **[`Transport.webSocket`](https://ethect.dev/reference/transport/web-socket/)** takes a `URL`, as `Transport.http` does.
+  - **[`Transport.isTransient`](https://ethect.dev/reference/errors/transport-error/)** takes any failure, and is `false` for one that is no `Transport.Error`.
+  
+  **Repaired**
+  
+  - A payment could be made twice with `HttpClient.retryTransient`: the node took the first copy, the second got HTTP 429, and the send said nothing had left. It follows its hash.
+  - Over a socket, an answer whose `id` was an object broke the connection, and payments in flight were called unsent. They fail with `ConnectionLost`: they may have left.
+  - With `Transport.http(url, { batch })`, a payment that a server answered twice, taken and then "already known", failed. It has its result.
+  - On a server that stops a request when its visitor leaves, as Cloudflare Workers do, a transport could fail every later request after 30 seconds.
+  - An answer with the id of another request was taken for the answer. It is a `MalformedResponse`.
+  - With `HttpClient.filterStatusOk`, a revert sent with HTTP 500 became a failed request, and was asked four times. It is a revert, and a 429 keeps its `Retry-After`.
+  - An error whose `data` is nested a few thousand levels deep ended the program with a `RangeError`. It is an `RpcError`.
+  - When the clock of the machine was set back an hour, a node of `Transport.fallback` that had failed once came last for that hour. It comes back after its cooldown.
+  - A subscription on a wrong `wss://` URL waited for ever and printed nothing. The log has one warning for each outage, and a line for its end.
+  - A node or a socket that does not answer says why: a page of HTML, the text of an HTTP error, a server without TLS, a request the browser blocked.
+  - A failure names the chain, `Ethereum (chain 1)`, where it gave the number alone. The hover of `mainnet` names its public node.
+  - A call in a JSON-RPC batch costs about a tenth less to send.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **An address, a hash, hex and an amount are built in the same three ways, and answers that some nodes give no longer stop a program.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Address.InvalidAddressError`, tag `"InvalidAddressError"` | `Address.Error`, tag `"AddressError"` |
+  | `Hex.InvalidHexError`, tag `"InvalidHexError"` | `Hex.Error`, tag `"HexError"` |
+  | `Hex.concat("0x01", "0x02")` | `Hex.concat(["0x01", "0x02"])` |
+  | `Hash.keccak256Hex("0x123")`, and `data: "0x123"` in a call, were read as `0x0123` | They fail. Write `"0x0123"` |
+  | `status.currentBlock` and `highestBlock` of `Eth.syncing()` were always there | `status.currentBlock ?? "an unknown block"` |
+  | `sha3Uncles` of a block was a `Hash` | `Hash \| undefined`, for the first blocks of Celo |
+  
+  - **A tag compared as a `string`** is not found by the compiler. Search your code for `"InvalidAddressError"` and `"InvalidHexError"`.
+  - **Many messages were written again.** Match `_tag` and `reason._tag`, and never the text of a failure.
+  
+  **New**
+  
+  - **`make`, `makeResult` and `makeUnsafe`:** an effect, a `Result`, and a constant that throws when the file loads. New are [`Hash.makeUnsafe`](https://ethect.dev/reference/primitives/hash/), the three of [`Hex`](https://ethect.dev/reference/primitives/hex/) and [`Amount.parseUnsafe`](https://ethect.dev/reference/primitives/amount/).
+  
+    ```ts
+    const LIMIT = Amount.parseUnsafe("2500.50", 6); // 2500500000n
+    ```
+  
+  - **[`Hex.fromBigInt` and `Hex.toBigInt`](https://ethect.dev/reference/primitives/hex/)** write and read a number, with a size and a sign when asked. One that does not fit fails.
+  - **[`Hash.sha256` and `Hash.sha256Hex`](https://ethect.dev/reference/primitives/hash/)** are the `sha256` of Solidity.
+  - **[`Rlp.encode` and `Rlp.decode`](https://ethect.dev/reference/primitives/rlp/)** write and read RLP, the encoding of headers and transactions.
+  - **`Hex.Error` has a `reason`:** `Characters`, `Length`, `NotText` or `OutOfRange`.
+  - **[`Eth.getBlockByNumber("latest")`](https://ethect.dev/rpc/eth/get-block-by-number/)** needs no second argument: the block has the hashes of its transactions.
+  - **[`callTracer`](https://ethect.dev/rpc/debug/trace-transaction/)** frames have `regularGasUsed`, `stateGasUsed` and `gasRefund`, where the node gives them.
+  
+  **Repaired**
+  
+  - On Node 26, in hex of more than 64 bytes, some letters of other alphabets were read as digits. A transaction could have other calldata than its text showed.
+  - Reads failed with a `CodecError` on old blocks of Celo, blocks of Somnia, struct logs of geth 1.16.0, a syncing geth or Arbitrum, and reverts simulated on Monad.
+  - With one runtime for all requests, as on Cloudflare Workers, `Blob.beacon` waited for ever after a first read that was cut.
+  - `Amount.parse`, `Hex.toBytes`, `Hash.make` and others threw a `TypeError` for a value that is no text, such as a number out of a JSON body. They fail with their own error.
+  - An address with capital letters given where an `Address` is wanted is refused with what to do: pass it through `Address.make`.
+  - keccak256 is about 3.5 times faster, and every checksum, selector and hash goes through it.
+  - Answers decode faster: `callTracer` 10 times, a header and the receipts of a block 1.5 times, a full block 1.2 times.
+
+- [#172](https://github.com/maxencerb/ethect/pull/172) [`67cebcd`](https://github.com/maxencerb/ethect/commit/67cebcd7555b5baa371764ab8b0470ff0c1f3824) Thanks [@maxencerb](https://github.com/maxencerb)! - **The wallets of a page are one layer, `Connection.page`, and a payment no longer goes out on a chain or an account its user has left.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `state.status === "connected"` | `state._tag === "Connected"`, and `"Connecting"`, `"Reconnecting"`, `"Disconnected"` |
+  | `Wallets.all(Wallets.browser, CoinbaseWallet.wallets)` | `Wallets.all([Wallets.browser, CoinbaseWallet.wallets])` |
+  | `Signer.connected({ capabilitiesRequestTimeout: "2 seconds" })` | `Signer.connected({ capabilitiesTimeout: "2 seconds" })` |
+  | A payment from an account the user had left went to the wallet | `Signer.Error`, reason `Unauthorized`: nothing is asked |
+  | `Connection.switchChain` while the wallet shows a payment for another chain | `Signer.Error`, reason `RequestPending` |
+  | A payment while the wallet asks its user to go to another chain | `Signer.Error`, reason `RequestPending` |
+  
+  WalletConnect and Coinbase Wallet are told the chain of each request, so a change of chain and a payment do not refuse each other there. A provider of your own says the same with `namesChain: true`.
+  
+  The compiler does not find every use of the old `status`. Search your code for it:
+  
+  - a state that is `any` or cast: `(state as any).status === "connected"` is never true;
+  - `"status" in state`, and `Match.when({ status: "connected" })`.
+  
+  A wallet kept by `Connection.toJson` or the cookie is found again. A state you stored with `JSON.stringify` starts as `Disconnected` once.
+  
+  A page can go from `Disconnected` to `Connected` long after it opened, when its wallet is unlocked: follow `Connection.changes`.
+  
+  **New**
+  
+  - **[`Connection.page`](https://ethect.dev/reference/connection/page/)** is the list of wallets, the connection and the signer. A cookie remembers the wallet for a year, and the wallet is asked again when the page opens. `remember: false` does neither.
+  
+    ```ts
+    const App = Layer.merge(
+      Connection.page({ wallets: Wallets.browser }),
+      Transport.layer(mainnet.pipe(Transport.http())),
+    ).pipe(Layer.provide(FetchHttpClient.layer));
+    ```
+  
+  - **[`SignOnly.page`](https://ethect.dev/reference/sign-only/page/)** is the same for a page that signs in and sends nothing.
+  - **[`chainId` of `Signer.Rejected`](https://ethect.dev/reference/signer/#failures)** is there when the user refused a change of chain, and not the payment. A page can then say which network to accept.
+  - **[`Wallets.find(id)`](https://ethect.dev/reference/wallets/)** gives a wallet, and `Wallets.info(wallet)` its `id`, `name` and `icon` as plain data.
+  - **[`Eip1193.Deadline`](https://ethect.dev/reference/eip1193/)** tells a wallet when the program gives up. Over WalletConnect, the phone then drops the request.
+  - **[`Connection.State`](https://ethect.dev/reference/connection/state/)** is a Schema too, `Connection.Options` is the type of what `Connection.layer` takes, and `Connection.fromJson` takes the `null` of `localStorage`.
+  
+  **Repaired**
+  
+  - A payment for one chain could be made on another: Rainbow signs on the chain it is on when approved, and a change of chain waited beside the payment.
+  - A wallet that waits for the receipt and says that the transaction reverted was read as "not sent". The send fails with `Tx.Lost`.
+  - A `Connection.connect` given up as it started could still ask the wallet, and connect the page later. Two `Connection.reconnect` in a row could ask twice.
+  - `Connection.connect` stayed `Connecting` for good when the wallet went silent after its user approved. It fails after 10 seconds.
+  - A remembered wallet that takes more than two seconds to start, or is locked, left the page `Disconnected` until a click. It connects once it answers, with no prompt.
+  - A page brought back with "Back" was still connected after its user had disconnected on another page.
+  - A wallet with 79 accounts or more was forgotten: its cookie was longer than a browser keeps.
+  - A wallet that answers a change of chain a moment before it has moved failed with `ChainMismatch`. It has two seconds.
+
 ## 0.1.0-alpha.8
 
 ### Patch Changes
