@@ -12,6 +12,7 @@ import {
 import type { nullish as Nullish, optional as Optional } from "../rpc/Method.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
+import * as Plain from "./plain.ts";
 
 // Each of these reads a key set to `undefined` as an absent key. Only a provider in the page can
 // send one: JSON drops it. What is left out is dropped on the encoded side, before `schema` runs,
@@ -26,7 +27,7 @@ export const optional = <S extends Schema.Top>(schema: S): Optional<S> =>
     Schema.decodeTo(
       Schema.optionalKey(schema),
       SchemaTransformation.transformOptional<S["Encoded"], S["Encoded"] | undefined>({
-        decode: Option.filter(Predicate.isNotUndefined),
+        decode: Plain.dropping(Option.filter(Predicate.isNotUndefined), Predicate.isUndefined),
         encode: identity,
       }),
     ),
@@ -41,7 +42,7 @@ export const nullish = <S extends Schema.Top>(schema: S): Nullish<S> =>
     Schema.decodeTo(
       Schema.optionalKey(schema),
       SchemaTransformation.transformOptional<S["Encoded"], S["Encoded"] | null | undefined>({
-        decode: Option.filter(Predicate.isNotNullish),
+        decode: Plain.dropping(Option.filter(Predicate.isNotNullish), Predicate.isNullish),
         encode: identity,
       }),
     ),
@@ -78,7 +79,11 @@ export const emptyIfAbsent = <Item extends Schema.Top>(item: Item) =>
         ReadonlyArray<Item["Encoded"]>,
         ReadonlyArray<Item["Encoded"]> | null | undefined
       >({
-        decode: (list) => Option.orElseSome(Option.filter(list, Predicate.isNotNullish), () => []),
+        decode: Plain.dropping(
+          (list) => Option.orElseSome(Option.filter(list, Predicate.isNotNullish), () => []),
+          Predicate.isNullish,
+          () => [],
+        ),
         encode: identity,
       }),
     ),

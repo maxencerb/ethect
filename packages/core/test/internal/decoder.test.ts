@@ -183,6 +183,7 @@ describe("Decoder.compile", () => {
       "eth_feeHistory",
       "eth_getBalance",
       "eth_call",
+      "eth_simulateV1",
     ]) {
       for (const variant of methods.get(name)!) {
         assert.isDefined(compile(variant.result.ast, "strict"), name);
@@ -381,6 +382,26 @@ describe("Decoder.compile", () => {
       assert.isTrue(agrees(Transaction.schema, { ...(tx as object), nonce: "0x1000000000000001" }));
     }
     assert.isTrue(agrees(Schema.Array(Log.schema), []));
+  });
+
+  it("reads a schema that holds itself, at any depth, and a value of any kind", () => {
+    interface Call {
+      readonly gas: string;
+      readonly calls?: ReadonlyArray<Call>;
+      readonly data?: unknown;
+    }
+    const schema: Schema.Codec<Call> = Schema.Struct({
+      gas: Schema.String,
+      calls: Schema.optionalKey(Schema.Array(Schema.suspend(() => schema))),
+      data: Schema.optionalKey(Schema.Unknown),
+    });
+    const calls = [{ gas: "1", calls: [{ gas: "2", data: null }] }];
+    assert.isTrue(agrees(schema, { gas: "0", calls, data: { any: [1] } }));
+    assert.isTrue(agrees(schema, { gas: "0", data: undefined }));
+    assert.isFalse(agrees(schema, { gas: "0", calls: [{ gas: "1", calls: [{ gas: 2 }] }] }));
+    // what it holds may have a node no decoder reads: known on the first value
+    const dates = Schema.Struct({ at: Schema.suspend(() => Schema.Date) });
+    assert.strictEqual(compile(dates.ast, "shape")!({ at: new Date(0) }), Decoder.invalid);
   });
 
   it("leaves to Schema what a getter throws on, which Schema reports as a defect", () => {

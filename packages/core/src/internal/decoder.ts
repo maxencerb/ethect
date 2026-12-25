@@ -9,9 +9,9 @@
  *
  * It reads the nodes the shapes of answers are made of: structs, arrays,
  * unions of any of their members, literals, strings, numbers, bigints,
- * booleans, `null` and `undefined`, their checks, and transformations between
- * them. A schema with another node, such as a class or a record, is decoded
- * by Schema alone.
+ * booleans, `null`, `undefined` and unknown values, their checks, schemas that
+ * hold themselves, and transformations between them. A schema with another
+ * node, such as a class or a record, is decoded by Schema alone.
  *
  * Schema's interpreter is the reference, read in effect 4.1.7 and 4.2.1: what
  * a struct does with a key that is absent, an array with an element that is,
@@ -58,10 +58,23 @@ const step = (ast: SchemaAST.AST, check: Check): Step => {
  * its own node, as Schema's interpreter does: the last link's schema first,
  * then each transformation and the schema it leads to.
  */
-const encoded = (ast: SchemaAST.AST, check: Check): Step => {
+const encoded = (
+  ast: SchemaAST.AST,
+  check: Check,
+  links: ReadonlyArray<SchemaAST.Link> = ast.encoding ?? [],
+): Step => {
   const own = checked(ast, check);
-  const links = ast.encoding;
-  if (links === undefined) return own;
+  if (links.length === 0) return own;
+  const drops = dropsOf(links);
+  if (drops !== undefined) {
+    // what is not dropped is what the rest reads: read once, by the rest
+    const { empty, instead } = drops;
+    const rest = encoded(ast, check, links.slice(0, -1));
+    return (input) => {
+      if (input !== missing && !empty(input)) return rest(input);
+      return instead === undefined ? missing : rest(instead());
+    };
+  }
   const from = links.map((link) => step(link.to, check));
   const transforms = links.map((link) => transformation(link.transformation));
   const last = links.length - 1;
@@ -107,6 +120,14 @@ const encoded = (ast: SchemaAST.AST, check: Check): Step => {
     }
     return value === invalid ? invalid : own(value);
   };
+};
+
+/** What the first transformation of `links` drops, where it says so: that of a key that may be absent. */
+const dropsOf = (links: ReadonlyArray<SchemaAST.Link> | undefined) => {
+  const link = links?.at(-1)?.transformation;
+  if (link === undefined || link._tag === "Middleware") return undefined;
+  const getter = link.decode;
+  return getter._tag === "TransformOptional" ? Plain.dropsOf(getter.transform) : undefined;
 };
 
 /**
@@ -249,12 +270,19 @@ const node = (ast: SchemaAST.AST, check: Check): Step => {
       return same(undefined);
     case "Literal":
       return same(ast.literal);
+    case "Unknown":
+      return (input) => input;
     case "Objects":
       return struct(ast, check);
     case "Arrays":
       return array(ast, check);
     case "Union":
       return union(ast, check);
+    case "Suspend": {
+      // a schema that holds itself, as a call holds calls: read on the first value it is given
+      let held: Step | undefined;
+      return (input) => (held ??= step(ast.thunk(), check))(input);
+    }
     default:
       throw new Unsupported();
   }
@@ -269,11 +297,14 @@ const struct = (ast: SchemaAST.Objects, check: Check): Step => {
   }
   const fields = ast.propertySignatures.map((property) => {
     if (typeof property.name !== "string") throw new Unsupported();
+    const drops = dropsOf(property.type.encoding);
     return {
       name: property.name,
       own: inherited.has(property.name),
       decode: step(property.type, check),
       optional: SchemaAST.isOptional(property.type),
+      // whether `undefined` is an absent key, which decodes to one
+      skipped: drops !== undefined && drops.instead === undefined && drops.empty(undefined),
     };
   });
   return (input) => {
@@ -286,8 +317,11 @@ const struct = (ast: SchemaAST.Objects, check: Check): Step => {
       const field = fields[index]!;
       const name = field.name;
       let read = field.own ? (Object.hasOwn(record, name) ? record[name] : missing) : record[name];
-      // one lookup for a key that is there, two for one that is not
-      if (read === undefined && !field.own && !(name in record)) read = missing;
+      if (read === undefined) {
+        if (field.skipped) continue;
+        // a second lookup, for a key that has to tell `undefined` from none
+        if (!field.own && !(name in record)) read = missing;
+      }
       const value = field.decode(read);
       if (value === invalid) return invalid;
       if (value === missing) {
