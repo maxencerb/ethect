@@ -427,6 +427,7 @@ export const parts = [
             collapsed: true,
             items: [
               { label: "Overview", slug: "reference/connection" },
+              { label: "page", slug: "reference/connection/page" },
               { label: "layer", slug: "reference/connection/layer" },
               { label: "remembered", slug: "reference/connection/remembered" },
               { label: "State", slug: "reference/connection/state" },

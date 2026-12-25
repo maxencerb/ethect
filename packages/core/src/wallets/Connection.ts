@@ -18,6 +18,7 @@ import type * as Wallets from "./Wallets.ts";
 export { fromCookie, toCookie } from "./connection/cookie.ts";
 export { fromJson, toJson } from "./connection/json.ts";
 export { layer } from "./connection/layer.ts";
+export { page } from "./connection/page.ts";
 export { remembered } from "./connection/remembered.ts";
 export { Connection } from "./connection/service.ts";
 

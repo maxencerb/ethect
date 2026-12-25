@@ -8,6 +8,7 @@ import {
   Hex,
   Signer,
   Transport,
+  Tx,
   Wallets,
 } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -166,6 +167,15 @@ const pay = (wallet: Wallets.Wallet, to: Address.Address, value: bigint) =>
     // { _tag: "Transactions", hashes: [hash], from, chainId }
   }).pipe(Effect.catchTag("SignerRejected", () => Effect.succeed("refused" as const)));
 
+// --- reference/connection/page ----------------------------------------------------------
+
+/** A click on the first wallet, then a payment. */
+const onPay = Effect.fnUntraced(function* (to: Address.Address) {
+  const [wallet] = yield* Wallets.get;
+  if (wallet !== undefined) yield* Connection.connect(wallet);
+  return yield* Tx.send({ to, value: 1n });
+});
+
 // Signed by the active account of the connected wallet, whichever wallet it is.
 const signIn = Signer.signMessage("Sign in to Example").pipe(
   Effect.catchTag("SignerRejected", () => Effect.succeed(undefined)), // the user said no
@@ -309,6 +319,16 @@ anvil("reference: Wallets, Connection, Signer.connected", (it) => {
         assert.strictEqual(yield* Fiber.join(sending), "refused");
         assert.strictEqual(yield* Signer.address, bob);
       }).pipe(Effect.provide(App(Wallets.of([wallet.wallet]))));
+    }),
+  );
+
+  it.effect("the code of a page runs over `Connection.page`, with the wallet of a test", () =>
+    Effect.gen(function* () {
+      const { alice, bob } = yield* users;
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const Page = Connection.page({ wallets: Wallets.of([wallet.wallet]), remember: false });
+      const receipt = yield* onPay(bob).pipe(Effect.provide(Page));
+      assert.strictEqual(receipt.from, alice);
     }),
   );
 });

@@ -2494,6 +2494,49 @@ export const signing = {
       },
     ],
   },
+  "reference/connection/page": {
+    question: "What do the wallets of a page do as it opens?",
+    paths: [
+      {
+        label: "Remembered",
+        summary: "Read which wallet the last visit left, and ask it again.",
+        demo: {
+          api: "Connection.page({ wallets })",
+          moves: [
+            ["decode", "%7B%22v…", "Cookie", "0xf39f…2266"],
+            ["Wallet", "eth_accounts", "Account", "0xf39f…2266"],
+            ["store", "0xf39f…2266", "State", "Connected"],
+          ],
+        },
+        names: ["Read", "Ask", "Connect"],
+        steps: [
+          ["Program", "Read which wallet the cookie remembers.", "Read cookie"],
+          ["Wallet", "Answer `eth_accounts` without a prompt.", "eth_accounts"],
+          [
+            "Program",
+            "Become `Connected`: what the page signs goes to this wallet.",
+            "Signer.connected",
+          ],
+        ],
+      },
+      {
+        label: "remember: false",
+        summary: "Read no cookie, and ask no wallet before a click.",
+        demo: {
+          api: "Connection.page({ wallets, remember: false })",
+          moves: [
+            ["store", "MetaMask, Rabby", "Wallets", "2"],
+            ["store", "{}", "State", "Disconnected"],
+          ],
+        },
+        names: ["List", "Start"],
+        steps: [
+          ["Program", "Build the `wallets`: the browser lists what is installed.", "Wallets"],
+          ["Program", "Start as `Disconnected`, and wait for a click.", "Connection.layer()"],
+        ],
+      },
+    ],
+  },
   "reference/connection/remembered": {
     question: "How does a page find its wallet again?",
     paths: [

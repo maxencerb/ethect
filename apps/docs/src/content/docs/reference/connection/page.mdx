@@ -1,0 +1,153 @@
+---
+title: Connection.page
+description: The wallets of a page in one layer. It lists them, connects the one the user picks, finds it again at the next visit, and signs and sends with it.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+The wallets of a page in one layer: which there are, which one is connected, and the signer of that one.
+
+- **A cookie remembers the wallet** for a year, for every tab of the site.
+- **The remembered wallet is asked again** when the page opens, without a prompt.
+- **A wallet the page runs inside may prompt** as the page opens. [The guide](/guides/inside-a-wallet/)
+  says which ones, and how to leave it out.
+
+`remember: false` does none of the three.
+
+## Usage
+
+```ts
+import { Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+
+const App = Layer.merge(
+  Connection.page({ wallets: Wallets.browser }),
+  Transport.layer(mainnet),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+// Built once, for the life of the page.
+const runtime = ManagedRuntime.make(App);
+```
+
+It is three layers, which you can also write out:
+
+```ts
+import { Layer } from "effect";
+import { Connection, Signer, Wallets } from "@ethect/core";
+
+const Page = Signer.connected().pipe(
+  Layer.provideMerge(Connection.remembered()),
+  Layer.provideMerge(Wallets.browser),
+);
+```
+
+| Layer | Gives |
+| --- | --- |
+| the `wallets` | which wallets there are |
+| [`Connection.remembered`](/reference/connection/remembered/), or [`Connection.layer`](/reference/connection/layer/) with `remember: false` | which one is connected |
+| [`Signer.connected`](/reference/signer/connected/) | the signer of that one |
+
+Write them out for another store than a cookie, or for a page that only signs messages, with
+[`Signing.connected`](/reference/signing/connected/).
+
+## Returns
+
+`Layer<Signer.Signer | Signer.Sender | Connection.Connection | Wallets.Wallets, E, R>`
+
+`E` and `R` are what the `wallets` fail with and need. With `Wallets.browser`, both are `never`.
+
+## Parameters
+
+| Option | Type | Default | Is |
+| --- | --- | --- | --- |
+| `wallets` | `Layer<Wallets.Wallets, E, R>` | required | [`Wallets.browser`](/reference/wallets/#browser), or several sources with [`Wallets.all`](/reference/wallets/#all) |
+| `remember` | `boolean \| Connection.CookieOptions` | `true` | whether the page finds its wallet again. Give [the options of the cookie](/reference/connection/cookie/#parameters) to change it |
+| `reconnectTimeout` | `Duration.Input` | `"2 seconds"` | how long the wallet of the last visit is waited for: to show up, then to answer |
+| `onWrongChain`, `capabilitiesRequestTimeout` | | | those of [`Signer.wallet`](/reference/signer/wallet/#parameters) |
+
+```ts
+import { Connection, Wallets } from "@ethect/core";
+
+// The cookie is kept for a week, under another name.
+const Week = Connection.page({
+  wallets: Wallets.browser,
+  remember: { name: "wallet", maxAge: "7 days" },
+});
+
+// No cookie, and no wallet is asked before a click.
+const Fresh = Connection.page({ wallets: Wallets.browser, remember: false });
+```
+
+- **With `remember: false`, the wallet around the page is not connected either.** An app opened in
+  Safe\{Wallet} runs [`Connection.reconnect`](/reference/connection/connect/#reconnect) itself then.
+- **On a server, nothing is read or asked.** The same file can be imported there.
+
+## Test it
+
+The code of a page runs in a test with a [`TestWallet`](/reference/testing/test-wallet/) as the only
+wallet of the list, over a node of the test.
+
+```ts title="pay.test.ts"
+import { NodeServices } from "@effect/platform-node";
+import { assert, layer } from "@effect/vitest";
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Transport, Tx, Wallets } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
+
+const [alice, bob] = TestSigner.accounts;
+
+// The code of the page: a click on the first wallet, then a payment.
+const onPay = Effect.gen(function* () {
+  const [wallet] = yield* Wallets.get;
+  if (wallet !== undefined) yield* Connection.connect(wallet);
+  return yield* Tx.send({ to: bob, value: 1n });
+});
+
+// A fresh anvil per test, and the transport that reaches it.
+const Node = AnvilNode.layer().pipe(Layer.provide(NodeServices.layer));
+const Http = Layer.unwrap(
+  Effect.map(AnvilNode.AnvilNode, (node) =>
+    Transport.layer(anvil.pipe(Transport.http(node.httpUrl))),
+  ),
+).pipe(Layer.provide(FetchHttpClient.layer));
+
+layer(Layer.provideMerge(Http, Node), {
+  buildPerTest: true,
+  excludeTestServices: true,
+})("a page", (it) => {
+  it.effect("pays from the wallet the user picks", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const Page = Connection.page({
+        wallets: Wallets.of([wallet.wallet]),
+        remember: false,
+      });
+      const receipt = yield* onPay.pipe(Effect.provide(Page));
+      assert.strictEqual(receipt.from, alice);
+    }),
+  );
+});
+```
+
+An error that names `Wallets`, `Connection` or `Sender` is a test that does not provide the page.
+
+## Under the hood
+
+<Trace />
+
+It sends no request of its own.
+
+<Requests>
+  <Phase when="building the layer">
+    <Request to="program">builds the `wallets`, then the connection</Request>
+    <Case when="`remember: false`">nothing is asked</Case>
+    <Request to="wallet">what [`Connection.reconnect`](/reference/connection/connect/#reconnect) asks, once</Request>
+  </Phase>
+  <Phase when="a signature, or a send">
+    <Request to="wallet">what [`Signer.connected`](/reference/signer/connected/#under-the-hood) asks</Request>
+  </Phase>
+</Requests>

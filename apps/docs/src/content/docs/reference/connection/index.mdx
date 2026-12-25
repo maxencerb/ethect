@@ -11,11 +11,11 @@ plain data: it can be stored in a cookie and rendered from on a server.
 whichever it is at the time.
 
 ```ts
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { Connection, Wallets } from "@ethect/core";
 
-// The connection of an app, over the wallets of the browser.
-const App = Connection.remembered().pipe(Layer.provideMerge(Wallets.browser));
+// The wallets of the browser, and the one that is connected.
+const App = Connection.page({ wallets: Wallets.browser });
 
 const program = Effect.gen(function* () {
   const [wallet] = yield* Wallets.get;
@@ -34,6 +34,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 
 | Export | Kind | Description |
 | --- | --- | --- |
+| [`Connection.page(options)`](/reference/connection/page/) | layer | The wallets of a page in one layer: the list, the connection and the signer. |
 | [`Connection.remembered(options?)`](/reference/connection/remembered/) | layer | The connection of a page, over its [`Wallets`](/reference/wallets/). It finds the wallet again at the next visit. |
 | [`Connection.layer(options?)`](/reference/connection/layer/) | layer | The connection of a test or a server, which keeps nothing. `initial` is what it starts from. |
 | [`Connection.get`](/reference/connection/state/#get) | effect | The state now. |
@@ -58,7 +59,8 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 
 <ThreeLayers />
 
-Each is a layer, and each needs the one above it:
+[`Connection.page`](/reference/connection/page/) is the three in one. Each is a layer, and each needs
+the one above it:
 [`Wallets`](/reference/wallets/), [`Connection.remembered`](/reference/connection/remembered/) and
 [`Signer.connected`](/reference/signer/connected/).
 
