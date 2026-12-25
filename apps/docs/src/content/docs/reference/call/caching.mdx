@@ -7,7 +7,7 @@ import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 How a program keeps the answers of its reads: a layer beside the reader's. Without it, each
 function keeps what its definition says, in one memory per chain for the whole process:
-`Erc20.name`, `symbol` and `decimals` for as long as it runs. A function with no rule, from its
+`Erc20.decimals` for as long as it runs, `symbol` and `name` for a day. A function with no rule, from its
 definition or from `Call.rule`, always asks the node.
 [Cache reads](/guides/caching/) starts with the common case, and
 [Which rule wins](#which-rule-wins) says who decides between the levels.
@@ -25,7 +25,7 @@ export const App = Layer.mergeAll(
   Call.caching({
     capacity: 10_000,
     functions: [
-      Call.rule(Erc20.symbol, { timeToLive: "1 day" }),
+      Call.rule(Erc20.symbol, { timeToLive: "1 hour" }),
       Call.rule(Erc20.allowance, { timeToLive: "30 seconds" }),
     ],
   }),
@@ -40,9 +40,12 @@ export const App = Layer.mergeAll(
 | The read | Its answer |
 | --- | --- |
 | of a function with no rule | asked now |
-| under a duration | that old at most, taken from a [store](#the-store) too. After a write of your own, read with [`Call.fresh`](/reference/call/options/#fresh) |
-| under `"Infinity"` | as old as the process, at any block: a proxy that changes its `symbol` is not noticed |
+| under a duration | that old at most, counted from when the node was asked. So it is when it comes from a [store](#the-store), or was [sent by a server](/reference/call/dehydrate/). After a write of your own, [forget it](/reference/call/cache/#forget), or read with [`Call.fresh`](/reference/call/options/#fresh) |
+| under `"Infinity"` | as old as the process, or as what a store or a sent page holds, at any block: a proxy that changes its `decimals` is not noticed |
 | at a [block hash](#at-a-block-hash) | what the contract answers at that block, always |
+
+The age is told by the clock of the machine. One that is set back while the program runs makes what
+the memory holds older by as much.
 
 ### On any reader
 
@@ -79,9 +82,8 @@ joins the same read on its way, and a read at a block hash is asked too. For one
 [`Call.rule(fn, false)`](#rule).
 
 Reads that join the same read keep their own [`Timeout`](/reference/transport/retries/#timeout) and
-[`Retries`](/reference/transport/retries/). When the read on its way fails for the node of another
-transport, or under the time limit of another reader, the others ask again: their own node, under
-their own.
+[`Retries`](/reference/transport/retries/). When the read on its way fails under the time limit of
+another reader, the others ask again under their own.
 
 To keep nothing for a function and still let a read join the same read on its way, give it a
 capacity of 0: [`Call.rule(fn, { capacity: 0 })`](#rule). `Call.caching({ capacity: 0 })` does
@@ -122,6 +124,10 @@ of its own: see [`Contract.rules`](/reference/contract/rules/#another-staleness-
   [`Transport.layer(chain)`](/reference/transport/layer/),
   [`Transport.chains`](/reference/transport/chains/) and `Transport.on(chain)`. The answers of
   `decimals` read on mainnet are not those of Base.
+- **A read on its way is shared by one transport.** What is kept is everyone's, and a request
+  waits for no other request's node. A server that builds the layer in each request, as a
+  Cloudflare Worker does, needs no option. Visitors who read the same call at once then ask
+  once each: one layer for the process asks once for all.
 - **`shared: false` gives each transport its own.** A fork that says it is chain 1 then keeps its
   answers apart from those of the real chain. A transport given for no chain always has its own,
   and so does one given for a [local chain](/reference/chain/#a-local-chain), as `anvil`: every
@@ -182,18 +188,48 @@ the contract's answer: it follows the rule.
 ## The store
 
 The store is opt-in, and sits behind the memory: the memory first, then the store, then the node.
-It keeps answers across restarts, or between processes. `store` is an effect that makes it, run
-when the layer is built: the layer needs what it needs. It is asked only for a function whose
-rule can keep an answer: a `balanceOf` with no rule costs no round trip to it. A
-[`Fn.firstOf`](/reference/fn/first-of/#what-it-keeps) never asks it nor writes it, whatever the
-rules say. An answer a browser took from what a server sent is never written there: see
-[`Call.hydrate`](/reference/call/dehydrate/#hydrate).
+It keeps answers across restarts, or between processes. It is a `KeyValueStore` of Effect, as the one
+wallets keep a session in:
+
+```ts
+import { Layer } from "effect";
+import { KeyValueStore } from "effect/persistence";
+import { Call, Erc20 } from "@ethect/core";
+
+export const Persisted = Call.caching({
+  store: KeyValueStore.KeyValueStore,
+  // an allowance a minute old is worth no round trip to the store
+  functions: [
+    Call.rule(Erc20.allowance, { timeToLive: "1 minute", store: false }),
+  ],
+}).pipe(
+  // a table of your database
+  Layer.provide(KeyValueStore.layerSql()),
+);
+```
+
+- **`store` is an effect**, run when the layer is built: the layer needs what it needs.
+- **Two chains with one id need two prefixes**, as a chain and its fork:
+  `store: Effect.map(KeyValueStore.KeyValueStore, KeyValueStore.prefix("fork:"))`.
+- **It is asked only for a function whose rule can keep an answer.** A `balanceOf` with no rule costs
+  no round trip to it. A [`Fn.firstOf`](/reference/fn/first-of/#what-it-keeps) never asks it nor
+  writes it, whatever the rules say.
+- **A `KeyValueStore` lets nothing expire.** No answer is older than its rule for that. A read at
+  each new block number leaves a key at each: give such a function `store: false`.
+- **A key is as long as the calldata.** A store that refuses a long one, as a folder of files above
+  255 characters, keeps the others.
+
+### Redis, Cloudflare KV
+
+The cache calls three functions of a store: give those for a store that is no `KeyValueStore`. `set`
+is told how long the answer holds, so the store can let the key expire. `remove` is for
+[`Call.forget`](/reference/call/cache/#forget), and may be left out.
 
 ```ts
 import { Duration, Effect, Layer } from "effect";
-import { Call, Erc20 } from "@ethect/core";
+import { Call } from "@ethect/core";
 
-/** A key-value store of the platform: Cloudflare KV here. */
+/** What the binding of Cloudflare KV has. */
 interface Kv {
   readonly get: (key: string) => Promise<string | null>;
   readonly put: (
@@ -201,71 +237,51 @@ interface Kv {
     value: string,
     options?: { readonly expirationTtl?: number },
   ) => Promise<void>;
+  readonly delete: (key: string) => Promise<void>;
 }
 declare const kv: Kv;
 
-const Persistent = Effect.succeed<Call.Store>({
-  // a store that does not answer in 50 ms is a miss: the node is asked
-  get: (key) =>
-    Effect.tryPromise(() => kv.get(key)).pipe(Effect.timeout("50 millis")),
-  // KV expires nothing sooner than 60 s: no read takes what is too old
-  set: (key, value, timeToLive) =>
-    Effect.tryPromise(() =>
-      kv.put(
-        key,
-        value,
-        Duration.isFinite(timeToLive)
-          ? { expirationTtl: Math.max(60, Duration.toSeconds(timeToLive)) }
-          : {},
-      ),
-    ).pipe(Effect.timeout("50 millis")),
-});
-
-export const Persisted: Layer.Layer<never> = Call.caching({
-  store: Persistent,
-  // an allowance a minute old is worth no round trip to KV
-  functions: [
-    Call.rule(Erc20.allowance, { timeToLive: "1 minute", store: false }),
-  ],
-});
-```
-
-A store that is a service of the program is read inside `store`. The layer then needs that
-service:
-
-```ts
-import { Context, Duration, Effect, Layer } from "effect";
-import { Call } from "@ethect/core";
-
-class Redis extends Context.Service<
-  Redis,
-  {
-    readonly get: (key: string) => Effect.Effect<string | null>;
-    readonly set: (
-      key: string,
-      value: string,
-      seconds?: number,
-    ) => Effect.Effect<void>;
-  }
->()("app/Redis") {}
-
-// what the store needs, the layer needs
-export const Shared: Layer.Layer<never, never, Redis> = Call.caching({
-  store: Effect.gen(function* () {
-    const redis = yield* Redis;
-    const store: Call.Store = {
-      get: redis.get,
-      set: (key, value, timeToLive) =>
-        redis.set(
+export const InKv: Layer.Layer<never> = Call.caching({
+  store: Effect.succeed<Call.Store>({
+    get: (key) => Effect.tryPromise(() => kv.get(key)),
+    // KV expires nothing sooner than 60 s: no read takes what is too old
+    set: (key, value, timeToLive) =>
+      Effect.tryPromise(() =>
+        kv.put(
           key,
           value,
           Duration.isFinite(timeToLive)
-            ? Duration.toSeconds(timeToLive)
-            : undefined,
+            ? { expirationTtl: Math.max(60, Duration.toSeconds(timeToLive)) }
+            : {},
         ),
-    };
-    return store;
+      ),
+    remove: (key) => Effect.tryPromise(() => kv.delete(key)),
   }),
+});
+```
+
+Redis is a service of Effect, read inside `store`. The layer then needs it:
+
+```ts
+import { Duration, Effect, Layer } from "effect";
+import { Redis } from "effect/persistence/Redis";
+import { Call } from "@ethect/core";
+
+export const InRedis: Layer.Layer<never, never, Redis> = Call.caching({
+  store: Effect.map(Redis, (redis): Call.Store => ({
+    get: (key) => redis.send<string | null>("GET", key),
+    set: (key, value, timeToLive) =>
+      Duration.isFinite(timeToLive)
+        ? redis.send(
+            "SET",
+            key,
+            value,
+            "PX",
+            `${Math.ceil(Duration.toMillis(timeToLive))}`,
+          )
+        : redis.send("SET", key, value),
+    remove: (key) => redis.send("DEL", key),
+  })),
 });
 ```
 
@@ -276,10 +292,10 @@ page has none of it. To save those, [send the cache to the browser](/reference/c
 
 - **A warm server writes nothing.** A server whose memory holds the answer asks no node, so its
   store sees nothing of that render. `Call.recorded` sends what the render found in memory too.
-- **A hydrated answer is not written to a store**, and the store is not asked for it.
-- **Across visits, a store in the browser.** A `Call.Store` over `localStorage` keeps answers
-  between two visits. `localStorage` lets nothing expire: a page opened a day later asks again
-  what its rules no longer hold.
+- **An answer [hydrated](/reference/call/dehydrate/#hydrate) is not written to a store**, and the
+  store is not asked for it.
+- **Across visits, a store in the browser.** `KeyValueStore.layerStorage(() => localStorage)` keeps
+  answers between two visits. A page opened a day later asks again what its rules no longer hold.
 
 ### What a store must do
 
@@ -291,15 +307,16 @@ page has none of it. To save those, [send the cache to the browser](/reference/c
 | is asked | on a miss of the memory, before the node, for a function whose rule can keep: a duration above 0, `"Infinity"`, or a function. Not for a function with no rule, a constant `0`, a read at a block hash with no rule, or a [fresh](/reference/call/options/#fresh) read |
 | is written | after the node answered, for the rule's time, when it is above 0. Never with `0` |
 | is not written | a revert, a failure, an answer kept only for being at a block hash |
-| may fail | a `get` that fails, dies or throws when called is a miss: the node is asked. A `set` is awaited, and its failure, death or throw ignored. An interruption stays one |
-| must not hang | a `get` or a `set` that never ends holds the read, and every read that joined it. So does a client that waits for its connection: give both a timeout, `Effect.timeout` |
-| may hold anything | a value with no time, or bytes that do not decode as the function's answer, are a miss |
+| is told to forget | by [`Call.forget`](/reference/call/cache/#forget): `remove`, when it has one |
+| may fail | a `get` that fails, dies or throws when called is a miss: the node is asked. A `set` is awaited, and its failure, death or throw ignored. So is that of a `remove`. An interruption stays one |
+| has a second | a `get` that takes longer is a miss, and such a `set` or `remove` is given up. A store that hangs holds a read for two seconds at most. For less, give its functions a timeout: `Effect.timeout("50 millis")` |
+| may hold anything | a value with no time, one of a time to come, or bytes that do not decode as the function's answer, are a miss. So two servers whose clocks are a minute apart ask once more |
 
 - **Only a memory shared by chain uses it.** With `shared: false`, on a transport given for no
   chain, or on a [local chain](/reference/chain/#a-local-chain) as `anvil`, the store is neither
   asked nor written.
 - **A fork never shares the store of the real chain.** It has the same id, so the same keys: what
-  it answers would be given as the answer of the chain. Give its store a prefix, or none.
+  it answers would be given as the answer of the chain. Give it a prefix, or no store.
 - **`capacity: 0` leaves the store alone** in front of the node: nothing in memory, and a read on
   its way is still shared.
 - **The store has its own size.** `capacity` is the memory's.
@@ -366,9 +383,11 @@ that needs a `Scope` gets the layer's: it is closed when the layer is released.
 - **Default:** 1,000
 
 Answers kept in memory, per function and per chain, for a function with a rule whose rule and
-definition say none. A function with no rule is read past the cache, whatever this says. Past
-it, the answer read the longest ago leaves first. `0`: none in memory, and reads on their way
-are still shared. A read on its way counts against the capacity: with more different reads on
+definition say none. Past it, the answer read the longest ago leaves first. The metadata of a token
+says its own: `decimals`, `symbol`, `name` and `asset` keep 10,000, also under `capacity: 0` here.
+`Call.rule` changes them. A function with no rule is read past the cache, whatever this says.
+
+`0`: none in memory, and reads on their way are still shared. A read on its way counts against the capacity: with more different reads on
 their way than the capacity, one can leave the memory before the same read joins it, and that
 read asks again.
 
@@ -384,7 +403,8 @@ transport.
 
 - **Type:** `Effect.Effect<Call.Store, E, R>`
 
-Where answers also go, behind the memory. Made each time the layer is built.
+Where answers also go, behind the memory: `KeyValueStore.KeyValueStore` of Effect, or
+[functions of your own](#redis-cloudflare-kv). Made each time the layer is built.
 
 ### options.functions (optional)
 
@@ -406,7 +426,7 @@ that batches, at a block hash too. A
 | `Call.Caching<E, R>` | what `Call.caching` takes: `capacity`, `shared`, `store`, `functions` |
 | `Call.Rule` | the program's rule for one function: `{ fn, caching }`, what `Call.rule` gives |
 | `Call.FunctionCaching<A, E>` | what `Call.rule` takes for a function: `timeToLive`, `capacity`, `shared`, `store` |
-| `Call.Store` | a store: `get(key)` and `set(key, value, timeToLive)`, each an effect |
+| `Call.Store` | what the cache calls of a store: `get(key)`, `set(key, value, timeToLive)` and `remove(key)`, each an effect. A `KeyValueStore` is one |
 
 ```ts
 import type { Duration, Effect } from "effect";
@@ -426,6 +446,8 @@ interface Store {
     value: string,
     timeToLive: Duration.Duration,
   ) => Effect.Effect<void, unknown>;
+  /** Deletes what is kept under `key`, for `Call.forget`. */
+  readonly remove?: ((key: string) => Effect.Effect<void, unknown>) | undefined;
 }
 ```
 
@@ -468,13 +490,13 @@ goes straight to the reader.
     <Request to="node" label="Call.Reader" method="eth_call(…)">past the cache: no memory, no store</Request>
   </Phase>
   <Phase when="a read through the memory of its function">
-    <Request to="program" label="memory">`Cache.get` on the key. Kept: answered here. On its way: waits for it. No request</Request>
+    <Request to="program" label="memory">`Cache.get` on the key. Kept: answered here. On its way with this transport: waits for it. No request</Request>
     <Case when="a miss, a rule that can keep, a store given, a memory shared by chain, the read not fresh">
-      <Request to="program" label="store">`store.get("<chain id>:<key>")`. Found, decoded and younger than the rule: kept for what is left, and no request</Request>
+      <Request to="program" label="store">`store.get("<chain id>:<key>")`, for a second at most. Found, decoded and younger than the rule: kept for what is left, and no request</Request>
     </Case>
     <Request to="node" label="Call.Reader" method="eth_call(…)">how the reader sends it: in the wave's multicall, or alone</Request>
     <Case when="the node answered, a store given, a memory shared by chain, the rule's time above 0, and kept not only for being at a block hash">
-      <Request to="program" label="store">`store.set("<chain id>:<key>", "<milliseconds>:<bytes>", timeToLive)`, awaited</Request>
+      <Request to="program" label="store">`store.set("<chain id>:<key>", "<milliseconds>:<bytes>", timeToLive)`, awaited for a second at most</Request>
     </Case>
     <Request to="program" label="memory">kept for the rule's time, given the exit. A failure of the node: `0`. No request</Request>
   </Phase>

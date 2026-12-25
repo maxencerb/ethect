@@ -172,8 +172,8 @@ It is also a `Call.View<A, E, F>`: `to`, the address, and `data`, the data of th
   `Call.direct` sends it at once. Two `yield*` in a row
   are two requests, unless the answer of the first is kept.
 - **The same read on its way is waited for, for a function with a rule or at a block hash.**
-  A read that starts while the same call, at the same block, is on its way gets that answer, on
-  any reader, checked as the first read [checked its hex](/reference/primitives/hex/#check). At
+  A read that starts while the same call, at the same block, is on its way with its transport
+  gets that answer, on any reader, checked as the first read [checked its hex](/reference/primitives/hex/#check). At
   `"latest"`, it is the answer of the block the first read saw. A function with no rule is not
   joined: on the reader that batches, the same call of one wave is still sent once.
 - **Only a `view` or a `pure` function gives a read.** Any other gives a
