@@ -122,8 +122,7 @@ export const worth = (owner: Address.Address) =>
 
 ## 3. Wire it
 
-Reading needs a node and no key. To run `pay`, add a signer, as in
-[Send a transaction](/guides/transactions/#3-wire-it).
+`worth` reads: it needs a node, and no key.
 
 ```ts title="main.ts"
 import { BigDecimal, Effect } from "effect";
@@ -140,14 +139,37 @@ const dollars = await worth(OWNER).pipe(
 console.log(BigDecimal.format(BigDecimal.round(dollars, { scale: 2 })));
 ```
 
+`pay` sends real money: it needs a key too, from the environment.
+
+```ts title="send.ts"
+import { Config, Effect, Layer } from "effect";
+import { Address, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { pay } from "./pay.ts";
+
+const Script = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
+
+const program = Effect.gen(function* () {
+  const to = yield* Address.make(yield* Config.String("RECIPIENT"));
+  return yield* pay(to, "1.5");
+});
+
+console.log(await program.pipe(Effect.provide(Script), Effect.runPromise));
+```
+
 ## Run it
 
 ```sh
 node main.ts
+RPC_URL=https://… PRIVATE_KEY=0x… RECIPIENT=0x… node send.ts
 ```
 
 ```text
 3505.68
+Sent 1.5 USDC
 ```
 
 ## Variations
@@ -213,6 +235,6 @@ there.
 
 ## Next
 
-- [Send a transaction](/guides/transactions/): wire `pay`, in a script or a page
+- [Send a transaction](/guides/transactions/): the same in a page, with the wallet of a user
 - [Read contracts](/guides/contracts/): the ways to read many things
 - [`Amount.schema`](/reference/primitives/amount/#schema): an amount in a `Config`, a form or an API
