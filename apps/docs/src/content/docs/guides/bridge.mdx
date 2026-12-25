@@ -113,8 +113,9 @@ export const deposit = (to: Address.Address, amount: bigint) =>
       { confirmations: 5 },
     ).pipe(Transport.on(mainnet));
 
-    // the deposit is in the last receipt
-    return yield* Deposit.wait(Deposit.of(base, receipts.at(-1)!)).pipe(
+    // the deposit is in one of them
+    const logs = receipts.flatMap((receipt) => receipt.logs);
+    return yield* Deposit.wait(Deposit.of(base, { logs })).pipe(
       Transport.on(base),
     );
   });

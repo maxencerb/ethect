@@ -103,10 +103,13 @@ moves it.
 
 ## of
 
-- **Type:** `(chain: Chain.OpStack, receipt: Receipt.Receipt) => Tx.Transactions`
+- **Type:** `(chain: Chain.OpStack, from: { logs }) => Tx.Transactions`
 
 The transactions of `chain` that a receipt of Ethereum creates, those of tokens included. No
 node is asked: the hash of a deposit on the L2 is computed from its log.
+
+Several calls can give several receipts, and the deposit is in one of them. Give the logs of all:
+`{ logs: receipts.flatMap((receipt) => receipt.logs) }`.
 
 For a page that is closed in between, keep the transaction of Ethereum, as soon as it is sent. The
 deposit is computed from it at each visit:
@@ -127,7 +130,8 @@ export const resume = Effect.gen(function* () {
   const sent = Tx.fromJson(localStorage.getItem("deposit"));
   if (Option.isNone(sent)) return [];
   const receipts = yield* Tx.wait(sent.value, { confirmations: 5 });
-  const deposits = Deposit.of(base, receipts.at(-1)!);
+  const logs = receipts.flatMap((receipt) => receipt.logs);
+  const deposits = Deposit.of(base, { logs });
   return yield* Deposit.wait(deposits).pipe(Transport.on(base));
 }).pipe(Transport.on(mainnet));
 ```

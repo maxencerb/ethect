@@ -214,8 +214,9 @@ local(
       Erc20(token).approve(base.opStack.l1StandardBridge, 300n),
       Deposit.erc20(base, { token, remoteToken: CBETH, to: TO, amount: 300n }),
     ]).pipe(Transport.on(mainnet));
-    const deposits = Deposit.of(base, receipts.at(-1)!);
-    yield* derived(receipts.at(-1)!);
+    // whichever of the receipts of the two calls it is in
+    const deposits = Deposit.of(base, { logs: receipts.flatMap(({ logs }) => logs) });
+    assert.deepStrictEqual(deposits.hashes, yield* derived(receipts.at(-1)!));
     const [arrived] = yield* Deposit.wait(deposits).pipe(Transport.on(base));
     assert.strictEqual(arrived!.transactionHash, deposits.hashes[0]);
     assert.strictEqual(yield* Erc20(CBETH).balanceOf(TO).pipe(Transport.on(base)), 300n);

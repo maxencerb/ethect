@@ -18,7 +18,7 @@ import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { ask } from "../internal/ask.ts";
-import type * as Address from "../primitives/Address.ts";
+import * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { call as ethCall } from "../rpc/namespaces/eth/execution.ts";
@@ -115,23 +115,26 @@ export const erc20 = (
   bridgeERC20To(token, remoteToken, to, amount, gas, data).at(chain.opStack.l1StandardBridge);
 
 /**
- * The transactions of `chain` that a receipt of the L1 creates, those of ERC-20 tokens included.
- * They are the `Tx.Transactions` of the L2: `Deposit.wait` waits for them, and `Tx.toJson`
- * stores them. A receipt with no deposit to `chain` gives no hash, and the wait for none fails:
- * a transaction that deposited nothing looks like this.
+ * The transactions of `chain` that logs of the L1 create, those of ERC-20 tokens included: the logs
+ * of a receipt, or of several, as a list of calls gives. They are the `Tx.Transactions` of the L2:
+ * `Deposit.wait` waits for them, and `Tx.toJson` stores them. Logs with no deposit to `chain` give
+ * no hash, and the wait for none fails: a transaction that deposited nothing looks like this.
  *
  * ```text
  * service   none
  * RPC       none: the hashes are computed from the logs
  * ```
  */
-export const of = (chain: Chain.OpStack, receipt: Receipt.Receipt): Tx.Transactions => {
-  const deposits = transactions(chain, receipt);
+export const of = (
+  chain: Chain.OpStack,
+  from: { readonly logs: Receipt.Receipt["logs"] },
+): Tx.Transactions => {
+  const deposits = transactions(chain, from);
   return {
     _tag: "Transactions",
     hashes: deposits.map(({ hash }) => hash),
     // on the L2 a deposit of a contract comes from another address than the contract's
-    from: deposits[0]?.from ?? receipt.from,
+    from: deposits[0]?.from ?? Address.zero,
     chainId: chain.id,
   };
 };
@@ -248,8 +251,9 @@ export const wait = <const Errors extends ReadonlyArray<new (value: any) => unkn
  * Anyone can send it, and what it gives goes to who the deposit was for.
  *
  * It is sent with its `fields`: `Tx.send(call, { fields })`. The gas has to be said, and is twice
- * what the deposit bought, up to the most a transaction may have, 2^24. With too little, the messenger succeeds and the message fails again,
- * so that no estimate finds it. {@link wait} says whether it worked.
+ * what the deposit bought, up to the most a transaction may have, 2^24. With too little, the
+ * messenger succeeds and the message fails again, so that no estimate finds it. {@link wait} says
+ * whether it worked.
  *
  * ```text
  * service   Transport, of the L2

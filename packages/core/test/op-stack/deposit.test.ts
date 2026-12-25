@@ -4,7 +4,7 @@ import { TestClock } from "effect/testing";
 import { encodeEventTopics, keccak256, parseAbi, type Log as ViemLog } from "viem";
 import { extractTransactionDepositedLogs, getL2TransactionHash } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
-import { type Address, type Hash, Transport, Tx } from "../../src/index.ts";
+import { Address, type Hash, Transport, Tx } from "../../src/index.ts";
 import { Deposit, Withdrawal } from "../../src/op-stack.ts";
 import { Receipt } from "../../src/rpc.ts";
 import * as MockChain from "../harness/mockChain.ts";
@@ -37,7 +37,13 @@ describe("Deposit.of", () => {
         ? { ...log, topics: [...log.topics.slice(0, 3), next] }
         : log,
     );
-    assert.deepStrictEqual(Deposit.of(chain, { ...receipt, logs } as typeof receipt).hashes, []);
+    const none: Tx.Transactions = {
+      _tag: "Transactions",
+      hashes: [],
+      from: Address.zero,
+      chainId: chain.id,
+    };
+    assert.deepStrictEqual(Deposit.of(chain, { logs: logs as typeof receipt.logs }), none);
   });
 });
 
