@@ -50,7 +50,7 @@ const transfers = (receipt: Tx.Receipt) =>
 | [`Ev.FilterError<E>`](/reference/ev/logs/#errors) | type | What the indexed fields of the events fail with when a filter is encoded: the errors of their [types of your own](/reference/abi/#abimaporfail), `never` for the others. |
 | [`Ev.WatchOptions<E>`](/reference/ev/watch/#parameters) | type | A filter without `toBlock`, with `confirmations`, `interval` and `retry`. |
 | [`Ev.Page<E>`](/reference/ev/pages/#a-page) | type | The events of a range of blocks: `fromBlock`, `toBlock`, `hash`, `replaces`, `head`, `ends`, `events`. |
-| [`Ev.Cursor`](/reference/ev/pages/#stop-and-start-again) | type | Where a page ends: `toBlock`, `hash`. A page is one. |
+| [`Ev.Cursor`](/reference/ev/pages/#stop-and-start-again) | type | Where a page ends: `toBlock`, `hash`. The `ends` of a page are a list of them, and `after` takes it. |
 | [`Ev.Replaced`](/reference/ev/pages/#replaced) | class | The failure of a watch and of pages when the chain is another one. Its tag is `EvReplaced`. |
 | [`Ev.PagesOptions<E>`](/reference/ev/pages/#parameters) | type | The options of a watch, with `toBlock` and `after`. |
 
