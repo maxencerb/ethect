@@ -325,18 +325,18 @@ export const guides = {
   },
   "guides/events": {
     family: "guide",
-    question: "Where do the vault’s `Deposit` events come from?",
+    question: "Where do the `Transfer` events of a token come from?",
     paths: [
       {
         label: "History",
-        summary: "Search the last thousand blocks for vault deposits and decode them in order.",
+        summary: "Search the last blocks for transfers and decode them in order.",
         names: ["Head", "Range", "Fetch", "Decode"],
         steps: [
           ["Node", "`eth_blockNumber` returns the current head, block 2100.", "eth_blockNumber"],
           [
             "Program",
-            "`Ev.logs` selects the vault and `Deposit` topic from `head - 1000n`.",
-            "head − 1000",
+            "`Ev.logs` selects the token and the `Transfer` topic from `head - 9n`.",
+            "head − 9",
           ],
           [
             "Node",
@@ -345,21 +345,17 @@ export const guides = {
           ],
           [
             "Program",
-            "Decode `50n` assets at block 2097 and `100n` at 2100 into `past`, in that order.",
-            "Ordered deposits",
+            "Decode `50n` at block 2097 and `100n` at 2100 into `past`, in that order.",
+            "Ordered transfers",
           ],
         ],
       },
       {
         label: "Receipt",
-        summary: "Follow one transaction hash to what the vault did in it.",
+        summary: "Follow one transaction hash to the transfers in it.",
         names: ["Hash", "Receipt", "Decode", "Fields"],
         steps: [
-          [
-            "Program",
-            "If `past` has a last deposit, pass its transaction hash to `Tx.wait`.",
-            "Last deposit hash",
-          ],
+          ["Program", "Pass the hash of a transaction to `Tx.wait`.", "Transaction hash"],
           [
             "Node",
             "`eth_getTransactionReceipt` returns the mined transaction’s logs.",
@@ -367,29 +363,29 @@ export const guides = {
           ],
           [
             "Program",
-            "`Ev.decode` reads `Deposit` and `Transfer` locally in log order.",
-            "Deposit · Transfer",
+            "`Ev.decode` finds each `Transfer` in the logs, in their order. No request.",
+            "Transfer × 3",
           ],
           [
             "Program",
-            "Leave out the transfer of the asset: its `log.address` is not the vault. The vault mints `90n` shares and records a deposit of `100n` assets.",
-            "assets or value",
+            "Read `from`, `to` and `value` of each. `log.address` says which token moved.",
+            "from · to · value",
           ],
         ],
       },
       {
         label: "HTTP poll",
-        summary: "Install a filter and ask for new deposits on each block.",
+        summary: "Install a filter and ask for new transfers on each block.",
         exchange: {
           moves: [
             [0, "send", "Head? →", "latest"],
             [1.45, "receive", "← Head", "#104"],
-            [3, "send", "New filter →", "Deposit"],
+            [3, "send", "New filter →", "Transfer"],
             [4.5, "receive", "← Filter ID", "0x7"],
             [6, "send", "Backfill →", "#105–106"],
-            [7.5, "receive", "← Deposit", "#106 · 5n"],
+            [7.5, "receive", "← Transfer", "#106 · 5n"],
             [9, "send", "Poll 0x7 →", "Changes?"],
-            [10.45, "receive", "← Deposit", "#107 · 8n"],
+            [10.45, "receive", "← Transfer", "#107 · 8n"],
           ],
           slots: [
             ["Filter", [4.5, "0x7"]],
@@ -400,7 +396,11 @@ export const guides = {
         names: ["Start", "Filter", "Backfill", "Poll"],
         steps: [
           ["Program", "`Ev.watch` reads the head and starts at the next block.", "Next block"],
-          ["Node", "`eth_newFilter` installs a filter for the vault’s deposits.", "eth_newFilter"],
+          [
+            "Node",
+            "`eth_newFilter` installs a filter for the transfers of the token.",
+            "eth_newFilter",
+          ],
           [
             "Program",
             "Read the head again and use `eth_getLogs` to cover the gap.",
@@ -415,15 +415,16 @@ export const guides = {
       },
       {
         label: "Subscribe",
-        summary: "Subscribe to vault logs, fill the gap, then deliver new deposits once each.",
+        summary:
+          "Subscribe to the logs of the token, fill the gap, then deliver each new transfer once.",
         exchange: {
           moves: [
             [0, "send", "Head? →", "latest"],
             [1.5, "receive", "← Head", "#104"],
-            [3, "send", "Subscribe →", "Deposit"],
+            [3, "send", "Subscribe →", "Transfer"],
             [4.5, "receive", "← Log feed", "ID 0x7"],
             [6, "send", "Backfill →", "#105–106"],
-            [7.5, "receive", "← Deposit", "#106 · 5n"],
+            [7.5, "receive", "← Transfer", "#106 · 5n"],
             [9, "skip", "Skip repeat", "#106 · 5n"],
             [10.3, "push", "← Live log", "#107 · 8n"],
           ],
@@ -438,7 +439,7 @@ export const guides = {
           ["Program", "`Ev.watch` reads the head and starts at the next block.", "Next block"],
           [
             "Node",
-            '`eth_subscribe("logs", …)` starts pushing deposits over WebSocket.',
+            '`eth_subscribe("logs", …)` starts pushing transfers over WebSocket.',
             'eth_subscribe("logs")',
           ],
           [

@@ -175,7 +175,7 @@ export function guideScene(host: HTMLElement) {
     show(chain, !receipt);
     chain.style.setProperty("--scan", `${scan * 100}%`);
     show(note, !receipt || time < 3.6);
-    text(note, receipt ? "0x9f…1a" : time < 9 ? "Deposit" : "2 logs");
+    text(note, receipt ? "0x9f…1a" : time < 9 ? "Transfer" : "2 logs");
     const request = receipt ? glide(0.4, 2.2) : 0;
     move(note, 38 - 5 * request, 78 - 38 * request, receipt ? 1 - glide(3, 0.6) : 1);
     blocks.forEach((block, position) => {
@@ -184,7 +184,7 @@ export function guideScene(host: HTMLElement) {
       const match = position >= 2 && time >= 6 + (position - 2) * 0.8;
       let face = position >= 3 - 3 * scan ? "gold" : "violet";
       let name = position === 3 ? (time > 1 ? "#2100" : "head") : "";
-      if (position === 0 && scan === 1) name = "#1100";
+      if (position === 0 && scan === 1) name = "#2091";
       if (position === 2 && match) name = "#2097";
       if (match || receipt) face = "mint";
       if (receipt) name = log ? `log ${position}` : "Mined";
@@ -203,12 +203,11 @@ export function guideScene(host: HTMLElement) {
       const decode = 9.25 + row * 0.6;
       const decoded = time >= decode + 0.23;
       show(record, travel > 0 && (receipt || row > 0));
-      const transfer = receipt && row < 2;
-      const title = receipt ? (transfer ? "Transfer" : "Deposit") : `past[${row - 1}]`;
-      const field = receipt ? ["100n", "90n", "100n"][row] : row === 1 ? "50n" : "100n";
+      const title = receipt ? "Transfer" : `past[${row - 1}]`;
+      const field = receipt ? ["100n", "90n", "10n"][row] : row === 1 ? "50n" : "100n";
       text(record.firstElementChild!, receipt || decoded ? title : row === 1 ? "0x…32" : "0x…64");
       text(record.lastElementChild!, decoded ? field : "");
-      record.style.setProperty("--ink", transfer ? "var(--violet)" : "var(--mint)");
+      record.style.setProperty("--ink", "var(--mint)");
       move(
         record,
         38 + 24 * row - 4 * arc(travel),
