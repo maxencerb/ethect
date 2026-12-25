@@ -1708,8 +1708,14 @@ describe("Connection: a chain changed for a signature", () => {
       ] as const) {
         const { provider } = quiet(there);
         yield* Connection.connect(listed("odd.wallet", provider));
-        const error = yield* Effect.flip(signFor(10));
-        assert.strictEqual(tagged(error as never), "SignerError ChainMismatch");
+        const failing = yield* Effect.forkChild(Effect.flip(signFor(10)));
+        yield* turn;
+        // one that has not moved is given two seconds
+        if (expected === 1) yield* TestClock.adjust("2 seconds");
+        assert.strictEqual(
+          tagged((yield* Fiber.join(failing)) as never),
+          "SignerError ChainMismatch",
+        );
         assert.strictEqual(yield* chainOf, expected);
       }
     }).pipe(signing),

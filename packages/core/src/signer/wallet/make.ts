@@ -26,7 +26,7 @@ const linked = (
 ) =>
   Effect.gen(function* () {
     const wallet: Link = Effect.provideService(Transport, requests(provider));
-    const chain = yield* Chain.make(wallet, onWrongChain, told);
+    const chain = yield* Chain.make(provider, wallet, onWrongChain, told);
     const accounts = wallet(Wallet.accounts()).pipe(Effect.mapError(failure("give its accounts")));
     return { wallet, chain, accounts };
   });

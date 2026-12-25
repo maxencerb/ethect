@@ -164,7 +164,7 @@ const send = (call: Call.Call<unknown, unknown>) =>
 | --- | --- |
 | has a user who refuses | `SignerRejected` |
 | does not know the chain | `SignerError` `UnknownChain`: `Connection.switchChain(chain)` offers to add it |
-| says it switched, and is still on another chain | `SignerError` `ChainMismatch` |
+| says it switched, and is still on another chain two seconds later | `SignerError` `ChainMismatch` |
 
 Either way, nothing is signed for a chain the wallet is not on.
 
@@ -325,6 +325,11 @@ phone does not hold the wait up.
   user approves it. The next one fails with `SignerError` `RequestPending`, and no switch is
   asked, until the user answers the request that waits, or closes it. A signature for the same
   chain still goes.
+- **Nothing is signed under an open switch.** The wallet asks its user to go to Base, and the next
+  signature is for Ethereum. The user may agree first, and sign it on Base. It fails with
+  `RequestPending` too, until the switch is answered.
+- **The signers of one provider take turns together.** A page may build one for each click: what
+  the wallet still asks is known to all of them.
 - **A transaction names its chain.** `chainId` is in what the wallet is asked to send. Rabby
   refuses one for another chain than its own, and it fails with `ChainMismatch`. MetaMask,
   Rainbow and Ambire do not read it.
@@ -336,7 +341,7 @@ phone does not hold the wait up.
 - **The wallet's chain is asked before every signature.** `eth_chainId`, each time, and nothing
   it said before is kept: a user changes chain in the wallet, and not every wallet says so.
 - **A switch is checked.** After `wallet_switchEthereumChain`, the wallet is asked `eth_chainId`
-  again. One that answers before it has switched, or without switching, signs nothing.
+  again. One that has not moved yet is asked every 100 ms, for two seconds. Then it signs nothing.
 - **Typed data is for the chain of its domain.** With a `chainId` in its domain, it is signed
   on that chain, as a transaction is. The `chainId` is read as a number, a bigint, or digits in
   a string. A domain without one is for no chain.
@@ -409,7 +414,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `ChainMismatch` | the wallet is on another chain, and stays there. Or it refuses what it is asked to sign, because it is for another chain |
 | `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
 | `SignerError` | `UnknownBatch` | `5730`, or `-32602`: the wallet does not know the batch it is asked about. Or it says that it gave up on it, or it has no `wallet_getCallsStatus`, or the handle is not one a wallet gives |
-| `SignerError` | `RequestPending` | the wallet has a request open. It answers `-32002`, or says so in its message. Rabby's message comes with `4001`. Or the wallet would have to change chain under a request that waits |
+| `SignerError` | `RequestPending` | the wallet has a request open. It answers `-32002`, or says so in its message. Rabby's message comes with `4001`. Or the wallet would change chain under a request that waits |
 | `SignerError` | `InsufficientFunds`, `FeeTooLow`, `GasTooLow`, `AlreadyKnown`, `ReplacementUnderpriced` | the node behind the wallet refused the transaction, and the wallet passed on why |
 | `SignerError` | `Unsupported` | `4200`, `-32601`, `-32004`: the wallet, or the network it uses, does not have the method |
 | `SignerError` | `Unknown` | any other answer, with the wallet's error as `cause`. Also an answer that is not JSON-RPC, and a status or a transaction that cannot be read: its `CodecError` is the `cause`, with the answer as `value` |
@@ -430,6 +435,7 @@ that failure as its `cause`: tell the person to look at the activity of their wa
 | `4001`, `5000`, or a refusal of its node that is known: no funds, a fee too low | `SignerRejected`, `SignerError` |
 | `4100`, `4200`, `4901`, `4902`, `-32004`, `-32600`, `-32601`, `-32602` | the request was not taken: `SignerError`, or `TxUnsupported` for a batch |
 | the revert of a call | [`TxReverted`](/reference/tx/failures/#txreverted) |
+| the revert of a transaction that it, or its node, saw mined | `TxLost` |
 | `4900`, `-32000`, `-32603`, `-32700`, any other code, or what cannot be read | `TxLost` |
 | that the network has this transaction already | `TxLost` |
 
@@ -455,6 +461,10 @@ December 2026.
 | Ambire 7.3.2 | shown in Ambire, then the same | connect: it has the answer of the first. A send: `RequestPending` |
 | Rainbow 1.6.11 | shown in Rainbow, then the same | connect: it waits, then the user is asked again |
 
+- **A no is the word of the wallet.** Rabby, Ambire and Rainbow answer it once their window is
+  closed, also when the person had signed and the node did not take it. When that node only
+  failed to answer, it may have the transaction: a person who signs again should look at the
+  activity of the wallet first.
 - **Rabby may refuse for the person.** Its window to connect, to add a chain or to add a token
   closes when it loses the focus: the page gets `SignerRejected`.
 - **The reason is read in the answer.** By its code when it has one, else by the words of the
@@ -483,10 +493,10 @@ before one call, and its chain id, by `signTransaction`.
   <Phase when="`submit`, `signTransaction`, and `signTypedData` with a `chainId` in its domain: before the signature">
     <Request to="wallet" method="eth_chainId">every time: nothing is kept</Request>
     <Case when="the wallet is on another chain">
-      <Case when="a request for the chain it is on waits in it" fails='`SignerError` `RequestPending`'>no request</Case>
+      <Case when="a request to sign on the chain it is on waits in it" fails='`SignerError` `RequestPending`'>no request</Case>
       <Case when='`"switch"`'>
         <Request to="wallet" method="wallet_switchEthereumChain({ chainId })" />
-        <Request to="wallet" method="eth_chainId">again: the wallet has to be there</Request>
+        <Request to="wallet" method="eth_chainId">again, until it has moved, for two seconds at most</Request>
       </Case>
       <Case when='`"fail"`' fails='`SignerError` `ChainMismatch`'>no request</Case>
     </Case>
