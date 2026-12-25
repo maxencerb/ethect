@@ -3,7 +3,7 @@ import { Cause, Effect, Fiber, Layer, Option, Ref, Stream } from "effect";
 import { Signer, TransportError, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil as anvil } from "../harness/anvil.ts";
 import * as Safes from "../harness/safes.ts";
 import * as Service from "../harness/safeService.ts";
 import { aheadOfTime, quickly } from "../tx/kit.ts";

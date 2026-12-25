@@ -94,23 +94,14 @@ const decompose = (codePoints: ReadonlyArray<number>): Array<number> => {
     }
   }
   // Canonical ordering: marks that follow one another are sorted by class, and keep their order within one.
-  if (reorder && packed.length > 1) {
-    let previous = classOf(packed[0]!);
-    for (let i = 1; i < packed.length; i++) {
-      const combining = classOf(packed[i]!);
-      if (combining === 0 || previous <= combining) {
-        previous = combining;
-        continue;
-      }
-      for (let j = i - 1; ;) {
-        const moved = packed[j + 1]!;
-        packed[j + 1] = packed[j]!;
-        packed[j] = moved;
-        if (j === 0) break;
-        previous = classOf(packed[--j]!);
-        if (previous <= combining) break;
-      }
-      previous = classOf(packed[i]!);
+  // `sort` keeps that order. The reference moves them one by one, which never ends for a text of marks.
+  if (reorder) {
+    for (let start = 0; start < packed.length; start++) {
+      if (classOf(packed[start]!) === 0) continue;
+      let end = start + 1;
+      while (end < packed.length && classOf(packed[end]!) > 0) end++;
+      const run = packed.slice(start, end).sort((a, b) => classOf(a) - classOf(b));
+      for (const mark of run) packed[start++] = mark;
     }
   }
   return packed;
@@ -123,6 +114,12 @@ const compose = (packed: ReadonlyArray<number>): Array<number> => {
   const marks: Array<number> = [];
   let starter = -1;
   let previous = 0;
+  // one by one: a call takes only so many arguments, and a text can hold any number of marks
+  const endStarter = () => {
+    codePoints.push(starter);
+    for (const mark of marks) codePoints.push(mark);
+    marks.length = 0;
+  };
   for (const item of packed) {
     const combining = classOf(item);
     const codePoint = codePointOf(item);
@@ -132,8 +129,7 @@ const compose = (packed: ReadonlyArray<number>): Array<number> => {
     } else if (previous > 0 && previous >= combining) {
       // blocked from the starter by the mark before it
       if (combining === 0) {
-        codePoints.push(starter, ...marks);
-        marks.length = 0;
+        endStarter();
         starter = codePoint;
       } else {
         marks.push(codePoint);
@@ -152,7 +148,7 @@ const compose = (packed: ReadonlyArray<number>): Array<number> => {
       }
     }
   }
-  if (starter >= 0) codePoints.push(starter, ...marks);
+  if (starter >= 0) endStarter();
   return codePoints;
 };
 

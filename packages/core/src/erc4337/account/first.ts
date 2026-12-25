@@ -33,10 +33,11 @@ export interface First<E, R> {
   readonly arrival: Effect.Effect<Arrival, E, R>;
   /**
    * Runs a send when its turn comes, with what it has to carry. One that carries something says so
-   * with `begun` once its operation is on its way.
+   * with `begun` once its operation is on its way. One that gives nothing found another one on its
+   * way, and said that with `begun`: it runs again once that one is over.
    */
   readonly inTurn: <A, E2, R2>(
-    send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<A, E2 | Away, R2>,
+    send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<A | void, E2 | Away, R2>,
   ) => Effect.Effect<A, E | E2, R | R2>;
   /**
    * An operation keeps no other waiting any more, whoever looked: it is over, or its account is
@@ -109,7 +110,9 @@ export const make = <E, R>({
     over,
     begun,
     inTurn: <A, E2, R2>(
-      send: (arrival: Effect.Effect<Arrival, E | Away, R>) => Effect.Effect<A, E2 | Away, R2>,
+      send: (
+        arrival: Effect.Effect<Arrival, E | Away, R>,
+      ) => Effect.Effect<A | void, E2 | Away, R2>,
     ) => {
       /** The send that puts the account there: alone, and once nothing does. */
       const alone = turn.withPermit(

@@ -1,11 +1,14 @@
 /** What the page around says of the Safe, as an app reads it. */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Option, Stream } from "effect";
+import { Effect, Fiber, Layer, Option, Result, Stream } from "effect";
 import { TestClock } from "effect/testing";
+import { encodeAbiParameters } from "viem";
+import * as Message from "../../src/crypto/Message.ts";
 import { Address, Hash, type Tx } from "../../src/index.ts";
 import { make } from "../../src/safe/app/messages.ts";
 import { FAILURE, SUCCESS } from "../../src/safe/app/taken.ts";
 import { Contract } from "../../src/safe/contract.ts";
+import { hash as messageHash } from "../../src/safe/message.ts";
 import * as SafeApp from "../../src/safe/SafeApp.ts";
 import { alice, bob } from "../signer/wallet/scripted.ts";
 import {
@@ -196,19 +199,39 @@ describe("where a transaction stands", () => {
     }),
   );
 
+  it.effect("is not asked of a Safe on another chain than the one that sent it", () =>
+    Effect.gen(function* () {
+      const page = saying({ getTxBySafeTxHash: () => details("SUCCESS", [bob], HASH) });
+      const failed = yield* Effect.flip(inside(page)(SafeApp.status({ ...pending, chainId: 10 })));
+      assert.strictEqual(failed.reason._tag, "Outside");
+      assert.deepStrictEqual(page.asked(), []);
+    }),
+  );
+
   // Safe's service says so of any transaction whose nonce is used, until it has seen it run
   describe("that Safe's service calls cancelled", () => {
     const other = (nonce: number) => Hash.keccak256Utf8(`another transaction, ${nonce}`);
-    /** The Safe used seven nonces long ago, then these, one block after the other from `block`. */
+    /**
+     * The Safe used seven nonces long ago, then these, one block after the other from `block`. Those of
+     * one `run` are in one block.
+     */
     const after = (block: number, ...ran: ReadonlyArray<Omit<Executed, "block">>) => [
       ...Array.from({ length: 7 }, (_, nonce) => ({ block: nonce + 1, of: other(nonce) })),
-      ...ran.map((one, index) => ({ ...one, block: block + index })),
+      ...ran.map((one, index) => ({ ...one, block: one.run ? block : block + index })),
     ];
     const others = [{ of: other(7) }, { of: other(8) }, { of: other(9) }];
 
-    const said = (node: ReturnType<typeof history>, signed = [bob]) =>
+    /** The records of Safe's service: it has not seen this one run, and the others it has. */
+    const records = ({ safeTxHash }: { readonly safeTxHash: Hash.Hash }) => {
+      if (safeTxHash === ID) return details("CANCELLED", [bob]);
+      const nonce = Array.from({ length: 20 }, (_, n) => n).find((n) => other(n) === safeTxHash)!;
+      const { detailedExecutionInfo, ...rest } = details("SUCCESS", [bob], ranIn(safeTxHash));
+      return { ...rest, detailedExecutionInfo: { ...detailedExecutionInfo, safeTxHash, nonce } };
+    };
+
+    const said = (node: ReturnType<typeof history>, script: Script = {}) =>
       Effect.map(
-        inside(saying({ getTxBySafeTxHash: () => details("CANCELLED", signed), rpcCall: node }))(
+        inside(saying({ getTxBySafeTxHash: records, rpcCall: node, ...script }))(
           SafeApp.status(pending),
         ),
         (status) => ("hash" in status ? [status._tag, status.hash] : [status._tag]),
@@ -255,10 +278,69 @@ describe("where a transaction stands", () => {
     it.effect("was replaced once another one that took its nonce is ten blocks deep", () =>
       Effect.gen(function* () {
         const ran = after(500, ...others);
-        assert.deepStrictEqual(yield* said(history(safe, 509, ran)), ["Confirming"]);
-        assert.deepStrictEqual(yield* said(history(safe, 509, ran), [bob, alice]), ["Confirmed"]);
+        assert.deepStrictEqual(yield* said(history(safe, 509, ran)), ["NonceUsed"]);
         assert.deepStrictEqual(yield* said(history(safe, 510, ran)), ["Replaced"]);
         assert.deepStrictEqual(yield* said(history(safe, 9_000_000, ran)), ["Replaced"]);
+      }),
+    );
+
+    it.effect("is not replaced by what ran inside it, nor by what it ran inside", () =>
+      Effect.gen(function* () {
+        const run = Hash.keccak256Utf8("the transaction that ran both");
+        // the log of the inner one is the first
+        const outer = after(500, { of: other(8), run }, { of: ID, run });
+        assert.deepStrictEqual(yield* said(history(safe, 520, outer)), ["Executed", run]);
+        const inner = after(500, { of: ID, run }, { of: other(6), run }).toSpliced(6, 1);
+        assert.deepStrictEqual(yield* said(history(safe, 520, inner)), ["Executed", run]);
+        // and one that ran another did replace it
+        const instead = after(500, { of: other(8), run }, { of: other(7), run });
+        assert.deepStrictEqual(yield* said(history(safe, 520, instead)), ["Replaced"]);
+      }),
+    );
+
+    it.effect("is not replaced for a node that is behind with its logs, and does not say so", () =>
+      Effect.gen(function* () {
+        const full = history(safe, 520, after(500, { of: ID }));
+        const late: typeof full = (asked) => {
+          const answer = full(asked);
+          return Array.isArray(answer)
+            ? answer.filter((log) => log.blockNumber !== "0x1f4")
+            : answer;
+        };
+        assert.deepStrictEqual(yield* said(late), ["NonceUsed"]);
+      }),
+    );
+
+    it.effect("is not replaced by what the Safe of the same address did on another chain", () =>
+      Effect.gen(function* () {
+        const here = history(safe, 520, after(500, { of: ID }));
+        const there = history(safe, 9_000, after(500, ...others));
+        // the user goes there after so many answers of the node
+        for (const answers of [0, 1, 2]) {
+          let asked = 0;
+          const node: typeof here = (question) => (asked++ < answers ? here : there)(question);
+          const getSafeInfo = () => (asked > answers ? { ...info, chainId: 10 } : info);
+          assert.deepStrictEqual(yield* said(node, { getSafeInfo }), ["NonceUsed"]);
+        }
+        // nor when it is another Safe by then
+        const getSafeInfo = () => (asked > 0 ? { ...info, safeAddress: wire(alice) } : info);
+        let asked = 0;
+        const node: typeof here = (question) => {
+          asked++;
+          return there(question);
+        };
+        assert.deepStrictEqual(yield* said(node, { getSafeInfo }), ["NonceUsed"]);
+      }),
+    );
+
+    it.effect("is not replaced by one that Safe's service does not know to have run", () =>
+      Effect.gen(function* () {
+        const node = history(safe, 520, after(500, ...others));
+        const getTxBySafeTxHash = ({ safeTxHash }: { readonly safeTxHash: Hash.Hash }) => ({
+          ...records({ safeTxHash }),
+          txHash: null,
+        });
+        assert.deepStrictEqual(yield* said(node, { getTxBySafeTxHash }), ["NonceUsed"]);
       }),
     );
 
@@ -266,17 +348,17 @@ describe("where a transaction stands", () => {
       Effect.gen(function* () {
         const ran = after(500, ...others);
         // it reads the logs of a few blocks at once, and these are too far back
-        assert.deepStrictEqual(yield* said(history(safe, 90_000, ran, 5_000)), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(history(safe, 90_000, ran, 5_000)), ["NonceUsed"]);
         // it is behind Safe's service
-        assert.deepStrictEqual(yield* said(history(safe, 499, ran)), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(history(safe, 499, ran)), ["NonceUsed"]);
         // it has lost the logs
         const full = history(safe, 90_000, ran);
         const bare: typeof full = (asked) => (asked.call === "eth_getLogs" ? [] : full(asked));
-        assert.deepStrictEqual(yield* said(bare), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(bare), ["NonceUsed"]);
         const down = () => {
           throw new Refusal("Request failed");
         };
-        assert.deepStrictEqual(yield* said(down), ["Confirming"]);
+        assert.deepStrictEqual(yield* said(down), ["NonceUsed"]);
       }),
     );
 
@@ -304,7 +386,11 @@ describe("where a transaction stands", () => {
           yield* turn;
           yield* TestClock.adjust("5 seconds");
         }
-        assert.deepStrictEqual(yield* Fiber.join(followed), ["Confirming", "Executed"]);
+        assert.deepStrictEqual(yield* Fiber.join(followed), [
+          "Confirming",
+          "NonceUsed",
+          "Executed",
+        ]);
       }),
     );
   });
@@ -346,9 +432,10 @@ describe("where a transaction stands", () => {
       let service: "up" | "down" = "up";
       let state = details("AWAITING_CONFIRMATIONS", [bob]);
       const page = saying({
-        getTxBySafeTxHash: () => {
+        getTxBySafeTxHash: ({ safeTxHash }) => {
           if (service === "down") throw new Refusal("Request failed");
-          return state;
+          // the one that took its nonce has a record too
+          return safeTxHash === ID ? state : details("SUCCESS", [bob], HASH);
         },
         rpcCall: history(
           safe,
@@ -388,6 +475,38 @@ describe("where a transaction stands", () => {
     }),
   );
 
+  it.effect("is asked less often while the owners take their time, or as the app says", () =>
+    Effect.gen(function* () {
+      /** The questions of the first quarter of an hour, and of the minute after it. */
+      const questions = Effect.fnUntraced(function* (options?: { readonly interval: "5 seconds" }) {
+        const page = saying({
+          getTxBySafeTxHash: () => details("AWAITING_CONFIRMATIONS", [bob]),
+        });
+        const following = yield* SafeApp.changes(pending, options).pipe(
+          Stream.runDrain,
+          inside(page),
+          Effect.forkChild,
+        );
+        const seconds = Effect.fnUntraced(function* (count: number) {
+          for (let i = 0; i < count; i += 5) {
+            yield* turn;
+            yield* TestClock.adjust("5 seconds");
+          }
+          yield* turn;
+          return page.asked().length;
+        });
+        const quarter = yield* seconds(15 * 60);
+        const last = (yield* seconds(60)) - quarter;
+        yield* Fiber.interrupt(following);
+        return [quarter, last] as const;
+      });
+      const [quarter, last] = yield* questions();
+      assert.isBelow(quarter, 110);
+      assert.strictEqual(last, 4);
+      assert.deepStrictEqual(yield* questions({ interval: "5 seconds" }), [181, 12]);
+    }),
+  );
+
   it.effect("is not followed in no Safe, nor when nothing it hears can be read", () =>
     Effect.gen(function* () {
       const follow = (page: Around) =>
@@ -407,6 +526,24 @@ describe("a signature that was asked for before", () => {
       yield* turn;
       yield* TestClock.adjust("5 seconds");
       assert.deepStrictEqual(yield* Fiber.join(asking), Option.none());
+    }),
+  );
+
+  it.effect("is found by the version of the Safe, asked of the Safe when the page gives none", () =>
+    Effect.gen(function* () {
+      const { version: _version, ...unsaid } = info;
+      const page = saying({
+        getSafeInfo: () => unsaid,
+        rpcCall: () => encodeAbiParameters([{ type: "string" }], ["1.1.1"]),
+        getOffChainSignature: () => "0x51",
+      });
+      assert.deepStrictEqual(
+        yield* inside(page)(SafeApp.signedMessage("Hello")),
+        Option.some("0x51"),
+      );
+      const digest = Result.getOrThrow(Message.digest("Hello"));
+      const known = messageHash({ address: safe, chainId: 1, version: "1.1.1" }, digest);
+      assert.strictEqual(page.sent.at(-1)!.params, known);
     }),
   );
 

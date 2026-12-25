@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-**`Safe.status` has a state more, `NonceUsed`**: the Safe has used the nonce of the transaction, and
+**`Safe.status` and `SafeApp.status` have a state more, `NonceUsed`**: the Safe has used the nonce of the transaction, and
 the node does not say yet with what. It said `Confirming` for ten blocks, so a program asked owners to
 sign a payment that could never run, while `Safe.waiting` had left it out.
 

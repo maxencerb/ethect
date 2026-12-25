@@ -35,11 +35,7 @@ const platform = NodeServices.layer;
 
 /** A fresh node for one chain, which is the `Transport`, and what signs for its accounts. */
 export const chain = (chain: Chain.Chain, { fork }: Options = {}) =>
-  Layer.unwrap(
-    Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
-      Transport.layer(chain.pipe(Transport.http(httpUrl))),
-    ),
-  ).pipe(
+  AnvilNode.http(chain).pipe(
     Layer.provideMerge(Layer.effect(AnvilNode.AnvilNode, start(chain, fork))),
     Layer.provideMerge(besides),
     Layer.provide(platform),

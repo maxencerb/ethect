@@ -283,6 +283,29 @@ anvil("a batch of offchain lookups, answered by the client", (it) => {
     }),
   );
 
+  it.effect("nor is one that is asked too often: the others are asked, and then it says so", () =>
+    Effect.gen(function* () {
+      const both = ["https://busy.test/{sender}/{data}", "https://other.test/{sender}/{data}"];
+      const busy = () => FakeHttp.json({ message: "slow down" }, 429);
+      const answers = FakeHttp.make(({ url }) =>
+        url.startsWith("https://busy.test") ? busy() : record("other"),
+      );
+      const { names } = yield* setup({ urls: both, batched: true }, answers);
+      const found = yield* Effect.provide(Ens.text("name.eth", "url"), names);
+      assert.deepStrictEqual(found, Option.some("other"));
+
+      const refuses = FakeHttp.make(busy);
+      const none = yield* setup({ urls: both, batched: true }, refuses);
+      const error = yield* failure(Ens.text("name.eth", "url"), none.names);
+      assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
+      assert.strictEqual(
+        error.message,
+        "The gateway https://other.test/{sender}/{data} answered with HTTP status 429: slow down",
+      );
+      assert.lengthOf(refuses.requests, 2);
+    }),
+  );
+
   it.effect("nor is one that cannot be reached", () =>
     Effect.gen(function* () {
       const http = FakeHttp.make(() => Effect.fail("connection refused"));

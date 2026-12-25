@@ -33,7 +33,7 @@ otherwise, to ask again. [A button with steps](/guides/transaction-button/#a-rel
 
 | Where it is kept | Use |
 | --- | --- |
-| text: local storage, a cookie, a column | [`Tx.toJson`](#txtojson) and [`Tx.fromJson`](#txfromjson) |
+| text: local storage, a column, a [small cookie](#in-a-cookie) | [`Tx.toJson`](#txtojson) and [`Tx.fromJson`](#txfromjson) |
 | data of your own: a command, a message, the state of a store | [`Tx.Pending`](#txpending) |
 | a database, before the bytes leave: a payment that a crash may not hide | [`onSigned`](#before-it-leaves) |
 | nowhere yet: the bytes were signed, and you send them yourself | [`Tx.fromSigned`](#txfromsigned) |
@@ -119,6 +119,35 @@ is no pending all give none. A field it does not know is left out.
 
 It reads what `Tx.toJson` wrote, and what earlier versions did: a pending without its fees, or
 with its addresses in lowercase.
+
+## In a cookie
+
+A cookie holds 4,096 characters. A browser drops a longer one and says nothing, and the page then
+finds no pending after a reload. Percent-encoded, as a cookie or a URL needs it:
+
+| What was submitted | Characters |
+| --- | --- |
+| a batch, to a wallet | 250 |
+| a transfer, from a smart account | 950 |
+| a transfer, from a passkey with a paymaster | 1,550 |
+| an approval and a deposit, the first operation of that passkey | 2,350 |
+
+From a smart account, each byte of the calls takes 1.3 characters more. From a local key it takes 2.
+So a swap with 2,000 bytes of data may not fit: use local storage or your server for one.
+
+## What a smart account signed
+
+The text of a [smart account](/reference/erc4337/smart-account/) holds the signed operation, in
+`signed`. Your page sends it again with it. So can anybody who reads it, when they choose. **Keep it as
+you keep a signed cheque**: with your user, and not in a link, a log or a report.
+
+- **Nobody can change it.** Another amount, another address or another nonce is another hash, which
+  the owner did not sign. It runs once.
+- **The first one of an upgraded key holds a second signature.** With
+  [EIP-7702](/reference/erc4337/smart-account/simple7702/), the key signs which code its account runs.
+  Somebody else can take that out and use it alone: the account then has the code you chose, and the
+  operation did not run.
+- **No key is in it**, and no URL of a bundler or a paymaster.
 
 ## Tx.fromSigned
 

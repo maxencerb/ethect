@@ -194,13 +194,13 @@ layer. The main APIs have more, such as `TxReverted` and `SignerRejected`: the
 | [`Hex.Error`](/reference/primitives/hex/#error) | [`Hex.toBytes`](/reference/primitives/hex/) | the string is not hex |
 | [`Amount.Error`](/reference/primitives/amount/#error) | [`Amount.parse`](/reference/primitives/amount/#parse) | the text is no amount of the token, or the decimals are none |
 | [`Deploy.NotDeployed`](/reference/deploy/#notdeployed) | [`Deploy.deployed`](/reference/deploy/#deployed), [`Deploy.find`](/reference/deploy/#find) | there is no contract to give the address of |
-| [`AnvilNode.AnvilError`](/reference/testing/anvil-node/#anvilerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
+| [`AnvilNode.Error`](/reference/testing/anvil-node/#anvilnodeerror) | [`AnvilNode.make`](/reference/testing/anvil-node/) | anvil could not be started |
 
 `AbiError.AbiError` has a Schema, [`Err.schema(AbiError.AbiError)`](/reference/err/schema/): it
 can be declared in the failure of a query or of a command, and crosses a wire as its tag and its
 message. `Address.Error`, `Hex.Error` and `Amount.Error` are not:
 they are what parsing a person's input fails with, and a program that only parses ships nothing
-of Schema. `AnvilError` is not either: it is for tests, and what
+of Schema. `AnvilNode.Error` is not either: it is for tests, and what
 anvil printed can hold the URL of a fork.
 
 The functions that throw are those of a constant you wrote in your source, and their names end

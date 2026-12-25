@@ -267,6 +267,7 @@ describe("Passkey", () => {
       const asked: Array<string | undefined> = [];
       let isWilling = true;
       const Person = TestPasskey.layer({
+        origin: "https://app.other.org",
         approve: ({ kind, credential }) => {
           if (kind !== "pick") return true;
           asked.push(credential?.id);
@@ -307,5 +308,27 @@ describe("Passkey", () => {
         "This TestPasskey never made the passkey AQID",
       ]);
     }).pipe(Effect.provide(TestPasskey.layer({ approve: ({ kind }) => kind === "create" }))),
+  );
+
+  it.effect("refuses the domain of another page, as a browser does", () =>
+    Effect.gen(function* () {
+      const passkeys = yield* Passkey.Passkey;
+      const create = (rpId: string) => passkeys.create({ name: "Ada", rpId });
+      // the page is on app.example.com: its own domain and the one above are its own
+      const above = yield* create("example.com");
+      yield* create("app.example.com");
+      yield* passkeys.sign(above, `0x${"11".repeat(32)}`);
+      for (const rpId of ["example.org", "ample.com", "other.example.com", "a.app.example.com"]) {
+        const refused = yield* Effect.all([
+          Effect.flip(create(rpId)),
+          Effect.flip(passkeys.pick({ rpId })),
+          Effect.flip(passkeys.sign({ ...above, rpId }, `0x${"11".repeat(32)}`)),
+        ]);
+        for (const { _tag, message } of refused) {
+          assert.strictEqual(_tag, "SignerError");
+          assert.include(message, `The page at app.example.com has no passkeys of ${rpId}`);
+        }
+      }
+    }).pipe(Effect.provide(TestPasskey.layer({ origin: "https://app.example.com" }))),
   );
 });

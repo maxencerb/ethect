@@ -1,0 +1,271 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import {
+  Abi,
+  Address,
+  Block,
+  Call,
+  Deploy,
+  Eip1193,
+  Erc20,
+  Err,
+  Ev,
+  Fn,
+  type Hex,
+  Signer,
+  Tx,
+} from "../../src/index.ts";
+import { Eth } from "../../src/rpc.ts";
+import { MockProvider, TestSigner, TestWallet } from "../../src/testing.ts";
+
+const [alice, bob, carol] = TestSigner.accounts;
+/** The key of the first account of the test mnemonic, which is public. */
+const key = Redacted.make("0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80");
+const Key = Layer.orDie(Signer.privateKey(key));
+const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+const usdc = Erc20(USDC);
+const stranger = Address.makeUnsafe("0x000000000000000000000000000000000000dEaD");
+const ETHER = 10n ** 18n;
+
+/** Runs a program on a mock with these handlers. */
+const on = (...handlers: ReadonlyArray<MockProvider.Handler>) =>
+  Effect.provide(Eip1193.layer(MockProvider.make(handlers)));
+const quickly = Effect.provideService(Block.Interval, "5 millis");
+const asKey = Effect.provide(Key);
+
+describe("MockProvider.node", () => {
+  it.live("takes a send with a key: the balances, the nonce and the block follow", () =>
+    Effect.gen(function* () {
+      const receipt = yield* Tx.send({ to: stranger, value: ETHER });
+      assert.strictEqual(receipt.status, "success");
+      assert.strictEqual(receipt.blockNumber, 1n);
+      assert.strictEqual(receipt.gasUsed, 21_000n);
+      const price = receipt.effectiveGasPrice!;
+      assert.strictEqual(price, 2n * 10n ** 9n);
+      assert.strictEqual(yield* Eth.getBalance(stranger, "latest"), ETHER);
+      assert.strictEqual(
+        yield* Eth.getBalance(alice, "latest"),
+        10_000n * ETHER - ETHER - 21_000n * price,
+      );
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), 1);
+      const [head, first] = yield* Effect.all([
+        Eth.getBlockByNumber("latest", true),
+        Eth.getBlockByNumber(0n, false),
+      ]);
+      assert.strictEqual(head!.parentHash, first!.hash);
+      assert.isTrue(head!.timestamp > first!.timestamp);
+      assert.strictEqual(head!.transactions[0]!.hash, receipt.transactionHash);
+      assert.deepStrictEqual(yield* Eth.getBlockByHash(receipt.blockHash, true), head);
+    }).pipe(asKey, on(...MockProvider.node())),
+  );
+
+  it.live("takes a write to a contract, whose events a test says", () => {
+    const run = on(
+      MockProvider.read(Erc20.balanceOf, (owner) => Effect.succeed(owner === alice ? 7n : 0n)),
+      ...MockProvider.node({
+        outcome: () =>
+          Effect.map(
+            Effect.orDie(Ev.encode(Erc20.Transfer, { from: alice, to: bob, value: 3n })),
+            (log) => ({ logs: [{ address: USDC, ...log }], gasUsed: 50_000n }),
+          ),
+      }),
+    );
+    return Effect.gen(function* () {
+      const half = (yield* usdc.balanceOf(yield* Signer.address)) / 2n;
+      const receipt = yield* Tx.send(usdc.transfer(bob, half));
+      const [event] = Ev.decode(Erc20.Transfer, receipt.logs);
+      assert.strictEqual(event!.value, half);
+      assert.strictEqual(receipt.gasUsed, 50_000n);
+      const sent = yield* Eth.getTransactionByHash(receipt.transactionHash);
+      const call = yield* Fn.decodeCall([Erc20.transfer], sent!.input as Hex.Hex);
+      assert.deepStrictEqual(call.args, [bob, 3n]);
+    }).pipe(asKey, run);
+  });
+
+  it.live("is a node on which a transaction reverts, when a test says so", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(Tx.send(usdc.transfer(bob, 1n)));
+      assert.strictEqual(failure._tag, "TxReverted");
+      assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), 1);
+    }).pipe(
+      asKey,
+      on(...MockProvider.node({ outcome: () => Effect.succeed({ status: "reverted" }) })),
+    ),
+  );
+
+  it.live("keeps a transaction pending until its outcome is there", () =>
+    Effect.gen(function* () {
+      const mined = yield* Deferred.make<MockProvider.Outcome>();
+      yield* Effect.gen(function* () {
+        const pending = (yield* Tx.submit({ to: bob, value: 1n })) as Tx.Transactions;
+        const hash = pending.hashes[0]!;
+        assert.isNull(yield* Eth.getTransactionReceipt(hash));
+        assert.isNull((yield* Eth.getTransactionByHash(hash))!.blockNumber);
+        assert.strictEqual(yield* Eth.getTransactionCount(alice, "pending"), 1);
+        assert.strictEqual(yield* Eth.getTransactionCount(alice, "latest"), 0);
+        const waiting = yield* Effect.forkChild(Tx.wait(pending));
+        yield* Deferred.succeed(mined, {});
+        assert.strictEqual((yield* Fiber.join(waiting))[0]!.blockNumber, 1n);
+      }).pipe(asKey, on(...MockProvider.node({ outcome: () => Deferred.await(mined) })));
+    }).pipe(quickly),
+  );
+
+  it.live("replaces a transaction that waits by one that pays more", () =>
+    Effect.gen(function* () {
+      const node = MockProvider.node({
+        outcome: ({ value }) => (value === 1n ? Effect.never : Effect.succeed({})),
+      });
+      yield* Effect.gen(function* () {
+        const fields = { nonce: 0, gas: 21_000n, maxPriorityFeePerGas: 10n ** 9n };
+        const first = yield* Eth.sendTransaction({
+          ...fields,
+          from: alice,
+          to: bob,
+          value: 1n,
+          maxFeePerGas: 3n * 10n ** 9n,
+        });
+        const cheap = yield* Effect.flip(
+          Eth.sendTransaction({
+            ...fields,
+            from: alice,
+            to: bob,
+            value: 2n,
+            maxFeePerGas: 3n * 10n ** 9n + 1n,
+          }),
+        );
+        assert.include(cheap.message, "replacement transaction underpriced");
+        const second = yield* Eth.sendTransaction({
+          ...fields,
+          from: alice,
+          to: bob,
+          value: 2n,
+          maxFeePerGas: 4n * 10n ** 9n,
+          maxPriorityFeePerGas: 2n * 10n ** 9n,
+        });
+        assert.isNull(yield* Eth.getTransactionByHash(first));
+        assert.strictEqual((yield* Eth.getTransactionReceipt(second))!.status, "success");
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(on(...node));
+    }),
+  );
+
+  it.live("reads the chain and contracts in one call, as they were merged", () => {
+    const run = on(
+      MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)),
+      ...MockProvider.node({ balances: { [stranger]: 5n } }),
+    );
+    return Effect.gen(function* () {
+      const read = yield* Call.all({
+        block: Call.blockNumber,
+        ether: Call.balance(stranger),
+        chain: Call.chainId,
+        fee: Call.baseFee,
+        limit: Call.gasLimit,
+        usdc: usdc.balanceOf(alice),
+      });
+      assert.deepStrictEqual(read, {
+        block: 0n,
+        ether: 5n,
+        chain: 31337,
+        fee: 10n ** 9n,
+        limit: 30_000_000n,
+        usdc: 7n,
+      });
+      assert.strictEqual(yield* Call.balance(alice), 10_000n * ETHER);
+    }).pipe(run);
+  });
+
+  it.live("connects a wallet, which sends through it", () =>
+    Effect.gen(function* () {
+      const wallet = yield* TestWallet.make({ accounts: [bob] });
+      const program = Effect.gen(function* () {
+        const receipt = yield* Tx.send({ to: carol, value: 1n });
+        assert.strictEqual(receipt.from, bob);
+      });
+      yield* program.pipe(Effect.provide(Signer.wallet(wallet.provider)));
+    }).pipe(on(...MockProvider.node())),
+  );
+
+  it.live("signs for the accounts of TestSigner", () =>
+    Effect.gen(function* () {
+      const one = yield* Tx.send({ to: bob, value: 1n });
+      assert.strictEqual(one.status, "success");
+    }).pipe(Effect.provide(TestSigner.layer()), on(...MockProvider.node())),
+  );
+
+  it.live("says the address of a contract that is created, and runs none of its code", () =>
+    Effect.gen(function* () {
+      const receipt = yield* Tx.send(Deploy.parse(["constructor()"], "0x00")());
+      assert.strictEqual(
+        receipt.contractAddress,
+        yield* Address.fromCreate({ from: alice, nonce: 0 }),
+      );
+    }).pipe(asKey, on(...MockProvider.node())),
+  );
+
+  it.live("is replaced a method at a time by a handler put before it", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(Tx.send(usdc.transfer(bob, 1n)));
+      assert.strictEqual(failure._tag, "TxReverted");
+    }).pipe(
+      asKey,
+      on(
+        MockProvider.handler(Eth.estimateGas, () =>
+          Effect.fail({ code: 3, message: "execution reverted", data: "0x" }),
+        ),
+        ...MockProvider.node(),
+      ),
+    ),
+  );
+});
+
+describe("MockProvider.read", () => {
+  class Paused extends Err.make("EnforcedPause", { since: Abi.uint256 }) {}
+  const rate = Fn.view("rate", { outputs: Abi.uint256, errors: [Paused] });
+
+  it.effect("answers the contract it is told, and says which read has no answer", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* usdc.decimals(), 6);
+      const failure = yield* Effect.flip(Erc20(bob).decimals());
+      assert.include(failure.message, `no handler answers 0x313ce567 at ${bob}`);
+      const merged = yield* Effect.flip(Call.all([usdc.decimals(), usdc.symbol()]));
+      assert.include(merged.message, `no handler answers 0x95d89b41 at ${USDC}`);
+    }).pipe(on(MockProvider.read(Erc20.decimals, () => Effect.succeed(6), { at: USDC }))),
+  );
+
+  it.effect("reverts with the error it fails with, alone and merged with a read that answers", () =>
+    Effect.gen(function* () {
+      const alone = yield* Effect.flip(rate().at(bob));
+      assert.instanceOf(alone, Paused);
+      assert.strictEqual((alone as Paused).since, 5n);
+      const [paused, decimals] = yield* Effect.all([Effect.flip(rate().at(bob)), usdc.decimals()], {
+        concurrency: "unbounded",
+      });
+      assert.instanceOf(paused, Paused);
+      assert.strictEqual(decimals, 6);
+    }).pipe(
+      on(
+        MockProvider.read(rate, () => Effect.fail(new Paused({ since: 5n }))),
+        MockProvider.read(Erc20.decimals, () => Effect.succeed(6)),
+      ),
+    ),
+  );
+
+  it.effect("leaves the merged call to a handler of eth_call", () => {
+    const seen: Array<string> = [];
+    const run = on(
+      MockProvider.read(Erc20.decimals, () => Effect.succeed(6)),
+      MockProvider.handler(Eth.call, ({ data = "0x" }) =>
+        Effect.sync(() => {
+          seen.push(data.slice(0, 10));
+          return "0x" as const;
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* Effect.flip(Call.all([usdc.decimals(), usdc.symbol()]));
+      // that of `aggregate3`
+      assert.strictEqual(seen[0], "0x82ad56cb");
+    }).pipe(run);
+  });
+});
