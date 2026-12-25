@@ -7,9 +7,12 @@
  *                                                  the first time. Each time has 30 seconds
  *   HTTP 429 each time, or no connection           the failure: it never took them
  * it refuses it, or HTTP 401 or 403                the refusal: nothing is on its way
- *   it may have taken it one time before, or the   the node is asked who used the nonce
- *   nonce is used, or the account is there (AA10)    this operation, or nobody    the hash
+ *   the nonce is used, or the account is there     the node is asked by whom
+ *                                                    this operation, or nobody    the hash
+ *                                                    says it
  *                                                    another one                  the refusal
+ *   it may have taken it one time before           the hash, in doubt: another one that used the
+ *                                                  nonce may be undone by a reorganization
  * it does not say: no answer in the end, one       the hash, in doubt, and a warning in the log
  * that cannot be read, an error of its own
  * ```
@@ -121,7 +124,7 @@ export const sent = (
         { hash: id, doubt: true },
       );
 
-    /** A refusal, unless the chain says that the operation ran, or may have been taken before. */
+    /** A refusal, unless the chain says that the operation ran, or it may have been taken before. */
     const unlessItRan = (refusal: UserOperationRefused | RpcError) =>
       Effect.flatMap(since, (since) =>
         fateOf({
@@ -139,7 +142,7 @@ export const sent = (
         Effect.catch(() => Effect.succeed("open" as const)),
         Effect.flatMap((fate) => {
           if (fate === "ran") return Effect.succeed(sure);
-          return fate === "open" && (lost || isSpent(refusal))
+          return lost || (fate === "open" && isSpent(refusal))
             ? maybe(refusal.message)
             : Effect.fail(refusal);
         }),

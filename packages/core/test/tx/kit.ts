@@ -121,7 +121,7 @@ export const afterwards = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
 
 /**
  * A wait whose signer says that something took the place of the calls: it has to say so again fifteen
- * seconds later, at the next head, which is mined here.
+ * seconds later, when that has a block on top of its own. Both are mined here.
  */
 export const onceReplaced = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
@@ -140,7 +140,7 @@ export const onceReplaced = <A, E, R>(wait: Effect.Effect<A, E, R>) =>
     const waiting = yield* Effect.forkChild(wait.pipe(quickly, counted, clock.provide));
     yield* eventually(() => looks > 0);
     yield* clock.skip(FIFTEEN_SECONDS);
-    yield* Chain.mine();
+    yield* Chain.mine(2);
     return yield* Fiber.join(waiting);
   });
 

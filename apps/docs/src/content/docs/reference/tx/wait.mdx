@@ -116,6 +116,10 @@ const depths = (hash: Hash.Hash) => [
 ];
 ```
 
+A reorg can undo the last block. With the default of 1, a payment that the wait called dropped or
+reverted can then be made after all. A program that pays again after a failure asks for more: 3, or
+`"finalized"` for a large amount.
+
 A URL that answers from several nodes can give the head of one and the receipt of another. A
 depth counted that way is off by what separates the two: ask for a few more blocks there. Before
 the wait says that something is over, it checks that
@@ -376,9 +380,12 @@ transport, only the node can say.
 - **A transaction of a batch can lose its nonce.** Its signer may have sent the calls in another
   one, so it is asked again. When it names the same one after three answers and 10 seconds, the
   wait fails with `TxLost`.
-- **A smart account or a Safe can prove that something took its nonce.** It is asked again for 15
-  seconds, and until the transaction it names is as deep as `confirmations`: a reorg before that can
-  still put your calls in a block. The wait then fails with `TxDropped`, which has `replacedBy`.
+- **A smart account or a Safe can prove that something took the place of your calls.** It is asked
+  again for 15 seconds, and until the transaction it names is as deep as `confirmations`, with a
+  block on top of its own: a reorg before that can still put your calls in a block. With one
+  confirmation, on a chain that makes no other block, it waits a minute more. The wait then fails
+  with `TxDropped`, with that transaction in `replacedBy`. When there is none to name, they say so
+  once their proof is 10 blocks deep, whatever `confirmations` is.
 - **A wallet that says "reverted" of a success is not believed.** When every transaction it names is
   a success on the chain, the wait fails with `TxLost`, with their receipts. A signer that
   [says which call reverted, or with what](/reference/signer/#where-a-handle-stands), has read it
@@ -536,8 +543,9 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
       <Request to="signer" method="status(handle)" repeat="at each head, the first one too, or after 4 s without one">as above</Request>
       <Case when="pending">the wait goes on</Case>
       <Case when="dropped, two times in a row, and for 15 s" fails="`TxDropped`">
-        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">when the signer names what took the nonce. Not as deep as asked: the wait goes on. No receipt: as when it could not say</Request>
-        <Request to="node" method="eth_getBlockByNumber(blockNumber)">once it is that deep: does the chain have its block?</Request>
+        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">when the signer names what took their place. No receipt, or the node refuses: as when it could not say</Request>
+        <Request to="node" method="eth_blockNumber">is it as deep as asked, with a block on top? If not, the wait goes on. For one confirmation, the last block is enough once it has been the last one for a minute. For `"safe"` or `"finalized"`, `eth_getBlockByNumber(tag)`</Request>
+        <Request to="node" method="eth_getBlockByNumber(blockNumber)">once it is as deep as asked: does the chain have its block?</Request>
       </Case>
       <Case when="none named" fails="`SignerError`">asked again. Three times in a row, and for 10 s</Case>
       <Case when="it could not say" fails="`SignerError`">asked again. Three times in a row, the first answer included, and for a minute</Case>

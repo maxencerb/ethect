@@ -1,19 +1,24 @@
 /**
- * What became of an operation, as the chain proves it: who used its nonce.
+ * What became of an operation, as the chain proves it: who used its nonce, or deployed its account.
  *
  * ```text
  * eth_call getNonce(sender, key)            not used yet                       → open
  *   the operation deploys its account, and there is code there already: the
- *   entry point refuses it (AA10) for as long as there is                      → over
+ *   entry point refuses it (AA10) for as long as there is
+ *     eth_getLogs(AccountDeployed, sender)  deployed by another one            → over, and where
+ *                                           nobody says by whom:
+ *     eth_getCode, 10 blocks below            it was there already             → over
+ *                                             it was not                       → barred
  * eth_getLogs(UserOperationEvent, sender)   used by this operation             → ran, and where
  *                                           used by another one                → over, and where
  *                                           used, and nobody says by whom      → open
  *                                           refused, or not answered           → open
  * ```
  *
- * "over" is what lets a program sign its calls again: it takes a proof. A node whose logs come
- * after its state, one that refuses so many blocks at once, and an account that used its nonce by
- * hand (`incrementNonce` logs nothing) prove nothing.
+ * "over" is what lets a program sign its calls again, so it takes a proof that a reorganization does
+ * not undo. It names the transaction that is one, for a wait to follow as deep as it is asked, or
+ * it is 10 blocks deep. A node whose logs come after its state, one that refuses so many blocks at
+ * once, and an account that used its nonce by hand (`incrementNonce` logs nothing) prove nothing.
  */
 import { Effect } from "effect";
 import type { AbiError } from "../../errors/AbiError.ts";
@@ -23,8 +28,9 @@ import type * as Hash from "../../primitives/Hash.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { getLogs } from "../../rpc/namespaces/eth/filters.ts";
 import type { Error, Transport } from "../../transport/service.ts";
+import { SETTLED } from "../../tx/wait/signs.ts";
 import type { EntryPoint } from "../EntryPoint.ts";
-import { nonceIn, RAN } from "./logs.ts";
+import { DEPLOYED, nonceIn, RAN } from "./logs.ts";
 import { isDeployed, nonceOf } from "./reads.ts";
 
 /** An operation that was given to a bundler, or may have been. */
@@ -48,10 +54,16 @@ export type Fate =
   /** `seen`: its nonce is used, and no block up to that one says by whom. */
   | { readonly _tag: "open"; readonly seen?: bigint }
   /**
-   * `by`: the transaction of the operation that used its nonce. None when its nonce is free: the
-   * bundler may still hold this one.
+   * Its account is there without it, and not for long: it is refused, and runs all the same if a
+   * reorganization takes that away.
    */
-  | { readonly _tag: "over"; readonly by?: Hash.Hash }
+  | { readonly _tag: "barred" }
+  /**
+   * `by`: the transaction of the operation that used its nonce, or that deployed its account. None
+   * when nobody says it. `usedAt`: the block that used its nonce. The bundler may still hold it if
+   * none did.
+   */
+  | { readonly _tag: "over"; readonly by?: Hash.Hash; readonly usedAt?: bigint }
   | { readonly _tag: "ran"; readonly transaction: Hash.Hash };
 
 const open: Fate = { _tag: "open" };
@@ -73,8 +85,12 @@ export const FURTHER: ReadonlyArray<bigint> = [REORGANIZED, 1_000n, 10_000n];
 const topicOf = (address: Address.Address): Hash.Hash =>
   `0x${address.slice(2).toLowerCase().padStart(64, "0")}` as Hash.Hash;
 
-/** Who used a nonce, as the logs from a block on say it. `undefined` when they do not. */
-const usedBy = (
+/**
+ * Who used its nonce ({@link RAN}) or deployed its account ({@link DEPLOYED}), as the logs of that
+ * event say it from a block on. `undefined` when they do not.
+ */
+const toldBy = (
+  event: Hash.Hash,
   { entryPoint, sender, nonce, hash }: Given,
   from: bigint,
 ): Effect.Effect<Fate | undefined, Error, Transport> =>
@@ -82,23 +98,36 @@ const usedBy = (
     ask(
       getLogs({
         address: entryPoint.address,
-        topics: [RAN, null, topicOf(sender)],
+        topics: [event, null, topicOf(sender)],
         fromBlock: from > 0n ? from : 0n,
       }),
     ),
     (logs) => {
-      // a node may still have the logs of a block that a reorganization took away
-      const used = logs.flatMap(({ data, removed, topics, transactionHash: transaction }) =>
-        removed !== true && transaction !== null && nonceIn(data) === nonce
-          ? [{ transaction, isOwn: topics[1] === hash }]
+      const usesNonce = event === RAN;
+      const told = logs.flatMap(({ blockNumber: at, data, removed, topics, transactionHash: by }) =>
+        // a node may still have the logs of a block that a reorganization took away
+        removed !== true && at !== null && by !== null && (!usesNonce || nonceIn(data) === nonce)
+          ? [{ by, at, isOwn: topics[1] === hash }]
           : [],
       );
-      const own = used.find(({ isOwn }) => isOwn);
-      if (own !== undefined) return { _tag: "ran", transaction: own.transaction };
-      const [other] = used;
-      return other && { _tag: "over", by: other.transaction };
+      const own = told.find(({ isOwn }) => isOwn);
+      if (own !== undefined) return { _tag: "ran", transaction: own.by };
+      const [other] = told;
+      return other && { _tag: "over", by: other.by, ...(usesNonce && { usedAt: other.at }) };
     },
   );
+
+/** What became of one that deploys its account, when that one is there at the block `at`. */
+const deployedBy: (given: Given, at: bigint) => Effect.Effect<Fate, Error, Transport> =
+  Effect.fnUntraced(function* (given, at) {
+    const told = yield* Effect.catch(toldBy(DEPLOYED, given, given.since - REORGANIZED), () =>
+      Effect.succeed(undefined),
+    );
+    if (told !== undefined) return told;
+    // anybody can call its factory, and the entry point logs nothing of that
+    const isSettled = at >= SETTLED && (yield* isDeployed(given.sender, at - SETTLED));
+    return isSettled ? { _tag: "over" } : { _tag: "barred" };
+  });
 
 export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Transport> =
   Effect.fnUntraced(function* (given) {
@@ -114,12 +143,12 @@ export const fateOf: (given: Given) => Effect.Effect<Fate, AbiError | Error, Tra
       ],
       { concurrency: "unbounded" },
     );
-    if (next <= nonce) return isThere ? { _tag: "over" } : open;
+    if (next <= nonce) return isThere && at !== undefined ? yield* deployedBy(given, at) : open;
     return yield* Effect.gen(function* () {
       // read before the logs: they have every block up to that one
       const seen = at ?? (yield* ask(blockNumber()));
       for (const reach of reaches) {
-        const fate = yield* usedBy(given, since - reach);
+        const fate = yield* toldBy(RAN, given, since - reach);
         if (fate !== undefined) return fate;
         // nothing is below the first block
         if (since <= reach) break;

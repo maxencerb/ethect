@@ -49,6 +49,18 @@ export const UNNAMED: Enough = { times: 3, lasting: 10_000 };
  */
 export const REPLACED: Enough = { times: 2, lasting: 15_000 };
 
+/**
+ * What took their place is in the last block: the one that a reorganization takes out most often. A
+ * chain that goes on has another one on top of it long before that.
+ */
+export const TOPMOST: Enough = { times: 2, lasting: 60_000 };
+
+/**
+ * How many blocks deep something that took the place of calls is, before a signer that looked for
+ * itself says so: a reorganization may undo it.
+ */
+export const SETTLED = 10n;
+
 /** A sign that is seen once more, or for the first time. */
 export const seen = (sign: Sign | undefined, now: number): Sign =>
   sign === undefined ? { times: 1, since: now } : { ...sign, times: sign.times + 1 };

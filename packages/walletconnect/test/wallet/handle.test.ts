@@ -422,29 +422,58 @@ describe("several calls", () => {
     }),
   );
 
+  /** What an app is told of calls whose place was taken in block 16, by a transaction in it. */
+  const replaced = Effect.fnUntraced(function* () {
+    const mined: Record<string, string> = {};
+    const chain = { head: 0x10, seconds: 12, hash: hash("b") };
+    const at = (number: number) => ({
+      ...block,
+      number: `0x${number.toString(16)}`,
+      timestamp: `0x${(number * chain.seconds).toString(16)}`,
+      hash: chain.hash,
+    });
+    const { ask } = yield* answering({
+      atomic: "ready",
+      submit: () => Effect.succeed(handle),
+      status: () => Effect.succeed({ _tag: "dropped", replacedBy: hash("8") }),
+      node: (method, params) =>
+        method === "eth_getBlockByNumber"
+          ? at(params[0] === "latest" ? chain.head : Number(params[0]))
+          : node(mined)(method, params),
+    });
+    yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+    const status = Effect.map(
+      ask("wallet_getCallsStatus", ["mine"]),
+      (answer: any) => [answer.status, answer.receipts] as const,
+    );
+    return { mined, chain, status };
+  });
+
   it.effect("are over once what took their place is 10 blocks deep: a reorg may undo it", () =>
     Effect.gen(function* () {
-      const mined: Record<string, string> = {};
-      let head = 0x10;
-      const { ask } = yield* answering({
-        atomic: "ready",
-        submit: () => Effect.succeed(handle),
-        status: () => Effect.succeed({ _tag: "dropped", replacedBy: hash("8") }),
-        node: (method, params) =>
-          method === "eth_blockNumber" ? `0x${head.toString(16)}` : node(mined)(method, params),
-      });
-      yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
-      const status = Effect.map(
-        ask("wallet_getCallsStatus", ["mine"]),
-        (answer: any) => [answer.status, answer.receipts] as const,
-      );
+      const { mined, chain, status } = yield* replaced();
       // the node of the wallet has not heard of it yet
+      chain.head += 10;
       assert.deepStrictEqual(yield* status, [100, []]);
       mined[hash("8")] = "0x1";
+      chain.head -= 1;
       assert.deepStrictEqual(yield* status, [100, []]);
-      head += 9;
+      chain.head += 1;
+      assert.deepStrictEqual(yield* status, [400, []]);
+      // the receipt is of a block that the chain does not have any more
+      chain.hash = hash("c");
       assert.deepStrictEqual(yield* status, [100, []]);
-      head += 1;
+    }),
+  );
+
+  it.effect("and for 15 seconds: ten blocks may be less than that", () =>
+    Effect.gen(function* () {
+      const { mined, chain, status } = yield* replaced();
+      mined[hash("8")] = "0x1";
+      chain.seconds = 1;
+      chain.head += 14;
+      assert.deepStrictEqual(yield* status, [100, []]);
+      chain.head += 1;
       assert.deepStrictEqual(yield* status, [400, []]);
     }),
   );

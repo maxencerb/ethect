@@ -17,13 +17,13 @@ import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { anvil } from "../harness/anvil.ts";
-import * as Chain from "../harness/chain.ts";
-import { aheadOfTime, eventually, onceReplaced, quickly } from "../tx/kit.ts";
+import { eventually, quickly } from "../tx/kit.ts";
 import { chain } from "./delegated.ts";
 import {
   between,
   betweenNode,
   bob,
+  deployed,
   funded,
   giving,
   hurried,
@@ -166,52 +166,66 @@ anvil("The first operation of an account", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("leaves its place when it is dropped, or refused", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      const { operations, lookedFor, provide } = recorded();
-      const held = holding();
-      yield* Effect.gen(function* () {
-        const me = yield* funded;
-        const bad = yield* Effect.forkChild(Tx.submit(Token(token).transfer(bob, 1n)));
-        yield* held.alone;
-        const behind = yield* Effect.forkChild(Tx.submit(giving(token, me)), {
-          startImmediately: true,
-        });
-        yield* held.alone;
-        assert.strictEqual(operations.length, 0);
-        // refused as it is prepared: the one that waits behind it is the first
-        yield* held.release;
-        assert.strictEqual((yield* Effect.flip(Fiber.join(bad)))._tag, "TxReverted");
-        const good = yield* Fiber.join(behind);
-        assert(good._tag === "Handle");
-        const clock = aheadOfTime();
-        const third = yield* Tx.submit(Token(token).transfer(bob, 1n)).pipe(
-          quickly,
-          clock.provide,
-          Effect.forkChild,
-        );
-        yield* lookedFor(good);
-        // another program deploys the account, on a lane of its own
-        const There = SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey: 9n }).pipe(
-          Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
-        );
-        yield* Tx.send(giving(token, me, 0n)).pipe(Effect.provide(There));
-        // the first one is looked at again at each block, until it was dropped for long enough
-        const blocks = Effect.sleep("50 millis").pipe(
-          Effect.andThen(clock.skip(5_000)),
-          Effect.andThen(Chain.mine()),
-          Effect.forever,
-        );
-        const next = yield* Effect.raceFirst(Fiber.join(third), blocks);
-        assert.strictEqual((yield* onceReplaced(Effect.flip(Tx.wait(good))))._tag, "TxDropped");
-        yield* TestBundler.bundle;
-        yield* Tx.wait(next);
-      }).pipe(Effect.provide(Mine()), provide, held.provide);
-      assert.deepStrictEqual(deploying(operations), [true, false]);
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
-    }).pipe(Effect.provide(Manual)),
+  it.effect(
+    "leaves its place when it is refused as it is prepared: the next one is the first",
+    () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const { operations, provide } = recorded();
+        const held = holding();
+        yield* Effect.gen(function* () {
+          const me = yield* funded;
+          const bad = yield* Effect.forkChild(Tx.submit(Token(token).transfer(bob, 1n)));
+          yield* held.alone;
+          const behind = yield* Effect.forkChild(Tx.submit(giving(token, me)), {
+            startImmediately: true,
+          });
+          yield* held.alone;
+          assert.strictEqual(operations.length, 0);
+          yield* held.release;
+          assert.strictEqual((yield* Effect.flip(Fiber.join(bad)))._tag, "TxReverted");
+          const good = yield* Fiber.join(behind);
+          yield* TestBundler.bundle;
+          yield* Tx.wait(good);
+        }).pipe(Effect.provide(Mine()), provide, held.provide);
+        assert.deepStrictEqual(deploying(operations), [true]);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(Manual)),
   );
+
+  for (const [who, deploy] of [
+    [
+      "another program, on a nonce of its own",
+      Effect.flatMap(Signer.address, (me) => Tx.send({ to: me, value: 0n })).pipe(
+        Effect.provide(
+          SmartAccount.signer(SmartAccount.coinbase(), { firstNonceKey: 9n }).pipe(
+            Layer.provide([Signer.privateKey(key(0)), TestBundler.layer()]),
+          ),
+        ),
+      ),
+    ],
+    ["somebody who called its factory", deployed()],
+  ] as const) {
+    it.effect(`leaves its place as the account is there without it, by ${who}`, () =>
+      Effect.gen(function* () {
+        const { token } = yield* setup;
+        const { operations, lookedFor, provide } = recorded();
+        yield* Effect.gen(function* () {
+          const first = yield* Tx.submit(giving(token, yield* funded));
+          assert(first._tag === "Handle");
+          const behind = yield* Effect.forkChild(Tx.submit(Token(token).mint(bob, 1n)));
+          yield* lookedFor(first);
+          // the next look sees it: no reorg has to be waited for before another payment goes
+          yield* deploy;
+          const next = yield* Fiber.join(behind);
+          yield* TestBundler.bundle;
+          yield* Tx.wait(next);
+        }).pipe(quickly, Effect.provide(Mine()), provide);
+        assert.deepStrictEqual(deploying(operations), [true, false]);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 1n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
 
   for (const [name, firstNonceKey] of [
     ["the same nonce", 0n],
