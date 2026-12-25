@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
-import { type Address, type Call, Err, Signer, Tx } from "../../src/index.ts";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import { type Address, Call, Err, Signer, Transport, Tx } from "../../src/index.ts";
 import { TestSigner } from "../../src/testing.ts";
 import {
   InsufficientAllowance,
@@ -120,6 +121,60 @@ describe("Tx.plan: a deployment among other calls", () => {
       assert.deepStrictEqual(yield* planned("auto", local), [[5, false]]);
       const asks = { atomic: "unsupported", unattended: false } as const;
       assert.deepStrictEqual(yield* planned("auto", asks), alone);
+    }),
+  );
+});
+
+describe("a call that only reads, through a type that does not say so", () => {
+  const read: Call.Call<unknown, unknown> = Token(TOKEN).balanceOf(alice);
+  const step: Tx.Step = {
+    _tag: "Calls",
+    calls: [approve, read],
+    atomic: true,
+    from: alice,
+    chainId: 1,
+  };
+
+  it.effect("is refused before anybody is asked, and nothing is kept under a key", () =>
+    Effect.gen(function* () {
+      const store = yield* KeyValueStore.KeyValueStore;
+      const verbs: ReadonlyArray<Effect.Effect<unknown, unknown, any>> = [
+        Tx.plan(read),
+        Tx.send(read),
+        Token(TOKEN)
+          .balanceOf(alice)
+          .pipe(Tx.send as never),
+        Tx.send([approve, read]),
+        Tx.send(Call.raw({ to: TOKEN, data: "0x18160ddd" }) as Call.Call<unknown, unknown>),
+        Tx.submit(read),
+        Tx.submit(step),
+        Tx.sendOnce(read, { key: "an order" }),
+      ];
+      const nobody = {
+        accounts: Effect.die("asked"),
+        submit: () => Effect.die("asked"),
+      } as unknown as Signer.Sender["Service"];
+      for (const verb of verbs) {
+        const error = yield* Effect.flip(verb).pipe(
+          Effect.provideService(Signer.Sender, nobody),
+          Effect.provideService(Transport.Transport, { request: () => Effect.die("asked") }),
+        );
+        assert.instanceOf(error, Tx.Unsupported);
+        assert.deepStrictEqual(error.reason, { _tag: "Read" });
+        assert.include(error.message, "only reads");
+      }
+      assert.strictEqual(yield* store.size, 0);
+    }).pipe(Effect.provide(KeyValueStore.layerMemory)),
+  );
+
+  it.effect("goes as its bytes, or as its data written out, for whoever means it", () =>
+    Effect.gen(function* () {
+      const sent = { _tag: "Transactions", hashes: [], from: alice, chainId: 1 } as const;
+      const signer = scripted({ submit: () => Effect.succeed(sent) });
+      const bytes = yield* Call.encode(read);
+      const written = { to: TOKEN, data: Token.balanceOf(alice) };
+      yield* Tx.submit({ ...step, calls: [bytes, written] }).pipe(signer.provide, onChain(1));
+      assert.deepStrictEqual(signer.asked.submits[0]?.calls, [bytes, bytes]);
     }),
   );
 });

@@ -544,6 +544,7 @@ The signer, or the node, cannot do what was asked. Nothing was sent.
 | `Simulation` | the node can simulate the calls neither way, or cannot [preview](/reference/tx/preview/#errors) them | use another node, or [`Tx.simulate`](/reference/tx/simulate/) in place of a preview |
 | `Creation` | a deployment, a call with no `to`, is asked to go in a batch, with a capability, an authorization or blobs, or of a signer that creates no contract, such as a [smart account](/reference/erc4337/smart-account/) | [`Deploy.deterministic`](/reference/deploy/#deterministic) makes it a call like any other |
 | `Replacement` | this cannot be [sped up or cancelled](/reference/tx/speed-up/#errors) here: a wallet sent it, a wallet is asked to, it carries blobs, it was stored without its `calls`, or its account delegates in it, which only `Tx.speedUp` can send again | read the `message`: it says which. `Tx.wait` still follows it |
+| `Read` | a call that only reads was given to be sent, through a type that does not say so. Nobody was asked | run it with `yield*`, or give it to [`Tx.simulate`](/reference/tx/simulate/). To send it all the same, send what [`Call.encode`](/reference/call/encode/) gives |
 | `InvalidOption` | a `timeout` is no duration, as `"120"` from a configuration. Nothing was asked | correct it: the `message` says what it was given |
 
 ## Tx.NoContract

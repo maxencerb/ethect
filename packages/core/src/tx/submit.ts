@@ -27,6 +27,7 @@ import type * as Transport from "../transport/service.ts";
 import { deployed } from "./contract.ts";
 import {
   creation,
+  readAmong,
   type TxLost,
   type TxNoContract,
   type TxPartial,
@@ -112,7 +113,10 @@ export const submitting = Effect.fnUntraced(function* (
   const { calls, atomic, from, chainId } = step;
   const { id, fields } = options;
   // calls that do not go as one are a transaction each
-  const refused = miscounted(fields, calls.length) ?? shared(fields, atomic ? 1 : calls.length);
+  const refused =
+    readAmong(calls) ??
+    miscounted(fields, calls.length) ??
+    shared(fields, atomic ? 1 : calls.length);
   if (refused !== undefined) return yield* refused;
   if (calls.length === 0) return { _tag: "Transactions", hashes: [], from, chainId } as const;
   yield* deployed(step, options.fields);

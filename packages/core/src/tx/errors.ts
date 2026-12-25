@@ -1,5 +1,6 @@
-import { Data, Predicate, type Schema } from "effect";
+import { Data, Effect, Predicate, type Schema } from "effect";
 import { callOf, hint, inWords, messageIn, unread, words } from "../contract/internal/asked.ts";
+import type { Any } from "../contract/internal/call.ts";
 import type * as Revert from "../contract/Revert.ts";
 import type { AbiError } from "../errors/AbiError.ts";
 import type { RpcError } from "../errors/RpcError.ts";
@@ -432,6 +433,7 @@ export const isOutcome = <E>(
  * - `Creation`: a deployment, which goes in no batch and takes no capability.
  * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
  *   a wallet sent.
+ * - `Read`: a call that only reads was given to be sent. Nobody was asked.
  * - `InvalidOption`: a `timeout` that is no duration. The message says which option, and what it is.
  *
  * `Atomic`, `UpgradeRejected` and `Gas` say "not together": each call may still go alone,
@@ -448,9 +450,25 @@ export class TxUnsupported extends Data.TaggedError("TxUnsupported")<{
     | { readonly _tag: "Simulation" }
     | { readonly _tag: "Creation" }
     | { readonly _tag: "Replacement" }
+    | { readonly _tag: "Read" }
     | { readonly _tag: "InvalidOption" };
   readonly message: string;
 }> {}
+
+/**
+ * A call that only reads, among those to send. The types refuse one too, but not where a parameter
+ * is typed as any `Call.Call`. It is an effect, as the types tell it.
+ */
+export const readAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
+  const read = calls.find(Effect.isEffect);
+  return (
+    read &&
+    new TxUnsupported({
+      reason: { _tag: "Read" },
+      message: `${inWords(read)} only reads, and a transaction would pay for an answer nobody gets: run it with \`yield*\`, or give it to Tx.simulate. To send it all the same, send what Call.encode gives of it`,
+    })
+  );
+};
 
 /** An option that is not what it should be, from a configuration for one. It `is` said what it is. */
 export const invalidOption = (option: string, is: string, given: unknown): TxUnsupported =>
