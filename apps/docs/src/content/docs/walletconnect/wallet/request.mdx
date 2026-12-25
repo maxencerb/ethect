@@ -160,7 +160,9 @@ gives `null`.
 - **Once.** ethect writes down that the work begins, then does it. A wallet that closes in the middle does not
   start it again. Until the work is done it keeps no hash: [keep a list](/walletconnect/guides/wallet/#keep-a-list-of-what-was-done)
   for the user to look at.
-- **First answer wins.** A second answer does nothing, even from another tab.
+- **First answer wins.** A second answer does nothing, even from another tab. It waits until the first one is done or
+  the request is over, and gives `false`. Where a page has no Web Locks, such as over plain http, it gives `false`
+  at once.
 - **While the app waits.** Once the request is over, or the session no longer allows it, nothing is done.
 - **Until the app is told.** The answer is kept until the relay has it. Your code waits 5 seconds at most, and the
   sending goes on after that.

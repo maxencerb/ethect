@@ -130,6 +130,24 @@ The loop of a wallet. It runs until it is interrupted, so fork it.
   Nothing is refused for the user: what was not answered waits until its time is over, and is asked again when the
   wallet next starts.
 
+An app says itself how long it waits, and that may be days. A question that nobody answers holds the next ones for
+as long, so give your handler a time limit:
+
+```ts
+import { Effect, Option } from "effect";
+import { Wallet } from "@ethect/walletconnect/wallet";
+
+declare const confirm: (question: Wallet.Request) => Effect.Effect<boolean>;
+
+const onRequest = Effect.fnUntraced(function* (request: Wallet.Request) {
+  const said = yield* Effect.timeoutOption(confirm(request), "2 minutes");
+  const yes = Option.getOrElse(said, () => false);
+  yield* yes === true ? Wallet.answer(request) : request.reject;
+});
+```
+
+The limit is on the question alone. One around `Wallet.answer` would cut a payment in the middle.
+
 For another order, such as several questions at once, run the two streams below yourself. Put no question over
 another: a click meant for the one below would answer the one on top.
 

@@ -53,6 +53,16 @@ const cut = () => {
   return line;
 };
 
+/** A page that may have no Web Locks: one that comes over plain http. */
+const unlocked = Effect.acquireRelease(
+  Effect.sync(() => {
+    const before = Object.getOwnPropertyDescriptor(globalThis, "navigator")!;
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: {} });
+    return before;
+  }),
+  (before) => Effect.sync(() => Object.defineProperty(globalThis, "navigator", before)),
+);
+
 /** Has a store fail in what it does with some names, from here on. */
 const failing = (
   store: KeyValueStore.KeyValueStore,
@@ -503,18 +513,39 @@ describe("an answer that waits for another tab", () => {
     return { asking, name: name!, release: Scope.close(there, Exit.void), request, session, store };
   });
 
-  it.effect("and is given up after its time closes the question", () =>
+  it.effect("waits no longer than its app does, and does nothing", () =>
     Effect.gen(function* () {
-      const { release, request } = yield* held;
-      const answering = yield* Effect.forkChild(request.answerWith(Effect.succeed("0x01")));
-      yield* settled;
-      yield* TestClock.adjust("1 minute");
-      yield* Fiber.interrupt(answering);
-      yield* release;
-      const over = yield* Effect.forkChild(request.over);
-      yield* settled;
-      assert.isDefined(over.pollUnsafe());
+      const { times, work } = counted();
+      for (const isTime of [false, true]) {
+        const { release, request, session } = yield* held;
+        const answering = yield* Effect.forkChild(request.answerWith(work));
+        yield* settled;
+        assert.isUndefined(answering.pollUnsafe());
+        yield* isTime ? TestClock.adjust("1 minute") : session.disconnect;
+        // the other tab is still at it
+        assert.isFalse(yield* Fiber.join(answering));
+        yield* request.over;
+        yield* release;
+        yield* settled;
+      }
+      assert.strictEqual(times(), 0);
     }),
+  );
+
+  it.effect("and is given up after a sleep closes the question", () =>
+    drowsy((sleep) =>
+      Effect.gen(function* () {
+        const { release, request } = yield* held;
+        const answering = yield* Effect.forkChild(request.answerWith(Effect.succeed("0x01")));
+        yield* settled;
+        sleep(60_000);
+        yield* Fiber.interrupt(answering);
+        yield* release;
+        const over = yield* Effect.forkChild(request.over);
+        yield* settled;
+        assert.isDefined(over.pollUnsafe());
+      }),
+    ),
   );
 
   it.effect("and finds that it was closed in the middle tells the app so, and does nothing", () =>
@@ -1103,6 +1134,30 @@ describe("two tabs of a wallet", () => {
       yield* settled;
       assert.isUndefined(waiting.pollUnsafe());
       assert.isAbove(looked, 1);
+    }),
+  );
+
+  it.effect("with no Web Locks say nothing of each other: the one that is at it answers", () =>
+    Effect.gen(function* () {
+      yield* unlocked;
+      const { app, relay, store, wallet } = yield* Phone.reached();
+      const tab = yield* Phone.open(relay, store);
+      yield* tab.sessions;
+      const { times, work } = counted();
+      const asking = yield* app.ask("eth_sendTransaction", [{ to: bob }]);
+      const here = yield* Phone.next(wallet.requests);
+      const there = yield* Phone.next(tab.requests);
+      const gate = yield* Deferred.make<void>();
+      const answering = yield* Effect.forkChild(
+        here.answerWith(Effect.andThen(Deferred.await(gate), work)),
+      );
+      yield* settled;
+      assert.isFalse(yield* there.answerWith(work));
+      yield* settled;
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(answering);
+      assert.strictEqual(yield* asking, "0x01");
+      assert.strictEqual(times(), 1);
     }),
   );
 
