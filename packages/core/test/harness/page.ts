@@ -8,6 +8,7 @@
  * contract, that the compiler of the reader writes in `out/`, is one the test gives. Nothing else
  * changes in it: what a page only declares, `declare const`, is a global that the test gives.
  */
+import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { vi } from "@effect/vitest";
 import { ConfigProvider, Effect, type Scope } from "effect";
@@ -30,9 +31,6 @@ export const filesOf = async (page: string) => {
 /** From the folder of a page. */
 const walletconnect = "../../../../walletconnect/src/";
 
-/** How many times a page was written here: a module is loaded once per path. */
-let written = 0;
-
 /**
  * What the files `names` of a page export, all of them together, for as long as the scope. A file
  * of another page is `<page>/<file>`, such as `guides/wallet-selection/ethect.tsx`.
@@ -54,7 +52,9 @@ export const programs = <Exports>(
     });
     // `./ethect` is `./ethect.tsx` when that is the file
     const siblings = new Map(files.map(({ name }) => [name.replace(/\.tsx?$/, ""), name]));
-    const folder = new URL(`.pages/${process.pid}-${written++}/`, test);
+    // Never the folder of another file of this process: a module is loaded once per path, and Vite
+    // gives again the code it read there.
+    const folder = new URL(`.pages/${randomUUID()}/`, test);
     yield* Effect.acquireRelease(
       Effect.promise(() => mkdir(folder, { recursive: true })),
       () => Effect.promise(() => rm(folder, { recursive: true })),
