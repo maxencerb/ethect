@@ -1,5 +1,18 @@
 # @ethect/walletconnect
 
+## 0.1.0-alpha.3
+
+### Minor Changes
+
+- [#177](https://github.com/maxencerb/ethect/pull/177) [`3f19926`](https://github.com/maxencerb/ethect/commit/3f19926e0f1a7cb9012369b0e603a03589e923dd) Thanks [@maxencerb](https://github.com/maxencerb)! - **A [`Tx.limit`](https://ethect.dev/reference/tx/options/#limit) around a wallet holds for all that an app has it sign and send.** While gas costs more, nothing is signed, and the app is told to ask again later.
+  
+  A signer that keeps no limit, such as another wallet, is not asked: the app is told `4200`, and the log says why.
+
+### Patch Changes
+
+- Updated dependencies [[`3f19926`](https://github.com/maxencerb/ethect/commit/3f19926e0f1a7cb9012369b0e603a03589e923dd), [`3f19926`](https://github.com/maxencerb/ethect/commit/3f19926e0f1a7cb9012369b0e603a03589e923dd)]:
+  - @ethect/core@0.1.0-alpha.10
+
 ## 0.1.0-alpha.2
 
 ### Minor Changes
