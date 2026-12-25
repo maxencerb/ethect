@@ -13,6 +13,14 @@ the owners share. You need a page that is served over `https`, or on `localhost`
 
 ## 1. Define
 
+This is a React app, such as the one that `npm create vite@latest payroll -- --template react-ts` makes. In another one,
+`tsconfig.json` needs `"jsx": "react-jsx"`.
+
+```sh
+npm install @ethect/core@alpha effect react react-dom
+npm install --save-dev typescript @types/react @types/react-dom
+```
+
 Safe\{Wallet} shows your page in a frame. It reads this file next to the page, which your server sends with
 `Access-Control-Allow-Origin: *`:
 
@@ -41,7 +49,7 @@ days.
 import { Effect, Result, Schedule, Stream } from "effect";
 import type { Address, Tx } from "@ethect/core";
 import { Safe, SafeApp } from "@ethect/core/safe";
-import { sentence } from "./sentence";
+import { sentence } from "./sentence.ts";
 
 // Other apps ask the same owners: the queue names the one of each transaction.
 const isOurs = ({ origin }: Safe.Transaction) =>
@@ -149,9 +157,9 @@ export function useStream<A>(
 import { useMemo, useState } from "react";
 import { Effect, Result } from "effect";
 import { type Address, type Call, Tx } from "@ethect/core";
-import { run, useStream } from "./ethect";
-import { waiting } from "./payments";
-import { Submitted, Waiting } from "./Progress";
+import { run, useStream } from "./ethect.tsx";
+import { waiting } from "./payments.ts";
+import { Submitted, Waiting } from "./Progress.tsx";
 
 type Calls = ReadonlyArray<Call.Call<unknown, unknown>>;
 type Props = { safe: Address.Address; salaries: Calls };
@@ -190,8 +198,8 @@ export function Payroll({ safe, salaries }: Props) {
 import { useMemo } from "react";
 import type { Tx } from "@ethect/core";
 import type { Safe } from "@ethect/core/safe";
-import { useStream } from "./ethect";
-import { followed, submitted } from "./payments";
+import { useStream } from "./ethect.tsx";
+import { followed, submitted } from "./payments.ts";
 
 export function Submitted({ pending }: { pending: Tx.Pending }) {
   const sentences = useMemo(() => submitted(pending), [pending]);
@@ -210,8 +218,8 @@ export function Waiting({ it }: { it: Safe.Transaction }) {
 ```tsx title="App.tsx"
 import { type Call, Connection } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
-import { useStream } from "./ethect";
-import { Payroll } from "./Payroll";
+import { useStream } from "./ethect.tsx";
+import { Payroll } from "./Payroll.tsx";
 
 const none: Connection.State = { _tag: "Disconnected" };
 
@@ -224,6 +232,24 @@ export function App({ salaries }: Props) {
     return <p>Open this page in Safe</p>;
   return <Payroll safe={connection.accounts[0]} salaries={salaries} />;
 }
+```
+```tsx title="main.tsx"
+import { createRoot } from "react-dom/client";
+import { Address, Erc20 } from "@ethect/core";
+import { App } from "./App.tsx";
+
+const usdc = Erc20(
+  Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+);
+
+// one for each person you pay. Yours come from a file, or from your server
+const salaries = [
+  usdc.transfer(Address.makeUnsafe("0x…"), 2_500_000_000n), // 2,500 USDC
+  usdc.transfer(Address.makeUnsafe("0x…"), 1_800_000_000n),
+];
+
+const root = createRoot(document.getElementById("root")!);
+root.render(<App salaries={salaries} />);
 ```
 </Files>
 
