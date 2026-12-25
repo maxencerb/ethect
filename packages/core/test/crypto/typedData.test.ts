@@ -512,6 +512,11 @@ describe("TypedData", () => {
       );
     });
 
+    it("an array of more items than their words can be put together", () => {
+      const items = Array.from({ length: 2 ** 23 }, () => 1);
+      assert.strictEqual(refusal(one("uint8[]", items)), "Box.value has more than 8388607 items");
+    });
+
     it("a type of 300,000 characters, in no time", () => {
       // Typed data comes from an app: a type that is slow to read would freeze the wallet. It takes a
       // few milliseconds, and minutes when each character is read again for each one before it.

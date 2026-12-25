@@ -1,6 +1,15 @@
 /** What does not show in a text: a control, a space of no width, half a character. */
 const HIDDEN = /\p{C}/gu;
 
+/** A value as text. An object may have no text: it can have no `toString`, or one that throws. */
+const textOf = (given: unknown): string => {
+  try {
+    return String(given);
+  } catch {
+    return Object.prototype.toString.call(given);
+  }
+};
+
 /**
  * What a message shows of a value it was given: its first characters, a hundred of them unless
  * `most` says otherwise. A message is read by a person and kept in logs, and the value may be
@@ -8,7 +17,7 @@ const HIDDEN = /\p{C}/gu;
  * refused, and it could end the line of a log or turn its text around.
  */
 export const quoted = (given: unknown, most = 100): string => {
-  const text = String(given);
+  const text = textOf(given);
   return (text.length > most ? `${text.slice(0, most)}…` : text).replace(
     HIDDEN,
     (hidden) => `<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`,
@@ -27,6 +36,6 @@ export const LONGEST = 42;
  * of a private key. `the` is the word before "text". What a node answered is {@link quoted}.
  */
 export const typed = (given: unknown, most = LONGEST, the = "a"): string => {
-  const text = String(given);
+  const text = textOf(given);
   return text.length > most ? `${the} text of ${text.length} characters` : quoted(text);
 };

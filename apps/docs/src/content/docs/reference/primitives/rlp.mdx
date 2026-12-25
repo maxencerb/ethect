@@ -15,7 +15,8 @@ import { Debug } from "@ethect/core/rpc";
 const stateRoot = (block: bigint) =>
   Effect.gen(function* () {
     const fields = yield* Rlp.decode(yield* Debug.getRawHeader(block));
-    return fields[3];
+    // an item is a list, or bytes alone
+    return typeof fields === "string" ? undefined : fields[3];
   });
 ```
 

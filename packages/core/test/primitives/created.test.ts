@@ -83,6 +83,29 @@ describe("Address.fromPublicKey", () => {
   );
 });
 
+describe("Address.fromPublicKey: a coordinate has one writing", () => {
+  const FIELD = secp256k1.Point.Fp.ORDER;
+  // two points of the curve with a coordinate so small that it fits in 32 bytes with the prime added
+  const points = [
+    [1n, 0x4218f20ae6c646b363db68605822fb14264ca8d2587fdd6fbc750d587e76a7een],
+    [0x1fe1e5ef3fceb5c135ab7741333ce5a6e80d68167653f6b2b24bcbcfaaaff507n, 1n],
+  ] as const;
+  const written = (x: bigint, y: bigint): Hex.Hex =>
+    `0x04${[x, y].map((number) => number.toString(16).padStart(64, "0")).join("")}`;
+
+  it.effect.each(points)("the point with x = %s", ([x, y]) =>
+    Effect.gen(function* () {
+      const own = secp256k1.Point.fromAffine({ x, y });
+      own.assertValidity();
+      assert.isDefined(yield* Address.fromPublicKey(written(x, y)));
+      // the same point to anyone who reduces it, and another address
+      const again = x === 1n ? written(x + FIELD, y) : written(x, y + FIELD);
+      const error = yield* Effect.flip(Address.fromPublicKey(again));
+      assert.include(error.message, "no point of secp256k1");
+    }),
+  );
+});
+
 describe("Address.fromCreate2", () => {
   // the examples of EIP-1014
   it.effect.each([

@@ -2,7 +2,7 @@
  * Bytes, as the signing primitives build them: joined, read from hex, and
  * written from the integers a transaction holds.
  */
-import { Result } from "effect";
+import { Predicate, Result } from "effect";
 import { typed } from "../internal/quoted.ts";
 import * as Hex from "../primitives/Hex.ts";
 
@@ -50,17 +50,20 @@ export const sized = (hex: unknown, size: number): Uint8Array | undefined =>
  * The bytes of hex with two digits for each of them. Half a byte would be read as if a zero stood
  * before it, and what is signed or hashed would not be what was given.
  */
-export const wholeResult = (hex: Hex.Hex): Result.Result<Uint8Array, Hex.InvalidHexError> =>
-  Result.flatMap(Hex.toBytesResult(hex), (bytes) =>
-    hex.length % 2 === 0
-      ? Result.succeed(bytes)
-      : Result.fail(
-          new Hex.InvalidHexError({
-            value: hex,
-            message: `Expected two hex digits for each byte, got ${typed(hex)}`,
-          }),
-        ),
+export const wholeResult = (hex: Hex.Hex): Result.Result<Uint8Array, Hex.InvalidHexError> => {
+  const refused = (expected: string) =>
+    Result.fail(
+      new Hex.InvalidHexError({
+        value: hex,
+        message: `Expected ${expected}, got ${typed(hex)}`,
+      }),
+    );
+  // what came as JSON may be no text at all
+  if (!Predicate.isString(hex)) return refused("a 0x-prefixed hex string");
+  return Result.flatMap(Hex.toBytesResult(hex), (bytes) =>
+    hex.length % 2 === 0 ? Result.succeed(bytes) : refused("two hex digits for each byte"),
   );
+};
 
 /** {@link wholeResult}, or `undefined` for what it refuses. */
 export const whole = (hex: Hex.Hex): Uint8Array | undefined =>

@@ -33,6 +33,9 @@ type Encoder = (value: unknown, depth: number) => Encoded;
  */
 const MAX_DEPTH = 64;
 
+/** The most items an array can have: the words of one more are longer than a text can be. */
+const MAX_ITEMS = 2 ** 23 - 1;
+
 const fail = (message: string) => Result.fail(new TypedDataError({ message }));
 
 const refused = (problem: string, path = ""): Encoded => Result.fail({ path, problem });
@@ -105,6 +108,7 @@ const hasher = (types: Types) => {
       if (length !== "" && value.length !== Number(length)) {
         return refused(`has ${value.length} items, and ${type} takes ${length}`);
       }
+      if (value.length > MAX_ITEMS) return refused(`has more than ${MAX_ITEMS} items`);
       let words = "";
       // every index is visited, a hole included
       for (let index = 0; index < value.length; index++) {
