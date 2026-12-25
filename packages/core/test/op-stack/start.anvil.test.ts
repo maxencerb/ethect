@@ -4,7 +4,7 @@ import type { Log } from "viem";
 import { getWithdrawals } from "viem/op-stack";
 import { base } from "../../src/chains.ts";
 import { type Address, Contract, Abi, Erc20, Ev, Fn, Transport, Tx } from "../../src/index.ts";
-import { MessagePassed, Withdrawal } from "../../src/op-stack.ts";
+import { Withdrawal } from "../../src/op-stack.ts";
 import type { Receipt } from "../../src/rpc.ts";
 import { alice, impersonating, local } from "./kit.ts";
 
@@ -94,7 +94,7 @@ local(
     const findAll = (sender: Address.Address) =>
       Effect.gen(function* () {
         const { blockNumber: fromBlock } = sent;
-        const found = yield* Ev.logs(MessagePassed, { args: { sender }, fromBlock });
+        const found = yield* Ev.logs(Withdrawal.MessagePassed, { args: { sender }, fromBlock });
         return yield* Withdrawal.of(base, { logs: found.map(({ log }) => log) });
       }).pipe(Transport.on(base));
     assert.deepStrictEqual(yield* findAll(withdrawal!.sender), [withdrawal!]);

@@ -17,7 +17,9 @@
  * know where they are sent: ether withdrawn on the L1 by mistake is sent, and lost.
  */
 import { type DateTime, Duration, Effect, Equal, type Option, type Schema, Stream } from "effect";
+import { bytes32 } from "../abi/types/fixedBytes.ts";
 import { address, bytes } from "../abi/types/hex.ts";
+import { indexed } from "../abi/types/indexed.ts";
 import { uint256 } from "../abi/types/integers.ts";
 import type * as Call from "../call/Call.ts";
 import type * as Chain from "../chain/Chain.ts";
@@ -38,7 +40,6 @@ import {
   type ProveError,
 } from "./OptimismPortal.ts";
 import { logsOf } from "./logs.ts";
-import { MessagePassed } from "./MessagePassed.ts";
 import { again, type Retry } from "./messenger.ts";
 import type { Moved } from "./moved.ts";
 import { L2_STANDARD_BRIDGE, MESSAGE_PASSER } from "./predeploys.ts";
@@ -221,6 +222,22 @@ export declare namespace Status {
 
 const initiateWithdrawal = Fn.payable<[target: _, gasLimit: _, data: _]>()("initiateWithdrawal", {
   inputs: [address, uint256, bytes],
+});
+
+/**
+ * The event of the L2 for each withdrawal that is started. `Ev.logs` finds with it those whose hash
+ * was lost, and {@link of} reads them. `sender` is the account that sent ether. For a token, and
+ * for ether over the bridge, it is the messenger of the L2, whoever started it: {@link describe}
+ * says who.
+ */
+export const MessagePassed = Ev.make("MessagePassed", {
+  nonce: indexed(uint256),
+  sender: indexed(address),
+  target: indexed(address),
+  value: uint256,
+  gasLimit: uint256,
+  data: bytes,
+  withdrawalHash: bytes32,
 });
 
 /**

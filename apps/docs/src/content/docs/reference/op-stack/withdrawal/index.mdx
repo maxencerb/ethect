@@ -142,20 +142,20 @@ export const find = (hash: Hash.Hash) =>
   }).pipe(Transport.on(base));
 ```
 
-### When the hash is lost
+## MessagePassed
 
-The L2 writes an event for each withdrawal, `MessagePassed`. [`Ev.logs`](/reference/ev/logs/) finds
-those of an account:
+The [event](/reference/ev/) that the L2 writes for each withdrawal. When the hash of the first
+transaction is lost, [`Ev.logs`](/reference/ev/logs/) finds the withdrawals of an account:
 
 ```ts
 import { Effect } from "effect";
 import { type Address, Ev, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
-import { MessagePassed, Withdrawal } from "@ethect/core/op-stack";
+import { Withdrawal } from "@ethect/core/op-stack";
 
 export const findAll = (sender: Address.Address, fromBlock: bigint) =>
   Effect.gen(function* () {
-    const found = yield* Ev.logs(MessagePassed, {
+    const found = yield* Ev.logs(Withdrawal.MessagePassed, {
       args: { sender },
       fromBlock,
     });
@@ -387,7 +387,7 @@ it to another block, the visit has the new one.
 - **There is no deadline.** A withdrawal can be proved and finalised at any time after. Nobody does
   it for you: one that is ready and forgotten stays in the portal.
 - **Nothing is kept for you.** See [after a restart](#after-a-restart). Lost data is found again with
-  [`of`](#of), from the hash of the first transaction, or [without it](#when-the-hash-is-lost).
+  [`of`](#of), from the hash of the first transaction, or [without it](#messagepassed).
 - **A smart account can start one.** `status` and `finalize` do not ask who signs, so another
   account can do the last two steps.
 
