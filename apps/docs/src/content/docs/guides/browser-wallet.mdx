@@ -188,8 +188,8 @@ gone.
 
 ## Variations
 
-**Answer each prompt yourself.** The wallet asks with the `confirm` of the browser. Playwright answers it with
-`page.on("dialog", (dialog) => dialog.accept())`:
+**Answer each prompt yourself.** The wallet asks with the `confirm` of the browser. In Playwright, accept or dismiss
+each `"dialog"` of the page:
 
 ```ts
 import { TestSigner, TestWallet } from "@ethect/core/testing";
