@@ -9,6 +9,7 @@ import type { Relay } from "../../src/relay.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
 import { memory } from "../harness/ask.ts";
+import { settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 import { scripted } from "../harness/signing.ts";
@@ -25,9 +26,6 @@ type Needs = Wallet.Wallet | Signer.Signer | Signer.Sender | Transport.Chains;
 /** The text of a message, to tell the questions of a test apart. */
 const textOf = ({ ask }: Wallet.Request) => (ask._tag === "Message" ? ask.text : ask._tag);
 const message = (text: string) => [Dapp.hexOf(text), alice];
-
-/** Lets what was sent arrive, and be read. */
-const settled = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
 /** A wallet that runs on the screens of a test, and apps that find it. */
 const running = (

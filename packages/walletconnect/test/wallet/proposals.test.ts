@@ -8,7 +8,7 @@ import * as Messages from "../../src/protocol/messages.ts";
 import { RelayError } from "../../src/relay/errors.ts";
 import * as App from "../harness/app.ts";
 import { memory } from "../harness/ask.ts";
-import { drowsy } from "../harness/clock.ts";
+import { drowsy, settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 import { tap } from "../harness/tap.ts";
@@ -176,7 +176,7 @@ describe("a code", () => {
       });
       // answered after what the thief sent was read
       assert.isTrue(yield* Effect.flatten(channel.ask(pairing, "wc_pairingPing", {})));
-      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      yield* settled;
       assert.deepStrictEqual(seen, [App.metadata.name]);
     }),
   );

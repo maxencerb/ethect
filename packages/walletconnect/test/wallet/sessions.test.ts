@@ -5,6 +5,7 @@ import { TestClock } from "effect/testing";
 import { approving } from "../harness/wallet.ts";
 import * as App from "../harness/app.ts";
 import { requested, until } from "../harness/ask.ts";
+import { settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 
@@ -132,7 +133,6 @@ describe("a session of a wallet", () => {
         Stream.runForEach(() => Effect.sync(() => void changes++)),
         Effect.forkScoped,
       );
-      const settled = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
       yield* settled;
       assert.strictEqual(changes, 1);
       yield* app.say("wc_sessionUpdate", { namespaces: approving([1, 10]) }, 1);
@@ -238,7 +238,7 @@ describe("two tabs of a wallet", () => {
       const tab = yield* Phone.open(relay, store);
       const waiting = yield* Effect.forkChild(Phone.next(tab.proposals));
       yield* TestClock.adjust("1 second");
-      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      yield* settled;
       assert.isUndefined(waiting.pollUnsafe());
       yield* close;
       const proposal = yield* Fiber.join(waiting);

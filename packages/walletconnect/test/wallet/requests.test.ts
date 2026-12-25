@@ -12,7 +12,7 @@ import { alone } from "../../src/relay/locks.ts";
 import type { Relay } from "../../src/relay.ts";
 import { Wallet } from "../../src/wallet.ts";
 import * as App from "../harness/app.ts";
-import { drowsy } from "../harness/clock.ts";
+import { drowsy, settled } from "../harness/clock.ts";
 import * as Dapp from "../harness/dapp.ts";
 import * as Phone from "../harness/phone.ts";
 
@@ -66,9 +66,6 @@ const failing = (
       Effect.suspend(() => (isOne(name) ? Effect.fail(broken) : before(name, ...rest))),
   });
 };
-
-/** Real time for the timers and the locks of the platform, which the clock of a test does not move. */
-const settled = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
 describe("a request", () => {
   it.effect("is shown as it is, answered, and gone", () =>
