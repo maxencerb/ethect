@@ -192,7 +192,8 @@ const invalidHex = (hex: string) =>
 
 /** Pure parser behind {@link toBytes}, for callers that compose `Result`s. */
 export const toBytesResult = (hex: string): Result.Result<Uint8Array, InvalidHexError> => {
-  if (!hex.startsWith("0x")) return invalidHex(hex);
+  // a number out of a JSON body is no text, whatever its type says
+  if (typeof hex !== "string" || !hex.startsWith("0x")) return invalidHex(hex);
   const digits = hex.length - 2;
   // Past 64 bytes, Effect's decoder hands the digits to the native `Uint8Array.fromHex` where
   // there is one. Up to that, they are read here, in place: no copy of them, no closure.
