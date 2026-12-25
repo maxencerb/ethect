@@ -119,7 +119,7 @@ export const Weth = Contract.make({
 
 The gas of a key is estimated, and a call that reverts is refused there. A wallet is asked at once,
 and few of them say that the call will fail. [`Tx.simulate`](/reference/tx/simulate/) says it before
-the prompt.
+the prompt, from the same account.
 
 ```ts
 import { Effect } from "effect";
@@ -129,7 +129,7 @@ import { Vault } from "./vault";
 const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
   Effect.gen(function* () {
     const call = Vault(vault).deposit(amount, me);
-    yield* Tx.simulate(call, { from: me });
+    yield* Tx.simulate(call);
     return yield* Tx.send(call);
   });
 ```

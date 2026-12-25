@@ -1,19 +1,20 @@
 ---
 title: Tx.preview
-description: Runs calls and says what they give an account, what they take from it, and what somebody else may take afterwards. Nothing is sent, and no signer is needed.
+description: Runs calls and says what they give an account, what they take from it, and what somebody else may take afterwards. Nothing is sent.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Says what calls give an account and take from it, for a person to read before they sign: "you
 give 100 USDC, you get 86.9 shares". It also says who may take more once they are done. Nothing is
-sent, and no signer is needed.
+sent.
 
 An empty list does not mean the calls are safe: see [what is not seen](#what-is-not-seen).
 
 ## Usage
 
-Give `from`: without it, the sender is the zero address, which holds other tokens than the user.
+The sender is the account of the [signer](/reference/signer/), as for
+[`Tx.simulate`](/reference/tx/simulate/). With `from`, no signer is needed.
 
 ```ts
 import { Effect } from "effect";
@@ -177,10 +178,10 @@ const received = (
   shop: Address.Address,
   user: Address.Address,
 ) =>
-  Tx.preview(Erc20(token).transfer(shop, 100n), { account: shop }).pipe(
-    Tx.from(user),
-    Call.block("finalized"),
-  );
+  Tx.preview(Erc20(token).transfer(shop, 100n), {
+    from: user,
+    account: shop,
+  }).pipe(Call.block("finalized"));
 ```
 
 ## What is not seen
@@ -198,6 +199,8 @@ const received = (
 ## Returns
 
 `Effect<Tx.Preview<Calls>, Tx.Reverted<E> | Tx.Unsupported | AbiError | Transport.Error, Transport>`
+with `{ from }`. Without it, the `Signer.Sender` is needed too, and `Signer.Error` is when it
+gives no account.
 
 A `Tx.Preview`:
 
@@ -330,7 +333,8 @@ Those of [`Tx.simulate`](/reference/tx/simulate/#errors). One is worded for a pr
 
 <Trace />
 
-One service is asked: the `Transport`.
+The `Transport` is asked, and the [`Signer.Sender`](/reference/signer/) for its accounts when no
+sender is given.
 
 <Requests>
   <Phase when="`Tx.preview(calls, { from, account, tokens, metadata })`">

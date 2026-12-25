@@ -73,9 +73,10 @@ anvil("Deploy: a plain deployment", (it) => {
 
   it.effect("is simulated: it gives the code the contract is left with", () =>
     Effect.gen(function* () {
-      const { results } = yield* Tx.simulate(deployProbe());
+      const from = yield* first;
+      const { results } = yield* Tx.simulate(deployProbe(), { from });
       assert.deepStrictEqual(results, [ProbeCode.runtime]);
-      const error = yield* Effect.flip(Tx.simulate(treasury(0n)));
+      const error = yield* Effect.flip(Tx.simulate(treasury(0n), { from }));
       assert.strictEqual(reasonOf(error), "CapIsZero");
     }),
   );
@@ -264,15 +265,16 @@ anvil("Deploy.deterministic", (it) => {
           yield* effect.pipe(counting.provide, Effect.exit);
           return counting.requests.map(({ method }) => method);
         });
+      const from = yield* first;
       const deployment = treasury(100n).pipe(Deploy.deterministic(salt));
       assert.deepStrictEqual(yield* asked(Deploy.address(deployment)), []);
       assert.deepStrictEqual(yield* asked(Deploy.find(deployment)), ["eth_getCode"]);
-      assert.deepStrictEqual(yield* asked(Tx.simulate(deployment)), ["eth_call"]);
+      assert.deepStrictEqual(yield* asked(Tx.simulate(deployment, { from })), ["eth_call"]);
       assert.deepStrictEqual(
-        yield* asked(Tx.simulate(treasury(0n).pipe(Deploy.deterministic(salt)))),
+        yield* asked(Tx.simulate(treasury(0n).pipe(Deploy.deterministic(salt)), { from })),
         ["eth_call", "eth_getCode", "eth_call"],
       );
-      assert.deepStrictEqual(yield* asked(Tx.simulate(treasury(0n))), ["eth_call"]);
+      assert.deepStrictEqual(yield* asked(Tx.simulate(treasury(0n), { from })), ["eth_call"]);
     }),
   );
 });

@@ -29,7 +29,7 @@ import * as Counting from "../../harness/counting.ts";
 import { deploy } from "../../harness/deploy.ts";
 import * as Refusing from "../../harness/refusing.ts";
 import { known } from "../../../src/tx/simulate/assets.ts";
-import { alice, bob, made, send } from "./kit.ts";
+import { alice, bob, holding, made, send } from "./kit.ts";
 
 const Wrapped = Contract.make(
   Abi.parse(["function deposit(address to) payable", "function sell(uint256 value)"]),
@@ -350,7 +350,13 @@ anvil("Tx.preview", (it) => {
       const block = yield* Eth.blockNumber();
       yield* send(alice, { to: asset, data: Token.transfer(bob, 400n) });
       const pay = { to: asset, data: Token.transfer(bob, 1n) };
-      const old = yield* Tx.preview(pay).pipe(Tx.from(alice), Call.block(block));
+      const old = yield* Tx.preview(pay).pipe(
+        Tx.from(alice),
+        Call.block(block),
+        holding(bob).provide,
+      );
+      const mine = yield* Tx.preview(pay).pipe(Call.block(block), holding(alice, bob).provide);
+      assert.deepStrictEqual(mine.changes, old.changes);
       assert.deepStrictEqual(old.changes, [token(asset, 1_000n, 999n)]);
       const pretended = yield* Tx.preview({ to: bob, value: 3n }, { from: nobody }).pipe(
         Call.stateOverride({ [nobody]: { balance: 5n } }),

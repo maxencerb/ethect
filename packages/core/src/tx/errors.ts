@@ -172,8 +172,7 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
     // what the node says of it comes first: it ran out of gas, or met an opcode it does not have
     const said =
       cause !== undefined ? ` (${who}: ${inLine(cause.message)})` : isEmpty ? hint(this) : "";
-    const from = Beside.isNobody(this) ? " (simulated from the zero address: give `from`)" : "";
-    return `${which} reverted${named(this.reason)}${said}${from}`;
+    return `${which} reverted${named(this.reason)}${said}`;
   }
 
   /**

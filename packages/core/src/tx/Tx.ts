@@ -121,10 +121,15 @@ export interface Fields {
     | undefined;
 }
 
-/** Who the cost is for, and what is already decided of the transactions. */
-export interface EstimateOptions {
-  /** The sender of every call. Default the one of `Tx.from`, else the zero address. */
-  readonly from?: Address.Address;
+/**
+ * Who the cost is for, and what is already decided of the transactions. `From` says whether the
+ * sender is given: the signer is asked for it otherwise.
+ */
+export interface EstimateOptions<
+  From extends Address.Address | undefined = Address.Address | undefined,
+> {
+  /** The sender of every call. Default the one of `Tx.from`, else the first account of the signer. */
+  readonly from?: From;
   /** Fields for every transaction, or one set per call. What is set is kept as it is. */
   readonly fields?: Fields | ReadonlyArray<Fields>;
 }
@@ -547,14 +552,19 @@ export const Broadcast: Context.Reference<Broadcast> = broadcast;
  */
 export const GasMargin: Context.Reference<number> = gasMargin;
 
-/** How calls are simulated. */
-export interface SimulateOptions {
+/**
+ * How calls are simulated. `From` says whether the sender is given: the signer is asked for it
+ * otherwise. `Method` says whether the node measures the gas.
+ */
+export interface SimulateOptions<
+  From extends Address.Address | undefined = Address.Address | undefined,
+  Method extends "override" | "simulateV1" | undefined = "override" | "simulateV1" | undefined,
+> {
   /**
-   * The sender of every call: give it. Without one, here or in a `Tx.from` around the program, it
-   * is the zero address. That one holds tokens sent there to burn them: a transfer of WETH it
-   * could pay gives `true`, and reverts for your user.
+   * The sender of every call. Default the one of `Tx.from`, else the first account of the signer,
+   * as for `Tx.send`. With it here, no signer is needed.
    */
-  readonly from?: Address.Address;
+  readonly from?: From;
   readonly block?: BlockId.BlockId;
   readonly stateOverride?: StateOverride.StateOverride;
   /** Fields of the block to pretend: `{ time }`, in seconds, `{ number }`. */
@@ -573,7 +583,7 @@ export interface SimulateOptions {
    * Default: `"override"` for a sender without code, `"simulateV1"` for a sender with code or
    * a node that refuses the override, and a plain `eth_call` for one call.
    */
-  readonly method?: "override" | "simulateV1";
+  readonly method?: Method;
 }
 
 /**
@@ -592,10 +602,10 @@ export interface Simulation<C extends ReadonlyArray<unknown>, Unmeasured = undef
 }
 
 /** How calls are previewed. */
-export interface PreviewOptions<Metadata extends boolean = boolean> extends Omit<
-  SimulateOptions,
-  "method"
-> {
+export interface PreviewOptions<
+  Metadata extends boolean = boolean,
+  From extends Address.Address | undefined = Address.Address | undefined,
+> extends Omit<SimulateOptions<From>, "method"> {
   /** Whose balances and approvals are read. Default: the sender. */
   readonly account?: Address.Address;
   /**

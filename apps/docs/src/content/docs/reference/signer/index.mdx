@@ -126,11 +126,11 @@ The hash of a transaction is 32 bytes too. Whoever chooses the digest chooses wh
 | Needs | Functions |
 | --- | --- |
 | `Signer.Signer` | [`Signer.accounts`](/reference/signer/accounts/), [`Signer.address`](/reference/signer/accounts/#address), [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/) |
-| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
+| `Signer.Sender`, and a `Transport` | [`Tx.plan`](/reference/tx/plan/), [`Tx.submit`](/reference/tx/submit/), [`Tx.wait`](/reference/tx/wait/), [`Tx.send`](/reference/tx/send/), [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/), [`Tx.preview`](/reference/tx/preview/), [`Signer.signTransaction`](/reference/signer/sign-transaction/), [`Signer.capabilities`](/reference/signer/accounts/#capabilities) |
 | `Signer.Authorizer`, and a `Transport` | [`Signer.signAuthorization`](/reference/signer/sign-authorization/) |
 | `Signer.Sender`, `Signer.Authorizer`, and a `Transport` | a send with [`Tx.delegate`](/reference/tx/options/#delegate), [`Delegation.set`](/reference/delegation/set/#set), [`Delegation.revoke`](/reference/delegation/set/#revoke) |
 | `Signer.Digests` | [`SmartAccount.coinbase`](/reference/erc4337/smart-account/coinbase/) |
-| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.receipt`](/reference/tx/receipt/), and every read |
+| no signer | [`Tx.simulate`](/reference/tx/simulate/), [`Tx.estimate`](/reference/tx/estimate/) and [`Tx.preview`](/reference/tx/preview/) with `{ from }`, [`Tx.wait`](/reference/tx/wait/) of a hash, [`Tx.receipt`](/reference/tx/receipt/), and every read |
 
 The two `accounts` are the same for every constructor here. A signer of your own may give
 different ones: an owner who signs messages, and a smart account that sends.

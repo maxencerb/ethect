@@ -1,13 +1,13 @@
 ---
 title: Tx.simulate
-description: Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is sent, and no signer is needed.
+description: Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is sent.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Runs calls in order, each seeing the ones before it, and gives what each returns. Nothing is
-sent, and no signer is needed. Give `from`, the account that would send: without it, the calls are
-made from the zero address.
+sent. The calls are made from the account that would send them: the one of the
+[signer](/reference/signer/), or `from`, and then no signer is needed.
 
 ## Usage
 
@@ -60,10 +60,26 @@ export const wrap = Fn.payable()("deposit", { inputs: [] });
 The simulation says what sending would do. Here the user has to hold the 100 USDC, or it
 fails with `Tx.Reverted` as the deposit would: see [a call that reverts](#a-call-that-reverts).
 
-Without `from`, the answer is that of the zero address. It holds some WETH, so
-`Tx.simulate(Erc20(WETH).transfer(to, 1n))` gives `true` where the same transfer reverts for a user
-who has none. When a call reverts, its message says it: ``simulated from the zero address: give
-`from` ``. The examples below leave the transport out.
+The examples below leave the transport out.
+
+### Before a send
+
+With the signer of the program, `from` is not repeated: the simulation is from the account that
+[`Tx.send`](/reference/tx/send/#with-a-wallet-check-first) sends from. A wallet is then asked only for
+what would go through.
+
+```ts
+import { Effect } from "effect";
+import { type Address, Tx } from "@ethect/core";
+import { Vault } from "./vault";
+
+const deposit = (vault: Address.Address, amount: bigint, me: Address.Address) =>
+  Effect.gen(function* () {
+    const call = Vault(vault).deposit(amount, me);
+    yield* Tx.simulate(call);
+    return yield* Tx.send(call);
+  });
+```
 
 ### A call that reverts
 
@@ -213,6 +229,8 @@ const preview = (vault: Address.Address, user: Address.Address) =>
 ## Returns
 
 `Effect<Tx.Simulation<Calls>, Tx.Reverted<E> | Tx.Unsupported | AbiError | Transport.Error, Transport>`
+with `{ from }`. Without it, the `Signer.Sender` is needed too, and `Signer.Error` is when it
+gives no account.
 
 A `Tx.Simulation`:
 
@@ -251,10 +269,13 @@ function, piped as [`Tx.value`](/reference/tx/options/), beside raw bytes, or al
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 - **Default:** the sender of [`Tx.from`](/reference/tx/options/#from) piped around it, else
-  the zero address, and then a call that reverts says so in its message
+  the first account of the signer, as for [`Tx.send`](/reference/tx/send/)
 
 The sender of every call: what each contract sees as `msg.sender` and as `tx.origin`. Value is
 paid from its balance.
+
+With this key, the program needs no signer. `Tx.from` piped around does not change what the type
+asks for: a call simulated for an account you only know the address of takes the key.
 
 ### options.block (optional)
 
@@ -399,7 +420,8 @@ contracts take one from an account.
 ## Behavior
 
 - **Each call sees the ones before it.** An approval is there for the deposit that follows.
-- **Nothing is written.** The chain is as it was. Nothing is signed, and no signer is asked.
+- **Nothing is written.** The chain is as it was. Nothing is signed. The signer is asked for its accounts, and only
+  when no sender is given.
 - **The first call that fails is the failure.** It says which call. What the calls before it
   returned is not given.
 - **A revert is read with the errors of the call that failed, then with those of the other
@@ -440,7 +462,7 @@ contracts take one from an account.
   simulation fails with an `AbiError`.
 - **Nothing is sent when a call does not encode.** The simulation fails with an `AbiError`
   first.
-- **No call, no request.** `results` is empty.
+- **No call, no request.** `results` is empty, and the signer is not asked.
 
 ## Errors
 
@@ -452,6 +474,7 @@ contracts take one from an account.
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Simulation` | the node serves neither method, or not the one you named. The `message` holds what the node answered |
 | `Tx.Unsupported` | `Simulation` | the sender has code, and the node does not serve `eth_simulateV1`. The executor's answer is not taken: it may be a revert that the transaction would not have |
 | `Tx.Unsupported` | `Simulation` | `method: "override"` with a call that creates a contract. Nothing is sent |
+| [`Signer.Error`](/reference/signer/#failures) | `Unauthorized`, `Disconnected` | no `from`, and the signer gives no account |
 | [`AbiError`](/reference/errors/abi-error/) | | an argument is not a value its type takes: nothing is sent |
 | `AbiError` | | a call did not return what its function says. With no data, there may be no contract at that address, or the contract there does not match the ABI |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is no revert and no refusal of the method |
@@ -462,11 +485,13 @@ contracts take one from an account.
 
 <Trace />
 
-One service is asked: the `Transport`. No [`Call.Reader`](/reference/call/reader/) is used, so
+The `Transport` is asked, and the [`Signer.Sender`](/reference/signer/) for its accounts when no
+sender is given. No [`Call.Reader`](/reference/call/reader/) is used, so
 a simulation is never batched with reads.
 
 <Requests>
   <Phase when="`Tx.simulate(calls, { from, block, stateOverride, blockOverride, method })`">
+    <Request to="signer" method="accounts">the first one sends. Not asked with a `from`, given or piped</Request>
     <Request to="program">every call is encoded. No request</Request>
   </Phase>
   <Phase when="one call, no method named">

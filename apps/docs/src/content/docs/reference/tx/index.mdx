@@ -47,9 +47,9 @@ const atOnce = Tx.send(calls);
 | [`Tx.sync(within?)`](/reference/tx/sync/) | function | A `Tx.send` gets its receipt in the answer of the node. |
 | [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) | function | The account that sends takes the code of a contract in the same transaction (EIP-7702). It needs a key. |
 | [`Tx.value(wei)`](/reference/tx/options/#value) | function | The call of a payable function, with ether. Piped before the verb. |
-| [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it. Sends nothing and needs no signer. |
-| [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send. It works even when the account cannot pay. Sends nothing and needs no signer. |
-| [`Tx.preview(calls, options?)`](/reference/tx/preview/) | function | What the calls give an account and take from it, and what others may take afterwards. Sends nothing and needs no signer. |
+| [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it, from the account that would send them. Sends nothing. |
+| [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send. It works even when the account cannot pay. Sends nothing. |
+| [`Tx.preview(calls, options?)`](/reference/tx/preview/) | function | What the calls give an account and take from it, and what others may take afterwards. Sends nothing. |
 | [`Tx.Broadcast`](/reference/tx/broadcast/) | reference | How the bytes a local signer signed reach the network. |
 | [`Tx.GasMargin`](/reference/tx/gas-margin/) | reference | How much more gas a transaction asks for than was measured. A fifth by default. |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | error | A call reverted, on chain or before anything was sent. `reason` is typed by the errors given. [`Tx.Reverted.schema(errors)`](/reference/tx/failures/#txrevertedschema) is its Schema, with the errors it may be. |

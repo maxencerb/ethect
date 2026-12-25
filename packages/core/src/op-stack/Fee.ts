@@ -12,8 +12,10 @@ import type { Input } from "../internal/calls.ts";
 import { chainId } from "../internal/chainId.ts";
 import { getTransactionCount } from "../rpc/namespaces/eth/state.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import type * as Address from "../primitives/Address.ts";
 import type { SignerError } from "../signer/errors.ts";
 import { carrying, unsigned } from "../signer/local/authorizations.ts";
+import type { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/Transport.ts";
 import { TxUnsupported } from "../tx/errors.ts";
 import { costs, summed } from "../tx/estimate.ts";
@@ -74,20 +76,24 @@ const sum = (parts: ReadonlyArray<bigint>): bigint =>
 
 /**
  * What calls would cost, sent now, with what the chain charges beside their gas: `Tx.estimate` of
- * an L2. Sends nothing, needs no signer, and works even when the account cannot pay. `Tx.delegate`
+ * an L2. Sends nothing, and works even when the account cannot pay. The sender is the one of
+ * `Tx.estimate`: with `{ from }` no signer is needed. `Tx.delegate`
  * and `Call.stateOverride` piped around it hold. `Tx.delegate` asks for the key of the account, and
  * nothing is signed with it here.
  *
  * ```text
- * service   Call.Reader, Transport
+ * service   Call.Reader, Transport, and Sender when no `from` is given
  * RPC       those of `Tx.estimate`, eth_chainId once when the transport is given for no chain,
  *           and eth_getTransactionCount but for a nonce that is set. Then one eth_call for the
  *           fees of the GasPriceOracle, whatever the number of calls
  * ```
  */
-export const estimate: <const I extends Tx.Sendable | ReadonlyArray<Tx.Sendable>>(
+export const estimate: <
+  const I extends Tx.Sendable | ReadonlyArray<Tx.Sendable>,
+  From extends Address.Address | undefined = undefined,
+>(
   calls: I,
-  options?: Tx.EstimateOptions,
+  options?: Tx.EstimateOptions<From>,
 ) => Effect.Effect<
   // one call has one set of fields, as in `Tx.estimate`
   Estimate<
@@ -101,7 +107,8 @@ export const estimate: <const I extends Tx.Sendable | ReadonlyArray<Tx.Sendable>
   | SignerError
   | AbiError
   | Call.Error,
-  Call.Reader | Transport.Transport
+  // who sends is asked of the signer, unless it is given
+  Call.Reader | Transport.Transport | (From extends Address.Address ? never : Sender)
 > = Effect.fnUntraced(function* (input: Input, options?: Tx.EstimateOptions) {
   const { from, each, delegate } = yield* costs(input, options);
   const isNumbered = each.every(({ fields }) => fields.nonce !== undefined);

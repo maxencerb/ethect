@@ -1,6 +1,15 @@
 /** What the tests of simulation share: accounts, code placed by a state override, and contracts. */
 import { Effect } from "effect";
-import { Abi, type Address, Call, Contract, Fn, type Hex, type _ } from "../../../src/index.ts";
+import {
+  Abi,
+  type Address,
+  Call,
+  Contract,
+  Fn,
+  type Hex,
+  Signer,
+  type _,
+} from "../../../src/index.ts";
 import { Eth, type StateOverride } from "../../../src/rpc.ts";
 import { accounts } from "../../crypto/keys.ts";
 
@@ -51,6 +60,21 @@ export const Pool = Contract.make({
     output: Abi.uint256,
   }),
 });
+
+/** A signer that holds accounts and signs nothing, and how many times it was asked for them. */
+export const holding = (...accounts: ReadonlyArray<Address.Address>) => {
+  let asked = 0;
+  const accountsOf = Effect.sync(() => {
+    asked += 1;
+    return accounts;
+  });
+  return {
+    asked: () => asked,
+    provide: Effect.provideService(Signer.Sender, {
+      accounts: accountsOf,
+    } as unknown as Signer.Sender["Service"]),
+  };
+};
 
 /** Sends a call as a transaction from `from`, and waits for its receipt. */
 export const send = (from: Address.Address, call: Call.Call<unknown, unknown>) =>
