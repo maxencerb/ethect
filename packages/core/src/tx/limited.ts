@@ -69,19 +69,19 @@ export const durationOf = (
 };
 
 /**
- * Runs what may send for as long as the limit says, then gives what `over` makes of it. `keeps` writes
- * what is about to leave, with a limit or without.
+ * Runs what may send for as long as the limit says, then gives what `over` makes of it. `once` is how
+ * `Tx.sendOnce` listens, with a limit or without.
  */
 export const limited = <A, E, R, B, E2, R2>(
   work: Effect.Effect<A, E, R>,
   limit: Duration.Input | undefined,
   over: (reached: Reached) => Effect.Effect<B, E2, R2>,
-  keeps?: Listener["keeps"],
+  once?: Pick<Listener, "keeps" | "hears">,
 ): Effect.Effect<A | B, E | E2 | TxUnsupported, R | R2> =>
   limit === undefined
     ? // within a signer or a hook of a program, it is no send of whoever listens
       Effect.updateService(work, Limit, (outer) =>
-        keeps ? { ...muted(outer ?? { isOver: () => false }), keeps } : outer && muted(outer),
+        once ? { ...muted(outer ?? { isOver: () => false }), ...once } : outer && muted(outer),
       )
     : Effect.gen(function* () {
         const duration = yield* durationOf(limit);
@@ -101,7 +101,7 @@ export const limited = <A, E, R, B, E2, R2>(
           mined: (now) => {
             receipts = now;
           },
-          keeps,
+          ...once,
         };
         return yield* work.pipe(
           Effect.provideService(Limit, listener),

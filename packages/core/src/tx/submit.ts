@@ -56,8 +56,8 @@ import { measured } from "./why.ts";
 /** The options of a submit, whatever its `onSigned` fails with and needs. */
 type Asked = SubmitCallsOptions &
   OnSigned<unknown, any> & {
-    /** Of `Tx.sendOnce`: writes what is about to leave, before it does. */
-    readonly keeps?: Listener["keeps"];
+    /** How `Tx.sendOnce` listens to the signer. */
+    readonly once?: Pick<Listener, "keeps" | "hears">;
   };
 
 const isStep = (input: Input | Step<unknown, unknown>): input is Step<unknown, unknown> =>
@@ -200,7 +200,7 @@ export const submit: <
     }),
     options.timeout,
     (reached) => Effect.fail(timedOut(reached, step)),
-    options.keeps,
+    options.once,
   );
   return yield* raised(sending);
 }) as never;
