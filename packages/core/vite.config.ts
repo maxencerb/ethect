@@ -16,7 +16,7 @@ interface AtLoad {
   readonly calls: Array<Node>;
   /** The bases of the classes, `extends …`, when a base is more than a name. */
   readonly bases: Array<Node>;
-  /** The calls inside no other call, with an argument a bundler keeps when it drops the call. */
+  /** The calls and the objects, inside no other, that hold what a bundler keeps when it drops them. */
   readonly reading: Array<Node>;
 }
 
@@ -45,14 +45,16 @@ const atLoad = (
   if (/Function|ClassBody/.test(node.type)) return found;
   const isCall = node.type === "CallExpression" || node.type === "NewExpression";
   if (isCall) found.calls.push(node);
-  if (isCall && !inside && reads(node, modules)) found.reading.push(node);
+  // `const fields = { ...base, to }` is kept like the call it is written for, and all of `base` with it
+  const isWhole = isCall || node.type === "ObjectExpression";
+  if (isWhole && !inside && reads(node, modules)) found.reading.push(node);
   const base = /^Class(Declaration|Expression)$/.test(node.type) ? node["superClass"] : undefined;
   if (isNode(base) && base.type !== "Identifier") found.bases.push(base);
   for (const child of Object.values(node)) {
     // A base is evaluated inside the function that wraps it: its calls are not made at load.
     if (child === base) continue;
     for (const each of [child].flat()) {
-      if (isNode(each)) atLoad(each, modules, found, inside || isCall);
+      if (isNode(each)) atLoad(each, modules, found, inside || isWhole);
     }
   }
   return found;
@@ -90,6 +92,7 @@ interface Insert {
  *
  * A call whose arguments spread an object or read a property of one is wrapped the same way:
  * `Schema.Struct({ ...base, to })` dropped would leave `({ ...base })`, and with it all of `base`.
+ * So is an object that does it by itself, `const fields = { ...base, to }`.
  */
 export const pureDefinitions = {
   name: "pure-definitions",
@@ -107,8 +110,8 @@ export const pureDefinitions = {
       ...starts.map((at) => ({ at, text: "/* @__PURE__ */ " })),
       // after the marks: of two texts for one place, the last is written first
       ...[...bases, ...reading].flatMap((node) => [
-        { at: node.start, text: "(/* @__PURE__ */ (() => " },
-        { at: node.end, text: ")())" },
+        { at: node.start, text: "(/* @__PURE__ */ (() => (" },
+        { at: node.end, text: "))())" },
       ]),
     ];
     // From the end, so that each position is still the one the parse gave.

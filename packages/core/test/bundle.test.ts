@@ -115,12 +115,16 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
         const words = (texts) => new RegExp(texts.join("|"));
         const base = { hash: Schema.String };
         export const Pending = Schema.Struct({ ...base, place: Schema.Null });
+        const minedFields = { ...base, place: Schema.Number };
+        export const Mined = Schema.Struct(minedFields);
         export const low = words(texts.low);
         export const named = new Map([["low", words(texts.low)]]);
         export const zero = "0x00";`,
     };
     const unused = await bundled(`import { zero } from "probe"; console.log(zero);`, { modules });
-    for (const gone of ["Schema", "texts", "RegExp", "hash"]) assert.notInclude(unused, gone);
+    for (const gone of ["Schema", "texts", "RegExp", "hash", "place"]) {
+      assert.notInclude(unused, gone);
+    }
     const used = await bundled(
       `import { low, named } from "probe"; globalThis.probed = [low, named.get("low")].join();`,
       { modules },

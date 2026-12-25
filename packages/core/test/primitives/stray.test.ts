@@ -85,7 +85,7 @@ describe("one stray character in a hex, at each place", () => {
         Transaction.hashResult(transaction, signature),
       ]) {
         const { message } = Result.getOrThrow(Result.flip(written));
-        assert.include(message, "data is not hex");
+        assert.include(message, "data is not 0x-prefixed hex");
       }
     }
   });

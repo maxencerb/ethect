@@ -174,7 +174,10 @@ anvil("CoinbaseWallet", (it) => {
             );
             if (error._tag !== "TxLost") return assert.fail(`${error._tag}: ${error.message}`);
             assert.strictEqual(error.reason._tag, "Unanswered");
-            assert.include(error.message, "If you approved the payment, it may be on its way");
+            assert.include(
+              error.cause?.message,
+              "If you approved the payment, it may be on its way",
+            );
             if (error.pending !== undefined) {
               // the wallet knows the batch by the id of the app
               const [receipt] = yield* Tx.wait(error.pending);

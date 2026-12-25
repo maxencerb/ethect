@@ -431,7 +431,7 @@ describe("what a wallet means by its answer", () => {
         [method]: () => Effect.fail(error),
       });
       const signer = yield* over(provider);
-      const failure: { readonly _tag: string; readonly message: string } =
+      const failure: { readonly _tag: string; readonly message: string; readonly cause?: unknown } =
         method === "eth_sendTransaction"
           ? yield* Effect.flip(signer.submit(submission))
           : method === "eth_signTransaction"
@@ -444,8 +444,10 @@ describe("what a wallet means by its answer", () => {
       // what may have been sent, and what the network has already: never "nothing was sent"
       const isLost = method === "eth_sendTransaction" && /^(unknown|already-known)/.test(file);
       assert.strictEqual(tagged(failure), isLost ? "TxLost Unanswered" : named(file, outcomes));
-      // the words of the wallet stay, but for a refusal: that is the user's
-      if (failure._tag !== "SignerRejected") assert.include(failure.message, error.message);
+      // the words of the wallet stay, but for a refusal: that is the user's. When nobody knows what
+      // was sent, the message says what to do, and the words are those of its cause
+      const said = isLost ? failure.cause : failure;
+      if (failure._tag !== "SignerRejected") assert.include(String(said), error.message);
     }).pipe(node()),
   );
 
