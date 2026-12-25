@@ -23,7 +23,13 @@ import { type Around, SafeApp } from "./service.ts";
 /** The `id` of the Safe in a list of wallets, and in the state of a connection. */
 export const id = "safe";
 
-/** The Safe the page is opened in, as a wallet with `host: true`. An empty list anywhere else. */
+/**
+ * The Safe the page is opened in, as a wallet of the list. `Connection.reconnect`, which runs when the
+ * page opens, connects it with no click. The list is empty anywhere else.
+ *
+ * What it sends is a proposal: `Tx.submit` answers when this owner has signed, and `Tx.send` waits
+ * for the others, for days if they take days.
+ */
 export const wallets: Layer.Layer<Wallets, never, SafeApp> = Layer.effect(Wallets)(
   Effect.gen(function* () {
     const app = yield* SafeApp;

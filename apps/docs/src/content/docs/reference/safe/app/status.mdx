@@ -10,7 +10,7 @@ there is one. [`SafeApp.changes`](#changes) follows it.
 
 ## Usage
 
-```ts {8}
+```ts
 import { Effect } from "effect";
 import type { Tx } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
@@ -56,7 +56,7 @@ shows both.
 The status now, then each time it changes. The stream ends with the last state: `Executed`,
 `Failed` or `Replaced`.
 
-```ts {6}
+```ts
 import { Effect, Stream } from "effect";
 import type { Tx } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";

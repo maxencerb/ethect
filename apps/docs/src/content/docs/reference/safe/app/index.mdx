@@ -4,16 +4,18 @@ description: What an app opened in Safe{Wallet} needs. The Safe around the page 
 ---
 
 What an app opened in Safe\{Wallet} needs: the Safe around the page as a wallet, who has signed what
-the app submitted, and what the Safe holds. It takes two layers.
-[An app inside Safe\{Wallet}](/guides/inside-a-safe/) is the guide.
+the app submitted, and what the Safe holds. [An app inside Safe\{Wallet}](/guides/inside-a-safe/) is
+the guide.
 
-```ts {9-10}
+It takes two layers. **The Safe is connected when the page opens, with no click.** In a page of its own
+they ask nothing and wait for nothing, and the wallets of the browser are listed as before.
+
+```ts
 import { Layer } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { SafeApp } from "@ethect/core/safe";
 
-// `Connection.reconnect` then connects the Safe, with no click.
 const App = Signer.connected().pipe(
   Layer.provideMerge(Connection.remembered()),
   Layer.provideMerge(Wallets.all(SafeApp.wallets, Wallets.browser)),
@@ -21,6 +23,10 @@ const App = Signer.connected().pipe(
   Layer.provideMerge(Transport.layer(base)),
 );
 ```
+
+**What is sent is a proposal.** `Tx.submit` answers when this owner has signed: keep what it gives, and
+show [`SafeApp.changes`](/reference/safe/app/status/#changes) until the others have. `Tx.send` waits for
+the receipt, which can take them days.
 
 | Export | Kind | Description |
 | --- | --- | --- |
@@ -41,8 +47,9 @@ const App = Signer.connected().pipe(
 | [`SafeApp.Balance`](/reference/safe/app/info/#safeappbalance) | type | What a Safe has of one token. |
 
 The entry point is separate from `@ethect/core`, so an app that is never opened in a Safe ships none
-of it. It adds 16 kB to an app that connects wallets and sends, 6 kB compressed: the two layers and
-`SafeApp.changes`, bundled for the browser and minified with rolldown.
+of it. The two layers and `SafeApp.changes` add 18 kB to an app that lists several sources of wallets
+and sends, 6 kB compressed, bundled for the browser and minified with rolldown. A visitor outside of a
+Safe loads them too.
 
 ## What is asked
 
@@ -72,7 +79,7 @@ A page in a frame does not always know in whose. It asks each site it trusts for
 | `"safe"` | is Safe\{Wallet} |
 | `"other"` | is anything else, or there is none. Also one that said nothing for 2 seconds, in [a browser that does not name it](/reference/safe/app/layer/#optionstimeout-optional): a Safe that answers later makes it `"safe"` |
 
-```ts {6-8}
+```ts
 import { Effect, Stream } from "effect";
 import { SafeApp } from "@ethect/core/safe";
 
@@ -96,7 +103,7 @@ const isSafe = Stream.unwrap(
 
 What an app does with `Outside` is what it does in a browser:
 
-```ts {9}
+```ts
 import { Effect, Option } from "effect";
 import { SafeApp } from "@ethect/core/safe";
 
@@ -128,7 +135,7 @@ The class is no Schema: [`Err.schema(SafeApp.Error)`](/reference/err/schema/) is
 seconds for the answer, or for `options.timeout`. Give a prompt `"Infinity"`. A Safe that loads slowly
 makes the handshake long: an `Effect.timeout` around the request covers both.
 
-```ts {4}
+```ts
 import { SafeApp } from "@ethect/core/safe";
 
 const chain = SafeApp.SafeApp.use((app) =>

@@ -10,7 +10,7 @@ server it does nothing, so the same layers serve every page.
 
 ## Usage
 
-```ts {9}
+```ts
 import { Layer } from "effect";
 import { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -32,7 +32,7 @@ Give it with `Layer.provideMerge`, so that your own code can call
 Some organisations run their own copy of the interface. Name every site that may be around your
 page.
 
-```ts {4}
+```ts
 import { SafeApp } from "@ethect/core/safe";
 
 const Hosted = SafeApp.layer({
