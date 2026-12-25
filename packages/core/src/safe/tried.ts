@@ -12,7 +12,7 @@
  *   false                  eth_call with no limit
  *     false                the calls fail, whatever the gas                            → TxReverted
  *     true                 eth_call with half as much again, until it says true: that is the limit,
- *                          with Tx.GasMargin on it. At most 2^24, or the gas of a block
+ *                          with Tx.GasMargin on it. At most what one transaction may ask for
  *                                                                          → TxUnsupported, Gas
  * the gas was set          that very limit is tried, and not raised        → TxUnsupported, Gas
  * ```
@@ -86,13 +86,13 @@ const needed = Effect.fnUntraced(function* (
       `The calls of this transaction need more gas than a node estimates, and ${from} is a contract, or becomes one: its gas is not set here. Execute it from the account of a key`,
     );
   }
-  const block = yield* ask(getBlockByNumber("latest", false));
-  const most = highest(block?.gasLimit, least) ?? least;
+  const block = (yield* ask(getBlockByNumber("latest", false))) ?? undefined;
+  const most = highest(block, least) ?? least;
   let gas = least;
   while (gas < most) {
     gas = (gas * 3n) / 2n;
     if (gas > most) gas = most;
-    if (yield* does(gas)) return yield* added(gas, Effect.succeed(block?.gasLimit));
+    if (yield* does(gas)) return yield* added(gas, Effect.succeed(block));
   }
   return yield* tooLittle(
     `The calls of this transaction run out of gas with ${most}, the most that one transaction may ask for`,

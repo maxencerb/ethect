@@ -18,7 +18,7 @@ import { ask } from "../../internal/ask.ts";
 import { larger, smaller } from "../../internal/bigint.ts";
 import { simulateV1 } from "../../rpc/namespaces/eth/execution.ts";
 import type * as Simulate from "../../rpc/shapes/execution/Simulate.ts";
-import { GasMargin, highest, ofUsed, raised } from "../../signer/local/gasMargin.ts";
+import { GasMargin, ofUsed, raised, TRANSACTION } from "../../signer/local/gasMargin.ts";
 import type { Transport } from "../../transport/service.ts";
 
 /** The least a limit is raised to: two filled slots. */
@@ -47,24 +47,24 @@ export const room: (
   asked: Asked,
   answered: Simulate.Simulate[number],
 ) => Effect.Effect<Room, never, Transport> = Effect.fnUntraced(function* (asked, answered) {
-  const { calls, gasLimit: block } = answered;
+  const { calls, gasLimit } = answered;
   const margin = yield* GasMargin;
-  const first = { calls, limits: calls.map((call) => ofUsed(call, margin, block)) };
+  const first = { calls, limits: calls.map((call) => ofUsed(call, margin, answered)) };
   // the field a block has since Glamsterdam. And a call that failed with no limit is over
   if (answered.blockAccessListHash == null) return first;
   if (calls.some(({ status }) => status === "failure")) return first;
 
   let before = 0n;
   const most = calls.map(({ gasUsed }) => {
-    const left = block - before;
+    const left = gasLimit - before;
     before += gasUsed;
     return left;
   });
-  const start = calls.map((call, index) => smaller(ofUsed(call, 0, block), most[index]!));
+  const start = calls.map((call, index) => smaller(ofUsed(call, 0, answered), most[index]!));
   const found = (limits: ReadonlyArray<bigint>): Room => ({
     calls,
     limits: limits.map((limit, index) =>
-      limit === start[index] ? first.limits[index]! : raised(limit, margin, block),
+      limit === start[index] ? first.limits[index]! : raised(limit, margin, answered),
     ),
   });
 
@@ -83,7 +83,8 @@ export const room: (
     const short = tried.calls.map(
       ({ status, gasUsed }, index) => status === "failure" || gasUsed !== calls[index]!.gasUsed,
     );
-    const whole = limits.map((limit, index) => limit >= highest(most[index])!);
+    // what a call runs with is 2^24 at most: with that much, it sees what it saw at first
+    const whole = limits.map((limit, index) => limit >= smaller(most[index]!, TRANSACTION));
     if (!short.includes(true)) {
       return whole.includes(true) && passed !== undefined ? passed : found(limits);
     }

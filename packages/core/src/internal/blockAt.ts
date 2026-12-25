@@ -13,8 +13,9 @@ import { nullish } from "./schema.ts";
 
 /**
  * What a read takes of a block: its hash and number, which a pending block does not have yet,
- * its timestamp, its gas limit, and its base fee where the chain has one. The fields are those
- * of `Block.headerSchema`; the rest of the block is left unread.
+ * its timestamp, its gas limit, and where the chain has them its base fee and the hash that says it
+ * runs Glamsterdam. The fields are those of `Block.headerSchema`; the rest of the block is left
+ * unread.
  */
 const header = Schema.NullOr(
   Schema.Struct({
@@ -23,6 +24,7 @@ const header = Schema.NullOr(
     gasLimit: Quantity.schema,
     timestamp: Quantity.schema,
     baseFeePerGas: nullish(Quantity.schema),
+    blockAccessListHash: nullish(Hash.schema),
   }),
 );
 const headerByHash = Method.make<[blockHash: _, full: _]>()(

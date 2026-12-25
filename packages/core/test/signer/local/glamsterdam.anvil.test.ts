@@ -158,6 +158,18 @@ anvil(
         }).pipe(Effect.provide(Alice)),
     );
 
+    it.effect("one call that needs almost 2^24 has the whole of the margin", () =>
+      Effect.gen(function* () {
+        const to = yield* deploy(creating(takesBack(145)));
+        const estimate = yield* Eth.estimateGas({ from: alice.address, to });
+        assert.isBelow(Number(estimate), 2 ** 24);
+        const { all, limits } = yield* going([probe(to, "0x")]);
+        assert.deepStrictEqual(all.map(statusOf), ["success"]);
+        assert.deepStrictEqual(limits, [(estimate * 6n) / 5n]);
+        assert.isAbove(Number(limits[0]), 2 ** 24);
+      }).pipe(Effect.provide(Alice)),
+    );
+
     it.effect("a limit is never above what a block holds", () =>
       Effect.gen(function* () {
         // it uses more than two thirds of a block: half as much again is no limit a node takes

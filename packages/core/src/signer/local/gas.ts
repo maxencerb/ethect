@@ -143,7 +143,7 @@ export interface Measured {
 /** A limit that was set: nothing says what is used of it. */
 const fixed = (gas: bigint): Measured => ({ used: gas, limit: gas });
 
-/** The gas limit of the latest block, asked when it is needed. */
+/** What bounds the gas of a transaction in the latest block, asked when it is needed. */
 type BlockGas = Fees.Market["blockGas"];
 
 /**
