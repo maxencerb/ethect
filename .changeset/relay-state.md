@@ -1,0 +1,17 @@
+---
+"@ethect/walletconnect": minor
+---
+
+`Relay.state` says where the connection to the relay stands: `Idle`, `Connecting`, `Connected`, or `Away` with `since` and `error`. A wallet that was offline showed an answer as done while it still waited to go out, and nothing told it so.
+
+```ts
+Relay.state.pipe(
+  Stream.runForEach((state) =>
+    showOffline(state._tag === "Away" ? new Date(state.since) : undefined),
+  ),
+);
+```
+
+Give the relay to the program with `Layer.provideMerge`. All the tabs of an app have the state of the socket they share. When the browser says that the network is gone, the relay is looked for at once.
+
+**Breaking:** a `Relay` of your own has a `state` too. One that is always there is `Stream.concat(Stream.succeed({ _tag: "Connected" }), Stream.never)`.

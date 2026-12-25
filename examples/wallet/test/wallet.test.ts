@@ -62,7 +62,7 @@ describe.concurrent("the wallet and the shop", () => {
     world.node("up");
     const wallet = await world.tab();
     await unlock(wallet);
-    await expect(status(shop)).toHaveText(/It may have signed and sent it/);
+    await expect(status(shop)).toHaveText(/did not say whether it sent this/);
     await expect(question(wallet)).toHaveCount(0);
     await expect(activity(wallet)).toHaveCount(1);
     await expect(activity(wallet)).toContainText("Done");
