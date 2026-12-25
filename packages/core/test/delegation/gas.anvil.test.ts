@@ -5,7 +5,7 @@
  */
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { Address, Delegation, type Hash, Signer, Tx } from "../../src/index.ts";
+import { Address, Delegation, type Hash, Signer, Transaction, Tx } from "../../src/index.ts";
 import { recover } from "../../src/crypto/authorization.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { ok } from "../crypto/keys.ts";
@@ -113,6 +113,44 @@ for (const [when, options, isGlamsterdam] of [
           // what the transaction and one authorization cost, and a fifth more
           const [stops] = yield* Effect.flatMap(Delegation.revoke, spent);
           assert.strictEqual(stops, isGlamsterdam ? 27_379n : 55_200n);
+        }).pipe(Effect.provide(Alice), quickly),
+      );
+
+      it.effect("one signed by hand has the same limit, behind a revoke that is not mined", () =>
+        Effect.gen(function* () {
+          yield* deployed;
+          yield* set;
+          yield* Anvil.setAutomine(false);
+          yield* Tx.submit({ to: Address.zero }).pipe(Tx.delegate(Address.zero));
+          // each of the two took a nonce for the transaction, and one for the authorization
+          const nonce = 4;
+          const mine = yield* Signer.signAuthorization(simple7702.address, { nonce: nonce + 1 });
+          const fields = { nonce, authorizationList: [mine] };
+          const { raw } = yield* Signer.signTransaction(pay[0]!, { fields });
+          const { hashes = [] } = yield* Tx.submit(pay[0]!, { fields });
+          const limit = isGlamsterdam ? 76_807n : 55_200n;
+          assert.strictEqual(ok(Transaction.parseResult(raw)).transaction.gas, limit);
+          assert.strictEqual((yield* Eth.getTransactionByHash(hashes[0]!))!.gas, limit);
+        }).pipe(Effect.provide(Alice), quickly),
+      );
+
+      it.effect("the calls before one signed by hand run the code the account has", () =>
+        Effect.gen(function* () {
+          yield* deployed;
+          yield* set;
+          const batched = {
+            to: alice.address,
+            data: yield* Delegation.simple7702.encode([
+              { to: bob.address, value: 1n, data: "0x" },
+              { to: carol.address, value: 1n, data: "0x" },
+            ]),
+          };
+          const { fields: without } = yield* Tx.estimate([batched, pay[0]!]);
+          const mine = yield* Signer.signAuthorization(basic.address, { nonce: 4 });
+          const fields = [{ nonce: 2 }, { nonce: 3, authorizationList: [mine] }];
+          const [receipt] = yield* Tx.send([batched, pay[0]!], { fields });
+          const [gas] = yield* spent(receipt!);
+          assert.strictEqual(gas, without[0]!.gas);
         }).pipe(Effect.provide(Alice), quickly),
       );
 
