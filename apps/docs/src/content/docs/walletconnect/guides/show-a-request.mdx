@@ -27,15 +27,21 @@ export const moves = Effect.fnUntraced(function* (
   from: Address.Address,
 ) {
   const lines: Array<string> = [];
+  const sent = calls.reduce((sum, { value }) => sum + value, 0n);
   const { approvals, changes, unread } = yield* Tx.preview(calls, {
     from,
     metadata: true,
   });
   for (const change of changes) {
-    if (change._tag === "Ether" || change.diff >= 0n) continue;
-    const decimals = change._tag === "Token" ? (change.decimals ?? 0) : 0;
-    const units = Amount.format(-change.diff, decimals);
-    lines.push(`Give ${units} ${named(change)}`);
+    if (change._tag === "Ether") {
+      // the ether of the calls has a line already
+      const more = -change.diff - sent;
+      if (more > 0n) lines.push(`Give ${Amount.format(more, 18)} ETH more`);
+    } else if (change.diff < 0n) {
+      const decimals = change._tag === "Token" ? (change.decimals ?? 0) : 0;
+      const units = Amount.format(-change.diff, decimals);
+      lines.push(`Give ${units} ${named(change)}`);
+    }
   }
   for (const approval of approvals) {
     const spender = Address.checksum(approval.spender);
@@ -51,7 +57,9 @@ import { Wallet } from "@ethect/walletconnect/wallet";
 
 /** What an app or a token calls itself: one short line, nothing hidden. */
 export const quoted = (text = "") =>
-  `"${Wallet.visible(text).replace(/\s+/g, " ").slice(0, 40)}"`;
+  `"${Wallet.visible(text)
+    .replace(/[\s"]+/g, " ")
+    .slice(0, 40)}"`;
 
 /** Any token can say that it is USDC, so its address is there too. */
 export const named = (is: {
@@ -70,8 +78,8 @@ export const allowed = (approval: Tx.Approval.Described) => {
 ```
 </Files>
 
-[`Wallet.estimate`](/walletconnect/wallet/request/#estimate) finds the fee. It also gives a request that cannot cost
-more, which is the one to answer:
+[`Wallet.estimate`](/walletconnect/wallet/request/#estimate) finds the fee. It also gives the request to
+answer: a payment of one call then goes no higher:
 
 ```ts title="payment.ts"
 import { Effect } from "effect";

@@ -8,7 +8,7 @@ two sides together: no phone, no project id, no network.
 
 :::caution[The wallets people have cannot come to it]
 MetaMask, Rainbow and the others are on Reown's relay, and a code cannot send them to yours. An app for their users
-takes [`WalletConnect.layer`](/walletconnect/guides/connect/).
+takes [`WalletConnect.layer`](/walletconnect/#layer).
 :::
 
 ```sh
@@ -114,7 +114,8 @@ export const Phone = WalletSide.pipe(Layer.provide(Mine));
 ```
 
 Provide `App` where [Show a QR code](/walletconnect/guides/connect/) has `WalletConnect.layer`, and `Phone` where
-[Answer an app](/walletconnect/guides/wallet/) has `Wallet.layer`. Their stores stay.
+[Answer an app](/walletconnect/guides/wallet/) has `Wallet.layer`. Their stores stay, and both sides have to name the same
+chains.
 
 ## Run it
 
