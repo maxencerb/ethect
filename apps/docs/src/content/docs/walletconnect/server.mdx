@@ -5,8 +5,8 @@ description: The server of WalletConnect's relay as a route of an HttpRouter. Fo
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-A relay that you run yourself: it carries the messages of an app and a wallet, with no Reown account, no project id
-and no network.
+A relay that you run yourself, for tests and for an app and a wallet that are both yours. It carries their messages with
+no Reown account, no project id and no network. What waits is in the memory of one process, and a restart forgets it.
 
 ```ts title="relay.ts" {8}
 import { createServer } from "node:http";
@@ -128,7 +128,8 @@ An `allow` that fails, or that takes more than ten seconds, refuses the client w
 
 ### Limits
 
-One client cannot take the place of the others. At a limit, its request is refused, or read later. Theirs go on.
+One client cannot take the place of the others. At a limit, its request is refused, or read later. Theirs go on. With the
+defaults, the relay holds about two gigabytes at the most, whoever comes.
 
 | `RelayServer.Limits` | Default | At the limit |
 | --- | --- | --- |
@@ -136,6 +137,8 @@ One client cannot take the place of the others. At a limit, its request is refus
 | `keptFor` | `"7 days"` | The message is forgotten, whatever time it asked for. |
 | `messagesPerTopic` | 100 | `-32000`, `MailboxFull` |
 | `size` | 200,000,000 characters | `-32000`, `MailboxFull`. One client may leave a twentieth of it, and each message counts for 1,000 more than its length. |
+| `sockets` | 10,000 | A client that comes is refused with the status 503, or the code `1013`. It may come back. |
+| `topics` | 500,000 | `-32000`, `RelayFull`, for a topic that is new. Those there are go on. |
 | `topicsPerSocket` | 1,000 | `-32600`, `TopicLimitExceeded`. A client may have several sockets. |
 | `requestsPerSecond` | 50 | The socket is read more slowly. A long message and a list of topics count for more than one. |
 
@@ -143,12 +146,16 @@ One client cannot take the place of the others. At a limit, its request is refus
 was there to read them. If that is not enough, a message for a side that is away is refused. A message for a side that is
 connected and reads passes all the same.
 
-Two limits have no option:
+Four limits have no option:
 
 - **What a client did not read.** It is given a megabyte of messages before it has to say which ones it read. The rest
   waits here.
-- **Answers that pile up.** A client that lets 8 megabytes of them wait in its socket is let go with the code `1008`. Only
-  Node says how much waits there: on another platform, such a client stays.
+- **Answers that pile up.** A client that lets 8 megabytes of them wait in its socket is let go with the code `1008`.
+- **A frame with no end.** A client is let go with the code `1009` after 4 megabytes of it.
+- **All the sockets together.** When 200 megabytes wait on them, those that have more than 50,000 bytes of it are let go
+  with the code `1013`.
+
+Only Node says what waits in a socket. On another platform, the last three do not count it.
 
 ## What it keeps
 
@@ -163,7 +170,7 @@ Two limits have no option:
 
 1. **Put TLS in front of it.** A page served over `https` opens no `ws://`. Set `url` to the address with `wss://`.
 2. **Limit the connections of an address,** in what is in front of the relay or [in `allow`](#who-may-connect).
-3. **Have Node refuse a long frame.** It takes 100 megabytes by default, before this relay sees any of it.
+3. **Have Node refuse a long frame.** `maxPayload` does it at the first byte, where the relay waits for 4 megabytes.
 4. **Hide the token in your traces.** It is in the address, as `auth`, and Effect does not know that name.
 5. **Say how long a stop may take.** Effect waits 20 seconds for the clients that do not close their side.
 
@@ -197,10 +204,10 @@ NodeRuntime.runMain(Layer.launch(Server));
 
 **What a relay cannot stop.** The limits are for one client, and anybody can make as many as they like. Whoever plays both
 sides of many topics can fill `size`, for as long as `keptFor`. Until then a message for a side that is away is refused.
-Sides that are both connected go on. A relay that is open to everybody has to count in `allow`, or in front of it.
+Whoever opens many sockets can fill `sockets` and `topics`. Sides that are both connected go on. A relay that is open to everybody has to count in `allow`, or in front of it.
 
 **On another platform than Node,** the server may go on taking what a client sends for 30 seconds after it was refused or
-let go. The relay does nothing with it. Where the server is made with `ws`, its option `closeTimeout` makes that shorter.
+let go. The relay does nothing with it.
 
 ## What the specification does not say
 

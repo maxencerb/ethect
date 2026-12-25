@@ -1,6 +1,11 @@
 /**
- * A relay of your own: what `Relay.webSocket` and the official SDK speak to, as a route of an
- * `HttpRouter`. It passes on messages it cannot read, and keeps those of a side that is away.
+ * A relay of your own: for tests, for development with no network, and for an app and a wallet that
+ * are both yours. It is what `Relay.webSocket` and the official SDK speak to, as a route of an
+ * `HttpRouter`. It passes on messages it cannot read, and keeps those of a side that is away, in the
+ * memory of one process.
+ *
+ * It takes every client by default, within its limits. Open to the public, it has to count the
+ * connections of an address, in `allow` or in front of it.
  */
 import { Cause, Clock, Effect, Layer, Result } from "effect";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
@@ -48,13 +53,21 @@ export interface Options {
 /** Said of an `allow` that failed: the client may come back, since nobody said no to it. */
 const undecided: Access.Refusal = {
   status: 500,
+  code: 1011,
   message: "This relay cannot say whether the client is allowed",
+};
+
+/** Said when there are too many sockets already. */
+const full: Access.Refusal = {
+  status: 503,
+  code: 1013,
+  message: "This relay is full: try again later",
 };
 
 /** Tells a client why it is refused, as the answer of its request or as the close of a socket. */
 const refuse = Effect.fnUntraced(function* (
   request: HttpServerRequest.HttpServerRequest,
-  { message, status }: Access.Refusal,
+  { code, message, status }: Access.Refusal,
   byClose: boolean,
 ) {
   yield* Effect.logDebug(`A client was refused: ${message}`);
@@ -62,8 +75,8 @@ const refuse = Effect.fnUntraced(function* (
   const socket = yield* request.upgrade;
   const { write } = yield* socket.writer;
   yield* socket.reader;
-  if (status === undecided.status) {
-    yield* write(new Socket.CloseEvent(1011, message));
+  if (code !== undefined) {
+    yield* write(new Socket.CloseEvent(code, message));
   } else {
     const error = { code: UNWANTED, message };
     yield* write(JSON.stringify({ id: 0, jsonrpc: "2.0", error }));
@@ -74,8 +87,9 @@ const refuse = Effect.fnUntraced(function* (
 });
 
 /**
- * A relay, as a route of the `HttpRouter` in context. What waits is in the memory of this process:
- * a restart forgets it, and the clients come back by themselves.
+ * A relay, as a route of the `HttpRouter` in context: for tests, and for an app and a wallet that
+ * are both yours. Without a `url` it only takes clients of this machine. What waits is in the memory
+ * of this process: a restart forgets it, and the clients come back by themselves.
  */
 export const layer = ({
   allow = () => Effect.succeed(true),
@@ -86,6 +100,8 @@ export const layer = ({
   Effect.gen(function* () {
     const limits = complete(given);
     const exchange = Exchange.make(limits);
+    const waiting: Connection.Waiting = { total: 0 };
+    let sockets = 0;
     yield* Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.sync(() => exchange.sweep(now)),
     ).pipe(Effect.delay("1 minute"), Effect.forever, Effect.forkScoped);
@@ -131,13 +147,19 @@ export const layer = ({
     const connected = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const query = new URLSearchParams(request.url.split("?")[1]);
-      const client = yield* admitted(query, request.headers["origin"]);
+      const allowed = yield* admitted(query, request.headers["origin"]);
+      const isFull = Result.isSuccess(allowed) && sockets >= limits.sockets;
+      const client = isFull ? Result.fail(full) : allowed;
       if (Result.isFailure(client)) {
         return yield* refuse(request, client.failure, query.get("useOnCloseEvent") === "true");
       }
+      yield* Effect.acquireRelease(
+        Effect.sync(() => sockets++),
+        () => Effect.sync(() => sockets--),
+      );
       const socket = yield* request.upgrade;
       const wire = Wire.of(request);
-      yield* Connection.serve({ client: client.success, exchange, limits, socket, wire });
+      yield* Connection.serve({ client: client.success, exchange, limits, socket, waiting, wire });
       return HttpServerResponse.empty();
     }).pipe(
       Effect.scoped,

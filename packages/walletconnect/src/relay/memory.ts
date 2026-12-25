@@ -1,11 +1,12 @@
-import { Clock, Deferred, Effect, Queue } from "effect";
+import { Clock, Effect, Queue, Stream } from "effect";
+import * as Inbox from "./inbox.ts";
 import type { Incoming, Relay } from "./service.ts";
 
 interface Topic {
   /** The messages published, each until its time is over. */
   kept: Array<{ readonly message: Incoming; readonly until: number }>;
   /** What each of those who listen has to read, in order. */
-  readonly inboxes: Set<Queue.Queue<Incoming | Deferred.Deferred<void>>>;
+  readonly inboxes: Set<Inbox.Inbox<Incoming>>;
 }
 
 /**
@@ -32,7 +33,7 @@ export const make: Effect.Effect<Relay["Service"]> = Effect.sync(() => {
       }),
     subscribe: (name, receive) =>
       Effect.gen(function* () {
-        const inbox = yield* Queue.unbounded<Incoming | Deferred.Deferred<void>>();
+        const inbox = yield* Inbox.make<Incoming>();
         const now = yield* Clock.currentTimeMillis;
         yield* Effect.acquireRelease(
           Effect.sync(() => {
@@ -48,24 +49,10 @@ export const make: Effect.Effect<Relay["Service"]> = Effect.sync(() => {
               Queue.shutdown(inbox),
             ),
         );
-        yield* Queue.take(inbox).pipe(
-          Effect.flatMap((next) =>
-            "message" in next ? receive(next) : Deferred.succeed(next, undefined),
-          ),
-          Effect.forever,
-          Effect.forkScoped,
-        );
+        yield* Inbox.reading(inbox, receive);
       }),
+    state: Stream.concat(Stream.succeed({ _tag: "Connected" }), Stream.never),
     // a message is handed over as soon as it is published: what is left is to read it
-    refresh: (name) =>
-      Effect.forEach(
-        of(name).inboxes,
-        (inbox) => {
-          const read = Deferred.makeUnsafe<void>();
-          Queue.offerUnsafe(inbox, read);
-          return Effect.raceFirst(Deferred.await(read), Effect.ignore(Queue.await(inbox)));
-        },
-        { discard: true },
-      ),
+    refresh: (name) => Effect.suspend(() => Inbox.allRead(of(name).inboxes)),
   };
 });
