@@ -32,12 +32,12 @@ class InsufficientAllowance extends Err.make("ERC20InsufficientAllowance", {
 
 const approve = Fn.nonpayable<[spender: _, value: _]>()("approve", {
   inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
+  outputs: Abi.bool,
   errors: [InsufficientAllowance],
 });
 const deposit = Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
   inputs: [Abi.uint256, Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
   errors: [ExceededMaxDeposit],
 });
 const burn = Fn.nonpayable<[value: _]>()("burn", { inputs: [Abi.uint256] });

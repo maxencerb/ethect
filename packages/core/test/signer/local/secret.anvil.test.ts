@@ -1,8 +1,7 @@
 import { inspect } from "node:util";
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Layer, Redacted, Scope } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Exit, Redacted, Scope } from "effect";
 import * as Secp256k1 from "../../../src/crypto/Secp256k1.ts";
 import { Signer, SignOnly, Transport } from "../../../src/index.ts";
 import { Anvil } from "../../../src/rpc.ts";
@@ -155,9 +154,7 @@ describe("the key of a local signer stays secret", () => {
     Effect.gen(function* () {
       const life = yield* Scope.make();
       const node = yield* Scope.provide(AnvilNode.make(), life);
-      const transport = alone(Transport.http(node.httpUrl)).pipe(
-        Layer.provide(FetchHttpClient.layer),
-      );
+      const transport = alone(Transport.http(node.httpUrl));
       yield* Effect.gen(function* () {
         yield* sent(holder.address, [pay(bob.address)]);
         yield* Scope.close(life, Exit.void);

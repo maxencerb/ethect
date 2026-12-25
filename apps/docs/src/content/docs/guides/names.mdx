@@ -8,18 +8,14 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 A recipient field that takes `vitalik.eth` or `0xd8dA…6045`, and gives the address to send
 to.
 
-```ts title="recipient.ts" {8-11,20,25-26}
+```ts title="recipient.ts" {7,16,21-22}
 import { Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 // ENS lives on mainnet, whatever the chain of your app: it gets its own node.
-export const Names = Ens.layer().pipe(
-  Layer.provide(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer), // for names kept outside mainnet
-);
+export const Names = Ens.layer().pipe(Layer.provide(Transport.layer(mainnet)));
 
 /** What a recipient field holds: an address, or a name to look up. */
 export const recipient = (typed: string) =>
@@ -76,18 +72,15 @@ const outcome = await recipient("vitalik.eth").pipe(
 ENS lives on mainnet. An app that reads Base still asks mainnet for a name, so the layer
 takes its own transport and keeps it.
 
-```ts title="app.ts" {9,24-25}
+```ts title="app.ts" {8,21-22}
 import { Effect, Layer, Option } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Address, Transport } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Eth } from "@ethect/core/rpc";
 import { Names } from "./recipient";
 
-const App = Layer.merge(Transport.layer(base), Names).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const App = Layer.merge(Transport.layer(base), Names);
 
 /** Shown for an account: its name, or its address cut short, in EIP-55 form. */
 export const label = (account: Address.Address) =>
@@ -114,8 +107,8 @@ export const profile = (user: Address.Address) =>
 - **`Ens.name` is checked to point back.** Anyone can claim any name for their account. The
   name is given only when it resolves to that account.
 - **Lookups made together are one request.** Ten names asked at once are one `eth_call`.
-- **A node with a key in its URL**: read the URL with `Config.Redacted("MAINNET_RPC_URL")`.
-  It is then in no failure and no log.
+- **A node with a key in its URL**: read it with
+  `Transport.httpFromEnv("MAINNET_RPC_URL")`. It is then in no failure and no log.
 - **On a server that resolves names someone else typed**, name the
   [`hosts`](/reference/ens/#only-some-gateways) that may be asked: the owner of a name chooses the
   servers it sends you to.
@@ -139,7 +132,6 @@ A lookup fails only when something went wrong. A name that points nowhere is an 
   nothing about the name: it may well have an address.
 - **A name kept outside mainnet resolves the same way.** `jesse.base.eth` keeps its records
   on Base: its resolver names a server to ask, called a gateway, and the lookup follows it.
-  That is what the `HttpClient` is for.
 - **A name is never accepted where an address is expected.** `Tx.send` takes an
   `Address.Address`: resolving a name is a step you write, as above.
 
@@ -163,22 +155,17 @@ that chain.
 [`Ens.records`](/reference/ens/records/) finds the resolver of a name, the contract that keeps
 its records. It gives the calls that write them, for [`Tx.send`](/reference/tx/send/).
 
-```ts title="update.ts" {21-25}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts title="update.ts" {16-19}
+import { Effect, Layer } from "effect";
 import { Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 
 // A record is written where it is read: one mainnet transport for the two.
-const App = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Layer.merge(Ens.layer(), Signer.privateKey(key)),
-  ),
-).pipe(
-  Layer.provideMerge(Transport.layer(mainnet)),
-  Layer.provide(FetchHttpClient.layer),
-);
+const App = Layer.merge(
+  Ens.layer(),
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+).pipe(Layer.provideMerge(Transport.layer(mainnet)));
 
 /** Sets the URL of a name, and its address to the account that signs. */
 export const update = (name: string, url: string) =>
@@ -228,7 +215,7 @@ first, in the ENS app.
 
 <Trace />
 
-Two services are asked: the `Transport` the layer was given, and the `HttpClient`.
+The `Transport` the layer was given is asked, and the servers a name points to, with `fetch`.
 
 <Requests>
   <Phase when='`Ens.address("Vitalik.ETH")`'>

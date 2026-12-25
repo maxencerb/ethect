@@ -10,7 +10,6 @@ import {
 } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Layer, Stream } from "effect";
-import type { HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const provider: Eip1193.Provider;
@@ -72,9 +71,7 @@ expectType<
       | Connection.Connection
       | Wallets.Wallets
       | Transport.Chains
-      | Call.Reader,
-      never,
-      HttpClient.HttpClient
+      | Call.Reader
     >
   >
 >();

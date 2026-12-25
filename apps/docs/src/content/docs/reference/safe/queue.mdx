@@ -9,9 +9,8 @@ Where the transactions of a Safe wait for its owners. A layer says which queue:
 [`Safe.signer`](/reference/safe/signer/), [`Safe.propose`](/reference/safe/propose/) and
 [`Safe.status`](/reference/safe/status/) use the one in context.
 
-```ts {8-12}
+```ts {7-10}
 import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { SafeQueue } from "@ethect/core/safe";
 
 // What is proposed here is what the owners see in Safe{Wallet}.
@@ -23,7 +22,7 @@ const Queue = Layer.unwrap(
       origin: { name: "Payroll", url: "https://example.com" },
     }),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+);
 ```
 
 | Export | Kind | Description |
@@ -55,30 +54,32 @@ that you run, or of a route of your server in front of Safe's. ethect adds `/api
 - **Safe's Transaction Service is another one**, with one address for each chain, and `SafeQueue.layer`
   does not speak to it. If it is the only one you run, write [a queue of your own](#a-queue-of-your-own).
 
-If your service wants a header, change the `HttpClient` you give to the layer. Only the queue uses
-this one: the other requests of your program do not have the header.
+If your service wants a header, give the layer a `fetch` that adds it. Only the queue uses this one:
+the other requests of your program do not have the header.
 
-```ts {9,14}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+```ts {8-11,17}
+import { Config, Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { SafeQueue } from "@ethect/core/safe";
 
-const Authorized = Layer.effect(HttpClient.HttpClient)(
+const Authorized = Layer.effect(FetchHttpClient.Fetch)(
   Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
+    const fetch = yield* FetchHttpClient.Fetch;
     const token = yield* Config.Redacted("QUEUE_TOKEN");
-    return HttpClient.mapRequest(client, HttpClientRequest.bearerToken(token));
+    return (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("authorization", `Bearer ${Redacted.value(token)}`);
+      return fetch(url, { ...init, headers });
+    };
   }),
 );
 
 const Queue = SafeQueue.layer({ url: "https://safe.example.com/queue" }).pipe(
   Layer.provide(Authorized),
-  Layer.provide(FetchHttpClient.layer),
 );
 ```
 
-`HttpClientRequest.setHeader(name, value)` sets any other header. Do it on a server: a token in a page
-is public.
+Do it on a server: a token in a page is public.
 
 ## A queue of your own
 
@@ -161,7 +162,7 @@ have to use the same store, and Safe\{Wallet} does not show what is in it.
 
 ## layer
 
-- **Type:** `(options?: SafeQueue.Options) => Layer<SafeQueue, never, HttpClient>`
+- **Type:** `(options?: SafeQueue.Options) => Layer<SafeQueue>`
 
 Safe's own service, for every chain it serves. It is asked nothing until a transaction is proposed or
 looked for.

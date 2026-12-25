@@ -3,8 +3,7 @@
  * not yet (ERC-6492), on the chain the message names and on another.
  */
 import { assert } from "@effect/vitest";
-import { Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect } from "effect";
 import { encodeFunctionData, serializeErc6492Signature } from "viem";
 import { anvil as local, mainnet } from "../../src/chains.ts";
 import { type Address, Signer, SignOnly, Transport } from "../../src/index.ts";
@@ -116,7 +115,7 @@ anvil("Siwe.verify on a node", (it) => {
       const Nodes = Transport.chains([
         mainnet.pipe(Transport.http("http://127.0.0.1:1")),
         local.pipe(Transport.http(node.httpUrl)),
-      ]).pipe(Layer.provide(FetchHttpClient.layer));
+      ]);
       const signed = yield* signedBy(alice, account);
       const message = yield* Siwe.parse(signed.message);
       const verified = yield* Siwe.verify(signed, { domain: "app.example.com" }).pipe(

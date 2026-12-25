@@ -24,7 +24,7 @@ export { all } from "./local/all.ts";
 export { capabilities } from "./local/capabilities.ts";
 export { fromSign } from "./local/fromSign.ts";
 export { generatePrivateKey } from "./local/generatePrivateKey.ts";
-export { privateKey } from "./local/privateKey.ts";
+export { privateKey, privateKeyFromEnv } from "./local/privateKey.ts";
 export { address } from "./local/sender.ts";
 export { signAuthorization, signMessage, signTransaction, signTypedData } from "./local/signing.ts";
 export { Authorizer, Digests, Sender, Signer } from "./service.ts";

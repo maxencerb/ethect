@@ -9,7 +9,7 @@ from an ABI that is not `as const`.
 
 ## Usage
 
-```ts {11,13}
+```ts
 import { Effect } from "effect";
 import { Abi, type Call, Fn, type Address } from "@ethect/core";
 
@@ -35,7 +35,7 @@ narrows it to a function: one with a `signature` and a `selector`, that takes an
 With [`Ev.is`](/reference/ev/is/) and [`Err.is`](/reference/err/is/), it sorts a record by
 kind. What none of the three takes is a name that several functions share.
 
-```ts {9-11,13,15}
+```ts
 import { Abi, Err, Ev, Fn } from "@ethect/core";
 
 // read from a file, or sent by a server

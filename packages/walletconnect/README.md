@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@ethect/walletconnect"><img alt="npm version" src="https://img.shields.io/npm/v/@ethect/walletconnect/alpha?label=npm&color=794db6"></a>
   <a href="https://www.npmjs.com/package/@ethect/walletconnect"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@ethect/walletconnect?color=794db6"></a>
-  <a href="https://github.com/maxencerb/ethect/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/ci.yml?branch=main&label=CI"></a>
+  <a href="https://github.com/maxencerb/ethect/actions/workflows/release.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/maxencerb/ethect/release.yml?branch=main&label=CI"></a>
   <img alt="TypeScript types" src="https://img.shields.io/npm/types/@ethect/walletconnect?color=794db6">
   <a href="https://github.com/maxencerb/ethect/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/npm/l/@ethect/walletconnect?color=794db6"></a>
   <a href="https://ethect.dev/guides/walletconnect/"><img alt="Documentation" src="https://img.shields.io/badge/docs-ethect.dev-794db6"></a>
@@ -37,7 +37,6 @@ that draws QR codes, such as [`qrcode.react`](https://www.npmjs.com/package/qrco
 
 ```ts
 import { Effect, Layer } from "effect";
-import { Socket } from "effect/socket";
 import { Signer, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
@@ -64,7 +63,6 @@ const WalletConnectLive = WalletConnect.layer({
   chains: [mainnet, base], // what the wallet is asked for
 }).pipe(
   Layer.provide(Wallets.storage), // where sessions are kept: localStorage, or memory without it
-  Layer.provide(Socket.layerWebSocketConstructorGlobal), // how a socket is opened
 );
 
 const signature = await program.pipe(Effect.provide(WalletConnectLive), Effect.runPromise);

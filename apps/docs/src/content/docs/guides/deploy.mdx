@@ -41,18 +41,16 @@ const signatures = [
 export const Savings = Abi.parse(signatures);
 export const deploySavings = Deploy.parse(signatures, artifact.bytecode.object);
 ```
-```ts title="main.ts" {7-11}
-import { Config, Effect, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+```ts title="main.ts" {6-9}
+import { Effect, Layer } from "effect";
 import { Signer, Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { program } from "./deploy";
 
-const Local = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), (key) =>
-    Layer.merge(Signer.privateKey(key), Transport.layer(anvil)),
-  ),
-).pipe(Layer.provide(FetchHttpClient.layer));
+const Local = Layer.merge(
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(anvil),
+);
 
 console.log(await program.pipe(Effect.provide(Local), Effect.runPromise));
 // { at: "0x5fbd…0aa3", cap: 2000n }

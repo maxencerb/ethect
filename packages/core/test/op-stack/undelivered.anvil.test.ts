@@ -100,8 +100,8 @@ const arrived = (withdrawal: Withdrawal.Withdrawal, receipt: Tx.Receipt) =>
   }).pipe(Transport.on(mainnet));
 
 const OnL2 = Contract.make({
-  bridgeETHTo: Fn.payable()("bridgeETHTo", { inputs: [Abi.address, Abi.uint32, Abi.bytes] }),
-  sendMessage: Fn.payable()("sendMessage", { inputs: [Abi.address, Abi.bytes, Abi.uint32] }),
+  bridgeETHTo: Fn.payable("bridgeETHTo", { inputs: [Abi.address, Abi.uint32, Abi.bytes] }),
+  sendMessage: Fn.payable("sendMessage", { inputs: [Abi.address, Abi.bytes, Abi.uint32] }),
 });
 const bridge = OnL2("0x4200000000000000000000000000000000000010" as Address.Address);
 const messenger = OnL2("0x4200000000000000000000000000000000000007" as Address.Address);

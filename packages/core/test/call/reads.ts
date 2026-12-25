@@ -7,13 +7,11 @@ export const TOKEN = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Add
 /** A function of the scripted node: it returns its argument. */
 export const echo = Fn.view<[value: bigint]>()("echo", {
   inputs: [Abi.uint256],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 /** A read of the number of the block a call runs at. */
-export const height = Fn.view()("height", { inputs: [], output: Abi.uint256 })().at(
-  FakeNode.HEIGHT,
-);
+export const height = Fn.view("height", { outputs: Abi.uint256 })().at(FakeNode.HEIGHT);
 
 /** `count` reads, all different: the first returns 0, the next 1, and so on. */
 export const reads = (count: number) =>

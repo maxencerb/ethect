@@ -16,29 +16,29 @@ import * as Fn from "../contract/Fn.ts";
 import type { _ } from "../internal/names.ts";
 
 // what it is
-const VERSION = Fn.view()("VERSION", { inputs: [], output: string });
-const nonce = Fn.view()("nonce", { inputs: [], output: uint256 });
-const getThreshold = Fn.view()("getThreshold", { inputs: [], output: uint256 });
-const getOwners = Fn.view()("getOwners", { inputs: [], output: array(address) });
-const isOwner = Fn.view<[owner: _]>()("isOwner", { inputs: [address], output: bool });
+const VERSION = Fn.view("VERSION", { outputs: string });
+const nonce = Fn.view("nonce", { outputs: uint256 });
+const getThreshold = Fn.view("getThreshold", { outputs: uint256 });
+const getOwners = Fn.view("getOwners", { outputs: array(address) });
+const isOwner = Fn.view<[owner: _]>()("isOwner", { inputs: [address], outputs: bool });
 const getModulesPaginated = Fn.view<[start: _, pageSize: _]>()("getModulesPaginated", {
   inputs: [address, uint256],
   outputs: { array: array(address), next: address },
 });
 const isModuleEnabled = Fn.view<[module: _]>()("isModuleEnabled", {
   inputs: [address],
-  output: bool,
+  outputs: bool,
 });
 const getStorageAt = Fn.view<[slot: _, words: _]>()("getStorageAt", {
   inputs: [uint256, uint256],
-  output: bytes,
+  outputs: bytes,
 });
-const domainSeparator = Fn.view()("domainSeparator", { inputs: [], output: bytes32 });
+const domainSeparator = Fn.view("domainSeparator", { outputs: bytes32 });
 
 // what its owners approve and run
 const approvedHashes = Fn.view<[owner: _, safeTxHash: _]>()("approvedHashes", {
   inputs: [address, bytes32],
-  output: uint256,
+  outputs: uint256,
 });
 const getTransactionHash = Fn.view<
   [
@@ -55,7 +55,7 @@ const getTransactionHash = Fn.view<
   ]
 >()("getTransactionHash", {
   inputs: [address, uint256, bytes, uint8, uint256, uint256, uint256, address, address, uint256],
-  output: bytes32,
+  outputs: bytes32,
 });
 const approveHash = Fn.nonpayable<[safeTxHash: _]>()("approveHash", { inputs: [bytes32] });
 const execTransaction = Fn.payable<
@@ -73,7 +73,7 @@ const execTransaction = Fn.payable<
   ]
 >()("execTransaction", {
   inputs: [address, uint256, bytes, uint8, uint256, uint256, uint256, address, address, bytes],
-  output: bool,
+  outputs: bool,
 });
 
 // what only the Safe itself may call: its owners sign a transaction to its own address
@@ -101,7 +101,7 @@ const setFallbackHandler = Fn.nonpayable<[handler: _]>()("setFallbackHandler", {
 // what a module calls
 const execTransactionFromModule = Fn.nonpayable<[to: _, value: _, data: _, operation: _]>()(
   "execTransactionFromModule",
-  { inputs: [address, uint256, bytes, uint8], output: bool },
+  { inputs: [address, uint256, bytes, uint8], outputs: bool },
 );
 
 // once, by the factory

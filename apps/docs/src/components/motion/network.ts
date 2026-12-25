@@ -346,11 +346,7 @@ export const network = {
         },
         names: ["Setup", "Base", "Mainnet", "Return"],
         steps: [
-          [
-            "Program",
-            "Give `Ens.layer()` its own mainnet transport and `HttpClient`.",
-            "Mainnet ENS layer",
-          ],
+          ["Program", "Give `Ens.layer()` its own mainnet transport.", "Mainnet ENS layer"],
           ["Transport", "Route the app’s `Eth.getBalance` to Base.", "Base: eth_getBalance"],
           [
             "Transport",
@@ -385,11 +381,7 @@ export const network = {
             "Check the sender against the contract called, then ask its gateway.",
             "Verify sender",
           ],
-          [
-            "Service",
-            "Return the gateway’s answer to the layer’s `HttpClient`.",
-            "Gateway response",
-          ],
+          ["Service", "Return the gateway’s answer to the layer’s `fetch`.", "Gateway response"],
           [
             "Transport",
             "Call the same resolver again with the answer and `extraData`.",

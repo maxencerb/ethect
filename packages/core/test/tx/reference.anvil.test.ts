@@ -35,18 +35,18 @@ class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
 const Token = Contract.make({
   approve: Fn.nonpayable<[spender: _, amount: _]>()("approve", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
   transfer: Fn.nonpayable<[to: _, amount: _]>()("transfer", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.bool,
+    outputs: Abi.bool,
   }),
 });
 
 const Vault = Contract.make({
   deposit: Fn.nonpayable<[assets: _, receiver: _]>()("deposit", {
     inputs: [Abi.uint256, Abi.address],
-    output: Abi.uint256,
+    outputs: Abi.uint256,
   }),
   ExceededMaxDeposit,
 });

@@ -7,7 +7,7 @@ import * as Err from "@ethect/core/Err";
 import { Schema } from "effect";
 
 export class Exceeded extends Err.make("Exceeded", { owner: Abi.address, max: Abi.uint256 }) {}
-export const Paused = Err.make("Paused", {});
+export const Paused = Err.make("Paused");
 export const Failure = Schema.Union([Err.schema(Exceeded), Err.schema(Paused)]);
 export const written = Schema.encodeUnknownSync(Schema.toCodecJson(Failure));
 export const orExceeded = <const S extends Schema.Top>(schema: S) =>

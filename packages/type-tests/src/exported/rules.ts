@@ -24,7 +24,6 @@ import {
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { BigDecimal, Cache, Context, Duration, Effect, Exit, Layer, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "../assert.js";
 
 declare const USDC: Address.Address;
@@ -45,24 +44,22 @@ declare const text32: Abi.Type<string>;
 
 // === rules: Erc20.ts ===========================================================================
 // standards/Erc20.ts: what never changes says so.
-export const decimals = Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+export const decimals = Fn.view("decimals", {
+  outputs: Abi.uint8,
   cache: { timeToLive: "Infinity" },
 });
 
 // A string, else text in 32 bytes: MKR and SAI answer that way.
-export const symbol = Fn.view()("symbol", {
-  inputs: [],
-  output: Abi.oneOf(Abi.string, text32),
+export const symbol = Fn.view("symbol", {
+  outputs: Abi.oneOf(Abi.string, text32),
   cache: { timeToLive: "Infinity" },
 });
-export const symbol32 = Fn.view()("symbol", { inputs: [], output: text32 });
+export const symbol32 = Fn.view("symbol", { outputs: text32 });
 
 // It says nothing: merged on its block, and kept no longer.
 export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
   inputs: [Abi.address],
-  output: Abi.uint256,
+  outputs: Abi.uint256,
 });
 
 // === rules: by-answer.ts =======================================================================
@@ -71,7 +68,7 @@ export const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
 export const Factory = Contract.make({
   getPool: Fn.view<[tokenA: _, tokenB: _, fee: _]>()("getPool", {
     inputs: [Abi.address, Abi.address, Abi.uint24],
-    output: Abi.address,
+    outputs: Abi.address,
     cache: {
       timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value !== Address.zero ? "Infinity" : 0),
     },
@@ -134,9 +131,8 @@ Contract.rules(Pool, { decimals: { cache: { timeToLive: "Infinity" } } });
 // === rules: program.ts =========================================================================
 // A staleness the program accepts: a price a minute old is fine here.
 export const Feed = Contract.make({
-  latestAnswer: Fn.view()("latestAnswer", {
-    inputs: [],
-    output: Abi.int256,
+  latestAnswer: Fn.view("latestAnswer", {
+    outputs: Abi.int256,
     cache: { timeToLive: "1 minute", capacity: 100 },
   }),
 });
@@ -306,9 +302,7 @@ export const Configured = Layer.merge(
 expectType<Same<typeof Configured, Layer.Layer<Transport.Transport | Call.Reader>>>();
 
 // The rules hold on any reader: the cache sits in front of how a request leaves.
-const Lean = Transport.bare(mainnet.pipe(Transport.http(URL))).pipe(
-  Layer.provide(FetchHttpClient.layer),
-);
+const Lean = Transport.bare(mainnet.pipe(Transport.http(URL)));
 export const Direct = Layer.mergeAll(Lean, Call.direct, Call.caching({ capacity: 200 }));
 
 // The batching reader counts gas: see `gas` on a definition.
@@ -403,16 +397,14 @@ const Chart = Contract.rules(Feed, {
 export const chart = Chart(FEED).latestAnswer();
 
 // === what is refused ===========================================================================
-Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+Fn.view("decimals", {
+  outputs: Abi.uint8,
   // @ts-expect-error the rule is given the answer of the function: a number, not a bigint
   cache: { timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value === 0n ? 0 : "Infinity") },
 });
 
-Fn.view()("decimals", {
-  inputs: [],
-  output: Abi.uint8,
+Fn.view("decimals", {
+  outputs: Abi.uint8,
   // @ts-expect-error a time to live is a duration
   cache: { timeToLive: "forever" },
 });
@@ -438,12 +430,11 @@ Call.rule(Erc20.symbol, {
 // A function that writes keeps nothing: `cache` is refused on it, in each place.
 Fn.nonpayable<[to: _, amount: _]>()("transfer", {
   inputs: [Abi.address, Abi.uint256],
-  output: Abi.bool,
+  outputs: Abi.bool,
   // @ts-expect-error a function that writes takes no read rule
   cache: { timeToLive: "1 minute" },
 });
-Fn.payable()("deposit", {
-  inputs: [],
+Fn.payable("deposit", {
   outputs: {},
   // @ts-expect-error a function that writes takes no read rule
   cache: { timeToLive: "1 minute" },
@@ -475,7 +466,7 @@ expectType<
 >();
 
 // so an error the contract declares never comes out of it
-class Paused extends Err.make("Paused", {}) {}
+class Paused extends Err.make("Paused") {}
 const Guarded = Contract.make({ decimals, Paused });
 export const caught = Effect.flatMap(Call.cacheOf(Guarded.decimals), (units) =>
   Cache.get(units, "key").pipe(
@@ -518,9 +509,8 @@ export const cachingWith = <E, R>(store: Effect.Effect<Call.Store, E, R>) =>
 export const contractRuled = <const C extends Contract.Any>(contract: C) =>
   Contract.rules(contract, {});
 export const definedWith = <T extends Hex.Hex>(name: T) =>
-  Fn.view()(name, {
-    inputs: [],
-    output: Abi.uint256,
+  Fn.view(name, {
+    outputs: Abi.uint256,
     cache: { timeToLive: (exit) => (Exit.isSuccess(exit) && exit.value > 0n ? "Infinity" : 0) },
   });
 export const freshFor = <A, E, R>(effect: Effect.Effect<A, E, R>) =>

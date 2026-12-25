@@ -35,7 +35,7 @@ const supply = Fn.nonpayable<[market: _, assets: _, receivers: _, data: _]>()("s
 });
 const position = Fn.view<[id: _, user: _]>()("position", {
   inputs: [Abi.bytes32, Abi.address],
-  output: Position,
+  outputs: Position,
 });
 const morpho = parseAbi([
   "struct MarketParams { address loanToken; address oracle; uint256 lltv; }",
@@ -59,6 +59,29 @@ describe("a function", () => {
     assert.strictEqual(position.selector, toFunctionSelector(morpho[1]));
   });
 
+  it("is defined with its name alone when it takes and returns nothing", () => {
+    const deposit = Fn.payable("deposit");
+    assert.strictEqual(deposit.signature, "deposit()");
+    assert.strictEqual(deposit.selector, toFunctionSelector("function deposit()"));
+    assert.strictEqual(deposit.mutability, "payable");
+    assert.strictEqual(deposit.length, 0);
+    const named = Fn.payable();
+    assert.strictEqual(named("deposit").signature, "deposit()");
+  });
+
+  it.effect("is the same with the names of its inputs and without", () =>
+    Effect.gen(function* () {
+      const named = Fn.view<[owner: _]>()("balanceOf", {
+        inputs: [Abi.address],
+        outputs: Abi.uint256,
+      });
+      const plain = Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 });
+      assert.strictEqual(plain.signature, named.signature);
+      assert.strictEqual(yield* Fn.encode(plain(alice)), yield* Fn.encode(named(alice)));
+      assert.strictEqual(yield* Fn.decode(plain, `0x${word(7n)}`), 7n);
+    }),
+  );
+
   it("is a JS function whose own name is its name, and whose length is the number of its inputs", () => {
     assert.strictEqual(typeof Erc20.transfer, "function");
     assert.strictEqual(Erc20.transfer.name, "transfer");
@@ -67,7 +90,7 @@ describe("a function", () => {
     // one defined by hand, one parsed, one a contract made again with its errors: the same
     const balanceOf = Fn.view<[owner: _]>()("balanceOf", {
       inputs: [Abi.address],
-      output: Abi.uint256,
+      outputs: Abi.uint256,
     });
     assert.deepStrictEqual([balanceOf.name, balanceOf.length], ["balanceOf", 1]);
     const parsed = Abi.parse(["function transferFrom(address from, address to, uint256 value)"]);
@@ -111,7 +134,7 @@ describe("a function", () => {
     assert.isFalse(Effect.isEffect(data));
     for (const one of [
       Vault.totalAssets(),
-      Fn.pure()("version", { inputs: [] })(),
+      Fn.pure("version")(),
       Vault.deposit(1n, alice),
       Probe.pay(),
     ]) {
@@ -270,6 +293,62 @@ describe("Fn.decode", () => {
     }),
   );
 
+  it.effect("reads what `outputs` says: a value, values by name, or a list", () =>
+    Effect.gen(function* () {
+      const [one, ...both] = [word(7n), word(7n), word(1n)];
+      const read = <A, F>(outputs: Fn.Fn<string, [], A, any, "view", F>, words: Array<string>) =>
+        Fn.decode(outputs, `0x${words.join("")}`);
+      assert.strictEqual(yield* read(Fn.view("f", { outputs: Abi.uint256 }), [one!]), 7n);
+      const named = Fn.view("f", { outputs: { a: Abi.uint256, b: Abi.bool } });
+      assert.deepStrictEqual(yield* read(named, both), { a: 7n, b: true });
+      const listed = Fn.view("f", { outputs: [Abi.uint256, Abi.bool] });
+      assert.deepStrictEqual(yield* read(listed, both), [7n, true]);
+      // a list of one is a list
+      assert.deepStrictEqual(yield* read(Fn.view("f", { outputs: [Abi.uint256] }), [one!]), [7n]);
+      // and with nothing in them, nothing comes back
+      assert.isUndefined(yield* read(Fn.view("f", { outputs: [] }), both));
+      assert.isUndefined(yield* read(Fn.view("f", { outputs: {} }), both));
+      assert.isUndefined(yield* read(Fn.view("f", { outputs: undefined }), both));
+    }),
+  );
+
+  it.effect("reads a list as viem writes it, and writes it the same", () =>
+    Effect.gen(function* () {
+      const listed = Fn.view("f", { outputs: [Abi.string, Abi.array(Abi.uint8)] });
+      const values = ["a name", [1, 2, 3]] as const;
+      const data = encodeFunctionResult({
+        abi: parseAbi(["function f() view returns (string, uint8[])"]),
+        result: values,
+      });
+      const decoded = yield* Fn.decode(listed, data);
+      assert.strictEqual(decoded[0], values[0]);
+      assert.deepStrictEqual(decoded[1].map(Number), [...values[1]]);
+      assert.strictEqual(yield* Fn.encodeOutput(listed, decoded), data);
+    }),
+  );
+
+  it.effect("tells a struct from the values of the same names", () =>
+    Effect.gen(function* () {
+      const fields = { name: Abi.string, age: Abi.uint256 };
+      const value = { name: "ada", age: 36n };
+      const struct = encodeFunctionResult({
+        abi: parseAbi(["function f() view returns ((string name, uint256 age))"]),
+        result: value,
+      });
+      const several = encodeFunctionResult({
+        abi: parseAbi(["function f() view returns (string name, uint256 age)"]),
+        result: [value.name, value.age],
+      });
+      assert.notStrictEqual(struct, several);
+      const one = Fn.view("f", { outputs: Abi.struct(fields) });
+      const two = Fn.view("f", { outputs: fields });
+      assert.deepStrictEqual(yield* Fn.decode(one, struct), value);
+      assert.deepStrictEqual(yield* Fn.decode(two, several), value);
+      assert.strictEqual(yield* Fn.encodeOutput(one, value), struct);
+      assert.strictEqual(yield* Fn.encodeOutput(two, value), several);
+    }),
+  );
+
   it.effect("reads a struct as its class", () =>
     Effect.gen(function* () {
       const data = encodeFunctionResult({
@@ -346,7 +425,7 @@ describe("Fn.decodeCall", () => {
 
   it.effect("reads a selector in capitals, and a function that takes nothing", () =>
     Effect.gen(function* () {
-      const sync = Fn.nonpayable()("sync", { inputs: [] });
+      const sync = Fn.nonpayable("sync");
       const data = `0x${sync.selector.slice(2).toUpperCase()}` as Hex.Hex;
       const call = yield* Fn.decodeCall([sync], data);
       assert.strictEqual(call.name, "sync");
@@ -357,7 +436,7 @@ describe("Fn.decodeCall", () => {
   it.effect("two functions of one selector: the first listed is the one called", () =>
     Effect.gen(function* () {
       // both are 0xa9059cbb
-      const other = Fn.nonpayable()("many_msg_babbage", { inputs: [Abi.bytes1] });
+      const other = Fn.nonpayable("many_msg_babbage", { inputs: [Abi.bytes1] });
       assert.strictEqual(other.selector, Erc20.transfer.selector);
       const data = yield* Fn.encode(Erc20.transfer(bob, 5n));
       const first = yield* Fn.decodeCall([Erc20.transfer, other], data);
@@ -402,7 +481,7 @@ describe("a function that is no definition", () => {
 
   it.effect("fails to encode when an input is not a Solidity type", () =>
     Effect.gen(function* () {
-      const broken = Fn.nonpayable()("broken", { inputs: [notAType] });
+      const broken = Fn.nonpayable("broken", { inputs: [notAType] });
       assert.strictEqual(broken.signature, "broken(invalid)");
       assert.deepStrictEqual(broken("text").args, ["text"]);
       const failure = yield* Effect.flip(Fn.encode(broken("text")));
@@ -418,7 +497,7 @@ describe("a function that is no definition", () => {
 
   it.effect("fails to decode when an output is not one", () =>
     Effect.gen(function* () {
-      const broken = Fn.view()("broken", { inputs: [], output: notAType });
+      const broken = Fn.view("broken", { outputs: notAType });
       const failure = yield* Effect.flip(Fn.decode(broken, `0x${"00".repeat(32)}`));
       assert.strictEqual(
         failure.message,
@@ -430,8 +509,7 @@ describe("a function that is no definition", () => {
   it.effect("fails to decode when a returned value is named by a number", () =>
     Effect.gen(function* () {
       // such a key comes first, whatever the order it is written in: the values would be swapped
-      const broken = Fn.view()("broken", {
-        inputs: [],
+      const broken = Fn.view("broken", {
         outputs: { amount: Abi.uint256, 0: Abi.bool },
       });
       const failure = yield* Effect.flip(Fn.decode(broken, `0x${"00".repeat(64)}`));
@@ -443,7 +521,7 @@ describe("a function that is no definition", () => {
   );
 
   it("keeps the errors it declares, for whoever decodes a revert of it", () => {
-    const deposit = Fn.nonpayable()("deposit", { inputs: [], errors: [ExceededMaxDeposit] });
+    const deposit = Fn.nonpayable("deposit", { errors: [ExceededMaxDeposit] });
     assert.deepStrictEqual(deposit["~@ethect/core/Fn"].errors, [ExceededMaxDeposit]);
   });
 });

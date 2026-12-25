@@ -25,7 +25,7 @@ const Factory = Contract.make({
   }),
   getAddress: Fn.view<[owner: _, salt: _]>()("getAddress", {
     inputs: [Abi.address, Abi.uint256],
-    output: Abi.address,
+    outputs: Abi.address,
   }),
 });
 const executeBatch = Fn.nonpayable<[calls: _]>()("executeBatch", {
