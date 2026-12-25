@@ -17,6 +17,7 @@ import {
   remembered,
   waiting,
 } from "../blocks.ts";
+import { keyOf } from "../criteria.ts";
 import * as Pace from "../range.ts";
 import { type Logs, near, type Options, type Range, reading, recent } from "../reading.ts";
 import type { Asked } from "../Source.ts";
@@ -87,7 +88,7 @@ export const from = (fromBlock: bigint): Given => {
   const placed = (log: Log.Log): readonly (readonly [string, Held])[] => {
     const { blockHash: hash, blockNumber: number, logIndex } = log;
     if (hash === null || number === null || logIndex === null) return [];
-    return [[`${hash}:${logIndex}`, { log, block: { number, hash } }]];
+    return [[keyOf(log), { log, block: { number, hash } }]];
   };
 
   const told = (log: Log.Log) =>
