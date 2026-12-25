@@ -194,6 +194,31 @@ A [`Safe.Action`](#safeaction), and what else the owners sign.
 | `signature` | `Hex.Hex` | the 65 bytes of a key, or whatever a contract takes |
 | `contract` | `boolean`, optional | the owner is a contract, and says itself what it signed |
 
+## Coming from Safe's SDK
+
+The names are those of `protocol-kit` 9 and `api-kit` 6. `Safe.signer` does the first four for you.
+
+| Safe's SDK | ethect |
+| --- | --- |
+| `createTransaction` | [`Safe.prepare`](/reference/safe/prepare/) |
+| `getTransactionHash` | `transaction.safeTxHash` |
+| `signTransaction` | [`Safe.sign`](/reference/safe/sign/) |
+| `proposeTransaction` | [`Safe.propose`](/reference/safe/propose/) |
+| `confirmTransaction` | `Safe.sign`, then `Safe.propose` |
+| `executeTransaction` | [`Safe.execute`](/reference/safe/execute/) |
+| `getPendingTransactions` | [`Safe.waiting`](/reference/safe/waiting/) |
+| `getTransaction` | [`Safe.status`](/reference/safe/status/) |
+| `decodeData` | [`Safe.describe`](/reference/safe/waiting/#describe), with the contracts you know |
+| `createRejectionTransaction` | [`Safe.rejection`](/reference/safe/prepare/#rejection) |
+| `approveTransactionHash` | [`Safe.Contract(safe).approveHash`](/reference/safe/info/#approve-on-chain) |
+| `getOwners`, `getThreshold`, `getNonce`, `getModules` | [`Safe.info`](/reference/safe/info/) |
+| `createAddOwnerTx`, `createSwapOwnerTx`, `createChangeThresholdTx`… | [`Safe.Contract(safe)`](/reference/safe/info/#contract), with `Safe.previous` |
+| `getAddress` of a Safe not deployed yet, `createSafeDeploymentTransaction` | [`Safe.predict`, `Safe.deploy`](/reference/safe/deploy/) |
+| `createMessage`, `signMessage` | [`Safe.messageTypedData`, `Safe.pack`](/reference/safe/message/) |
+| `queueServiceUrl` of `api-kit`, which ends with `/api` | [`SafeQueue.at(url)`](/reference/safe/queue/#at), without the `/api` |
+| `txServiceUrl` of `api-kit` 5 | nothing: it names the Transaction Service, which `SafeQueue.at` does not speak to. See [a queue of your own](/reference/safe/queue/#a-queue-of-your-own) |
+| `deleteTransaction`, delegates, `getSafesByOwner`, the history | not in ethect |
+
 ## Size
 
 An app that never sends from a Safe ships none of this. `Safe.signer` and `SafeQueue.hosted` add 56 kB to

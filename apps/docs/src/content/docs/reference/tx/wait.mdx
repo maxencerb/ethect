@@ -315,7 +315,7 @@ to be kept aside. What a signer does not know is absent, and never guessed.
 
 | The signer | `nonces`, `contents` and `calls` | `fields`, per transaction |
 | --- | --- | --- |
-| a local key | as it signed them | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set. The names of its [blobs](/guides/blobs/#when-it-is-stuck) and `maxFeePerBlobGas`, without the blobs |
+| a local key | as it signed them | `nonce`, `gas`, and its fees: `maxFeePerGas` and `maxPriorityFeePerGas`, or `gasPrice` alone. `accessList` and `type` when they were set. The names of its [blobs](/reference/tx/speed-up/#blobs) and `maxFeePerBlobGas`, without the blobs |
 | a wallet, one call | absent. A wallet answers the hash alone, and its user may change the call. The wait asks your node for the transaction | absent. The wallet decides them, also when `fields` set some |
 | [`TestSigner`](/reference/testing/test-signer/) | absent: the node signs | absent |
 

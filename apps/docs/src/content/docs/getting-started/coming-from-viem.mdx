@@ -208,7 +208,7 @@ WebSocket.
 | wagmi `useReconnect`, `reconnect` | [`Connection.reconnect`](/reference/connection/connect/#reconnect). Inside a wallet's browser, it [connects that wallet](/reference/wallets/#the-wallet-a-page-runs-in), even on a first visit |
 | wagmi `storage`, `reconnectOnMount` | nothing to add: `Connection.page` keeps the wallet in a cookie, and reconnects when the page opens. `remember: false` does neither |
 | wagmi `safe()` | [`SafeApp.wallets`](/reference/safe/app/wallets/): see [An app inside Safe\{Wallet}](/guides/inside-a-safe/) |
-| Safe's `protocol-kit` and `api-kit` | [`Safe.signer`](/reference/safe/signer/), under the `Tx.submit` you have: see [each function of theirs](/guides/send-from-a-safe/#coming-from-safes-sdk) |
+| Safe's `protocol-kit` and `api-kit` | [`Safe.signer`](/reference/safe/signer/), under the `Tx.submit` you have: see [each function of theirs](/reference/safe/#coming-from-safes-sdk) |
 | wagmi `shimDisconnect` | nothing to set: the state you store names the wallet the user [`left`](/reference/connection/state/#the-four-states) |
 | wagmi `useSwitchChain`, viem `switchChain`, `addChain` | [`Connection.switchChain(chain)`](/reference/connection/switch-chain/) |
 | wagmi `useWatchAsset`, viem `watchAsset` | [`Connection.watchAsset(asset)`](/reference/connection/watch-asset/). It gives nothing, and a no is a `SignerRejected`: viem gives a boolean |

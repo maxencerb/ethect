@@ -1,217 +1,206 @@
 ---
 title: Send blobs
-description: Post data to Ethereum in blobs, the way rollups do (EIP-4844). Send it with a key, read it back, know what it costs, and replace a transaction that is stuck.
+description: Post data to Ethereum in blobs (EIP-4844), the way rollups do, with a key. Then read it back, before the nodes drop it.
 ---
 
-import { Files, Phase, Request, Requests, Trace } from '~/components/docs';
+import { Files, Trace } from '~/components/docs';
 
-Post data to Ethereum in blobs, the way rollups do (EIP-4844). A blob holds 127 kB, and has a
-price of its own, apart from gas. Nodes keep it for 18 days.
+Post data to Ethereum in blobs, the way rollups do, and read it back. A blob holds 127 kB, has a price of its own, and
+is dropped after 18 days.
 
-<Files>
-```ts title="post.ts"
-import { Effect } from "effect";
-import { Address, Blob, Tx } from "@ethect/core";
-import { Script } from "./script";
+Take blobs for data that many people must be able to check for some days. No contract reads them: what has to stay
+goes in an [event](/guides/events/). You need a node, and a key with ether that sends nothing else.
 
-// where your data goes: a contract, or any address
-const INBOX = Address.makeUnsafe("0xc0ffee254729296a45a3885639ac7e10f9d54979");
+## 1. Define
 
-const post = (data: Uint8Array) =>
-  Effect.gen(function* () {
-    const sidecar = yield* Blob.sidecar(Blob.fromBytes(data));
-    const receipt = yield* Tx.send({ to: INBOX }, { fields: { sidecar } });
-    return receipt.transactionHash;
-  });
+A blob is sent with proofs. A KZG library computes them: ethect ships none, so you install one.
 
-const data = new TextEncoder().encode("The transactions of the last hour");
-const hash = await post(data).pipe(Effect.provide(Script), Effect.runPromise);
+```sh
+npm install c-kzg
 ```
-```ts title="script.ts" {7-11,17}
-import cKzg from "c-kzg";
-import { Effect, Layer } from "effect";
-import { Blob, Signer, Transport } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
 
-// The library that proves the blobs: ethect ships none.
+```ts title="kzg.ts"
+import cKzg from "c-kzg";
+import { Effect } from "effect";
+import { Blob } from "@ethect/core";
+
 cKzg.loadTrustedSetup(0); // once for the process: a second call throws
-const Kzg = Blob.kzg(
+
+export const Kzg = Blob.kzg(
   Effect.succeed({
     commitment: cKzg.blobToKzgCommitment,
     proofs: (blob) => cKzg.computeCellsAndKzgProofs(blob)[1],
   }),
 );
-
-// A key and a node, both read from the environment as secrets.
-export const Script = Layer.mergeAll(
-  Kzg,
-  Signer.privateKeyFromEnv("PRIVATE_KEY"),
-  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
-);
 ```
-</Files>
 
-- `Blob.fromBytes` writes the data as blobs, as many as it takes.
-- `Blob.sidecar` proves them. The sidecar is the blobs and their proofs, which travel beside the
-  transaction.
-- `fields: { sidecar }` sends them with the transaction.
+It is built from C when you install it. [`micro-eth-signer`](/reference/blob/kzg/#usage) is JavaScript, and slower.
 
-Computing the proofs takes a library, which you install: `c-kzg` on a server, or
-`micro-eth-signer` where you cannot build C. [`Blob.kzg`](/reference/blob/kzg/) shows both.
+## 2. Write the program
 
-## Read it back
+A sidecar is the blobs and their proofs. It travels beside the transaction, and is in no block.
 
-The chain keeps the names of the blobs, and no contract reads what is in them. A beacon node has
-the data.
+```ts title="post.ts"
+import { Effect } from "effect";
+import { Blob, Tx, type Address } from "@ethect/core";
 
-```ts
+/** Posts the data under an address that you choose, such as your contract. */
+export const post = (inbox: Address.Address, data: Uint8Array) =>
+  Effect.gen(function* () {
+    const sidecar = yield* Blob.sidecar(Blob.fromBytes(data));
+    const receipt = yield* Tx.send({ to: inbox }, { fields: { sidecar } });
+    return receipt.transactionHash;
+  });
+```
+
+The hash is enough to read the data back:
+
+```ts title="read.ts"
 import { Effect } from "effect";
 import { Blob, type Hash } from "@ethect/core";
 
-const read = (hash: Hash.Hash) =>
+export const read = (hash: Hash.Hash) =>
   Effect.gen(function* () {
     const blobs = yield* Blob.ofTransaction(hash);
     return yield* Blob.toBytes(blobs);
   });
-
-const program = (hash: Hash.Hash) =>
-  read(hash).pipe(Effect.provide(Blob.beacon("https://beacon.example")));
 ```
 
-**Store the data yourself if you need it for longer than 18 days.** Since the Fusaka upgrade, most
-beacon nodes also keep only a part of each blob. Ask your provider for one that has whole blobs.
+## 3. Wire it
 
-**The beacon node is trusted for what is in the blobs, unless you check them:**
+To post, the program needs the library, a key and a node. To read, it needs a **beacon node** too: an Ethereum node
+knows the names of the blobs, and not what is in them.
 
-```ts
-import { Blob } from "@ethect/core";
+<Files>
+```ts title="main.ts"
+import { readFile } from "node:fs/promises";
+import { Config, Effect, Layer } from "effect";
+import { Address, Signer, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Kzg } from "./kzg.ts";
+import { post } from "./post.ts";
 
-const Beacon = Blob.checked(Blob.beacon("https://beacon.example"));
+const Script = Layer.mergeAll(
+  Kzg,
+  Signer.privateKeyFromEnv("PRIVATE_KEY"),
+  Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))),
+);
+
+const program = Effect.gen(function* () {
+  const inbox = yield* Address.make(yield* Config.String("INBOX"));
+  const data = yield* Effect.promise(() => readFile("batch.json"));
+  return yield* post(inbox, data);
+});
+
+console.log(await program.pipe(Effect.provide(Script), Effect.runPromise));
+```
+```ts title="back.ts"
+import { Config, Effect, Layer } from "effect";
+import { Blob, Hash, Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { read } from "./read.ts";
+
+const Beacon = Layer.unwrap(
+  Effect.map(Config.Redacted("BEACON_URL"), (url) => Blob.beacon(url)),
+);
+
+const program = Effect.gen(function* () {
+  const data = yield* read(yield* Hash.make(process.argv[2] ?? ""));
+  return new TextDecoder().decode(data);
+});
+
+console.log(
+  await program.pipe(
+    Effect.provide([Beacon, Transport.layer(mainnet)]),
+    Effect.runPromise,
+  ),
+);
+```
+</Files>
+
+## Run it
+
+```sh
+RPC_URL=https://… PRIVATE_KEY=0x… INBOX=0x… node main.ts
 ```
 
-It compares each blob with its name on chain, which takes your KZG library again:
-[Check them](/reference/blob/of-transaction/#check-them).
+It prints the hash, once the transaction is in a block. Give it to the other program:
 
-## More than six blobs
-
-A transaction carries six blobs at most, which is 761 kB of data. Send the rest in more
-transactions.
-
-```ts
-import { Array, Effect } from "effect";
-import { type Address, Blob, Tx } from "@ethect/core";
-
-const postAll = (inbox: Address.Address, data: Uint8Array) =>
-  Effect.gen(function* () {
-    const blobs = Blob.fromBytes(data);
-    const groups = Array.chunksOf(blobs, Blob.maxPerTransaction);
-    return yield* Effect.forEach(groups, (group) =>
-      Effect.flatMap(Blob.sidecar(group), (sidecar) =>
-        Tx.send({ to: inbox }, { fields: { sidecar } }),
-      ),
-    );
-  });
+```sh
+BEACON_URL=https://… node back.ts 0x3f0dbb3503487891552e45eb8392194a81a67b330c0c3cf80449077dd843be92
 ```
 
-To read it back, put the blobs of all the transactions in one list, in the same order, and give it
-to `Blob.toBytes`.
+```text
+[{"to":"0x7099","amount":"1.5"}]
+```
 
-## Know what it costs
+:::caution[Keep a copy of what you need for longer]
+After 18 days the beacon nodes drop the data. Many keep only a part of each blob even before: ask your provider for a
+node that serves whole blobs.
+:::
 
-A blob takes 131,072 units of blob gas, whatever it holds. The price of a unit changes with each
-block.
+## Variations
+
+**What it costs.** A blob is paid in full, whatever it holds, and its price changes with each block. With the ordinary
+gas: [`Tx.estimate`](/reference/tx/estimate/#blobs).
 
 ```ts
 import { Effect } from "effect";
 import { Blob } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
 
-const costNow = (data: Uint8Array) =>
+/** In wei, for the blobs alone. */
+const priceNow = (data: Uint8Array) =>
   Effect.gen(function* () {
-    // null on some chains without blobs. Others, such as Base, say 1
-    const price = yield* Eth.blobBaseFee();
-    const blobs = BigInt(Blob.fromBytes(data).length);
-    return price === null ? undefined : blobs * Blob.gasPerBlob * price;
+    const price = (yield* Eth.blobBaseFee()) ?? 0n;
+    // null: a chain without blobs
+
+    return BigInt(Blob.fromBytes(data).length) * Blob.gasPerBlob * price;
   });
 ```
 
-The transaction pays its ordinary gas too. [`Tx.estimate`](/reference/tx/estimate/#blobs) counts
-both, once the sidecar is made.
-
-By default, a send accepts up to twice the current blob
-price. Set `maxFeePerBlobGas`, beside `sidecar`, to accept more or less. The receipt says what was
-paid: `blobGasUsed` and `blobGasPrice`.
-
-## Before you send
-
-| | |
-| --- | --- |
-| Signer | a key. A wallet takes no blobs from a program: `Tx.Unsupported` `Signing` |
-| Chain | Ethereum and its testnets. Most other chains take none |
-| The account | **use a key that sends blobs only.** Nodes hold one kind of transaction at a time for an account. The other kind waits, for up to two minutes |
-| Nonces | keep the default, one at a time. [Several at once](/reference/signer/nonces/#an-account-that-sends-blobs) work too, until one is refused |
-| Several calls | each is a transaction of its own. Give `fields` as a list as long as the calls, with the sidecar at the place of its call |
-| Deployments | cannot carry blobs |
-| Delegation | a transaction carries blobs or [authorizations](/reference/tx/submit/#authorizations), one of the two |
-
-## When it is stuck
-
-Nodes replace a transaction with blobs only when all three of its fees are doubled. Send its blobs
-again too: what `Tx.submit` gave has their names, and leaves out the data.
+**More than 761 kB.** A transaction carries six blobs. The rest goes in more transactions:
 
 ```ts
-import { type Address, type Blob, Tx } from "@ethect/core";
+import { Array, Effect } from "effect";
+import { type Address, Blob, Tx } from "@ethect/core";
 
-const twice = (fee = 0n) => 2n * fee;
-
-const bump = (inbox: Address.Address, sent: Tx.Fields, sidecar: Blob.Sidecar) =>
-  Tx.submit(
-    { to: inbox },
-    {
-      fields: {
-        ...sent, // the nonce, the gas, the names of the blobs
-        sidecar,
-        maxFeePerGas: twice(sent.maxFeePerGas),
-        maxPriorityFeePerGas: twice(sent.maxPriorityFeePerGas),
-        maxFeePerBlobGas: twice(sent.maxFeePerBlobGas),
-      },
-    },
+const postAll = (inbox: Address.Address, data: Uint8Array) =>
+  Effect.forEach(
+    Array.chunksOf(Blob.fromBytes(data), Blob.maxPerTransaction),
+    (blobs) =>
+      Effect.flatMap(Blob.sidecar(blobs), (sidecar) =>
+        Tx.send({ to: inbox }, { fields: { sidecar } }),
+      ),
   );
 ```
 
-`sent` is in the [`fields`](/reference/tx/wait/#txtransactions) of the pending. **To cancel, send a
-blob as well**: nodes take nothing without blobs in the place of a transaction with blobs.
+To read it, give `Blob.toBytes` the blobs of all of them, in one list and in order.
+
+**Check what you read.** [`Blob.checked`](/reference/blob/of-transaction/#check-them) compares each blob with its name on
+chain.
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `BlobError`, from `post` | the library refused, or there are more than six blobs. Nothing was sent | read `message` |
+| `TxUnsupported` | a wallet was asked, or the chain takes no blobs. Nothing was sent | use a key, on Ethereum |
+| `BlobError` with `NotFound`, from `read` | the blob is too old, or the beacon node keeps a part of it | ask another beacon node, or your copy |
+| it waits for minutes | the price of blobs went up, or the key has another kind of transaction on its way | [replace it](/reference/tx/speed-up/#blobs), with its blobs. Keep [a key for blobs alone](/reference/signer/nonces/#an-account-that-sends-blobs) |
+
+[Send a transaction](/guides/transactions/#when-it-fails) has the failures of any send.
 
 ## Under the hood
 
+What becomes of the data, from your program to the beacon node:
+
 <Trace />
 
-<Requests>
-  <Phase when="`Blob.sidecar(blobs)`">
-    <Request to="program">the KZG library: a commitment and 128 proofs for each blob. No request</Request>
-  </Phase>
-  <Phase when="`Tx.send(call, { fields: { sidecar } })`">
-    <Request to="program">the sizes and the number of the parts are checked, and the names of the blobs are computed</Request>
-    <Request to="node" method="eth_estimateGas({ to, blobVersionedHashes })">the gas, for a contract that reads the names</Request>
-    <Request to="node" method='eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas'>the fees</Request>
-    <Request to="node" method="eth_blobBaseFee()">the price of a blob. Asked only when `maxFeePerBlobGas` is not set</Request>
-    <Request to="node" method='eth_getTransactionCount(account, "pending")'>the nonce, for the first transaction</Request>
-    <Request to="node" method="eth_sendRawTransaction(raw)">the signed transaction, of type `eip4844`, with the blobs, their commitments and their proofs beside it</Request>
-    <Request to="node" method="eth_getTransactionReceipt(hash)">the receipt</Request>
-  </Phase>
-</Requests>
+[`Blob`](/reference/blob/#under-the-hood) has each request.
 
-- **The names of the blobs are signed, and the blobs are not.** So they are not in the hash of the
-  transaction, and a device that signs is not given them.
-- **The node checks the proofs.** ethect checks everything else before it signs.
-- **When the answer of the node is lost, the same bytes go out again**, blobs included.
-- **Proofs are in the form nodes take since the Osaka fork**, in December 2025. Another form is
-  refused: see [what nodes answer](/reference/blob/sidecar/#the-form-of-the-proofs).
-- **A program that sends no blob ships none of this code.** One that does grows by 2.2 kB gzipped,
-  and by its KZG library.
+## Next
 
-## Next steps
-
-- [`Blob`](/reference/blob/): every function, and what each fails with.
-- [`Blob.ofTransaction`](/reference/blob/of-transaction/): read blobs from an archive of your own.
-- [`Blob.attach`](/reference/blob/attach/): blobs for a transaction that is signed somewhere else.
+- [`Blob`](/reference/blob/): every function, and the words commitment, sidecar and versioned hash
+- [`Blob.attach`](/reference/blob/attach/): blobs beside a transaction that is signed somewhere else
+- [Send many](/guides/nonces/): a queue of transactions from one key
