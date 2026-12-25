@@ -240,11 +240,11 @@ it.live("somebody with no wallet: an account with a passkey pays, and never has 
     const { origin, routes } = yield* served;
     const { dialogs } = yield* page(origin);
     const passkey = yield* Passkey.create({ name: "Ada" }).pipe(Effect.provide(Passkey.browser));
-    vi.stubGlobal("SERVICE_URL", `${origin}/service`);
+    vi.stubEnv("SERVICE_URL", `${origin}/service`);
     const { address } = yield* SmartAccount.coinbasePasskey(passkey);
     vi.stubGlobal("accountOfSession", async () => address);
     // the route is the one of the guide this page sends to
-    const { POST } = yield* guide<Guide>("guides/smart-accounts", "gas.ts");
+    const { POST } = yield* guide<Guide>("guides/smart-accounts", "gas.ts", "policy.ts");
     routes["/api/gas"] = POST;
     const { open } = yield* files("passkey.ts");
     yield* paid(address, 100n);
