@@ -22,7 +22,8 @@ class HexError extends Data.TaggedError("HexError")<{
    * - `Characters`: it does not start with `0x`, or a character after that is no hex digit
    * - `Length`: it is hex, of another number of bytes than what it is for: a hash has 32
    * - `NotText`: of {@link toUtf8} alone. The bytes are no UTF-8
-   * - `OutOfRange`: of {@link fromBigInt} alone. The number does not fit, and `value` is its digits
+   * - `OutOfRange`: of {@link fromBigInt}, for a number that does not fit: `value` is its digits. And
+   *   of `Address.fromPublicKey`, for a key that is no point of secp256k1
    */
   readonly reason:
     | { readonly _tag: "Characters" }
