@@ -22,11 +22,12 @@
  *                               one of them does not have it proves nothing
  *            nonce taken      another transaction is in a block there: one a signer of this account
  *                               sent, or, at the second look, `tx/wait/replaced.ts`. It has a name in
- *                               `replacedBy`, and `Tx.wait` waits until it is as deep as asked. One
- *                               that makes the same calls is no other payment: its end is the end of
- *                               this one                                                content.ts
+ *                               `replacedBy`, and `Tx.wait` waits until it is as deep as asked, with
+ *                               a block on top. One that makes the same calls is no other payment:
+ *                               its end is the end of this one                          content.ts
  *            time over        24 seconds past its limit, a block after which its nonce is still
- *                               free: no later block takes it. A reorg may replace the last ones
+ *                               free: no later block takes it. A reorg may replace the last ones.
+ *                               So it is for each one with the same calls at that nonce
  *          nobody has it      → pending, then `UnknownBatch`: at 3 looks in a row, and for two
  *                               minutes. The wait ends as `Tx.Lost`, as that of a key does
  *            sent here        the node refuses its bytes, or does not say whether it takes them
@@ -117,8 +118,10 @@ const shared = ["nonce", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
 
 /**
  * How long another transaction has the nonce of one before the bytes of that one are forgotten: a
- * second less than a wait takes to believe "dropped". The program may send the calls again then, and
- * those bytes do not go out any more.
+ * second less than the soonest that a wait believes "dropped". The program may send the calls again
+ * from then on, and those bytes do not go out any more. Most waits take longer: the other one needs a
+ * block on top, and the depth that was asked for. The signer does not know what a wait asks for, so it
+ * takes the soonest.
  */
 const OUTRUN = { ...REPLACED, lasting: REPLACED.lasting - 1_000 };
 
@@ -416,6 +419,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     nonce: number,
     calls: number,
   ) {
+    let left: Hash.Hash | undefined;
     const signing = Effect.map(sign(transaction, nonce, calls), (signed) => {
       for (const [old, each] of sent) {
         if (each.nonce >= counter.floor - KEPT) continue;
@@ -423,6 +427,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
         taken.delete(old);
       }
       sent.set(signed.hash, { nonce, until, content: Content.ofFrames(transaction) });
+      left = signed.hash;
       return { ...signed, until };
     });
     // a wait for it reads its receipt itself: the node is not to hold its answer for one
@@ -431,6 +436,14 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
         error._tag === "RpcError" && error.message.toLowerCase().includes(UNEXPLAINED)
           ? reworded(error, unexplained(nonce))
           : error,
+      ),
+      // the node refused it: nothing waits for the sake of that one
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          if (left !== undefined && !Counter.hashesAt(counter, nonce).includes(left)) {
+            sent.delete(left);
+          }
+        }),
       ),
     );
     return hash;
@@ -483,6 +496,21 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     if (count === undefined || count > nonce) return false;
     Counter.expire(counter, nonce, block.timestamp);
     return true;
+  });
+
+  /**
+   * Whether the calls of a transaction whose time is over can still be made: the program sent them
+   * again at its nonce, with more fees, and that one has time left.
+   */
+  const isRaised = Effect.fnUntraced(function* (
+    lane: Lane,
+    sent: Sent,
+  ): Effect.fn.Return<boolean, Error, Transport> {
+    for (const each of lane.sent.values()) {
+      if (each === sent || each.nonce !== sent.nonce || each.content !== sent.content) continue;
+      if (!(yield* isOver(lane, each))) return true;
+    }
+    return false;
   });
 
   /** How a transaction that is in a block ended. */
@@ -588,7 +616,7 @@ export const sender = (account: Account, { expiresIn }: Options = {}): Sender["S
     }
     // it is free, or a reorg made it so
     taken.delete(hash);
-    if (yield* isOver(lane, sent)) return { _tag: "dropped" };
+    if ((yield* isOver(lane, sent)) && !(yield* isRaised(lane, sent))) return { _tag: "dropped" };
     // what the node forgot goes back to it: this one, or one below it
     yield* Look.ofWaits(counter);
     if (isThere) return { _tag: "pending" };

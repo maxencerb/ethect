@@ -1005,7 +1005,7 @@ describe("a signer of frame transactions: its nonces are those of a signer with 
         assert.isUndefined(wait.pollUnsafe());
         assert.lengthOf(node.taken(), 2);
         node.mine();
-        yield* TestClock.adjust("20 seconds");
+        yield* passed(node, 2);
         assert.strictEqual((yield* Fiber.join(wait))._tag, "TxDropped");
       }).pipe(slowly, on(node));
     }),
@@ -1700,7 +1700,8 @@ describe("a signer of frame transactions: where one stands", () => {
         const wait = yield* Effect.forkChild(Effect.flip(Tx.wait(pending)), {
           startImmediately: true,
         });
-        yield* TestClock.adjust("14 seconds");
+        yield* passed(node, 1);
+        yield* TestClock.adjust("2 seconds");
         assert.isUndefined(wait.pollUnsafe());
         yield* TestClock.adjust("10 seconds");
         const error = yield* Fiber.join(wait);
@@ -1709,7 +1710,7 @@ describe("a signer of frame transactions: where one stands", () => {
         // the program may sign another now: what is over does not go out again
         assert.lengthOf(node.taken(), 1);
         // not even when the chain gives the nonce back
-        node.reorganize();
+        node.reorganize(2);
         yield* status(pending);
         yield* TestClock.adjust("12 seconds");
         yield* status(pending);
@@ -2115,7 +2116,7 @@ describe("a signer of frame transactions: what took the nonce", () => {
       }),
     );
 
-    it.effect(`it is as deep as ${asked}, and not before: dropped`, () =>
+    it.effect(`it is as deep as ${asked}, with a block on top, and not before: dropped`, () =>
       Effect.gen(function* () {
         const node = Node.make();
         yield* Effect.gen(function* () {
@@ -2124,13 +2125,47 @@ describe("a signer of frame transactions: what took the nonce", () => {
           const wait = yield* start(Effect.flip(Tx.wait(first, { confirmations })));
           node.mine();
           yield* TestClock.adjust("1 minute");
+          assert.isUndefined(wait.pollUnsafe());
+          yield* passed(node, 1);
+          yield* TestClock.adjust("5 seconds");
           assert.strictEqual(wait.pollUnsafe() !== undefined, confirmations === 1);
-          yield* passed(node, 2);
+          yield* passed(node, 1);
           yield* TestClock.adjust("5 seconds");
           const error = yield* Fiber.join(wait);
           assert.instanceOf(error, Tx.Dropped);
           assert.strictEqual(error.replacedBy, node.sent().at(-1)!.hash);
         }).pipe(slowly, on(node));
+      }),
+    );
+  }
+
+  for (const [name, isTaken] of [
+    ["more fees gave it more time: its end is that of the last one", true],
+    ["more fees, and the node refused them: its time is over", false],
+  ] as const) {
+    it.effect(name, () =>
+      Effect.gen(function* () {
+        const node = Node.make();
+        yield* onTime(node);
+        yield* Effect.gen(function* () {
+          const first = yield* Tx.submit(pay("a1"));
+          const paying = yield* start(
+            Tx.wait(first).pipe(Effect.catchTag("TxDropped", () => Tx.send(pay("a1")))),
+          );
+          yield* passed(node, 4);
+          if (!isTaken)
+            node.refuse({ code: -32000, message: "replacement transaction underpriced" });
+          yield* Effect.exit(Tx.submit(pay("a1"), { fields: dearer }));
+          // the time of the first one is over, and that of the second is not
+          yield* passed(node, 4);
+          yield* TestClock.adjust("8 seconds");
+          assert.strictEqual(node.sent().length, isTaken ? 2 : 3);
+          node.mine();
+          yield* passed(node, 5);
+          assert.isDefined(paying.pollUnsafe());
+          assert.strictEqual(node.mined().size, 1);
+          yield* Fiber.join(paying);
+        }).pipe(slowly, on(node, Short));
       }),
     );
   }
@@ -2449,7 +2484,7 @@ describe("a signer of frame transactions: nobody has it any more", () => {
         assert.deepStrictEqual(node.taken(), []);
         node.restore(kept[0]!);
         node.mineAnother();
-        yield* TestClock.adjust("25 seconds");
+        yield* passed(node, 3);
         assert.strictEqual((yield* Fiber.join(wait))._tag, "TxDropped");
       }).pipe(slowly, on(node));
     }),

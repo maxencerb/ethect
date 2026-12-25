@@ -12,14 +12,15 @@ import * as Node from "./node.ts";
 // and without the pool, and some payments have a time limit.
 //
 // A fork takes back one block or two, and puts anything that was sent at a nonce in a block, what was
-// replaced there too. A wait asks for three confirmations, or for one. One is the last block, so no
-// fork takes back a block older than fifteen seconds then: nothing would hold.
+// replaced there too. A wait asks for three confirmations, or for one. With one, "dropped" rests on two
+// blocks, or on the last one once it has been that for a minute. So a fork takes back a block that is
+// younger than a minute then, and a second one below it that is younger than fifteen seconds.
 //
 // Each seed is a sequence of steps. One that fails says its seed and its steps:
 // `SEED=17 vp test run test/experimental/sequences.test.ts` runs it alone.
 
 /** The first seed of each test, of ten. */
-const GROUPS = [1, 11, 21, 41, 251, 321];
+const GROUPS = [1, 11, 21, 41, 251, 321, 651];
 const only = process.env["SEED"];
 
 /** Numbers from a seed, each below the one asked for: mulberry32. */
@@ -178,12 +179,16 @@ const run = (seed: number, countsPool: boolean) =>
               payment.isUndone = false;
             } else if (error?._tag === "TxDropped") {
               payment.told = "over";
-              const { nonce, until } = lastOf(payment)!;
+              const { nonce } = lastOf(payment)!;
+              let isOver = true;
               for (const { raw } of node.accepted) {
                 const sent = read(raw);
-                if (sent.value === payment.value && sent.nonce === nonce) dropped.add(raw);
+                if (sent.value !== payment.value || sent.nonce !== nonce) continue;
+                dropped.add(raw);
+                // each of them: more fees may have given it more time
+                const { until } = Node.readOf(raw);
+                if (until === undefined || node.time() <= until) isOver = false;
               }
-              const isOver = until !== undefined && node.time() > until;
               const where = `seed ${seed}, countsPool ${countsPool}: ${said.join(" ")}`;
               if (!isOver && node.mines() <= nonce) wrong ??= `dropped too early: ${where}`;
             } else if (error?._tag === "TxLost") payment.told = "lost";
@@ -291,10 +296,13 @@ const run = (seed: number, countsPool: boolean) =>
           for (const payment of payments) payment.isUndone = true;
           node.reorganize(1 + draw(2));
         }),
-      // With one confirmation, the blocks of the last fifteen seconds alone.
+      // With one confirmation, no deeper than what "dropped" rests on.
       fork: () =>
         Effect.map(Clock.currentTimeMillis, (now) => {
-          const young = blocks.filter((at) => now - at < 15_000).length;
+          const isYoung = (at: number | undefined, than: number) =>
+            at !== undefined && now - at < than;
+          const [below, last] = [undefined, undefined, ...blocks].slice(-2);
+          const young = isYoung(below, 15_000) ? 2 : isYoung(last, 60_000) ? 1 : 0;
           const depth = Math.min(1 + draw(2), confirmations === 1 ? young : blocks.length);
           if (depth === 0) return;
           if (confirmations === 1) for (const payment of payments) payment.isUndone = true;

@@ -188,15 +188,19 @@ transaction any more. Then you can send its calls again. It rests on one of two 
 
 | What the chain shows | The wait fails | Only undone by |
 | --- | --- | --- |
-| another transaction used its nonce: `replacedBy` | after 15 seconds, once that one is as deep as `confirmations` | a reorg of as many blocks as `confirmations` |
+| another transaction used its nonce: `replacedBy` | after 15 seconds, once that one is as deep as `confirmations`, with a block on top of its own | a reorg of as many blocks as `confirmations`, and of two at least |
 | its time is over, and its nonce is free | 15 seconds after a block that is 24 seconds past its time: 39 seconds at least | a reorg of all blocks since its time, whatever `confirmations` says |
 
-- **One confirmation is the last block.** That is the default, and a reorg of one block can bring the
+- **With one confirmation, two blocks hold it.** That is the default. A reorg of both can bring the
   first transaction back after you sent its calls again: both are paid. Ask for more
   [`confirmations`](/reference/tx/wait/) for what must not be paid twice, such as 3.
+- **A chain that makes no other block** has none to put on top. With one confirmation, the last block
+  is then enough once it has been the last one for a minute.
 - **The same calls with other fees are not dropped.** They were made, so the wait gives the receipt of
   the transaction that made them, or its revert. That can be your replacement, or a transaction of
   another program with the same key.
+- **More fees give more time.** A replacement with the same calls has a time limit of its own. The first
+  one is dropped once the time of both is over.
 - **A reorg can undo a payment for good with `expiresIn`.** Its time may be over when it would be mined
   again. More `confirmations` help here too.
 
