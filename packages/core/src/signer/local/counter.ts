@@ -29,9 +29,10 @@
  *   no answer          the count is not known either
  * ```
  */
-import { Effect, Exit, Option, Predicate, Semaphore } from "effect";
+import { Effect, Exit, Option, Predicate } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
 import type { TransportError } from "../../errors/TransportError.ts";
+import { type Turns, turns } from "../../internal/alive.ts";
 import { ask } from "../../internal/ask.ts";
 import { now } from "../../internal/now.ts";
 import type { Over, Word } from "../../internal/lookout.ts";
@@ -146,7 +147,7 @@ export interface Counter {
    */
   rising: number;
   /** The turns at each nonce, for as long as a send has or awaits one: see {@link inTurn}. */
-  readonly turns: Map<number, { readonly turn: Semaphore.Semaphore; asked: number }>;
+  readonly turns: Map<number, { readonly turn: Turns; asked: number }>;
   /** The first nonce above all that is known to be mined, unless the chain went back. */
   floor: number;
   /**
@@ -158,10 +159,13 @@ export interface Counter {
   doubts: number;
   /** How many of those doubts the node's count has answered. */
   answered: number;
+  /** How many times the count was asked for, and which of those was answered last. */
+  asks: number;
+  heard: number;
   /** What the node counted last with what is pending, and when, in milliseconds. */
   counted: { readonly next: number; readonly at: number };
   /** Held while the count is read for a nonce: one asks, the others wait for the answer. */
-  readonly lock: Semaphore.Semaphore;
+  readonly lock: Turns;
   /** When the last look began, in milliseconds, and the one that is running: `look.ts`. */
   looked: number;
   looking: Effect.Effect<ReadonlyArray<unknown>, Error> | undefined;
@@ -201,8 +205,10 @@ export const of = (
         closed: 0,
         doubts: 1,
         answered: 0,
+        asks: 0,
+        heard: 0,
         counted: never,
-        lock: Semaphore.makeUnsafe(1),
+        lock: turns(1),
         looked: Number.NEGATIVE_INFINITY,
         looking: undefined,
         missing: undefined,
@@ -371,10 +377,14 @@ const by = (counter: Counter, count: number, gone: ReadonlyArray<Cut>) => {
 export const read = (counter: Counter): Effect.Effect<number, Error, Transport> =>
   Effect.suspend(() => {
     const { doubts } = counter;
+    const ask = ++counter.asks;
     const all = Effect.all([asked(counter), past(counter), now], {
       concurrency: "unbounded",
     });
     return Effect.map(all, ([{ count, gone }, past, at]) => {
+      // It was asked before what is known already: an answer that is late takes nothing back.
+      if (ask < counter.heard) return count;
+      counter.heard = ask;
       if (counter.doubts === doubts) counter.counted = { next: count, at };
       // not when it was put in doubt since: `reset` says that the chain was taken back
       if (counter.doubts === doubts) mined(counter, past - 1);
@@ -392,8 +402,8 @@ export const read = (counter: Counter): Effect.Effect<number, Error, Transport> 
 
 /** Reads the node's count when the counter is in doubt. */
 export const settle = (counter: Counter): Effect.Effect<void, Error, Transport> =>
-  Effect.suspend(() => (inDoubt(counter) ? Effect.asVoid(read(counter)) : Effect.void)).pipe(
-    Semaphore.withPermit(counter.lock),
+  counter.lock(
+    Effect.suspend(() => (inDoubt(counter) ? Effect.asVoid(read(counter)) : Effect.void)),
   );
 
 /** The nonces of a transaction: its own, and one for each authorization of the account in it. */
@@ -662,23 +672,23 @@ export const isRefused = (exit: Exit.Exit<unknown, unknown>): boolean =>
  * never above: no two of them wait for each other.
  */
 const inTurn = <A, E, R>(
-  { turns }: Counter,
+  { turns: at }: Counter,
   nonces: ReadonlyArray<number>,
   send: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> =>
   Effect.acquireUseRelease(
     Effect.sync(() =>
       nonces.map((nonce) => {
-        const here = turns.get(nonce) ?? { turn: Semaphore.makeUnsafe(1), asked: 0 };
-        turns.set(nonce, here);
+        const here = at.get(nonce) ?? { turn: turns(1), asked: 0 };
+        at.set(nonce, here);
         here.asked++;
         return { nonce, here };
       }),
     ),
-    (all) => all.reduce((send, { here }) => Semaphore.withPermit(here.turn, send), send),
+    (all) => all.reduce((send, { here }) => here.turn(send), send),
     (all) =>
       Effect.sync(() => {
-        for (const { nonce, here } of all) if (--here.asked === 0) turns.delete(nonce);
+        for (const { nonce, here } of all) if (--here.asked === 0) at.delete(nonce);
       }),
   );
 

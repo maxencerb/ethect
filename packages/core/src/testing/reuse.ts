@@ -178,11 +178,13 @@ const endOf = (asked: ReadonlyArray<string>) =>
 /** Makes a node new. Gives whether it is: one that is not has to be stopped. */
 const cleaned = (kept: Kept, args: ReadonlyArray<string>): Effect.Effect<boolean> =>
   Effect.gen(function* () {
-    // what can never be mined waits for good: that node is not cleaned
-    yield* isMining.pipe(
-      until((isMining) => !isMining),
-      Effect.timeout("200 millis"),
-    );
+    // what can never be mined waits for good: that node is not cleaned. One that is slow to say that
+    // nothing waits is
+    if (yield* isMining)
+      yield* isMining.pipe(
+        until((isMining) => !isMining),
+        Effect.timeout("200 millis"),
+      );
     yield* setNextBlockBaseFeePerGas(FIRST_BASE_FEE);
     yield* reset();
     yield* sha3("0x");

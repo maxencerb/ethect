@@ -350,19 +350,21 @@ anvil("Tx.wait: a handle that names its transactions", (it) => {
   it.effect("its nonce was taken, and the signer names another: waited for as deep as asked", () =>
     Effect.gen(function* () {
       let resent: Hash.Hash | undefined;
+      let isNamed = false;
       const { waiting, clock } = yield* cancelled(
         () =>
-          Effect.sync(() =>
-            resent === undefined
-              ? { _tag: "Pending" as const }
-              : { _tag: "Included" as const, hashes: [resent] },
-          ),
+          Effect.sync(() => {
+            if (resent === undefined) return { _tag: "Pending" as const };
+            isNamed = true;
+            return { _tag: "Included" as const, hashes: [resent] };
+          }),
         3,
       );
       yield* Chain.automine(true);
       const mined = yield* Chain.transfer;
       resent = mined.transactionHash;
       yield* Chain.mine();
+      yield* eventually(() => isNamed);
       yield* aLook;
       // the ten seconds are to name it: they are over before it is deep enough
       yield* clock.end;

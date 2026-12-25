@@ -61,6 +61,7 @@ import {
 import { about } from "../contract/internal/error.ts";
 import { randomBytes } from "../crypto/random.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { type Alive, alive, stopped } from "../internal/alive.ts";
 import { ask } from "../internal/ask.ts";
 import { lone } from "../internal/beside.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
@@ -93,6 +94,7 @@ import { besideSend, isUnsent } from "./unsent.ts";
 import { settled } from "./wait.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { knownOf } from "./wait/known.ts";
+import { placed } from "./wait/proof.ts";
 
 type Service = Once["Service"];
 type Needs = Sender | Transport.Transport;
@@ -254,21 +256,38 @@ const asking = Effect.fnUntraced(function* (
   let isAsked = false;
   /** Whether this was cut before that. What still runs of it, in a fiber of its own, asks nobody. */
   let isCut = false;
+  const naming = (sent: Handle) => Kept.toJson({ _tag: "Asked", id, calls, sent });
   /** A handle is there before what it names leaves: a program that stops finds it again. */
-  const name = (sent: Handle) => later(key, put(Kept.toJson({ _tag: "Asked", id, calls, sent })));
+  const name = (sent: Handle) => later(key, put(naming(sent)));
+  /** What is there of a signer that names nothing. */
+  let unnamed = mark;
+  /** Whether the signer named what is there. */
+  let isNamed = false;
   const keeps = (sent: Left) =>
-    Effect.andThen(
-      typeof sent === "string" || sent._tag !== "Handle" ? Effect.void : name(sent),
-      Effect.suspend(() => {
-        if (isCut) return Effect.interrupt;
-        isAsked = sent !== "nothing";
-        return Effect.void;
-      }),
+    Effect.suspend(() => {
+      if (typeof sent !== "string" && sent._tag === "Handle") {
+        isNamed = true;
+        return name(sent);
+      }
+      // a signer of a program may pay in another way once that one was refused
+      if (sent !== "unnamed" || !isNamed) return Effect.void;
+      isNamed = false;
+      return later(key, put(unnamed));
+    }).pipe(
+      Effect.andThen(
+        Effect.suspend(() => {
+          if (isCut) return Effect.interrupt;
+          isAsked = sent !== "nothing";
+          return Effect.void;
+        }),
+      ),
     );
   // a signer of a program names nothing: it was given the id of the batch
   if (!signsHere && step.atomic && step.calls.length > 1 && !isOurs(yield* Sender)) {
     const { from, chainId } = step;
-    yield* name({ _tag: "Handle", kind: "eip5792", id, from, chainId });
+    const batch: Handle = { _tag: "Handle", kind: "eip5792", id, from, chainId };
+    unnamed = naming(batch);
+    yield* name(batch);
   }
 
   /** What the wallet answers. It comes once nobody waits for it too: its prompt stays open. */
@@ -291,7 +310,8 @@ const asking = Effect.fnUntraced(function* (
       : later(key, put(Kept.toJson({ _tag: "Sent", calls, sent })));
   /** What is there goes when nothing was sent. Of what was not kept, nothing left. */
   const refused = (error: { readonly _tag: string }) =>
-    isUnsent(error) || error._tag === "TxOnceError"
+    // a wallet that answers late says of a revert what it says to `Tx.submit`, which explains it
+    isUnsent(error) || error._tag === "TxOnceError" || error._tag === "EstimateReverted"
       ? later(key, Effect.as(put(undefined), true))
       : Effect.void;
   const late = Deferred.await(answer).pipe(Effect.tap(write), Effect.tapError(refused));
@@ -347,8 +367,13 @@ const under = Effect.fnUntraced(function* (
   >;
 });
 
-/** How the one that asks for a key ended. Nothing when it gave up: whoever waits looks itself. */
-type Answer = Deferred.Deferred<Exit.Exit<Sent, Refusal> | undefined>;
+/** The one that asks for a key. */
+interface Asking {
+  /** How it ended. Nothing when it gave up: whoever waits looks itself. */
+  readonly answer: Deferred.Deferred<Exit.Exit<Sent, Refusal> | undefined>;
+  /** Who it is, once it began: it may be stopped with the request of a server that it was in. */
+  who?: Alive;
+}
 
 /** Whether it was cut, or its time was over: that is about itself, and not about the key. */
 const gaveUp = (cause: Cause.Cause<Refusal | Overtaken>): boolean =>
@@ -361,30 +386,48 @@ const gaveUp = (cause: Cause.Cause<Refusal | Overtaken>): boolean =>
   );
 
 /** The answers that are on their way, by service, and by the calls and their key. */
-const going = new WeakMap<Service, Map<string, Answer>>();
+const going = new WeakMap<Service, Map<string, Asking>>();
 
 /** The same for whoever asks for a key while another fiber does: one of them looks and signs. */
 const alone = (once: Service, options: Asked, input: Input): Effect.Effect<Sent, Refusal, Needs> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.suspend(() => {
-      const all = going.get(once) ?? new Map<string, Answer>();
+      const all = going.get(once) ?? new Map<string, Asking>();
       going.set(once, all);
       const { contents, left } = options;
       const key = `${contents} ${options.key}`;
       const there = all.get(key);
       if (there !== undefined) {
+        const { answer } = there;
+        // what the one that was stopped wrote is under the key, as that of another program would be
+        const gone = Effect.map(
+          Effect.repeat(
+            stopped(() => (there.who === undefined ? [] : [there.who])),
+            { until: (isStopped) => isStopped },
+          ),
+          () => {
+            if (all.get(key) === there) all.delete(key);
+            return undefined;
+          },
+        );
         // the other one may have it signed after this one gave up
-        const heard = Effect.andThen(leaves("unnamed"), Deferred.await(there));
+        const heard = Effect.andThen(
+          leaves("unnamed"),
+          Effect.raceFirst(Deferred.await(answer), gone),
+        );
         return Effect.flatMap(left, (left) =>
           restore(limited(heard, left, (reached) => Effect.fail(timedOut(reached)))),
         ).pipe(Effect.flatMap((exit) => exit ?? restore(alone(once, options, input))));
       }
-      const answer: Answer = Deferred.makeUnsafe();
-      all.set(key, answer);
-      return Effect.onExit(restore(under(once, options, input)), (exit) => {
-        all.delete(key);
+      const mine: Asking = { answer: Deferred.makeUnsafe() };
+      all.set(key, mine);
+      const asking = alive(under(once, options, input), (who) => {
+        mine.who = who;
+      });
+      return Effect.onExit(restore(asking), (exit) => {
+        if (all.get(key) === mine) all.delete(key);
         const isNoAnswer = Exit.isFailure(exit) && gaveUp(exit.cause);
-        return Deferred.succeed(answer, isNoAnswer ? undefined : exit);
+        return Deferred.succeed(mine.answer, isNoAnswer ? undefined : exit);
       });
     }),
   );
@@ -419,10 +462,9 @@ const ownOf = Effect.fnUntraced(function* (
 ) {
   // a signer that signs here says the nonce. The fees of a wallet are its own
   if (pending._tag !== "Transactions" || pending.nonces === undefined) return;
-  const replacedBy = receipts.find(
-    ({ transactionHash }) => !pending.hashes.includes(transactionHash),
-  )?.transactionHash;
-  if (replacedBy === undefined) return;
+  const other = receipts.find(({ transactionHash }) => !pending.hashes.includes(transactionHash));
+  if (other === undefined) return;
+  const replacedBy = other.transactionHash;
   const taker = yield* ask(getTransactionByHash(replacedBy));
   if (taker === null) {
     return yield* new TransportError({
@@ -432,6 +474,8 @@ const ownOf = Effect.fnUntraced(function* (
   }
   const mark = "maxFeePerGas" in taker ? Mark.read(taker) : undefined;
   if (mark === undefined || mark === Mark.of(key)) return;
+  // a success is proven by nobody, and this one is a failure here: the calls are signed again
+  yield* placed(other);
   const reason = { _tag: "Replaced" } as const;
   const transaction = pending.hashes[0]!;
   return yield* new TxDropped({ reason, transaction, replacedBy, receipts: [] });

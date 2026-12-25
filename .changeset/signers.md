@@ -40,6 +40,7 @@
 
 **Repaired**
 
+- On a server that stops a request when its visitor leaves, as Cloudflare Workers do, one payment that was cut held every later payment of its account, until the Worker started anew. The next one now notices after seven seconds, and goes on. The same for `Safe.signer`, and for the first operation of a smart account.
 - After a payment at a nonce that is far off, such as a time in milliseconds, the next send never ended. It fails with `Signer.Error`, reason `MissingNonce`.
 - When the clock of the machine was set back an hour, a send after one that was cut waited for that hour. It waits for three seconds at most.
 - With 2,000 transactions pending on a node that does not count them, each send took more than 15 ms. It takes less than 1 ms.

@@ -40,6 +40,7 @@
 - A payment of a Safe could be made twice. Its owner's wallet had not said whether it sent it, and `Tx.wait` could call it dropped. It ends with `Tx.Lost`.
 - In Safe{Wallet}, a payment that was just executed was said to be `Replaced`, and its user could pay again. The logs of the Safe are asked first.
 - With `HttpClient.retryTransient`, a proposal the queue had taken could be said to be refused, and be made twice. `Safe.propose` gives its handle.
+- When the queue took a transaction and refused the read after it, as with a 429, `Safe.propose` said that nothing was proposed, and a second try put the payment there twice. It gives its handle.
 - A page left open in Safe{Wallet} could propose a payment to the owners of another Safe. It fails with `Signer.Error`, reason `Unauthorized`.
 - `Safe.sign` asked owners to sign at a nonce already used. It fails with the reason `Nonce`.
 - `Safe.execute` could use the nonce of a transaction whose calls fail inside, and do nothing. It fails with `Tx.Reverted`, or raises a gas limit that is too low.

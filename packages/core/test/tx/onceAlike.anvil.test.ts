@@ -149,6 +149,31 @@ hurriedAnvil("Tx.sendOnce, two payments alike and one that never left", (it) => 
     }).pipe(Effect.provide(TestBundler.layer())),
   );
 
+  it.effect("what took its nonce is in a block that the chain has not: its key stays", () =>
+    Effect.gen(function* () {
+      const { killed, run, rows } = programs([pay], key);
+      yield* killed("first");
+      const [second] = yield* run("second");
+      yield* Anvil.mine(100);
+      const at = `0x${second!.blockNumber.toString(16)}`;
+      // a reorg took that block, and this node still gives the receipt
+      const reorged = Effect.updateService(Transport.Transport, ({ request }) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            method === "eth_getBlockByNumber" && (params as ReadonlyArray<unknown>)[0] === at
+              ? Effect.succeed(null)
+              : request(method, params),
+        }),
+      );
+      // the first one can still be mined: signed again, it would be paid twice
+      const lost = yield* Effect.flip(reorged(run("first")));
+      assert.strictEqual(lost._tag, "TxLost");
+      assert.isTrue(rows.has("first"));
+      assert.strictEqual((yield* Effect.flip(run("first")))._tag, "TxDropped");
+      assert.isFalse(rows.has("first"));
+    }).pipe(Effect.provide(TestBundler.layer())),
+  );
+
   it.effect("the second one was sped up by another program: it is still the second one", () =>
     Effect.gen(function* () {
       const { killed, next, run } = programs([pay], key);

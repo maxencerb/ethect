@@ -1,5 +1,5 @@
 import { assert, describe, expect } from "@effect/vitest";
-import { Data, Effect, Fiber, Layer, Option, Result } from "effect";
+import { Clock, Data, Deferred, Duration, Effect, Fiber, Layer, Option, Result } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import {
   type Address,
@@ -18,6 +18,7 @@ import { Safe, SafeQueue } from "../../src/safe.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import { anvil } from "../harness/anvil.ts";
+import { cut } from "../harness/cut.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
 import { aheadOfTime, ANVIL, onceReplaced, quickly } from "../tx/kit.ts";
@@ -53,6 +54,18 @@ const afterTwoMinutes = <A, E, R>(wait: Effect.Effect<A, E, R>) => {
     return yield* Fiber.join(waiting);
   }).pipe(Effect.scoped);
 };
+
+/** A clock whose pauses are a fiftieth of what they are. */
+const sooner = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Clock.clockWith((clock) =>
+    Effect.provideService(
+      effect,
+      Clock.Clock,
+      Object.create(clock, {
+        sleep: { value: (pause: Duration.Duration) => clock.sleep(Duration.times(pause, 0.02)) },
+      }) as Clock.Clock,
+    ),
+  );
 
 const pay = (value: bigint) => ({ to: nobody, value });
 
@@ -279,6 +292,32 @@ anvil("Safe.signer", (it) => {
       expect(new Set(given.map((pending) => said(pending).nonce))).toEqual(new Set([0, 1]));
       expect(yield* Safe.nextNonce(safe)).toBe(2);
       expect((yield* Safe.waiting(safe)).map(({ fields }) => fields.nonce)).toEqual([0, 1]);
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("waits for no other whose server stopped it as its owner signed", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const signature = Deferred.makeUnsafe<void>();
+      let signs = 0;
+      const Owner = Signer.fromSign({
+        address: alice.address,
+        sign: (digest) =>
+          Effect.andThen(
+            ++signs === 1 ? Deferred.await(signature) : Effect.void,
+            Effect.promise(() => alice.viem.sign({ hash: digest })),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        yield* cut(Tx.submit([pay(1n)]));
+        while (signs === 0) yield* Effect.sleep("10 millis");
+        const next = yield* sooner(Tx.submit([pay(2n)]));
+        expect(said(next).nonce).toBe(0);
+        // it is signed after all: nothing is proposed beside the other one
+        yield* Deferred.succeed(signature, undefined);
+        yield* Eth.blockNumber();
+        expect(yield* Safe.waiting(safe)).toHaveLength(1);
+      }).pipe(Effect.provide(Safe.signer(safe).pipe(Layer.provide(Owner))));
     }).pipe(Effect.provide(SafeQueue.memory)),
   );
 
