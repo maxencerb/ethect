@@ -97,6 +97,7 @@ expectType<
 expectType<Same<Ev.Page<typeof Deposit>["events"], ReadonlyArray<Deposit>>>();
 expectType<Same<Ev.Page<typeof Deposit>["hash"], Hash.Hash>>();
 expectType<Same<Ev.Page<typeof Deposit>["toBlock"], bigint>>();
+expectType<Same<Ev.Page<typeof Deposit>["replaces"], boolean>>();
 Ev.pages(Deposit, { fromBlock: 0n, toBlock: 100n });
 // @ts-expect-error the pages end at a block that has a number
 Ev.pages(Deposit, { toBlock: "latest" });

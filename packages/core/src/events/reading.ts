@@ -119,6 +119,8 @@ export interface Logs {
 export interface Range extends Logs {
   /** The hash of `toBlock`. */
   readonly hash: Hash.Hash;
+  /** Whether it starts at or before a block that was read already. */
+  readonly replaces: boolean;
   /** The latest block when the range was read, or the one of the tag in `confirmations`. */
   readonly head: bigint;
   /** Where to go on from: the ends of the last ranges, this one included. */
@@ -171,6 +173,8 @@ export const reading = (
       let chain: ReadonlyArray<Block.Head> = [];
       /** Where the last pages end. The next one starts after the last of them. */
       let ends = latestOf(after);
+      /** The last block of what was given: with a page from a block up to it on, that is over. */
+      let covered = ends.at(-1)?.number;
       /** Where the next page starts when there is no end to follow, and the first block of all. */
       let start = 0n;
       let first = 0n;
@@ -418,7 +422,10 @@ export const reading = (
               ? [{ number: from, hash: block.hash }]
               : ends;
           ends = kept([...start, { number: to, hash }]);
-          const range: Range = { fromBlock: from, toBlock: to, hash, logs, head: top(), ends };
+          const replaces = covered !== undefined && from <= covered;
+          covered = to;
+          const head = top();
+          const range: Range = { fromBlock: from, toBlock: to, hash, replaces, head, logs, ends };
           return [range] as const;
         }
       });

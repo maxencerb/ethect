@@ -11,7 +11,7 @@ type Page = Ev.Page<typeof Transfer>;
 
 /** A page as a test compares it: its range, and its events. */
 const shown = (page: Page) =>
-  `${page.fromBlock}..${page.toBlock} ${page.events.map(told).join(" ")}`.trim();
+  `${page.replaces ? "again " : ""}${page.fromBlock}..${page.toBlock} ${page.events.map(told).join(" ")}`.trim();
 
 /** The blocks of a request for logs: its range, or the block of its hash. */
 const blocksOf = ([filter]: ReadonlyArray<unknown>) => {
@@ -195,7 +195,7 @@ describe("Ev.pages", () => {
         yield* poll;
         yield* has(5);
         // the page after it does not follow the page before: it replaces from block 4 on
-        assert.deepStrictEqual(seen.slice(4).map(shown), ["4..6 +4@6"]);
+        assert.deepStrictEqual(seen.slice(4).map(shown), ["again 4..6 +4@6"]);
         assert.strictEqual(seen[4]!.hash, node.chain.at(6).hash);
       }).pipe(over(node));
     }),
@@ -219,7 +219,7 @@ describe("Ev.pages", () => {
           yield* poll;
           yield* has(2);
           // block 0 still stands: all after it is read again
-          assert.deepStrictEqual(shown(seen[1]!), "1..5 +3@5");
+          assert.deepStrictEqual(shown(seen[1]!), "again 1..5 +3@5");
         }).pipe(over(node));
       }),
   );
@@ -379,7 +379,11 @@ describe("Ev.pages", () => {
           yield* poll;
           yield* has(9);
           // after a reorg, the last 64 blocks are read by their hash, sixteen at a time
-          assert.deepStrictEqual(seen.slice(4, 7).map(shown), ["4..241", "242..257", "258..273"]);
+          assert.deepStrictEqual(seen.slice(4, 7).map(shown), [
+            "again 4..241",
+            "242..257",
+            "258..273",
+          ]);
           assert.strictEqual(seen.at(-1)!.hash, node.chain.at(305).hash);
         }).pipe(over(node));
       }),
@@ -590,7 +594,7 @@ describe("Ev.pages", () => {
         for (let second = 0; second < 10; second++) yield* poll;
         yield* until(() => seen.length === 4);
         // block 4 was given and replaced: the page that follows it starts there
-        assert.deepStrictEqual(seen, ["0..2", "3..3 +1@3", "4..4 +2@4", "4..6 +4@6"]);
+        assert.deepStrictEqual(seen, ["0..2", "3..3 +1@3", "4..4 +2@4", "again 4..6 +4@6"]);
       }).pipe(over(node));
     }),
   );

@@ -31,6 +31,7 @@ const range = (
   fromBlock: BigInt(from),
   toBlock: BigInt(to),
   hash: hashOf(to, fork),
+  replaces: false,
   head: BigInt(head),
   logs,
   ends: [{ number: BigInt(to), hash: hashOf(to, fork) }],

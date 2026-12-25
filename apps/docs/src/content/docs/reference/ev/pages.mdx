@@ -61,6 +61,7 @@ A page is a range of blocks, the events in it, and the hash of its last block. `
 | `fromBlock` | `bigint` | the first block of the range |
 | `toBlock` | `bigint` | the last block of the range |
 | `hash` | [`Hash.Hash`](/reference/primitives/hash/) | the hash of block `toBlock` |
+| `replaces` | `boolean` | whether a reorg replaced blocks of the pages before: see [the rule](#a-page-that-replaces) |
 | `head` | `bigint` | the latest block of the chain when the page was read, or the last `"safe"` or `"finalized"` one with such `confirmations` |
 | `events` | `ReadonlyArray<Ev.Of<E>>` | the events of these blocks, in the order of the chain |
 
@@ -117,15 +118,14 @@ deeper than the pages follow.
 Events saved before those pages may be wrong too, and no retry changes it: forget all that was saved,
 and start again. Its `message` says so.
 
-### A page that starts earlier
+### A page that replaces
 
 Without `confirmations`, a page can be about blocks the chain later replaces. The next page then
-starts at the first block that changed, or a little before it. One rule covers it:
+starts at the first block that changed, or a little before it, and its `replaces` is `true`:
 
-**a page whose `fromBlock` is not the previous `toBlock + 1` replaces everything from its
-`fromBlock` on.**
+**a page that `replaces` takes the place of everything from its `fromBlock` on.**
 
-```ts {12-21}
+```ts
 import { Erc20, Ev } from "@ethect/core";
 
 const { Transfer } = Erc20;
@@ -136,7 +136,7 @@ type Stored = {
   readonly ends: ReadonlyArray<Ev.Cursor>; // what `after` takes
 };
 
-/** What is stored once a page is saved: the rule needs no other case. */
+/** What is stored once a page is saved. */
 const saved = (
   { events, ends }: Stored,
   page: Ev.Page<typeof Transfer>,
@@ -149,8 +149,11 @@ const saved = (
 });
 ```
 
-Dropping what is at or after `fromBlock` does nothing for a page that follows the one before
-it, so the same line saves every page.
+For a page that does not replace, nothing stored is at or after `fromBlock`: the same line saves
+every page. Read `replaces` to skip that step, or to tell somebody that a reorg came.
+
+The pages in `after` count too: when a reorg came while the program was stopped, the first page
+`replaces`.
 
 ### With confirmations
 
@@ -240,7 +243,7 @@ chain.
 | The chain, since the last page | The first page |
 | --- | --- |
 | went on | starts at the block after the last page |
-| replaced the last pages | starts at the block after the last page that is still there. [The rule](#a-page-that-starts-earlier) replaces the others |
+| replaced the last pages | starts at the block after the last page that is still there. [The rule](#a-page-that-replaces) replaces the others |
 | replaced all of them, and `fromBlock` is less than 64 blocks before the oldest | starts at `fromBlock`: everything is read again |
 | replaced all of them, over 16 blocks or more | none: the stream fails with [`Ev.Replaced`](#replaced). What was saved before them may be of another chain too |
 | replaced all of them, over fewer blocks | starts 64 blocks before the oldest one |
@@ -283,7 +286,7 @@ How often a transport that cannot push is asked for its latest block. It sets
   the pages may go: up to the head, less the confirmations. With `"safe"` or `"finalized"`, the
   node is asked for that block at each head.
 - **Pages follow each other.** Each starts at the block after the one before it, except the
-  one a reorg brings: see [the rule](#a-page-that-starts-earlier).
+  one a reorg brings: see [the rule](#a-page-that-replaces).
 - **A range with no event is still a page.**
 - **The past is read in ranges the node accepts**, as [`Ev.logs`](/reference/ev/logs/#behavior)
   reads them: each range that is read is a page.

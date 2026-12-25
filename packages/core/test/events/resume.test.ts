@@ -7,7 +7,7 @@ import * as MockNode from "./mockNode.ts";
 import { it, noting, over, poll } from "./unit.ts";
 
 const shown = (page: Ev.Page<typeof Transfer>) =>
-  `${page.fromBlock}..${page.toBlock} ${page.events.map(told).join(" ")}`.trim();
+  `${page.replaces ? "again " : ""}${page.fromBlock}..${page.toBlock} ${page.events.map(told).join(" ")}`.trim();
 
 const pages = (options: Ev.PagesOptions<typeof Transfer>) =>
   Ev.pages(Transfer, { address: MockNode.token, ...options });
@@ -80,7 +80,9 @@ describe("Ev.pages after those of an earlier run", () => {
       // blocks 16 to 19 are replaced while the program is stopped
       node.reorg(4);
       node.emit();
-      assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 0n, after }), ["15..20 +1@20"]);
+      assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 0n, after }), [
+        "again 15..20 +1@20",
+      ]);
       // the end of each page, from the last one back to one that stands
       assert.deepStrictEqual(checked(node).slice(0, 3), [19, 17, 14]);
     }),
@@ -94,9 +96,11 @@ describe("Ev.pages after those of an earlier run", () => {
         const after = savedAt(node, 199);
         node.reorg(3);
         // the last 64 blocks are read by their hash then, sixteen at a time
-        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 0n, after }), ["135..135"]);
-        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 150n, after }), ["150..165"]);
-        assert.deepStrictEqual(yield* first(node, 1, { after }), ["135..135"]);
+        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 0n, after }), ["again 135..135"]);
+        assert.deepStrictEqual(yield* first(node, 1, { fromBlock: 150n, after }), [
+          "again 150..165",
+        ]);
+        assert.deepStrictEqual(yield* first(node, 1, { after }), ["again 135..135"]);
       }),
   );
 
@@ -108,7 +112,7 @@ describe("Ev.pages after those of an earlier run", () => {
       assert.deepStrictEqual(yield* first(node, 1, options), ["10..19"]);
       node.reorg(12);
       // and block 9 is read again once it was replaced
-      assert.deepStrictEqual(yield* first(node, 1, options), ["0..15"]);
+      assert.deepStrictEqual(yield* first(node, 1, options), ["again 0..15"]);
     }),
   );
 
@@ -142,7 +146,7 @@ describe("Ev.pages after those of an earlier run", () => {
         yield* poll;
         yield* has(2);
         // blocks 7 to 9 are replaced: 5 is the last page that stands
-        assert.deepStrictEqual(seen.map(shown), ["9..9", "6..10 +1@10"]);
+        assert.deepStrictEqual(seen.map(shown), ["9..9", "again 6..10 +1@10"]);
       }).pipe(over(node));
     }),
   );

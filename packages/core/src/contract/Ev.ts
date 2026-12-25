@@ -106,8 +106,13 @@ export interface Cursor {
 
 /** The events of a range of blocks, with where the range ends. */
 export interface Page<E extends Events> extends Cursor {
-  /** The first block of the page. One that does not follow the page before means a reorg. */
   readonly fromBlock: bigint;
+  /**
+   * Whether a reorg replaced blocks of the pages before, those in `after` included: what was saved
+   * from `fromBlock` on is wrong, and this page and the next ones hold what is right. `false` when
+   * the page follows them.
+   */
+  readonly replaces: boolean;
   /**
    * The latest block of the chain when the page was read, or the `"safe"` or `"finalized"` one with
    * such `confirmations`.

@@ -89,6 +89,7 @@ describe("types of the events of a chain", () => {
       readonly fromBlock: bigint;
       readonly toBlock: bigint;
       readonly hash: Hash.Hash;
+      readonly replaces: boolean;
       readonly head: bigint;
       readonly events: ReadonlyArray<Transfer>;
     }>();

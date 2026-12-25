@@ -15,14 +15,17 @@ export const random = (seed: number) => {
   };
 };
 
-/** The store of the guide, for pages with no confirmations and for pages with some. */
+/**
+ * A store that takes something out only when the page says that it replaces it: one that does not
+ * say so leaves the logs of both chains in it.
+ */
 export const storing = () => {
   let logs: ReadonlyArray<string> = [];
   let ends: ReadonlyArray<Ev.Cursor> = [];
   return {
     logs: () => logs,
     ends: () => ends,
-    save: ({ fromBlock, toBlock, hash, events }: Page, replaces = true) => {
+    save: ({ fromBlock, toBlock, hash, events, replaces }: Page) => {
       const before = <A>(list: ReadonlyArray<A>, number: (each: A) => bigint) =>
         replaces ? list.filter((each) => number(each) < fromBlock) : list;
       logs = [

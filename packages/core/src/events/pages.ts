@@ -33,10 +33,11 @@ export const pages: <const E extends Ev.Events>(
       }),
     ),
   ).pipe(
-    Stream.map(({ fromBlock, toBlock, hash, head, logs }) => ({
+    Stream.map(({ fromBlock, toBlock, hash, replaces, head, logs }) => ({
       fromBlock,
       toBlock,
       hash,
+      replaces,
       head,
       events: Ev.decode(events, logs),
     })),
