@@ -10,7 +10,7 @@ signature.
 
 ## Usage
 
-```ts {13}
+```ts
 import { Effect } from "effect";
 import { Transaction } from "@ethect/core";
 
@@ -44,7 +44,7 @@ it in the signature.
 
 A wallet can change the fees before it signs. Read the bytes to know what was signed.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { type Call, Signer, Transaction } from "@ethect/core";
 
@@ -85,7 +85,7 @@ The bytes of one transaction, and nothing after them. Two hex digits for each by
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4-5}
+```ts
 import { Result } from "effect";
 import { type Hex, Transaction } from "@ethect/core";
 

@@ -11,7 +11,7 @@ It is arithmetic: no node is asked, and no service is needed.
 
 ## Usage
 
-```ts {5-8}
+```ts
 import { Effect } from "effect";
 import { Signature } from "@ethect/core";
 
@@ -33,7 +33,7 @@ for this message. Another message gives another address, not a failure.
 
 A text is read as its UTF-8 bytes. For a message that was signed as bytes, pass them as `raw`.
 
-```ts {5}
+```ts
 import { Hash, Signature, type Hex } from "@ethect/core";
 
 const signerOfTheOrder = (signature: Hex.Hex) => {
@@ -48,7 +48,7 @@ Compare with [`Address.equals`](/reference/primitives/address/#equals). It is ri
 account that is a key. A contract account has no key, and this says no to it:
 [`verifyMessage`](/reference/signature/verify-message/) asks it.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { Address, Signature, type Hex } from "@ethect/core";
 
@@ -85,7 +85,7 @@ The signature of a key: 65 bytes, or `r`, `s` and `yParity`. See
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4-7}
+```ts
 import { Result } from "effect";
 import { Signature } from "@ethect/core";
 

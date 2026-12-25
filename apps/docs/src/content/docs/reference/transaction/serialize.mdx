@@ -12,7 +12,7 @@ are what the account has to sign.
 
 Write a transaction on one machine, and sign it on another that is offline.
 
-```ts {18,26}
+```ts
 import { Effect } from "effect";
 import { Address, type Signature, Transaction } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -94,7 +94,7 @@ One interface holds the five types. TypeScript does not check the fields against
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {4-7}
+```ts
 import { Result } from "effect";
 import { type Signature, Transaction } from "@ethect/core";
 

@@ -14,7 +14,7 @@ To send, use [`Mnemonic.signer`](/reference/mnemonic/signer/). To only sign, as 
 order, derive the key and give it to [`Signing.privateKey`](/reference/signing/private-key/):
 the code that sends is then not shipped.
 
-```ts title="login.ts" {13-15}
+```ts title="login.ts"
 import { Config, Effect, Layer } from "effect";
 import { Signer, Signing } from "@ethect/core";
 import { Mnemonic } from "@ethect/core/mnemonic";
@@ -57,7 +57,7 @@ const signature = Signer.signMessage("Sign in to Example").pipe(
 
 It takes a seed, and not the phrase. From a phrase to the key of an account is two lines:
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 
@@ -79,7 +79,7 @@ A program that takes a key or a phrase finds its key first, and then makes one
 all the keys of the phrase are derived from. It takes about 5 ms, by design: guessing a
 passphrase has to be slow. A program that derives many keys makes the seed once.
 
-```ts {9,12}
+```ts
 import { Effect } from "effect";
 import { Mnemonic } from "@ethect/core/mnemonic";
 

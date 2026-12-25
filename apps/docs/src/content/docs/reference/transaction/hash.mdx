@@ -10,7 +10,7 @@ before the transaction is sent.
 
 ## Usage
 
-```ts {12}
+```ts
 import { Effect } from "effect";
 import { type Signature, Transaction, Tx } from "@ethect/core";
 import { Eth } from "@ethect/core/rpc";
@@ -51,7 +51,7 @@ The signature is part of what is hashed.
 
 The same as a `Result`, for code that is not inside an `Effect`.
 
-```ts {9-10}
+```ts
 import { Result } from "effect";
 import { type Hash, type Signature, Transaction } from "@ethect/core";
 
@@ -75,7 +75,7 @@ const matches = (
 - **For bytes you already have, hash them.** [`Hash.keccak256`](/reference/primitives/hash/#keccak256)
   gives the same, and nothing needs to be read:
 
-```ts {4}
+```ts
 import { Effect } from "effect";
 import { Hash, Hex } from "@ethect/core";
 

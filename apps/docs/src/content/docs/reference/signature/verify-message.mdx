@@ -11,7 +11,7 @@ The account can be a key or a contract, deployed or not yet.
 
 ## Usage
 
-```ts {10-14}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signature, Transport, type Hex } from "@ethect/core";
@@ -48,7 +48,7 @@ the transport out.
 A text is checked as its UTF-8 bytes. For a message that was signed as bytes, pass them as
 `raw`.
 
-```ts {5}
+```ts
 import { Hash, Signature, type Address, type Hex } from "@ethect/core";
 
 const signedTheOrder = (address: Address.Address, signature: Hex.Hex) => {
@@ -65,7 +65,7 @@ Nothing changes: the same call says whether a multisig or a smart wallet signed.
 account of your own as a constant with
 [`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe).
 
-```ts {9-13}
+```ts
 import { Address, Signature, type Hex } from "@ethect/core";
 
 // a multisig: it has no key, and says itself what it signed
@@ -86,7 +86,7 @@ const approvedByTreasury = (signature: Hex.Hex) =>
 A program with no node asks who signed, and compares. This is right for an account that is a
 key, and says no to every contract account.
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { Address, Signature, type Hex } from "@ethect/core";
 

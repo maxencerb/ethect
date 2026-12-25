@@ -11,7 +11,7 @@ it, such as an order. The account can be a key or a contract, deployed or not ye
 
 ## Usage
 
-```ts {33-37}
+```ts
 import { Effect } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Signature, Transport, type Signer } from "@ethect/core";
@@ -63,7 +63,7 @@ alone, so [`Transport.bare`](/reference/transport/layer/) is enough.
 An address that comes from outside goes through
 [`Address.make`](/reference/primitives/address/#make) first.
 
-```ts {5-6}
+```ts
 import { Effect } from "effect";
 import { Address, Signature, type Hex, type Signer } from "@ethect/core";
 

@@ -10,7 +10,7 @@ Proves blobs, so that a transaction can carry them. What it gives goes in the `f
 
 ## Usage
 
-```ts {6-7}
+```ts
 import { Effect } from "effect";
 import { type Address, Blob, Tx } from "@ethect/core";
 
@@ -28,7 +28,7 @@ It needs a KZG library, which the program provides with [`Blob.kzg`](/reference/
 Proofs take up to seconds to compute. Keep a sidecar until its transaction is mined, to send it
 again without them. It is plain data, and `new Blob.Sidecar` makes one of the parts.
 
-```ts {3,6}
+```ts
 import { Blob } from "@ethect/core";
 
 const write = (sidecar: Blob.Sidecar): string => JSON.stringify(sidecar);
@@ -76,7 +76,7 @@ sends needs none of them:
 `Blob.versionedHash(commitment)` is the name of a blob on chain: the byte `0x01`, then the SHA-256
 hash of the commitment without its first byte.
 
-```ts {3}
+```ts
 import { Blob } from "@ethect/core";
 
 const nameOf = (commitment: Uint8Array) => Blob.versionedHash(commitment);
@@ -98,7 +98,7 @@ transaction with an [`RpcError`](/reference/errors/rpc-error/):
 | reth | `unexpected eip-7594 sidecar before osaka` |
 | Nethermind | `Version of network wrapper is not supported` |
 
-These are the answers to one proof for each blob, which viem 2.58 makes:
+A sidecar made elsewhere, with one proof for each blob, is refused with these:
 
 | Node | After Osaka |
 | --- | --- |
