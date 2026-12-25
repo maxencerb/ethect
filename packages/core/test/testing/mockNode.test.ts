@@ -70,7 +70,7 @@ describe("MockProvider.node", () => {
     );
     return Effect.gen(function* () {
       const half = (yield* usdc.balanceOf(yield* Signer.address)) / 2n;
-      const receipt = yield* Tx.send(usdc.transfer(bob, half));
+      const receipt = yield* Tx.send(usdc.transfer(bob, half), { fields: { gas: 60_000n } });
       const [event] = Ev.decode(Erc20.Transfer, receipt.logs);
       assert.strictEqual(event!.value, half);
       assert.strictEqual(receipt.gasUsed, 50_000n);
@@ -119,6 +119,61 @@ describe("MockProvider.node", () => {
       assert.strictEqual(yield* Eth.blockNumber(), 3n);
     }).pipe(on(...MockProvider.node())),
   );
+
+  describe("with an outcome that dies", () => {
+    const wrong = "expected 1n to equal 2n";
+    const dies = Effect.sync((): MockProvider.Outcome => {
+      throw new Error(wrong);
+    });
+
+    it.live("ends a send with a key and with a wallet, with its message", () =>
+      Effect.gen(function* () {
+        const send = Effect.flip(Tx.send({ to: bob, value: 1n }));
+        const fromWallet = Effect.gen(function* () {
+          const wallet = yield* TestWallet.make({ accounts: [alice] });
+          return yield* send.pipe(Effect.provide(Signer.wallet(wallet.provider)));
+        });
+        const throwing = () => {
+          throw new Error(wrong);
+        };
+        for (const failure of [
+          yield* send.pipe(asKey, on(...MockProvider.node({ outcome: () => dies }))),
+          yield* send.pipe(asKey, on(...MockProvider.node({ outcome: throwing }))),
+          yield* fromWallet.pipe(on(...MockProvider.node({ outcome: () => dies }))),
+        ]) {
+          assert.include(failure.message, wrong);
+        }
+        const asked = yield* Effect.flip(
+          Eth.sendTransaction({ from: alice, to: bob }).pipe(
+            on(...MockProvider.node({ outcome: () => dies })),
+          ),
+        );
+        assert.include(asked.message, wrong);
+      }),
+    );
+
+    it.live("ends the wait of a transaction that was taken, and every request after it", () =>
+      Effect.gen(function* () {
+        const pending = yield* Tx.submit({ to: bob, value: 1n });
+        assert.include((yield* Effect.flip(Tx.wait(pending))).message, wrong);
+        assert.include((yield* Effect.flip(Eth.blockNumber())).message, wrong);
+      }).pipe(
+        asKey,
+        on(...MockProvider.node({ outcome: () => Effect.delay(dies, "30 millis") })),
+        quickly,
+      ),
+    );
+
+    it.live("is what one is that says more gas than the transaction has", () =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(Tx.send({ to: bob, value: 1n }));
+        assert.include(failure.message, "it says 21001 gas used, and the transaction has 21000");
+      }).pipe(
+        asKey,
+        on(...MockProvider.node({ outcome: () => Effect.succeed({ gasUsed: 21_001n }) })),
+      ),
+    );
+  });
 
   it.live("keeps a transaction pending until its outcome is there", () =>
     Effect.gen(function* () {

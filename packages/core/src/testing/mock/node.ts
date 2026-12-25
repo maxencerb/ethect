@@ -1,5 +1,5 @@
 /** The handlers of a node that takes a send: accounts, nonces, fees, a pool and blocks, no EVM. */
-import { Effect, Result } from "effect";
+import { Cause, Effect, Result } from "effect";
 import * as Call from "../../call/Call.ts";
 import * as Bytes from "../../crypto/bytes.ts";
 import * as Transaction from "../../crypto/Transaction.ts";
@@ -27,7 +27,11 @@ export interface Outcome {
     readonly topics: ReadonlyArray<Hex.Hex>;
     readonly data: Hex.Hex;
   }>;
-  /** Default: what the transaction costs before a contract runs, 21,000 for a transfer of ether. */
+  /**
+   * Default: what the transaction costs before a contract runs, 21,000 for a transfer of ether. It
+   * is at most the gas of the transaction, and an estimate counts no contract: to say more, send
+   * with `gas`.
+   */
   readonly gasUsed?: bigint;
 }
 
@@ -40,6 +44,9 @@ export interface NodeOptions {
   /**
    * What a transaction did. It is mined when this effect ends: one that waits keeps it pending.
    * Default: it succeeds, with no event.
+   *
+   * It is the place to check what was sent. When it dies, by an assertion that does not hold, the
+   * send is refused with the message of the defect, and so is every later request to the node.
    */
   readonly outcome?: (transaction: Mined.Transaction) => Effect.Effect<Outcome>;
 }
@@ -304,6 +311,32 @@ export const node = ({
     }
   };
 
+  /** Why the node answers nothing any more: `outcome` died. */
+  let broken: Failure | undefined;
+
+  /** What a transaction did, as the test says it. */
+  const outcomeOf = ({ transaction, gas }: Entry) =>
+    Effect.suspend(() => outcome(transaction)).pipe(
+      Effect.tap(({ gasUsed = 0n }) =>
+        gasUsed > gas
+          ? Effect.die(
+              new globalThis.Error(
+                `it says ${gasUsed} gas used, and the transaction has ${gas}: send it with more \`gas\``,
+              ),
+            )
+          : Effect.void,
+      ),
+      Effect.tapCause((cause) =>
+        Effect.sync(() => {
+          const defect = Cause.squash(cause);
+          const why = defect instanceof globalThis.Error ? defect.message : String(defect);
+          // the code of a request that is not taken: with that of an internal error, a signer
+          // would look for the transaction for two minutes
+          broken = { code: -32602, message: `\`outcome\` of MockProvider.node died: ${why}` };
+        }),
+      ),
+    );
+
   /** Takes a transaction in the pool, or says why not, in the words of a node. */
   const take = (entry: Entry) => {
     const { from, nonce, gas, cap, tip } = entry;
@@ -324,14 +357,16 @@ export const node = ({
     }
     pool.set(at, entry);
     plain.add(from);
-    return outcome(entry.transaction).pipe(
+    return outcomeOf(entry).pipe(
       Effect.map((did) => {
         entry.outcome = did;
         settle(from);
       }),
       // a transaction that is waiting is answered with its hash, as one that is mined
       Effect.forkDetach({ startImmediately: true }),
-      Effect.as(entry.hash),
+      Effect.flatMap(() =>
+        broken === undefined ? Effect.succeed(entry.hash) : Effect.fail(broken),
+      ),
     );
   };
 
@@ -477,7 +512,7 @@ export const node = ({
           (blockAt(id)?.[as] ?? null) as { block: Block.Block; full: Block.Full }[K] | null,
         );
 
-  return [
+  const handlers = [
     handler(Eth.chainId, () => Effect.succeed(chainId)),
     handler(Eth.accounts, () => Effect.succeed(accounts)),
     handler(Eth.blockNumber, () => Effect.sync(() => head().number!)),
@@ -524,4 +559,9 @@ export const node = ({
       Effect.sync(() => balanceOf(account)),
     ),
   ];
+  return handlers.map(({ respond, ...rest }) => ({
+    ...rest,
+    respond: (params) =>
+      Effect.suspend(() => (broken === undefined ? respond(params) : Effect.fail(broken))),
+  }));
 };
