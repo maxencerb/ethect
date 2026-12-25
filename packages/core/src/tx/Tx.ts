@@ -5,8 +5,9 @@
  * {@link estimate} says what they cost, before anything is sent.
  * {@link speedUp} and {@link cancel} send something in the place of what is not mined yet.
  * {@link sendOnce} sends once under a key, whatever happens to the program.
- * {@link receipt} says where one transaction stands now, without waiting, and
- * {@link isOutcome} whether a failed wait said how it ended.
+ * {@link receipt} says where one transaction stands now, without waiting,
+ * {@link isOutcome} whether a failed wait said how it ended, and {@link isUnsent} whether a failed
+ * send sent nothing.
  */
 import type { Cause, Context, Duration, Effect, Schema } from "effect";
 import type { Sidecar } from "../blob/sidecar.ts";
@@ -78,6 +79,7 @@ export { send } from "./send.ts";
 export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
 export { submit } from "./submit.ts";
+export { isUnsent } from "./unsent.ts";
 export { wait } from "./wait.ts";
 
 /**
@@ -283,9 +285,21 @@ export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
 }
 
 /** The options of a send, but for `sync`: what was sent is written before it is waited for. */
-export interface SendOnceOptions extends Omit<SendOptions, "sync"> {
+export interface SendOnceOptions<R = never> extends Omit<SendOptions, "sync"> {
   /** What the payment is called in the {@link Once}: an invoice, an order. One key is one payment. */
   readonly key: string;
+  /**
+   * Run with what was sent once it is under the key, and before the wait: a page shows its hash. Each
+   * call that finds it there runs it again, after a reload for one.
+   *
+   * It is no part of the payment, which is on its way already. So it does not fail: say what a failure
+   * of yours is worth, with `Effect.ignore` for one. The wait begins when it ends, and a `timeout`
+   * counts it.
+   *
+   * It is not run while nobody knows that something was sent: a wallet was asked for a batch, and did
+   * not answer.
+   */
+  readonly onSent?: (sent: Pending) => Effect.Effect<unknown, never, R>;
 }
 
 /**

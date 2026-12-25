@@ -24,6 +24,7 @@ import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
 import { leaves, own } from "../../internal/limit.ts";
+import { marked } from "../../internal/mark.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
@@ -239,7 +240,7 @@ const make = Effect.fnUntraced(function* (
                   calls,
                   nonce: lanes.nonce(lane),
                   arrival,
-                  fees: feesOf(given),
+                  fees: marked(given, feesOf(given)),
                   gas: given.gas === undefined ? {} : { callGasLimit: given.gas },
                   paymaster,
                 }),

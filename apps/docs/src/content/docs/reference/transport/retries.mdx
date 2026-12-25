@@ -106,9 +106,11 @@ the next one is given.
 
 ## isTransient
 
-- **Type:** `(error: Transport.Error) => boolean`
+- **Type:** `(failure: { readonly _tag: string }) => boolean`
 
-Whether the same request may be answered in a moment, by the same node.
+Whether the same request may be answered in a moment, by the same node. It is `false` for a failure that is
+no `Transport.Error`, such as one of a signer. Of a send, ask
+[`Tx.isUnsent`](/reference/tx/failures/#txisunsent) too.
 
 | The failure | Is |
 | --- | --- |

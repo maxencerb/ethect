@@ -15,7 +15,7 @@ nothing was sent. Four failures say otherwise, and each holds what was.
 | anything else | is nothing. From `Tx.speedUp` or `Tx.cancel`, what was sent before still stands | | try again. After those two, wait for the pending you have |
 
 A transaction signed twice pays twice. After the first two, sign again only what `receipts` does
-not show as a success.
+not show as a success. [`Tx.isUnsent`](#txisunsent) tells the failures after which nothing was sent.
 
 ```ts
 import { Effect } from "effect";
@@ -111,6 +111,48 @@ declare. It narrows in `Effect.catchIf` too.
 | Signature | Gives |
 | --- | --- |
 | `<E>(error: E) => error is E & (Tx.Reverted<unknown> \| Tx.Dropped \| Deposit.Missing \| Deposit.Undelivered)` | whether `error` is one of them, by its `_tag` |
+
+## Tx.isUnsent
+
+`Tx.isUnsent(error)` is `true` when a failure of `Tx.send`, `Tx.submit` or `Tx.sendOnce` says that nothing
+was sent, and that nobody holds anything of it. The same calls can be sent again.
+
+```ts title="retry.ts"
+import { Effect } from "effect";
+import { type Call, Transport, Tx } from "@ethect/core";
+
+/** Sends again what never left, while the node is away. */
+export const patiently = (call: Call.Call) =>
+  Tx.send(call).pipe(
+    Effect.retry({
+      while: (error) => Tx.isUnsent(error) && Transport.isTransient(error),
+      times: 3,
+    }),
+  );
+```
+
+| The failure | `Tx.isUnsent` |
+| --- | --- |
+| `Signer.Rejected`, `Tx.NoContract`, `AbiError` | `true` |
+| `Signer.Error` | `true`. Not for `AlreadyKnown` and `UnknownBatch`: somebody has it |
+| `Tx.Reverted` | `true` when it was found before anything was sent, `false` when it is in a block |
+| `Tx.Unsupported` | `true`. Not for `OtherCalls` and `Replacement`, which speak of what was sent |
+| `RpcError`, `TransportError` | `true`: once something left, a send says `Tx.Lost` in their place |
+| `Tx.Lost`, `Tx.Partial`, `Tx.Dropped` | `false` |
+| `Tx.OnceError`, `Transport.UnknownChain` | `false`: a payment may be under the key |
+| what your own `onSigned` fails with, or a type of your own | `false`: it is yours to know |
+
+- **Put it on the send alone.** A read that fails after the send, in the same program, fails with the
+  `TransportError` of a send that never left.
+- **A failure of `Tx.wait`, `Tx.speedUp` or `Tx.cancel` is `false`.** What they follow was sent, also when
+  the failure looks the same.
+- **Around `Tx.sendOnce`, nobody has to ask.** The same key never pays twice: call it again after any
+  failure that `Transport.isTransient` tells. `Tx.isUnsent` is `false` there while another program may be
+  signing under the key.
+
+| Signature | Gives |
+| --- | --- |
+| `(error: unknown) => boolean` | whether nothing was sent. `false` for what is no failure of a send |
 
 ## Tx.Reverted
 

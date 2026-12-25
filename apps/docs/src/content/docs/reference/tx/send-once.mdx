@@ -8,7 +8,8 @@ import { Phase, Request, Requests, Trace } from '~/components/docs';
 Sends calls once under a key, and waits for them as [`Tx.send`](/reference/tx/send/) does. When something
 was sent under the key already, nothing is signed: that is waited for.
 
-The key names the payment, an invoice or an order. [`Tx.Once`](#txonce) says where it is kept.
+The key names the payment, an invoice or an order. [`Tx.Once`](#txonce) says where it is kept. When you give
+no fees, their last digits [come from the key](#two-payments-alike).
 
 ## Usage
 
@@ -44,6 +45,28 @@ const App = Signer.connected().pipe(
 export const runtime = ManagedRuntime.make(App);
 ```
 
+### Show the hash
+
+`onSent` has what was sent before it is in a block. It is under the key by then.
+
+```ts title="payout.ts"
+import { Effect } from "effect";
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+export const payout = (
+  id: string,
+  usdc: Address.Address,
+  to: Address.Address,
+  amount: bigint,
+) =>
+  Tx.sendOnce(Erc20(usdc).transfer(to, amount), {
+    key: `payout-${id}`,
+    onSent: (sent) => Effect.log(`${id} is on its way`, Tx.toJson(sent)),
+  });
+```
+
+A program that starts again and finds the payment under the key runs `onSent` again.
+
 ### After a reload
 
 Call it again with the same key. What it does depends on how far the last visit went.
@@ -53,7 +76,8 @@ Call it again with the same key. What it does depends on how far the last visit 
 | sent nothing | asks the signer, and keeps its answer before the wait |
 | sent it | waits for it. Nothing is signed |
 | closed while the wallet was asking | fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `Unanswered` |
-| closed while a batch, a Safe or a smart account was asked | waits for that. What it is was kept before it left |
+| closed while a batch or a Safe was asked | waits for that. What it is was kept before it left |
+| closed while a smart account was asked | waits for the operation, and gives it again when the bundler has it not |
 | stopped while a key of the program signed | sends it, once |
 
 ### A prompt that outlives the call
@@ -243,13 +267,6 @@ With a key of the program, what is signed is kept before it leaves. A server tha
 `Tx.sendOnce` again with the same key. It finds its payment by the hash, and sends the same bytes again when
 the node does not have them.
 
-**After a start, ask first for each payment that was signed.** It may never have left, and its nonce
-is then free for another one. When a new payment to the same person, of the same amount, takes that
-nonce, both are told of one receipt.
-
-What was signed has `"Sent"` in its text. Wait for those, then for the others that were begun, and
-only then for new ones.
-
 ```ts title="start.ts"
 import { Effect } from "effect";
 import { type Address, Erc20, Tx } from "@ethect/core";
@@ -259,31 +276,52 @@ interface Payout {
   readonly id: string;
   readonly to: Address.Address;
   readonly amount: bigint;
-  /** The text under its key. */
-  readonly kept: string;
 }
 
 const pay = (usdc: Address.Address, { id, to, amount }: Payout) =>
-  Effect.exit(
-    Tx.sendOnce(Erc20(usdc).transfer(to, amount), { key: `payout-${id}` }),
+  Tx.sendOnce(Erc20(usdc).transfer(to, amount), { key: `payout-${id}` }).pipe(
+    // another payout took its nonce: its key is free, and this pays it
+    Effect.retry({ while: ({ _tag }) => _tag === "TxDropped", times: 1 }),
+    Effect.exit,
   );
 
-export const resume = Effect.fnUntraced(function* (
-  usdc: Address.Address,
-  begun: ReadonlyArray<Payout>,
-) {
-  const isSigned = ({ kept }: Payout) => kept.includes('"Sent"');
-  const others = begun.filter((payout) => !isSigned(payout));
-  for (const payouts of [begun.filter(isSigned), others]) {
-    yield* Effect.forEach(payouts, (payout) => pay(usdc, payout), {
-      concurrency: "unbounded",
-    });
-  }
-});
+export const resume = (usdc: Address.Address, begun: ReadonlyArray<Payout>) =>
+  Effect.forEach(begun, (payout) => pay(usdc, payout), {
+    concurrency: "unbounded",
+  });
 ```
 
-A wallet, a Safe and a [smart account](/reference/erc4337/smart-account/) sign and send in one step. A program
-that stops there finds the key asked for, and somebody has to look.
+A [smart account](/reference/erc4337/smart-account/) does the same: its signed operation is under the key. It is
+given to the bundler again when that does not know it, at once after a start, or after two minutes of a
+wait. It is one operation, and runs once.
+
+A wallet and a Safe sign and send in one step. A program that stops there finds the key asked for, and
+somebody has to look.
+
+### Two payments alike
+
+A payment was signed and never left. Another one, to the same person and of the same amount, may then take its
+nonce. The first one fails with [`Tx.Dropped`](/reference/tx/failures/#txdropped), its key is free, and the
+next call pays it.
+
+The fees say which payment a transaction is. When you give none, the last digits of both come from the key:
+
+| Field | What the key adds, at the most |
+| --- | --- |
+| `maxPriorityFeePerGas` | 65,535 wei for a unit of gas |
+| `maxFeePerGas` | 0.017 gwei more than that. It is a cap, paid only when the base fee doubles |
+
+`Tx.speedUp` keeps these digits, unless you give it the `fees`. One other key in 65,536 has the same ones.
+
+**Without them, two payments alike may be one: both keys give one receipt, and one is never paid.** It is so:
+
+- with fees of your own in `fields`, and on a chain that has a gas price and no base fee;
+- in a [Safe](/reference/safe/signer/): the same calls at the same nonce are one transaction of the Safe;
+- when the other one was sent with no key, by `Tx.send`.
+
+**There, ask first for what was begun, and wait for it, before you send anything new.** What was signed has
+`"Sent"` in its text under the key. In a Safe it has `"Asked"`: look in the Safe, then
+[free the key](#txforget) if it is not there.
 
 ## Returns
 
@@ -309,6 +347,23 @@ What the payment is called in the store, written there as it is.
 
 Those of [`Tx.send`](/reference/tx/send/#parameters), but for `sync`: what was sent is written before
 it is waited for. `confirmations` and `from` are the most used. The type is `Tx.SendOnceOptions`.
+
+### options.onSent (optional)
+
+- **Type:** `(sent: Tx.Pending) => Effect<unknown, never, R>`
+
+Runs with what was sent once it is written under the key, and before the wait. Each call that finds it there
+runs its own again: after a reload, and in a second click too.
+
+- **It costs no payment, whatever it does.** What was sent is on its way and under its key. When `onSent`
+  dies, the call dies: the next one waits for the same payment.
+- **It does not fail.** Its failure would be read as one of the payment. Say what yours is worth:
+  `Effect.ignore`, or `Effect.orDie`.
+- **The wait begins when it ends**, and a `timeout` counts it. Fork what is slow.
+- **It is not run for what may not be sent.** A wallet that was asked for a batch and did not answer has a
+  handle under the key, and nobody knows whether it left. It runs once the wallet says so.
+
+There is no `onSigned` here: what a key of the program signs is under the key before it leaves, bytes and all.
 
 ### options.timeout (optional)
 
@@ -359,8 +414,15 @@ silent for ten seconds, fails nothing: the log has a warning, and the receipt is
   <Phase when="what was signed is under the key">
     <Request to="node">`eth_getTransactionByHash`. When the node has it not, `eth_sendRawTransaction` with the same bytes</Request>
   </Phase>
+  <Phase when="the operation of a smart account is under the key, and the bundler does not know it">
+    <Request to="other" label="the bundler" method="eth_sendUserOperation">the same bytes, at the first look of a program that did not send it, and each time it was unknown for two minutes. Refused: `Tx.Lost`, and the key stays</Request>
+  </Phase>
   <Phase when="then, each time">
+    <Request to="program">`onSent`, with what was sent</Request>
     <Request to="node">what [`Tx.wait`](/reference/tx/wait/#under-the-hood) asks. Mined already: one receipt</Request>
+  </Phase>
+  <Phase when="another transaction took the nonce, and does the same">
+    <Request to="node">`eth_getTransactionByHash`: [its fees](#two-payments-alike) say whether it is this payment, sped up</Request>
   </Phase>
 </Requests>
 
