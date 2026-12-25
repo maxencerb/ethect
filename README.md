@@ -70,31 +70,28 @@ const deposit = depositAll.pipe(
 
 ### Pick a node
 
-A chain from `@ethect/core/chains` is enough: it is reached at its public RPC. Pipe it into
-your own transport when you want more.
+`Transport.publicNode` is a node that somebody else runs: it takes few requests, and is for trying
+something. `Transport.http(url)` is yours.
 
 ```ts
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "@ethect/core/chains";
 
-const Mainnet = Transport.layer(mainnet).pipe(Layer.provide(FetchHttpClient.layer));
+const Mainnet = Transport.layer(mainnet.pipe(Transport.publicNode)).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
 
 const Private = Transport.layer(mainnet.pipe(Transport.http("https://eth.example"))).pipe(
   Layer.provide(FetchHttpClient.layer),
 );
 
 const Resilient = Transport.layer(
-  mainnet.pipe(
-    Transport.fallback([
-      Transport.http("https://eth.example"),
-      Transport.http("https://ethereum-rpc.publicnode.com"),
-    ]),
-  ),
+  mainnet.pipe(Transport.fallback([Transport.http("https://eth.example"), Transport.publicNode])),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 
 const Multichain = Transport.chains([
-  mainnet,
+  mainnet.pipe(Transport.http("https://eth.example")),
   base.pipe(Transport.http("https://base.example")),
 ]).pipe(Layer.provide(FetchHttpClient.layer));
 const onBase = Call.blockNumber.pipe(Transport.on(base));
@@ -106,7 +103,9 @@ One wrap gives a span per request, and counts and durations by method, chain and
 and the params are never written.
 
 ```ts
-const Measured = Transport.layer(mainnet.pipe(Transport.measured));
+const Measured = Transport.layer(
+  mainnet.pipe(Transport.http("https://eth.example"), Transport.measured),
+);
 
 const Telemetry = Otlp.layerJson({
   baseUrl: "http://localhost:4318",
@@ -132,7 +131,7 @@ mainnet.pipe(Transport.http("https://eth.example"), limited, Transport.measured)
 The key is read from the environment as a `Redacted`: it never ends up in a log or an error.
 
 ```ts
-const Key = Signer.privateKeyFromEnv("PRIVATE_KEY");
+const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
 const Script = Layer.merge(Mainnet, Key);
 
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
