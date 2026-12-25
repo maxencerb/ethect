@@ -20,7 +20,7 @@ The passkey wallet comes after the wallets of the browser, in the same list:
 
 ```ts title="app.ts"
 import { Layer } from "effect";
-import { Connection, Transport, Wallets } from "@ethect/core";
+import { Connection, Transport, Tx, Wallets } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
@@ -35,8 +35,9 @@ export const App = Connection.page({
 }).pipe(
   Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base)),
-  // keeps the account and the payments through a reload
+  // the account and the payments are there after a reload
   Layer.provideMerge(Wallets.storage),
+  Layer.merge(Tx.Once.page),
 );
 ```
 
@@ -49,7 +50,6 @@ before it asks, and asks once for each order:
 
 ```ts title="pay.ts"
 import { Effect } from "effect";
-import { KeyValueStore } from "effect/persistence";
 import { type Address, Tx } from "@ethect/core";
 
 export interface Order {
@@ -71,10 +71,6 @@ export const pay = ({ id, shop, price }: Order) =>
     }),
     Effect.catch((error) => Effect.succeed(error.message)),
   );
-
-/** They looked, and it is not there: the next click asks again. */
-export const forget = ({ id }: Order) =>
-  KeyValueStore.KeyValueStore.use((store) => store.remove(id));
 ```
 
 ## 3. Wire it
@@ -106,8 +102,9 @@ export function PopupButton() {
 ```tsx title="PayButton.tsx" uses="guides/wallet-selection/ethect.tsx"
 import { useState } from "react";
 import { Exit } from "effect";
+import { Tx } from "@ethect/core";
 import { run } from "./ethect";
-import { forget, LOOK, type Order, pay } from "./pay";
+import { LOOK, type Order, pay } from "./pay";
 
 export function PayButton({ order }: { order: Order }) {
   const [text, setText] = useState("");
@@ -117,8 +114,9 @@ export function PayButton({ order }: { order: Order }) {
     const exit = await run(pay(order));
     setText(Exit.isSuccess(exit) ? exit.value : "");
   };
+  // they looked, and it is not there: the next click asks again
   const again = async () => {
-    await run(forget(order));
+    await run(Tx.forget(order.id));
     setText("");
   };
 

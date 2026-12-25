@@ -58,13 +58,8 @@ const LOOKUP = new Set([
 
 /** Pages older than these rules. */
 const NOT_YET = new Set([
-  "guides/amounts",
   "guides/batch-from-a-key",
-  "guides/caching",
-  "guides/deploy",
   "guides/errors",
-  "guides/events",
-  "guides/indexer",
   "guides/no-eth",
   "guides/send-errors",
   "guides/send-once",

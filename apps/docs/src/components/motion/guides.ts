@@ -6,11 +6,11 @@ export const guides = {
     paths: [
       {
         label: "Plain",
-        summary: "Send the bytecode and two arguments, and read the address in the receipt.",
+        summary: "Send the bytecode and its argument, and read the address in the receipt.",
         demo: {
-          api: 'deploySavings("Main", 1000n)',
+          api: "deploySavings(1000n)",
           moves: [
-            ["pack", ["bytecode", "Main, 1000"], "Data", "init code"],
+            ["pack", ["bytecode", "cap 1000"], "Data", "init code"],
             ["Node", "run constructor", "Data", "accepted"],
             ["Node", "send, no to", "Receipt", "0x5fbd…0aa3"],
             ["decode", "receipt", "Savings", "0x5fbd…0aa3"],
@@ -20,8 +20,8 @@ export const guides = {
         steps: [
           [
             "Program",
-            "Write the arguments after the bytecode: `bytecode ‖ abi(name, cap)`.",
-            "Bytecode + arguments",
+            "Write the argument after the bytecode: `bytecode ‖ abi(cap)`.",
+            "Bytecode + argument",
           ],
           [
             "Node",
@@ -99,11 +99,11 @@ export const guides = {
         label: "1.5 USDC",
         summary: "Read 1.5 as units of USDC, send them and write the amount back.",
         demo: {
-          api: 'pay(USDC, TO, "1.5")',
+          api: 'pay(TO, "1.5")',
           moves: [
             ["Node", "USDC × 2", "Balance", "1500000n"],
             ["pack", ["1.5", "× 10⁶"], "Amount", "1500000n"],
-            ["Node", "send 1500000", "Block", "#21000000"],
+            ["Node", "send 1500000", "Transfer", "Mined"],
             ["decode", "1500000n", "Amount", "1.5 USDC"],
           ],
         },
@@ -126,7 +126,7 @@ export const guides = {
           ],
           [
             "Program",
-            "`Amount.format` writes `1.5`, beside the block number of the receipt.",
+            "`Amount.format` writes `1.5` back, once the transfer is in a block.",
             "Show 1.5 USDC",
           ],
         ],
@@ -135,7 +135,7 @@ export const guides = {
         label: "Too many digits",
         summary: "Try a nine-decimal amount and see why the transfer stops before signing.",
         demo: {
-          api: 'pay(USDC, TO, "1.123456789")',
+          api: 'pay(TO, "1.123456789")',
           moves: [
             ["Node", "USDC × 2", "Decimals", "6"],
             ["decode", "1.123456789", "Digits", "9"],
@@ -325,18 +325,18 @@ export const guides = {
   },
   "guides/events": {
     family: "guide",
-    question: "Where do the vault’s `Deposit` events come from?",
+    question: "Where do the `Transfer` events of a token come from?",
     paths: [
       {
         label: "History",
-        summary: "Search the last thousand blocks for vault deposits and decode them in order.",
+        summary: "Search the last blocks for transfers and decode them in order.",
         names: ["Head", "Range", "Fetch", "Decode"],
         steps: [
           ["Node", "`eth_blockNumber` returns the current head, block 2100.", "eth_blockNumber"],
           [
             "Program",
-            "`Ev.logs` selects the vault and `Deposit` topic from `head - 1000n`.",
-            "head − 1000",
+            "`Ev.logs` selects the token and the `Transfer` topic from `head - 9n`.",
+            "head − 9",
           ],
           [
             "Node",
@@ -345,21 +345,17 @@ export const guides = {
           ],
           [
             "Program",
-            "Decode `50n` assets at block 2097 and `100n` at 2100 into `past`, in that order.",
-            "Ordered deposits",
+            "Decode `50n` at block 2097 and `100n` at 2100 into `past`, in that order.",
+            "Ordered transfers",
           ],
         ],
       },
       {
         label: "Receipt",
-        summary: "Follow one transaction hash to what the vault did in it.",
+        summary: "Follow one transaction hash to the transfers in it.",
         names: ["Hash", "Receipt", "Decode", "Fields"],
         steps: [
-          [
-            "Program",
-            "If `past` has a last deposit, pass its transaction hash to `Tx.wait`.",
-            "Last deposit hash",
-          ],
+          ["Program", "Pass the hash of a transaction to `Tx.wait`.", "Transaction hash"],
           [
             "Node",
             "`eth_getTransactionReceipt` returns the mined transaction’s logs.",
@@ -367,29 +363,29 @@ export const guides = {
           ],
           [
             "Program",
-            "`Ev.decode` reads `Deposit` and `Transfer` locally in log order.",
-            "Deposit · Transfer",
+            "`Ev.decode` finds each `Transfer` in the logs, in their order. No request.",
+            "Transfer × 3",
           ],
           [
             "Program",
-            "Leave out the transfer of the asset: its `log.address` is not the vault. The vault mints `90n` shares and records a deposit of `100n` assets.",
-            "assets or value",
+            "Read `from`, `to` and `value` of each. `log.address` says which token moved.",
+            "from · to · value",
           ],
         ],
       },
       {
         label: "HTTP poll",
-        summary: "Install a filter and ask for new deposits on each block.",
+        summary: "Install a filter and ask for new transfers on each block.",
         exchange: {
           moves: [
             [0, "send", "Head? →", "latest"],
             [1.45, "receive", "← Head", "#104"],
-            [3, "send", "New filter →", "Deposit"],
+            [3, "send", "New filter →", "Transfer"],
             [4.5, "receive", "← Filter ID", "0x7"],
             [6, "send", "Backfill →", "#105–106"],
-            [7.5, "receive", "← Deposit", "#106 · 5n"],
+            [7.5, "receive", "← Transfer", "#106 · 5n"],
             [9, "send", "Poll 0x7 →", "Changes?"],
-            [10.45, "receive", "← Deposit", "#107 · 8n"],
+            [10.45, "receive", "← Transfer", "#107 · 8n"],
           ],
           slots: [
             ["Filter", [4.5, "0x7"]],
@@ -400,7 +396,11 @@ export const guides = {
         names: ["Start", "Filter", "Backfill", "Poll"],
         steps: [
           ["Program", "`Ev.watch` reads the head and starts at the next block.", "Next block"],
-          ["Node", "`eth_newFilter` installs a filter for the vault’s deposits.", "eth_newFilter"],
+          [
+            "Node",
+            "`eth_newFilter` installs a filter for the transfers of the token.",
+            "eth_newFilter",
+          ],
           [
             "Program",
             "Read the head again and use `eth_getLogs` to cover the gap.",
@@ -415,15 +415,16 @@ export const guides = {
       },
       {
         label: "Subscribe",
-        summary: "Subscribe to vault logs, fill the gap, then deliver new deposits once each.",
+        summary:
+          "Subscribe to the logs of the token, fill the gap, then deliver each new transfer once.",
         exchange: {
           moves: [
             [0, "send", "Head? →", "latest"],
             [1.5, "receive", "← Head", "#104"],
-            [3, "send", "Subscribe →", "Deposit"],
+            [3, "send", "Subscribe →", "Transfer"],
             [4.5, "receive", "← Log feed", "ID 0x7"],
             [6, "send", "Backfill →", "#105–106"],
-            [7.5, "receive", "← Deposit", "#106 · 5n"],
+            [7.5, "receive", "← Transfer", "#106 · 5n"],
             [9, "skip", "Skip repeat", "#106 · 5n"],
             [10.3, "push", "← Live log", "#107 · 8n"],
           ],
@@ -438,7 +439,7 @@ export const guides = {
           ["Program", "`Ev.watch` reads the head and starts at the next block.", "Next block"],
           [
             "Node",
-            '`eth_subscribe("logs", …)` starts pushing deposits over WebSocket.',
+            '`eth_subscribe("logs", …)` starts pushing transfers over WebSocket.',
             'eth_subscribe("logs")',
           ],
           [
@@ -559,28 +560,26 @@ export const guides = {
     question: "Which block should the indexer read next?",
     paths: [
       {
-        label: "64 confirmations",
-        summary: "Save only deposits that are at least 64 blocks deep.",
+        label: "The past",
+        summary: "Save the deposits one range of blocks at a time, then one block at a time.",
         demo: {
-          api: "Ev.pages → store.save(page)",
+          api: "Ev.pages → save(page)",
           moves: [
-            ["store", "19_000_000n", "Cursor", "19000000"],
-            ["pack", ["19000067", "− 64"], "Through", "19000003"],
-            ["Node", "19000000…03", "Deposits", "2"],
-            ["store", "19000003 + 1", "Cursor", "19000004"],
+            ["store", "20_677_434n", "Cursor", "20677434"],
+            ["Node", "eth_getLogs", "Deposits", "47"],
+            ["store", "20777433 + 1", "Cursor", "20777434"],
           ],
         },
-        names: ["Cursor", "Depth", "Fetch", "Save"],
+        names: ["Cursor", "Fetch", "Save"],
         steps: [
           [
             "Program",
             "Start `Ev.pages` at `fromBlock` when nothing was saved, and after the last page otherwise.",
-            "Block 19,000,000",
+            "Block 20,677,434",
           ],
-          ["Program", "Stop each range at least 64 blocks behind the current head.", "Head − 64"],
           [
             "Node",
-            "Return the vault’s deposit logs and the hash of the range’s last block.",
+            "Return the vault’s deposit logs, over as many blocks as the node accepts, and the hash of the last one.",
             "Logs · hash",
           ],
           [
@@ -594,7 +593,7 @@ export const guides = {
         label: "Live reorg",
         summary: "Replace saved deposits when a different branch becomes canonical.",
         demo: {
-          api: "Ev.pages → replace deposits",
+          api: "Ev.pages → save(page)",
           moves: [
             ["fork", ["103", "104a", "104b"], "Tip", "104b"],
             ["select", ["103", "104a"], "Ancestor", "103"],
@@ -604,21 +603,13 @@ export const guides = {
         },
         names: ["Reorg", "Ancestor", "Trim", "Replace"],
         steps: [
-          [
-            "Chain",
-            "A short reorg replaces blocks the fast indexer already saved.",
-            "Blocks replaced",
-          ],
+          ["Chain", "A short reorg replaces blocks that were saved.", "Blocks replaced"],
           [
             "Program",
             "`Ev.pages` finds the common ancestor and starts again after it.",
             "Common ancestor",
           ],
-          [
-            "Program",
-            "Keep only deposits from blocks before `page.fromBlock`.",
-            "Trim old deposits",
-          ],
+          ["Program", "`save` deletes the deposits from `page.fromBlock` on.", "Trim old deposits"],
           ["Program", "Save the replacement events, and where the page ends.", "Save replacements"],
         ],
       },
@@ -626,7 +617,7 @@ export const guides = {
         label: "Restart",
         summary: "Go on after the last saved page that is still on the chain.",
         demo: {
-          api: "Ev.pages → after: store.ends",
+          api: "Ev.pages → after: ends",
           moves: [
             ["Node", "#20000000", "Hash", "0xbe…ef"],
             ["test", ["0xab…cd", "0xbe…ef"], "Next page", "19999999", true],
@@ -834,24 +825,24 @@ export const guides = {
     ],
   },
   "guides/ens-lookup": {
-    question: "How does the recipient field turn a name into an address?",
+    question: "How does the field turn a name into an account?",
     paths: [
       {
         label: "Mainnet",
         summary: "Resolve `vitalik.eth` through the ENS resolver on Ethereum.",
         demo: {
-          api: 'Ens.address("Vitalik.ETH")',
+          api: 'Ens.lookup("Vitalik.ETH")',
           moves: [
             ["decode", "Vitalik.ETH", "Name", "vitalik.eth"],
             ["Mainnet", "vitalik.eth", "Record", "0xd8dA…6045"],
-            ["decode", "0xd8dA…6045", "Found", "true"],
+            ["decode", "0xd8dA…6045", "Account", "vitalik.eth"],
           ],
         },
-        names: ["Name", "Resolve", "Address"],
+        names: ["Name", "Resolve", "Account"],
         steps: [
           [
             "Program",
-            "`Ens.address` normalises `Vitalik.ETH` to `vitalik.eth` locally.",
+            "`Ens.lookup` normalises `Vitalik.ETH` to `vitalik.eth` locally.",
             "vitalik.eth",
           ],
           [
@@ -861,8 +852,8 @@ export const guides = {
           ],
           [
             "Program",
-            "`recipient` unwraps `Option.some` and returns `{ found: true, address }`.",
-            "Address found",
+            "The account is that address, with the name that was typed.",
+            "Account found",
           ],
         ],
       },
@@ -870,12 +861,12 @@ export const guides = {
         label: "Gateway",
         summary: "Ask a gateway for an offchain record, then verify its answer onchain.",
         demo: {
-          api: 'Ens.address("jesse.base.eth")',
+          api: 'Ens.lookup("jesse.base.eth")',
           moves: [
             ["Node", "jesse.base.eth", "Lookup", "Offchain"],
             ["Gateway", "GET record", "Answer", "0xab…42"],
             ["Node", "verify 0xab…42", "Answer", "Verified"],
-            ["decode", "Verified", "Found", "true"],
+            ["decode", "Verified", "Account", "jesse.base.eth"],
           ],
         },
         names: ["Lookup", "Gateway", "Verify", "Address"],
@@ -906,11 +897,11 @@ export const guides = {
         label: "No record",
         summary: "Handle a name with no address record as an empty result.",
         demo: {
-          api: "Ens.address → Option.none()",
+          api: "Ens.lookup → Option.none()",
           moves: [
             ["Node", "addr(node)", "Record", "0x"],
             ["decode", "0x", "Option", "None"],
-            ["store", "None", "Found", "false"],
+            ["store", "None", "Shown", "No address"],
           ],
         },
         names: ["Empty", "Decode", "Return"],
@@ -918,14 +909,10 @@ export const guides = {
           ["Node", "The resolver returns an empty address record.", "Empty record"],
           [
             "Program",
-            "`Ens.address` succeeds with `Option.none()` rather than failing.",
+            "`Ens.lookup` succeeds with `Option.none()` rather than failing.",
             "Option.none()",
           ],
-          [
-            "Program",
-            "`recipient` returns `found: false` and “This name has no address”.",
-            "found: false",
-          ],
+          ["Program", "`profile` returns “This name has no address”.", "No address"],
         ],
       },
     ],

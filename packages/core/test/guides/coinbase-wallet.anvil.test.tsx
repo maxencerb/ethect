@@ -70,6 +70,14 @@ const installed = Effect.fnUntraced(function* (
        import { anvil } from "../../../src/chains.ts";
        export { mainnet } from "../../../src/chains.ts";
        export const base = Chain.make({ ...anvil, rpc: { http: [${JSON.stringify(httpUrl)}] } });`,
+      {},
+      // Each visit has a `Tx.Once` of its own, as a page that is loaded again has: two clicks of one
+      // page share an answer, and here the page before goes on.
+      (code) =>
+        code.replace(
+          "Tx.Once.page",
+          "Layer.provide(Layer.effect(Tx.Once)(Tx.Once.useSync((once) => ({ ...once }))), Tx.Once.page)",
+        ),
     );
     yield* Effect.addFinalizer(() => runtime.disposeEffect);
     return <Checkout />;
@@ -132,6 +140,7 @@ const reloaded = (yes: boolean) =>
       yield* page.click("Pay");
       yield* Deferred.await(asked);
     }).pipe(Effect.scoped);
+    yield* page.leave;
 
     yield* page.render(yield* visit);
     yield* page.shows(Address.checksum(alice));
