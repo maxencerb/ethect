@@ -11,6 +11,9 @@
  *                   have sent it. Its fields count when they have the hash. Its signatures are read
  * ```
  *
+ * Each nonce that was used left one log. When fewer are found, and none has the hash, nothing says that
+ * the Safe did not execute it: a node may have let go of its old logs, and give an empty list.
+ *
  * It says where its executions are counted from, for `Safe.status`: the block before the one that
  * executed it. For one that another took the place of, that is asked of the node, at older blocks:
  * a count of the logs would prove nothing when one of them is missing.
@@ -212,9 +215,16 @@ export const get: (
   }
   // what the queue said, when it did more than not have it
   if (Result.isFailure(queued) && queued.failure.reason._tag === "NotFound") {
+    const missing = now.nonce - counted(all, now);
+    if (missing > 0) {
+      return yield* new SafeQueueError({
+        reason: { _tag: "LogsMissing", executions: missing },
+        message: `The queue does not have ${safeTxHash}, and the Safe ${safe} may have executed it: this node does not have the logs of ${missing} of its ${now.nonce} executions. Do not propose the payment again before you asked a node that keeps them`,
+      });
+    }
     return yield* new SafeQueueError({
       reason: { _tag: "NotFound" },
-      message: `The queue does not have ${safeTxHash}, and the Safe ${safe} did not execute it, as far as the logs of the node say`,
+      message: `The queue does not have ${safeTxHash}, and the Safe ${safe} did not execute it`,
     });
   }
   return yield* Effect.fromResult(read);

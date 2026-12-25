@@ -2,7 +2,7 @@
 import { expect } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { encodeFunctionData, parseAbi } from "viem";
-import { type Address, type Hash, type Hex, Tx } from "../../src/index.ts";
+import { type Address, type Hash, type Hex, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
@@ -28,6 +28,21 @@ const failing = (_tag: "NotFound" | "Unavailable" = "NotFound") => {
   });
 };
 const empty = Effect.provide(failing());
+
+/** A node that gives an empty list for older logs, and does not say that it lost them. */
+const withoutLogsBefore = (first: bigint) =>
+  Effect.updateService(Transport.Transport, (inner) =>
+    Transport.Transport.of({
+      request: (method, params) =>
+        Effect.map(inner.request(method, params), (answer) =>
+          method === "eth_getLogs"
+            ? (answer as ReadonlyArray<{ readonly blockNumber: string }>).filter(
+                ({ blockNumber }) => BigInt(blockNumber) >= first,
+              )
+            : answer,
+        ),
+    }),
+  );
 
 const ran = (transaction: Safe.Transaction, options?: Parameters<typeof Safe.execute>[1]) =>
   Effect.flatMap(Safe.execute(transaction, options), (sent) => Tx.wait(sent));
@@ -233,6 +248,34 @@ anvil("The transaction of a hash", (it) => {
       const elsewhere = yield* Effect.flip(Safe.get(other, signed.safeTxHash).pipe(empty));
       expect(elsewhere).toMatchObject({ reason: { _tag: "NotFound" } });
     }).pipe(quickly, as(alice)),
+  );
+
+  it.effect("is never said to be nowhere by a node that does not have all the logs", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const all: Array<Safe.Transaction> = [];
+      for (const value of [1n, 2n, 3n]) {
+        const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(value)]));
+        yield* ran(signed);
+        yield* Anvil.mine(100);
+        all.push(signed);
+      }
+      const [first, , last] = all as [Safe.Transaction, Safe.Transaction, Safe.Transaction];
+      // the logs of the last execution only
+      const pruned = withoutLogsBefore(
+        yield* Eth.blockNumber().pipe(Effect.map((at) => at - 110n)),
+      );
+      const refused = yield* Effect.flip(Safe.get(safe, first.safeTxHash).pipe(pruned));
+      expect(refused).toMatchObject({
+        _tag: "SafeQueueError",
+        reason: { _tag: "LogsMissing", executions: 2 },
+      });
+      expect(refused.message).toContain("does not have the logs of 2 of its 3 executions");
+      expect(refused.message).toContain("Do not propose the payment again");
+      expect((yield* Safe.get(safe, last.safeTxHash).pipe(pruned)).fields).toEqual(last.fields);
+      const nowhere = Safe.get(safe, `0x${"ab".repeat(32)}` as Hash.Hash);
+      expect(yield* Effect.flip(nowhere)).toMatchObject({ reason: { _tag: "NotFound" } });
+    }).pipe(quickly, as(alice), empty),
   );
 
   it.effect("is not known when a contract made its fields", () =>
