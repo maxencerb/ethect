@@ -127,7 +127,9 @@ const WalletConnectLive = WalletConnect.layer({
 
 Whoever reads that directory can use the sessions: keep it out of your repository.
 
-The tabs of a browser share one store, and write to it one at a time. Two programs on Node have nothing
+The tabs of a browser share one store, and write to it one at a time. A record that this version of the
+package cannot read is left as it is: a tab with another version of your app may use it. The log says so,
+at debug level. Two programs on Node have nothing
 that keeps them apart: give each one a store of its own.
 
 :::caution[The store holds keys]

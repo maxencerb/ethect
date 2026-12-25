@@ -495,7 +495,7 @@ export const make = ({
         read !== undefined && read.expiry * 1000 > now && read.relay === (yield* relay.id);
       if (!isGood || open.has(topic)) {
         yield* Scope.close(holding, Exit.void);
-        return isGood ? undefined : yield* codes.remove(topic);
+        return isGood || read === undefined ? undefined : yield* codes.remove(topic);
       }
       const room = { topic, key: read.key };
       const { proposal, yes } = read;

@@ -491,6 +491,28 @@ describe("an answer", () => {
   );
 });
 
+describe("a wallet of an earlier version, next to a newer one", () => {
+  it.effect("asks nobody again of a request the other one has written down", () =>
+    Effect.gen(function* () {
+      const { app, close, relay, store, wallet } = yield* Phone.reached();
+      yield* Effect.forkChild(yield* app.ask("eth_sendTransaction", [{ to: bob }]));
+      yield* Phone.next(wallet.requests);
+      const [name] = (yield* store.keys).filter((key) => key.includes("/request/"));
+      yield* close;
+      // it may be done: this version cannot read it
+      const newer = JSON.stringify({ version: 2 });
+      yield* store.set(name!, newer);
+      yield* store.set(`walletconnect/wallet/code/${"0a".repeat(32)}`, newer);
+      const again = yield* Phone.open(relay, store);
+      const asked = yield* Effect.forkChild(Phone.next(again.requests));
+      yield* settled;
+      assert.isUndefined(asked.pollUnsafe());
+      assert.strictEqual(yield* store.get(name!), newer);
+      assert.strictEqual(yield* store.get(`walletconnect/wallet/code/${"0a".repeat(32)}`), newer);
+    }),
+  );
+});
+
 describe("an answer that waits for another tab", () => {
   /** A request whose lock another tab has. */
   const held = Effect.gen(function* () {

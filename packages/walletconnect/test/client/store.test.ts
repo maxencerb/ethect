@@ -571,13 +571,53 @@ describe("a store", () => {
     }),
   );
 
+  describe("written by another version of the app, in another tab", () => {
+    const newer = JSON.stringify({ version: 2, key: "aa", expiry: 700_000 });
+
+    it.effect("keeps what this one cannot read, and this one starts without it", () =>
+      Effect.gen(function* () {
+        const { first, kept, relay, session } = yield* visited;
+        yield* first.close;
+        const names = ["session", "leaving", "code"].map(
+          (folder, index) => `walletconnect/app/${folder}/${`0${index}`.repeat(32)}`,
+        );
+        for (const name of names) yield* Effect.orDie(kept.set(name, newer));
+        const { service } = yield* page(relay, kept);
+        assert.deepStrictEqual(
+          (yield* service.sessions).map(({ topic }) => topic),
+          [session.topic],
+        );
+        yield* settled;
+        for (const name of names) {
+          assert.strictEqual(yield* Effect.orDie(kept.get(name)), newer, name);
+        }
+      }),
+    );
+
+    it.effect("a session this one has goes on here, and is not written over", () =>
+      Effect.gen(function* () {
+        const { first, kept, session, wallet } = yield* visited;
+        const name = `walletconnect/app/session/${session.topic}`;
+        yield* Effect.orDie(kept.set(name, newer));
+        yield* wallet.event("chainChanged", 8453, "eip155:8453");
+        yield* settled;
+        assert.strictEqual(yield* Effect.orDie(kept.get(name)), newer);
+        assert.deepStrictEqual(yield* first.service.sessions, [session]);
+        assert.strictEqual(
+          yield* Effect.orDie(requested(session, { method: "eth_chainId" })),
+          "0x2105",
+        );
+      }),
+    );
+  });
+
   it.effect("with records nobody can read is one without them", () =>
     Effect.gen(function* () {
       const { first, kept, relay, session } = yield* visited;
       yield* first.close;
       const name = `walletconnect/app/session/${session.topic}`;
       yield* Effect.orDie(kept.set("walletconnect/app/session/00", "{"));
-      yield* Effect.orDie(kept.set("walletconnect/app/session/01", "{}"));
+      yield* Effect.orDie(kept.set("walletconnect/app/session/01", "1"));
       yield* Effect.orDie(kept.set("other", "1"));
       const { service } = yield* page(relay, kept);
       assert.deepStrictEqual(

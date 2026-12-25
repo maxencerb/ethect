@@ -256,11 +256,13 @@ export const make = <A extends Kept>(options: {
       yield* become(session, before, after);
       // What is written is the record as it is by then: of two changes, the last one stays. One
       // that is no longer there was removed by another tab: written again, it would come back. What
-      // another tab heard, and this one did not, is not written over.
+      // another tab heard, and this one did not, is not written over, nor what a tab of another
+      // version wrote: this one goes on with what it knows.
       const write = Effect.gen(function* () {
         const there = yield* records.get(session.topic);
         const now = recordOf(session);
-        if (there === undefined || now === undefined) return there !== undefined;
+        if (there === undefined) return yield* records.isForeign(session.topic);
+        if (now === undefined) return true;
         const all = options.joined?.(there, now) ?? now;
         if (all !== now) yield* become(session, now, all);
         yield* records.set(session.topic, all);
@@ -440,7 +442,8 @@ export const make = <A extends Kept>(options: {
           const now = yield* Clock.currentTimeMillis;
           for (const topic of yield* leaving.names) {
             const left = yield* leaving.get(topic);
-            if (left === undefined || left.until <= now) yield* leaving.remove(topic);
+            if (left === undefined) continue;
+            if (left.until <= now) yield* leaving.remove(topic);
             else yield* farewell({ topic, key: left.key });
           }
         }),

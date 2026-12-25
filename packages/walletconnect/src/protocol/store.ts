@@ -26,6 +26,7 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { Effect, Option, Schema } from "effect";
 import { type KeyValueStore, KeyValueStoreError } from "effect/persistence/KeyValueStore";
 import { WalletConnectError } from "./errors.ts";
+import * as Read from "./read.ts";
 
 /** A key: text in a store, and `Redacted` as soon as it is read. */
 export const Key = Schema.RedactedFromValue(Schema.Uint8ArrayFromHex, { label: "key" });
@@ -43,9 +44,12 @@ export interface Collection<A> {
   /** The names of the records there are. */
   readonly names: Effect.Effect<ReadonlyArray<string>, WalletConnectError>;
   /**
-   * A record, or `undefined` when there is none. One that does not read is removed: it has a key.
+   * A record, or `undefined` when there is none, or none that reads. What is no record at all is
+   * removed. One that another version of this package may have written is left as it is.
    */
   readonly get: (name: string) => Effect.Effect<A | undefined, WalletConnectError>;
+  /** Whether there is a record that this version cannot read: a tab of another one may be at it. */
+  readonly isForeign: (name: string) => Effect.Effect<boolean, WalletConnectError>;
   readonly set: (name: string, record: A) => Effect.Effect<void, WalletConnectError>;
   readonly remove: (name: string) => Effect.Effect<void, WalletConnectError>;
 }
@@ -77,7 +81,13 @@ export const collection = <A>(
   const json = Schema.fromJsonString(schema);
   const decode = Schema.decodeUnknownOption(json);
   const encode = Schema.encodeSync(json);
+  const read = (name: string) => Effect.mapError(store.get(folder + name), failed("read"));
   const remove = (name: string) => Effect.mapError(store.remove(folder + name), failed("write"));
+  /** Text that does not decode, and is a record all the same: an object. */
+  const isOther = (text: string) => {
+    const json = Read.json(text);
+    return typeof json === "object" && json !== null;
+  };
   return {
     lockOf: (name) => folder + name,
     names: store.keys.pipe(
@@ -87,15 +97,25 @@ export const collection = <A>(
       Effect.mapError(failed("list")),
     ),
     get: (name) =>
-      store.get(folder + name).pipe(
-        Effect.mapError(failed("read")),
-        Effect.flatMap((text) => {
-          if (text === undefined) return Effect.succeed(undefined);
-          return Option.match(decode(text), {
-            onNone: () => Effect.as(remove(name), undefined),
-            onSome: Effect.succeed,
-          });
-        }),
+      Effect.flatMap(read(name), (text) => {
+        if (text === undefined) return Effect.succeed(undefined);
+        return Option.match(decode(text), {
+          onNone: () =>
+            Effect.as(
+              isOther(text)
+                ? Effect.logDebug(
+                    `Left as it is: ${folder}${name} does not read. Another version of the app may have written it`,
+                  )
+                : remove(name),
+              undefined,
+            ),
+          onSome: Effect.succeed,
+        });
+      }),
+    isForeign: (name) =>
+      Effect.map(
+        read(name),
+        (text) => text !== undefined && isOther(text) && Option.isNone(decode(text)),
       ),
     set: (name, record) =>
       Effect.mapError(store.set(folder + name, encode(record)), failed("write")),
