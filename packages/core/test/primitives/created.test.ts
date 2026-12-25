@@ -1,7 +1,10 @@
+import { createECDH } from "node:crypto";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { getCreate2Address, getCreateAddress, keccak256 } from "viem";
 import { Address, Hash, Hex } from "../../src/index.ts";
+import { accounts } from "../crypto/keys.ts";
 
 const zeros = `0x${"00".repeat(32)}` as const;
 const Nonce = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }));
@@ -44,6 +47,38 @@ describe("Address.fromCreate", () => {
       const error = yield* Effect.flip(Address.fromCreate({ from: short, nonce: 0 }));
       assert.strictEqual(error.reason._tag, "Length");
       assert.strictEqual(error.message, "An address has 40 characters after 0x, and 0x1234 has 4");
+    }),
+  );
+});
+
+describe("Address.fromPublicKey", () => {
+  it.effect.each(accounts.slice(0, 3))("is the address of the key, as viem says", ({ viem }) =>
+    Effect.gen(function* () {
+      assert.strictEqual<string>(
+        yield* Address.fromPublicKey(viem.publicKey),
+        viem.address.toLowerCase(),
+      );
+    }),
+  );
+
+  it.effect("refuses what is no uncompressed key of secp256k1", () =>
+    Effect.gen(function* () {
+      const [, , { viem }] = accounts as [unknown, unknown, (typeof accounts)[number]];
+      const { publicKey } = viem;
+      const p256 = createECDH("prime256v1");
+      const cases: ReadonlyArray<readonly [publicKey: Hex.Hex, says: string]> = [
+        [Hex.fromBytes(secp256k1.getPublicKey(accounts[2]!.key, true)), "a compressed one"],
+        // with no `04` before it, as some libraries write it
+        [Hex.slice(publicKey, 1), "65 bytes of 0x-prefixed hex that start with 04"],
+        [`0x05${publicKey.slice(4)}`, "that start with 04"],
+        ["0xzz", "got 0xzz"],
+        // a KMS asked for the wrong curve
+        [Hex.fromBytes(Uint8Array.from(p256.generateKeys())), "of another curve"],
+        [Hex.concat(Hex.slice(publicKey, 0, 64), "0x00"), "it was changed"],
+        [`0x04${"ff".repeat(64)}`, "no point of secp256k1"],
+      ];
+      for (const [given, says] of cases)
+        assert.include((yield* Effect.flip(Address.fromPublicKey(given))).message, says);
     }),
   );
 });

@@ -274,6 +274,7 @@ is no second client: a smart account is a signer, so what sends is `Tx.send`. Th
 | `keccak256(hex)` | [`Hash.keccak256Hex(hex)`](/reference/primitives/hash/#keccak256hex) | |
 | `keccak256(bytes)` | [`Hash.keccak256(bytes)`](/reference/primitives/hash/#keccak256) | |
 | `keccak256(toBytes(text))` | [`Hash.keccak256Utf8(text)`](/reference/primitives/hash/#keccak256utf8) | |
+| `publicKeyToAddress(publicKey)` | [`Address.fromPublicKey(publicKey)`](/reference/primitives/address/#frompublickey) | A key of another curve fails |
 | `stringToHex`, `hexToString` | [`Hex.fromUtf8`](/reference/primitives/hex/#fromutf8), [`Hex.toUtf8`](/reference/primitives/hex/#toutf8) | Bytes that are not valid UTF-8 fail. viem replaces them |
 | `toBytes(hex)`, `bytesToHex` | [`Hex.toBytes`](/reference/primitives/hex/#tobytes), [`Hex.fromBytes`](/reference/primitives/hex/#frombytes) | |
 | `pad(hex, { size: 32 })`, with `dir: "right"` | [`Hex.padStart(hex, 32)`, `Hex.padEnd(hex, 32)`](/reference/primitives/hex/#padstart-and-padend) | A longer value is left as it is. viem throws |
