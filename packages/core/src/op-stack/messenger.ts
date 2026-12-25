@@ -26,13 +26,13 @@ export interface Retry {
 /** Whether a message was run and succeeded, by its hash. */
 export const successfulMessages = Fn.view<[messageHash: _]>()("successfulMessages", {
   inputs: [bytes32],
-  output: bool,
+  outputs: bool,
 });
 
 /** Whether a message was run and failed, once at least: it stays true after a retry that worked. */
 export const failedMessages = Fn.view<[messageHash: _]>()("failedMessages", {
   inputs: [bytes32],
-  output: bool,
+  outputs: bool,
 });
 
 /** A message failed, and is kept. The transaction it is in succeeds. */

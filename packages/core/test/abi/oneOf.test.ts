@@ -65,7 +65,7 @@ describe("Abi.oneOf", () => {
     Effect.gen(function* () {
       assert.strictEqual(yield* Abi.encode(text, "USDC"), USDC);
       assert.strictEqual(layoutOf(text).signature, "string");
-      const symbol = Fn.view()("symbol", { inputs: [text], output: text });
+      const symbol = Fn.view("symbol", { inputs: [text], outputs: text });
       assert.strictEqual(symbol.signature, "symbol(string)");
       // a value is written as the first type, whatever it looks like: 32 bytes as a string
       assert.strictEqual(

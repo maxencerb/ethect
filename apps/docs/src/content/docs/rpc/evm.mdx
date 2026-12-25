@@ -6,9 +6,8 @@ description: The evm namespace. The names Ganache gave to driving a test node, a
 The `evm_` namespace: the names Ganache gave to driving a test node, as anvil serves them. All
 but [`mine`](#mine) are an [`Anvil`](/rpc/anvil/) method under another name.
 
-```ts {8,9,11}
+```ts {7-8,10}
 import { Effect } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { Transport } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Eth, Evm } from "@ethect/core/rpc";
@@ -24,7 +23,6 @@ const program = Effect.gen(function* () {
 
 const result = await program.pipe(
   Effect.provide(Transport.layer(anvil)),
-  Effect.provide(FetchHttpClient.layer),
   Effect.runPromise,
 );
 // { mined: 3n, reverted: 0n }

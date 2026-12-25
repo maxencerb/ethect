@@ -16,13 +16,11 @@ an account on a chain.
 
 ## Usage
 
-```ts {8}
-import { Config, Effect, Layer } from "effect";
+```ts {6}
+import { Effect } from "effect";
 import { Signer } from "@ethect/core";
 
-const Script = Layer.unwrap(
-  Effect.map(Config.Redacted("PRIVATE_KEY"), Signer.privateKey),
-);
+const Script = Signer.privateKeyFromEnv("PRIVATE_KEY");
 
 const held = Signer.accounts.pipe(Effect.provide(Script));
 // Effect<ReadonlyArray<Address.Address>,
