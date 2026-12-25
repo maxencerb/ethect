@@ -1,6 +1,6 @@
 ---
 title: Example apps
-description: Thirteen whole apps to run on your machine and copy. Ten pages, in React or with no framework, two programs for a server and a script, each with its tests on a local chain.
+description: Fourteen whole apps to run on your machine and copy. Eleven pages, in React, with effect/ui or with no framework, two programs for a server and a script, each with its tests on a local chain.
 ---
 
 Whole apps, to run on your machine and copy. One command starts a local chain, its contracts, test
@@ -18,6 +18,7 @@ the local chain.
 | App | What it is | Shows |
 | --- | --- | --- |
 | [`weth`](https://github.com/maxencerb/ethect/tree/main/examples/weth) | Wrap and unwrap ether. One page, no framework | the smallest setup, ether in a call, a balance that follows the chain |
+| [`pay`](https://github.com/maxencerb/ethect/tree/main/examples/pay) | Pay somebody in USDC. `effect/ui`, the interface library of Effect | a page that is a layer over the chain and the wallets, the steps of a payment, a form, tests with no browser |
 | [`morpho-deposit`](https://github.com/maxencerb/ethect/tree/main/examples/morpho-deposit) | Deposit in a Morpho vault, and withdraw. React | a batch, or an approval and a deposit, a rate read from the chain, a reload in the middle of a transaction |
 | [`swap`](https://github.com/maxencerb/ethect/tree/main/examples/swap) | Swap tokens on Uniswap. React | twenty quotes in one request, a warning when the swap moves the price, a slippage |
 | [`connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) | Connect every kind of wallet. React | extensions, a phone, a passkey, the app around the page, one list and one dialog |
@@ -41,7 +42,7 @@ Copy the folder, then:
    `contracts/` of an app are for that chain too.
 3. In `tsconfig.json`, replace `extends` by the options of `examples/tsconfig.json`, without
    its `paths`.
-4. In `src/ethect.ts`, name your chain. Give your node to the build as `VITE_RPC_URL`.
+4. In `src/ethect.ts`, or `src/main.ts` of `pay`, name your chain. Give your node to the build as `VITE_RPC_URL`.
 
 What is in `src/` runs as it is.
 
