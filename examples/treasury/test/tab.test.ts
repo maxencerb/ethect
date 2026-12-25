@@ -134,12 +134,11 @@ describe.runIf(process.env["NIGHT"]).concurrent("in a tab, at night", () => {
     // The page gives a payment that the node does not know two minutes. They go by at each look.
     await app.page.clock.install();
     await app.page.goto("/");
-    let now = Date.now();
     await expect(async () => {
       await app.mine();
-      await app.page.clock.setSystemTime((now += 120_000));
+      await app.page.clock.fastForward("02:00");
       await expect(status(app)).not.toContainText("Waiting", { timeout: 1_000 });
-    }).toPass({ timeout: 120_000 });
+    }).toPass({ timeout: 60_000 });
     await expect(status(app)).toContainText("this page does not know what it did");
     await app.page.getByRole("button", { name: "They are there" }).click();
     await expect(status(app)).toContainText("1 of 2 payments made, 1 left");
