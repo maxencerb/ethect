@@ -326,10 +326,10 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   override get message(): string {
     const { reason } = this;
     if (reason._tag === "Unanswered") {
-      const said = quoted(this.cause);
+      // for whoever is at the wallet, who has one thing to do. `cause` says why
       return this.pending === undefined
-        ? `The wallet did not say whether it sent this${said}. Look at its activity before you try again`
-        : `Nobody said how ${sentAs(this.pending)} ended${said}. It may be in a block: wait for \`pending\` again before you send again`;
+        ? "The wallet did not say whether it sent this: look at its activity before you try again"
+        : `Nobody said how ${sentAs(this.pending)} ended${quoted(this.cause)}. It may be in a block: wait for \`pending\` again before you send again`;
     }
     const why = lostBecause(this);
     if (reason._tag === "UnknownTransaction" && reason.nonce !== undefined) {

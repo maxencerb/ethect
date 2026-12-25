@@ -11,7 +11,7 @@ script or a bot with a key of its own, on a chain with fast blocks.
 
 ## Usage
 
-```ts title="pay.ts" {21}
+```ts title="pay.ts"
 import { Effect, Layer } from "effect";
 import { Address, Amount, Signer, Transport, Tx } from "@ethect/core";
 import { base } from "@ethect/core/chains";
@@ -43,7 +43,7 @@ send goes the usual way, and only the debug log says so.
 
 For one send, pipe it after the verb, or give the key:
 
-```ts {5,8}
+```ts
 import { type Address, Tx } from "@ethect/core";
 
 const pay = (to: Address.Address, value: bigint) =>
@@ -151,7 +151,7 @@ one send of a program.
 Submit first, then limit the wait. Your program has the `pending` whatever happens, and can wait for it
 again:
 
-```ts {7-8}
+```ts
 import { Effect } from "effect";
 import { type Call, Tx } from "@ethect/core";
 

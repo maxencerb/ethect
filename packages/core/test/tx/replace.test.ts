@@ -6,6 +6,7 @@ import { type Hex, Signer, Transport, Tx } from "../../src/index.ts";
 import * as Lookout from "../../src/internal/lookout.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
+import { isNight } from "../harness/night.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import type { Market } from "../../src/signer/local/fees.ts";
 import { higher, lowest, raise } from "../../src/tx/replace/raise.ts";
@@ -42,7 +43,7 @@ const on = <A, E>(
 const elsewhere = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.updateService(effect, Transport.Transport, (transport) => ({ ...transport }));
 
-describe("Tx.cancel: the payment never goes out again", () => {
+describe("Tx.cancel: the payment never goes out again", { concurrent: true }, () => {
   it.effect("the node forgets the cancellation: the next send sends that one again", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -115,7 +116,7 @@ describe("Tx.cancel: the payment never goes out again", () => {
   );
 });
 
-describe("Tx.speedUp and Tx.cancel: an answer that is lost", () => {
+describe("Tx.speedUp and Tx.cancel: an answer that is lost", { concurrent: true }, () => {
   it.effect.each([
     ["speedUp", Tx.speedUp],
     ["cancel", Tx.cancel],
@@ -143,7 +144,7 @@ describe("Tx.speedUp and Tx.cancel: an answer that is lost", () => {
   );
 });
 
-describe("Tx.speedUp: a payment that is over", () => {
+describe("Tx.speedUp: a payment that is over", { concurrent: true }, () => {
   it.effect("lost, and another payment has its nonce: that one is left alone", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -226,7 +227,7 @@ describe("Tx.speedUp: a payment that is over", () => {
   );
 });
 
-describe("a nonce has one send at a time", () => {
+describe("a nonce has one send at a time", { concurrent: true }, () => {
   /** A payment of 7 at nonce 0 that a wait said is lost, which the node has forgotten. */
   const lost = Effect.fnUntraced(function* (node: ReturnType<typeof pool>) {
     const first = yield* send(set, 7n);
@@ -446,7 +447,7 @@ describe("a nonce has one send at a time", () => {
   );
 });
 
-describe("a wait that does not know of a raise", () => {
+describe("a wait that does not know of a raise", { concurrent: true }, () => {
   const paid = (node: ReturnType<typeof Ledger.make>) => node.chain().map(({ value }) => value);
 
   /** Seconds go by, with a block every so often. */
@@ -668,9 +669,12 @@ describe("a wait that does not know of a raise", () => {
   );
 
   it.effect("pressed again around the time the first is lost, and refused: paid once", () =>
-    // the wait ends after two minutes and a few heads: the press comes at each second around that
+    // The wait ends after 145 seconds, or two minutes after a press that the node heard of. By day,
+    // the seconds on both sides of each change from one to the other, and of the end.
     Effect.forEach(
-      Array.from({ length: 60 }, (_, index) => 120 + index),
+      isNight
+        ? Array.from({ length: 60 }, (_, index) => 120 + index)
+        : [120, 121, 122, 130, 131, 133, 134, 142, 143, 144, 145, 146, 147, 160],
       (press) =>
         onLedger((node) =>
           Effect.gen(function* () {
@@ -745,7 +749,7 @@ describe("a wait that does not know of a raise", () => {
   );
 });
 
-describe("a raise that is refused after a reload", () => {
+describe("a raise that is refused after a reload", { concurrent: true }, () => {
   it.effect.each([
     ["serial", Signer.Nonces.serial],
     ["pipelined", Signer.Nonces.pipelined({ inFlight: 4, gap: "fill" })],
@@ -777,7 +781,7 @@ describe("a raise that is refused after a reload", () => {
   );
 });
 
-describe("Tx.speedUp and Tx.cancel, cut short or too late", () => {
+describe("Tx.speedUp and Tx.cancel, cut short or too late", { concurrent: true }, () => {
   const more = { maxFeePerGas: 2n * 10n ** 12n, maxPriorityFeePerGas: 2n * 10n ** 11n };
 
   it.effect("a cancellation cut short: the payment does not come back, and it goes again", () =>
@@ -923,7 +927,7 @@ describe("Tx.speedUp and Tx.cancel, cut short or too late", () => {
   );
 });
 
-describe("Tx.speedUp and Tx.cancel of a list", () => {
+describe("Tx.speedUp and Tx.cancel of a list", { concurrent: true }, () => {
   it.effect("stopped half way: what was replaced is in the failure, and no call is left", () =>
     on((node) =>
       Effect.gen(function* () {
@@ -974,7 +978,7 @@ describe("Tx.speedUp and Tx.cancel of a list", () => {
   );
 });
 
-describe("Tx.speedUp and Tx.cancel: who can", () => {
+describe("Tx.speedUp and Tx.cancel: who can", { concurrent: true }, () => {
   const whole: Tx.Transactions = {
     _tag: "Transactions",
     hashes: [`0x${"aa".repeat(32)}`],
@@ -1108,7 +1112,7 @@ describe("Tx.speedUp and Tx.cancel: who can", () => {
   );
 });
 
-describe("on Besu, which counts the base fee in what is paid", () => {
+describe("on Besu, which counts the base fee in what is paid", { concurrent: true }, () => {
   const gwei = 10n ** 9n;
   const paid = { fields: { gas: 21_000n, maxFeePerGas: 60n * gwei, maxPriorityFeePerGas: gwei } };
 
@@ -1172,7 +1176,7 @@ describe("on Besu, which counts the base fee in what is paid", () => {
   );
 });
 
-describe("the fees of a replacement", () => {
+describe("the fees of a replacement", { concurrent: true }, () => {
   const gwei = 10n ** 9n;
 
   /** What each client asks of a replacement: its source, read in December 2026. */

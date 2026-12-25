@@ -33,6 +33,7 @@ const atOnce = Tx.send(calls);
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Tx.send(calls, options?)`](/reference/tx/send/) | function | All of it: `plan`, then `submit` and `wait` for each signature. One call gives a receipt, several give the receipts in order. |
+| [`Tx.sendOnce(calls, { key })`](/reference/tx/send-once/) | function | `Tx.send`, once under a key of a store: a double click, a reload or a crash asks for no second signature. |
 | [`Tx.plan(calls, options?)`](/reference/tx/plan/) | function | How many signatures the calls take, and what is in each. Asks nothing of the user. |
 | [`Tx.submit(step, options?)`](/reference/tx/submit/) | function | One step, or calls that make one: what the signer is asked at once. Hands it to the network and does not wait. |
 | [`Tx.wait(pending, options?)`](/reference/tx/wait/) | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
@@ -76,6 +77,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
 | [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `limit` and the `fees` of `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
+| [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key`, for `sendOnce`. |
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
 | [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |

@@ -10,7 +10,7 @@ when it is not. It waits for nothing, and fails if the transaction reverted.
 
 ## Usage
 
-```ts title="status.ts" {7}
+```ts title="status.ts"
 import { Effect, Option } from "effect";
 import { type Hash, Tx } from "@ethect/core";
 
@@ -48,7 +48,7 @@ stands, a request handler, a check before something is sent again.
 `errors` gives the custom errors to read the reason of a revert with, as for `Tx.wait`: the
 classes of a contract, or what [`Err.of(calls)`](/reference/err/of/) gives for the calls.
 
-```ts {7-10}
+```ts
 import { Effect, Option } from "effect";
 import { type Hash, Tx } from "@ethect/core";
 import { Token } from "./token";
@@ -97,7 +97,7 @@ transaction that succeeded, and a revert is a failure, with why.
 `Tx.receipt` takes one hash. For what [`Tx.submit`](/reference/tx/submit/) gave, ask for each
 hash: the answers come in the order of the calls.
 
-```ts {9-11}
+```ts
 import { Effect, Option } from "effect";
 import { Tx } from "@ethect/core";
 
@@ -135,8 +135,6 @@ the `reason` of a `TxReverted`. The type of the options is `Tx.ReceiptOptions`.
 
 ## Behavior
 
-- **It is one request.** `eth_getTransactionReceipt`, and nothing else: no head is read,
-  nothing is subscribed to, nothing is polled.
 - **None is not a failure.** A transaction in the pool, one that was dropped, one that was
   replaced and a hash that was never sent all have no receipt, and the node says nothing more.
   [`Tx.wait`](/reference/tx/wait/) tells them apart, by watching.

@@ -35,9 +35,10 @@
  * each failure holds the receipts of all that is in a block
  * ```
  */
-import { Clock, Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
+import { Deferred, Effect, Fiber, Option, Result, Stream, Struct } from "effect";
 import * as Block from "../chain/Block.ts";
 import type { Constructors } from "../internal/calls.ts";
+import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -52,7 +53,7 @@ import { nonceAt } from "./nonceAt.ts";
 import { Options as Set } from "./options.ts";
 import type { Handle, Pending, Transactions, WaitOptions } from "./Tx.ts";
 import { type Ended, follow } from "./wait/follow.ts";
-import { placeOf } from "./wait/proof.ts";
+import { isLongPast, placeOf } from "./wait/proof.ts";
 import { succeeded } from "./wait/reason.ts";
 import { isSure, REPLACED, seen, type Sign, TOPMOST, UNNAMED, UNSAID } from "./wait/signs.ts";
 import { first as firstOf, ticks } from "./wait/ticks.ts";
@@ -185,7 +186,7 @@ const heard = Effect.fnUntraced(function* (
   SignerError | TxLost | Transport.Error,
   Transport.Transport
 > {
-  const now = yield* Clock.currentTimeMillis;
+  const now = yield* Now.now;
   const notSaid = (why: SignerError | Transport.Error) => {
     const unsaid = seen(before.unsaid, now);
     return isSure(unsaid, now, UNSAID)
@@ -199,7 +200,10 @@ const heard = Effect.fnUntraced(function* (
     const { replacedBy: by } = status;
     const said = before.replaced?.by === by ? before.replaced : undefined;
     const replaced: Replaced = { by, sign: seen(said?.sign, now) };
-    if (!isSure(replaced.sign, now, REPLACED)) return [{ replaced }, []];
+    if (!isSure(replaced.sign, now, REPLACED)) {
+      const isOver = by !== undefined && !said && (yield* isLongPast(by, confirmations));
+      return isOver ? [{}, [status]] : [{ replaced }, []];
+    }
     if (by === undefined) return [{}, [status]];
     const found = yield* Effect.result(placeOf(by, confirmations));
     if (Result.isFailure(found)) return yield* notSaid(found.failure);

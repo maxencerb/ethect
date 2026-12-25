@@ -161,6 +161,9 @@ const isUnsent = (error: Method.Error): boolean => {
   }
 };
 
+/** What a wallet could not do, when nothing it answered says that it sent nothing. */
+const SAY = "say whether it sent this";
+
 const maybeSent = (cause: SignerError) =>
   new TxLost({ reason: { _tag: "Unanswered" }, receipts: [], cause });
 
@@ -178,8 +181,7 @@ const afterAsking =
       const words = revert.data === undefined && error._tag === "RpcError" && { cause: error };
       return new Reverted({ ...revert, ...words });
     }
-    const said = failure(what)(error);
-    return isUnsent(error) ? said : maybeSent(said);
+    return isUnsent(error) ? failure(what)(error) : maybeSent(failure(SAY)(error));
   };
 
 /** The same for a batch, which has rows of its own, and a handle to ask the wallet about. */

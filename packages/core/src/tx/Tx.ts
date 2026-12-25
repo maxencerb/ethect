@@ -67,6 +67,7 @@ export { plan } from "./plan.ts";
 export { preview } from "./simulate/preview.ts";
 export { receipt } from "./receipt.ts";
 export { cancel, speedUp } from "./replace.ts";
+export { sendOnce } from "./once.ts";
 export { send } from "./send.ts";
 export { fromSigned } from "./signed.ts";
 export { simulate } from "./simulate/simulate.ts";
@@ -236,6 +237,12 @@ export interface SendOptions extends PlanOptions, Omit<SubmitOptions, "id"> {
    * answers at once. So it does for `0`, where a program said `Tx.sync()` around this send.
    */
   readonly sync?: Duration.Input;
+}
+
+/** The options of a send, but for `sync`: what was sent is written before it is waited for. */
+export interface SendOnceOptions extends Omit<SendOptions, "sync"> {
+  /** What the payment is called in the store: an invoice, an order. One key is one payment. */
+  readonly key: string;
 }
 
 /**

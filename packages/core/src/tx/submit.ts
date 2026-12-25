@@ -57,7 +57,7 @@ const notAsOne = (batch: PlanOptions["batch"]) =>
   });
 
 /** The one step the calls make together. A signer that would take several signatures cannot. */
-const together = Effect.fnUntraced(function* (input: Input, options: SubmitCallsOptions) {
+export const together = Effect.fnUntraced(function* (input: Input, options: SubmitCallsOptions) {
   const [step, ...more] = yield* plan(input, options);
   if (more.length > 0) {
     const deploys = [step!, ...more].some(({ calls }) => calls.some(creates));
