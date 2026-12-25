@@ -33,7 +33,8 @@
  * the request: another tab may have paid, and be closed.
  *
  * Two tabs of a wallet both show a request. A lock keeps one out while the other does the work, and
- * the store says to the second one that it is done.
+ * the store says to the second one that it is done. It waits for that until the request is over. A
+ * page that may have no locks asks the store alone.
  */
 import {
   Cause,
@@ -79,8 +80,10 @@ interface Live {
   readonly over: Deferred.Deferred<void>;
   /** How long its text is. */
   readonly size: number;
-  /** Whether somebody here is at it. */
+  /** Whether somebody here answers it, or waits for another tab that does. */
   taken: boolean;
+  /** Whether it is answered here, under its lock: that goes on to its end, whatever closes. */
+  begun: boolean;
 }
 
 /** How many requests of a session may wait: a person looks at one at a time. */
@@ -390,13 +393,17 @@ export const make = ({
         return Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
             const ended = yield* Effect.gen(function* () {
-              // another tab may be at it, for as long as its person takes
-              yield* restore(alone(lockOf(live.name)));
+              // another tab may be at it, for longer than anybody waits for the answer
+              const over = Effect.as(Deferred.await(live.over), false);
+              const isAlone = yield* restore(Effect.raceFirst(alone(lockOf(live.name)), over));
+              if (Deferred.isDoneUnsafe(live.over)) return undefined;
+              live.begun = true;
               const left = yield* Effect.result(isLeft(live));
               if (Result.isSuccess(left)) {
                 if (left.success) return yield* answering(restore);
-                // the tab that was at it may have been closed before it told the app
-                yield* resuming(live.session, live.name);
+                // The tab that was at it may have been closed before it told the app. Without a lock
+                // nobody knows: it may be at it still.
+                if (isAlone) yield* resuming(live.session, live.name);
                 return undefined;
               }
               yield* Effect.logWarning(left.failure.message, left.failure);
@@ -417,7 +424,7 @@ export const make = ({
         ).pipe(
           // given up before it was begun: it still waits, unless what ended it found it taken
           Effect.onInterrupt(() => {
-            live.taken = false;
+            live.taken = live.begun = false;
             return Effect.flatMap(
               Effect.orElseSucceed(isLeft(live), () => true),
               (isLeft) => (isLeft ? Effect.void : close(live)),
@@ -432,11 +439,11 @@ export const make = ({
       yield* Effect.sleep(Math.max(0, time * 1000 - (yield* Clock.currentTimeMillis)));
     });
 
-    /** Closes a request at its time. One that somebody is at is answered, though late. */
+    /** Closes a request at its time. One that is begun is answered, though late. */
     const timing = (live: Live) =>
       Effect.gen(function* () {
         yield* until(live.record.expiry);
-        if (!live.taken) yield* close(live);
+        if (!live.begun) yield* close(live);
       }).pipe(Effect.raceFirst(Deferred.await(live.over)), Effect.forkIn(live.session.scope));
 
     /**
@@ -468,7 +475,16 @@ export const make = ({
         reject: Effect.suspend(() => Effect.asVoid(once(live, () => saidNo(live)))),
         over: Deferred.await(over),
       };
-      const live: Live = { name, session, record, request, over, size, taken: false };
+      const live: Live = {
+        name,
+        session,
+        record,
+        request,
+        over,
+        size,
+        taken: false,
+        begun: false,
+      };
       lives.set(name, live);
       yield* waiting.add(request);
       yield* timing(live);
@@ -643,7 +659,7 @@ export const make = ({
       answered: (session, id) =>
         Effect.suspend(() => {
           const live = lives.get(nameOf(session.topic, id));
-          if (live === undefined || live.taken || !isKept(live.record)) return Effect.void;
+          if (live === undefined || live.begun || !isKept(live.record)) return Effect.void;
           return records.get(live.name).pipe(
             Effect.flatMap((record) => (record?.state === "waiting" ? Effect.void : close(live))),
             noted,
@@ -651,7 +667,7 @@ export const make = ({
         }),
       ended: Effect.fnUntraced(function* (topic) {
         for (const live of lives.values()) {
-          if (live.session.topic === topic && !live.taken) yield* close(live);
+          if (live.session.topic === topic && !live.begun) yield* close(live);
         }
         const names = (yield* Effect.orElseSucceed(records.names, () => [])).filter((name) =>
           name.startsWith(`${topic}/`),

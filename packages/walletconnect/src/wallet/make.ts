@@ -84,6 +84,7 @@ export const make = ({
       store,
       folder: "walletconnect/wallet/",
       schema: Sessions.Kept,
+      farewell: disconnected,
       receive: (session, request) => {
         switch (request.method) {
           case "wc_sessionRequest":
@@ -217,7 +218,7 @@ export const make = ({
           yield* change(session, "extend", { expiry }, (record) => ({ ...record, expiry }));
         }).pipe(unwritable),
         emit: (event) => unwritable(emit(session, event)),
-        disconnect: sessions.end(session, disconnected),
+        disconnect: sessions.end(session),
       };
       lives.set(session, live);
       return live;
