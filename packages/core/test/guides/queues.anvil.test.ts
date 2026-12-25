@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Array, Config, ConfigProvider, Effect, Layer, Redacted, Result } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { Address, Tx } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -18,15 +18,11 @@ const ABC = [alice, bob, carol].map(({ address }) => address);
 
 // --- "A service at another address" -------------------------------------------------------------
 
-const Authorized = Layer.effect(FetchHttpClient.Fetch)(
+const Authorized = Layer.effect(HttpClient.HttpClient)(
   Effect.gen(function* () {
-    const fetch = yield* FetchHttpClient.Fetch;
+    const client = yield* HttpClient.HttpClient;
     const token = yield* Config.Redacted("QUEUE_TOKEN");
-    return (url, init) => {
-      const headers = new Headers(init?.headers);
-      headers.set("authorization", `Bearer ${Redacted.value(token)}`);
-      return fetch(url, { ...init, headers });
-    };
+    return HttpClient.mapRequest(client, HttpClientRequest.bearerToken(token));
   }),
 );
 

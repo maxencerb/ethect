@@ -1,14 +1,16 @@
 import { Effect, Layer, ManagedRuntime, Option, Redacted } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import { Ens } from "../../src/ens.ts";
 import { Call, Connection, Transport, Wallets } from "../../src/index.ts";
 
 // `server.ts` of the guide `guides/ssr`, as the page has it, but for its nodes: their URLs come
-// from the test, and what sends the requests can be a `fetch` it wrote.
+// from the test, and their HTTP client can be one it wrote.
 
-// A node that sends the server elsewhere fails: no redirect is followed.
-const Direct = Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" });
+/** The client of the page. A name can lead to a server that its owner chose: no redirect is followed. */
+export const Client = FetchHttpClient.layer.pipe(
+  Layer.provide(Layer.succeed(FetchHttpClient.RequestInit)({ redirect: "error" })),
+);
 
 // 1. As long as the server: its nodes, and the names, on the same mainnet.
 const Nodes = (urls: Urls) =>
@@ -20,7 +22,6 @@ const Nodes = (urls: Urls) =>
         base.pipe(Transport.http(urls.base)),
       ]),
     ),
-    Layer.provide(Direct),
   );
 
 // 2. As long as a request: its visitor. The cookie is the state, and there is no wallet.
@@ -61,9 +62,9 @@ export interface Urls {
 /** `load`, on a server that started: its runtime is made once, and stops with the test. */
 export const server = Effect.fnUntraced(function* (
   urls: Urls,
-  fetch: Layer.Layer<never> = Layer.empty,
+  client: Layer.Layer<HttpClient.HttpClient> = Client,
 ) {
-  const runtime = ManagedRuntime.make(Nodes(urls).pipe(Layer.provideMerge(fetch)));
+  const runtime = ManagedRuntime.make(Nodes(urls).pipe(Layer.provideMerge(client)));
   yield* Effect.addFinalizer(() => runtime.disposeEffect);
   return {
     runtime,

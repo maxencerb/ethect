@@ -19,6 +19,7 @@ import { TestClock } from "effect/testing";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as UrlParams from "effect/http/UrlParams";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
+import * as Socket from "effect/socket/Socket";
 import * as Signer from "@ethect/core/Signer";
 import * as Base58 from "../../src/relay/base58.ts";
 import { Relay } from "../../src/relay.ts";
@@ -722,7 +723,10 @@ const client = (url: string) =>
     const kept = yield* store;
     const context = yield* Layer.build(
       Relay.webSocket({ url }).pipe(
-        Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(kept)),
+        Layer.provide([
+          Socket.layerWebSocketConstructorGlobal,
+          Layer.succeed(KeyValueStore.KeyValueStore)(kept),
+        ]),
       ),
     );
     return Context.get(context, Relay.Relay);

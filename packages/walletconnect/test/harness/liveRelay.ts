@@ -14,7 +14,7 @@
  */
 import { Clock, Effect, Layer, Result } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
-import { WebSocketConstructor } from "@ethect/core/Transport";
+import { WebSocketConstructor } from "effect/socket/Socket";
 import { TestClock } from "effect/testing";
 import * as Read from "../../src/protocol/read.ts";
 

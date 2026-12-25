@@ -37,34 +37,37 @@ const wrapSubscriptions = () =>
   Transport.wrapSubscriptions({ subscribe: (params, next) => next(params) });
 
 const http = () => mainnet.pipe(Transport.http(URL));
+const fetch = () => Layer.provide(FetchHttpClient.layer);
 
-export const httpAlone = () => balance(Transport.bare(http()));
+export const httpAlone = () => balance(Transport.bare(http()).pipe(fetch()));
 export const httpFallback = () =>
   balance(
     Transport.bare(
       mainnet.pipe(Transport.fallback([Transport.http(URL), Transport.http(`${URL}/2`)])),
-    ),
+    ).pipe(fetch()),
   );
-export const httpWrap = () => balance(Transport.bare(http().pipe(wrap())));
-export const httpMeasured = () => balance(Transport.bare(http().pipe(Transport.measured)));
+export const httpWrap = () => balance(Transport.bare(http().pipe(wrap())).pipe(fetch()));
+export const httpMeasured = () =>
+  balance(Transport.bare(http().pipe(Transport.measured)).pipe(fetch()));
 export const httpWrapSubscriptions = () =>
-  balance(Transport.bare(http().pipe(wrapSubscriptions())));
+  balance(Transport.bare(http().pipe(wrapSubscriptions())).pipe(fetch()));
 export const httpMeasuredSubscriptions = () =>
-  balance(Transport.bare(http().pipe(Transport.measuredSubscriptions)));
+  balance(Transport.bare(http().pipe(Transport.measuredSubscriptions)).pipe(fetch()));
 
 // The same request over a WebSocket.
 
+const socket = () => Layer.provide(Socket.layerWebSocketConstructorGlobal);
 const ws = () => mainnet.pipe(Transport.webSocket(WSS));
 
-export const socketAlone = () => balance(Transport.bare(ws()));
+export const socketAlone = () => balance(Transport.bare(ws()).pipe(socket()));
 export const socketWrapSubscriptions = () =>
-  balance(Transport.bare(ws().pipe(wrapSubscriptions())));
+  balance(Transport.bare(ws().pipe(wrapSubscriptions())).pipe(socket()));
 export const socketMeasuredSubscriptions = () =>
-  balance(Transport.bare(ws().pipe(Transport.measuredSubscriptions)));
+  balance(Transport.bare(ws().pipe(Transport.measuredSubscriptions)).pipe(socket()));
 
 // One message signed with a key that could send.
 
-const node = () => Transport.layer(http());
+const node = () => Transport.layer(http()).pipe(fetch());
 const signed = (signer: Layer.Layer<Signer.Signer, unknown, never>) =>
   Signer.signMessage(MESSAGE).pipe(Effect.provide(signer), Effect.runPromise);
 

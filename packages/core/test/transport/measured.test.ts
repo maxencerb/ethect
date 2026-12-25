@@ -2,13 +2,13 @@ import { inspect } from "node:util";
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer, Logger, Metric, Option, Redacted, Tracer } from "effect";
 import { flow } from "effect/Function";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Address, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { chain } from "../harness/chains.ts";
 import { marker } from "../harness/leaks.ts";
-import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 
 const hex = (value: number) => `0x${value.toString(16)}`;
@@ -37,16 +37,23 @@ const node = (height: number): Node => {
  * The HTTP nodes of a test, told apart by their host: each answers `eth_chainId` with chain 1,
  * and every other call with what `answer` gives for its host. A status is how one fails.
  */
-const web = (answer: (host: string) => string | { readonly status: number }) =>
-  MockFetch.make((request) =>
-    Effect.sync(() => {
-      const body = JSON.parse(request.body);
-      const answered = body.method === "eth_chainId" ? "0x1" : answer(new URL(request.url).host);
-      return typeof answered === "string"
-        ? MockHttp.json(MockHttp.result(body, answered))
-        : new Response("", answered);
-    }),
+const web = (answer: (host: string) => string | { readonly status: number }) => {
+  const decoder = new TextDecoder();
+  return Layer.succeed(HttpClient.HttpClient)(
+    HttpClient.make((request) =>
+      Effect.sync(() => {
+        const body = JSON.parse(decoder.decode((request.body as { body: Uint8Array }).body));
+        const answered = body.method === "eth_chainId" ? "0x1" : answer(new URL(request.url).host);
+        return HttpClientResponse.fromWeb(
+          request,
+          typeof answered === "string"
+            ? MockHttp.json(MockHttp.result(body, answered))
+            : new Response("", answered),
+        );
+      }),
+    ),
   );
+};
 
 const reverted = RpcError.fromWire({ code: 3, message: "execution reverted" });
 const down = new TransportError.TransportError({

@@ -1,4 +1,5 @@
 import { Effect, Layer, Option, Stream } from "effect";
+import { Socket } from "effect/socket";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import * as MockSocket from "./mockSocket.ts";
@@ -133,7 +134,7 @@ class Fake extends EventTarget {
 /** WebSockets to nodes on chain 1 that say their URL in each error, with those that were opened. */
 const fakes = (subscribes: boolean) => {
   const opened: Array<Fake> = [];
-  const layer = Layer.succeed(Transport.WebSocketConstructor)((url) => {
+  const layer = Layer.succeed(Socket.WebSocketConstructor)((url) => {
     const socket = new Fake(url, subscribes);
     opened.push(socket);
     return socket as unknown as globalThis.WebSocket;

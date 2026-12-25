@@ -10,6 +10,7 @@ import {
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
 import { Effect, Layer, Option } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const user: Address.Address;
@@ -17,14 +18,20 @@ declare const user: Address.Address;
 type Failure = Ens.Error | RpcError.RpcError | TransportError.TransportError;
 type Lookup<A> = Effect.Effect<Option.Option<A>, Failure, Ens.Ens>;
 
-// --- the layer: a transport and a reader of its own ---
+// --- the layer: a transport and a reader of its own, and a client for gateways and metadata ---
 expectType<
-  Same<ReturnType<typeof Ens.layer>, Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader>>
+  Same<
+    ReturnType<typeof Ens.layer>,
+    Layer.Layer<Ens.Ens, never, Transport.Transport | Call.Reader | HttpClient.HttpClient>
+  >
 >();
 
 export const Names = Ens.layer({
   gateways: { ipfs: "https://ipfs.example", arweave: "https://arweave.example" },
-}).pipe(Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))));
+}).pipe(
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))),
+  Layer.provide(FetchHttpClient.layer),
+);
 // the transport is built when the layer is: a node on another chain fails there
 expectType<Same<typeof Names, Layer.Layer<Ens.Ens, Transport.UnknownChain>>>();
 

@@ -3,8 +3,9 @@
  * `CoinbaseWallet`, over a node. A page talks to it through `CoinbaseWallet.onPopup`, with real
  * keys and sealed messages, and neither a browser nor a network.
  */
-import { Effect, Layer, Option, Predicate, Result, Schema, type Scope } from "effect";
-import { Fetch } from "effect/http/FetchHttpClient";
+import { Effect, Layer, Option, Result, Schema, type Scope } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import type * as Chain from "../chain/Chain.ts";
 import { type Failure, sent, unauthorized } from "../coinbase/failures.ts";
 import { Popup, Refused } from "../coinbase/Popup.ts";
@@ -33,8 +34,8 @@ export interface Options {
 
 /** A Coinbase Wallet a test controls. */
 export interface TestCoinbase {
-  /** The popup, and a `fetch` that answers for the nodes the wallet names, and for no other. */
-  readonly layer: Layer.Layer<Popup>;
+  /** The popup, and the nodes the wallet names. */
+  readonly layer: Layer.Layer<Popup | HttpClient.HttpClient>;
   /** The wallet behind the popup: its requests, its accounts, its chain. */
   readonly wallet: TestWallet.TestWallet;
   /** How many popups were opened. */
@@ -247,21 +248,23 @@ export const make = (
     });
 
     /** The nodes it named answer what the wallet answers. */
-    const fromNode = (asked: string, body: unknown) =>
+    const client = HttpClient.make((asked) =>
       Effect.gen(function* () {
+        const response = (body: string | null, status = 200) =>
+          HttpClientResponse.fromWeb(asked, new Response(body, { status }));
         // Chains may share a node, and its URL does not say which one the page is on: the one it
         // was on when it last asked, if it is among them.
-        const named = nodes.filter(({ url }) => url === asked).map(({ id }) => id);
+        const named = nodes.filter(({ url }) => url === asked.url).map(({ id }) => id);
         const chain = named.includes(on) ? on : named[0];
-        if (chain === undefined || !Predicate.isString(body)) {
-          return new Response(null, { status: 404 });
-        }
+        if (chain === undefined || asked.body._tag !== "Uint8Array") return response(null, 404);
         yield* follow(chain);
-        const { id, ...sent } = yield* Effect.orDie(call(body));
+        const { id, ...sent } = yield* Effect.orDie(
+          call(new TextDecoder().decode(asked.body.body)),
+        );
         const answered = yield* Effect.result(
           sent.method === "eth_chainId" ? Effect.succeed(`0x${chain.toString(16)}`) : ask(sent),
         );
-        return new Response(
+        return response(
           JSON.stringify({
             jsonrpc: "2.0",
             id,
@@ -270,16 +273,11 @@ export const make = (
               : { error: answered.failure }),
           }),
         );
-      });
-    const context = yield* Effect.context<never>();
-    const fetch: typeof globalThis.fetch = (input, init) =>
-      Effect.runPromiseWith(context)(
-        fromNode(input instanceof Request ? input.url : String(input), init?.body),
-        init?.signal ? { signal: init.signal } : undefined,
-      );
+      }),
+    );
 
     return {
-      layer: Layer.merge(Layer.succeed(Popup)(popup), Layer.succeed(Fetch)(fetch)),
+      layer: Layer.merge(Layer.succeed(Popup)(popup), Layer.succeed(HttpClient.HttpClient)(client)),
       wallet,
       opened: Effect.sync(() => opened),
       block: (now) => Effect.sync(() => void (blocked = now)),

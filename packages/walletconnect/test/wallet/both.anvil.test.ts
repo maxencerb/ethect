@@ -5,6 +5,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, layer } from "@effect/vitest";
 import { Context, Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Address from "@ethect/core/Address";
 import * as Chain from "@ethect/core/Chain";
@@ -57,7 +58,7 @@ const node = Layer.effect(Anvil)(
 /** The node, as the only chain of the app and of the wallet. */
 const chains = Layer.unwrap(
   Anvil.useSync((anvil) => Layer.merge(Transport.layer(anvil), Transport.chains([anvil]))),
-).pipe(Layer.provideMerge(node));
+).pipe(Layer.provideMerge(node), Layer.provide(FetchHttpClient.layer));
 
 const sides = Layer.unwrap(
   Anvil.useSync((anvil) =>

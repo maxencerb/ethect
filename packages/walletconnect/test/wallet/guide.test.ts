@@ -1,6 +1,7 @@
 /** The wallet of the first screen of the guide, as it is written there, and an app that uses it. */
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer, ManagedRuntime, Redacted, Result } from "effect";
+import { FetchHttpClient } from "effect/http";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Signature from "@ethect/core/Signature";
 import * as Signer from "@ethect/core/Signer";
@@ -46,6 +47,7 @@ const open = ({
     Layer.provide([Signer.privateKey(key), Transport.chains([mainnet, base])]),
     Layer.provide(Layer.succeed(KeyValueStore.KeyValueStore)(store)),
     Layer.provide(Layer.succeed(Relay.Relay)(relay)),
+    Layer.provide(FetchHttpClient.layer),
   );
 
   const runtime = ManagedRuntime.make(App);

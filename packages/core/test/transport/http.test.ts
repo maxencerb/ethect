@@ -1,11 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Duration, Effect, Fiber, Layer, Redacted, Schedule } from "effect";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Address, Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { chain } from "../harness/chains.ts";
-import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { alone } from "../harness/transports.ts";
 
@@ -220,13 +219,17 @@ describe("http, to a URL that is a secret", () => {
   it.effect("sends to the URL itself, and a failure names it `<redacted>`", () =>
     Effect.gen(function* () {
       const asked: Array<string> = [];
-      const server = MockFetch.make(({ url }) => {
-        asked.push(url);
-        return Effect.succeed(new Response("down", { status: 503 }));
-      });
+      const client = Layer.succeed(HttpClient.HttpClient)(
+        HttpClient.make((request) => {
+          asked.push(request.url);
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response("down", { status: 503 })),
+          );
+        }),
+      );
       const keyed = Redacted.make("http://node.test/v1/a-key", { label: "mainnet" });
       const error = yield* failure(Eth.chainId()).pipe(
-        Effect.provide(alone(Transport.http(keyed)).pipe(Layer.provide(server))),
+        Effect.provide(alone(Transport.http(keyed)).pipe(Layer.provide(client))),
       );
       assert.deepStrictEqual(asked, ["http://node.test/v1/a-key"]);
       assert.strictEqual(error.message, "<redacted:mainnet> answered with HTTP status 503");
@@ -234,7 +237,7 @@ describe("http, to a URL that is a secret", () => {
   );
 });
 
-describe("httpClient", () => {
+describe("http client", () => {
   it.effect("what is set on the HttpClient applies: retries", () =>
     Effect.gen(function* () {
       let attempts = 0;
@@ -250,9 +253,9 @@ describe("httpClient", () => {
           HttpClient.HttpClient,
           HttpClient.retryTransient({ schedule: Schedule.spaced("1 second") }),
         ),
-      ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(server.layer));
+      ).pipe(Layer.provide(server.layer));
       const call = yield* Eth.chainId().pipe(
-        Effect.provide(alone(Transport.httpClient(url)).pipe(Layer.provide(Retrying))),
+        Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(Retrying))),
         Effect.forkChild,
       );
       yield* TestClock.adjust("2 seconds");

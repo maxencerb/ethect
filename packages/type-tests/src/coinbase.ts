@@ -12,13 +12,14 @@ import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet, Popup } from "@ethect/core/coinbase";
 import { TestCoinbase, type TestWallet } from "@ethect/core/testing";
 import { Effect, Layer, type Scope, type Stream } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { KeyValueStore } from "effect/persistence";
 import { expectType, type Same } from "./assert.js";
 
 const metadata = { name: "Test dapp", icons: ["https://example.com/icon.png"] };
 
 // --- the layers: what the wallet keeps is in a store, and its reads go over HTTP ---
-type Needs = KeyValueStore.KeyValueStore;
+type Needs = KeyValueStore.KeyValueStore | HttpClient.HttpClient;
 expectType<
   Same<
     ReturnType<typeof CoinbaseWallet.layer>,
@@ -47,6 +48,7 @@ export const App = Signer.connected().pipe(
   Layer.provideMerge(Wallets.all(Wallets.browser, CoinbaseWallet.wallets)),
   Layer.provideMerge(Coinbase),
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http("https://base.example")))),
+  Layer.provide(FetchHttpClient.layer),
 );
 // nothing is left to give, and only the node can fail
 expectType<Same<Layer.Services<typeof App>, never>>();
@@ -102,7 +104,9 @@ expectType<
   >
 >();
 expectType<Same<TestCoinbase.TestCoinbase["wallet"], TestWallet.TestWallet>>();
-expectType<Same<TestCoinbase.TestCoinbase["layer"], Layer.Layer<Popup.Popup>>>();
+expectType<
+  Same<TestCoinbase.TestCoinbase["layer"], Layer.Layer<Popup.Popup | HttpClient.HttpClient>>
+>();
 
 // what the wallet cannot do has a reason of its own
 expectType<Same<Extract<Tx.Unsupported["reason"]["_tag"], "Creation">, "Creation">>();

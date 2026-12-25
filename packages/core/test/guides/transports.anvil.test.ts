@@ -1,5 +1,6 @@
 import { assert } from "@effect/vitest";
 import { type Duration, Effect, Fiber, Layer, ManagedRuntime, Schedule } from "effect";
+import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
 import { anvil as local } from "../../src/chains.ts";
 import { type Address, Call, Erc20, Transport, TransportError } from "../../src/index.ts";
@@ -52,7 +53,9 @@ anvil("guides/transports", (it) => {
     Effect.gen(function* () {
       const supply = supplyOf(yield* deployed);
       const node = yield* AnvilNode.AnvilNode;
-      const WebSocket = Transport.layer(local.pipe(Transport.webSocket(node.wsUrl)));
+      const WebSocket = Transport.layer(local.pipe(Transport.webSocket(node.wsUrl))).pipe(
+        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+      );
       // One runtime, one connection, for as long as the app lives.
       const runtime = ManagedRuntime.make(WebSocket);
       const total = yield* Effect.promise(() => runtime.runPromise(supply));

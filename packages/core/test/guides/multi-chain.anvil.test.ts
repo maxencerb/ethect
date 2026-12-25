@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { Data, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
   type Address,
@@ -82,14 +83,14 @@ const counted = (url: string, methods: Array<string>) =>
           }),
         ),
       ),
-    ).pipe(Layer.provide(alone(Transport.http(url)))),
+    ).pipe(Layer.provide(alone(Transport.http(url))), Layer.provide(FetchHttpClient.layer)),
   );
 
 const Chains = (urls: { readonly mainnet: string; readonly base: string }) =>
   Transport.chains([
     mainnet.pipe(Transport.http(urls.mainnet)),
     base.pipe(Transport.http(urls.base)),
-  ]);
+  ]).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** The layers of the page: one node per chain, and the wallet that signs. */
 const App = (
@@ -112,7 +113,11 @@ const setup = Effect.gen(function* () {
   );
   // the transport of each node, and the reader that batches, as a transport's layer gives it
   const over = (node: AnvilNode.AnvilNode["Service"]) =>
-    Layer.build(Layer.merge(alone(Transport.http(node.httpUrl)), Call.batching()));
+    Layer.build(
+      Layer.merge(alone(Transport.http(node.httpUrl)), Call.batching()).pipe(
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    );
   const transports = { mainnet: yield* over(one), base: yield* over(two) };
   const stage = (held: bigint) =>
     Effect.gen(function* () {
@@ -221,7 +226,7 @@ live(
     const Chains = Transport.chains([
       mainnet.pipe(Transport.http(urls.mainnet)),
       base.pipe(Transport.http(urls.base)),
-    ]);
+    ]).pipe(Layer.provide(FetchHttpClient.layer));
 
     /** The height of the chain a wallet is on, or a message where the app has no node. */
     const heightOf = (chainId: number) =>

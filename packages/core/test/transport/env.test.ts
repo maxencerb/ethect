@@ -1,31 +1,49 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { Socket } from "effect/socket";
 import { base, mainnet } from "../../src/chains.ts";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { askedOnce } from "../harness/askedOnce.ts";
 import { assertSealed, marker, observed, written } from "../harness/leaks.ts";
-import * as MockFetch from "../harness/mockFetch.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 
 /** The environment of a program, as a test writes it. */
 const environment = (variables: Record<string, string>) =>
   ConfigProvider.layer(ConfigProvider.fromEnv({ env: variables }));
 
+/** An `HttpClient` that answers every request with `answer`, which is told where it goes. */
+const answering = (answer: (url: string, body: any) => Response) =>
+  Layer.succeed(HttpClient.HttpClient)(
+    HttpClient.make((request, url) => {
+      const { body } = request.body as { readonly body: Uint8Array };
+      const asked = JSON.parse(new TextDecoder().decode(body));
+      return Effect.succeed(HttpClientResponse.fromWeb(request, answer(url.href, asked)));
+    }),
+  );
+
 /** A node on every chain, at `https://<chain id>.test/…`. */
 const node = () => {
   const urls: Array<string> = [];
-  const layer = MockFetch.make(({ body, url }) => {
+  const layer = answering((url, body) => {
     urls.push(url);
     const chainId = `0x${Number(new URL(url).hostname.split(".")[0]).toString(16)}`;
-    return Effect.succeed(MockHttp.json(MockHttp.result(JSON.parse(body), chainId)));
+    return MockHttp.json(MockHttp.result(body, chainId));
   });
   return { urls, layer };
 };
 
 /** The failure of a layer that is built in `variables`. */
-const failureOf = <A, E>(layer: Layer.Layer<A, E>, variables: Record<string, string>) =>
-  Layer.build(layer).pipe(Effect.scoped, Effect.flip, Effect.provide(environment(variables)));
+const failureOf = <A, E>(
+  layer: Layer.Layer<A, E, HttpClient.HttpClient | Socket.WebSocketConstructor>,
+  variables: Record<string, string>,
+) =>
+  Layer.build(layer).pipe(
+    Effect.scoped,
+    Effect.flip,
+    Effect.provide([node().layer, Socket.layerWebSocketConstructorGlobal, environment(variables)]),
+  );
 
 describe("Transport.httpFromEnv", () => {
   it.effect("asks the URL of the variable, which is a secret", () =>
@@ -47,9 +65,7 @@ describe("Transport.httpFromEnv", () => {
 
   it.effect("is named by its variable where a node fails", () =>
     Effect.gen(function* () {
-      const down = MockFetch.make(({ url }) =>
-        Effect.succeed(new Response(`Cannot POST ${url}`, { status: 503 })),
-      );
+      const down = answering((url) => new Response(`Cannot POST ${url}`, { status: 503 }));
       const Live = Transport.bare(mainnet.pipe(Transport.httpFromEnv("RPC_URL"))).pipe(
         Layer.provide([down, environment({ RPC_URL: `https://1.test/${marker}` })]),
       );
@@ -65,20 +81,26 @@ describe("Transport.httpFromEnv", () => {
 
   it.effect("has the options of http", () =>
     Effect.gen(function* () {
-      const asked: Array<MockFetch.Asked> = [];
-      const layer = MockFetch.make((request) => {
-        asked.push(request);
-        return Effect.succeed(MockHttp.json(MockHttp.result(JSON.parse(request.body), "0x1")));
-      });
-      const options = { headers: { "x-app": "wallet" } };
-      yield* Eth.chainId().pipe(
-        Effect.provide(
-          Transport.layer(mainnet.pipe(Transport.httpFromEnv("RPC_URL", options))).pipe(
-            Layer.provide([layer, environment({ RPC_URL: "https://1.test" })]),
+      // the check of the chain is in no batch
+      const { bodies, layer } = MockHttp.make((body) =>
+        Effect.succeed(
+          MockHttp.json(
+            Array.isArray(body)
+              ? body.map((call) => MockHttp.result(call, "0x1"))
+              : MockHttp.result(body, "0x1"),
           ),
         ),
       );
-      assert.strictEqual(asked[0]!.headers["x-app"], "wallet");
+      const Live = Transport.bare(mainnet.pipe(Transport.httpFromEnv("RPC_URL", { batch: {} })));
+      yield* Effect.all([Eth.blockNumber(), Eth.gasPrice()], { concurrency: "unbounded" }).pipe(
+        Effect.provide(
+          Live.pipe(Layer.provide([layer, environment({ RPC_URL: "https://1.test" })])),
+        ),
+      );
+      assert.deepStrictEqual(
+        bodies.filter(Array.isArray).map((batch) => batch.length),
+        [2],
+      );
     }),
   );
 
@@ -153,7 +175,7 @@ describe("Transport.webSocketFromEnv", () => {
         }
         close() {}
       }
-      const given = Layer.succeed(Transport.WebSocketConstructor)((url) => {
+      const given = Layer.succeed(Socket.WebSocketConstructor)((url) => {
         opened.push(url);
         return new Answering() as unknown as WebSocket;
       });

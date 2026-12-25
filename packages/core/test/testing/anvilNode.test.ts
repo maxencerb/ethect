@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, FileSystem, Schema, Stream } from "effect";
+import { Effect, FileSystem, Layer, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
@@ -10,7 +11,8 @@ import { alone } from "../harness/transports.ts";
 const Platform = NodeServices.layer;
 
 /** Runs `effect` over HTTP against the node at `url`. */
-const over = (url: string) => Effect.provide(alone(Transport.http(url)));
+const over = (url: string) =>
+  Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(FetchHttpClient.layer)));
 
 /** Whether the node at `url` still answers. */
 const answers = (url: string) =>

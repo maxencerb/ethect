@@ -12,7 +12,8 @@ import {
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Eth } from "@ethect/core/rpc";
-import { Config, Effect, Layer, type Redacted } from "effect";
+import { Effect, Layer, type Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
 declare const treasury: Address.Address;
@@ -168,6 +169,7 @@ const toBoth = (other: Layer.Layer<Transport.Transport>): Tx.Broadcast => ({
 });
 void toBoth(
   Transport.layer(mainnet.pipe(Transport.http("https://rpc.example"))).pipe(
+    Layer.provide(FetchHttpClient.layer),
     // a node on another chain is a mistake of the program
     Layer.orDie,
   ),

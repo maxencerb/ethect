@@ -8,6 +8,7 @@
 import { Call, Eip1193, type Hex, type Revert, Signer, Transport } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { Effect, Layer, type Redacted } from "effect";
+import type { HttpClient } from "effect/http";
 import { expectType, type Same } from "../assert.js";
 
 declare const url: Redacted.Redacted<string>;
@@ -46,26 +47,41 @@ export const Counted = Layer.merge(Lean, Own);
 
 // --- each exported on its own: none of them is `any` -------------------------------
 expectType<
-  Same<typeof App, Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain>>
+  Same<
+    typeof App,
+    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+  >
 >();
-expectType<Same<typeof Lean, Layer.Layer<Transport.Transport, Transport.UnknownChain>>>();
-expectType<Same<typeof Apps, Layer.Layer<Transport.Chains | Call.Reader>>>();
-expectType<Same<typeof Leans, Layer.Layer<Transport.Chains>>>();
+expectType<
+  Same<typeof Lean, Layer.Layer<Transport.Transport, Transport.UnknownChain, HttpClient.HttpClient>>
+>();
+expectType<
+  Same<typeof Apps, Layer.Layer<Transport.Chains | Call.Reader, never, HttpClient.HttpClient>>
+>();
+expectType<Same<typeof Leans, Layer.Layer<Transport.Chains, never, HttpClient.HttpClient>>>();
 expectType<Same<typeof Call.reader, (how: Call.How) => Layer.Layer<Call.Reader>>>();
 expectType<Same<typeof Own, Layer.Layer<Call.Reader>>>();
 expectType<Same<typeof Call.direct, Layer.Layer<Call.Reader>>>();
 expectType<Same<ReturnType<typeof Call.batching>, Layer.Layer<Call.Reader>>>();
 expectType<
-  Same<typeof Offchain, Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain>>
+  Same<
+    typeof Offchain,
+    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+  >
 >();
-expectType<Same<typeof anyHost, Layer.Layer<Call.Reader, never, Call.Reader>>>();
+expectType<
+  Same<typeof anyHost, Layer.Layer<Call.Reader, never, Call.Reader | HttpClient.HttpClient>>
+>();
 // why an offchain lookup has no answer, on the revert that asked for it
 export const why = ({ cause }: Revert.Unknown) => cause;
 expectType<Same<ReturnType<typeof why>, Transport.Error | undefined>>();
 // @ts-expect-error a host is written as text
 Call.ccipRead({ hosts: "prices.example.com" });
 expectType<
-  Same<typeof Direct, Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain>>
+  Same<
+    typeof Direct,
+    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+  >
 >();
 expectType<
   Same<typeof Dapp, Layer.Layer<Transport.Transport | Transport.Subscriptions | Call.Reader>>

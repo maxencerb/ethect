@@ -2,7 +2,7 @@ import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { assert } from "@effect/vitest";
 import { Effect, Exit, Layer, ManagedRuntime } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { HttpClient } from "effect/http";
 import { Address, Call, Connection, Signer, Wallets } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { TestSigner, TestWallet } from "../../src/testing.ts";
@@ -10,7 +10,7 @@ import { anvil } from "../harness/anvil.ts";
 import * as Leased from "../harness/leased.ts";
 import { announcing } from "../wallets/app.ts";
 import { asked, type Ethect, ethect, eventually, last, reasonOf } from "./ethect.ts";
-import { server } from "./visitors.ts";
+import { Client, server } from "./visitors.ts";
 
 // The guide `guides/ssr`, run without React and without a browser: its `ethect.tsx`, which is the
 // file of the picker, its `page.tsx` and its `server.ts`, as the page has them. The
@@ -90,16 +90,21 @@ const account = (app: Ethect, initial: Connection.State) => {
 /** Every request of a server, by the node it goes to. */
 type Sent = Array<{ readonly url: string; readonly method: string }>;
 
-/** The `fetch` of the platform, which notes what is sent. */
+/** The HTTP client of the page, which notes what is sent. */
 const noting = (sent: Sent) =>
-  Layer.succeed(FetchHttpClient.Fetch)((input, init) => {
-    if (typeof init?.body === "string") {
-      for (const { method } of [JSON.parse(init.body)].flat()) {
-        sent.push({ url: input as string, method });
-      }
-    }
-    return fetch(input, init);
-  });
+  Layer.effect(HttpClient.HttpClient)(
+    Effect.map(HttpClient.HttpClient, (client) =>
+      HttpClient.mapRequest(client, (request) => {
+        const { body } = request;
+        if (body._tag === "Uint8Array") {
+          for (const { method } of [JSON.parse(new TextDecoder().decode(body.body))].flat()) {
+            sent.push({ url: request.url, method });
+          }
+        }
+        return request;
+      }),
+    ),
+  ).pipe(Layer.provide(Client));
 
 /** A server of the machine, until the test ends. Gives its URL. */
 const listening = (respond: RequestListener) =>

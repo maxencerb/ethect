@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import { Effect, Layer, Result } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { base } from "../../src/chains.ts";
 import { fromV06 } from "../../src/erc4337/operation/forms.ts";
 import { Bundler, EntryPoint, type Paymaster } from "../../src/erc4337.ts";
@@ -27,7 +28,7 @@ const Base = Layer.unwrap(
   Effect.map(AnvilNode.AnvilNode, ({ httpUrl }) =>
     Transport.layer(base.pipe(Transport.http(httpUrl))),
   ),
-).pipe(Layer.provideMerge(Node));
+).pipe(Layer.provideMerge(Node), Layer.provide(FetchHttpClient.layer));
 /** An anvil that is Base, a bundler that sends at once, and the passkeys of a person. */
 export const World = Layer.merge(TestBundler.layer(), TestPasskey.layer()).pipe(
   Layer.provideMerge(Base),

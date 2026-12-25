@@ -29,7 +29,6 @@
  */
 import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Clock, Deferred, Duration, Effect, Exit, Latch, Queue, Result, type Scope } from "effect";
-import { WebSocketConstructor } from "@ethect/core/Transport";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import * as Socket from "effect/socket/Socket";
 import * as Ids from "../protocol/ids.ts";
@@ -100,9 +99,13 @@ interface Ending {
 
 export const make = (
   options: Options & { readonly keptAs: string },
-): Effect.Effect<Relay["Service"], never, KeyValueStore | Scope.Scope> =>
+): Effect.Effect<
+  Relay["Service"],
+  never,
+  KeyValueStore | Socket.WebSocketConstructor | Scope.Scope
+> =>
   Effect.gen(function* () {
-    const makeSocket = yield* WebSocketConstructor;
+    const makeSocket = yield* Socket.WebSocketConstructor;
     const identity = yield* Identity.make(options.keptAs);
     const nextId = yield* Ids.make;
     const clock = yield* Clock.clockWith(Effect.succeed);

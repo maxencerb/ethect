@@ -3,7 +3,8 @@
  * the states no recorded block has. A game made before the portal had a registry, one that lies
  * about the future, a hundred proofs. `withdrawal.anvil.test.ts` runs the real contracts.
  */
-import { type Duration, Effect, Stream } from "effect";
+import { type Duration, Effect, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import {
   type Abi,
   decodeFunctionData,
@@ -281,7 +282,9 @@ export const make = (state: State) => {
       }
     },
   };
-  const layer = Transport.chains([mainnet.pipe(Transport.eip1193(provider as never))]);
+  const layer = Transport.chains([mainnet.pipe(Transport.eip1193(provider as never))]).pipe(
+    Layer.provide(FetchHttpClient.layer),
+  );
   return {
     asked,
     /** The address of the game at a place of the list. */

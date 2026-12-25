@@ -4,6 +4,7 @@
  * them changes the API that was agreed. Nothing here ever executes.
  */
 import { Effect, Layer, Option, type Redacted, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import {
   Abi,
   type Address,
@@ -687,6 +688,7 @@ export const onDisconnect = Connection.disconnect;
 // ENS lives on mainnet, whatever chain the app reads: it takes its own transport and reader.
 export const Names = Ens.layer().pipe(
   Layer.provide(Transport.layer(mainnet.pipe(Transport.http("https://mainnet.example")))),
+  Layer.provide(FetchHttpClient.layer), // for offchain names and avatars
 );
 
 export const names = Effect.gen(function* () {
@@ -709,7 +711,7 @@ export const notRun: Effect.Effect<unknown, unknown, unknown> = Vault(VAULT).dep
 // @ts-expect-error the transport alone gives no reader: a read does not run on it
 export const onLean: Effect.Effect<bigint, unknown> = Erc20(USDC)
   .balanceOf(user)
-  .pipe(Effect.provide(Lean));
+  .pipe(Effect.provide(Layer.provide(Lean, FetchHttpClient.layer)));
 // @ts-expect-error only a payable function takes a value
 Tx.send({ to: USDC, data: Erc20.approve(VAULT, 1n), value: 1n });
 // @ts-expect-error data has no address: the call gives it

@@ -1,6 +1,8 @@
 import { NodeSocket } from "@effect/platform-node";
 import { assert, it } from "@effect/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
 import { anvil } from "../src/chains.ts";
 import {
   Address,
@@ -35,7 +37,7 @@ const local = (httpUrl: string) =>
   Layer.mergeAll(
     Signer.privateKey(keyOf(alice)),
     Transport.layer(anvil.pipe(Transport.http(httpUrl))),
-  );
+  ).pipe(Layer.provide(FetchHttpClient.layer));
 
 /** Over HTTP the blocks are polled: a test does not wait for the pace of a chain. */
 const quickly = Effect.provideService(Block.Interval, "10 millis");
@@ -115,6 +117,7 @@ it.live("the JSON-RPC layer, over HTTP", () =>
 
     return program.pipe(
       Effect.provide(Transport.layer(anvil.pipe(Transport.http(httpUrl)))),
+      Effect.provide(FetchHttpClient.layer),
       Effect.tap((result) =>
         Effect.sync(() =>
           assert.deepStrictEqual(result, { chainId: 31337, block: 0n, balance: 10n ** 22n }),
@@ -126,7 +129,9 @@ it.live("the JSON-RPC layer, over HTTP", () =>
 
 it.live("HTTP with batching", () =>
   withAnvil(({ httpUrl }) => {
-    const Http = Transport.layer(anvil.pipe(Transport.http(httpUrl, { batch: { maxSize: 100 } })));
+    const Http = Transport.layer(
+      anvil.pipe(Transport.http(httpUrl, { batch: { maxSize: 100 } })),
+    ).pipe(Layer.provide(FetchHttpClient.layer));
     return Effect.all([Eth.chainId(), Eth.blockNumber(), Eth.gasPrice()], {
       concurrency: "unbounded",
     }).pipe(
@@ -138,7 +143,9 @@ it.live("HTTP with batching", () =>
 
 it.live("WebSocket, with a subscription", () =>
   withAnvil(({ wsUrl }) => {
-    const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket(wsUrl)));
+    const WebSocket = Transport.layer(anvil.pipe(Transport.webSocket(wsUrl))).pipe(
+      Layer.provide(Socket.layerWebSocketConstructorGlobal),
+    );
 
     const firstHeads = Eth.subscribe.newHeads().pipe(
       Stream.map((head) => head.number),
@@ -190,7 +197,9 @@ it.live("EIP-1193, and handling a wallet's refusal", () =>
 
 it.live("errors are values", () =>
   withAnvil(({ httpUrl }) => {
-    const Http = Transport.layer(anvil.pipe(Transport.http(httpUrl)));
+    const Http = Transport.layer(anvil.pipe(Transport.http(httpUrl))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
 
     const outcome = Eth.getBlockByNumber(1_000_000n, false).pipe(
       Effect.map((block) => (block === null ? "no such block" : `block ${block.hash}`)),
@@ -216,7 +225,9 @@ it.live("errors are values", () =>
 
 it.live("a method of your own", () =>
   withAnvil(({ httpUrl }) => {
-    const Http = Transport.layer(anvil.pipe(Transport.http(httpUrl)));
+    const Http = Transport.layer(anvil.pipe(Transport.http(httpUrl))).pipe(
+      Layer.provide(FetchHttpClient.layer),
+    );
 
     /** The node's automine setting, an anvil method. */
     const getAutomine = Method.make()("anvil_getAutomine", [], Schema.Boolean);

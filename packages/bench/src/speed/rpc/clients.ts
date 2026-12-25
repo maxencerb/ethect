@@ -30,7 +30,9 @@ export const promiseLayer = Layer.succeed(Transport.Transport, {
   request: (method, params) => Effect.promise(() => Node.provider.request({ method, params })),
 });
 
-const fetchLayer = Layer.succeed(FetchHttpClient.Fetch, Node.fetch as typeof globalThis.fetch);
+const fetchLayer = FetchHttpClient.layer.pipe(
+  Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, Node.fetch as typeof globalThis.fetch)),
+);
 
 /** What a chain's transport can be wrapped with, as a program would write it. */
 const passthrough = Transport.wrap({ request: (request, next) => next(request) });

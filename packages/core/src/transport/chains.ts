@@ -1,4 +1,5 @@
 import { Context, Duration, Effect, Layer, LayerMap, Option, Stream } from "effect";
+import type * as HttpClient from "effect/http/HttpClient";
 import type * as Chain from "../chain/Chain.ts";
 import { reader as batched } from "../call/batching/reader.ts";
 import { complete } from "../call/complete.ts";
@@ -34,7 +35,7 @@ export class Chains extends Context.Service<
  * public URL. A chain with no public URL has no node. Its transport is the one that fails to
  * be built, with `TransportUnknownChain`: `layer` and `chains` say so when the chain is used.
  */
-export const publicly = (chain: Chain.Any): Connected => {
+export const publicly = (chain: Chain.Any): Connected<HttpClient.HttpClient> => {
   const [url] = chain.rpc.http;
   if (url !== undefined) return Http.http(url)(chain);
   return nowhere(
@@ -198,8 +199,9 @@ export const bareChains = <const Entries extends ReadonlyArray<Chain.Chain | Con
 
 /**
  * Layer: the node of one chain of `Transport.chains`, for a layer that takes a transport, as
- * `Ens.layer` does. It is the transport the rest of the program has on that chain: one node, and
- * reads that leave together. The chain is said by itself or by its id, as for `Transport.on`.
+ * `Ens.layer` does. It is the transport the rest of the program has on that chain: one node,
+ * one HTTP client, and reads that leave together. The chain is said by itself or by its id, as
+ * for `Transport.on`.
  *
  * No request is made when the layer is built. A chain that is not in the list fails it with
  * `TransportUnknownChain`.

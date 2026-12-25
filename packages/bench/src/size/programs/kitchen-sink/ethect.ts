@@ -1,6 +1,7 @@
 // Most of the other programs in one, over HTTP: primitives, ABI, reads, a multicall, logs,
 // a send, two signatures and an ENS lookup.
 import { Effect, Layer, Redacted } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { Address, Call, Erc20, Ev, Hash, Signer, Transport, Tx } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
@@ -48,6 +49,6 @@ const Script = Layer.mergeAll(
   Node,
   Signer.privateKey(Redacted.make(KEY)),
   Ens.layer().pipe(Layer.provide(Node)),
-);
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 void program.pipe(Effect.provide(Script), Effect.runPromise).then(console.log);
