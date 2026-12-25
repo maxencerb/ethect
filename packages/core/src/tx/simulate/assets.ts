@@ -14,6 +14,7 @@
  * | `OperatorSet` of an ERC-6909 | `isOperator(account, operator)` |
  */
 import { Result } from "effect";
+import { ether } from "../../contract/Ev.ts";
 import { decodeOutput } from "../../contract/internal/function.ts";
 import type { Encoded } from "../../call/Call.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -130,20 +131,22 @@ const idsOf = (words: ReadonlyArray<string>): ReadonlyArray<string> => {
   return ids.length === count ? ids : [""];
 };
 
-/**
- * Where the logs of ether come from: a node that was asked for them, with `traceTransfers`, and a
- * chain that writes them itself (EIP-7708).
- */
-const ether: ReadonlySet<string> = new Set([`0x${"e".repeat(40)}`, `0x${"f".repeat(39)}e`]);
+/** Where a node says that ether moved, when it is asked to with `traceTransfers`. */
+const traced = `0x${"e".repeat(40)}`;
 
-/** What a log says that an account got of ether, less what it gave. */
-export const paid =
-  (account: string) =>
-  ({ address, topics: [, from, to], data }: Log.Log): bigint => {
-    if (!ether.has(address) || data === "0x") return 0n;
+/**
+ * What the logs say that an account got of ether, less what it gave. Since Glamsterdam the chain
+ * writes them itself, and a node such as anvil gives its own beside them: those of the chain count.
+ */
+export const paid = (account: string, logs: ReadonlyArray<Log.Log>): bigint => {
+  const from = logs.some(({ address }) => address === ether) ? ether : traced;
+  return logs.reduce((sum, { address, topics: [, giver, taker], data }) => {
+    if (address !== from || data === "0x") return sum;
     const amount = BigInt(data);
-    return (to?.slice(2) === account ? amount : 0n) - (from?.slice(2) === account ? amount : 0n);
-  };
+    const got = taker?.slice(2) === account ? amount : 0n;
+    return sum + got - (giver?.slice(2) === account ? amount : 0n);
+  }, 0n);
+};
 
 /**
  * What a log says may have changed for an account. An id that is a topic makes a `Transfer` or an
@@ -156,7 +159,7 @@ export const namedBy =
     const words = data.slice(2).match(/.{64}/g) ?? [];
     // the fields in their order, where those that are topics come first
     const fields = [...topics.slice(1).map((topic) => topic.slice(2)), ...words];
-    if (ether.has(token) || !fields.includes(account)) return [];
+    if (token === ether || token === traced || !fields.includes(account)) return [];
     const allowed = (kind: Item["kind"], id?: string, [owner, spender] = fields) =>
       owner === account && isOther(account, spender) ? [item(kind, token, id, spender)] : [];
     const isNft = topics.length === 4;

@@ -129,7 +129,7 @@ const look = Effect.fnUntraced(function* (
       return [token, Assets.describedBy(after.read[at]!, after.read[at + 1]!)] as const;
     }),
   );
-  const transferred = logs.reduce((sum, log) => sum + Assets.paid(account)(log), before.ether);
+  const transferred = before.ether + Assets.paid(account, logs);
   const ether = Assets.moved(before.ether, simulated.traceTransfers ? transferred : after.ether);
   const { changes, approvals, unread } = Assets.tell(readings, described);
   return {
