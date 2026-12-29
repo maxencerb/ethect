@@ -228,8 +228,8 @@ describe("the Worker", () => {
       const drawn = await places(page);
       // A scrollbar takes room of its own on some systems: nothing is wider than what is left.
       const over = await page.evaluate(() => {
-        const { scrollWidth, clientWidth } = document.documentElement;
-        return scrollWidth - clientWidth;
+        const root = document.documentElement;
+        return root.scrollWidth - root.getBoundingClientRect().width;
       });
       expect(over).toBe(0);
 
