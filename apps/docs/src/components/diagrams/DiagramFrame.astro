@@ -40,8 +40,8 @@ const { name } = Astro.props;
     container: ethect-dg / inline-size;
     width: 100%;
     min-width: 0;
-    color: var(--ethect-text);
-    font-family: var(--ethect-font-mono);
+    color: var(--site-text);
+    font-family: var(--site-font-mono);
     font-size: 12px;
     font-weight: 400;
     line-height: 16px;
@@ -53,9 +53,9 @@ const { name } = Astro.props;
 
     /* The one stroke of the line work: borders of nodes, wires, arrowheads. A notch stronger
        than the hairlines of the page, which wash out on the light frame. */
-    --ethect-dg-stroke: color-mix(in oklch, var(--ethect-border-strong) 65%, var(--ethect-text-3));
-    --ethect-dg-node: var(--ethect-node);
-    --ethect-dg-wallet: var(--ethect-wallet);
+    --site-dg-stroke: color-mix(in oklch, var(--site-border-strong) 65%, var(--site-text-3));
+    --site-dg-node: var(--site-node);
+    --site-dg-wallet: var(--site-wallet);
   }
 
   .ethect-dg *,
@@ -73,19 +73,19 @@ const { name } = Astro.props;
 
   /* Text: a title names a lane or a panel, a note says what something holds or does. */
   .ethect-dg-title {
-    color: var(--ethect-heading);
+    color: var(--site-heading);
     font-weight: 500;
   }
 
   .ethect-dg-note {
-    color: var(--ethect-text-2);
+    color: var(--site-text-2);
     font-size: 11px;
     line-height: 15px;
   }
 
   /* In words, not in code: the sans of the page. */
   .ethect-dg-said {
-    font-family: var(--ethect-font-sans);
+    font-family: var(--site-font-sans);
     font-size: 12px;
     line-height: 16px;
   }
@@ -96,32 +96,32 @@ const { name } = Astro.props;
     align-items: center;
     justify-content: center;
     min-height: 28px;
-    border: 1px solid var(--ethect-dg-tone, var(--ethect-dg-stroke));
-    border-radius: var(--ethect-radius-sm);
+    border: 1px solid var(--site-dg-tone, var(--site-dg-stroke));
+    border-radius: var(--site-radius-sm);
     padding: 5px 10px;
-    background-color: var(--ethect-dg-fill, var(--ethect-surface-2));
-    color: var(--ethect-dg-ink, var(--ethect-text));
+    background-color: var(--site-dg-fill, var(--site-surface-2));
+    color: var(--site-dg-ink, var(--site-text));
     white-space: nowrap;
   }
 
   /* Who answers: your node, the wallet. The same two colours as in an "Under the hood" list. */
   .ethect-dg-is-node {
-    --ethect-dg-tone: var(--ethect-dg-node);
-    --ethect-dg-fill: color-mix(in oklch, var(--ethect-dg-node) 12%, var(--ethect-surface));
-    --ethect-dg-ink: var(--ethect-heading);
+    --site-dg-tone: var(--site-dg-node);
+    --site-dg-fill: color-mix(in oklch, var(--site-dg-node) 12%, var(--site-surface));
+    --site-dg-ink: var(--site-heading);
   }
 
   .ethect-dg-is-wallet {
-    --ethect-dg-tone: var(--ethect-dg-wallet);
-    --ethect-dg-fill: color-mix(in oklch, var(--ethect-dg-wallet) 12%, var(--ethect-surface));
-    --ethect-dg-ink: var(--ethect-heading);
+    --site-dg-tone: var(--site-dg-wallet);
+    --site-dg-fill: color-mix(in oklch, var(--site-dg-wallet) 12%, var(--site-surface));
+    --site-dg-ink: var(--site-heading);
   }
 
   /* Region: a boundary that holds nodes. */
   .ethect-dg-region {
-    border: 1px solid var(--ethect-border);
-    border-radius: var(--ethect-radius);
-    background-color: var(--ethect-surface);
+    border: 1px solid var(--site-border);
+    border-radius: var(--site-radius);
+    background-color: var(--site-surface);
   }
 
   /* Wire: a 1px line with an open arrowhead. Horizontal and pointing right unless told. */
@@ -131,7 +131,7 @@ const { name } = Astro.props;
     flex: 1 1 0;
     min-width: 20px;
     height: 1px;
-    background-color: var(--ethect-dg-stroke);
+    background-color: var(--site-dg-stroke);
   }
 
   .ethect-dg-wire::after {
@@ -141,7 +141,7 @@ const { name } = Astro.props;
     right: 1px;
     width: 6px;
     height: 6px;
-    border: solid var(--ethect-dg-stroke);
+    border: solid var(--site-dg-stroke);
     border-width: 1px 1px 0 0;
     transform: translateY(-50%) rotate(45deg);
   }
@@ -150,7 +150,7 @@ const { name } = Astro.props;
     flex: 0 0 auto;
     width: 1px;
     min-width: 0;
-    height: var(--ethect-dg-len, 22px);
+    height: var(--site-dg-len, 22px);
   }
 
   .ethect-dg-wire.is-down::after {

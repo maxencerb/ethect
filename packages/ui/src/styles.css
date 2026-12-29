@@ -1,0 +1,13 @@
+/* One sheet for the shadow root of the tag, and for a page that draws the components itself. */
+@import "./styles/tokens.css";
+@import "./styles/base.css";
+@import "./styles/pictures.css";
+@import "./styles/button.css";
+@import "./styles/drawer.css";
+@import "./styles/panel.css";
+@import "./styles/list.css";
+@import "./styles/screen.css";
+@import "./styles/account.css";
+@import "./styles/networks.css";
+@import "./styles/request.css";
+@import "./styles/person.css";

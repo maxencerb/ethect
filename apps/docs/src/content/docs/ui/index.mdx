@@ -1,0 +1,325 @@
+---
+title: The wallet button in a program (WalletUi)
+description: The wallet button of a page, and what a program asks of it. One layer defines a tag for any page, another gives the components of an effect/ui app what they need.
+---
+
+The wallet button of a page, and what a program asks of it: the connection, a panel to open. It is the package
+`@ethect/ui`. The guide is [Add the button](/ui/guides/button/).
+
+The button takes what your app has already. Its list has the wallets of
+[`Connection.page`](/reference/connection/page/), and its networks are the chains of your
+[transport](/reference/transport/chains/).
+
+```ts
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+
+const App = WalletUi.element().pipe(
+  Layer.provideMerge(Connection.page({ wallets: Wallets.browser })),
+  Layer.provideMerge(
+    Transport.chains([
+      mainnet.pipe(Transport.http()),
+      base.pipe(Transport.http()),
+    ]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+const runtime = ManagedRuntime.make(App);
+
+const hello = Effect.gen(function* () {
+  yield* WalletUi.connect; // opens the list when nobody is connected
+  return yield* Signer.signMessage("Hello");
+});
+const signature = await runtime.runPromise(hello);
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`WalletUi.element(options?)`](#element) | layer | Defines the tag `<ethect-wallet>`, for any page. |
+| [`WalletUi.ElementOptions`](#element) | type | What the tag starts from. |
+| [`WalletUi.layer(options?)`](#layer) | layer | What the components need, for an app made with effect/ui. |
+| [`WalletUi.Options`](#layer) | type | What both layers take: [the name and the picture](#a-name-and-a-picture) of an account, and a look. |
+| [`WalletUi.Needs`](#layer) | type | The services both are made over. |
+| [`WalletUi.connect`](#connect) | effect | The connection. It opens the list when there is none. |
+| [`WalletUi.open(panel)`](#open) | function | Opens the wallets, the account or the networks. |
+| [`WalletUi.Panel`](#open) | schema, type | Which one. |
+| [`WalletUi.close`](#close) | effect | Closes what is open. |
+| [`WalletUi.changes`](#changes) | stream | What the button shows, now and each time it changes. |
+| [`WalletUi.State`](#state) | schema, type | One value of that stream. |
+| [`WalletUi.ens`](#ens) | function | The ENS name and the avatar of an account. |
+| [`WalletUi.WalletUi`](#the-service) | service | What the layers give, for a component of your own. |
+
+The tag adds 106 kB to a page that connects a wallet and pays, gzipped. Most of it is effect/ui:
+[Bundle size](/getting-started/bundle-size/#leave-out-what-you-do-not-use) has the whole table.
+
+The components are exports of the package beside `WalletUi`: [`WalletButton`](/ui/wallet-button/),
+[`WalletList`](/ui/wallet-list/), [`WalletAccount`](/ui/wallet-account/), [`WalletNetworks`](/ui/wallet-networks/),
+[`WalletRequest`](/ui/wallet-request/) and [`AddressAvatar`](/ui/address-avatar/).
+
+| Import | Is |
+| --- | --- |
+| `@ethect/ui` | `WalletUi` and the components |
+| [`@ethect/ui/locales`](/ui/languages/) | the languages |
+| [`@ethect/ui/react`](/ui/element/#in-react) | the type of the tag in JSX |
+| [`@ethect/ui/styles.css`](/ui/guides/components/) | the styles of the components, in an app made with effect/ui. The tag has them already |
+
+## element
+
+- **Type:** `(options?: WalletUi.ElementOptions<R>) => Layer<WalletUi, never, WalletUi.Needs | R>`
+
+Defines the tag [`<ethect-wallet>`](/ui/element/), for as long as the layer is there. A tag that was in the page
+before is drawn then, and one that comes later is drawn as it comes.
+
+```ts
+import { WalletUi } from "@ethect/ui";
+import { de, fr } from "@ethect/ui/locales";
+
+const Button = WalletUi.element({
+  show: ["avatar", "name", "balance"],
+  theme: { accent: "rebeccapurple", buttonRadius: "8px" },
+  locales: [de, fr],
+});
+```
+
+`WalletUi.ElementOptions` has the props of [`WalletButton`](/ui/wallet-button/#walletbuttonprops), and two more fields. An
+attribute of a tag wins over them.
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `locales` | `ReadonlyArray<Language>`, optional | the [languages](/ui/languages/) of the page, beside English. With a `language`, beside that one |
+| `profile` | a function, optional | [the name and the picture of an account](#a-name-and-a-picture) |
+
+:::caution[Start the runtime]
+A runtime builds its layers with its first program. On a page that has only the button, run one:
+`runtime.runFork(Effect.void)`. Until then the tag is empty.
+:::
+
+## layer
+
+- **Type:** `(options?: WalletUi.Options<R>) => Layer<WalletUi, never, WalletUi.Needs | R>`
+
+What the components need, for [an app made with effect/ui](/ui/guides/components/). It draws nothing by itself.
+
+When a program asks for a panel and the page has no button to open it, the panel is added at the end of the page.
+`language`, `theme` and `mascot` of `WalletUi.Options` are the look of that one. Each component has its own, in its props.
+
+`WalletUi.Needs` is what both layers are made over:
+
+| Service | What gives it |
+| --- | --- |
+| `Connection`, `Wallets` | [`Connection.page`](/reference/connection/page/) |
+| `Transport.Chains`, `Call.Reader` | [`Transport.chains`](/reference/transport/chains/), or [`Transport.layer`](/reference/transport/layer/) for one chain |
+
+### A name and a picture
+
+`profile` looks for the name and the picture of an account. Without it, the button shows the short address and a
+landscape drawn from it. With one that fails, or finds nothing, it does the same.
+
+```ts
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { WalletUi } from "@ethect/ui";
+
+// Stands for your server.
+declare const userOf: (address: Address.Address) => Effect.Effect<{
+  readonly name: string;
+  readonly picture: string;
+}>;
+
+const Button = WalletUi.element({ profile: userOf });
+```
+
+It runs once for each account. [`WalletUi.ens`](#ens) is one that is ready made.
+
+## connect
+
+- **Type:** `Effect<Connection.Connected, Signer.Rejected, WalletUi>`
+
+The connection. With nobody connected, it opens the list and waits for the person.
+
+```ts
+import { Effect } from "effect";
+import { Amount, type Address, Transport, Tx } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+
+const tip = (to: Address.Address) =>
+  Effect.gen(function* () {
+    yield* WalletUi.connect;
+    return yield* Tx.send({ to, value: Amount.ether / 1000n });
+  }).pipe(Transport.on(base));
+```
+
+| When | `WalletUi.connect` |
+| --- | --- |
+| somebody is connected | gives the connection at once |
+| the wallet of the last visit is coming back | waits for it, then does as in the other rows |
+| the page is open in the app of a wallet, or in a Safe | asks that wallet. There is no list |
+| nobody is connected | opens the list, and gives the connection once a wallet said yes |
+| they close the list, and no wallet is asked | fails with `Signer.Rejected` |
+| they close the list while an extension is asked | goes on waiting: they may still say yes there |
+| the program is interrupted | closes the list that it opened |
+
+A failure of a wallet is said in the list, where the person can try again. Your program hears of it only when they
+give up.
+
+## open
+
+- **Type:** `(panel: WalletUi.Panel) => Effect<void, never, WalletUi>`
+
+Opens a panel, as a press on the button does. `WalletUi.Panel` is `"wallets"`, `"account"` or `"networks"`. With nobody
+connected it is the list of wallets, whichever was asked.
+
+```ts
+import { WalletUi } from "@ethect/ui";
+
+// For a link of your page: "Change network".
+const changeNetwork = WalletUi.open("networks");
+```
+
+## close
+
+- **Type:** `Effect<void, never, WalletUi>`
+
+Closes the panel that is open, as a person does. A code to scan is given up. A request that waits in a wallet stays there.
+
+## changes
+
+- **Type:** `Stream<WalletUi.State, never, WalletUi>`
+
+What the button shows, now and each time a part of it changes. Follow it to draw one of your own.
+
+```ts
+import { Effect, Stream } from "effect";
+import { WalletUi } from "@ethect/ui";
+
+const follow = (render: (state: WalletUi.State) => void) =>
+  WalletUi.changes.pipe(
+    Stream.runForEach((state) => Effect.sync(() => render(state))),
+  );
+```
+
+### State
+
+Plain data, which a Schema of the same name checks.
+
+| Field of `WalletUi.State` | Type | Holds |
+| --- | --- | --- |
+| `connection` | [`Connection.State`](/reference/connection/state/) | who is connected |
+| `wallets` | `ReadonlyArray<Wallets.Info>` | the [wallets](/reference/wallets/#info) of the list, in your order |
+| `more` | `"none"`, `"available"`, `"loading"` or `"failed"` | whether there are wallets that are not loaded yet |
+| `networks` | `ReadonlyArray<WalletUi.Network>` | the chains of your app, in your order |
+| `waiting` | `WalletUi.Waiting \| null` | what waits for the person in their wallet |
+| `quiet` | `number \| null` | the request that only the mark on the button tells of, by its `id`: they closed its reminder, or they picked a network in the panel |
+| `picked` | `WalletUi.Picked \| null` | the wallet they picked, and why it is not connected |
+| `moving` | `WalletUi.Moving \| null` | the network they picked, and why the wallet is not there |
+| `profile` | `WalletUi.Profile \| null` | the name and the picture of the account, once they are known |
+
+Each part has a type, and a Schema, of its own:
+
+| Type | Holds |
+| --- | --- |
+| `WalletUi.Network` | `id`, `name`, `icon`, `symbol` and `decimals` of the currency that pays for gas, `explorer`, `isTest` |
+| `WalletUi.Waiting` | `id`, `wallet`, `for`, `shows`: [`Connection.Waiting`](/reference/connection/waiting/) as data |
+| `WalletUi.Shown` | what the page has to show for it: `Window`, `App` with its `link`, or `Code` with `hasLink`, whether it opens an app too. The code itself is in [`code`](#the-service) |
+| `WalletUi.Picked` | `wallet`, its `id`, and `failure`, which is `null` while it is asked |
+| `WalletUi.Failure` | `reason`, one of [nine](/ui/wallet-list/#when-a-wallet-does-not-connect), and `words`, what the wallet said, for `"unknown"` alone |
+| `WalletUi.Moving` | `chainId`, and `failure`: `null`, `"refused"`, `"pending"`, `"cannot"` or `"unknown"` |
+| `WalletUi.Profile` | `address`, and the `name` and `picture` that were found |
+
+## ens
+
+- **Type:** `(address: Address.Address) => Effect<{ name?: string; picture?: string }, Ens.Error | Transport.Error, Ens>`
+
+The ENS name of an account and its avatar, for [`profile`](#a-name-and-a-picture). A name that does not point back to
+the account is none.
+
+```ts
+import { Layer } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+import { WalletUi } from "@ethect/ui";
+
+const Button = WalletUi.element({ profile: WalletUi.ens }).pipe(
+  Layer.provide(Ens.layer()),
+  // names are on mainnet, whichever network the wallet is on
+  Layer.provide(Transport.fromChains(mainnet)),
+);
+```
+
+The whole page is in [Names and pictures](/ui/guides/names/).
+
+## The service
+
+`WalletUi.WalletUi` is what the components are made with. Take it for a component of your own: it does what they do. It
+has `connect`, `open`, `close` and `changes`, as above, and `get`, an effect that gives the state now.
+
+Four more are streams:
+
+| Member | Stream of | Is |
+| --- | --- | --- |
+| `code` | `WalletUi.Code \| null` | the code to scan, now and as it changes. There is a key in it: draw it, and keep it nowhere |
+| `balance(address, chainId)` | `WalletUi.Balance` | what an account has on a chain, read again every 15 seconds while somebody follows it |
+| `capabilities(address, chainId)` | `WalletUi.Capabilities` | [what the wallet can do](#what-the-wallet-can-do) for an account on a chain: its last answer, then the one of now. Nothing from a wallet that gives none |
+| `place(element, what, open)` | `WalletUi.Told` | says that a button, a list or a reminder is on the page. A program opens the last button or list that a person can reach |
+
+The others are each an `Effect<void>`:
+
+| Member | Does |
+| --- | --- |
+| `pick(wallet)` | asks a wallet to connect, by its `id`. `picked` says how it goes |
+| `leave` | the list was closed: gives up a code that no app has, and forgets a failure |
+| `handOver` | says that the code has left the page, by its link or a copy. `leave` does not give it up then |
+| `openApp` | on a phone, opens the app of the wallet that is asked, once for each request |
+| `move(chainId)` | asks the wallet to go to a network. `moving` says how it goes |
+| `settle` | the networks were closed: forgets a failure |
+| `openWindow` | opens the window that the browser refused. Run it in a click |
+| `dismiss` | the [reminder](/ui/wallet-request/) of what waits was closed: the button keeps its mark |
+| `remind` | shows that reminder again |
+| `disconnect` | [`Connection.disconnect`](/reference/connection/connect/#disconnect) |
+| `loadMore` | loads the wallets that the list does not have yet |
+
+Their types:
+
+| Type | Holds |
+| --- | --- |
+| `WalletUi.Code` | `id`, the request it is for, `uri`, what the code says, and `link`, which opens the app of the wallet on it. Both are `Redacted` |
+| `WalletUi.Balance` | `address`, `chainId`, and `wei`, which is `null` when it could not be read |
+| `WalletUi.Capabilities` | `address`, `chainId`, and `can`, a list of `WalletUi.Capability` |
+| `WalletUi.Capability` | `"atomic"`, `"paymasterService"` or `"auxiliaryFunds"`: [what a person gets](/ui/wallet-account/#what-the-wallet-can-do) from each |
+| `WalletUi.Told` | what each of them is told: `Open` with a `panel`, `Close`, or `Leads`, whether it is the one that shows what waits |
+| `WalletUi.Device` | the browser that draws, in the model of a component: `system`, one of `"ios"`, `"android"` and `"other"`, and `isNarrow` |
+
+### What the wallet can do
+
+The panel of the account [lists it](/ui/wallet-account/#what-the-wallet-can-do). For a list of your own, follow the
+connection, and ask for each account and network:
+
+```ts
+import { Effect, Stream } from "effect";
+import { Connection } from "@ethect/core";
+import { WalletUi } from "@ethect/ui";
+
+const followAbilities = (render: (found: WalletUi.Capabilities) => void) =>
+  Effect.gen(function* () {
+    const ui = yield* WalletUi.WalletUi;
+    yield* Connection.changes.pipe(
+      Stream.switchMap((state) =>
+        state._tag === "Connected"
+          ? ui.capabilities(state.accounts[0], state.chainId)
+          : Stream.empty,
+      ),
+      Stream.runForEach((found) => Effect.sync(() => render(found))),
+    );
+  });
+```
+
+A wallet that says nothing calls nothing. Show a list only where its `address` and its `chainId` are those of the
+connection.
+
+It is for what a page shows. A program that decides something from it uses
+[`Signer.capabilities`](/reference/signer/accounts/#capabilities).

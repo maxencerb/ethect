@@ -1,0 +1,28 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    // The pages of `test/browser` are an app made with React.
+    "jsx": "react-jsx",
+    // The packages as their sources: nothing here waits for a build of them. A path that is not
+    // listed is read from the built package, which a fresh checkout does not have.
+    "paths": {
+      "@ethect/core": ["../core/src/index.ts"],
+      "@ethect/core/chains": ["../core/src/chains.ts"],
+      "@ethect/core/coinbase": ["../core/src/coinbase.ts"],
+      "@ethect/core/ens": ["../core/src/ens.ts"],
+      "@ethect/core/testing": ["../core/src/testing.ts"],
+      "@ethect/core/Address": ["../core/src/primitives/Address.ts"],
+      "@ethect/core/Connection": ["../core/src/wallets/Connection.ts"],
+      "@ethect/core/Wallets": ["../core/src/wallets/Wallets.ts"],
+      "@ethect/ui": ["./src/index.ts"],
+      "@ethect/ui/locales": ["./src/locales.ts"],
+      "@ethect/ui/react": ["./src/react.ts"],
+      "@ethect/ui/styles.css": ["./src/styles.css.d.ts"],
+      "@ethect/walletconnect": ["../walletconnect/src/index.ts"],
+      "@ethect/walletconnect/apps": ["../walletconnect/src/apps.ts"],
+      "@ethect/walletconnect/relay": ["../walletconnect/src/relay.ts"],
+      "@ethect/walletconnect/wallet": ["../walletconnect/src/wallet.ts"]
+    }
+  },
+  "include": ["src", "test", "gallery", "vite.config.ts", "browser.config.ts"]
+}

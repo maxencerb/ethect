@@ -25,6 +25,7 @@
         "@effect/platform-node": "catalog:",
         "@effect/vitest": "catalog:",
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "@ethect/walletconnect": "workspace:*",
         "@paulmillr/trusted-setups": "catalog:",
         "@types/node": "catalog:",
@@ -34,6 +35,7 @@
         "cf": "catalog:docs",
         "effect": "catalog:",
         "micro-eth-signer": "catalog:",
+        "playwright": "catalog:examples",
         "qrcode.react": "catalog:examples",
         "react": "catalog:docs",
         "react-dom": "catalog:examples",
@@ -340,6 +342,7 @@
       "name": "@ethect/bench",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "@ethect/walletconnect": "workspace:*",
         "@safe-global/api-kit": "6.0.0",
         "@safe-global/protocol-kit": "9.0.0",
@@ -406,14 +409,44 @@
       "name": "@ethect/type-tests",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "@ethect/walletconnect": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
         "@types/node": "catalog:",
+        "@types/react": "catalog:examples",
         "tsrs": "catalog:checkers",
         "typescript": "catalog:",
       },
+    },
+    "packages/ui": {
+      "name": "@ethect/ui",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@ethect/core": "workspace:*",
+        "@ethect/walletconnect": "workspace:*",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:examples",
+        "@types/react-dom": "catalog:examples",
+        "effect": "catalog:",
+        "happy-dom": "catalog:",
+        "jsqr": "^1.4.0",
+        "playwright": "catalog:examples",
+        "react": "catalog:examples",
+        "react-dom": "catalog:examples",
+        "typescript": "catalog:",
+        "vite-plus": "catalog:",
+      },
+      "peerDependencies": {
+        "@ethect/core": "workspace:^",
+        "@types/react": "*",
+        "effect": "catalog:",
+      },
+      "optionalPeers": [
+        "@types/react",
+      ],
     },
     "packages/wallet-tests": {
       "name": "@ethect/wallet-tests",
@@ -764,6 +797,8 @@
     "@ethect/examples-devnet": ["@ethect/examples-devnet@workspace:examples/devnet"],
 
     "@ethect/type-tests": ["@ethect/type-tests@workspace:packages/type-tests"],
+
+    "@ethect/ui": ["@ethect/ui@workspace:packages/ui"],
 
     "@ethect/wallet-tests": ["@ethect/wallet-tests@workspace:packages/wallet-tests"],
 
@@ -1638,6 +1673,8 @@
     "js-tokens": ["js-tokens@4.0.0", "", {}, "sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ=="],
 
     "jsonc-parser": ["jsonc-parser@3.3.1", "", {}, "sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ=="],
+
+    "jsqr": ["jsqr@1.4.0", "", {}, "sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A=="],
 
     "keyvaluestorage-interface": ["keyvaluestorage-interface@1.0.0", "", {}, "sha512-8t6Q3TclQ4uZynJY9IGr2+SsIGwK9JHcO6ootkHCGA0CrQCRy+VkouYNO2xicET6b9al7QKzpebNow+gkpCL8g=="],
 

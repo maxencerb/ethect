@@ -3,9 +3,11 @@
  * `pages.ts` bundles it alone, so nothing runs or is built outside of a function here. Those
  * that the suite has in `programs/` are read from there.
  */
-import { Effect, Layer, Redacted, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Layer, ManagedRuntime, Redacted, Schema, Stream } from "effect";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 import { Socket } from "effect/socket";
+import { UiSchema } from "effect/ui";
+import { BrowserHost, Html } from "effect/ui/html";
 import {
   Address,
   Call,
@@ -19,7 +21,8 @@ import {
   Tx,
   Wallets,
 } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+import { base, mainnet } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
 import { Ens } from "@ethect/core/ens";
 import { Bundler, Paymaster, SmartAccount } from "@ethect/core/erc4337";
 import { Mnemonic } from "@ethect/core/mnemonic";
@@ -27,7 +30,9 @@ import { english } from "@ethect/core/mnemonic/english";
 import { Eth } from "@ethect/core/rpc";
 import { Safe, SafeApp, SafeQueue } from "@ethect/core/safe";
 import { Siwe } from "@ethect/core/siwe";
+import { WalletButton, WalletUi } from "@ethect/ui";
 import { WalletConnect } from "@ethect/walletconnect";
+import { popular } from "@ethect/walletconnect/apps";
 import { Wallet } from "@ethect/walletconnect/wallet";
 import { ACCOUNT, APP, GAS, KEY, MESSAGE, SAFE, TO, TOKENS, URL, WSS } from "./constants.ts";
 
@@ -308,3 +313,126 @@ const lookup = (name: string) =>
 
 export const lookUp = (name: string) => reads(lookup(name));
 export const readAndLookUp = (name: string) => reads(Effect.andThen(balanceOf(), lookup(name)));
+
+// A page on two networks that connects a wallet and pays with it: with a list of its own, then with the
+// button as a tag. Then a page made with effect/ui, without the component and with it.
+
+const networks = () =>
+  Transport.chains([mainnet.pipe(Transport.http(URL)), base.pipe(Transport.http(`${URL}/2`))]);
+const paysOnBase = () => payment().pipe(Transport.on(base));
+
+export const pageOnTwo = (wallet: Wallets.Wallet) =>
+  Connection.connect(wallet).pipe(
+    Effect.andThen(paysOnBase()),
+    Effect.provide(Connection.page({ wallets: Wallets.browser })),
+    Effect.provide(networks()),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.runPromise,
+  );
+
+const tagged = <E>(
+  wallets: Layer.Layer<Wallets.Wallets, E, Transport.Chains | HttpClient.HttpClient>,
+) => {
+  const runtime = ManagedRuntime.make(
+    WalletUi.element().pipe(
+      Layer.provideMerge(Connection.page({ wallets })),
+      Layer.provideMerge(networks()),
+      Layer.provide(FetchHttpClient.layer),
+    ),
+  );
+  return runtime.runPromise(Effect.andThen(WalletUi.connect, paysOnBase()));
+};
+
+export const pageWithTag = () => tagged(Wallets.browser);
+
+const Happened = UiSchema.TaggedEnum({ Paid: {} });
+const paged = {
+  name: "Page",
+  model: Schema.Struct({ hasPaid: Schema.Boolean }),
+  message: Happened,
+} as const;
+
+/** A page made with effect/ui, with a list of its own. */
+export const pageOfUi = (container: Element, wallet: Wallets.Wallet) => {
+  const Page = Html.component(paged).make({
+    init: () => ({ hasPaid: false }),
+    update: { Paid: ($) => $.evolve({ hasPaid: true }) },
+    view: (h, { hasPaid }) => h.main(h.p(hasPaid ? "Paid" : "Not paid")),
+  });
+  return BrowserHost.mount(Page, {}, container).pipe(
+    Layer.merge(Layer.effectDiscard(Effect.andThen(Connection.connect(wallet), paysOnBase()))),
+    Layer.provide(Connection.page({ wallets: Wallets.browser })),
+    Layer.provide(networks()),
+    Layer.provide(FetchHttpClient.layer),
+    Layer.launch,
+    Effect.runFork,
+  );
+};
+
+/** The same, with the button as one of its components. */
+export const pageOfComponents = (container: Element) => {
+  const Page = Html.component(paged).make({
+    init: () => ({ hasPaid: false }),
+    update: { Paid: ($) => $.evolve({ hasPaid: true }) },
+    view: (h, { hasPaid }) =>
+      h.main(
+        WalletButton(h, {
+          props: {},
+          onEmit: {
+            Connected: () => undefined,
+            Disconnected: () => undefined,
+            SwitchedNetwork: () => undefined,
+          },
+        }),
+        h.p(hasPaid ? "Paid" : "Not paid"),
+      ),
+  });
+  return BrowserHost.mount(Page, {}, container).pipe(
+    Layer.merge(Layer.effectDiscard(Effect.andThen(WalletUi.connect, paysOnBase()))),
+    Layer.provide(WalletUi.layer()),
+    Layer.provide(Connection.page({ wallets: Wallets.browser })),
+    Layer.provide(networks()),
+    Layer.provide(FetchHttpClient.layer),
+    Layer.launch,
+    Effect.runFork,
+  );
+};
+
+// The page of the tag again, with each kind of wallet beside those of the browser.
+
+const kept = () => Layer.merge(Wallets.storage, Socket.layerWebSocketConstructorGlobal);
+const phones = () => WalletConnect.layer(relay).pipe(Layer.provide(kept()));
+const passkey = () => CoinbaseWallet.layer({ metadata: APP }).pipe(Layer.provide(kept()));
+
+export const tagWithNoWallet = () => tagged(Wallets.of([]));
+export const tagWithSafe = () =>
+  tagged(Wallets.all([SafeApp.wallets, Wallets.browser]).pipe(Layer.provide(SafeApp.layer())));
+export const tagWithPasskey = () =>
+  tagged(Wallets.all([Wallets.browser, CoinbaseWallet.wallets]).pipe(Layer.provide(passkey())));
+export const tagWithPhones = () =>
+  tagged(Wallets.all([Wallets.browser, WalletConnect.wallets]).pipe(Layer.provide(phones())));
+export const tagWithApps = () =>
+  tagged(
+    Wallets.all([Wallets.browser, WalletConnect.apps(popular), WalletConnect.wallets]).pipe(
+      Layer.provide(phones()),
+    ),
+  );
+export const tagWithDirectory = () =>
+  tagged(
+    Wallets.all([
+      Wallets.browser,
+      WalletConnect.apps(popular),
+      WalletConnect.wallets,
+      WalletConnect.directory(),
+    ]).pipe(Layer.provide(phones())),
+  );
+export const tagWithEveryWallet = () =>
+  tagged(
+    Wallets.all([
+      SafeApp.wallets,
+      Wallets.browser,
+      CoinbaseWallet.wallets,
+      WalletConnect.apps(popular),
+      WalletConnect.wallets,
+    ]).pipe(Layer.provide([SafeApp.layer(), passkey(), phones()])),
+  );

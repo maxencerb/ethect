@@ -63,7 +63,7 @@ const REPOSITORY = "https://github.com/maxencerb/ethect";
 const workspace = fileURLToPath(new URL("../../..", import.meta.url));
 
 /** The packages that are published, in the order they are: a package after those it needs. */
-const PACKAGES = ["packages/core", "packages/walletconnect"].map((folder) =>
+const PACKAGES = ["packages/core", "packages/walletconnect", "packages/ui"].map((folder) =>
   join(workspace, folder),
 );
 

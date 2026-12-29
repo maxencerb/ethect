@@ -1,0 +1,56 @@
+---
+title: What waits in the wallet (WalletRequest)
+description: A reminder that the wallet was asked for something and has not answered, with the button that opens it where the page has to. WalletButton shows it already.
+---
+
+A reminder that the wallet was asked for something, and has not answered yet. Many people miss the window of their
+wallet: the page then says which one to look at, and why.
+
+[`WalletButton`](/ui/wallet-button/) shows it already. Use it alone in an app made with effect/ui that has no
+`WalletButton`, or that has it with `requests: false`.
+
+## Usage
+
+```ts
+import type { Html } from "effect/ui/html";
+import { WalletRequest } from "@ethect/ui";
+
+// Once in a page, anywhere: it is drawn over the rest.
+const reminder = <M>(h: Html.H<M>) =>
+  WalletRequest(h, { onEmit: { Closed: () => undefined } });
+```
+
+## What it shows
+
+It follows [`Connection.waiting`](/reference/connection/waiting/): whatever your program asks the wallet is shown, with
+nothing to write for it.
+
+| What waits | What the page shows |
+| --- | --- |
+| a message to sign | "Review the message in MetaMask" |
+| a payment, or a batch | "Review the payment in MetaMask" |
+| another network | "Confirm the network change in MetaMask" |
+| a token to add | "Confirm the token in MetaMask" |
+| a connection | nothing: [the list](/ui/wallet-list/) says it |
+
+How it is shown depends on what there is to press:
+
+| The wallet | The reminder |
+| --- | --- |
+| is an extension | in a corner, after one second. After four, it says where the icon of an extension is |
+| is on a phone, and the page on a computer | the same, with "Open Rainbow on your phone to answer." |
+| is an app on the phone that shows the page | a dialog, at once, with a button that opens the app |
+| has a window that the browser refused | a dialog, at once, with a button that opens the window |
+
+To close it does nothing to the request: it still waits in the wallet, and each button of the page keeps its mark. A press
+on one of them shows it again.
+
+## WalletRequestProps
+
+`language` and `theme` of [`WalletButton`](/ui/wallet-button/#walletbuttonprops). Both can be left out.
+
+## WalletRequestEvents
+
+| Event | When |
+| --- | --- |
+| `Closed` | they closed it |

@@ -1,0 +1,85 @@
+---
+title: Translate the button
+description: The button speaks the language of your page. Four languages beside English are ready, any text can be yours, and so can a whole language.
+---
+
+The button speaks the language of your page. English is built in. German, French, Japanese and Arabic are ready, and a
+page ships those that it imports.
+
+You need `wallet.ts` of [Add the button](/ui/guides/button/).
+
+## 1. Define
+
+Name the languages of your site. In `wallet.ts`, `Button` takes the place of `WalletUi.element()`:
+
+```ts title="button.ts"
+import { WalletUi } from "@ethect/ui";
+import { ar, de, fr, ja } from "@ethect/ui/locales";
+
+export const Button = WalletUi.element({ locales: [ar, de, fr, ja] });
+```
+
+## 2. Wire it
+
+The page says its language already, or should:
+
+```html
+<html lang="fr">
+```
+
+The button takes the nearest `lang` around it: `fr-CA` finds `fr`. To say it on the button, use `locale`:
+
+```html
+<ethect-wallet locale="fr"></ethect-wallet>
+```
+
+## Run it
+
+Open the button: "Connecter un portefeuille". Change the `lang` of the page, and it follows.
+
+## Variations
+
+**One text of your own.** Copy the language, and change what you want. `language` is the one of a page that names no
+other:
+
+```ts
+import { WalletUi } from "@ethect/ui";
+import { en } from "@ethect/ui/locales";
+
+const Button = WalletUi.element({
+  language: { ...en, "button.connect": "Sign in" },
+});
+```
+
+A key that does not exist does not compile.
+
+**A language that is not there.** The type asks for every text, and your editor lists them:
+
+```ts nocheck
+import type { Language } from "@ethect/ui/locales";
+
+export const it: Language = {
+  locale: "it",
+  "button.connect": "Collega il portafoglio",
+  "button.waiting": "{wallet} aspetta una risposta",
+  // …
+};
+```
+
+`{wallet}` is replaced by the name of the wallet, wherever it stands in your sentence.
+
+**From right to left.** Arabic turns the button and its panels around, whatever the direction of your page. An address
+stays from left to right.
+
+## When it fails
+
+| You see | Why | What to do |
+| --- | --- | --- |
+| it is still in English | the language is not in `locales`, or the page has another `lang` | add it, or set `locale` on the tag |
+| the name of a wallet is not translated | a wallet names itself | nothing |
+
+## Next
+
+- [Every text](/ui/languages/), and what each one is for
+- [Change the look](/ui/guides/look/)
+- [Names and pictures](/ui/guides/names/)

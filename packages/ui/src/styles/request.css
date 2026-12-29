@@ -1,0 +1,94 @@
+/* A request of the page waits in the wallet. */
+.ethect-part {
+  /* As with a panel: its button may be in a header that hides, or behind a dialog of the page. */
+  &.ethect-request {
+    position: absolute;
+    pointer-events: auto;
+    visibility: visible;
+  }
+  /* In the corner where no window of an extension opens. */
+  & .ethect-reminder:popover-open {
+    position: fixed;
+    inset: auto;
+    inset-block-end: 16px;
+    inset-inline-end: 16px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    inline-size: min(360px, 100% - 24px);
+    padding: 6px;
+    border: var(--_stroke) solid var(--_line);
+    border-radius: calc(var(--_radius) * 0.72);
+    background: var(--_surface);
+    box-shadow: var(--_shadow);
+    color: var(--_text);
+    animation: ethect-rise var(--_time) var(--_ease);
+  }
+  & .ethect-reminder > div:not(.ethect-wait) {
+    flex: 1;
+    min-inline-size: 0;
+    padding-block: 8px;
+    font-size: 0.94em;
+    font-weight: var(--_weight);
+    letter-spacing: -0.018em;
+  }
+  & .ethect-reminder .ethect-wait {
+    flex: none;
+    margin: 0;
+    padding: 9px;
+  }
+  & .ethect-reminder .ethect-logo {
+    inline-size: 34px;
+    block-size: 34px;
+  }
+  & .ethect-reminder .ethect-hint {
+    max-inline-size: none;
+    margin-block-start: 4px;
+    padding: 0;
+    background: none;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  & .ethect-reminder .ethect-round {
+    align-self: start;
+  }
+  @media (width <= 580px) {
+    & .ethect-reminder:popover-open {
+      --_rise: -12px;
+      inset-block: max(12px, env(safe-area-inset-top, 0px)) auto;
+      inset-inline: 12px;
+      inline-size: auto;
+    }
+  }
+
+  /* The browser gives five seconds to a window that a press opens: this is there at once. */
+  & .ethect-prompt[open] {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    inline-size: min(100% - 24px, var(--_width));
+    max-inline-size: none;
+    max-block-size: calc(100% - 24px);
+    color: var(--_text);
+  }
+  & .ethect-prompt:not([open]) {
+    display: none;
+  }
+  & .ethect-prompt::backdrop {
+    background: var(--_backdrop);
+  }
+  & .ethect-prompt[data-sheet] {
+    inline-size: 100%;
+    max-block-size: 100%;
+    margin-block-end: 0;
+  }
+  & .ethect-prompt .ethect-head {
+    padding-block: 10px 0;
+  }
+}
+@keyframes ethect-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--_rise, 12px));
+  }
+}

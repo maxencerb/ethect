@@ -1,0 +1,130 @@
+---
+title: The wallet components in effect/ui
+description: For an app made with effect/ui. The button, the list of wallets, the account and the networks as components, each in a place of your own layout.
+---
+
+An app made with effect/ui needs no tag. The button is a component of its view, and so is each panel, for a layout of
+your own.
+
+:::caution[effect/ui is experimental]
+Effect marks it so, and may change it in any version. So may these components. The [tag](/ui/guides/button/) hides it
+from the rest of your page.
+:::
+
+## 1. Define
+
+`WalletUi.layer()` takes the place of `WalletUi.element()`, and the styles are a file that your app imports:
+
+```ts title="main.ts"
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { BrowserHost } from "effect/ui/html";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+import "@ethect/ui/styles.css";
+import { Page } from "./Page";
+
+BrowserHost.mount(Page, {}, document.querySelector("#app")!).pipe(
+  Layer.provide(WalletUi.layer()),
+  Layer.provide(Connection.page({ wallets: Wallets.browser })),
+  Layer.provide(
+    Transport.chains([
+      mainnet.pipe(Transport.http()),
+      base.pipe(Transport.http()),
+    ]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+  Layer.launch,
+  Effect.runFork,
+);
+```
+
+## 2. Write the page
+
+`WalletButton` is a child like any other. It says what happened, and your component keeps what it needs:
+
+```ts title="Page.ts"
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Address } from "@ethect/core";
+import { WalletButton } from "@ethect/ui";
+
+const Message = UiSchema.TaggedEnum({
+  ConnectedWallet: { account: Address.wireSchema },
+  DisconnectedWallet: {},
+});
+
+export const Page = Html.component({
+  name: "Page",
+  model: Schema.Struct({ account: Schema.NullOr(Address.wireSchema) }),
+  message: Message,
+}).make({
+  init: () => ({ account: null }),
+  update: {
+    ConnectedWallet: ($, { account }) => $.evolve({ account }),
+    DisconnectedWallet: ($) => $.evolve({ account: null }),
+  },
+  view: (h, { account }) =>
+    h.main(
+      WalletButton(h, {
+        props: { show: ["avatar", "name", "balance"] },
+        onEmit: {
+          Connected: ({ accounts }) =>
+            Message.ConnectedWallet({ account: accounts[0] }),
+          Disconnected: () => Message.DisconnectedWallet(),
+          SwitchedNetwork: () => undefined, // not used here
+        },
+      }),
+      h.p(account === null ? "Hello" : `Hello ${Address.checksum(account)}`),
+    ),
+});
+```
+
+## Run it
+
+It is the button of the tag, in your page: no shadow root, and the same styles. It opens its panels in a dialog.
+
+## Variations
+
+**A page to sign in.** The list is a part of the page, with no dialog:
+
+```ts
+import type { Html } from "effect/ui/html";
+import { WalletList } from "@ethect/ui";
+
+const signIn = <M>(h: Html.H<M>, connected: M) =>
+  h.section(
+    h.h1("Sign in"),
+    WalletList(h, {
+      props: { mascot: false },
+      onEmit: {
+        Connected: () => connected,
+        RequestedClose: () => undefined,
+        RequestedBack: () => undefined,
+      },
+    }),
+  );
+```
+
+**Your look.** A `theme` for each, or [the variables](/ui/element/#variables) in your CSS: they are the same.
+
+**A program.** `WalletUi.connect` and `WalletUi.open` work as with the tag. Run them in a Command.
+
+**From a server.** The first HTML has the account when the button has
+[`initial`](/ui/wallet-button/#on-a-server).
+
+## When it fails
+
+| You see | Why | What to do |
+| --- | --- | --- |
+| a list with no style | the styles are not on the page | `import "@ethect/ui/styles.css"` |
+| "Service not found" | a layer is missing | TypeScript says which one, at `Effect.runFork` |
+
+## Next
+
+- [`WalletButton`](/ui/wallet-button/), [`WalletList`](/ui/wallet-list/), [`WalletAccount`](/ui/wallet-account/),
+  [`WalletNetworks`](/ui/wallet-networks/): what each one takes and says
+- [The program](/ui/): `connect`, `open`, `close`, `changes`
+- [The page at connect.ethect.dev](https://connect.ethect.dev), made with them

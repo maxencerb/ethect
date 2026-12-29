@@ -3,7 +3,7 @@
  * rules inside `@layer starlight.*`, and an unlayered rule beats a layered one whatever the
  * specificity, so plain selectors are enough to restyle scoped component CSS.
  *
- * Colours, fonts and radii come from tokens.css (`--ethect-*`); this file never hard-codes one.
+ * Colours, fonts and radii come from tokens.css (`--site-*`); this file never hard-codes one.
  * Component-specific layout lives in the overrides under src/components/.
  */
 
@@ -11,39 +11,39 @@
 
 :root,
 ::backdrop {
-  --sl-font: var(--ethect-font-sans);
-  --sl-font-mono: var(--ethect-font-mono);
+  --sl-font: var(--site-font-sans);
+  --sl-font-mono: var(--site-font-mono);
 
-  --sl-color-white: var(--ethect-heading);
-  --sl-color-gray-1: var(--ethect-text);
-  --sl-color-gray-2: var(--ethect-text);
-  --sl-color-gray-3: var(--ethect-text-2);
-  --sl-color-gray-4: var(--ethect-text-3);
-  --sl-color-gray-5: var(--ethect-border);
-  --sl-color-gray-6: var(--ethect-surface-2);
-  --sl-color-gray-7: var(--ethect-surface-2);
-  --sl-color-black: var(--ethect-bg);
+  --sl-color-white: var(--site-heading);
+  --sl-color-gray-1: var(--site-text);
+  --sl-color-gray-2: var(--site-text);
+  --sl-color-gray-3: var(--site-text-2);
+  --sl-color-gray-4: var(--site-text-3);
+  --sl-color-gray-5: var(--site-border);
+  --sl-color-gray-6: var(--site-surface-2);
+  --sl-color-gray-7: var(--site-surface-2);
+  --sl-color-black: var(--site-bg);
 
-  --sl-color-accent-low: var(--ethect-accent-soft);
-  --sl-color-accent: var(--ethect-accent);
-  --sl-color-accent-high: var(--ethect-accent);
+  --sl-color-accent-low: var(--site-accent-soft);
+  --sl-color-accent: var(--site-accent);
+  --sl-color-accent-high: var(--site-accent);
 
-  --sl-color-text: var(--ethect-text);
-  --sl-color-text-accent: var(--ethect-accent);
-  --sl-color-text-invert: var(--ethect-accent-contrast);
-  --sl-color-bg: var(--ethect-bg);
-  --sl-color-bg-nav: var(--ethect-bg);
-  --sl-color-bg-sidebar: var(--ethect-bg);
-  --sl-color-bg-inline-code: var(--ethect-code-bg);
-  --sl-color-bg-accent: var(--ethect-accent);
-  --sl-color-hairline-light: var(--ethect-border);
-  --sl-color-hairline: var(--ethect-border);
-  --sl-color-hairline-shade: var(--ethect-border);
-  --sl-color-backdrop-overlay: var(--ethect-backdrop);
+  --sl-color-text: var(--site-text);
+  --sl-color-text-accent: var(--site-accent);
+  --sl-color-text-invert: var(--site-accent-contrast);
+  --sl-color-bg: var(--site-bg);
+  --sl-color-bg-nav: var(--site-bg);
+  --sl-color-bg-sidebar: var(--site-bg);
+  --sl-color-bg-inline-code: var(--site-code-bg);
+  --sl-color-bg-accent: var(--site-accent);
+  --sl-color-hairline-light: var(--site-border);
+  --sl-color-hairline: var(--site-border);
+  --sl-color-hairline-shade: var(--site-border);
+  --sl-color-backdrop-overlay: var(--site-backdrop);
 
   --sl-shadow-sm: none;
   --sl-shadow-md: none;
-  --sl-shadow-lg: var(--ethect-shadow-float);
+  --sl-shadow-lg: var(--site-shadow-float);
 
   --sl-text-h1: clamp(2rem, 3.25vw, 2.875rem);
   --sl-text-h2: 1.75rem;
@@ -84,7 +84,7 @@
 /* ── Base ────────────────────────────────────────────────────────────────────────────── */
 
 html {
-  scrollbar-color: var(--ethect-border-strong) transparent;
+  scrollbar-color: var(--site-border-strong) transparent;
 }
 
 body {
@@ -92,11 +92,11 @@ body {
 }
 
 ::selection {
-  background-color: color-mix(in oklch, var(--ethect-accent) 28%, transparent);
+  background-color: color-mix(in oklch, var(--site-accent) 28%, transparent);
 }
 
 :focus-visible {
-  outline: 2px solid var(--ethect-accent);
+  outline: 2px solid var(--site-accent);
   outline-offset: 2px;
 }
 
@@ -137,7 +137,7 @@ body {
 /* A second-level heading opens a section: hairline rule, then the heading. */
 .sl-markdown-content > .sl-heading-wrapper.level-h2 {
   margin-top: 2.5rem;
-  border-top: 1px solid var(--ethect-border);
+  border-top: 1px solid var(--site-border);
   padding-top: 1.75rem;
 }
 
@@ -168,16 +168,16 @@ body {
 }
 
 .sl-markdown-content a.sl-anchor-link {
-  border-radius: var(--ethect-radius-sm);
-  color: var(--ethect-text-3);
+  border-radius: var(--site-radius-sm);
+  color: var(--site-text-3);
 }
 
 .sl-markdown-content a.sl-anchor-link:hover {
-  color: var(--ethect-accent);
+  color: var(--site-accent);
 }
 
 .sl-markdown-content a:not(.sl-anchor-link, .not-content):not(:where(.not-content *)) {
-  color: var(--ethect-accent);
+  color: var(--site-accent);
   font-weight: 450;
   text-decoration: underline;
   text-decoration-thickness: 1px;
@@ -186,12 +186,12 @@ body {
 }
 
 .sl-markdown-content a:not(.sl-anchor-link, .not-content):hover:not(:where(.not-content *)) {
-  color: var(--ethect-heading);
-  text-decoration-color: var(--ethect-accent);
+  color: var(--site-heading);
+  text-decoration-color: var(--site-accent);
 }
 
 .sl-markdown-content strong:not(:where(.not-content *)) {
-  color: var(--ethect-heading);
+  color: var(--site-heading);
   font-weight: 700;
 }
 
@@ -200,7 +200,7 @@ body {
 }
 
 .sl-markdown-content li:not(:where(.not-content *))::marker {
-  color: var(--ethect-text-3);
+  color: var(--site-text-3);
 }
 
 .sl-markdown-content li + li:not(:where(.not-content *)) {
@@ -215,28 +215,28 @@ body {
 }
 
 .sl-markdown-content blockquote:not(:where(.not-content *)) {
-  border-inline-start: 2px solid var(--ethect-border-strong);
+  border-inline-start: 2px solid var(--site-border-strong);
   padding-inline-start: 1rem;
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
 }
 
 .sl-markdown-content :is(img, video):not(:where(.not-content *)) {
-  border-radius: var(--ethect-radius);
+  border-radius: var(--site-radius);
 }
 
 .sl-markdown-content hr:not(:where(.not-content *)) {
   margin-block: 2.5rem;
-  border-bottom-color: var(--ethect-border);
+  border-bottom-color: var(--site-border);
 }
 
 .sl-markdown-content kbd:not(:where(.not-content *)) {
-  border: 1px solid var(--ethect-border-strong);
+  border: 1px solid var(--site-border-strong);
   border-bottom-width: 2px;
-  border-radius: var(--ethect-radius-sm);
+  border-radius: var(--site-radius-sm);
   padding: 0.0625rem 0.3125rem;
-  background-color: var(--ethect-surface-2);
-  color: var(--ethect-text);
-  font-family: var(--ethect-font-mono);
+  background-color: var(--site-surface-2);
+  color: var(--site-text);
+  font-family: var(--site-font-mono);
   font-size: 0.75rem;
   font-weight: 500;
 }
@@ -245,7 +245,7 @@ body {
 
 .sl-markdown-content code:not(:where(.not-content *, pre *)) {
   overflow-wrap: anywhere;
-  border-radius: var(--ethect-radius-sm);
+  border-radius: var(--site-radius-sm);
   padding: 0.1em 0.3em;
   background-color: var(--peak-mist);
   color: var(--peak-ink);
@@ -300,7 +300,7 @@ main pre {
 .expressive-code .copy button {
   width: 2.375rem;
   height: 2.375rem;
-  border-radius: var(--ethect-radius-md);
+  border-radius: var(--site-radius-md);
 }
 
 .expressive-code .copy button::after {
@@ -309,7 +309,7 @@ main pre {
 
 [data-has-sidebar] .expressive-code .ec-line.mark {
   box-shadow: inset 3px 0 var(--peak-action);
-  background: var(--ethect-accent-soft);
+  background: var(--site-accent-soft);
 }
 
 /* Collapsed-lines toggle (`collapse={a-b}`). */
@@ -319,7 +319,7 @@ main pre {
 }
 
 .expressive-code .ec-section summary:hover {
-  color: var(--ethect-heading);
+  color: var(--site-heading);
 }
 
 /* Lines folded at the top or at the end of a block: the toggle takes the place of the padding
@@ -339,14 +339,14 @@ main pre {
 /* A tab set is one bordered unit: the tab bar, then the active panel. */
 starlight-tabs {
   overflow: hidden;
-  border: 1px solid var(--ethect-border);
-  border-radius: var(--ethect-radius);
+  border: 1px solid var(--site-border);
+  border-radius: var(--site-radius);
 }
 
 starlight-tabs .tablist-wrapper {
-  border-bottom: 1px solid var(--ethect-border);
+  border-bottom: 1px solid var(--site-border);
   padding-inline: 0.5rem;
-  background-color: var(--ethect-surface);
+  background-color: var(--site-surface);
   scrollbar-width: none;
 }
 
@@ -359,7 +359,7 @@ starlight-tabs .tab > [role="tab"][aria-selected="true"] {
   height: 2.75rem;
   padding: 0 0.75rem;
   box-shadow: none;
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
   font-size: 0.875rem;
   font-weight: 500;
   letter-spacing: -0.02em;
@@ -369,12 +369,12 @@ starlight-tabs .tab > [role="tab"][aria-selected="true"] {
 
 starlight-tabs .tab > [role="tab"]:hover,
 starlight-tabs .tab > [role="tab"][aria-selected="true"] {
-  color: var(--ethect-heading);
+  color: var(--site-heading);
 }
 
 /* The open tab is underlined: with file names as tabs, the colour of the text is not enough. */
 starlight-tabs .tab > [role="tab"][aria-selected="true"] {
-  box-shadow: inset 0 -2px 0 var(--ethect-accent);
+  box-shadow: inset 0 -2px 0 var(--site-accent);
   color: var(--peak-action);
   background: var(--peak-mist);
   font-weight: 700;
@@ -450,8 +450,8 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 
 .table-scroll {
   overflow-x: auto;
-  border: 1px solid var(--ethect-border);
-  border-radius: var(--ethect-radius);
+  border: 1px solid var(--site-border);
+  border-radius: var(--site-radius);
 }
 
 @supports (animation-timeline: scroll(self inline)) {
@@ -489,7 +489,7 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 .sl-markdown-content :is(th, td):not(:where(.not-content *)) {
-  border-bottom: 1px solid var(--ethect-border);
+  border-bottom: 1px solid var(--site-border);
   padding: 0.625rem 1rem;
   /* A name stays whole: a column is never narrower than the longest one it holds. */
   overflow-wrap: break-word;
@@ -498,6 +498,10 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 .sl-markdown-content :is(th, td) code:not(:where(.not-content *)) {
   overflow-wrap: break-word;
   box-decoration-break: clone;
+}
+
+.sl-markdown-content :is(th, td) code.hyphenated {
+  white-space: nowrap;
 }
 
 .sl-markdown-content :is(th, td):not(:last-child, :where(.not-content *)) {
@@ -513,8 +517,8 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 .sl-markdown-content th:not(:where(.not-content *)) {
-  background-color: var(--ethect-surface-2);
-  color: var(--ethect-heading);
+  background-color: var(--site-surface-2);
+  color: var(--site-heading);
   font-size: 0.875rem;
   font-weight: 700;
 }
@@ -550,39 +554,39 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
     :is(th, td):first-child {
     position: sticky;
     inset-inline-start: 0;
-    background-color: var(--ethect-surface-2);
+    background-color: var(--site-surface-2);
   }
 }
 
 /* ── Callouts ────────────────────────────────────────────────────────────────────────── */
 
 .starlight-aside {
-  --sl-color-asides-text-accent: var(--ethect-aside);
-  --sl-color-asides-border: color-mix(in oklch, var(--ethect-aside) 30%, transparent);
+  --sl-color-asides-text-accent: var(--site-aside);
+  --sl-color-asides-border: color-mix(in oklch, var(--site-aside) 30%, transparent);
 
   border: 1px solid var(--sl-color-asides-border);
-  border-radius: var(--ethect-radius);
+  border-radius: var(--site-radius);
   padding: 0.875rem 1rem;
-  background-color: color-mix(in oklch, var(--ethect-aside) 8%, transparent);
-  color: var(--ethect-text);
+  background-color: color-mix(in oklch, var(--site-aside) 8%, transparent);
+  color: var(--site-text);
   font-size: 0.9375rem;
   line-height: 1.6;
 }
 
 .starlight-aside--note {
-  --ethect-aside: var(--ethect-info);
+  --site-aside: var(--site-info);
 }
 
 .starlight-aside--tip {
-  --ethect-aside: var(--ethect-ok);
+  --site-aside: var(--site-ok);
 }
 
 .starlight-aside--caution {
-  --ethect-aside: var(--ethect-warn);
+  --site-aside: var(--site-warn);
 }
 
 .starlight-aside--danger {
-  --ethect-aside: var(--ethect-danger);
+  --site-aside: var(--site-danger);
 }
 
 /* A block, not a row: in a row, each piece of code in the title is a column of its own. */
@@ -614,8 +618,8 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 /* ── Disclosure, steps, cards, badges, buttons ───────────────────────────────────────── */
 
 .sl-markdown-content details:not(:where(.not-content *)) {
-  border: 1px solid var(--ethect-border);
-  border-radius: var(--ethect-radius);
+  border: 1px solid var(--site-border);
+  border-radius: var(--site-radius);
   padding: 0 1rem;
 }
 
@@ -625,15 +629,15 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 
 .sl-markdown-content summary:not(:where(.not-content *)) {
   margin-inline: -1rem;
-  border-radius: var(--ethect-radius);
+  border-radius: var(--site-radius);
   padding: 0.625rem 1rem;
-  color: var(--ethect-text);
+  color: var(--site-text);
   font-size: 0.9375rem;
   font-weight: 500;
 }
 
 .sl-markdown-content summary:hover:not(:where(.not-content *)) {
-  color: var(--ethect-heading);
+  color: var(--site-heading);
 }
 
 .sl-markdown-content details[open] > summary:not(:where(.not-content *)) {
@@ -645,21 +649,21 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 .sl-steps > li::before {
-  background-color: var(--ethect-surface-2);
-  box-shadow: inset 0 0 0 1px var(--ethect-border);
-  color: var(--ethect-text);
+  background-color: var(--site-surface-2);
+  box-shadow: inset 0 0 0 1px var(--site-border);
+  color: var(--site-text);
   font-size: 0.75rem;
   font-weight: 500;
 }
 
 .sl-steps > li::after {
-  background-color: var(--ethect-border);
+  background-color: var(--site-border);
 }
 
 .sl-markdown-content .sl-link-card,
 .sl-link-card {
-  border-color: var(--ethect-border);
-  border-radius: var(--ethect-radius);
+  border-color: var(--site-border);
+  border-radius: var(--site-radius);
   padding: 0.875rem 1rem;
   box-shadow: none;
   transition:
@@ -668,8 +672,8 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 .sl-link-card:hover {
-  border-color: var(--ethect-border-strong);
-  background-color: var(--ethect-surface-2);
+  border-color: var(--site-border-strong);
+  background-color: var(--site-surface-2);
 }
 
 .sl-markdown-content .sl-link-card a {
@@ -683,24 +687,24 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 .sl-link-card .title {
-  color: var(--ethect-heading);
+  color: var(--site-heading);
   font-size: 0.9375rem;
   font-weight: 500;
 }
 
 .sl-link-card .description {
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
   font-size: 0.875rem;
 }
 
 .sl-link-card .icon {
-  color: var(--ethect-text-3);
+  color: var(--site-text-3);
   font-size: 1rem;
   transition: color 120ms ease;
 }
 
 .sl-link-card:hover .icon {
-  color: var(--ethect-accent);
+  color: var(--site-accent);
 }
 
 .card-grid {
@@ -714,8 +718,8 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 .card {
-  border-color: var(--ethect-border);
-  border-radius: var(--ethect-radius);
+  border-color: var(--site-border);
+  border-radius: var(--site-radius);
   padding: 1.125rem 1.25rem;
   background-color: transparent;
   gap: 0.5rem;
@@ -729,46 +733,46 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 
 .card .icon,
 .card:nth-child(n) .icon {
-  border-color: var(--ethect-border);
-  border-radius: var(--ethect-radius-md);
-  background-color: var(--ethect-surface-2);
-  color: var(--ethect-accent);
+  border-color: var(--site-border);
+  border-radius: var(--site-radius-md);
+  background-color: var(--site-surface-2);
+  color: var(--site-accent);
 }
 
 .card .body {
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
   font-size: 0.875rem;
 }
 
 :root {
-  --sl-badge-default-border: color-mix(in oklch, var(--ethect-accent) 35%, transparent);
-  --sl-badge-default-bg: var(--ethect-accent-soft);
-  --sl-badge-default-text: var(--ethect-accent);
-  --sl-badge-note-border: color-mix(in oklch, var(--ethect-info) 35%, transparent);
-  --sl-badge-note-bg: color-mix(in oklch, var(--ethect-info) 10%, transparent);
-  --sl-badge-note-text: var(--ethect-info);
-  --sl-badge-tip-border: color-mix(in oklch, var(--ethect-ok) 35%, transparent);
-  --sl-badge-tip-bg: color-mix(in oklch, var(--ethect-ok) 10%, transparent);
-  --sl-badge-tip-text: var(--ethect-ok);
+  --sl-badge-default-border: color-mix(in oklch, var(--site-accent) 35%, transparent);
+  --sl-badge-default-bg: var(--site-accent-soft);
+  --sl-badge-default-text: var(--site-accent);
+  --sl-badge-note-border: color-mix(in oklch, var(--site-info) 35%, transparent);
+  --sl-badge-note-bg: color-mix(in oklch, var(--site-info) 10%, transparent);
+  --sl-badge-note-text: var(--site-info);
+  --sl-badge-tip-border: color-mix(in oklch, var(--site-ok) 35%, transparent);
+  --sl-badge-tip-bg: color-mix(in oklch, var(--site-ok) 10%, transparent);
+  --sl-badge-tip-text: var(--site-ok);
   --sl-badge-success-border: var(--sl-badge-tip-border);
   --sl-badge-success-bg: var(--sl-badge-tip-bg);
   --sl-badge-success-text: var(--sl-badge-tip-text);
-  --sl-badge-caution-border: color-mix(in oklch, var(--ethect-warn) 35%, transparent);
-  --sl-badge-caution-bg: color-mix(in oklch, var(--ethect-warn) 10%, transparent);
-  --sl-badge-caution-text: var(--ethect-warn);
-  --sl-badge-danger-border: color-mix(in oklch, var(--ethect-danger) 35%, transparent);
-  --sl-badge-danger-bg: color-mix(in oklch, var(--ethect-danger) 10%, transparent);
-  --sl-badge-danger-text: var(--ethect-danger);
+  --sl-badge-caution-border: color-mix(in oklch, var(--site-warn) 35%, transparent);
+  --sl-badge-caution-bg: color-mix(in oklch, var(--site-warn) 10%, transparent);
+  --sl-badge-caution-text: var(--site-warn);
+  --sl-badge-danger-border: color-mix(in oklch, var(--site-danger) 35%, transparent);
+  --sl-badge-danger-bg: color-mix(in oklch, var(--site-danger) 10%, transparent);
+  --sl-badge-danger-text: var(--site-danger);
 }
 
 .sl-badge {
-  border-radius: var(--ethect-radius-sm);
-  font-family: var(--ethect-font-sans);
+  border-radius: var(--site-radius-sm);
+  font-family: var(--site-font-sans);
   font-weight: 500;
 }
 
 .sl-link-button {
-  border-radius: var(--ethect-radius);
+  border-radius: var(--site-radius);
   padding: 0.5rem 0.875rem;
   font-size: 0.875rem;
   font-weight: 500;
@@ -780,47 +784,47 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 .sl-link-button.primary {
-  border-color: var(--ethect-accent);
-  background-color: var(--ethect-accent);
-  color: var(--ethect-accent-contrast);
+  border-color: var(--site-accent);
+  background-color: var(--site-accent);
+  color: var(--site-accent-contrast);
 }
 
 .sl-link-button.primary:hover {
-  background-color: color-mix(in oklch, var(--ethect-accent) 88%, var(--ethect-heading));
-  color: var(--ethect-accent-contrast);
+  background-color: color-mix(in oklch, var(--site-accent) 88%, var(--site-heading));
+  color: var(--site-accent-contrast);
 }
 
 .sl-link-button.secondary {
-  border-color: var(--ethect-border-strong);
-  color: var(--ethect-text);
+  border-color: var(--site-border-strong);
+  color: var(--site-text);
 }
 
 .sl-link-button.secondary:hover {
-  border-color: var(--ethect-text-3);
-  color: var(--ethect-heading);
+  border-color: var(--site-text-3);
+  color: var(--site-heading);
 }
 
 .sl-link-button.minimal {
-  color: var(--ethect-text);
+  color: var(--site-text);
 }
 
 .sl-link-button.minimal:hover {
-  color: var(--ethect-heading);
+  color: var(--site-heading);
 }
 
 /* ── Diagrams (what is inside the stage belongs to src/components/diagrams) ──────────── */
 
 .ethect-diagram {
   margin-block: 1.5rem;
-  border: 1px solid var(--ethect-border);
-  border-radius: var(--ethect-radius);
+  border: 1px solid var(--site-border);
+  border-radius: var(--site-radius);
   padding: 1.25rem;
-  background-color: var(--ethect-code-bg);
+  background-color: var(--site-code-bg);
 }
 
 .ethect-diagram__caption {
   margin-top: 1rem;
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
   font-size: 0.8125rem;
   line-height: 1.55;
 }
@@ -829,24 +833,24 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 
 .content-panel footer .meta {
   margin-top: 2.5rem;
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
   font-size: 0.875rem;
 }
 
 /* The rule under the edit link only exists when there is an edit link (not on the 404 page). */
 .content-panel footer .meta:has(> *) {
-  border-bottom: 1px solid var(--ethect-border);
+  border-bottom: 1px solid var(--site-border);
   padding-bottom: 1rem;
 }
 
 .content-panel footer .meta a {
-  border-radius: var(--ethect-radius-sm);
-  color: var(--ethect-text-2);
+  border-radius: var(--site-radius-sm);
+  color: var(--site-text-2);
   font-weight: 450;
 }
 
 .content-panel footer .meta a:hover {
-  color: var(--ethect-heading);
+  color: var(--site-heading);
 }
 
 /* Previous / next: plain links, the page title first and the direction under it. */
@@ -858,7 +862,7 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
   padding: 1rem;
   overflow-wrap: anywhere;
   box-shadow: none;
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
 }
 
 .pagination-links a:hover {
@@ -879,7 +883,7 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 }
 
 .pagination-links .link-title {
-  color: var(--ethect-heading);
+  color: var(--site-heading);
   font-size: 1.125rem;
   font-weight: 500;
   letter-spacing: -0.02em;
@@ -888,13 +892,13 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 
 .pagination-links a > svg {
   margin-top: 0.1875rem;
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
   font-size: 1.125rem;
   transition: transform 160ms ease;
 }
 
 .pagination-links a:hover > svg {
-  color: var(--ethect-accent);
+  color: var(--site-accent);
 }
 
 .pagination-links a[rel="prev"]:hover > svg {
@@ -908,9 +912,9 @@ starlight-tabs > [role="tabpanel"] > .expressive-code:only-child .frame pre {
 /* ── Search ──────────────────────────────────────────────────────────────────────────── */
 
 site-search dialog {
-  border-color: var(--ethect-border);
-  background-color: var(--ethect-surface);
-  box-shadow: var(--ethect-shadow-float);
+  border-color: var(--site-border);
+  background-color: var(--site-surface);
+  box-shadow: var(--site-shadow-float);
 }
 
 site-search dialog::backdrop {
@@ -922,7 +926,7 @@ site-search dialog::backdrop {
   site-search dialog {
     /* No reserved height: before a query the dialog is just its input. */
     min-height: 0;
-    border-radius: var(--ethect-radius-lg);
+    border-radius: var(--site-radius-lg);
   }
 
   site-search .dialog-frame {
@@ -933,34 +937,34 @@ site-search dialog::backdrop {
 #starlight__search {
   --pagefind-ui-scale: 0.8;
   --pagefind-ui-primary: var(--peak-action);
-  --pagefind-ui-text: var(--ethect-text-2);
-  --pagefind-ui-background: var(--ethect-bg);
-  --pagefind-ui-border: var(--ethect-border);
-  --pagefind-ui-tag: var(--ethect-surface-2);
-  --pagefind-ui-border-radius: var(--ethect-radius);
-  --pagefind-ui-font: var(--ethect-font-sans);
-  --sl-search-corners: var(--ethect-radius);
+  --pagefind-ui-text: var(--site-text-2);
+  --pagefind-ui-background: var(--site-bg);
+  --pagefind-ui-border: var(--site-border);
+  --pagefind-ui-tag: var(--site-surface-2);
+  --pagefind-ui-border-radius: var(--site-radius);
+  --pagefind-ui-font: var(--site-font-sans);
+  --sl-search-corners: var(--site-radius);
 }
 
 #starlight__search .pagefind-ui__search-input {
-  border-radius: var(--ethect-radius);
-  color: var(--ethect-heading);
+  border-radius: var(--site-radius);
+  color: var(--site-heading);
   font-weight: 400;
 }
 
 #starlight__search .pagefind-ui__search-input:focus {
-  outline: 2px solid var(--ethect-accent);
+  outline: 2px solid var(--site-accent);
   outline-offset: -1px;
 }
 
 #starlight__search .pagefind-ui__message {
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
   font-weight: 450;
 }
 
 #starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)),
 #starlight__search .pagefind-ui__result-nested {
-  background-color: var(--ethect-bg);
+  background-color: var(--site-bg);
 }
 
 #starlight__search .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)):hover,
@@ -968,12 +972,12 @@ site-search dialog::backdrop {
   .pagefind-ui__result-title:not(:where(.pagefind-ui__result-nested *)):focus-within,
 #starlight__search .pagefind-ui__result-nested:hover,
 #starlight__search .pagefind-ui__result-nested:focus-within {
-  outline: 1px solid var(--ethect-accent);
-  background-color: var(--ethect-accent-soft);
+  outline: 1px solid var(--site-accent);
+  background-color: var(--site-accent-soft);
 }
 
 #starlight__search .pagefind-ui__result-link {
-  --pagefind-ui-text: var(--ethect-heading);
+  --pagefind-ui-text: var(--site-heading);
   font-weight: 500;
 }
 
@@ -983,17 +987,17 @@ site-search dialog::backdrop {
 }
 
 #starlight__search .pagefind-ui__result-excerpt {
-  color: var(--ethect-text-2);
+  color: var(--site-text-2);
 }
 
 #starlight__search mark {
-  color: var(--ethect-accent);
+  color: var(--site-accent);
   font-weight: 500;
 }
 
 #starlight__search .pagefind-ui__button {
-  border-radius: var(--ethect-radius);
-  color: var(--ethect-text);
+  border-radius: var(--site-radius);
+  color: var(--site-text);
   font-weight: 500;
 }
 

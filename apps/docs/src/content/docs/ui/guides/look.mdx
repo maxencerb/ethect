@@ -1,0 +1,113 @@
+---
+title: Give the button your look
+description: Your colour, your corners and your font, from CSS variables. Dark mode, a smaller button, and one that you draw yourself.
+---
+
+import { WalletDemo } from '~/components/docs';
+
+The button takes the font of your page. Its colours, its corners and its sizes are CSS variables, and all that it opens
+follows them.
+
+You need the page of [Add the button](/ui/guides/button/).
+
+## 1. Define
+
+The scheme of your page, and three variables. They are most of a look:
+
+```css title="style.css"
+:root {
+  color-scheme: light dark; /* the one of the reader's system */
+}
+
+ethect-wallet {
+  --ethect-accent: light-dark(#0a7d5a, #4fd1a5);
+  --ethect-radius: 12px; /* the panels */
+  --ethect-button-radius: 8px;
+}
+```
+
+`light-dark()` has a colour for a light page, and one for a dark page. A page that is always light says `light` in the
+first rule. The text on your accent is black or white, whichever is read best.
+[The tag](/ui/element/#variables) has all the variables.
+
+## 2. Wire it
+
+With a switch of your own, say both in place of the first rule:
+
+```css title="style.css"
+:root {
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+```
+
+## Run it
+
+Load the page, and open the button: the list, the account and the networks have your colour and your corners. Try it
+here, with wallets that are made up:
+
+<WalletDemo look="green" />
+
+## Variations
+
+**A smaller button.** 38 px high, for a header. On a touch screen it is still 48:
+
+```html
+<ethect-wallet size="small"></ethect-wallet>
+```
+
+**A round one.** The avatar alone, with round corners:
+
+```html
+<ethect-wallet
+  show="avatar"
+  style="--ethect-button-radius: 99px"
+></ethect-wallet>
+```
+
+**In your program.** `theme` has a field for each variable, and wins over your CSS:
+
+```ts
+import { WalletUi } from "@ethect/ui";
+
+const Button = WalletUi.element({
+  theme: { accent: "rebeccapurple", colorScheme: "dark" },
+});
+```
+
+**Without the little mountain.** `mascot: false`, in the same place.
+
+**A button that you draw.** The tag then has none, and holds what your button opens:
+
+```html
+<ethect-wallet show=""></ethect-wallet>
+<button id="account">My account</button>
+```
+
+```ts uses="ui/guides/button/wallet.ts"
+import { WalletUi } from "@ethect/ui";
+import { runtime } from "./wallet";
+
+document.querySelector("#account")!.addEventListener("click", () => {
+  // the list of wallets, when nobody is connected
+  runtime.runFork(WalletUi.open("account"));
+});
+```
+
+## When it fails
+
+| You see | Why | What to do |
+| --- | --- | --- |
+| your CSS changes nothing | the rules of your page stop at the tag | set the variables: they are what goes in |
+| it is light on your dark page | your page has no `color-scheme` | `color-scheme: dark`, where the page is dark |
+| the button has no colour | `light-dark()` without a `color-scheme`, in an app that Vite built | `color-scheme: light` on `:root` |
+| an old browser has none of your colours | it does not know `light-dark()` | write one colour, and another one for your dark page |
+
+## Next
+
+- [Names and pictures](/ui/guides/names/) of the accounts
+- [Translate it](/ui/guides/languages/)
+- [The components](/ui/guides/components/), for a layout of your own
+- [Try the looks](https://connect.ethect.dev) on a live page

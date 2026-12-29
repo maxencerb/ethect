@@ -3,11 +3,11 @@
  *
  * A fence titled with a file name is a file: it is written beside the others of its page, in a
  * folder of this process that is removed after, and imported. What it imports from `@ethect/core` is
- * the source of the library. So is what it imports from `@ethect/walletconnect`: the tests of that
- * package run its pages, and there both packages share one source of the core. The artifact of a
- * contract, that the compiler of the reader writes in `out/`, is one the test gives. The anvil of the
- * reader, at port 8545, is the one the test names in its `chains`. Nothing else changes in it: what a
- * page only declares, `declare const`, is a global that the test gives.
+ * the source of the library. So is what it imports from `@ethect/walletconnect` and `@ethect/ui`: the
+ * tests of each package run its pages, and there it shares one source of the core with them. The
+ * artifact of a contract, that the compiler of the reader writes in `out/`, is one the test gives. The
+ * anvil of the reader, at port 8545, is the one the test names in its `chains`. Nothing else changes in
+ * it: what a page only declares, `declare const`, is a global that the test gives.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -15,7 +15,9 @@ import { vi } from "@effect/vitest";
 import { ConfigProvider, Effect, type Scope } from "effect";
 import { AnvilNode } from "../../src/testing.ts";
 
-const test = new URL("../", import.meta.url);
+// In two steps: in a test that has a `window`, Vite makes of the usual one step an address of its server.
+const here = import.meta.url;
+const test = new URL("../", here);
 const pages = new URL("../../../apps/docs/src/content/docs/", test);
 
 /** The fences of a page that are titled with the name of a file, by that name. */
@@ -29,8 +31,8 @@ export const filesOf = async (page: string) => {
   return files;
 };
 
-/** From the folder of a page. */
-const walletconnect = "../../../../walletconnect/src/";
+/** The source of the other packages, from the folder of a page. */
+const packages = "../../../../";
 
 /**
  * What the files `names` of a page export, all of them together, for as long as the scope. A file
@@ -74,8 +76,8 @@ export const programs = <Exports>(
         .replaceAll(`"@ethect/core"`, `"../../../src/index.ts"`)
         .replaceAll(/"@ethect\/core\/([\w-]+)"/g, `"../../../src/$1.ts"`)
         .replaceAll(
-          /"@ethect\/walletconnect(?:\/([\w-]+))?"/g,
-          (_, entry = "index") => `"${walletconnect}${entry}.ts"`,
+          /"@ethect\/(walletconnect|ui)(?:\/([\w-]+))?"/g,
+          (_, name, entry = "index") => `"${packages}${name}/src/${entry}.ts"`,
         )
         .replaceAll(/from "\.\.\/out\/\w+\.sol\/(\w+\.json)"/g, `from "./$1"`)
         .replaceAll(

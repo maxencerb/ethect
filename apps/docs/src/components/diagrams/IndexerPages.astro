@@ -48,10 +48,10 @@ import DiagramFrame from "./DiagramFrame.astro";
   /* A page: the range of blocks it covers. */
   .ethect-ip-page {
     min-height: 28px;
-    border: 1px solid var(--ethect-dg-stroke);
-    border-radius: var(--ethect-radius-sm);
+    border: 1px solid var(--site-dg-stroke);
+    border-radius: var(--site-radius-sm);
     padding: 5px 4px;
-    background-color: var(--ethect-surface-2);
+    background-color: var(--site-surface-2);
     text-align: center;
     white-space: nowrap;
   }
@@ -69,18 +69,18 @@ import DiagramFrame from "./DiagramFrame.astro";
   /* Saved, then replaced by the chain. */
   .ethect-ip-page.is-gone {
     border-style: dashed;
-    border-color: var(--ethect-danger);
+    border-color: var(--site-danger);
     background-color: transparent;
-    color: var(--ethect-text-2);
+    color: var(--site-text-2);
     text-decoration: line-through;
-    text-decoration-color: var(--ethect-danger);
+    text-decoration-color: var(--site-danger);
   }
 
   /* The blocks the chain has now. */
   .ethect-ip-page.is-new {
-    border-color: var(--ethect-ok);
-    background-color: color-mix(in oklch, var(--ethect-ok) 12%, var(--ethect-surface));
-    color: var(--ethect-heading);
+    border-color: var(--site-ok);
+    background-color: color-mix(in oklch, var(--site-ok) 12%, var(--site-surface));
+    color: var(--site-heading);
   }
 
   .ethect-ip-under.is-past {

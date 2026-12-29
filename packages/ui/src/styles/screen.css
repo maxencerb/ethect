@@ -1,0 +1,156 @@
+/* One wallet, one network, or what a wallet is: a picture, a title, a sentence, and what to do. */
+.ethect-part {
+  & .ethect-screen .ethect-head {
+    padding-block: 10px 0;
+  }
+  & [data-sheet] .ethect-screen .ethect-head {
+    padding-block-start: 20px;
+  }
+  & .ethect-center,
+  & .ethect-said {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+  }
+  & .ethect-center {
+    padding: 8px var(--_pad) 24px;
+  }
+  & .ethect-center > * {
+    flex: none;
+    max-inline-size: 100%;
+  }
+  /* The buttons are over the sky. */
+  & .ethect-screen:has(.ethect-art) .ethect-head {
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 auto;
+  }
+  & .ethect-screen:has(.ethect-art) .ethect-center {
+    padding-block-start: 0;
+  }
+  & .ethect-center > .ethect-art {
+    inline-size: calc(100% + 2 * var(--_pad));
+    max-inline-size: none;
+    margin-inline: calc(-1 * var(--_pad));
+  }
+  & .ethect-description,
+  & .ethect-hint {
+    max-inline-size: 32ch;
+    color: var(--_quiet);
+    font-size: 0.94em;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  & .ethect-hint {
+    padding: 14px;
+    border-radius: calc(var(--_radius) * 0.54);
+    background: var(--_raised);
+    font-size: 0.875em;
+  }
+  & .ethect-center > .ethect-action {
+    margin-block-start: 8px;
+  }
+  & .ethect-wait {
+    position: relative;
+    margin: 6px 0 12px;
+    padding: 14px;
+  }
+  & .ethect-wait[data-asked]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  & .ethect-wait .ethect-logo {
+    inline-size: 52px;
+    block-size: 52px;
+  }
+  & .ethect-inline {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--_gap);
+  }
+  /* What a wallet answered, in its own words. */
+  & .ethect-words {
+    inline-size: 100%;
+    border-radius: calc(var(--_radius) * 0.54);
+    background: var(--_raised);
+    color: var(--_quiet);
+    font-size: 0.875em;
+  }
+  & .ethect-words summary {
+    border-radius: inherit;
+    font-weight: 400;
+  }
+  & .ethect-words summary .ethect-icon {
+    inline-size: 16px;
+    transition: transform 0.18s;
+  }
+  & .ethect-words[open] summary .ethect-icon {
+    transform: scaleY(-1);
+  }
+  & .ethect-words p {
+    max-block-size: 9em;
+    overflow: auto;
+    padding: 0 14px 14px;
+  }
+  /* The wallets to get, for somebody who has none. */
+  & .ethect-offered {
+    inline-size: 100%;
+    text-align: start;
+  }
+
+  /* --- a code to scan: dark on white, at night too --- */
+  & .ethect-center:has(.ethect-code),
+  & .ethect-said:has(~ .ethect-code, ~ .ethect-open) {
+    gap: 10px;
+  }
+  & .ethect-center:has(.ethect-code) :is(.ethect-action, .ethect-code, .ethect-open) {
+    inline-size: min(var(--_qr), 100%);
+  }
+  & .ethect-code {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    margin-block-start: 4px;
+    border-radius: calc(var(--_radius) * 0.72);
+    background: white;
+    box-shadow: 0 0 0 1px var(--_line);
+    color: #68677b;
+    font-size: 0.94em;
+    forced-color-adjust: none;
+  }
+  & .ethect-matrix {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+  }
+  & .ethect-code .ethect-logo {
+    position: absolute;
+    inline-size: 16%;
+    block-size: auto;
+    aspect-ratio: 1;
+  }
+  & .ethect-open {
+    border-radius: calc(var(--_radius) * 0.72);
+  }
+  & [data-sheet] .ethect-center:has(.ethect-code) {
+    --_pad: 12px;
+  }
+
+  /* On a phone that lies on its side, what there is to do comes before the picture. */
+  @media (height < 460px) {
+    & .ethect-popup .ethect-art {
+      display: none;
+    }
+    & .ethect-popup .ethect-selector .ethect-head {
+      padding: 21px 50px 12px;
+    }
+    & .ethect-popup .ethect-screen:has(.ethect-art) .ethect-head {
+      position: relative;
+    }
+  }
+}

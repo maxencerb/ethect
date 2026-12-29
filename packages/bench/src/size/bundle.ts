@@ -232,6 +232,7 @@ export const bundle = (
 export const packageOf = (id: string): string => {
   const path = id.replaceAll("\\", "/").replace(/^\0/, "");
   if (/\/packages\/walletconnect\/(dist|src)\//.test(path)) return "@ethect/walletconnect";
+  if (/\/packages\/ui\/(dist|src)\//.test(path)) return "@ethect/ui";
   if (/\/packages\/core\/(dist|src)\//.test(path) || path.includes("@ethect/core"))
     return "@ethect/core";
   const match = /node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/.exec(path);

@@ -8,6 +8,7 @@ export { default as Request } from "./docs/Request.astro";
 export { default as Requests } from "./docs/Requests.astro";
 export { default as CacheScene } from "./motion/CacheScene.astro";
 export { default as Trace } from "./motion/Trace.astro";
+export { default as WalletDemo } from "./wallet-demo/WalletDemo.astro";
 
 // The diagrams. Each has its caption in `diagrams/captions.ts`.
 export { default as AccountCallers } from "./diagrams/AccountCallers.astro";

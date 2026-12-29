@@ -40,6 +40,7 @@ const mnemonic = page("sendMnemonic");
 const signs = page("pageSigns");
 const pays = page("pagePays");
 const reads = page("read");
+const tag = page("pageWithTag");
 
 const tables: Readonly<Record<string, ReadonlyArray<Row>>> = {
   "installation: one eth_getBalance": [
@@ -117,6 +118,23 @@ const tables: Readonly<Record<string, ReadonlyArray<Row>>> = {
   ens: [
     ["one lookup, alone", page("lookUp")],
     ["+ a lookup, to a read of a contract", page("readAndLookUp"), reads],
+  ],
+  "ui: a page that connects a wallet, and pays on one of two networks": [
+    ["with a list of its own", page("pageOnTwo")],
+    ["with the tag", tag],
+    ["+ the tag", tag, page("pageOnTwo")],
+    ["made with effect/ui", page("pageOfUi")],
+    ["+ the component, to it", page("pageOfComponents"), page("pageOfUi")],
+  ],
+  "ui: each wallet, to the page with the tag and no other": [
+    ["+ Wallets.browser, to a page with no wallet", tag, page("tagWithNoWallet")],
+    ["+ SafeApp.wallets", page("tagWithSafe"), tag],
+    ["+ CoinbaseWallet.wallets", page("tagWithPasskey"), tag],
+    ["+ WalletConnect.wallets", page("tagWithPhones"), tag],
+    ["+ WalletConnect.apps(popular), beside it", page("tagWithApps"), page("tagWithPhones")],
+    ["+ WalletConnect.directory(), beside both", page("tagWithDirectory"), page("tagWithApps")],
+    ["every line of the guide", page("tagWithEveryWallet")],
+    ["+ every line but Wallets.browser", page("tagWithEveryWallet"), tag],
   ],
 };
 

@@ -127,3 +127,23 @@ jobs:
       # `check:code` checks the types of the apps
       - name: Tests
         run: vp run test:examples${{ inputs.night && ':night' || '' }} --shard=${{ matrix.shard }}/2
+
+  # The wallet button, in a browser too: every state on a page (what is read, what is pressed, a code
+  # that a camera reads), and whole visits with wallets that stand in for the real ones.
+  button:
+    name: Wallet button
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          tasks: button
+          replay: ${{ inputs.replay }}
+      - name: Chromium
+        run: node_modules/.bin/playwright install --only-shell chromium
+        working-directory: examples/devnet
+      - name: Build the packages
+        run: vp run build:packages
+      - name: Tests
+        run: vp run test:button

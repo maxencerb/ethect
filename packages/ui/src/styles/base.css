@@ -1,0 +1,123 @@
+/*
+ * What a page says of its own buttons, titles, links and pictures stops here. The class is written
+ * twice so that `button:hover` stops too.
+ */
+.ethect-part.ethect-part {
+  & :where(:not(svg *)) {
+    all: revert;
+    box-sizing: border-box;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    font: inherit;
+  }
+  /* The parts of a picture keep what their attributes say of them. */
+  & :where(svg *) {
+    all: revert-layer;
+  }
+  & :where(:not(svg *))::before,
+  & :where(:not(svg *))::after {
+    content: none;
+  }
+}
+/* What comes from around a part stops here, but for its font and whether it is seen. */
+.ethect-part.ethect-part {
+  all: initial;
+  position: relative;
+  /* What is over another thing of a part is not over the page. */
+  isolation: isolate;
+  display: block;
+  box-sizing: border-box;
+  color: var(--_text);
+  color-scheme: inherit;
+  font: 400 var(--_size) / 1.35 system-ui;
+  font-family: var(--ethect-font, inherit);
+  text-align: start;
+  overflow-wrap: anywhere;
+  /* Japanese, which has no spaces, breaks between two phrases. Other languages do not change. */
+  word-break: auto-phrase;
+  pointer-events: inherit;
+  visibility: inherit;
+  -webkit-text-size-adjust: 100%;
+  /* What `lang` says: which shape a Japanese or a Chinese character has, and where a line breaks. */
+  -webkit-locale: revert-layer;
+}
+.ethect-part.ethect-part {
+  & :where(button, a, input, summary) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--_gap);
+    min-inline-size: 0;
+    min-block-size: 48px;
+    border-radius: var(--_br);
+    appearance: none;
+    background: none;
+    cursor: pointer;
+    font-weight: var(--_weight);
+    letter-spacing: -0.018em;
+    text-align: inherit;
+    text-decoration: none;
+    touch-action: manipulation;
+    transition:
+      background 0.16s,
+      box-shadow 0.16s,
+      transform 0.15s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  & :where(button, a):active:not(:disabled) {
+    transform: scale(0.976);
+  }
+  & :disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  & :focus-visible {
+    outline: 3px solid var(--_focus);
+    outline-offset: 2px;
+  }
+  /* Arabic letters join: pushed together, they cover each other. */
+  &[dir="rtl"] :where(:not(.ethect-name, .ethect-name *)) {
+    letter-spacing: 0;
+  }
+}
+.ethect-part {
+  & .ethect-icon {
+    display: block;
+    flex: none;
+    inline-size: 20px;
+    block-size: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  & :is([data-icon="back"], [data-icon="external"], [data-icon="forward"], [data-icon="next"]) {
+    transform: scaleX(var(--_way));
+  }
+  /* The names are somebody else's, and can have any length: they alone are cut. */
+  & .ethect-name {
+    min-inline-size: 0;
+  }
+  & .ethect-title bdi,
+  & .ethect-row .ethect-name > bdi {
+    display: -webkit-inline-box;
+    overflow: hidden;
+    vertical-align: bottom;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  /* For a screen reader alone. */
+  & .ethect-sr,
+  & .ethect-user .ethect-link:not([data-copied]) > span,
+  & .ethect-user [data-copied] > bdi {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}

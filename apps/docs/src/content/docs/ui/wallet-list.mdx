@@ -1,0 +1,104 @@
+---
+title: The list of wallets (WalletList)
+description: The wallets to pick from, then what the picked one asks for, a code to scan, a link to its app or a window to answer in. For a page or a dialog of your own.
+---
+
+The wallets to pick from, then what the picked one asks for: a code to scan, a link to its app, a window to answer in.
+[`WalletButton`](/ui/wallet-button/) opens it in a dialog. Alone, it is a part of your page.
+
+## Usage
+
+```ts title="SignIn.ts"
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { WalletList } from "@ethect/ui";
+
+const Message = UiSchema.TaggedEnum({ ConnectedWallet: {} });
+
+export const SignIn = Html.component({
+  name: "SignIn",
+  model: Schema.Struct({ isIn: Schema.Boolean }),
+  message: Message,
+}).make({
+  init: () => ({ isIn: false }),
+  update: { ConnectedWallet: ($) => $.evolve({ isIn: true }) },
+  view: (h, { isIn }) =>
+    isIn
+      ? h.main("Welcome")
+      : h.main(
+          WalletList(h, {
+            onEmit: {
+              Connected: () => Message.ConnectedWallet(),
+              RequestedClose: () => undefined,
+              RequestedBack: () => undefined,
+            },
+          }),
+        ),
+});
+```
+
+While it is on the page, [`WalletUi.connect`](/ui/#connect) opens nothing: it moves the focus to the title of the list,
+and waits.
+
+## What it shows
+
+The wallets come from [`Connection.page`](/reference/connection/page/), in your order. The one that they used last is
+first.
+
+| Part | Has |
+| --- | --- |
+| the first six | their icon, their name, and how they are reached: "Installed", "Passkey", "QR code" on a computer, "Mobile app" on a phone. On the one that they used last, "Recent" |
+| "All wallets" | every wallet by its name, with a search, when there are more than six |
+| a wallet of the kind `"any"` | a row under the others: WalletConnect, for the apps that are not in the list |
+| "I don't have a wallet" | what a wallet is, and up to three to get |
+
+"All wallets" is there too when your list has [`more`](/reference/wallets/#more) wallets to load. They are loaded once
+somebody opens it.
+
+A wallet is asked as soon as it is pressed. What comes next is of [its kind](/reference/wallets/#how-a-person-reaches-a-wallet):
+
+| Kind | On a computer | On a phone |
+| --- | --- | --- |
+| `"extension"` | "Confirm in MetaMask" | the same: the page is in the browser of a wallet |
+| `"phone"` | a code to scan, and its link to copy | the app opens. A button opens it again, another gets it |
+| `"any"` | a code to scan, and its link to copy | the link to copy, and the code. On Android, a press on it has the phone offer its wallets |
+| `"passkey"` | the window of the wallet, and a sentence that says so | the same |
+
+## When a wallet does not connect
+
+The list says why, in the words of its language, and offers what to do first. The names are those of `reason` in
+[`WalletUi.Failure`](/ui/#state).
+
+| `reason` | Means | Offers first |
+| --- | --- | --- |
+| `"refused"` | they said no, or closed the window of the wallet | Try again |
+| `"pending"` | the wallet still shows an older request | nothing: it is to answer there |
+| `"noAccount"` | the wallet gave no account | Try again |
+| `"expired"` | nobody approved the code in time, or the app that a phone opened did not answer | New code. For the app, Try again |
+| `"unreachable"` | they are offline, or the relay is | Try again |
+| `"blocked"` | the browser refused the window of the wallet | the button that opens it |
+| `"unsupported"` | the wallet has none of your networks | Choose another wallet |
+| `"notSetUp"` | your app is not registered with WalletConnect | Choose another wallet |
+| `"unknown"` | anything else. What the wallet said is behind a press | Try again |
+
+Your console has the message of the failure, for all but a refusal.
+
+## WalletListProps
+
+All of them can be left out. `language`, `theme` and `mascot` are those of
+[`WalletButton`](/ui/wallet-button/#walletbuttonprops).
+
+| Field | Type | Default | Is |
+| --- | --- | --- | --- |
+| `titleId` | `string` | none | the `id` of its title, for the `aria-labelledby` of a dialog of yours. The title then takes the focus |
+| `canClose` | `boolean` | `false` | draws a cross, which emits `RequestedClose` |
+| `canGoBack` | `boolean` | `false` | draws an arrow on the first screen, which emits `RequestedBack` |
+
+## WalletListEvents
+
+| Event | Has | When |
+| --- | --- | --- |
+| `Connected` | `wallet`, `accounts`, `chainId` | the wallet that they picked said yes |
+| `RequestedClose` | | they press the cross |
+| `RequestedBack` | | they press the arrow of the first screen |

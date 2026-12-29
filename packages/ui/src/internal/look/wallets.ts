@@ -1,0 +1,56 @@
+import type { Connection, Wallets } from "@ethect/core";
+import type { Device, State } from "../data.ts";
+import { askedOf } from "../reading.ts";
+import type { Key } from "../text/say.ts";
+
+/** What is said of a wallet beside its name: the end of the key of its text. */
+export type Tag = "recent" | "extension" | "scan" | "app" | "passkey" | "waiting";
+export const textOf = (tag: Tag): Key => `selector.${tag}`;
+
+/** A wallet by its `id`, which is its name too until it announces itself. */
+export const walletOf = (wallets: State["wallets"], id: string): Wallets.Info =>
+  wallets.find((wallet) => wallet.id === id) ?? { id, name: id };
+
+/** The wallet they used last, by its `id`: it is the first of the list. */
+export const lastUsed = (connection: Connection.State): string | undefined => {
+  switch (connection._tag) {
+    case "Disconnected":
+      return connection.left;
+    case "Connecting":
+      return connection.replaces?.wallet ?? connection.left;
+    default:
+      return connection.wallet;
+  }
+};
+
+/** The one thing to say of a wallet in the list, if there is one. */
+export const tagOf = (state: State, device: Device, wallet: Wallets.Info): Tag | undefined => {
+  if (wallet.id === askedOf(state)) return "waiting";
+  if (wallet.id === lastUsed(state.connection)) return "recent";
+  switch (wallet.kind) {
+    case "phone":
+      return device.system === "other" ? "scan" : "app";
+    case "any":
+      return undefined;
+    default:
+      return wallet.kind;
+  }
+};
+
+/**
+ * The name of a wallet, where something else says that it is reached with a passkey. One that says none
+ * is called by its `id`: a row has to say what a press on it asks.
+ */
+export const nameOf = ({ id, kind, name }: Wallets.Info): string =>
+  (kind === "passkey" ? name.replace(/ *\(passkey\)$/i, "") : name).trim() || id;
+
+/** The page that gives a wallet to somebody who has this device. */
+export const storeOf = ({ get }: Wallets.Info, { system }: Device): string | undefined =>
+  system === "other" ? get?.site : (get?.[system] ?? get?.site);
+
+/**
+ * Whether the wallet has an icon in the menu of the extensions. The browser that is inside the app of
+ * a wallet has no such menu.
+ */
+export const hasMenu = ({ kind }: Wallets.Info, { system }: Device): boolean =>
+  kind === "extension" && system === "other";

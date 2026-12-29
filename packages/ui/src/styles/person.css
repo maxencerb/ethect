@@ -1,0 +1,37 @@
+/* What a person asks of every page. */
+@media (prefers-reduced-motion: reduce) {
+  .ethect-part,
+  .ethect-part *,
+  .ethect-part *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ethect-part :is(button, a):active,
+  .ethect-part :is(.ethect-popup:not([data-sheet]), .ethect-options .ethect-logo) {
+    transform: none !important;
+  }
+  .ethect-part .ethect-row > .ethect-icon {
+    translate: none !important;
+  }
+}
+/* There are no backgrounds then. The class is written twice: what has no edge otherwise gets one too. */
+@media (forced-colors: active) {
+  .ethect-part.ethect-part {
+    & :is(button, a, .ethect-popup, .ethect-reminder, .ethect-hint) {
+      border: 1px solid ButtonText;
+    }
+    & .ethect-row[aria-pressed="true"] {
+      border: 2px solid Highlight;
+    }
+    & :disabled {
+      color: GrayText;
+    }
+    & :focus-visible {
+      outline-color: Highlight;
+    }
+    & .ethect-sky,
+    & .ethect-spark {
+      visibility: hidden;
+    }
+  }
+}

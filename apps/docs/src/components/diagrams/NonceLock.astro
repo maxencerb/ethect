@@ -51,8 +51,8 @@ import DiagramFrame from "./DiagramFrame.astro";
   .ethect-nl-bar {
     overflow: hidden;
     height: 26px;
-    border: 1px solid var(--ethect-dg-stroke);
-    border-radius: var(--ethect-radius-sm);
+    border: 1px solid var(--site-dg-stroke);
+    border-radius: var(--site-radius-sm);
     padding: 4px 6px;
     text-align: center;
     text-overflow: ellipsis;
@@ -65,15 +65,15 @@ import DiagramFrame from "./DiagramFrame.astro";
 
   /* The signer's own work: the colour of what signs. */
   .ethect-nl-bar.is-lock {
-    border-color: var(--ethect-dg-wallet);
-    background-color: color-mix(in oklch, var(--ethect-dg-wallet) 16%, var(--ethect-surface));
-    color: var(--ethect-heading);
+    border-color: var(--site-dg-wallet);
+    background-color: color-mix(in oklch, var(--site-dg-wallet) 16%, var(--site-surface));
+    color: var(--site-heading);
   }
 
   /* With the node: the colour of the node. */
   .ethect-nl-bar.is-mined {
-    border-color: color-mix(in oklch, var(--ethect-dg-node) 55%, transparent);
-    background-color: color-mix(in oklch, var(--ethect-dg-node) 10%, var(--ethect-surface));
+    border-color: color-mix(in oklch, var(--site-dg-node) 55%, transparent);
+    background-color: color-mix(in oklch, var(--site-dg-node) 10%, var(--site-surface));
   }
 
   /* The axis: a wire under the lanes, with its name at the end. */
@@ -90,7 +90,7 @@ import DiagramFrame from "./DiagramFrame.astro";
     top: 11px;
     right: 36px;
     left: 0;
-    border-top: 1px solid var(--ethect-dg-stroke);
+    border-top: 1px solid var(--site-dg-stroke);
   }
 
   .ethect-nl-legend {
@@ -99,8 +99,8 @@ import DiagramFrame from "./DiagramFrame.astro";
     gap: 6px 20px;
     margin: 12px 0 0;
     padding: 0;
-    color: var(--ethect-text-2);
-    font-family: var(--ethect-font-sans);
+    color: var(--site-text-2);
+    font-family: var(--site-font-sans);
     list-style: none;
   }
 
