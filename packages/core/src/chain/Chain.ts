@@ -31,6 +31,8 @@ export interface Fields {
   readonly id: number;
   /** What a wallet shows. */
   readonly name: string;
+  /** Its picture, for a page that lists chains: an address, or the picture itself, `data:…`. */
+  readonly icon?: string;
   /** The currency that pays for gas. */
   readonly nativeCurrency: {
     readonly name: string;

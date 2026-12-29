@@ -15,6 +15,7 @@ export const through =
   (hand: (request: Request) => Effect.Effect<any, Transport.Error>) =>
   <A, E, R>(program: Effect.Effect<A, E, R>) =>
     Effect.updateService(program, Chains, (chains) => ({
+      ...chains,
       get: (chainId) =>
         Effect.map(chains.get(chainId), (context) => {
           const inner = Context.get(context, Transport.Transport);

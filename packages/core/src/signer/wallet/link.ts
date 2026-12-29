@@ -19,6 +19,7 @@ export type Link = <A, E>(request: Effect.Effect<A, E, Transport>) => Effect.Eff
 export type Prompt = <A, E>(
   account: Address,
   chainId: number,
+  what: "Send" | "Sign",
   sign: Effect.Effect<A, E>,
 ) => Effect.Effect<A, E | SignerRejected | SignerError>;
 

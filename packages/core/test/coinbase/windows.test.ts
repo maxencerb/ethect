@@ -19,6 +19,7 @@ import { Eth, Wallet } from "../../src/rpc.ts";
 import * as Http from "../ens/fakeHttp.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
 import { alice, wire } from "../signer/wallet/scripted.ts";
+import { followed } from "../wallets/app.ts";
 import { ask, codeOf, options, page, store, until, wallet } from "./app.ts";
 
 /** A popup a test plays by hand: what the page posts, and what it is told. */
@@ -405,13 +406,17 @@ describe("CoinbaseWallet: in the click", () => {
       yield* Effect.scoped(
         Effect.flatMap(page(yield* wallet(), kept.layer), (app) => app.ask("eth_requestAccounts")),
       );
-      for (const [connected, layer] of [
-        [false, KeyValueStore.layerMemory],
-        [true, kept.layer],
+      for (const [connected, layer, follows] of [
+        [false, KeyValueStore.layerMemory, false],
+        [true, kept.layer, false],
+        // a page with a wallet button follows what waits
+        [false, KeyValueStore.layerMemory, true],
+        [true, kept.layer, true],
       ] as const) {
         const { layer: popup, window } = played();
         const services = yield* Layer.build(App(popup, layer));
         const run = Effect.runForkWith(services);
+        if (follows) yield* Effect.provideContext(followed, services);
         const [listed] = yield* Effect.provideContext(Wallets.get, services);
         if (connected) {
           yield* Effect.provideContext(Connection.connect(listed!), services);

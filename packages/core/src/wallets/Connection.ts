@@ -2,7 +2,7 @@
  * Which wallet an app is connected to, with which accounts, on which chain:
  * one state, as plain data that can be stored and rendered from.
  */
-import { type Duration, type Effect, type Schema, type Scope, Stream } from "effect";
+import { type Duration, type Effect, type Option, type Schema, type Scope, Stream } from "effect";
 import type * as Chain from "../chain/Chain.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as WatchAsset from "../rpc/shapes/wallet/WatchAsset.ts";
@@ -125,6 +125,28 @@ export interface Session {
   readonly scope: Scope.Scope;
 }
 
+/** What a wallet was asked, and has not answered: most often the person has something to do there. */
+export interface Waiting {
+  /** A number of its own: two payments in a row are two requests. */
+  readonly id: number;
+  /** The wallet, by its `id`. */
+  readonly wallet: string;
+  /**
+   * What it was asked:
+   *
+   * ```text
+   * "Connect"   its accounts, by `connect`. By `reconnect` too, which asks nobody
+   * "Sign"      a message, or typed data
+   * "Send"      a transaction, or a batch
+   * "Switch"    to go to another chain
+   * "Watch"     to show a token, by `watchAsset`
+   * ```
+   */
+  readonly for: "Connect" | "Sign" | "Send" | "Switch" | "Watch";
+  /** What the page has to show for it: a code to scan, a window to open, the link of an app. */
+  readonly shows: Option.Option<Wallets.Shown>;
+}
+
 /** The cookie a connection is kept in: its name, and the attributes a browser reads. */
 export interface CookieOptions {
   /** The name of the cookie. Default `"connection"`. */
@@ -157,6 +179,20 @@ export const get: Effect.Effect<State, never, Connection> = Connection.use(
  */
 export const changes: Stream.Stream<State, never, Connection> = Stream.unwrap(
   Connection.useSync((connection) => connection.changes),
+);
+
+/**
+ * Streams what waits for the person in their wallet, the connected one or the one that is asked to
+ * connect, and none when nothing does. It is there for as long as a program waits for the answer: a
+ * request that was given up is not in it, though its wallet may show it still. Of several, it is the one
+ * that was asked last.
+ *
+ * Draw from it what to do: a code to scan, a window that the browser refused, the link that opens the
+ * app of a phone, or that a wallet has a window open. A window that was refused waits for its button
+ * while this is followed, and fails after a second when nobody does.
+ */
+export const waiting: Stream.Stream<Option.Option<Waiting>, never, Connection> = Stream.unwrap(
+  Connection.useSync((connection) => connection.waiting),
 );
 
 /**

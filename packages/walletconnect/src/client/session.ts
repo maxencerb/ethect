@@ -25,6 +25,7 @@
  * other failure of ours is of a request nobody got, and has `sent: false` in its `data`.
  */
 import {
+  Array as Arr,
   Cache,
   Clock,
   type Context,
@@ -64,8 +65,13 @@ export interface Asked {
     params: unknown,
     chainId: number | undefined,
   ) => Effect.Effect<unknown, Rejection>;
+  /** The ids of the requests that wait for the person in their wallet, the latest last. */
+  readonly prompts: SubscriptionRef.SubscriptionRef<ReadonlyArray<number>>;
 }
-/** For the wallet of a list, which reads the store before it knows which session to ask. */
+/**
+ * For the wallet of a list: it reads the store before it knows which session to ask, and shows the
+ * link to what waits on the phone.
+ */
 export const asked = new WeakMap<Session, Asked>();
 
 const quantity = (value: number) => `0x${value.toString(16)}`;
@@ -118,10 +124,11 @@ const readable = (method: string, params: unknown): unknown =>
 export const make = Effect.fnUntraced(function* (
   sessions: Sessions.Sessions<Record.Record>,
   live: Sessions.Session<Record.Record>,
-  peer: Session["peer"],
+  { app, peer }: Record.Record,
   context: Context.Context<never>,
 ): Effect.fn.Return<Live> {
   const current = Effect.mapError(sessions.current(live), (error) => failure(error));
+  const prompts = yield* SubscriptionRef.make<ReadonlyArray<number>>([]);
 
   /** The answer of a request that went out cannot come any more, or did not come in time. */
   const unanswered = (method: string, within: string, error: Messages.Refusal) =>
@@ -161,6 +168,7 @@ export const make = Effect.fnUntraced(function* (
         data: unsent,
       });
     }
+    const id = yield* sessions.nextId;
     const answer = yield* sessions
       .ask(
         live,
@@ -170,6 +178,7 @@ export const make = Effect.fnUntraced(function* (
           chainId: Namespaces.nameOf(chainId),
         },
         {
+          id,
           until,
           // the relay may keep it for longer than it is good: the wallet reads `expiryTimestamp`
           ttl: Math.max(READ_TTL, Math.ceil((until - now) / 1000)),
@@ -181,7 +190,14 @@ export const make = Effect.fnUntraced(function* (
           error._tag === "Refusal" ? refused(method)(error) : failure(error),
         ),
       );
-    return yield* Effect.catch(answer, (error) =>
+    const waited = reads
+      ? answer
+      : Effect.acquireUseRelease(
+          SubscriptionRef.update(prompts, Arr.append(id)),
+          () => answer,
+          () => SubscriptionRef.update(prompts, (all) => all.filter((open) => open !== id)),
+        );
+    return yield* Effect.catch(waited, (error) =>
       Effect.flatMap(
         unanswered(
           method,
@@ -296,6 +312,7 @@ export const make = Effect.fnUntraced(function* (
     ...provider,
     topic: live.topic,
     peer,
+    ...(app === undefined ? {} : { app }),
     get: Effect.sync(() => {
       const record = SubscriptionRef.getUnsafe(live.record);
       return record === undefined
@@ -308,6 +325,7 @@ export const make = Effect.fnUntraced(function* (
   asked.set(session, {
     chain: () => SubscriptionRef.getUnsafe(live.record)?.chainId,
     ask: answer,
+    prompts,
   });
 
   return {

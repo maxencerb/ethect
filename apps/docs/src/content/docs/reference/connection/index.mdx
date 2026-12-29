@@ -39,6 +39,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.layer(options?)`](/reference/connection/layer/) | layer | The connection of a test or a server, which keeps nothing. `initial` is what it starts from. |
 | [`Connection.get`](/reference/connection/state/#get) | effect | The state now. |
 | [`Connection.changes`](/reference/connection/state/#changes) | stream | The state now, and again each time the user changes account, chain or wallet. |
+| [`Connection.waiting`](/reference/connection/waiting/) | stream | What waits for the person in their wallet, and what the page has to show for it. |
 | [`Connection.connect(wallet)`](/reference/connection/connect/) | function | Asks the wallet for its accounts. The user sees a prompt. |
 | [`Connection.reconnect`](/reference/connection/connect/#reconnect) | effect | Run when the page opens. Connects the wallet the page [runs inside](/reference/wallets/#the-wallet-a-page-runs-in), which may prompt, or else the remembered one, which does not. |
 | [`Connection.cancel`](/reference/connection/connect/#cancel) | effect | Gives up the wallet that is being asked. The state is the one before. |
@@ -54,6 +55,7 @@ const state = await program.pipe(Effect.provide(App), Effect.runPromise);
 | [`Connection.fromJson(text)`](/reference/connection/json/#fromjson) | function | Reads it back. It never fails. |
 | [`Connection.Connection`](#the-service) | service | The connection: what the functions above go to. |
 | [`Connection.State`](/reference/connection/state/) | type, schema | Any of the four states below. |
+| [`Connection.Waiting`](/reference/connection/waiting/#returns) | type | A request that the wallet has not answered: its `id`, its `wallet`, what it is `for`, and what the wallet `shows`. |
 | [`Connection.Session`](#session) | type | The connected wallet, for as long as it is: its `provider` and a `scope`. |
 
 ## The three pieces
@@ -96,6 +98,7 @@ writes `Transport.on(state.chainId)`. When a send is for another chain than the 
 | Member | Is |
 | --- | --- |
 | `get`, `changes` | the state now, and the stream of it |
+| `waiting` | the stream of [what waits for the person](/reference/connection/waiting/) |
 | `connect(wallet)`, `cancel`, `reconnect`, `disconnect`, `switchChain(chain)` | the functions of the same name |
 | `prompt(wallet, asks)` | asks the wallet that was just connected for something more, as a part of connecting it: it is given up as `connect` is. [`Siwe.connect`](/reference/siwe/connect/) signs with it |
 | `session` | the wallet to sign with: an `Effect<Connection.Session, Signer.Error>` |

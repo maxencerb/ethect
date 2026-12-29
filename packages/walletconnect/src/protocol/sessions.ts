@@ -113,6 +113,8 @@ export interface Sessions<A> {
    * the other side ended it: that may have been said while this program was away.
    */
   readonly catchUp: (session: Session<A>) => Effect.Effect<void, RelayError | WalletConnectError>;
+  /** An id for `ask`, for whoever has to know it before the other side is asked. */
+  readonly nextId: Channel["nextId"];
   /** Asks the other side. What it gives waits for the answer. */
   readonly ask: (
     session: Session<A>,
@@ -489,6 +491,7 @@ export const make = <A extends Kept>(options: {
         yield* Effect.suspend(() => Deferred.await(session.heard));
         yield* relay.refresh(session.topic);
       }),
+      nextId: channel.nextId,
       ask: Effect.fnUntraced(function* (session, method, params, options) {
         yield* speaking(session);
         yield* Effect.suspend(() => Deferred.await(session.heard));

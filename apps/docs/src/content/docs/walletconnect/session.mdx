@@ -35,6 +35,7 @@ const pay = (session: WalletConnect.Session) =>
 | `signer` | `Layer<Signer \| Sender>` | [`Signer.wallet(session)`](/reference/signer/wallet/). |
 | `get` | `Effect<`[`Approved`](#approved)`>` | What the wallet approved, as it stands now. |
 | `peer` | [`WalletConnect.Metadata`](/walletconnect/#metadata) | The wallet, as it says it is. |
+| `app` | [`WalletConnect.App`](/walletconnect/apps/#app), optional | The app that was picked in your list, when it was made for one. |
 | `topic` | `string` | The id of the session. It is no secret. |
 | `disconnect` | `Effect<void>` | Ends the session, and tells the wallet. |
 

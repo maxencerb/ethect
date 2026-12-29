@@ -47,7 +47,8 @@
  *
  * A provider that `namesChain` holds nothing back: a prompt of its wallet stays on its own chain.
  *
- * A signer that follows a connection gives it each of these answers.
+ * A signer that follows a connection gives it each of these answers. What a program waits for is
+ * noted in `waiting.ts` too, for the page to say it: nothing here reads that.
  */
 import { Deferred, Effect, Exit, Fiber, Option, Scope, Semaphore } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -55,6 +56,7 @@ import { type SignerRejected, SignerError } from "../errors.ts";
 import { failure, orUnknownChain, refusal } from "./failures.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { type Link, listen } from "./link.ts";
+import { noted } from "./waiting.ts";
 
 /** What a wallet does when a signature is for another chain than the one it is on. */
 export type OnWrongChain = "switch" | "fail";
@@ -62,8 +64,8 @@ export type OnWrongChain = "switch" | "fail";
 export interface Chain {
   /**
    * Has the wallet on the chain a signature is for, then asks for the
-   * signature. One at a time: two signatures for two chains would otherwise
-   * cross, the second moving the wallet before the first was asked.
+   * signature: of a payment, or of typed data. One at a time: two signatures for two chains would
+   * otherwise cross, the second moving the wallet before the first was asked.
    *
    * One that had its turn for a minute holds no other one back, and goes on waiting: its user may
    * have put the phone away, or closed a window that does not say so. One for another chain then
@@ -71,6 +73,7 @@ export interface Chain {
    */
   readonly on: <A, E>(
     chainId: number,
+    what: "Send" | "Sign",
     sign: Effect.Effect<A, E>,
   ) => Effect.Effect<A, E | SignerRejected | SignerError>;
   /**
@@ -263,7 +266,9 @@ export const make = (
         );
       }
       yield* orFail(pending("Sign", chainId, before));
-      yield* asking({ _tag: "Switch", from: before, to: chainId }, switchTo(chainId));
+      yield* asking({ _tag: "Switch", from: before, to: chainId }, switchTo(chainId)).pipe(
+        noted(provider, "Switch"),
+      );
       if (isLate()) return;
       // A wallet can answer before it has switched, or without switching.
       const after = yield* arriving(chainId, before);
@@ -304,7 +309,7 @@ export const make = (
       );
 
     return {
-      on: <A, E>(chainId: number, sign: Effect.Effect<A, E>) => {
+      on: <A, E>(chainId: number, what: "Send" | "Sign", sign: Effect.Effect<A, E>) => {
         // Asked where the wallet is only when it matters: a request that was lost may be over.
         const atOnce = Effect.catch(staying(chainId), () =>
           Effect.andThen(current, staying(chainId)),
@@ -318,7 +323,10 @@ export const make = (
                 ? Effect.succeedNone
                 : Effect.andThen(
                     staying(chainId),
-                    Effect.asSome(asking({ _tag: "Sign", from: chainId, to: chainId }, sign)),
+                    asking({ _tag: "Sign", from: chainId, to: chainId }, sign).pipe(
+                      noted(provider, what),
+                      Effect.asSome,
+                    ),
                   ),
             ),
           ),
@@ -339,7 +347,9 @@ export const make = (
           Effect.suspend(() =>
             Effect.andThen(
               orFail(why()),
-              asking({ _tag: "Switch", from: before, to: chainId }, request),
+              asking({ _tag: "Switch", from: before, to: chainId }, request).pipe(
+                noted(provider, "Switch"),
+              ),
             ),
           );
         const go = Effect.andThen(move(prompting), arriving(chainId, before));

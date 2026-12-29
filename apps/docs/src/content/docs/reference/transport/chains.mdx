@@ -36,9 +36,9 @@ const program = Effect.gen(function* () {
 const heights = await program.pipe(Effect.provide(Chains), Effect.runPromise);
 ```
 
-An app on one chain provides [`Transport.layer`](/reference/transport/layer/), and needs none
-of this. An app on several provides `Transport.chains`, and each part of the program says
-which chain it is on.
+An app on one chain provides [`Transport.layer`](/reference/transport/layer/), whose list is that
+chain alone, and says no chain. An app on several provides `Transport.chains`, and each part of the
+program says which chain it is on.
 
 The chains come from [`@ethect/core/chains`](/reference/chains/), or from
 [`Chain.make`](/reference/chain/) for one that is not there.
@@ -185,6 +185,32 @@ and needs what its transports need: an `HttpClient` for
 [`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
 [`Transport.webSocket`](/reference/transport/web-socket/).
 
+### The service
+
+`Transport.Chains` is what a part of a program asks for the chains of the app, as the menu of a page
+does.
+
+| Member | Type | Is |
+| --- | --- | --- |
+| `all` | `ReadonlyArray<Chain.Chain>` | the chains, in the order they were given |
+| `get(chainId)` | `Effect<Context<Transport>, Transport.UnknownChain>` | the transport of a chain, with its `Subscriptions` when it can push: what [`Transport.on`](#on) provides |
+
+```ts
+import { Effect } from "effect";
+import { Connection, Transport } from "@ethect/core";
+
+/**
+ * The networks of the app, each with a button that has the wallet switch to it.
+ */
+const menu = Effect.map(Transport.Chains, ({ all }) =>
+  all.map((chain) => ({
+    name: chain.name,
+    icon: chain.icon,
+    pick: Connection.switchChain(chain),
+  })),
+);
+```
+
 ## Parameters
 
 ### chains
@@ -288,7 +314,7 @@ which now needs `Transport.Chains` in place of `Transport`, and can fail with
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `chain` | `Chain.Chain \| number` | The chain, with a node or without, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain). |
+| `chain` | `Chain.Chain \| number` | The chain, with a node or without, or its id. Only the id is read: the node is the one `Transport.chains` was given for that id, whatever the chain here is piped into. An id that is not in the list fails with [`TransportUnknownChain`](#unknownchain), and so does any other chain over [`Transport.layer`](/reference/transport/layer/#a-list-of-one), whose list is one chain. |
 
 ## fromChains
 
@@ -386,6 +412,7 @@ their types, it never throws.
 | When | `message` |
 | --- | --- |
 | `Transport.on(10)` and chain 10 is not in the list | `No transport was given for chain 10: Transport.chains has Ethereum (chain 1), Base (chain 8453)` |
+| the same, over `Transport.layer(mainnet)` | `No transport was given for chain 10: Transport.layer has Ethereum (chain 1)` |
 | `Transport.http` was given a URL that is absent | `Transport.http was given no URL for Ethereum (chain 1). Give one, or write Transport.http() for the one that the chain names.` |
 | `Transport.http` was given a URL with no scheme | `Transport.http was given a URL that cannot be read for Ethereum (chain 1): it starts with https://, or http://` |
 | the variable of [`Transport.httpConfig`](/reference/transport/http/#httpconfig) is not set | `Transport.httpConfig found no URL for Ethereum (chain 1): the variable RPC_URL is not set, or is empty` |

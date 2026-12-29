@@ -86,6 +86,7 @@ const explorer = (chain: Chain.Chain, hash: string) =>
 | --- | --- | --- |
 | `id` | `number` | the chain id (EIP-155) |
 | `name` | `string` | what a wallet shows |
+| `icon` (optional) | `string` | its picture, for a page that lists chains: an address, or the picture itself, `data:image/svg+xml,…` |
 | `nativeCurrency` | `{ name, symbol, decimals }` | the currency that pays for gas |
 | `rpc` | `{ http, webSocket? }` | the URLs of its nodes, as arrays of strings. [A wallet is given them](/reference/connection/switch-chain/): one with a key in it goes in `Transport.http(url)` |
 | `explorers` (optional) | `ReadonlyArray<{ name, url }>` | its block explorers, the one a wallet opens first |
@@ -109,7 +110,8 @@ What reads each field:
 | `local` | [the memory of a read](/reference/call/caching/#where-a-memory-lives) | answers kept per transport, never by chain |
 | `sourceId`, `opStack` | [`Deposit`, `Withdrawal`](/reference/op-stack/) | where deposits go in, and where withdrawals come out |
 
-The other fields are for your application: nothing in the library reads them.
+The other fields are for your application: nothing in the library reads them. The chains of
+`@ethect/core/chains` have no `icon`: `Chain.make({ ...base, icon })` is Base with yours.
 
 ### A local chain
 

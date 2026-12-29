@@ -124,7 +124,11 @@ const One = Transport.layer(base.pipe(Transport.http("https://base.example")));
 expectType<
   Same<
     typeof One,
-    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+    Layer.Layer<
+      Transport.Transport | Transport.Chains | Call.Reader,
+      Transport.UnknownChain,
+      HttpClient.HttpClient
+    >
   >
 >();
 // @ts-expect-error a chain alone has no node
@@ -138,6 +142,14 @@ expectType<
 Transport.bare(base);
 // it is a transport: the program says no chain
 void Effect.runPromise(read.pipe(Effect.provide(One), Effect.provide(FetchHttpClient.layer)));
+// and a list of one: a part that says its chain runs too, and one on another chain fails there
+void Effect.runPromise(
+  read.pipe(Transport.on(mainnet), Effect.provide(One), Effect.provide(FetchHttpClient.layer)),
+);
+void Effect.runPromise(
+  // @ts-expect-error the transport alone is no list
+  read.pipe(Transport.on(base), Effect.provide(Lean), Effect.provide(FetchHttpClient.layer)),
+);
 // @ts-expect-error a node over HTTP is asked with the client the program gives
 void Effect.runPromise(read.pipe(Effect.provide(One)));
 // a transport that pushes still does
@@ -146,7 +158,7 @@ expectType<
   Same<
     typeof Live,
     Layer.Layer<
-      Transport.Transport | Transport.Subscriptions | Call.Reader,
+      Transport.Transport | Transport.Subscriptions | Transport.Chains | Call.Reader,
       Transport.UnknownChain,
       Socket.WebSocketConstructor
     >

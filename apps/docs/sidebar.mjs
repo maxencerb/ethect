@@ -422,6 +422,7 @@ export const parts = [
               { label: "layer", slug: "reference/connection/layer" },
               { label: "remembered", slug: "reference/connection/remembered" },
               { label: "State", slug: "reference/connection/state" },
+              { label: "waiting", slug: "reference/connection/waiting" },
               { label: "connect", slug: "reference/connection/connect" },
               { label: "switchChain", slug: "reference/connection/switch-chain" },
               { label: "watchAsset", slug: "reference/connection/watch-asset" },
@@ -993,7 +994,9 @@ export const parts = [
               { label: "Overview", slug: "walletconnect" },
               { label: "connect", slug: "walletconnect/connect" },
               { label: "Session", slug: "walletconnect/session" },
+              { label: "apps", slug: "walletconnect/apps" },
               { label: "wallets", slug: "walletconnect/wallets" },
+              { label: "directory", slug: "walletconnect/directory" },
             ],
           },
           {

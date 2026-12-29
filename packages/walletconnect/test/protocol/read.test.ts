@@ -107,3 +107,69 @@ describe("what the other side says of itself", () => {
     }
   });
 });
+
+describe("an address that begins as the one of another site", () => {
+  const address = "https://app.example.com@evil.example/a";
+
+  it("is no site, no picture and no app", () => {
+    assert.deepStrictEqual(
+      Read.metadata({ url: address, icons: [address], redirect: { universal: address } }),
+      { name: "", description: "", url: "", icons: [] },
+    );
+    assert.strictEqual(Read.site("https://:secret@example.com"), "");
+    assert.isUndefined(Read.appLink({ universal: address }));
+  });
+
+  it("is not one that has the same sign further on", () => {
+    const universal = "https://wallet.example/@wallet?of=a@b.example";
+    assert.strictEqual(Read.site(universal), universal);
+    assert.strictEqual(Read.appLink({ universal }), universal);
+  });
+});
+
+describe("what the links to an app begin with", () => {
+  it("is the address over https, or else the scheme of the app", () => {
+    const universal = "https://wallet.example/app";
+    const native = "example-wallet://";
+    assert.strictEqual(Read.appLink({ native, universal }), universal);
+    assert.strictEqual(Read.appLink({ native, universal: "" }), native);
+    assert.strictEqual(Read.appLink({ native, universal: "http://wallet.example" }), native);
+    assert.strictEqual(
+      Read.appLink({ native: "example-wallet://main", universal: null }),
+      "example-wallet://main",
+    );
+  });
+
+  it("is none that a page must not tell a person to click", () => {
+    for (const address of [
+      "javascript:alert(1)",
+      "javascript://%0aalert(1)",
+      "JavaScript://%0aalert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript://msgbox(1)",
+      "blob:https://example.com/1",
+      "file:///etc/hosts",
+      "intent://example.com#Intent;scheme=http;end",
+      "http://wallet.example",
+      "ws://wallet.example",
+      "wss://wallet.example",
+      "ftp://wallet.example",
+      // these are read as a path of the page, or start something else than an app
+      "https:wallet.example",
+      "example-wallet:",
+      "tel:112",
+      "tel://112",
+      "sms://112",
+      "facetime://112",
+      "facetime-audio://112",
+      "mailto://wallet.example",
+      "wallet.example",
+      "//wallet.example",
+      "",
+      7,
+    ]) {
+      assert.isUndefined(Read.appLink({ native: address, universal: address }), String(address));
+    }
+    assert.isUndefined(Read.appLink(undefined));
+  });
+});

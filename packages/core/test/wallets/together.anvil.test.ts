@@ -50,13 +50,15 @@ anvil("The wallets of an app, in a Safe", (it) => {
         });
         const listed = yield* Wallets.get;
         assert.deepStrictEqual(
-          listed.map(({ id, host = false }) => [id, host]),
+          listed.map(({ id, kind, host = false }) => [id, kind, host]),
           [
-            ["io.metamask", false],
-            ["com.coinbase.keys", false],
-            ["safe", true],
+            ["io.metamask", "extension", false],
+            ["com.coinbase.keys", "passkey", false],
+            ["safe", undefined, true],
           ],
         );
+        // each has its picture, as an address that an `<img>` shows with no request
+        for (const { icon } of listed) assert.match(icon!, /^data:image\/svg\+xml,/);
         // no other wallet was asked anything
         assert.deepStrictEqual(metamask.provider.requests, []);
         assert.strictEqual(yield* coinbase.opened, 0);

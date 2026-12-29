@@ -16,7 +16,7 @@ declare const key: Redacted.Redacted<string>;
 declare const returned: Hex.Hex;
 declare const ethereum: Eip1193.Provider;
 
-// The transport, and the reader that batches: what most programs want.
+// The transport, its chain as the one of a list, and the reader that batches: what most programs want.
 export const App = Transport.layer(mainnet.pipe(Transport.http(url)));
 export const Apps = Transport.chains([
   mainnet.pipe(Transport.http(url)),
@@ -55,7 +55,11 @@ export const Counted = Layer.merge(Lean, Own);
 expectType<
   Same<
     typeof App,
-    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+    Layer.Layer<
+      Transport.Transport | Transport.Chains | Call.Reader,
+      Transport.UnknownChain,
+      HttpClient.HttpClient
+    >
   >
 >();
 expectType<
@@ -72,7 +76,11 @@ expectType<Same<ReturnType<typeof Call.batching>, Layer.Layer<Call.Reader>>>();
 expectType<
   Same<
     typeof Offchain,
-    Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+    Layer.Layer<
+      Transport.Transport | Transport.Chains | Call.Reader,
+      Transport.UnknownChain,
+      HttpClient.HttpClient
+    >
   >
 >();
 expectType<

@@ -15,6 +15,7 @@ import { chainId as chainOfTransport } from "../../internal/chainId.ts";
 import { unserved } from "../../internal/unserved.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
+import type * as Eip1193 from "../../transport/Eip1193.ts";
 import { TxUnsupported } from "../../tx/errors.ts";
 import { SignerError } from "../errors.ts";
 import type { Sender, Signer } from "../service.ts";
@@ -23,6 +24,7 @@ import type { Link, Prompt } from "./link.ts";
 import * as Request from "./request.ts";
 import * as Signed from "./signed.ts";
 import * as TypedData from "./typedData.ts";
+import { noted } from "./waiting.ts";
 
 const TRANSACTION = "sign the transaction";
 
@@ -30,12 +32,14 @@ const unknown = (message: string) => new SignerError({ reason: { _tag: "Unknown"
 
 /** What a wallet signs without sending, for its `Signer`: a message and typed data. */
 export const messages = (
+  provider: Eip1193.Provider,
   wallet: Link,
   prompt: Prompt,
 ): Pick<Signer["Service"], "signMessage" | "signTypedData"> => ({
   signMessage: (account, message) =>
     wallet(Wallet.personalSign(message, account)).pipe(
       Effect.mapError(refusal("sign the message")),
+      noted(provider, "Sign"),
     ),
 
   signTypedData: (account, data) =>
@@ -47,7 +51,9 @@ export const messages = (
         );
         // A wallet signs typed data for the chain it is on, and refuses any other.
         const chainId = TypedData.chainOf(data);
-        return chainId === undefined ? sign : prompt(account, chainId, sign);
+        return chainId === undefined
+          ? noted(provider, "Sign")(sign)
+          : prompt(account, chainId, "Sign", sign);
       }),
     ),
 });
@@ -62,6 +68,8 @@ export const transaction = (wallet: Link, prompt: Prompt): Sender["Service"]["si
     const raw = yield* prompt(
       account,
       chainId,
+      // its user is shown a payment, whoever sends it
+      "Send",
       wallet(Wallet.signTransaction(Request.transaction(account, chainId, call, fields))).pipe(
         Effect.mapError(
           (error) =>

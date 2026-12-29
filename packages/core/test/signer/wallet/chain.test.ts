@@ -734,7 +734,7 @@ describe("Signer.wallet: signatures asked at the same time", () => {
         done++;
       });
       const both = yield* Effect.forkChild(
-        Effect.all([chain.on(1, sign), chain.on(1, sign)], { concurrency: 2 }),
+        Effect.all([chain.on(1, "Send", sign), chain.on(1, "Send", sign)], { concurrency: 2 }),
       );
       yield* Effect.repeat(pause, { until: () => done === 2, times: 20 });
       yield* Fiber.interrupt(both);
@@ -748,9 +748,12 @@ describe("Signer.wallet: signatures asked at the same time", () => {
         for (let steps = isNight ? 1 : 1_980; steps <= 2_100; steps++) {
           const chain = yield* Chain.make(wallet({}), link, "switch");
           const before = Effect.forEach(Array.from({ length: steps }), () => Effect.void);
-          const given = yield* Effect.forkChild(Effect.andThen(before, chain.on(1, Effect.never)), {
-            startImmediately: true,
-          });
+          const given = yield* Effect.forkChild(
+            Effect.andThen(before, chain.on(1, "Send", Effect.never)),
+            {
+              startImmediately: true,
+            },
+          );
           yield* Fiber.interrupt(given);
           if (!(yield* goesOn(chain))) assert.fail(`given up at step ${steps}, it kept its turn`);
         }
@@ -762,7 +765,11 @@ describe("Signer.wallet: signatures asked at the same time", () => {
         for (let steps = 2; steps <= 150; steps++) {
           const chain = yield* Chain.make(wallet({}), link, "switch");
           const given = yield* Effect.forkChild(
-            Effect.provideService(chain.on(1, Effect.never), Scheduler.MaxOpsBeforeYield, steps),
+            Effect.provideService(
+              chain.on(1, "Send", Effect.never),
+              Scheduler.MaxOpsBeforeYield,
+              steps,
+            ),
           );
           yield* pause;
           yield* TestClock.adjust("61 seconds");

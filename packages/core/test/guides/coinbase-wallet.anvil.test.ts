@@ -18,7 +18,6 @@ const Sources = (coinbase: TestCoinbase.TestCoinbase) =>
     Layer.provideMerge(
       CoinbaseWallet.onPopup({
         metadata: { name: "Test dapp", icons: ["https://example.com/icon.png"] },
-        chains: [local],
       }),
     ),
     Layer.provide([coinbase.layer, KeyValueStore.layerMemory]),

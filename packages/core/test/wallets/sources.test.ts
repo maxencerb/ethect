@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import { Wallets } from "../../src/index.ts";
 import { MockProvider } from "../../src/testing.ts";
 import { extension, page } from "./page.ts";
@@ -24,6 +24,20 @@ const changing = (initial: ReadonlyArray<Wallets.Wallet>) =>
       changes: SubscriptionRef.changes(list),
     }),
   }));
+
+/** A source that has the rest of its list once somebody asks for it, and `load` went well. */
+const growing = (
+  first: ReadonlyArray<Wallets.Wallet>,
+  rest: ReadonlyArray<Wallets.Wallet>,
+  load: Effect.Effect<void, Wallets.Error> = Effect.void,
+) =>
+  Effect.map(SubscriptionRef.make(first), (list) =>
+    Layer.succeed(Wallets.Wallets)({
+      get: SubscriptionRef.get(list),
+      changes: SubscriptionRef.changes(list),
+      more: Effect.andThen(load, SubscriptionRef.set(list, [...first, ...rest])),
+    }),
+  );
 
 const turn = Effect.yieldNow.pipe(Effect.repeat({ times: 3 }));
 
@@ -133,6 +147,67 @@ describe("Wallets.all", () => {
   );
 });
 
+describe("Wallets.all, asked for more", () => {
+  it.effect("loads the rest of every source at once, and lists each as soon as it is there", () =>
+    Effect.gen(function* () {
+      const answered = yield* Deferred.make<void>();
+      const slow = yield* growing([metamask], [rabby], Deferred.await(answered));
+      const quick = yield* growing([], [ledger]);
+      yield* Effect.gen(function* () {
+        const loading = yield* Effect.forkChild(Wallets.more);
+        yield* turn;
+        assert.deepStrictEqual(ids(yield* Wallets.get), ["io.metamask", "com.ledger"]);
+        assert.isUndefined(loading.pollUnsafe());
+        yield* Deferred.succeed(answered, undefined);
+        yield* Fiber.join(loading);
+        assert.deepStrictEqual(ids(yield* Wallets.get), ["io.metamask", "io.rabby", "com.ledger"]);
+      }).pipe(Effect.provide(Wallets.all([slow, Wallets.of([]), quick])));
+    }),
+  );
+
+  it.effect("loads the others when one cannot be reached, says so, and can be asked again", () =>
+    Effect.gen(function* () {
+      const failure = new Wallets.Error({
+        reason: { _tag: "Unreachable" },
+        message: "The list of wallets could not be loaded",
+      });
+      let away = true;
+      const answered = yield* Deferred.make<void>();
+      const first = yield* growing(
+        [metamask],
+        [rabby],
+        Effect.suspend(() => (away ? Effect.fail(failure) : Effect.void)),
+      );
+      const second = yield* growing([], [ledger], Deferred.await(answered));
+      yield* Effect.gen(function* () {
+        const loading = yield* Effect.forkChild(Effect.flip(Wallets.more));
+        yield* turn;
+        assert.isUndefined(loading.pollUnsafe(), "the second one is still on its way");
+        yield* Deferred.succeed(answered, undefined);
+        assert.strictEqual(yield* Fiber.join(loading), failure);
+        assert.deepStrictEqual(ids(yield* Wallets.get), ["io.metamask", "com.ledger"]);
+
+        away = false;
+        yield* Wallets.more;
+        assert.deepStrictEqual(ids(yield* Wallets.get), ["io.metamask", "io.rabby", "com.ledger"]);
+      }).pipe(Effect.provide(Wallets.all([first, second])));
+    }),
+  );
+
+  it.effect("has nothing to load when no source has, so that a page does not offer it", () =>
+    Effect.gen(function* () {
+      assert.isUndefined((yield* Wallets.Wallets).more);
+    }).pipe(
+      Effect.provide(
+        Wallets.all([
+          Wallets.of([metamask]),
+          Wallets.of([rabby]).pipe(Wallets.map((known) => known)),
+        ]),
+      ),
+    ),
+  );
+});
+
 describe("Wallets.map", () => {
   const named = Wallets.map((known) => ({ ...known, name: `My ${known.id}`, host: true }));
 
@@ -152,6 +227,19 @@ describe("Wallets.map", () => {
         // the same wallet is the same object: a component that has it renders nothing new
         assert.strictEqual(list[0], (yield* Wallets.get)[0]);
       }).pipe(Effect.provide(named(source.layer)));
+    }),
+  );
+
+  it.effect("changes what its source loads later too", () =>
+    Effect.gen(function* () {
+      const source = yield* growing([metamask], [rabby]);
+      yield* Effect.gen(function* () {
+        yield* Wallets.more;
+        assert.deepStrictEqual(
+          (yield* Wallets.get).map((known) => known.name),
+          ["My io.metamask", "My io.rabby"],
+        );
+      }).pipe(Effect.provide(named(source)));
     }),
   );
 

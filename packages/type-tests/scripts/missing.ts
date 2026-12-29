@@ -114,7 +114,7 @@ export const rows = (repoRoot: string): ReadonlyArray<Row> => {
 const BESIDE: ReadonlyArray<Row & { readonly program: string }> = [
   {
     name: "OnRuntime",
-    says: "Type 'Sender' is not assignable to type 'Reader | Transport'",
+    says: "Type 'Sender' is not assignable to type 'Chains | Reader | Transport'",
     give: "",
     program: "runtime.runPromise(token.approve(Address.zero, 1n).pipe(Tx.send));",
   },

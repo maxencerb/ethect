@@ -40,9 +40,14 @@ Effect.runFork(
 | [`Wallets.get`](#get) | effect | The wallets known now. |
 | [`Wallets.find(id)`](#find) | function | The wallet of an `id`, or none. |
 | [`Wallets.changes`](#changes) | stream | The list now, and again each time a wallet announces itself. |
-| [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get` and `changes`. |
-| [`Wallets.info(wallet)`](#info), `Wallets.Info` | function, schema | What a picker shows of a wallet, as plain data: `id`, `name` and `icon`. |
-| [`Wallets.Wallet`](#wallet) | type | A wallet: `id`, `name`, `icon`, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect`, `forget` and `cancel`. |
+| [`Wallets.more`](#more) | effect | Loads the wallets that a long list does not have yet. |
+| [`Wallets.Error`](#more) | error | The rest of a list could not be loaded. |
+| [`Wallets.Wallets`](#a-source-of-your-own) | service | Where the wallets come from: `get`, `changes`, and `more` for a long list. |
+| [`Wallets.info(wallet)`](#info), `Wallets.Info` | function, schema | What a picker shows of a wallet, as plain data. |
+| [`Wallets.Kind`](#how-a-person-reaches-a-wallet) | type | How a person reaches a wallet: `"extension"`, `"phone"`, `"passkey"` or `"any"`. |
+| [`Wallets.Get`](#where-to-get-a-wallet) | type | Where a person who does not have a wallet gets it. |
+| [`Wallets.Shown`](#what-the-page-shows-for-a-wallet), `Wallets.Code`, `Wallets.Window`, `Wallets.App` | type | What a wallet has the page show. |
+| [`Wallets.Wallet`](#wallet) | type | A wallet: what a picker shows of it, the `provider` asked for when connecting and reconnecting, whether it is the `host` of the page, and its own `disconnect`, `forget`, `cancel` and `shows`. |
 
 ## Wallet
 
@@ -53,11 +58,14 @@ What a picker shows, and what [`Connection.connect`](/reference/connection/conne
 | `id` | `string` | The same on every visit: the wallet's reverse domain name (`"io.metamask"`), or `"injected"` for `window.ethereum`, listed when no wallet announced itself. It is what a stored connection remembers. |
 | `name` | `string` | The name to show. |
 | `icon` | `string`, optional | An image as a data URI, as the wallet gave it. |
+| `kind` | `Wallets.Kind`, optional | How a person reaches it: [one of four](#how-a-person-reaches-a-wallet). |
+| `get` | `Wallets.Get`, optional | [Where to get it](#where-to-get-a-wallet), for a person who does not have it. |
 | `provider` | `Effect<Eip1193.Provider, Signer.Error>` | The wallet's [provider](/reference/eip1193/#provider). An effect: it runs when the user picks the wallet, and when `Connection` reconnects to it. |
 | `host` | `boolean`, optional | `true` when the page runs inside this wallet: in the browser of its app, or in a frame it opened. [`Connection.reconnect`](/reference/connection/connect/#reconnect) connects it when the page opens. `Wallets.browser` sets it for [these wallets](#the-wallet-a-page-runs-in). |
 | `disconnect` | `Effect<void>`, optional | Ends what the wallet keeps open for the app. [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, and so does a [`connect`](/reference/connection/connect/) to another wallet. |
 | `forget` | `Effect<void>`, optional | Has the wallet forget the page, so that the user is asked again the next time. Only [`Connection.disconnect`](/reference/connection/connect/#disconnect) runs it, at the same time as `disconnect`: a wallet that another one takes the place of keeps its permission. [`Wallets.revoking`](#revoking) sets it. |
 | `cancel` | `Effect<void>`, optional | Gives up what the wallet shows for a connection nobody waits for any more. [See below](#a-wallet-that-shows-something). |
+| `shows` | `Stream<Option<Wallets.Shown>>`, optional | What the page has to show for it, and none most of the time. [See below](#what-the-page-shows-for-a-wallet). |
 
 An injected wallet's `provider` is already there. A wallet that needs an SDK loads it in that
 effect, so nothing is loaded for a wallet nobody picks. It opens nothing: `Connection.reconnect`
@@ -89,6 +97,40 @@ const ledger: Wallets.Wallet = {
 
 The icon comes from the wallet, which is code you did not write. Show it as the `src` of an
 image, and nowhere else.
+
+### How a person reaches a wallet
+
+`kind` says what a picker can tell them before they pick.
+
+| `kind` | The wallet is | Given by |
+| --- | --- | --- |
+| `"extension"` | installed in this browser | [`Wallets.browser`](#browser) |
+| `"phone"` | the app of a phone: a code to scan, or its link when the page is on that phone | [WalletConnect](/walletconnect/), for an app you name |
+| `"passkey"` | in a window that the page opens, with nothing to install | [`CoinbaseWallet.wallets`](/reference/coinbase/#wallets) |
+| `"any"` | whichever one scans the code | [`WalletConnect.wallets`](/walletconnect/wallets/) |
+| none | the [host of the page](#the-wallet-a-page-runs-in), which nobody has to reach | `Wallets.browser`, [`SafeApp.wallets`](/reference/safe/app/wallets/) |
+
+```ts
+import { Effect } from "effect";
+import { Wallets } from "@ethect/core";
+
+// A picker in two parts: what is installed, then the rest.
+const groups = Effect.map(Wallets.get, (wallets) => ({
+  installed: wallets.filter(({ kind }) => kind === "extension"),
+  others: wallets.filter(({ kind }) => kind !== "extension"),
+}));
+```
+
+### Where to get a wallet
+
+`get` has up to three addresses, each for the `href` of a link. A wallet of the browser has none: it is
+installed already.
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `ios` | `string`, optional | its page in the App Store |
+| `android` | `string`, optional | its page in Google Play |
+| `site` | `string`, optional | its own site |
 
 ### A wallet that keeps something open
 
@@ -156,6 +198,42 @@ const inPopup: Wallets.Wallet = {
 - **Only a click on the same wallet waits for it**, so that the wallet shows one thing at a time. If
   it fails, the log has a warning.
 
+### What the page shows for a wallet
+
+An extension opens a window of its own. Another wallet needs the page to show something: its `shows`
+says what, and [`Connection.waiting`](/reference/connection/waiting/) gives it with the request it is for.
+
+`Wallets.Shown` is one of three, told apart by its `_tag`.
+
+| Type | `_tag` | The person | Holds |
+| --- | --- | --- | --- |
+| `Wallets.Code` | `"Code"` | scans it with their phone | `uri`: the text to draw as a QR code. `link`: on the phone itself, the `href` that opens the app of this wallet on the code, when it has one. `cancel`: they closed it |
+| `Wallets.Window` | `"Window"` | presses a button, since the browser refused the window | `open`: opens it, from a click. `cancel`: gives the request up, which fails with `Signer.Rejected` |
+| `Wallets.App` | `"App"` | opens the app of their phone, which has the request | `link`: the `href` that opens it, on the phone the page is on |
+
+- **A code has a key in it.** Show it, and keep it nowhere.
+- **To close a code is no refusal.** Whoever waits for it is interrupted.
+- **`shows` never fails.** If it dies, the log has a warning, and the request is there all the same.
+- **It is followed while the wallet is asked something**, and not otherwise.
+
+```ts
+import { Effect, Option, type Stream, SubscriptionRef } from "effect";
+import type { Eip1193, Wallets } from "@ethect/core";
+
+// Stands for a wallet whose phone app scans a code.
+declare const phone: {
+  readonly provider: Eip1193.Provider;
+  readonly shown: SubscriptionRef.SubscriptionRef<Option.Option<Wallets.Shown>>;
+};
+
+const scanned: Wallets.Wallet = {
+  id: "com.example.phone",
+  name: "Phone",
+  provider: Effect.succeed(phone.provider),
+  shows: SubscriptionRef.changes(phone.shown),
+};
+```
+
 ## browser
 
 The wallets installed in the browser. Each one announces itself
@@ -167,7 +245,7 @@ import { Effect } from "effect";
 import { Wallets } from "@ethect/core";
 
 const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
-// [{ id: "io.metamask", name: "MetaMask",
+// [{ id: "io.metamask", name: "MetaMask", kind: "extension",
 //   icon: "data:image/svg+xml;…", provider }, …]
 ```
 
@@ -188,8 +266,8 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
 - **A wallet that does not announce itself is hidden beside one that does.** To list it all the
   same, [add `window.ethereum` yourself](#windowethereum-beside-the-others).
 - **The host is in the list at once.** Where the page is open in the browser of a wallet's app,
-  that wallet has `host: true`, `"injected"` included.
-  [Its rules](#the-wallet-a-page-runs-in) say how it is recognized.
+  that wallet has `host: true` and no `kind`, `"injected"` included. Every other one is an
+  `"extension"`. [Its rules](#the-wallet-a-page-runs-in) say how a host is recognized.
 - **The same id again replaces the wallet**, in the place it had. An announcement that
   changes nothing is not said again.
 
@@ -201,7 +279,7 @@ asks the wallet nothing.
 | The page has | So it is in | A wallet that says no name is listed as |
 | --- | --- | --- |
 | a provider with `isCoinbaseBrowser`, or `CoinbaseWalletRN/` in the user agent | Coinbase Wallet | "Coinbase Wallet" |
-| `window.ReactNativeWebView` | an app made with React Native, such as MetaMask, Rainbow, Rabby or Ledger Live | "Browser wallet" |
+| `window.ReactNativeWebView` | an app made with React Native, such as MetaMask, Rainbow, Rabby or Ledger Wallet | "Browser wallet" |
 | a provider with `isTrust`, on a phone | Trust Wallet | "Trust Wallet" |
 
 A wallet that is not recognized is listed as usual, and costs its user one click. The rule is
@@ -299,7 +377,9 @@ declare const ledger: Wallets.Wallet;
 const Sources = Wallets.all([Wallets.browser, Wallets.of([ledger])]);
 ```
 
-[`WalletConnect.wallets`](/walletconnect/wallets/) is a source too, for the wallet of a phone.
+[`WalletConnect.wallets`](/walletconnect/wallets/) is a source too, for the wallet of a phone, and
+[`WalletConnect.apps`](/walletconnect/apps/) for the apps of phones by their names.
+[`WalletConnect.directory`](/walletconnect/directory/) has hundreds more, which [`more`](#more) loads.
 
 A wallet that two sources know is listed once: the first one is kept.
 
@@ -358,7 +438,7 @@ const Sources = Wallets.browser.pipe(
 ```
 
 - **`change` runs once per wallet.** A wallet that did not change is the same object each time
-  the list is read.
+  the list is read. One that [`more`](#more) loads goes through it too.
 - **Keep the `id`** of a wallet a visitor may have connected: it is what a stored connection
   remembers.
 
@@ -451,15 +531,17 @@ const onPick = (id: string) =>
 
 - **Type:** `(wallet: Wallets.Wallet) => Wallets.Info`
 
-What a picker shows of a wallet, as plain data: its `id`, `name` and `icon`. A wallet holds effects,
-so it cannot be in a message, a store or JSON. `find` gives the wallet back from the `id`.
+What a picker shows of a wallet, as plain data: its `id`, `name`, `icon`, `kind`, `get` and `host`. A
+wallet holds effects, so it cannot be in a message, a store or JSON. `find` gives the wallet back from
+the `id`.
 
 ```ts
 import { Effect, Schema } from "effect";
 import { Wallets } from "@ethect/core";
 
 const shown = Effect.map(Wallets.get, (wallets) => wallets.map(Wallets.info));
-// [{ id: "io.metamask", name: "MetaMask", icon: "data:image/svg+xml;…" }]
+// [{ id: "io.metamask", name: "MetaMask",
+//   icon: "data:image/svg+xml;…", kind: "extension" }]
 
 // `Wallets.Info` is a Schema too: a list of them in the model of a page.
 const Model = Schema.Struct({ wallets: Schema.Array(Wallets.Info) });
@@ -474,6 +556,39 @@ gets the list as it is.
 
 The stream of a list that cannot change ends after its one list: `Wallets.of`, and
 `Wallets.browser` where there is no `window`. In a browser it never ends.
+
+## more
+
+- **Type:** `Effect<void, Wallets.Error, Wallets.Wallets>`
+
+Loads the wallets that the list does not have yet. A source that has hundreds of them does not load them
+by itself: run `more` when the user asks for all wallets. [`changes`](#changes) says the longer list.
+
+```ts
+import { Effect } from "effect";
+import { Wallets } from "@ethect/core";
+
+// Whether to show the button "All wallets" at all.
+const hasMore = Wallets.Wallets.useSync(({ more }) => more !== undefined);
+
+// A click on it. It gives the sentence to show, when there is one.
+const showAll = Wallets.more.pipe(
+  Effect.as(""),
+  Effect.catch(({ message }) => Effect.succeed(message)),
+);
+```
+
+- **It does nothing when the list is whole.** That of the browser is.
+- **In [`Wallets.all`](#all), each source loads its own, at the same time.** One that cannot be reached
+  stops no other. `more` fails once they are done, and the list has what they loaded.
+- **It can be run again** after a failure.
+
+It fails with `Wallets.Error`, whose `_tag` is `"WalletsError"`.
+
+| `reason` | When |
+| --- | --- |
+| `Unreachable` | the server of the list did not answer, or the user is offline |
+| `Unexpected` | it answered something else than a list |
 
 ## A source of your own
 
@@ -502,6 +617,27 @@ const Paired = Layer.effect(Wallets.Wallets)(
 const Sources = Wallets.all([Wallets.browser, Paired]);
 ```
 
+A source with a long list has a [`more`](#more) too, and loads nothing before somebody runs it:
+
+```ts
+import { Effect, Layer, SubscriptionRef } from "effect";
+import { Wallets } from "@ethect/core";
+
+// Stands for a request to the server that has the list.
+declare const load: Effect.Effect<ReadonlyArray<Wallets.Wallet>, Wallets.Error>;
+
+const Directory = Layer.effect(Wallets.Wallets)(
+  Effect.gen(function* () {
+    const list = yield* SubscriptionRef.make<ReadonlyArray<Wallets.Wallet>>([]);
+    return {
+      get: SubscriptionRef.get(list),
+      changes: SubscriptionRef.changes(list),
+      more: Effect.flatMap(load, (all) => SubscriptionRef.set(list, all)),
+    };
+  }),
+);
+```
+
 ## Under the hood
 
 <Trace />
@@ -515,7 +651,7 @@ Listing wallets asks them nothing. Only `Wallets.revoking` sends a request, when
     <Request to="program">dispatches `"eip6963:requestProvider"`: the wallets that are there answer at once</Request>
   </Phase>
   <Phase when="each announcement `{ info: { uuid, name, icon, rdns }, provider }`">
-    <Request to="program">a wallet `{ id: rdns, name, icon, provider }`. The same id again replaces it</Request>
+    <Request to="program">a wallet `{ id: rdns, name, icon, kind: "extension", provider }`. The same id again replaces it</Request>
     <Request to="program">what is not an announcement is left out</Request>
   </Phase>
   <Phase when="one turn of the event loop later">

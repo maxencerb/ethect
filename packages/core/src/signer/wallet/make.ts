@@ -34,8 +34,8 @@ const linked = (
     const wallet: Link = Effect.provideService(Transport, requests(provider));
     const chain = yield* Chain.make(provider, wallet, onWrongChain, told);
     const accounts = wallet(Wallet.accounts()).pipe(Effect.mapError(failure("give its accounts")));
-    const prompt: Prompt = (account, chainId, sign) =>
-      chain.on(chainId, Effect.andThen(shares(account), sign));
+    const prompt: Prompt = (account, chainId, what, sign) =>
+      chain.on(chainId, what, Effect.andThen(shares(account), sign));
     return { wallet, prompt, accounts };
   });
 
@@ -51,7 +51,7 @@ export const signer = (
 ): Effect.Effect<Signer["Service"], never, Scope.Scope> =>
   Effect.map(linked(provider, options.onWrongChain, followed), ({ wallet, prompt, accounts }) => ({
     accounts,
-    ...Signing.messages(wallet, prompt),
+    ...Signing.messages(provider, wallet, prompt),
   }));
 
 /**
@@ -76,7 +76,7 @@ export const make = (
       options.capabilitiesTimeout ?? "3 seconds",
     );
     return {
-      signer: { accounts, ...Signing.messages(wallet, prompt) },
+      signer: { accounts, ...Signing.messages(provider, wallet, prompt) },
       sender: {
         accounts,
         capabilities,

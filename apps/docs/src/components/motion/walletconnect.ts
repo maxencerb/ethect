@@ -516,6 +516,69 @@ export const walletconnect = {
       },
     ],
   },
+  "walletconnect/apps": {
+    question: "What does each app have of its own?",
+    paths: [
+      {
+        label: "Connect",
+        summary: "The user picks Rainbow: the code and the session are those of Rainbow.",
+        demo: {
+          api: "Connection.connect(rainbow)",
+          moves: [
+            ["store", "me.rainbow", "Sessions", "0"],
+            ["pack", "wc:7f3a…", "Rainbow", "Code"],
+            ["Wallet", "connect?", "Account", "0xf39f…2266"],
+            ["store", "me.rainbow", "Sessions", "1"],
+          ],
+        },
+        names: ["Look", "Show", "Approve", "Keep"],
+        steps: [
+          ["Program", "Look for a session made for Rainbow, and find none.", "eth_requestAccounts"],
+          ["Program", "Show a code, and the link that opens Rainbow on it.", "shows: Code"],
+          ["Wallet", "The user scans it with Rainbow, and approves.", "wc_sessionSettle"],
+          ["Program", "Keep the session with the app that was picked.", "Connected"],
+        ],
+      },
+      {
+        label: "Pay",
+        summary: "The phone has the request: the page has the link that opens Rainbow on it.",
+        demo: {
+          api: "Tx.send",
+          moves: [
+            ["Relay", "transfer", "Request", "Waits"],
+            ["pack", "rnbwapp.com/wc", "Rainbow", "Link"],
+            ["Wallet", "transfer?", "Hash", "0x9f…1a"],
+            ["pack", "undefined", "Rainbow", "None"],
+          ],
+        },
+        names: ["Ask", "Show", "Approve", "Hide"],
+        steps: [
+          ["Service", "Carry the request to the phone.", "wc_sessionRequest"],
+          ["Program", "Show the link that opens Rainbow on this request.", "shows: App"],
+          ["Wallet", "The user approves, and the phone answers.", "eth_sendTransaction"],
+          ["Program", "Show nothing any more.", "0x9f…1a"],
+        ],
+      },
+      {
+        label: "Another app",
+        summary: "The code of Rainbow is scanned with another wallet.",
+        demo: {
+          api: "Connection.connect(rainbow)",
+          moves: [
+            ["pack", "wc:7f3a…", "Rainbow", "Code"],
+            ["Wallet", "connect?", "Peer", "Other wallet"],
+            ["test", ["Other wallet", "Rainbow"], "Name", "Other wallet"],
+          ],
+        },
+        names: ["Show", "Approve", "Name"],
+        steps: [
+          ["Program", "Show the code of Rainbow.", "shows: Code"],
+          ["Wallet", "The user scans it with another wallet, and approves.", "wc_sessionSettle"],
+          ["Program", "Give the entry the name and the icon of that wallet.", "Wallets.changes"],
+        ],
+      },
+    ],
+  },
   "walletconnect/wallets": {
     question: "When does a picker show a code?",
     paths: [
@@ -557,6 +620,65 @@ export const walletconnect = {
         steps: [
           ["Program", "Find the last session in the store.", "eth_accounts"],
           ["Program", "Connect with its accounts and its chain.", "Connected"],
+        ],
+      },
+    ],
+  },
+  "walletconnect/directory": {
+    question: "When does a picker load hundreds of wallets?",
+    paths: [
+      {
+        label: "All wallets",
+        summary: "The list is short until the user asks for all wallets.",
+        demo: {
+          api: "Wallets.more",
+          moves: [
+            ["pack", "Wallets.get", "Wallets", "9"],
+            ["Server", "page=1", "Wallets", "101"],
+            ["Server", "page=6", "Wallets", "571"],
+          ],
+        },
+        names: ["Open", "Load", "Finish"],
+        steps: [
+          ["Program", "List the wallets of the site, and load nothing.", "Wallets.get"],
+          ["Service", "Give the first hundred: the list has them at once.", "GET /v3/wallets"],
+          ["Service", "Give the last ones: the list is whole.", "GET /v3/wallets"],
+        ],
+      },
+      {
+        label: "Next visit",
+        summary: "The user connected a wallet of the directory last time.",
+        demo: {
+          api: "Connection.reconnect",
+          moves: [
+            ["store", "localStorage", "Sessions", "1"],
+            ["pack", "com.example", "Wallets", "10"],
+            ["decode", "session", "Account", "0xf39f…2266"],
+          ],
+        },
+        names: ["Look", "List", "Connect"],
+        steps: [
+          ["Program", "Find the wallet in the store, with its session.", "Wallets.get"],
+          ["Program", "List it, and load nothing.", "Wallets.changes"],
+          ["Program", "Connect with its accounts and its chain.", "Connected"],
+        ],
+      },
+      {
+        label: "Offline",
+        summary: "The network goes away while the wallets load.",
+        demo: {
+          api: "Wallets.more",
+          moves: [
+            ["Server", "page=2", "Wallets", "201"],
+            ["Server", "page=3", "Failure", "Unreachable", true],
+            ["Server", "page=3", "Wallets", "301"],
+          ],
+        },
+        names: ["Load", "Fail", "Retry"],
+        steps: [
+          ["Service", "Give the second hundred.", "GET /v3/wallets"],
+          ["Service", "Give no answer. The list keeps what it has.", "Wallets.Error"],
+          ["Program", "Run it again: it goes on with the third hundred.", "Wallets.more"],
         ],
       },
     ],

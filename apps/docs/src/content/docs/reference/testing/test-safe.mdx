@@ -260,8 +260,8 @@ signature is `"0x"`, once that transaction is executed.
 ## Behavior
 
 - **It plays the page around in the process of the test.** For a page in a real browser,
-  [`examples/connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) puts `TestSafe`
-  behind a real frame: copy its `stand-ins`.
+  [the stand-ins](https://github.com/maxencerb/ethect/tree/main/examples/devnet/src/stand-ins) of the
+  examples put `TestSafe` behind a real frame: copy them.
 - **The calls run for real.** They come from the Safe, in one transaction that an owner pays for:
   all of them, or none.
 - **It is not Safe's own code.** The contract says the owners, the threshold and the nonce, and runs

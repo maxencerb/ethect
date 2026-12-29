@@ -34,8 +34,8 @@ Tests that share a node, or deploy at one address: see [What a test keeps](#what
 | --- | --- | --- |
 | [`AnvilNode.layer(options?)`](#layer) | `Layer<AnvilNode, AnvilNode.Error, …>` | A layer that provides a fresh node. |
 | [`AnvilNode.make(options?)`](#make) | `Effect<…, AnvilNode.Error, … \| Scope>` | Starts a node in the current scope. |
-| [`AnvilNode.http(chain?)`](#http) | `Layer<Transport \| Reader, never, AnvilNode>` | The transport of the node in context, over HTTP. |
-| [`AnvilNode.webSocket(chain?)`](#websocket) | `Layer<Transport \| Subscriptions \| Reader, never, AnvilNode>` | The same over a WebSocket. |
+| [`AnvilNode.http(chain?)`](#http) | `Layer<Transport \| Chains \| Reader, never, AnvilNode>` | The transport of the node in context, over HTTP. |
+| [`AnvilNode.webSocket(chain?)`](#websocket) | `Layer<Transport \| Subscriptions \| Chains \| Reader, never, AnvilNode>` | The same over a WebSocket. |
 | [`AnvilNode.reorg(depth)`](/reference/testing/reorg/) | `Effect<void, Transport.Error, Transport>` | Replaces the last blocks of the chain by empty ones. |
 | [`AnvilNode.placeMulticall3(at?)`](/reference/testing/place-multicall3/) | `Effect<void, Transport.Error, Transport>` | Puts Multicall3 where every chain has it. |
 | [`AnvilNode.placeDelegate(delegate)`](/reference/testing/place-delegate/) | `Effect<void, Transport.Error, Transport>` | Puts the contract a key batches through where public chains have it. |
@@ -119,7 +119,8 @@ const Base = AnvilNode.http(base).pipe(Layer.provideMerge(Node));
 ```
 
 - **Parameters:** `chain` (`Chain.Chain`, optional): `anvil` by default.
-- **Returns:** `Layer<Transport | Reader, never, AnvilNode>`.
+- **Returns:** `Layer<Transport | Chains | Reader, never, AnvilNode>`: what
+  [`Transport.layer`](/reference/transport/layer/) gives of this chain.
 - **What a read keeps** ends with this layer, whichever chain it is told. A test never gets the
   answer of another test, nor one of the public chain.
 
@@ -128,7 +129,7 @@ const Base = AnvilNode.http(base).pipe(Layer.provideMerge(Node));
 The same over a WebSocket. The node pushes its blocks and its logs, where `http` asks for them.
 
 - **Parameters:** `chain` (`Chain.Chain`, optional): `anvil` by default.
-- **Returns:** `Layer<Transport | Subscriptions | Reader, never, AnvilNode>`.
+- **Returns:** `Layer<Transport | Subscriptions | Chains | Reader, never, AnvilNode>`.
 
 ## The service
 

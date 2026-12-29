@@ -215,7 +215,7 @@ const fresh = (chain: Chain.Chain) => Chain.make({ ...chain, local: true });
  */
 export const http = (
   chain: Chain.Chain = anvil,
-): Layer.Layer<Transport.Transport | Reader, never, AnvilNode> =>
+): Layer.Layer<Transport.Transport | Transport.Chains | Reader, never, AnvilNode> =>
   Layer.unwrap(
     AnvilNode.useSync((node) =>
       Transport.layer(fresh(chain).pipe(Transport.http(node.httpUrl), noting(node))),
@@ -228,7 +228,11 @@ export const http = (
  */
 export const webSocket = (
   chain: Chain.Chain = anvil,
-): Layer.Layer<Transport.Transport | Transport.Subscriptions | Reader, never, AnvilNode> =>
+): Layer.Layer<
+  Transport.Transport | Transport.Subscriptions | Transport.Chains | Reader,
+  never,
+  AnvilNode
+> =>
   Layer.unwrap(
     AnvilNode.useSync((node) =>
       Transport.layer(fresh(chain).pipe(Transport.webSocket(node.wsUrl), noting(node))),

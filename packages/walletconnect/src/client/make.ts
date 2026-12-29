@@ -25,6 +25,7 @@
  * ```
  */
 import {
+  Array as Arr,
   Clock,
   Deferred,
   type Duration,
@@ -54,6 +55,7 @@ import { RelayError } from "../relay/errors.ts";
 import { alone, isHeld } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import { Relay } from "../relay/service.ts";
+import { App } from "./app.ts";
 import * as Record from "./record.ts";
 import type { Code, ConnectOptions, Options, Pairing, Session, WalletConnect } from "./service.ts";
 import * as Provider from "./session.ts";
@@ -99,6 +101,8 @@ const Waiting = Schema.Struct({
   /** Seconds since 1970. */
   expiry: Schema.Int,
   chains: Schema.Array(Schema.Int),
+  /** The app it is for, which its session is for as well. */
+  app: Schema.optionalKey(App),
   /** The public key of the wallet that approved it, which the relay says once. */
   wallet: Schema.optionalKey(Schema.String),
   /** Nobody wants its answer any more: the wallet is told so. */
@@ -169,7 +173,8 @@ const refusal = ({ code, message }: Messages.Refusal): Failure =>
       );
 
 export const make = (
-  app: Options,
+  app: Omit<Options, "chains">,
+  all: WalletConnect["Service"]["chains"],
 ): Effect.Effect<
   WalletConnect["Service"],
   never,
@@ -182,7 +187,8 @@ export const make = (
     const context = yield* Effect.context<never>();
     const channel = yield* Channel.make(relay);
     const codes = Store.collection(store, "walletconnect/app/code/", Waiting);
-    const shown = yield* SubscriptionRef.make(Option.none<Code>());
+    /** The codes that wait for a wallet, the latest last. */
+    const shown = yield* SubscriptionRef.make<ReadonlyArray<Code>>([]);
     /** The sessions that came of the codes of earlier pages, since this one started. */
     const older = yield* SubscriptionRef.make<ReadonlyArray<Kept>>([]);
 
@@ -259,10 +265,10 @@ export const make = (
       changed: (session, before, after) => lives.get(session)?.changed(before, after),
     });
 
-    const seen = (session: Kept, { peer }: Record.Record): Effect.Effect<Session> => {
+    const seen = (session: Kept, record: Record.Record): Effect.Effect<Session> => {
       const known = lives.get(session);
       if (known !== undefined) return Effect.succeed(known.session);
-      return Effect.map(Provider.make(sessions, session, peer, context), (made) => {
+      return Effect.map(Provider.make(sessions, session, record, context), (made) => {
         // another fiber may have made it meanwhile
         const live = lives.get(session) ?? made;
         lives.set(session, live);
@@ -278,6 +284,14 @@ export const make = (
         ([session, record]) => seen(session, record),
       );
     const list = Effect.flatMap(sessions.all, listed);
+    /** The apps of the sessions and of the codes that are kept. Nobody waits for one given up. */
+    const withApp = Effect.gen(function* () {
+      const kept = Arr.map(yield* sessions.all, ({ record }) => SubscriptionRef.getUnsafe(record));
+      const waiting = yield* Effect.forEach(yield* codes.names, codes.get);
+      return [...kept, ...waiting.filter((code) => code?.givenUp !== true)].flatMap(
+        (it) => it?.app ?? [],
+      );
+    });
 
     // --- the wallet's answer to a code --------------------------------------------------------
 
@@ -285,7 +299,7 @@ export const make = (
     const settled = Effect.fnUntraced(function* (
       session: Kept,
       params: unknown,
-      { chains: asked, relay }: Waiting,
+      { app: picked, chains: asked, relay }: Waiting,
     ) {
       const { controller, expiry, namespaces, scopedProperties, sessionProperties } =
         Read.fields(params);
@@ -321,6 +335,7 @@ export const make = (
         properties: Read.fields(sessionProperties),
         scoped: Read.fields(scopedProperties),
         applied: {},
+        ...(picked === undefined ? {} : { app: picked }),
       });
     });
 
@@ -468,13 +483,21 @@ export const make = (
         if (scope.state._tag === "Closed") return yield* Sessions.closed;
         const before = SubscriptionRef.getUnsafe(older).length;
         const {
-          chains = app.chains,
+          app: picked,
+          chains = all,
           methods = app.methods ?? METHODS,
           sessionProperties = app.sessionProperties,
           scopedProperties = app.scopedProperties,
           timeout = app.timeout ?? { seconds: Messages.PROPOSAL_TTL },
         } = options;
         const lasts = yield* lasting(timeout);
+        if (chains.length === 0) {
+          return yield* new WalletConnectError({
+            reason: { _tag: "InvalidOption" },
+            message:
+              "There is no chain to ask a wallet for, and no code was made. Give one to Transport.chains, or in `chains`",
+          });
+        }
         const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
         const secret = yield* Keys.random;
         const waiting: Waiting = {
@@ -484,6 +507,8 @@ export const make = (
           proposal: yield* channel.nextId,
           expiry: now + lasts,
           chains: chains.map(({ id }) => id),
+          // as JSON has it: a key that is `undefined` cannot be written
+          ...(picked === undefined ? {} : { app: Read.json(JSON.stringify(picked)) as App }),
         };
         const { key, expiry } = waiting;
         const room = pairedAt(waiting);
@@ -529,9 +554,8 @@ export const make = (
         );
 
         const outcome = yield* outcomeOf;
-        const hidden = SubscriptionRef.update(
-          shown,
-          Option.filter((now) => now !== current),
+        const hidden = SubscriptionRef.update(shown, (all) =>
+          all.filter((code) => code !== current),
         );
         const ended = Effect.andThen(hidden, Effect.ignore(codes.remove(room.topic)));
         /** Ends the wait with something else than a session of this code, unless it has one. */
@@ -548,16 +572,24 @@ export const make = (
           );
         const giveUp = without(Deferred.interrupt(outcome.made));
         const uri = Uri.write({ topic: room.topic, key, expiry });
-        const current: Code = { uri, cancel: giveUp };
-        yield* SubscriptionRef.set(shown, Option.some(current));
+        const current: Code = {
+          uri,
+          cancel: giveUp,
+          ...(picked === undefined ? {} : { app: picked }),
+        };
+        yield* SubscriptionRef.update(shown, (all) => [...all, current]);
         // its time is over, though the relay may still be asked for an answer that came before. It
         // counts from before the relay had the proposal, which may have taken it a while
         const left = expiry * 1000 - (yield* Clock.currentTimeMillis);
         yield* Effect.sleep(Math.max(0, left)).pipe(Effect.andThen(hidden), Effect.forkIn(code));
-        /** The person approved the code of an earlier page: this one goes on with that session. */
+        /**
+         * The person approved the code of an earlier page: this one goes on with that session. One
+         * that was made for another app is no answer to this code.
+         */
         const goOn = Effect.fnUntraced(function* (session: Kept) {
           const record = SubscriptionRef.getUnsafe(session.record);
           if (record === undefined || Deferred.isDoneUnsafe(outcome.made)) return;
+          if (record.app?.id !== picked?.id) return;
           const approved = Namespaces.chainsOf(record.grants);
           const chainId = waiting.chains.find((chain) => approved.includes(chain));
           if (chainId === undefined) return;
@@ -675,7 +707,7 @@ export const make = (
     );
 
     return {
-      chains: app.chains,
+      chains: all,
       connect,
       sessions: Effect.andThen(Deferred.await(caughtUp), list),
       changes: Stream.mapEffect(sessions.changes, () =>
@@ -683,6 +715,11 @@ export const make = (
           Effect.andThen(Effect.logWarning(error.message, error), listed(sessions.known())),
         ),
       ),
-      code: Stream.changes(SubscriptionRef.changes(shown)),
+      code: SubscriptionRef.changes(shown).pipe(
+        Stream.map((codes) => Option.fromUndefinedOr(codes.at(-1))),
+        Stream.changes,
+      ),
+      codes: SubscriptionRef.changes(shown),
+      picked: withApp,
     };
   });

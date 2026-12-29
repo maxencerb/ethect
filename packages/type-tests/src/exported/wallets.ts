@@ -1,10 +1,16 @@
 /** The connection of a wallet. The wallets it needs are of a module this file does not import. */
 import { Connection } from "@ethect/core";
+import { Option, Stream } from "effect";
 
 export const layer = Connection.layer();
 export const remembered = Connection.remembered;
 export const kept = <const Name extends string>(name: Name) => Connection.remembered({ name });
 export const state = Connection.get;
+export const waiting = Connection.waiting;
+export const shown = Stream.map(
+  Connection.waiting,
+  Option.flatMap(({ shows }) => shows),
+);
 
 // The connection in a cookie: what is read is a state of the module, and what is written is text.
 export const read = (cookies: string | null) => Connection.fromCookie(cookies);

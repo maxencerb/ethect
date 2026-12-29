@@ -9,9 +9,10 @@ People pay with a fingerprint, and install nothing. Coinbase Wallet opens in a w
 `keys.coinbase.com`, and your app holds no key. You need the files of
 [Connect a wallet](/guides/wallet-selection/).
 
-:::caution[Not tried with a real account yet]
-In our tests, a stand-in answers in that window. Connect, sign and pay with an account of your own before
-you ship. To try the page with no account, take [`TestCoinbase`](/reference/testing/test-coinbase/) in a test.
+:::caution[Pay a small amount first]
+A real account connects with its passkey. Our payments were made with a stand-in in that window: pay with an
+account of your own before you ship. To try the page with no account, take
+[`TestCoinbase`](/reference/testing/test-coinbase/) in a test.
 :::
 
 ## 1. Define
@@ -28,13 +29,13 @@ import { CoinbaseWallet } from "@ethect/core/coinbase";
 const Coinbase = CoinbaseWallet.layer({
   // the window of the wallet shows both
   metadata: { name: "Example", icons: ["https://example.com/icon.png"] },
-  chains: [base], // the account starts on the first one
 });
 
 export const App = Connection.page({
   wallets: Wallets.all([Wallets.browser, CoinbaseWallet.wallets]),
 }).pipe(
   Layer.provideMerge(Coinbase),
+  // the account of the wallet starts on this chain
   Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
   // the account and the payments are there after a reload
   Layer.provide(Wallets.storage),
@@ -198,14 +199,15 @@ export const sponsored = ({ id, shop, price }: Order, paymaster: string) =>
   );
 ```
 
-**An icon in the picker.** This wallet comes without one. Give the list yours:
+**Another name in the picker.** The wallet is listed as "Coinbase Wallet (passkey)". Give the list your own
+words:
 
 ```ts
 import { Wallets } from "@ethect/core";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
 const Passkey = CoinbaseWallet.wallets.pipe(
-  Wallets.map((wallet) => ({ ...wallet, icon: "/passkey.svg" })),
+  Wallets.map((wallet) => ({ ...wallet, name: "Passkey" })),
 );
 ```
 

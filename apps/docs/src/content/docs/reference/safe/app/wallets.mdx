@@ -26,29 +26,13 @@ const Sources = Wallets.all([SafeApp.wallets, Wallets.browser]).pipe(
 );
 ```
 
-### With an icon
-
-The wallet has no icon: the mark of Safe is not in the library. Give it yours.
-
-```ts
-import { Wallets } from "@ethect/core";
-import { SafeApp } from "@ethect/core/safe";
-
-const Safe = SafeApp.wallets.pipe(
-  Wallets.map((wallet) => ({
-    ...wallet,
-    icon: "/safe.svg",
-  })),
-);
-```
-
 ## Returns
 
 `Layer<Wallets.Wallets, never, SafeApp.SafeApp>`
 
 | The page around | The list |
 | --- | --- |
-| is a Safe, or has not said yet | `[{ id: "safe", name: "Safe", host: true, provider }]` |
+| is a Safe, or has not said yet | `[{ id: "safe", name: "Safe", icon, host: true, provider }]`, with the logo of Safe |
 | is anything else, or there is none | `[]` |
 
 ### Its id

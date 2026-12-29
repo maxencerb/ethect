@@ -17,7 +17,8 @@
  *   `OptimismPortal`. One that is at a single address, `GasPriceOracle`, is exported bound to it:
  *   an object with the same definitions on it;
  * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain. Nor does
- *   a word list: it is one value, `english` of `@ethect/core/mnemonic/english`;
+ *   `@ethect/walletconnect/apps`, with one per app of a phone, nor a word list: it is one value,
+ *   `english` of `@ethect/core/mnemonic/english`;
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
  *
@@ -29,7 +30,8 @@
  *   `@ethect/core/op-stack` under `reference/op-stack/`, `@ethect/core/rpc` under `rpc/`,
  *   `@ethect/core/safe` under `reference/safe/`, `@ethect/core/siwe` under `reference/siwe/`,
  *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
- *   `reference/chains/`, `@ethect/walletconnect` under `walletconnect/`:
+ *   `reference/chains/`, `@ethect/walletconnect` under `walletconnect/`, and its apps under
+ *   `walletconnect/apps/`:
  *   {@link HOME_OF_ENTRY} is the list;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
  *   `rpc/eth` with a heading `getBalance`; that page must name the wire method
@@ -140,6 +142,7 @@ const HOME_OF_ENTRY: Record<string, string> = {
   "@ethect/core/siwe": "reference/siwe/",
   "@ethect/core/testing": "reference/testing/",
   "@ethect/walletconnect": "walletconnect/",
+  "@ethect/walletconnect/apps": "walletconnect/apps/",
   "@ethect/walletconnect/wallet": "walletconnect/wallet/",
   "@ethect/walletconnect/relay": "walletconnect/relay/",
   "@ethect/walletconnect/server": "walletconnect/server/",
@@ -149,11 +152,12 @@ const HOME_OF_ENTRY: Record<string, string> = {
 const WORDLISTS = "./dist/mnemonic/wordlists/";
 
 /**
- * Whether an entry point exports values on their own, and no module: one constant per chain, or
- * the one list of words.
+ * Whether an entry point exports values on their own, and no module: one constant per chain, one
+ * per app of a phone, or the one list of words.
  */
 const holdsValues = ({ specifier, file }: Opened) =>
-  specifier === "@ethect/core/chains" || file.startsWith(WORDLISTS);
+  ["@ethect/core/chains", "@ethect/walletconnect/apps"].includes(specifier) ||
+  file.startsWith(WORDLISTS);
 
 /** Where an entry point is documented. The word lists are on the pages of the seed phrases. */
 const homeOf = ({ specifier, file }: Opened): string | undefined =>
@@ -1265,7 +1269,7 @@ console.log(
     `${moduleCount} modules (${contractCount} of them contracts), ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
-    `${constants} values of an entry point (chains, word lists)`,
+    `${constants} values of an entry point (chains, apps of phones, word lists)`,
     `places of their own: ${placed.title} page titles, ${placed.heading} headings, ${placed.cell} table cells, ${placed.link} links to one`,
     `${pages.length} pages in the sidebar`,
   ].join("\n"),

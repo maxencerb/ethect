@@ -17,6 +17,12 @@ const connected: Connection.Connected = {
   accounts: [alice],
   chainId: 1,
 };
+const waiting: Connection.Waiting = {
+  id: 1,
+  wallet: "io.metamask",
+  for: "Connect",
+  shows: Option.none(),
+};
 const refused = new Signer.Rejected({ message: "The user refused to switch to chain 10" });
 /** The connected wallet of a service a test writes: never asked, only told apart. */
 const signing: Connection.Session = {
@@ -52,10 +58,16 @@ describe("Wallets", () => {
 
   it("info is plain data, which the Schema of the same name reads back", () => {
     const Text = Schema.fromJsonString(Wallets.Info);
-    const drawn: Wallets.Wallet = { ...rabby, icon: "data:image/png;base64,AA==", host: true };
+    const shown = {
+      icon: "data:image/png;base64,AA==",
+      kind: "extension",
+      get: { site: "https://rabby.io" },
+      host: true,
+    } as const;
+    const drawn: Wallets.Wallet = { ...rabby, ...shown, shows: Stream.empty, cancel: Effect.void };
     for (const [wallet, plain] of [
       [metamask, { id: "io.metamask", name: "io.metamask" }],
-      [drawn, { id: "io.rabby", name: "io.rabby", icon: "data:image/png;base64,AA==" }],
+      [drawn, { id: "io.rabby", name: "io.rabby", ...shown }],
     ] as const) {
       assert.deepStrictEqual(Wallets.info(wallet), plain);
       assert.deepStrictEqual(Schema.decodeSync(Text)(Schema.encodeSync(Text)(plain)), plain);
@@ -64,10 +76,34 @@ describe("Wallets", () => {
     }
   });
 
+  it("info has every way to reach a wallet, and no other", () => {
+    const reads = Schema.decodeUnknownOption(Wallets.Info);
+    for (const kind of ["extension", "phone", "passkey", "any"] as const) {
+      const info = { id: "io.rabby", name: "Rabby", kind };
+      assert.deepStrictEqual(reads(info), Option.some(info));
+    }
+    assert.isTrue(Option.isNone(reads({ id: "io.rabby", name: "Rabby", kind: "hardware" })));
+  });
+
   it.effect("changes is its stream", () =>
     Effect.gen(function* () {
       const lists = yield* known(Stream.runCollect(Wallets.changes));
       assert.deepStrictEqual(lists, [[metamask], [metamask, rabby]]);
+    }),
+  );
+
+  it.effect("more is its own, and does nothing for a list that is whole", () =>
+    Effect.gen(function* () {
+      yield* known(Wallets.more);
+      const failure = new Wallets.Error({
+        reason: { _tag: "Unexpected" },
+        message: "This is no list of wallets",
+      });
+      const larger = Effect.updateService(Wallets.Wallets, (wallets) => ({
+        ...wallets,
+        more: Effect.fail(failure),
+      }));
+      assert.strictEqual(yield* Effect.flip(Wallets.more).pipe(larger, known), failure);
     }),
   );
 });
@@ -80,6 +116,7 @@ describe("Connection", () => {
     Connection.Connection.of({
       get: Effect.succeed(connecting),
       changes: Stream.make({ _tag: "Disconnected" }, connecting),
+      waiting: Stream.make(Option.none(), Option.some(waiting)),
       connect: (wallet) =>
         Effect.as(
           Effect.sync(() => calls.push(wallet)),
@@ -101,10 +138,12 @@ describe("Connection", () => {
     }),
   );
 
-  it.effect("changes is its stream", () =>
+  it.effect("changes and waiting are its streams", () =>
     Effect.gen(function* () {
       const states = yield* state(Stream.runCollect(Connection.changes));
       assert.deepStrictEqual(states, [{ _tag: "Disconnected" }, connecting]);
+      const asked = yield* state(Stream.runCollect(Connection.waiting));
+      assert.deepStrictEqual(asked, [Option.none(), Option.some(waiting)]);
     }),
   );
 

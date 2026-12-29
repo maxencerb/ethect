@@ -608,8 +608,8 @@ describe("CoinbaseWallet.blocked", { concurrent: true }, () => {
       assert.isAtLeast(Duration.toMillis(waited), 990);
       assert.strictEqual(refused.code, -32603);
       assert.include(refused.message, "The browser blocked the popup");
-      // a signer reads there that a payment was not sent
-      assert.deepStrictEqual(refused.data, { sent: false });
+      // a signer reads there that a payment was not sent, and a page why
+      assert.deepStrictEqual(refused.data, { sent: false, reason: { _tag: "PopupBlocked" } });
       yield* coinbase.block(false);
       assert.strictEqual(yield* app.ask("personal_sign", hello), SIGNATURE);
     }),

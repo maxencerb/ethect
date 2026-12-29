@@ -152,22 +152,34 @@ describe("types", () => {
       Transport.Connector<HttpClient.HttpClient>
     >();
     expectTypeOf(Transport.ipc()).toEqualTypeOf<Transport.Connector<Socket.Socket, Pushing>>();
-    // given a chain, it is the layer of that chain, with the reader
+    // given a chain, it is the layer of that chain, as the one of a list, with the reader
     expectTypeOf(
       Transport.layer(mainnet.pipe(Transport.webSocket("ws://localhost:8545"))),
     ).toEqualTypeOf<
-      Layer.Layer<Pushing | Call.Reader, Transport.UnknownChain, Socket.WebSocketConstructor>
+      Layer.Layer<
+        Pushing | Transport.Chains | Call.Reader,
+        Transport.UnknownChain,
+        Socket.WebSocketConstructor
+      >
     >();
     expectTypeOf(
       Transport.layer(mainnet.pipe(Transport.http("http://localhost:8545"))),
     ).toEqualTypeOf<
-      Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+      Layer.Layer<
+        Transport.Transport | Transport.Chains | Call.Reader,
+        Transport.UnknownChain,
+        HttpClient.HttpClient
+      >
     >();
     expectTypeOf(Transport.layer(mainnet.pipe(Transport.ipc()))).toEqualTypeOf<
-      Layer.Layer<Pushing | Call.Reader, Transport.UnknownChain, Socket.Socket>
+      Layer.Layer<Pushing | Transport.Chains | Call.Reader, Transport.UnknownChain, Socket.Socket>
     >();
     expectTypeOf(Transport.layer(mainnet.pipe(Transport.http()))).toEqualTypeOf<
-      Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, HttpClient.HttpClient>
+      Layer.Layer<
+        Transport.Transport | Transport.Chains | Call.Reader,
+        Transport.UnknownChain,
+        HttpClient.HttpClient
+      >
     >();
     expectTypeOf(Transport.subscriptionsOver).returns.toEqualTypeOf<
       Transport.Subscriptions["Service"]
@@ -186,9 +198,11 @@ describe("types", () => {
     >;
     // with no URL, nothing pushes
     expectTypeOf(Transport.bare(maybe)).toEqualTypeOf<Given<Transport.Transport>>();
-    expectTypeOf(Transport.layer(maybe)).toEqualTypeOf<Given<Transport.Transport | Call.Reader>>();
+    expectTypeOf(Transport.layer(maybe)).toEqualTypeOf<
+      Given<Transport.Transport | Transport.Chains | Call.Reader>
+    >();
     expectTypeOf(Transport.layer(maybe.pipe(Transport.measured))).toEqualTypeOf<
-      Given<Transport.Transport | Call.Reader>
+      Given<Transport.Transport | Transport.Chains | Call.Reader>
     >();
     // two that push, whichever is taken
     const either = url ? mainnet.pipe(Transport.webSocket(url)) : mainnet.pipe(Transport.ipc());
@@ -243,7 +257,7 @@ describe("types", () => {
     const nested = Transport.fallback([routed, Transport.fallback([http, http])]);
     expectTypeOf(Transport.layer(base.pipe(nested))).toEqualTypeOf<
       Layer.Layer<
-        Pushing | Call.Reader,
+        Pushing | Transport.Chains | Call.Reader,
         Transport.UnknownChain,
         HttpClient.HttpClient | Socket.WebSocketConstructor | Socket.Socket
       >
@@ -357,7 +371,10 @@ describe("types", () => {
     });
     expectTypeOf(audited).toEqualTypeOf<Transport.Wrap<Audit | Budget>>();
     expectTypeOf(Transport.layer(base.pipe(http, audited))).toEqualTypeOf<
-      Of<Transport.Transport | Call.Reader, HttpClient.HttpClient | Audit | Budget>
+      Of<
+        Transport.Transport | Transport.Chains | Call.Reader,
+        HttpClient.HttpClient | Audit | Budget
+      >
     >();
     expectTypeOf(Transport.layer(base.pipe(http, audited))).not.toEqualTypeOf<
       Of<Transport.Transport, HttpClient.HttpClient | Audit | Budget | Scope.Scope>
@@ -365,17 +382,17 @@ describe("types", () => {
 
     // it keeps what its transport can do: one that does not push still does not
     expectTypeOf(Transport.layer(base.pipe(webSocket, audited))).toEqualTypeOf<
-      Of<Pushing | Call.Reader, Socket.WebSocketConstructor | Audit | Budget>
+      Of<Pushing | Transport.Chains | Call.Reader, Socket.WebSocketConstructor | Audit | Budget>
     >();
     expectTypeOf(Transport.layer(mainnet.pipe(Transport.http(), logged))).toEqualTypeOf<
-      Of<Transport.Transport | Call.Reader, HttpClient.HttpClient>
+      Of<Transport.Transport | Transport.Chains | Call.Reader, HttpClient.HttpClient>
     >();
     // one after another, and around several transports as one
     expectTypeOf(
       Transport.layer(base.pipe(Transport.fallback([http, webSocket]), limited, audited)),
     ).toEqualTypeOf<
       Of<
-        Pushing | Call.Reader,
+        Pushing | Transport.Chains | Call.Reader,
         HttpClient.HttpClient | Socket.WebSocketConstructor | Audit | Budget
       >
     >();
@@ -490,18 +507,21 @@ describe("types", () => {
 
     // it compiles on a transport that does not push, which still does not
     expectTypeOf(Transport.layer(base.pipe(webSocket, audited))).toEqualTypeOf<
-      Of<Pushing | Call.Reader, Socket.WebSocketConstructor | Audit | Budget>
+      Of<Pushing | Transport.Chains | Call.Reader, Socket.WebSocketConstructor | Audit | Budget>
     >();
     expectTypeOf(Transport.layer(base.pipe(http, audited))).toEqualTypeOf<
-      Of<Transport.Transport | Call.Reader, HttpClient.HttpClient | Audit | Budget>
+      Of<
+        Transport.Transport | Transport.Chains | Call.Reader,
+        HttpClient.HttpClient | Audit | Budget
+      >
     >();
     expectTypeOf(Transport.layer(mainnet.pipe(Transport.http(), watched))).toEqualTypeOf<
-      Of<Transport.Transport | Call.Reader, HttpClient.HttpClient>
+      Of<Transport.Transport | Transport.Chains | Call.Reader, HttpClient.HttpClient>
     >();
     // with a wrap of requests, in either order, and as a member
     expectTypeOf(
       Transport.layer(base.pipe(webSocket, Transport.measured, Transport.measuredSubscriptions)),
-    ).toEqualTypeOf<Of<Pushing | Call.Reader, Socket.WebSocketConstructor>>();
+    ).toEqualTypeOf<Of<Pushing | Transport.Chains | Call.Reader, Socket.WebSocketConstructor>>();
     expectTypeOf(
       Transport.fallback([flow(webSocket, watched, Transport.measured), http]),
     ).toEqualTypeOf<
@@ -660,7 +680,11 @@ describe("types of the main APIs", () => {
     const [, second] = list;
     // it may be the one over HTTP: nothing says that it pushes
     expectTypeOf(Transport.layer(second!)).toEqualTypeOf<
-      Layer.Layer<Transport.Transport | Call.Reader, Transport.UnknownChain, Needed>
+      Layer.Layer<
+        Transport.Transport | Transport.Chains | Call.Reader,
+        Transport.UnknownChain,
+        Needed
+      >
     >();
 
     const height = Eth.blockNumber().pipe(Transport.on(base));

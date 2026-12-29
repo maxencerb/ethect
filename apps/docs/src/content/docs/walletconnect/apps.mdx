@@ -1,0 +1,191 @@
+---
+title: WalletConnect.apps
+description: Adds the apps of phones to the list of a wallet picker, each as a wallet of its own, and says what your page has to draw for one, a code or a link.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Adds the apps of phones to the list of a wallet picker, each as a wallet of its own. The user picks
+Rainbow, and scans a code with Rainbow. On the phone itself, a link opens it.
+
+## Usage
+
+```ts
+import { Connection, Wallets } from "@ethect/core";
+import { WalletConnect } from "@ethect/walletconnect";
+import { popular } from "@ethect/walletconnect/apps";
+
+const App = Connection.page({
+  wallets: Wallets.all([
+    Wallets.browser,
+    WalletConnect.apps(popular),
+    WalletConnect.wallets,
+  ]),
+});
+// It needs `WalletConnect`: provide `WalletConnect.layer`,
+// which has the chains of the app.
+```
+
+[`Wallets.all`](/reference/wallets/#all) keeps the first wallet of an `id`: a user who has the extension of
+Rainbow sees Rainbow once. [`WalletConnect.wallets`](/walletconnect/wallets/) is there for any other app, and
+[`WalletConnect.directory`](/walletconnect/directory/) lists hundreds of them by their names.
+
+### Choose the apps
+
+[`popular`](#the-apps-there-are) has the eight that most people have. To choose yours, name them. A page ships
+the icons of those it names, and of no other:
+
+```ts
+import { WalletConnect } from "@ethect/walletconnect";
+import { metaMask, rainbow } from "@ethect/walletconnect/apps";
+
+const example: WalletConnect.App = {
+  id: "com.example.wallet",
+  name: "Example Wallet",
+  icon: "/wallets/example.svg",
+  link: "https://wallet.example",
+};
+
+const Phones = WalletConnect.apps([metaMask, rainbow, example]);
+```
+
+### Draw what it needs
+
+[`Connection.waiting`](/reference/connection/waiting/) gives what waits for the user, with what your page
+has to draw. On a phone there is nothing to scan with: draw the link there.
+
+```ts
+import type { Wallets } from "@ethect/core";
+
+// Stand for your page.
+declare const isPhone: boolean;
+declare const drawCode: (text: string) => void;
+declare const drawLink: (label: string, href: string) => void;
+
+const draw = (shown: Wallets.Shown) => {
+  switch (shown._tag) {
+    case "Code":
+      return isPhone && shown.link !== undefined
+        ? drawLink("Open the app", shown.link)
+        : drawCode(shown.uri);
+    case "App":
+      return drawLink("Open the app", shown.link);
+  }
+};
+```
+
+Draw a link the user taps. A page that goes to it by itself is refused by the browser of an iPhone.
+
+## Returns
+
+`(apps: ReadonlyArray<WalletConnect.App>) => Layer<Wallets.Wallets, never, WalletConnect>`
+
+A [source](/reference/wallets/#a-source-of-your-own) of one wallet for each app, for
+[`Wallets.all`](/reference/wallets/#all). The `kind` of each is `"phone"`.
+
+## App
+
+`WalletConnect.App` is an app as you list it. The site of the wallet says all of this. The app itself is asked
+for nothing.
+
+| Field | Type | Holds |
+| --- | --- | --- |
+| `id` | `string` | The `id` of the wallet. Give it the reverse domain name that its extension announces: `"me.rainbow"`. |
+| `name` | `string` | The name to show. |
+| `icon` | `string`, optional | The `src` of its image. |
+| `link` | `string` | What its links begin with: `"https://rnbwapp.com"`, or a scheme, `"rainbow://"`. |
+| `get` | `{ ios?, android?, site? }`, optional | Where a user who does not have it gets it. |
+
+Take the address over `https` when the wallet has one that opens its app. On a phone without the app, it opens
+the site of the wallet. A scheme opens nothing there.
+
+## The apps there are
+
+`@ethect/walletconnect/apps` has one constant for each. `popular` is the list of the first eight.
+
+| Constant | Wallet | Its link |
+| --- | --- | --- |
+| `popular` | the eight below | |
+| `metaMask` | MetaMask | `https://metamask.app.link` |
+| `rabby` | Rabby | `rabby://` |
+| `zerion` | Zerion | `https://wallet.zerion.io` |
+| `rainbow` | Rainbow | `https://rnbwapp.com` |
+| `trust` | Trust Wallet | `trust://` |
+| `okx` | OKX Wallet | `okex://main` |
+| `binance` | Binance Wallet | `https://app.binance.com/cedefi` |
+| `bitget` | Bitget Wallet | `https://bkapp.vip` |
+| `uniswap` | Uniswap Wallet | `https://uniswap.org/app` |
+| `ledger` | Ledger Wallet | `ledgerlive://` |
+| `imToken` | imToken | `imtokenv2://` |
+
+- **They were checked on 29 December 2026** against the directory of WalletConnect and the stores. For each `https`
+  link, the site says that the app opens it, on iOS and on Android. None was tried on a phone.
+- **Each icon is an address in `data:`**, so your page asks no server for it. A page with a
+  Content-Security-Policy needs `img-src data:`.
+- **`popular` can change with a version.** Name the apps to keep your list as it is.
+
+## What the page shows
+
+The `shows` of each wallet is [what your page draws for it](/reference/wallets/#what-the-page-shows-for-a-wallet).
+
+| While | `shows` | On a computer | On the phone |
+| --- | --- | --- | --- |
+| it connects | `Code` | draw `uri` as a QR code | `link` opens the app on the code |
+| a request waits for the user | `App` | the phone has the request | `link` opens the app on the request |
+| the rest of the time | none | | |
+
+- **Each code is of one app.** Two apps can have theirs out at once, and to close one leaves the other.
+- **What only reads shows nothing:** `wallet_getCapabilities` asks the user nothing.
+
+## What each wallet does
+
+| Action | What happens |
+| --- | --- |
+| `Connection.connect` | The last session made for this app, if there is one. Else a code. |
+| `Connection.reconnect` | The last session made for this app, with no code. |
+| `Connection.disconnect` | Its code is closed, if one is shown. Its sessions end, and the phone is told. Those of other apps stay. |
+| A click on another wallet | Its code goes away by itself. The account stays until the other wallet says yes. |
+
+A failure is the one of [`WalletConnect.wallets`](/walletconnect/wallets/#what-the-wallet-does).
+
+### Another app scans the code
+
+Any wallet can read a code. The entry of the list then has the name and the icon of the wallet that did, and
+its link when it gave one that is safe. Its `id` is still that of the app the user picked.
+
+A wallet says its name itself. It is taken for the app you listed when the name of the app is in it:
+"MetaMask Wallet" is MetaMask.
+
+### The page is loaded again
+
+A phone may close your page while the user is in the wallet. The app is kept with its code and with its session,
+so that the next page finds the wallet that was picked.
+
+`app` of a [session](/walletconnect/session/) is the app it was made for. A session made for none is the one of
+[`WalletConnect.wallets`](/walletconnect/wallets/). An app that you take out of the list leaves its sessions in
+[`WalletConnect.sessions`](/walletconnect/session/#sessions), where you can end them.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="`eth_requestAccounts`">
+    <Request to="program">reads the sessions of the store, and takes the last one of this app</Request>
+    <Case when="there is one" gives="its accounts">no code, and no request</Case>
+    <Case when="there is none">
+      <Request to="program">[`WalletConnect.connect`](/walletconnect/connect/#under-the-hood) with this `app`. `shows` has the code, and the link `<link>/wc?uri=<code>`</Request>
+      <Request to="wallet" method="wc_sessionSettle" gives="its accounts">a wallet scanned it, and approved. The session is kept with the app</Request>
+    </Case>
+  </Phase>
+  <Phase when="a request waits for the user">
+    <Request to="wallet" method="wc_sessionRequest">what [the session](/walletconnect/session/#what-it-answers) does with it</Request>
+    <Request to="program">`shows` has the link `<link>/wc?requestId=<id>&sessionTopic=<topic>`, until the phone answers</Request>
+  </Phase>
+  <Phase when="the code is closed, or the user picked another wallet">
+    <Request to="program">forgets this code, and interrupts the program that asked for accounts</Request>
+  </Phase>
+  <Phase when="`disconnect`">
+    <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, for each session of this app</Request>
+  </Phase>
+</Requests>

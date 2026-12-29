@@ -11,6 +11,9 @@ const unchanged = Arr.makeEquivalence(Equivalence.strictEqual<Wallet>());
 /**
  * Several sources as one list: the lists one after the other, in the order the
  * sources are given. An id seen twice keeps the first.
+ *
+ * `Wallets.more` loads the rest of each of them, all at once. One that cannot be reached stops no
+ * other: it fails once they are done, and what they loaded is in the list.
  */
 export const all = <
   const Sources extends ReadonlyArray<
@@ -33,12 +36,18 @@ export const all = <
         built.map((source) => source.changes),
         { concurrency: "unbounded" },
       );
+      const rest = built.flatMap(({ more }) => (more === undefined ? [] : [more]));
       return {
         get,
         changes: Stream.fromEffect(get).pipe(
           Stream.concat(Stream.mapEffect(again, () => get)),
           Stream.changesWith(unchanged),
         ),
+        ...(rest.length > 0 && {
+          more: Effect.forEach(rest, Effect.result, { concurrency: "unbounded" }).pipe(
+            Effect.flatMap(Effect.forEach(Effect.fromResult, { discard: true })),
+          ),
+        }),
       };
     }),
   );
@@ -52,7 +61,7 @@ export const map =
   <E, R>(source: Layer.Layer<Wallets, E, R>): Layer.Layer<Wallets, E, R> =>
     Layer.effect(Wallets)(
       Effect.gen(function* () {
-        const { get, changes } = Context.get(yield* Layer.build(source), Wallets);
+        const { get, changes, more } = Context.get(yield* Layer.build(source), Wallets);
         // A wallet that did not change is the same object still: the list is then the same one.
         const changed = new WeakMap<Wallet, Wallet>();
         const all = (wallets: ReadonlyArray<Wallet>) =>
@@ -61,6 +70,10 @@ export const map =
             changed.set(wallet, known);
             return known;
           });
-        return { get: Effect.map(get, all), changes: Stream.map(changes, all) };
+        return {
+          get: Effect.map(get, all),
+          changes: Stream.map(changes, all),
+          ...(more !== undefined && { more }),
+        };
       }),
     );

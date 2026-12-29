@@ -9,7 +9,7 @@ import { given } from "./kit.ts";
 
 const junk = "test test test test test test test test test test test junk";
 
-/** Account 0 and 1, account 0 of the second set of Ledger Live, and one of no wallet. */
+/** Account 0 and 1, account 0 of the second set of Ledger Wallet, and one of no wallet. */
 const paths = [Mnemonic.path(0), Mnemonic.path(1), "m/44'/60'/1'/0/0", "m/0'/7"] as const;
 
 /** viem's account at a path of the phrase. */

@@ -54,11 +54,16 @@ const NAME = 200;
 const DESCRIPTION = 1_000;
 const ICONS = 5;
 
-/** The scheme of an address, or `undefined` when it is none, or one that hides a part of it. */
+/**
+ * The scheme of an address, or `undefined` when it is none, or one that hides a part of it. One with
+ * a name to sign in with is read as another site: `https://app.example.com@evil.example`.
+ */
 const schemeOf = (address: unknown): string | undefined => {
   try {
-    return Predicate.isString(address) && address.length <= LONGEST && visible(address) === address
-      ? new URL(address).protocol
+    if (!Predicate.isString(address) || address.length > LONGEST) return undefined;
+    const { password, protocol, username } = new URL(address);
+    return visible(address) === address && username === "" && password === ""
+      ? protocol
       : undefined;
   } catch {
     return undefined;
@@ -74,8 +79,37 @@ const opensAnApp = (address: unknown): address is string => {
   return scheme !== undefined && !NOT_AN_APP.has(scheme);
 };
 
+/**
+ * What a browser opens itself, with nothing that keeps it from being changed on its way, and what a
+ * phone does: a call, or a message to write.
+ */
+const NOT_A_WALLET = new Set([
+  "facetime-audio:",
+  "facetime:",
+  "ftp:",
+  "http:",
+  "mailto:",
+  "sms:",
+  "tel:",
+  "ws:",
+  "wss:",
+]);
+
+/**
+ * What the links to the app of a wallet begin with, of the addresses the wallet gives: the
+ * universal one, or else the native one. It is over https, or of a scheme of its own, `wallet://`.
+ * Anything else, `javascript:…` or `tel:…`, is left out: a page tells a person to click it.
+ */
+export const appLink = (addresses: unknown): string | undefined => {
+  const { native, universal } = fields(addresses);
+  return [universal, native].find(
+    (address): address is string =>
+      opensAnApp(address) && address.includes("://") && !NOT_A_WALLET.has(schemeOf(address)!),
+  );
+};
+
 /** The address of a site, and no other: a page puts it in a link. */
-const site = (address: unknown): string =>
+export const site = (address: unknown): string =>
   /^https?:$/.test(schemeOf(address) ?? "") ? text(address) : "";
 
 /**

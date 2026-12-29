@@ -33,3 +33,5 @@ export const Storage = Wallets.storage;
 export const Picker = Schema.Struct({ wallets: Schema.Array(Wallets.Info) });
 export const infoOf = (wallet: Wallets.Wallet) => Wallets.info(wallet);
 export const found = (id: string) => Wallets.find(id);
+export const more = Wallets.more;
+export const unread = Effect.flip(Wallets.more);

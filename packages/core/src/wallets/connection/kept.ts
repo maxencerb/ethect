@@ -25,6 +25,8 @@ export const isOpen = (session: Session): session is Open => "answered" in sessi
 
 /** A wallet being asked to connect. */
 export interface Asking {
+  /** The number of this request, as `signer/wallet/waiting.ts` gives them. */
+  readonly id: number;
   readonly wallet: Wallet;
   /** The wallet the user had left when this one was picked. */
   readonly left?: string | undefined;

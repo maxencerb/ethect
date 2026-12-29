@@ -5,10 +5,11 @@
  * ```text
  * no `window`                               an empty list, for good
  * listens to "eip6963:announceProvider" on window, then dispatches "eip6963:requestProvider"
- * an announcement { info, provider }        a wallet { id: info.rdns, name, icon, provider }
- *                                           the same id again replaces it
+ * an announcement { info, provider }        a wallet { id: info.rdns, name, icon, provider,
+ *                                           kind: "extension" }. The same id again replaces it
  * after one turn of the event loop          `window.ethereum`, when no wallet announced itself:
- *                                           a wallet { id: "injected", name: "Browser wallet" }.
+ *                                           a wallet { id: "injected", name: "Browser wallet",
+ *                                           kind: "extension" }.
  *                                           At once when it is the host of the page, and with the
  *                                           name of its app when that is known
  * a wallet announces itself later           "injected" is gone
@@ -18,13 +19,13 @@
  * `window.ethereum` is most often a wallet that announced itself too, and under another object
  * (Rabby, Rainbow, Ambire): beside its name, it would be the same wallet twice.
  *
- * A wallet has `host: true` when the page is open in the browser of its app:
+ * A wallet has `host: true`, and no `kind`, when the page is open in the browser of its app:
  *
  * ```text
  * `isCoinbaseBrowser` on its provider,      Coinbase Wallet
  *   or CoinbaseWalletRN/ in the user agent
  * `window.ReactNativeWebView`               the web view of an app, where no extension exists:
- *                                           MetaMask, Rainbow, Rabby, Ledger Live. It says no name
+ *                                           MetaMask, Rainbow, Rabby, Ledger Wallet. It says no name
  * `isTrust` on its provider, on a phone     Trust Wallet
  * ```
  */
@@ -79,7 +80,7 @@ const found = (
       name: info.name ?? host?.name ?? "Browser wallet",
       ...(Predicate.isString(info.icon) ? { icon: info.icon } : {}),
       provider: Effect.succeed(provider),
-      ...(host === undefined ? {} : { host: true }),
+      ...(host === undefined ? { kind: "extension" as const } : { host: true }),
     },
   };
 };

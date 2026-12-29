@@ -41,6 +41,7 @@ import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { type Ask, asking } from "../internal/client.ts";
 import { failureOf } from "../internal/rejection.ts";
+import { notSent } from "../signer/refusals.ts";
 import type { Blocked } from "./CoinbaseWallet.ts";
 import { type Failure, internal, Left, Refused, rejected, unopened, unsent } from "./failures.ts";
 import { type Page, Popup, type Refused as Closed } from "./Popup.ts";
@@ -137,12 +138,15 @@ const closed = rejected("The window of Coinbase Wallet was closed before it answ
 const unsure = ({ message }: Failure) =>
   internal(`${message}. If you approved the payment, it may be on its way`);
 
-const refused = ({ clicked, message }: Closed) =>
-  unopened(
+/** A page reads there that it is the browser: its person can allow the popup. */
+const refused = ({ clicked, message }: Closed): Failure => ({
+  ...internal(
     clicked === true
       ? message
       : `${message}: open it from a click, or show \`CoinbaseWallet.blocked\``,
-  );
+  ),
+  data: { ...notSent, reason: { _tag: "PopupBlocked" } },
+});
 
 /** Whether it is the browser that refused the window. */
 const isClosed = (error: Failure | Closed): error is Closed => "_tag" in error;

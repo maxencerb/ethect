@@ -261,7 +261,7 @@ export const make = (
         chainId,
       })),
     );
-    return prompt(from, chainId, Effect.andThen(leaves("unnamed"), answered(sent)));
+    return prompt(from, chainId, "Send", Effect.andThen(leaves("unnamed"), answered(sent)));
   };
 
   /** The calls as one batch: a handle. Nothing is asked of a wallet that could not take them. */
@@ -311,7 +311,7 @@ export const make = (
         return { ...handle, id: answer.id, ...(hashes !== undefined && { hashes }) };
       }),
     );
-    return yield* prompt(from, chainId, Effect.andThen(leaves(handle), answered(sent)));
+    return yield* prompt(from, chainId, "Send", Effect.andThen(leaves(handle), answered(sent)));
   });
 
   /** Whether the account is a contract, whose wallet takes each of its calls as a batch. */

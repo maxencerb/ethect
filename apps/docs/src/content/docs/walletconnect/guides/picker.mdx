@@ -20,13 +20,12 @@ npm install @ethect/walletconnect@alpha qrcode.react
 
 ## 1. Define
 
-What the phone shows of your app, and where its session is kept:
+What the phone shows of your app, and where its session is kept. The chain is the one of `app.ts`:
 
 ```ts title="walletconnect.ts"
 import { Layer } from "effect";
 import { Socket } from "effect/socket";
 import { Wallets } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
 import { WalletConnect } from "@ethect/walletconnect";
 
 export const Phone = WalletConnect.layer({
@@ -37,7 +36,6 @@ export const Phone = WalletConnect.layer({
     url: "https://example.com", // the address of your site
     icons: ["https://example.com/icon.png"],
   },
-  chains: [mainnet],
 }).pipe(
   Layer.provide(Wallets.storage), // the `localStorage` of the page
   Layer.provide(Socket.layerWebSocketConstructorGlobal),

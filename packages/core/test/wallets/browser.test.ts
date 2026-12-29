@@ -39,6 +39,7 @@ describe("Wallets.browser", () => {
         const [first] = wallets;
         assert.strictEqual(first?.name, "MetaMask");
         assert.strictEqual(first?.icon, metamask.info.icon);
+        assert.strictEqual(first?.kind, "extension");
         assert.strictEqual(yield* first!.provider, metamask.provider);
       }).pipe(browser);
     }),
@@ -132,6 +133,7 @@ describe("Wallets.browser", () => {
         const [injected] = yield* Wallets.get;
         assert.strictEqual(injected?.name, "Browser wallet");
         assert.strictEqual(injected?.icon, undefined);
+        assert.strictEqual(injected?.kind, "extension");
         assert.strictEqual(yield* injected!.provider, window.ethereum);
       }).pipe(browser);
     }),
@@ -300,9 +302,14 @@ describe("Wallets.browser: a page open in the app of a wallet", () => {
       return yield* Effect.andThen(turn, Wallets.get).pipe(browser);
     }).pipe(Effect.scoped);
 
-  /** Whether each of them is the host of the page. */
+  /** Whether each of them is the host of the page. It is no extension then, and one if it is not. */
   const hosts = (options: Parameters<typeof listed>[0]) =>
-    Effect.map(listed(options), (wallets) => wallets.map((wallet) => wallet.host === true));
+    Effect.map(listed(options), (wallets) =>
+      wallets.map(({ host = false, kind }) => {
+        assert.strictEqual(kind, host ? undefined : "extension");
+        return host;
+      }),
+    );
 
   it.effect("is told by the web view, by Coinbase Wallet and by Trust Wallet", () =>
     Effect.gen(function* () {

@@ -100,6 +100,7 @@ describe("types of blocks and chains", () => {
     expectTypeOf<Chain.Fields>().toEqualTypeOf<{
       readonly id: number;
       readonly name: string;
+      readonly icon?: string;
       readonly nativeCurrency: {
         readonly name: string;
         readonly symbol: string;

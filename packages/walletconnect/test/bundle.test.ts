@@ -46,7 +46,7 @@ const bundled = async (program: string): Promise<string> => {
 // A bundler runs in each test: it is given time, since the whole suite runs beside it.
 describe("bundle", { timeout: 60_000 }, () => {
   it("an application that imports nothing ships zero bytes", async () => {
-    const entries = ["index", "wallet", "relay", "server"].map(entry);
+    const entries = ["index", "apps", "wallet", "relay", "server"].map(entry);
     assert.strictEqual(await bundled(entries.map((from) => `import ${from};`).join("\n")), "");
     const unused = entries.map((from, index) => `import * as Entry${index} from ${from};`);
     assert.strictEqual(await bundled(unused.join("\n")), "");
@@ -72,6 +72,21 @@ describe("bundle", { timeout: 60_000 }, () => {
     );
     assert.notInclude(other, "relay.walletconnect.org");
     assert.notInclude(other, "BroadcastChannel");
+    // the app of one phone has the icon of no other, nor the one of WalletConnect
+    const one = await bundled(`
+      import { WalletConnect } from ${entry("index")};
+      import { zerion } from ${entry("apps")};
+      console.log(WalletConnect.apps([zerion]));
+    `);
+    assert.include(one, "io.zerion.wallet");
+    assert.strictEqual(one.match(/data:image/g)?.length, 1);
+    // a list with no directory has no address of its server, and asks nothing over HTTP
+    const listed = await bundled(`
+      import { WalletConnect } from ${entry("index")};
+      console.log(WalletConnect.layer, WalletConnect.wallets, WalletConnect.apps);
+    `);
+    assert.notInclude(listed, "explorer-api.walletconnect.com");
+    assert.notInclude(listed, "effect/http");
   });
 
   it("an app ships nothing of a wallet, nor a wallet of an app", async () => {
@@ -129,6 +144,7 @@ describe("bundle", { timeout: 60_000 }, () => {
     }
     assert.deepStrictEqual(Object.keys(exports), [
       ".",
+      "./apps",
       "./wallet",
       "./relay",
       "./server",

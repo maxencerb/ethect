@@ -188,8 +188,8 @@ const reached = (url: string) => Chain.make({ ...anvil, rpc: { http: [url] } });
 ```
 
 That node does not know the batches of the wallet: their status is read through `coinbase.layer` alone.
-[`examples/connect`](https://github.com/maxencerb/ethect/tree/main/examples/connect) puts `TestCoinbase`
-behind a real popup: copy its `stand-ins`.
+[The stand-ins](https://github.com/maxencerb/ethect/tree/main/examples/devnet/src/stand-ins) of the
+examples put `TestCoinbase` behind a real popup: copy them.
 
 ### options.approve (optional)
 

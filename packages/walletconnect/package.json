@@ -14,12 +14,14 @@
     "directory": "packages/walletconnect"
   },
   "files": [
-    "dist"
+    "dist",
+    "NOTICE.md"
   ],
   "type": "module",
   "sideEffects": false,
   "exports": {
     ".": "./dist/index.mjs",
+    "./apps": "./dist/apps.mjs",
     "./wallet": "./dist/wallet.mjs",
     "./relay": "./dist/relay.mjs",
     "./server": "./dist/server.mjs",
