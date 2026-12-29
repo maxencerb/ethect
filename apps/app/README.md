@@ -25,6 +25,7 @@ someone to play each wallet. No account, no phone and no project id is needed.
 | [`src/client.ts`](src/client.ts)     | the browser, which takes over what the server drew                                         |
 | [`index.html`](index.html)           | how a press is kept that comes before the script has run                                   |
 | [`src/look.ts`](src/look.ts)         | "Make it yours": a look, its CSS, and the code that gives it                               |
+| [`src/scene.css`](src/scene.css)     | what moves at the top, with no script. It stands still for who asks for less motion        |
 | [`src/worker.ts`](src/worker.ts)     | the same server in a Worker. [`cloudflare.config.ts`](cloudflare.config.ts) has its domain |
 
 The server keeps nothing, and logs nothing. The account of the last visit is in a cookie of the browser.
@@ -33,8 +34,9 @@ The server keeps nothing, and logs nothing. The account of the last visit is in 
 
 |                               | Minified | Gzipped |
 | ----------------------------- | -------- | ------- |
-| The script, with every wallet | 985 kB   | 354 kB  |
-| The styles                    | 37 kB    | 9 kB    |
+| The script, with every wallet | 985 kB   | 355 kB  |
+| The styles                    | 44 kB    | 11 kB   |
+| The landscape                 | 21 kB    | 5 kB    |
 | Three fonts                   | 65 kB    | 64 kB   |
 
 `effect` is 46 % of the script, `@ethect/core` 29 %, and `@ethect/ui`, which is the button, 10 %.

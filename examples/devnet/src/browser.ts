@@ -151,7 +151,7 @@ export const serve = (config: InlineConfig & { readonly root: string }): Promise
  * browser profile of its own, and fails on an error that nothing caught in the page, or on what the
  * policy of the page refused. The test opens the page itself: `page.goto("/")`.
  */
-export const pageTest = (root: string) =>
+export const pageTest = (root: string, options?: BrowserContextOptions) =>
   base
     // Vitest reads the names a fixture needs from its first parameter: `{}` is none.
     // oxlint-disable-next-line no-empty-pattern
@@ -159,7 +159,7 @@ export const pageTest = (root: string) =>
     // oxlint-disable-next-line no-empty-pattern
     .extend("browser", { scope: "file" }, ({}) => (chrome ??= chromium.launch()))
     .extend("page", async ({ server, browser }, { onCleanup }): Promise<Page> => {
-      const context = await newContext(browser, { baseURL: server });
+      const context = await newContext(browser, { ...options, baseURL: server });
       const wrong: Array<Error | string> = [];
       onCleanup(async () => {
         await context.close();
@@ -186,7 +186,10 @@ export type Node = "up" | "down" | "busy" | "silent";
 class TestWallets extends Context.Service<TestWallets, Wallets.Made>()("examples/TestWallets") {}
 
 /** What the devnet of an app has. */
-export interface AppOptions<E = never> extends Devnet.Options<E>, Wallets.Options {}
+export interface AppOptions<E = never> extends Devnet.Options<E>, Wallets.Options {
+  /** What the browser of the app asks for: `{ reducedMotion: "reduce" }`. */
+  readonly browser?: BrowserContextOptions;
+}
 
 const services = <E>(options: AppOptions<E>) =>
   Layer.effect(TestWallets, Wallets.make(options)).pipe(Layer.provideMerge(Devnet.layer(options)));
@@ -216,7 +219,7 @@ export interface App {
  * chain and its own wallets, and starts on the page.
  */
 export const appTest = <E = never>(root: string, options: AppOptions<E> = {}) =>
-  pageTest(root).extend("app", async ({ page }, { onCleanup }): Promise<App> => {
+  pageTest(root, options.browser).extend("app", async ({ page }, { onCleanup }): Promise<App> => {
     const runtime = ManagedRuntime.make(services(options));
     onCleanup(() => runtime.dispose());
 

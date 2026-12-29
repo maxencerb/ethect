@@ -12,7 +12,7 @@ import { mainnet } from "@ethect/core/chains";
 import { TestSigner } from "@ethect/core/testing";
 import { type App, expect, newContext, pageTest } from "@ethect/examples-devnet/browser";
 import { TEXT } from "../src/programs/sign.ts";
-import { action, ASK, press, reloadWithoutScript, said, SIGN, SIGNED } from "./app.ts";
+import { action, ASK, press, reloadWithoutScript, said, SIGN, SIGNED, still } from "./app.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const [ALICE] = TestSigner.accounts;
@@ -63,7 +63,7 @@ const test = pageTest(root)
   /** What the policy of the page refused: nothing, unless the test takes it out. */
   .extend("refused", (): Array<string> => [])
   .extend("built", async ({ asked, browser, refused }, { onCleanup }): Promise<Page> => {
-    const context = await newContext(browser, { baseURL: url });
+    const context = await newContext(browser, { ...still, baseURL: url });
     onCleanup(async () => {
       await context.close();
       expect(refused).toEqual([]);
@@ -147,6 +147,40 @@ describe("the Worker", () => {
     await expect(paper).toHaveCSS("background-color", "rgb(255, 255, 255)");
     await page.emulateMedia({ colorScheme: "dark" });
     await expect(paper).toHaveCSS("background-color", "rgb(16, 16, 33)");
+  });
+
+  test("moves at its top, and stands still for who asks for less motion", async ({
+    built: page,
+  }) => {
+    await page.goto("/");
+    const moving = () => page.evaluate(() => document.getAnimations().length);
+    expect(await moving()).toBe(0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    expect(await moving()).toBeGreaterThan(0);
+
+    // The page names each part of the drawing, and so do its styles.
+    const parts = await page.locator(".landscape use").evaluateAll((uses) =>
+      uses.map((part) => ({
+        name: part.getAttribute("class"),
+        isDrawn: part.getBoundingClientRect().width > 0,
+        isMoving: part.getAnimations().length > 0,
+      })),
+    );
+    expect(parts.filter(({ isDrawn }) => !isDrawn)).toEqual([]);
+    expect(parts.filter(({ isMoving }) => !isMoving).map(({ name }) => name)).toEqual(["ridges"]);
+
+    // The little mountain jumps for a wallet.
+    const jump = page.evaluate(
+      () =>
+        new Promise<void>((jumped) =>
+          addEventListener("animationstart", ({ animationName }) => {
+            if (animationName === "celebrate") jumped();
+          }),
+        ),
+    );
+    await press(page, "Connect wallet");
+    await page.getByRole("dialog").getByRole("button", { name: "Test wallet" }).click();
+    await jump;
   });
 
   test("says who signed", async ({ built: page }) => {

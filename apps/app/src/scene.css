@@ -1,0 +1,525 @@
+/*
+ * What moves at the top of the page, as on ethect.dev: the landscape, the little mountain, and the links.
+ * It is all decoration. Nothing of it moves for a visitor who asks for less motion.
+ */
+
+/* --- the landscape ----------------------------------------------------------------------------- */
+
+/*
+ * The drawing is a file of its own, and there Safari takes the light one of two colours, also in the dark.
+ * A registered one is settled here, before the drawing has it.
+ */
+@property --ridge-0 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --ridge-1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --ridge-2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --ridge-3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --ridge-4 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --ridge-5 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --ridge-6 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --clouds {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --stars {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+@property --glint {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
+.landscape {
+  --ridge-0: light-dark(#e1ddff, #3c337a);
+  --ridge-1: light-dark(#d0cbff, #534496);
+  --ridge-2: light-dark(#bcb7fa, #6651aa);
+  --ridge-3: light-dark(#a7a5f4, #483990);
+  --ridge-4: light-dark(#8886e6, #30276c);
+  --ridge-5: light-dark(#7164d1, #201c4d);
+  --ridge-6: light-dark(#5041ae, #141331);
+  --clouds: light-dark(#fff, #50488c);
+  --stars: light-dark(#fff, #ffffff99);
+  --glint: light-dark(#9075ee, #fff5d5);
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+
+  svg {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 100%;
+  }
+  /* What is read lies on paper. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      to right,
+      var(--page-paper),
+      color-mix(in srgb, var(--page-paper) 96%, transparent) 22%,
+      color-mix(in srgb, var(--page-paper) 68%, transparent) 42%,
+      transparent 68%
+    );
+  }
+  /* They are only there while they move. */
+  .meteor,
+  [class^="firefly"] {
+    opacity: 0;
+  }
+}
+
+/* --- the little mountain ------------------------------------------------------------------------ */
+
+.mark {
+  transform-origin: 50% 90%;
+  filter: drop-shadow(0 1px 0 light-dark(transparent, #b199ff));
+}
+.mark rect,
+.icon path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* It stands on the panel, between two sparks. */
+.peak {
+  --size: 96px;
+  position: absolute;
+  right: 10%;
+  bottom: 100%;
+  transform-origin: bottom;
+
+  .mark {
+    display: block;
+    width: var(--size);
+    height: var(--size);
+    transform-origin: bottom;
+    filter: drop-shadow(0 3px 0 #21193225);
+  }
+  .icon {
+    position: absolute;
+    right: calc(100% + 0.875rem);
+    bottom: 70%;
+    color: #ffaf22;
+    stroke-width: 5;
+    stroke-linecap: square;
+  }
+  .icon:last-child {
+    right: auto;
+    left: calc(100% + 0.5rem);
+    bottom: 40%;
+    color: var(--page-action);
+  }
+}
+
+/* --- how it all moves ---------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .stars-1 {
+    animation: twinkle 4.8s ease-in-out infinite;
+  }
+  .stars-2 {
+    animation: twinkle 5.45s ease-in-out -1.77s infinite;
+  }
+  .stars-3 {
+    animation: twinkle 6.1s ease-in-out -3.54s infinite;
+  }
+  .stars-4 {
+    animation: twinkle 6.75s ease-in-out -5.31s infinite;
+  }
+  .lights {
+    animation: twinkle 6s ease-in-out -2s infinite;
+  }
+  .meteor {
+    animation: streak 17s linear 2s infinite;
+  }
+  .cloud-1 {
+    animation: drift 22s ease-in-out infinite alternate;
+  }
+  .cloud-2 {
+    animation: drift 36s ease-in-out -17s infinite alternate;
+  }
+  .cloud-3 {
+    animation: drift 27s ease-in-out -13s infinite alternate;
+  }
+  .cloud-4 {
+    animation: drift 32s ease-in-out -26s infinite alternate;
+  }
+  /* No two of the nine have the same time and the same start. */
+  [class^="firefly"] {
+    animation: glow 5s ease-in-out infinite;
+  }
+  [class^="firefly"]:nth-child(3n + 1) {
+    animation-delay: -2.67s;
+  }
+  [class^="firefly"]:nth-child(3n + 2) {
+    animation-delay: -5.34s;
+  }
+  [class^="firefly"]:nth-child(4n) {
+    animation-duration: 6s;
+  }
+  [class^="firefly"]:nth-child(4n + 1) {
+    animation-duration: 7s;
+  }
+  [class^="firefly"]:nth-child(4n + 2) {
+    animation-duration: 8s;
+  }
+
+  /* In the header it looks around, and greets who comes near. */
+  header .mark {
+    animation: peek 8s ease-in-out infinite;
+
+    .face {
+      animation: glance 8s steps(2) infinite;
+    }
+    rect {
+      animation: blink 4s steps(2) infinite;
+    }
+  }
+  header .wordmark:is(:hover, :focus-visible) .mark {
+    animation: greet 0.64s ease-out;
+
+    rect:last-child {
+      animation: wink 0.62s steps(2);
+    }
+  }
+
+  /* On the panel it looks for a wallet, and jumps when there is one. A hand makes it bounce. */
+  .peak {
+    --first: inspect 1.15s ease-in-out;
+    animation: idle 5.5s ease-in-out infinite;
+
+    .mark {
+      animation: var(--first);
+    }
+    .face {
+      animation: glance 7s steps(2) infinite;
+    }
+    rect {
+      animation: blink 3.75s steps(2) -1s infinite;
+    }
+    .icon {
+      animation: glitter 3.6s ease-in-out infinite;
+    }
+    .icon:last-child {
+      animation-delay: -1.6s;
+    }
+  }
+  .glad {
+    --first: celebrate 0.7s ease-out;
+
+    .icon path {
+      animation: shine 0.7s ease-out;
+    }
+  }
+  .peak:hover {
+    .mark {
+      animation:
+        var(--first),
+        bounce 0.65s ease-out;
+    }
+    rect:last-child {
+      animation: wink 0.7s steps(2);
+    }
+  }
+
+  .release {
+    transition:
+      border-color 0.2s,
+      color 0.2s;
+  }
+  .release::after {
+    animation: beacon 4.5s ease-out infinite;
+  }
+  a .icon {
+    transition: transform 0.18s ease-out;
+  }
+  a:hover .icon {
+    transform: translate(1px, -1px);
+  }
+  .links a:first-child:hover .icon {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.38;
+  }
+  38% {
+    opacity: 0.95;
+  }
+  65% {
+    opacity: 0.52;
+  }
+  78% {
+    opacity: 1;
+  }
+}
+@keyframes drift {
+  from {
+    transform: translateX(-8px);
+  }
+  to {
+    transform: translateX(13px);
+  }
+}
+@keyframes streak {
+  0% {
+    opacity: 0;
+    transform: translate(366px, 6px);
+  }
+  1.25%,
+  4% {
+    opacity: 0.95;
+  }
+  6%,
+  100% {
+    opacity: 0;
+    transform: translate(286px, 46px);
+  }
+}
+@keyframes glow {
+  0%,
+  75%,
+  100% {
+    opacity: 0;
+  }
+  15%,
+  50% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0.55;
+    transform: translate(2px, -4px);
+  }
+  75%,
+  100% {
+    transform: translate(-2px, -8px);
+  }
+}
+
+@keyframes peek {
+  0%,
+  28%,
+  48%,
+  100% {
+    transform: none;
+  }
+  34% {
+    transform: translateY(-2px) rotate(5deg);
+  }
+  43% {
+    transform: rotate(-3deg);
+  }
+  76% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes glance {
+  0%,
+  27%,
+  48%,
+  75%,
+  100% {
+    transform: none;
+  }
+  31%,
+  44% {
+    transform: translateX(1.5px);
+  }
+  79%,
+  86% {
+    transform: translateX(-0.75px);
+  }
+}
+@keyframes blink {
+  0%,
+  62%,
+  67%,
+  100% {
+    transform: none;
+  }
+  64%,
+  65% {
+    transform: scaleY(0.26);
+  }
+}
+@keyframes wink {
+  0%,
+  32%,
+  76%,
+  100% {
+    transform: none;
+  }
+  40%,
+  68% {
+    transform: scaleY(0.3);
+  }
+}
+@keyframes greet {
+  18% {
+    transform: scale(1.12, 0.86);
+  }
+  44% {
+    transform: translateY(-5px) rotate(-12deg);
+  }
+  68% {
+    transform: translateY(-2px) rotate(7deg);
+  }
+  82% {
+    transform: scale(1.05, 0.94);
+  }
+}
+@keyframes idle {
+  0%,
+  55%,
+  100% {
+    transform: none;
+  }
+  22% {
+    transform: translateY(-5px) rotate(2deg);
+  }
+  70%,
+  78% {
+    transform: translateY(-2px) rotate(-4deg);
+  }
+}
+@keyframes inspect {
+  35%,
+  72% {
+    transform: translateX(-8px) rotate(-10deg);
+  }
+}
+@keyframes bounce {
+  18% {
+    transform: scale(1.1, 0.9);
+  }
+  48% {
+    transform: translate(10px, -16px) rotate(9deg);
+  }
+  76% {
+    transform: scale(1.06, 0.92);
+  }
+}
+@keyframes celebrate {
+  20% {
+    transform: scale(1.13, 0.85);
+  }
+  40% {
+    transform: translateY(-22px) rotate(-9deg);
+  }
+  60% {
+    transform: translateY(-16px) rotate(7deg);
+  }
+  80% {
+    transform: scale(1.1, 0.92);
+  }
+}
+@keyframes glitter {
+  0%,
+  100% {
+    transform: scale(0.75) rotate(-10deg);
+    opacity: 0.6;
+  }
+  48% {
+    transform: scale(1.12) rotate(10deg);
+    opacity: 1;
+  }
+}
+@keyframes shine {
+  40% {
+    transform: scale(1.4) rotate(45deg);
+  }
+  70% {
+    transform: scale(0.7) rotate(90deg);
+  }
+}
+@keyframes beacon {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  70% {
+    opacity: 0.22;
+    transform: none;
+  }
+  90%,
+  100% {
+    opacity: 0;
+    transform: scale(1.67);
+  }
+}
+
+/* --- on a phone ------------------------------------------------------------------------------------ */
+
+@media (max-width: 900px) {
+  .landscape {
+    svg {
+      width: max(100%, 840px);
+      height: 55%;
+    }
+    /* The panel comes below the words. A patch of sky stays beside them. */
+    .sky {
+      z-index: 1;
+      top: 0;
+      width: max(100%, 560px);
+      height: 20rem;
+      background: var(--page-sky);
+      mask-image: radial-gradient(ellipse 32% 95% at 100% 0, black 10%, transparent);
+    }
+    &::after {
+      background: linear-gradient(
+        to bottom,
+        var(--page-paper),
+        color-mix(in srgb, var(--page-paper) 78%, transparent) 55%,
+        transparent 78%
+      );
+    }
+  }
+}
+@media (max-width: 560px) {
+  .peak {
+    --size: 72px;
+  }
+}
+@media (forced-colors: active) {
+  .landscape {
+    display: none;
+  }
+}
