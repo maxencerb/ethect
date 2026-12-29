@@ -175,7 +175,9 @@ ones a wallet gives:
 
 - **What the effects need comes from where `make` runs**: the services, the logger, the tracer.
 - **Once the scope closes, every request is refused** with `4900`. Those that wait are interrupted
-  first, and no effect runs for those that come after.
+  first. No effect runs for those that come after, and their error says so: its `data` is
+  `{ sent: false }`. A payment among them is then no
+  [`TxLost`](/reference/tx/failures/#txlost).
 - **The message of a defect stays in your program.** It may hold what was being read, such as a key, and
   the app may be code you did not write. To see it yourself, log it in your effect with
   `Effect.tapDefect`.

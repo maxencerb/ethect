@@ -8,6 +8,7 @@ import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
 import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
@@ -138,6 +139,7 @@ anvil("The transaction of a hash", (it) => {
         Effect.provide(Safe.signer(safe).pipe(Layer.provide(safeOf(parent, alice)))),
         Effect.provide(SafeQueue.memory),
       );
+      yield* Chain.allMined;
       const [safeTxHash] = (pending as Tx.Handle).id.split(".") as [Hash.Hash];
       const found = yield* Safe.get(safe, safeTxHash);
       expect(found.calls).toMatchObject([pay(3n)]);

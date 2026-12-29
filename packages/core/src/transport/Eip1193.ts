@@ -51,8 +51,8 @@ export interface Provider {
  *   program: `yield* Eip1193.Deadline` in the effect.
  * - `emit` tells the app what happened, such as `accountsChanged` with the accounts. A listener
  *   that throws keeps nothing from the others.
- * - Once the scope closes, the requests that wait are interrupted. They and all that come after are
- *   refused with 4900, and no effect runs.
+ * - Once the scope closes, the requests that wait are interrupted, and refused with 4900. So are all
+ *   that come after: no effect runs for them, and their `data` says so, `{ sent: false }`.
  */
 export const make: <R = never>(
   answer: (

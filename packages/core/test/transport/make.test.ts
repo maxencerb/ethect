@@ -175,11 +175,15 @@ describe("Eip1193.make", () => {
       });
       yield* Deferred.await(asked);
       yield* Scope.close(scope, Exit.void);
-      for (const error of [yield* Fiber.join(waiting), yield* refusal(provider, "eth_accounts")]) {
+      const [cut, late] = [yield* Fiber.join(waiting), yield* refusal(provider, "eth_accounts")];
+      for (const error of [cut, late]) {
         assert.instanceOf(error, Error);
         assert.strictEqual(error.code, 4900);
         assert.strictEqual(error.message, "The wallet is closed");
       }
+      // what an effect that was cut had done is not known. For the other one, none ran
+      assert.isFalse("data" in cut);
+      assert.deepStrictEqual(late.data, { sent: false });
       assert.deepStrictEqual(ran, ["personal_sign", "interrupted"]);
     }),
   );

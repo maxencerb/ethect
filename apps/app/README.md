@@ -50,10 +50,13 @@ The server keeps nothing, and logs nothing. The account of the last visit is in 
 
 ## Online
 
+Cloudflare builds the page and puts it on [connect.ethect.dev](https://connect.ethect.dev) each time a
+pull request that touches it, or a package it uses, is merged into `main`. By hand:
+
 ```sh
 VITE_REOWN_PROJECT_ID=… vp build         # the Worker and its files, in .cloudflare/output
 vp preview                               # the same, in the runtime of Workers
-VITE_REOWN_PROJECT_ID=… bun run deploy   # builds again, then puts it on connect.ethect.dev
+VITE_REOWN_PROJECT_ID=… bun run deploy   # builds again, then puts it online
 ```
 
 The project id is made on [dashboard.reown.com](https://dashboard.reown.com). Without one the page works,

@@ -6,7 +6,8 @@
  * it fails                  the promise rejects with an Error that has its code, message and data
  * with a TransportError     the same, with -32603 and its message: no node or wallet gave a code
  * it dies                   -32603, with the kind of the defect alone
- * the scope closes          4900 for what is still asked and for all that is asked after
+ * the scope closes          4900 for what is still asked, and for all that is asked after. Of the
+ *                           latter it says that nothing was sent: no effect runs for it
  * ```
  *
  * It has a file of its own, so that a wallet made with it ships none of the code that reads.
@@ -17,6 +18,7 @@ import type { TransportError } from "../errors/TransportError.ts";
 import * as Emitter from "../internal/emitter.ts";
 import { failureOf } from "../internal/rejection.ts";
 import { codes } from "../internal/rpcCodes.ts";
+import { notSent } from "../signer/refusals.ts";
 import { Deadline } from "./deadline.ts";
 import type * as Eip1193 from "./Eip1193.ts";
 
@@ -50,9 +52,13 @@ export const make = <R = never>(
     const provider: Eip1193.Provider = {
       on,
       removeListener,
-      request: ({ method, params = [] }) =>
-        run(
-          Effect.suspend(() => answer(method, params)).pipe(
+      request: ({ method, params = [] }) => {
+        let ran = false;
+        return run(
+          Effect.suspend(() => {
+            ran = true;
+            return answer(method, params);
+          }).pipe(
             // of the program that asks: a script that is none has no fiber, and no deadline
             Effect.provideService(Deadline, Fiber.getCurrent()?.getRef(Deadline)),
             Effect.exit,
@@ -63,8 +69,9 @@ export const make = <R = never>(
             onFailure: (cause) => reject(told(failureOf(cause, `The wallet failed at ${method}`))),
           }),
           // the exit of a request is always given, but to one that the scope interrupted
-          () => reject(closed),
-        ),
+          () => reject(ran ? closed : { ...closed, data: notSent }),
+        );
+      },
     };
     return { provider, emit };
   });

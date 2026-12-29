@@ -22,6 +22,7 @@
  * transaction that waits in it, whose hash is wanted
  * a window that is over while a payment waits in it is -32603, and says that it may be sent
  * whatever fails before the wallet is asked for a payment says that it was not sent
+ * the layer closes while something is asked: 4900, but for a payment that was posted, as above
  * an answer with 4100, anywhere: the wallet does not know this page any more. The keys and the
  * account are dropped, and `accountsChanged` is []. So are keys that do not fit together
  * an answer is kept if the page did not give the request up, and if the store still has the keys
@@ -107,6 +108,7 @@ const ABSENT = new Set(["eth_sign", "eth_signTypedData_v2", "eth_subscribe", "et
 
 const gone = rejected("The app gave the request up before the wallet answered");
 const elsewhere = unauthorized("Another tab disconnected the wallet, or connected it again");
+const released: Failure = { code: codes.Disconnected, message: "The app let go of the wallet" };
 
 /** What a transaction may say: the wallet decides the rest of it. */
 const FIELDS = new Set(["from", "to", "data", "input", "value", "chainId", "type"]);
@@ -226,6 +228,13 @@ export const make = Effect.fnUntraced(function* (options: {
 > {
   const { windows } = options;
   const { emit, provider } = yield* Made.make((method, params) => answer({ method, params }));
+  /** Fails once the app lets go of the wallet. */
+  const letGo = Deferred.makeUnsafe<never, Failure>();
+  // This runs before the provider closes, which cuts a request off and cannot say whether it was
+  // sent. The window is told first: it knows which payment was posted.
+  yield* Effect.addFinalizer(() =>
+    Effect.andThen(windows.end(released), Effect.asVoid(Deferred.fail(letGo, released))),
+  );
   const kept = yield* keeping(options.key, none(options.first), told(emit));
   const context = yield* Effect.context<HttpClient.HttpClient>();
   const oneHandshake = Semaphore.makeUnsafe(1).withPermits(1);
@@ -361,7 +370,9 @@ export const make = Effect.fnUntraced(function* (options: {
         return yield* settled(before, request, value);
       }),
     );
-    return Effect.mapError(answered, (failure) => (pays && !asked ? unsent(failure) : failure));
+    return Effect.mapError(Effect.raceFirst(answered, Deferred.await(letGo)), (failure) =>
+      pays && !asked ? unsent(failure) : failure,
+    );
   };
 
   /** The same, known for as long as the person is asked. */

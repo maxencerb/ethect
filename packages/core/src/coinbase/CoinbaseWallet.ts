@@ -22,7 +22,6 @@ import type * as Eip1193 from "../transport/Eip1193.ts";
 import { named } from "../transport/url.ts";
 import { of } from "../wallets/sources.ts";
 import type * as Wallets from "../wallets/Wallets.ts";
-import { codes } from "../internal/rpcCodes.ts";
 import * as Popup from "./Popup.ts";
 import * as Provider from "./provider.ts";
 import * as Windows from "./windows.ts";
@@ -110,9 +109,6 @@ const made = ({
         key: `coinbase/${named(url)}`,
         windows,
       });
-      yield* Effect.addFinalizer(() =>
-        windows.end({ code: codes.Disconnected, message: "The app let go of the wallet" }),
-      );
       return {
         provider,
         blocked: windows.blocked,
