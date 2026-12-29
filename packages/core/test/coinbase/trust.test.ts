@@ -262,28 +262,55 @@ describe("CoinbaseWallet: a payment the wallet was not asked for", () => {
 
   it.live("the app lets go of the wallet: nothing was sent, unless it was asked", () =>
     Effect.gen(function* () {
-      for (const reached of [false, true]) {
+      for (const where of ["the store is read", "the window loads", "the person is asked"]) {
+        const reads = where === "the store is read";
+        const reached = where === "the person is asked";
         const wallet = yield* scripted({
           answer: (heard) =>
             heard.action.method === "eth_sendTransaction" ? undefined : yes(heard),
         });
+        let reading = false;
+        let slow = false;
+        const kept = store(
+          Effect.suspend(() => {
+            reading = slow;
+            return slow ? Effect.never : Effect.void;
+          }),
+        );
         const scope = yield* Scope.make();
-        const app = yield* Scope.provide(wallet.page(), scope);
+        const app = yield* Scope.provide(wallet.page(kept.layer), scope);
         yield* app.ask("eth_requestAccounts");
         yield* until(() => wallet.windows[0]!.closed);
-        // a window that is open, and still loads
+        // a store that takes its time, or a window that is open and still loads
+        slow = reads;
         wallet.browser.loads = reached;
         const paying = yield* Effect.forkChild(
           Effect.flip(app.ask("eth_sendTransaction", PAYMENT)),
           { startImmediately: true },
         );
-        if (reached) yield* until(() => wallet.heard.length === 2);
-        else yield* Effect.sleep(20);
+        yield* until(() =>
+          reads ? reading : reached ? wallet.heard.length === 2 : wallet.windows.length === 2,
+        );
         yield* Scope.close(scope, Exit.void);
-        const { data, message } = yield* Fiber.join(paying);
-        assert.deepStrictEqual(data, reached ? undefined : NOT_SENT);
-        assert.strictEqual(message.includes("may be on its way"), reached);
+        const { code, data, message } = yield* Fiber.join(paying);
+        assert.strictEqual(message.includes("may be on its way"), reached, where);
+        assert.deepStrictEqual(data, reached ? undefined : NOT_SENT, where);
+        assert.strictEqual(code, reached ? -32603 : 4900, where);
       }
+    }),
+  );
+
+  it.live("a wallet the app has let go of is asked nothing: nothing was sent", () =>
+    Effect.gen(function* () {
+      const wallet = yield* scripted({ answer: yes });
+      const scope = yield* Scope.make();
+      const app = yield* Scope.provide(wallet.page(), scope);
+      yield* app.ask("eth_requestAccounts");
+      yield* Scope.close(scope, Exit.void);
+      const { length } = wallet.windows;
+      const { code, data } = yield* Effect.flip(app.ask("eth_sendTransaction", PAYMENT));
+      assert.deepStrictEqual([code, data], [4900, NOT_SENT]);
+      assert.strictEqual(wallet.windows.length, length);
     }),
   );
 });

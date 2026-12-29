@@ -619,6 +619,24 @@ describe("Signer.wallet: what the wallet answers a submission with", () => {
     );
   }
 
+  for (const [code, failure] of [
+    [4900, "SignerError Disconnected"],
+    [-32603, "SignerError Unknown"],
+  ] as const) {
+    it.effect(`${code} that says it sent nothing is ${failure}`, () =>
+      Effect.gen(function* () {
+        const unsent = () => Effect.fail({ code, message: "closed", data: { sent: false } });
+        for (const failed of [
+          yield* outcome({ eth_sendTransaction: unsent }, submission),
+          yield* outcome({ wallet_sendCalls: unsent }, several),
+        ]) {
+          assert.strictEqual(failed.as, failure);
+          assert.strictEqual(failed.cause, code);
+        }
+      }),
+    );
+  }
+
   const ofBatches = [
     [-32601, "TxUnsupported Atomic"],
     [-32004, "TxUnsupported Atomic"],
