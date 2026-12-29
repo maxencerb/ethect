@@ -1,5 +1,110 @@
 # @ethect/core
 
+## 0.1.0-alpha.11
+
+### Minor Changes
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **An app says its chains once: `CoinbaseWallet.layer` and `onPopup` take those of `Transport.chains` when they are given none.**
+  
+  ```ts
+  const Coinbase = CoinbaseWallet.layer({ metadata: { name: "Test dapp" } });
+  
+  const App = Connection.page({ wallets: CoinbaseWallet.wallets }).pipe(
+    Layer.provideMerge(Coinbase),
+    Layer.provideMerge(Transport.chains([base, mainnet].map(Transport.http()))),
+    Layer.provide([FetchHttpClient.layer, Wallets.storage]),
+  );
+  ```
+  
+  **New**
+  
+  - **[`chains` can be left out](https://ethect.dev/reference/coinbase/#say-your-chains-once)**: the wallet is told of every chain of the app, in their order, and the account starts on the first one. The layer then needs `Transport.Chains`, and says so in its type. With `chains`, nothing changes.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **`Connection.waiting` says what waits for the person in their wallet, and what the page has to show for it.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | A `Connection.Connection` of your own had `get`, `changes`, `connect`, … | It has `waiting` too: `Stream.make(Option.none())` when it has nothing to say |
+  
+  **New**
+  
+  - **[`Connection.waiting`](https://ethect.dev/reference/connection/waiting/)** is a stream: the wallet is asked to connect, to sign a message, to pay, to change chain, or to show a token. A request that the program gave up is not in it.
+  
+    ```ts
+    // `for` is "Connect", "Sign", "Send", "Switch" or "Watch"
+    const banner = Connection.waiting.pipe(
+      Stream.map(Option.match({ onNone: () => "", onSome: (waiting) => words[waiting.for] })),
+      Stream.runForEach((text) => Effect.sync(() => render(text))),
+    );
+    ```
+  
+  - **[`shows`](https://ethect.dev/reference/wallets/#what-the-page-shows-for-a-wallet)** of a wallet is what the page has to draw: a code to scan, the button of a window that the browser refused, or the link of an app. `Connection.waiting` gives it with the request it is for.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **An app on one chain has its list of chains too: `Transport.layer(chain)` gives `Transport.Chains`, with that chain alone.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Transport.on(base)` over `Transport.layer(mainnet)` did not compile | It compiles, and fails with `TransportUnknownChain`: nothing is sent |
+  | `Layer.mergeAll(Transport.chains([mainnet, base]), Transport.layer(mainnet))` had the list of `Transport.chains` | It has the list of the last one, mainnet alone. Write [`Transport.fromChains(mainnet)`](https://ethect.dev/reference/transport/chains/#fromchains) over `Transport.chains`: it is one node too. `Transport.bare(mainnet)` gives no list |
+  | A `Transport.Chains` of your own had `get` | It has `all` too: the chains, in order |
+  
+  **New**
+  
+  - **[`Transport.Chains`](https://ethect.dev/reference/transport/chains/#the-service) has `all`**: the chains of the app, in the order they were given. A menu of networks takes them from there.
+  
+    ```ts
+    const menu = Effect.map(Transport.Chains, ({ all }) =>
+      all.map((chain) => ({ name: chain.name, pick: Connection.switchChain(chain) })),
+    );
+    ```
+  
+  - **[`Transport.layer`](https://ethect.dev/reference/transport/layer/#a-list-of-one)** gives the list of one, on the same transport. So do `AnvilNode.http` and `AnvilNode.webSocket`.
+  - **[A chain has an `icon`](https://ethect.dev/reference/chain/#fields)**, for a page that lists chains.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **A page can tell that the browser blocked the popup of [Coinbase Wallet](https://ethect.dev/reference/coinbase/#blocked).** The `data` in the `cause` of that failure is `{ sent: false, reason: { _tag: "PopupBlocked" } }`. Before, its message was the only thing that said so.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **Each wallet of a list says how a person reaches it. Coinbase Wallet with a passkey, and the Safe around the page, have their icon.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `Wallets.info(wallet)` gave `id`, `name` and `icon` | It gives `kind`, `get` and `host` too, for a wallet that has them |
+  | Coinbase Wallet with a passkey, and the Safe around the page, had no icon | They have theirs, which needs `img-src data:` in a Content-Security-Policy. `Wallets.map((wallet) => ({ ...wallet, icon: "/mine.svg" }))` puts yours |
+  
+  **New**
+  
+  - **[`kind`](https://ethect.dev/reference/wallets/#how-a-person-reaches-a-wallet)** of a wallet is `"extension"`, `"phone"`, `"passkey"` or `"any"`. `Wallets.browser` and `CoinbaseWallet.wallets` say theirs. The host of the page has none.
+  - **[`get`](https://ethect.dev/reference/wallets/#where-to-get-a-wallet)** is where a person who does not have a wallet gets it: its page in the App Store, in Google Play, or its site.
+  - **[`CoinbaseWallet.wallets`](https://ethect.dev/reference/coinbase/#wallets)** has the page show a popup that the browser refused. A page that follows [`Connection.waiting`](https://ethect.dev/reference/connection/waiting/) has the button that opens it, and needs no `CoinbaseWallet.blocked`.
+  
+  An app ships the icons of the wallets that it lists, and no other.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **A source of wallets may have hundreds of them, and load them only when the user asks: `Wallets.more`.**
+  
+  ```ts
+  // a click on "All wallets"
+  const showAll = Wallets.more.pipe(Effect.catch(({ message }) => Effect.log(message)));
+  ```
+  
+  **New**
+  
+  - **[`Wallets.more`](https://ethect.dev/reference/wallets/#more)** loads the wallets that the list does not have yet, and `Wallets.changes` says the longer list. For a list that is whole it does nothing. It fails with `Wallets.Error`, whose reason is `Unreachable` or `Unexpected`, and can be run again.
+  - **[A source of your own](https://ethect.dev/reference/wallets/#a-source-of-your-own)** has a `more` when its list is long. In `Wallets.all`, each source loads its own at the same time, and one that cannot be reached stops no other.
+
+### Patch Changes
+
+- [#184](https://github.com/maxencerb/ethect/pull/184) [`8fb0ab2`](https://github.com/maxencerb/ethect/commit/8fb0ab287ce2327a6f8e2f5b42213716a0352413) Thanks [@maxencerb](https://github.com/maxencerb)! - **The first operation of a key's account goes alone again.** [`SmartAccount.simple7702`](https://ethect.dev/reference/erc4337/smart-account/simple7702/) and `SmartAccount.eip7702` upgrade the account of a key in its first operation. Since 0.1.0-alpha.9, two sends at once both carried the upgrade. A bundler holds one at a time: Alto refuses the second, or drops the first for one that pays 10% more. An account that a factory deploys was not concerned.
+  
+  - **The second send waits for the first**, before anybody is asked to sign it.
+  - **When you interrupt the first send, the next one takes its nonce**, so that one of the two runs. Both could run.
+  - **When nobody can say whether the bundler has the first one**, the next send gives it the same bytes again, and goes after it.
+  - **A first one that is lost holds nobody.** The next send goes, and both can run, each once.
+
 ## 0.1.0-alpha.10
 
 ### Minor Changes
