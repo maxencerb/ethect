@@ -158,7 +158,7 @@ const make = Effect.fnUntraced(function* (
   paymaster: Paymaster["Service"] | undefined,
   { firstNonceKey = 0n }: Options,
 ) {
-  const { address, entryPoint, deployment } = account;
+  const { address, entryPoint, deployment, delegation } = account;
   const bundler = yield* Bundler;
   const transport = yield* Transport.Transport;
   yield* nodeOnChain(bundler);
@@ -180,14 +180,16 @@ const make = Effect.fnUntraced(function* (
   });
 
   /** Why a send that waited for the first operation was not sent. */
-  const waited = (hash: Hash.Hash, isLost = false) =>
-    new UserOperationRefused({
+  const waited = (hash: Hash.Hash, isLost = false) => {
+    const notYet = `The account ${address} ${delegation === undefined ? "is not there yet" : "does not run its contract yet"}`;
+    return new UserOperationRefused({
       reason: { _tag: "Deployment" },
       message:
         isLost || doubted?.hash === hash
-          ? `The account ${address} is not there yet, and nobody can say whether its first operation, ${hash}, is on its way. This one waited two minutes for it, and was not sent`
-          : `The account ${address} is not there yet: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
+          ? `${notYet}, and nobody can say whether its first operation, ${hash}, is on its way. This one waited two minutes for it, and was not sent`
+          : `${notYet}: its first operation, ${hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
     });
+  };
 
   /** Until the first operation is over, whatever became of it. */
   const ended = (hash: Hash.Hash) =>
@@ -210,8 +212,12 @@ const make = Effect.fnUntraced(function* (
       Effect.catchTags({
         TxReverted: () => Effect.void,
         TxDropped: () => Effect.void,
-        // nobody knows whether it runs: a second one that deploys the account could run too
-        TxLost: () => Effect.fail(waited(hash, true)),
+        // Nobody knows whether it runs, and of two that deploy the account one alone can. Two that
+        // delegate it run both, each once, unless they have one nonce: the next one goes
+        TxLost: () =>
+          delegation === undefined || cut?.hash === hash
+            ? Effect.fail(waited(hash, true))
+            : Effect.void,
       }),
       Effect.timeoutOrElse({
         duration: PATIENCE,
@@ -228,6 +234,16 @@ const make = Effect.fnUntraced(function* (
     away: lanes.forget,
     ended,
   });
+
+  /** What each look at an operation is told to. */
+  const seen: Kept["lanes"] = {
+    flight: lanes.flight,
+    settled: (hash, usedAt) => {
+      // once a key takes its code back there is a first one again, which is behind no other
+      if (cut?.hash === hash) cut = undefined;
+      lanes.settled(hash, usedAt);
+    },
+  };
 
   /** The calls as an operation on its way. */
   const operate = (
@@ -260,7 +276,8 @@ const make = Effect.fnUntraced(function* (
               { concurrency: "unbounded" },
             );
             const operation = yield* sign(account, unsigned);
-            const first = deploys(operation);
+            // one that delegates the account puts its code there too
+            const first = operation.factory !== undefined;
             const text = yield* textOf(operation, entryPoint);
             before = first ? cut?.hash : undefined;
             const { hash } = yield* sent(entryPoint, operation, {
@@ -272,7 +289,12 @@ const make = Effect.fnUntraced(function* (
                 if (first && isCut) return void (cut = { hash, text });
                 if (first) begun(hash);
                 if (first && doubt) doubted = { hash, operation };
-                lanes.sent(hash, { lane, nonce: operation.nonce, since, deploys: first });
+                lanes.sent(hash, {
+                  lane,
+                  nonce: operation.nonce,
+                  since,
+                  deploys: deploys(operation),
+                });
               },
             });
             return handleOf(hash, text, address, bundler.chainId);
@@ -377,7 +399,7 @@ const make = Effect.fnUntraced(function* (
               `A smart account gives handles of the kind "${KIND}", and this one is "${handle.kind}"`,
             ),
           )
-        : statusOf(account, { lanes, over, unknown, others }, handle).pipe(
+        : statusOf(account, { lanes: seen, over, unknown, others }, handle).pipe(
             Effect.provideService(Bundler, bundler),
             Effect.mapError((error) => {
               if (error._tag === "SignerError") return error;
