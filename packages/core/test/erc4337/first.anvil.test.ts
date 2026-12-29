@@ -8,22 +8,25 @@ import {
   Contract,
   Delegation,
   Fn,
+  Hash,
   RpcError,
   Signer,
   Transport,
   Tx,
 } from "../../src/index.ts";
+import { Anvil } from "../../src/rpc.ts";
 import { TestBundler, TestPasskey } from "../../src/testing.ts";
 import { InsufficientBalance, Token } from "../contract/definitions.ts";
 import { accounts } from "../crypto/keys.ts";
 import { hurriedAnvil as anvil } from "../harness/anvil.ts";
 import { jump } from "../harness/hurry.ts";
 import { eventually, quickly } from "../tx/kit.ts";
-import { chain } from "./delegated.ts";
+import { chain, newcomers, OfKey } from "./delegated.ts";
 import {
   between,
   betweenNode,
   bob,
+  bundled,
   deployed,
   funded,
   giving,
@@ -40,6 +43,10 @@ const together = { concurrency: "unbounded" } as const;
 /** Whether each operation deploys the account, in the order the bundler was given them. */
 const deploying = (operations: ReadonlyArray<Record<string, string>>) =>
   operations.map(({ initCode }) => initCode !== "0x");
+
+/** Whether each operation delegates the account of a key. */
+const delegating = (operations: ReadonlyArray<Record<string, string>>) =>
+  operations.map(({ eip7702Auth }) => eip7702Auth !== undefined);
 
 /**
  * Keeps the first estimate from its answer, and with it the first send at its place, until the test
@@ -318,29 +325,31 @@ anvil("The first operation of an account", (it) => {
           : request(method, params),
     );
 
-  it.effect("in doubt, is given to the bundler again by the next send, which goes after it", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      const { operations, provide } = recorded();
-      yield* Effect.gen(function* () {
-        const me = yield* funded;
-        // nobody has it, and nobody can say so
-        const first = yield* Tx.submit(giving(token, me));
-        yield* Tx.send(Token(token).transfer(bob, 1n));
-        yield* Tx.wait(first);
-      }).pipe(
-        Effect.provide(Mine()),
-        provide,
-        breaking(() => operations.length === 1),
-        Effect.provide(TestBundler.layer()),
-      );
-      const [first, again, next] = operations;
-      assert.deepStrictEqual(again, first);
-      assert.deepStrictEqual(deploying(operations), [true, true, false]);
-      assert.notStrictEqual(next!.nonce, first!.nonce);
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
-    }),
-  );
+  for (const { whose, setup, App, isFirst } of newcomers) {
+    it.effect(`of ${whose}, in doubt, is given again by the next send, which goes after it`, () =>
+      Effect.gen(function* () {
+        const token = yield* setup;
+        const { operations, provide } = recorded();
+        yield* Effect.gen(function* () {
+          const me = yield* funded;
+          // nobody has it, and nobody can say so
+          const first = yield* Tx.submit(giving(token, me));
+          yield* Tx.send(Token(token).transfer(bob, 1n));
+          yield* Tx.wait(first);
+        }).pipe(
+          Effect.provide(App()),
+          provide,
+          breaking(() => operations.length === 1),
+          Effect.provide(TestBundler.layer()),
+        );
+        const [first, again, next] = operations;
+        assert.deepStrictEqual(again, first);
+        assert.deepStrictEqual(operations.map(isFirst), [true, true, false]);
+        assert.notStrictEqual(next!.nonce, first!.nonce);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+      }),
+    );
+  }
 
   it.effect("that nobody has: the next one says that nobody can say, each time", () =>
     Effect.gen(function* () {
@@ -439,24 +448,83 @@ anvil("The first operation of an account", (it) => {
   it.effect("goes alone when it delegates the account of a key too", () =>
     Effect.gen(function* () {
       const { token, delegate } = yield* chain();
-      const { operations, provide } = recorded();
-      const App = SmartAccount.signer(SmartAccount.simple7702()).pipe(
-        Layer.provide(Signer.privateKey(key(0))),
-      );
+      const { operations, lookedFor, provide } = recorded();
       yield* Effect.gen(function* () {
         const me = yield* Signer.address;
-        const mint = Tx.send(Token(token).mint(bob, 1n));
-        yield* Effect.all([mint, mint, mint], together);
+        const mint = Tx.submit(Token(token).mint(bob, 1n));
+        /** Two sends, the second before the first is in a block. */
+        const both = Effect.gen(function* () {
+          const before = operations.length;
+          const first = yield* mint;
+          assert(first._tag === "Handle");
+          const second = yield* Effect.forkChild(mint);
+          yield* lookedFor(first);
+          assert.strictEqual(operations.length, before + 1);
+          yield* TestBundler.bundle;
+          const next = yield* Fiber.join(second);
+          yield* TestBundler.bundle;
+          yield* Effect.all([Tx.wait(first), Tx.wait(next)]);
+        });
+        yield* both;
         assert.deepStrictEqual(yield* Delegation.get(me), Option.some(delegate));
         // and again, once somebody took the code away
         yield* Delegation.revoke.pipe(Effect.provide(Signer.privateKey(key(0))));
-        yield* Effect.all([mint, mint], together);
-      }).pipe(Effect.provide(App), provide);
-      assert.deepStrictEqual(
-        operations.map(({ eip7702Auth }) => eip7702Auth !== undefined),
-        [true, false, false, true, false],
-      );
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
-    }).pipe(Effect.provide(TestBundler.layer())),
+        yield* both;
+      }).pipe(Effect.provide(OfKey()), provide);
+      assert.deepStrictEqual(delegating(operations), [true, false, true, false]);
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect("of a key, still runs when the key delegates by itself: it is not said dropped", () =>
+    Effect.gen(function* () {
+      const { token, delegate } = yield* chain();
+      yield* Effect.gen(function* () {
+        const me = yield* Signer.address;
+        const first = yield* Tx.submit(giving(token, me));
+        assert(first._tag === "Handle");
+        yield* Delegation.set(delegate).pipe(Effect.provide(Signer.privateKey(key(0))));
+        yield* Anvil.mine(20);
+        const { status } = yield* Signer.Sender;
+        assert.strictEqual((yield* status(first))._tag, "Pending");
+        yield* bundled;
+        yield* Tx.wait(first);
+      }).pipe(Effect.provide(OfKey()));
+      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+    }).pipe(Effect.provide(Manual)),
+  );
+
+  it.effect(
+    "of a key, holds nobody once it is lost: the next one delegates, and both can run",
+    () =>
+      Effect.gen(function* () {
+        const { token } = yield* chain();
+        const { operations, provide } = recorded();
+        const losing = between(
+          (request) => (method, params) =>
+            method === "eth_sendUserOperation" && operations.length === 1
+              ? Effect.succeed(Hash.keccak256Utf8("taken, and lost"))
+              : request(method, params),
+        );
+        yield* Effect.gen(function* () {
+          const me = yield* Signer.address;
+          const first = yield* Tx.submit(giving(token, me));
+          const next = yield* jump(
+            Effect.gen(function* () {
+              assert.strictEqual((yield* Effect.flip(Tx.wait(first)))._tag, "TxLost");
+              return yield* Tx.submit(giving(token, me, 1n));
+            }),
+          );
+          yield* bundled;
+          yield* Tx.wait(next);
+          // the bundler is given the first one again: it runs beside the other, once
+          yield* UserOperation.send(first);
+          yield* bundled;
+          yield* Tx.wait(first);
+        }).pipe(Effect.provide(OfKey()), provide, losing);
+        assert.deepStrictEqual(delegating(operations), [true, true, true]);
+        assert.notStrictEqual(operations[1]!.nonce, operations[0]!.nonce);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+      }).pipe(Effect.provide(Manual)),
   );
 });

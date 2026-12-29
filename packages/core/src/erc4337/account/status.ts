@@ -264,7 +264,7 @@ const givenAgain = Effect.fnUntraced(function* (
 
 /** What a signer keeps of its operations: each look at one of them is told to it. */
 export interface Kept extends Pick<First<unknown, unknown>, "over"> {
-  readonly lanes: Lanes;
+  readonly lanes: Pick<Lanes, "flight" | "settled">;
   readonly unknown: Unknown;
   /** The operations it did not send, and was asked about. */
   readonly others: Bounded.Bounded<Hash.Hash, Looked>;

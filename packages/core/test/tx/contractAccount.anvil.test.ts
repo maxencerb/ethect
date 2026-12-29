@@ -10,6 +10,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import { Token } from "../contract/definitions.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
 import { quickly, setup } from "./kit.ts";
 
 /** What the wallet was asked, by method. */
@@ -118,8 +119,9 @@ anvil("One call, with an account that was upgraded (EIP-7702)", (it) => {
       const wallet = yield* TestWallet.make({ accounts: [alice] });
       const transfer = { to: token, data: Token.transfer(bob, 1n) };
       yield* Effect.gen(function* () {
-        // nobody waits for the batch: the next call is asked for at once
+        // nobody asks the wallet for the batch: the next call comes as soon as it is in a block
         yield* Tx.submit([transfer, transfer]);
+        yield* Chain.allMined;
         assert.strictEqual((yield* Tx.submit(transfer))._tag, "Transactions");
       }).pipe(Effect.provide(Signer.wallet(wallet.provider)));
     }).pipe(quickly),
