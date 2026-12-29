@@ -1,0 +1,5 @@
+{
+  "name": "ethect",
+  "description": "One button for every kind of wallet: sign a message, switch network, send a payment of 0",
+  "iconPath": "icon.svg"
+}

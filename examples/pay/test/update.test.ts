@@ -1,18 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Form, FormEvents } from "effect/ui/kit";
 import { Locator } from "effect/ui/testing";
 import { Address, type Tx } from "@ethect/core";
-import {
-  CheckPayment,
-  Connect,
-  PayMessage,
-  PayNoDeps,
-  SettlePayment,
-  SignPayment,
-} from "../src/Pay.ts";
+import { WalletButton, WalletButtonEvents } from "@ethect/ui";
+import { CheckPayment, PayMessage, PayNoDeps, SettlePayment, SignPayment } from "../src/Pay.ts";
 
 // What the page does with each thing that happens. No browser, no chain, no wallet: a command waits
 // until the test says how it ended, and one that is not named fails the test.
@@ -20,7 +13,6 @@ const alice = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const bob = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 const carol = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
 
-const button = (name: string) => HtmlLocator.role("button", { name });
 const to = HtmlLocator.label("To");
 const amount = HtmlLocator.label("Amount");
 /** The key of the subscription that follows an account. */
@@ -37,41 +29,32 @@ const pending: Tx.Pending = {
   chainId: 1,
 };
 
+/** What the wallet button says once a wallet is connected. */
+const accountsAre = (...accounts: [Address.Address, ...Array<Address.Address>]) =>
+  WalletButtonEvents.Connected({ wallet: "plain", accounts, chainId: 1 });
+
 /** The page of Alice, who has 100 USDC. */
 const connected = Effect.gen(function* () {
   const page = yield* HtmlScene.make(PayNoDeps, {});
   return page
-    .subscription("account", PayMessage.ChangedAccount({ account: alice }))
+    .childEmit(WalletButton, accountsAre(alice))
     .subscription(balanceOf(alice), PayMessage.ReadBalance({ balance: 100_000_000n }));
 });
 
 describe("pay", () => {
-  it.effect("asks the wallet that was clicked, and says why it does not connect", () =>
+  it.effect("asks nobody who they pay until a wallet is connected, nor once it is gone", () =>
     Effect.gen(function* () {
       const page = yield* HtmlScene.make(PayNoDeps, {});
       page
-        .expect(Locator.text("This browser has no wallet yet"))
+        .expect(Locator.text("Connect a wallet to pay somebody."))
         .toExist()
-        .subscription(
-          "wallets",
-          PayMessage.FoundWallets({
-            wallets: [
-              { id: "one", name: "One" },
-              { id: "two", name: "Two" },
-            ],
-          }),
-        )
-        .click(button("Two"))
-        .expectExact(Connect.make({ id: "two" }))
-        .resolve(Connect, PayMessage.FailedConnect({ reason: "You refused" }))
-        .expect(HtmlLocator.role("alert"))
-        .toHaveText("You refused")
-        // Another try takes the words away.
-        .click(button("Two"))
-        .expect(HtmlLocator.role("alert"))
-        .toHaveText("")
-        .resolve(Connect, PayMessage.SucceededConnect())
-        .resolve(HtmlCommand.Focus, { found: true });
+        .childEmit(WalletButton, accountsAre(alice))
+        .expect(to)
+        .toExist()
+        .childEmit(WalletButton, WalletButtonEvents.Disconnected())
+        .expect(to)
+        .toBeAbsent();
+      assert.deepStrictEqual(page.subscriptions, []);
     }),
   );
 
@@ -89,7 +72,7 @@ describe("pay", () => {
         .resolve(CheckPayment, PayMessage.SucceededCheck({ payment }))
         .expectExact(SignPayment.make(payment))
         .expect(status)
-        .toHaveText("Confirm in your wallet…")
+        .toHaveText("")
         .resolve(SignPayment, PayMessage.SucceededSign({ pending }))
         .expectExact(SettlePayment.make({ pending }))
         .keepPending(SettlePayment)
@@ -149,12 +132,14 @@ describe("pay", () => {
       page
         .expect(Locator.text("100 USDC"))
         .toExist()
-        .subscription("account", PayMessage.ChangedAccount({ account: carol }))
-        .expect(Locator.text("0x3C44…93BC"))
+        // The wallet shares one more account, and Alice is still the active one.
+        .childEmit(WalletButton, accountsAre(alice, carol))
+        .expect(Locator.text("100 USDC"))
         .toExist()
+        .childEmit(WalletButton, accountsAre(carol, alice))
         .expect(Locator.text("100 USDC"))
         .toBeAbsent();
-      assert.deepStrictEqual(page.subscriptions, ["wallets", "account", balanceOf(carol)]);
+      assert.deepStrictEqual(page.subscriptions, [balanceOf(carol)]);
     }),
   );
 });

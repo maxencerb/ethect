@@ -5,7 +5,7 @@
   "description": "One page that connects every kind of wallet",
   "type": "module",
   "scripts": {
-    "predev": "vp run @ethect/core#build && vp run @ethect/walletconnect#build",
+    "predev": "vp run @ethect/core#build && vp run @ethect/walletconnect#build && vp run @ethect/ui#build",
     "dev": "vp dev",
     "build": "vp build",
     "test": "vp test",
@@ -13,14 +13,13 @@
   },
   "dependencies": {
     "@ethect/core": "workspace:*",
+    "@ethect/ui": "workspace:*",
     "@ethect/walletconnect": "workspace:*",
     "effect": "catalog:",
-    "qrcode.react": "catalog:examples",
     "react": "catalog:examples",
     "react-dom": "catalog:examples"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:",
     "@ethect/examples-devnet": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:examples",

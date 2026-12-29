@@ -1,23 +1,24 @@
-import { Call, Connection } from "@ethect/core";
+import "@ethect/ui/react"; // the type of the tag
+import { useState } from "react";
+import { type Address, Call } from "@ethect/core";
 import { BridgeForm } from "./BridgeForm.tsx";
 import { ethereum, l2 } from "./chains.ts";
-import { useStream } from "./hooks.ts";
 import { useLive } from "./live.ts";
 import { Transfers } from "./Transfers.tsx";
-import { WalletPicker } from "./WalletPicker.tsx";
-
-const remembered = Connection.fromCookie(document.cookie);
 
 export function App() {
-  const connection = useStream<Connection.State>(Connection.changes, remembered);
-  const account = connection._tag === "Connected" ? connection.accounts[0] : undefined;
+  const [account, setAccount] = useState<Address.Address>();
   return (
     <main>
       <header>
         <h1>
           {ethereum.name} ⇄ {l2.name}
         </h1>
-        <WalletPicker connection={connection} />
+        <ethect-wallet
+          network-button="name"
+          onconnected={({ detail }) => setAccount(detail.accounts[0])}
+          ondisconnected={() => setAccount(undefined)}
+        />
       </header>
       <Away chain={ethereum} />
       <Away chain={l2} />

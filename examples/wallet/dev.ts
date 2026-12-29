@@ -34,7 +34,7 @@ export const stage = (): Plugin => {
   let define: Record<string, string> | undefined;
   return {
     name: "stage",
-    apply: "serve",
+    apply: (_, { command, isPreview }) => command === "serve" && !isPreview,
     config: async (_, { mode }) => {
       if (mode === "test") return; // a test has its own: see `test/support.ts`
       const { httpUrl } = await runtime.runPromise(AnvilNode.AnvilNode);

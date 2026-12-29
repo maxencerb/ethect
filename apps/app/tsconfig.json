@@ -1,0 +1,7 @@
+{
+  "extends": "../../examples/tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client", "effect/ui/html/HtmlServerViteDocument"]
+  },
+  "include": ["src", "test", "*.config.ts"]
+}

@@ -25,6 +25,10 @@ export default defineConfig({
       ".changeset/**/*.md",
       "**/CHANGELOG.md",
     ],
+    overrides: [
+      // The page shows these files next to what they do, in a window of 80 letters.
+      { files: ["apps/app/src/programs/**"], options: { printWidth: 80 } },
+    ],
   },
   lint: {
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],

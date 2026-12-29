@@ -5,7 +5,7 @@
   "description": "Wrap and unwrap ether, in one page with no framework",
   "type": "module",
   "scripts": {
-    "predev": "vp run @ethect/core#build",
+    "predev": "vp run @ethect/core#build && vp run @ethect/ui#build",
     "dev": "vp dev",
     "build": "vp build",
     "test": "vp test",
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@ethect/core": "workspace:*",
+    "@ethect/ui": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -8,14 +8,24 @@ import { type App, appTest, expect } from "@ethect/examples-devnet/browser";
 const fork = process.env["MAINNET_RPC_URL"];
 const test = appTest(fileURLToPath(new URL("..", import.meta.url)), fork ? { fork } : {});
 
-const connect = async ({ page, approve }: App, wallet = "Plain Wallet") => {
-  await page.getByRole("button", { name: wallet }).click();
-  await approve();
-  await expect(page.getByLabel("Amount")).toBeVisible();
-  await expect(page.getByRole("button", { name: wallet })).toBeHidden();
+/** Presses the button of the page, then a wallet in its list. */
+const choose = async ({ page }: App, wallet: string) => {
+  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: wallet }).click();
 };
 
-const status = ({ page }: App) => page.getByRole("status");
+const connect = async (app: App, wallet = "Plain Wallet") => {
+  await choose(app, wallet);
+  await app.approve();
+  await expect(app.page.getByLabel("Amount")).toBeVisible();
+  await expect(app.page.getByRole("dialog")).toBeHidden();
+};
+
+/** The button, once somebody is connected: it says the account. */
+const account = ({ page }: App, starts = "0x") =>
+  page.getByRole("button", { name: new RegExp(`^${starts}`) });
+
+const status = ({ page }: App) => page.getByRole("main").getByRole("status");
 
 const submit = async ({ page }: App, amount: string, button: "Wrap" | "Unwrap") => {
   await page.getByLabel("Amount").fill(amount);
@@ -43,7 +53,7 @@ describe.concurrent("weth", () => {
     await connect(app);
     await app.run(Anvil.setAutomine(false));
     await submit(app, "1", "Wrap");
-    await expect(status(app)).toHaveText("Confirm in your wallet…");
+    await expect(app.page.getByText("Review the payment in Plain Wallet")).toBeVisible();
     await app.approve();
     await expect(status(app)).toHaveText("Sent. Waiting for its block…");
     await app.faster(5);
@@ -57,11 +67,12 @@ describe.concurrent("weth", () => {
 
 describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
   test("says so when the user refuses to connect, then to send", async ({ app }) => {
-    await app.page.getByRole("button", { name: "Plain Wallet" }).click();
+    await choose(app, "Plain Wallet");
     await app.reject();
-    await expect(status(app)).toHaveText("You refused in your wallet");
+    await expect(app.page.getByText("Not approved in Plain Wallet.")).toBeVisible();
 
-    await connect(app);
+    await app.page.getByRole("button", { name: "Try again" }).click();
+    await app.approve();
     await submit(app, "1", "Wrap");
     await app.reject();
     await expect(status(app)).toHaveText("You refused in your wallet");
@@ -100,9 +111,24 @@ describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
     await connect(app);
     const [, , carol, dave] = await app.run(Eth.accounts());
     await app.run(app.wallets.plain.setAccounts([carol!]));
-    await expect(app.page.locator("#account")).toHaveText(/^0x3C44/);
+    await expect(account(app, "0x3C44")).toBeVisible();
     await app.run(Eth.sendTransaction({ from: dave!, to: carol!, value: Amount.ether }));
     await expect(app.page.locator("#ether")).toHaveText("10,001");
+  });
+
+  test("keeps the form while another wallet is asked", async ({ app }) => {
+    const { page } = app;
+    await connect(app);
+    await expect(page.locator("#ether")).toHaveText("10,000");
+    await account(app).click();
+    await page.getByRole("button", { name: "Switch wallet" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Batching Wallet" }).click();
+    await expect(page.locator("dialog[data-wallet]")).toBeVisible();
+    await expect(page.locator("#ether")).toBeVisible({ timeout: 3000 });
+    await expect(page.locator("#ether")).toHaveText("10,000");
+    await app.reject();
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect(account(app, "0x7099")).toBeVisible();
   });
 
   test("shows no balance of one account under the address of another", async ({ app }) => {
@@ -111,7 +137,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
     const [, , carol] = await app.run(Eth.accounts());
     app.node("silent");
     await app.run(app.wallets.plain.setAccounts([carol!]));
-    await expect(app.page.locator("#account")).toHaveText(/^0x3C44/);
+    await expect(account(app, "0x3C44")).toBeVisible();
     // At once, not when the node is given up on.
     await expect(app.page.locator("#ether")).toHaveText("…", { timeout: 3000 });
     await expect(app.page.locator("#weth")).toHaveText("…");
@@ -121,7 +147,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
     await connect(app);
     app.node("silent");
     await submit(app, "1", "Wrap");
-    await expect(status(app)).toHaveText("Checking…");
+    await expect(status(app)).toHaveText("One moment…");
     await expect(app.page.getByRole("button", { name: "Wrap", exact: true })).toBeDisabled();
   });
 
@@ -151,10 +177,11 @@ describe.runIf(process.env["NIGHT"]).concurrent("weth, at night", () => {
     await submit(app, "1", "Wrap");
     await app.approve();
     await expect(status(app)).toHaveText("Wrapped 1 ether");
+    await account(app).click();
     await page.getByRole("button", { name: "Disconnect" }).click();
-    await expect(page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
     await expect(page.getByLabel("Amount")).toBeHidden();
   });
 

@@ -37,10 +37,12 @@ export interface Holdings {
 
 /** The connected account and its balances, at each block. */
 export const holdings = Connection.changes.pipe(
-  Stream.map((state) =>
+  Stream.map((state) => {
+    // While another wallet is asked, the account stays.
+    const shown = state._tag === "Connecting" ? state.replaces : state;
     // At a visit, the account of the last one is there before its wallet answers.
-    state._tag === "Connected" || state._tag === "Reconnecting" ? state.accounts[0] : undefined,
-  ),
+    return shown === undefined || shown._tag === "Disconnected" ? undefined : shown.accounts[0];
+  }),
   Stream.changes, // a wallet that changes chain keeps its account
   Stream.switchMap((account): ReturnType<typeof follow> => {
     if (account === undefined) return Stream.succeed({ isOffline: false });
@@ -72,7 +74,6 @@ const follow = (
 /** Signs a call, says each step, and waits for the block. The node may be away for a while. */
 const send = <A, E>(call: Call.Call<A, E>, say: (text: string) => void) =>
   Effect.gen(function* () {
-    say("Confirm in your wallet…");
     const pending = yield* Tx.submit(call);
     say("Sent. Waiting for its block…");
     yield* Tx.wait(pending).pipe(

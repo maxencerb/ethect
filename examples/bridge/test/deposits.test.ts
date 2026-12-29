@@ -6,7 +6,20 @@ import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
 import { ethereum, l2 } from "../src/chains.ts";
 import { expect, test } from "./app.ts";
-import { act, as, card, carry, CBETH, connect, ETHER, fill, move, step, USDC } from "./person.ts";
+import {
+  act,
+  as,
+  card,
+  carry,
+  CBETH,
+  connect,
+  ETHER,
+  fill,
+  move,
+  network,
+  step,
+  USDC,
+} from "./person.ts";
 
 describe.concurrent("deposits", () => {
   test("moves ether to the other chain", async ({ app }) => {
@@ -71,6 +84,25 @@ describe.runIf(process.env["NIGHT"]).concurrent("deposits, at night", () => {
     await expect(card(app)).toContainText(`It is on ${l2.name} now`);
     await app.page.reload();
     await expect(card(app).locator("li[data-state=done]")).toHaveCount(3);
+  });
+
+  test("goes to the other chain from the button, and keeps what is in the form", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await connect(app, "Batching Wallet");
+    await fill(app, l2.name, "ETH", "1.5");
+    await network(app, ethereum).click();
+    await page.getByRole("dialog").getByRole("button", { name: l2.name }).click();
+    await app.approve();
+    await expect(network(app, l2)).toBeVisible();
+    // Another wallet is asked, and says no: the account is still there.
+    await page.getByRole("button", { name: /^0x/ }).click();
+    await page.getByRole("button", { name: "Switch wallet" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Plain Wallet" }).click();
+    await app.reject();
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect(page.getByLabel("Amount")).toHaveValue("1.5");
   });
 
   test("refuses a token that exists on one side only", async ({ app }) => {

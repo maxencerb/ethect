@@ -1,34 +1,46 @@
 import { describe } from "vite-plus/test";
-import { Address } from "@ethect/core";
-import { AnvilNode } from "@ethect/core/testing";
+import { Address, Amount } from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+import { AnvilNode, TestSigner } from "@ethect/core/testing";
 import { type App, expect } from "@ethect/examples-devnet/browser";
 import { test } from "./app.ts";
 
 /** The page, or the frame it is in. */
 type Shown = Pick<App["page"], "getByRole" | "getByText" | "getByLabel">;
 const button = (page: Shown, name: string | RegExp) => page.getByRole("button", { name });
-const status = (page: Shown) => page.getByRole("status");
-const account = (page: Shown, wallet: string) =>
-  page.getByText(new RegExp(`^0x.{4}….{4} in ${wallet.replace(/[()]/g, "\\$&")}$`));
-const list = (page: Shown) => page.getByRole("dialog").getByRole("button");
+/** What the page says. The button says its own things. */
+const status = (page: Shown) => page.getByRole("main").getByRole("status");
+/** The list, and all that comes in its place: its name says what it is. */
+const dialog = (page: Shown, name: string) => page.getByRole("dialog", { name });
 
-const EXTENSION = "Plain Wallet";
-const PASSKEY = "Coinbase Wallet (passkey)";
-const PHONE = "WalletConnect";
-const VITALIK = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
-
-const pick = async (page: Shown, name: string) => {
-  await button(page, /^(Connect a|Change) wallet$/).click();
-  await list(page).getByText(name, { exact: true }).click();
+/** An account, on the button. A wallet that has not confirmed it yet gives it another name. */
+const account = (page: Shown, address: Address.Address) => {
+  const text = Address.checksum(address);
+  const name = `${text.slice(0, 6)}…${text.slice(-4)}`;
+  return page.getByRole("button", { name, exact: true });
 };
-/** The phone reads the code: see `stand-ins/scan.ts`. */
-const code = (page: Shown) => page.getByRole("link", { name: "Open a wallet of this device" });
+/** Each wallet has an account of its own. */
+const [KEY, EXTENSION, , , PHONE, PASSKEY] = TestSigner.accounts;
+
+const pick = async (page: Shown, wallet: string) => {
+  await button(page, "Connect wallet").click();
+  await button(dialog(page, "Connect wallet"), wallet).click();
+};
+/** The same from an account: its button opens it. */
+const change = async (page: Shown, wallet: string) => {
+  await button(page, /^0x/).click();
+  await button(page, "Switch wallet").click();
+  await button(dialog(page, "Connect wallet"), wallet).click();
+};
+const code = (page: Shown) => page.getByRole("img", { name: "Wallet connection QR code" });
+/** The phone reads the code: see `scan.ts` of the stand-ins. */
+const scan = (page: Shown) => button(page, "Copy link").click();
 
 /** One signature, and one payment. */
 const use = async (page: Shown) => {
   await button(page, "Sign a message").click();
   await expect(status(page)).toHaveText(/^Signed: 0x[0-9a-f]{100}/);
-  await page.getByLabel("Address").fill(VITALIK);
+  await page.getByLabel("Address").fill("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
   await page.getByLabel("Ether").fill("0.01");
   await button(page, "Pay").click();
   await expect(status(page)).toHaveText("Paid 0.01 ether");
@@ -37,45 +49,72 @@ const use = async (page: Shown) => {
 describe.concurrent("every kind of wallet, in one list", () => {
   test("lists them all, and connects an extension", async ({ app }) => {
     const { page } = app;
-    await button(page, "Connect a wallet").click();
-    const names = ["Close", "Batching Wallet", EXTENSION, PASSKEY, PHONE, "Local key"];
-    await expect(list(page)).toHaveText(names);
-    await button(page, EXTENSION).click();
-    await expect(status(page)).toHaveText("Confirm in Plain Wallet");
+    await button(page, "Connect wallet").click();
+    const names = [
+      "Batching Wallet Installed",
+      "Plain Wallet Installed",
+      "Coinbase Wallet Passkey",
+      "Local key",
+      "MetaMask QR code",
+      "Rabby QR code",
+      "All wallets",
+      "WalletConnect",
+      "I don’t have a wallet",
+    ];
+    const rows = page.getByRole("dialog").getByRole("button").filter({ hasText: /./ });
+    await expect(rows).toHaveText(names, { useInnerText: true });
+    await button(page, "Plain Wallet").click();
+    await expect(dialog(page, "Confirm in Plain Wallet")).toBeVisible();
     await app.approve();
     await expect(account(page, EXTENSION)).toBeVisible();
     await expect(page.getByRole("dialog")).toBeHidden();
   });
 
+  test("asks for a wallet first, when a program needs one", async ({ app }) => {
+    const { page } = app;
+    await button(page, "Sign a message").click();
+    await button(page, "Close").click();
+    await expect(status(page)).toHaveText("You said no, and nothing was done");
+    await button(page, "Sign a message").click();
+    await button(page, "Plain Wallet").click();
+    await app.approve();
+    await expect(page.getByText("Review the message in Plain Wallet")).toBeVisible();
+    await app.approve();
+    await expect(status(page)).toHaveText(/^Signed: 0x[0-9a-f]{100}/);
+  });
+
   test("connects a phone, and ends its session", async ({ app, standIns }) => {
     const { page } = app;
-    await pick(page, PHONE);
-    await code(page).click();
-    await expect(account(page, "Test phone")).toBeVisible();
+    await pick(page, "WalletConnect");
+    await expect(code(page)).toBeVisible();
+    await scan(page);
+    await expect(account(page, PHONE)).toBeVisible();
     await use(page);
     await page.reload();
-    await expect(account(page, "Test phone")).toBeVisible();
+    await account(page, PHONE).click();
+    await expect(dialog(page, "Account")).toContainText("Test phone");
     expect(await standIns.run(standIns.sessions)).toHaveLength(1);
     await button(page, "Disconnect").click();
-    await expect(button(page, "Connect a wallet")).toBeVisible();
+    await expect(button(page, "Connect wallet")).toBeVisible();
     await expect.poll(() => standIns.run(standIns.sessions)).toHaveLength(0);
   });
 
   test("connects the Safe around the page, with no click", async ({ app, standIns }) => {
     await app.page.goto("/stand-ins/safe.html");
     const page = app.page.frameLocator("iframe");
-    await expect(account(page, "Safe")).toHaveAttribute(
-      "title",
-      Address.checksum(standIns.safe.address),
-    );
+    const { address } = standIns.safe;
+    const safe = account(page, address);
+    await expect(safe).toBeVisible();
     await use(page);
-    // Nothing else can be picked there, and one that was left stays so.
+    expect(await app.run(Eth.getBalance(address, "latest"))).toBe((999n * Amount.ether) / 100n);
+    // One that was left stays so. Nothing else can be picked there: a click asks it, with no list.
+    await safe.click();
     await button(page, "Disconnect").click();
     await app.page.reload();
-    await button(page, "Connect a wallet").click();
-    await expect(list(page)).toHaveText(["Close", "Safe"]);
-    await button(page, "Safe").click();
-    await expect(account(page, "Safe")).toBeVisible();
+    await button(page, "Connect wallet").click();
+    await safe.click();
+    await expect(dialog(page, "Account")).toContainText("Safe");
+    await expect(button(page, "Switch wallet")).toBeHidden();
   });
 });
 
@@ -84,12 +123,12 @@ describe
   .concurrent("every kind of wallet, in one list, at night", () => {
     test("asks the phone from two tabs", async ({ app }) => {
       const { page } = app;
-      await pick(page, PHONE);
-      await code(page).click();
-      await expect(account(page, "Test phone")).toBeVisible();
+      await pick(page, "WalletConnect");
+      await scan(page);
+      await expect(account(page, PHONE)).toBeVisible();
       const tab = await page.context().newPage();
       await tab.goto("/");
-      await expect(account(tab, "Test phone")).toBeVisible();
+      await expect(account(tab, PHONE)).toBeVisible();
       await use(tab);
       await page.bringToFront();
       await use(page);
@@ -103,7 +142,7 @@ describe
       standIns,
     }) => {
       const { page } = app;
-      await pick(page, PASSKEY);
+      await pick(page, "Coinbase Wallet");
       await expect(account(page, PASSKEY)).toBeVisible();
       await use(page);
       const opened = await standIns.run(standIns.coinbase.opened);
@@ -120,13 +159,13 @@ describe
       const { page } = app;
       // What the browser of Coinbase Wallet has: one provider, with this flag and no name, and no
       // extension that announces itself.
-      await page.addInitScript(() => {
+      await page.addInitScript((account) => {
         const event = "eip6963:announceProvider";
         window.addEventListener(event, (announced) => announced.stopImmediatePropagation(), true);
         let accounts: ReadonlyArray<string> = [];
         const answers = {
           eth_accounts: () => accounts,
-          eth_requestAccounts: () => (accounts = ["0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"]),
+          eth_requestAccounts: () => (accounts = [account]),
           eth_chainId: () => "0x7a69",
         };
         Object.assign(window, {
@@ -137,18 +176,20 @@ describe
             removeListener: () => {},
           },
         });
-      });
+      }, PASSKEY);
       await page.reload();
-      await expect(account(page, "Coinbase Wallet")).toBeVisible();
-      await expect(button(page, "Change wallet")).toBeHidden();
+      await account(page, PASSKEY).click();
+      await expect(dialog(page, "Account")).toContainText("Coinbase Wallet");
+      await expect(button(page, "Switch wallet")).toBeHidden();
       await button(page, "Disconnect").click();
-      await button(page, "Connect a wallet").click();
-      await expect(list(page)).toHaveText(["Close", "Coinbase Wallet"]);
+      await button(page, "Connect wallet").click();
+      await expect(account(page, PASSKEY)).toBeVisible();
+      await expect(page.getByRole("dialog")).toBeHidden();
     });
 
     test("connects a key of the local node, with no prompt", async ({ app }) => {
       await pick(app.page, "Local key");
-      await expect(account(app.page, "Local key")).toBeVisible();
+      await expect(account(app.page, KEY)).toBeVisible();
       await use(app.page);
     });
   });
@@ -156,39 +197,38 @@ describe
 describe.runIf(process.env["NIGHT"]).concurrent("what a user does in the middle", () => {
   test("goes back from each wallet, with nothing left behind", async ({ app, standIns }) => {
     const { page } = app;
-    await button(page, "Connect a wallet").click();
-    for (const wallet of [PHONE, EXTENSION]) {
-      await list(page).getByText(wallet, { exact: true }).click();
-      if (wallet === PHONE) await expect(code(page)).toBeVisible();
-      else await expect(status(page)).toHaveText(`Confirm in ${wallet}`);
-      if (wallet === EXTENSION) await app.reject();
-      else await button(page, "Back").click();
-      await expect(list(page)).toHaveCount(6);
-    }
-    await expect(page.getByRole("alert")).toHaveText("You refused in your wallet");
+    await pick(page, "WalletConnect");
+    await expect(code(page)).toBeVisible();
+    await button(page, "Back").click();
+    await button(dialog(page, "Connect wallet"), "Plain Wallet").click();
+    await app.reject();
+    await expect(dialog(page, "Plain Wallet")).toContainText("Not approved in Plain Wallet.");
+    await button(page, "Choose another wallet").click();
+    await expect(dialog(page, "Connect wallet")).toBeVisible();
     expect(await standIns.run(standIns.sessions)).toHaveLength(0);
   });
 
   test("says no on the phone, and stays connected", async ({ app, standIns }) => {
     const { page } = app;
-    await pick(page, PHONE);
-    await code(page).click();
-    await expect(account(page, "Test phone")).toBeVisible();
+    await pick(page, "WalletConnect");
+    await scan(page);
+    await expect(account(page, PHONE)).toBeVisible();
     await standIns.run(standIns.refuse);
     await button(page, "Sign a message").click();
-    await expect(status(page)).toHaveText("You refused in your wallet");
-    await expect(account(page, "Test phone")).toBeVisible();
+    await expect(status(page)).toHaveText("You said no, and nothing was done");
+    await expect(account(page, PHONE)).toBeVisible();
   });
 
   test("approves on the phone once the page is closed", async ({ app, standIns }) => {
     const { page } = app;
-    await pick(page, PHONE);
-    const uri = await code(page).getAttribute("href");
+    await pick(page, "WalletConnect");
+    await page.route("**/scan", (route) => route.abort()); // the phone has the code, and waits
+    const [read] = await Promise.all([page.waitForRequest("**/scan"), scan(page)]);
     await page.close();
-    await standIns.run(standIns.scan(uri!));
+    await standIns.run(standIns.scan(read.postData()!));
     const next = await page.context().newPage();
     await next.goto("/");
-    await expect(account(next, "Test phone")).toBeVisible();
+    await expect(account(next, PHONE)).toBeVisible();
   });
 
   test("opens the popup that the browser blocked, with one more click", async ({ app }) => {
@@ -200,7 +240,7 @@ describe.runIf(process.env["NIGHT"]).concurrent("what a user does in the middle"
         return null;
       };
     });
-    await pick(page, PASSKEY);
+    await pick(page, "Coinbase Wallet");
     await button(page, "Open Coinbase Wallet").click();
     await expect(account(page, PASSKEY)).toBeVisible();
   });
@@ -210,21 +250,21 @@ describe.runIf(process.env["NIGHT"]).concurrent("what a user does in the middle"
     standIns,
   }) => {
     const { page } = app;
-    await pick(page, PHONE);
-    await code(page).click();
-    await expect(account(page, "Test phone")).toBeVisible();
+    await pick(page, "WalletConnect");
+    await scan(page);
+    await expect(account(page, PHONE)).toBeVisible();
 
-    await pick(page, EXTENSION);
-    await expect(status(page)).toHaveText("Confirm in Plain Wallet");
-    await expect(account(page, "Test phone")).toBeVisible();
+    await change(page, "Plain Wallet");
+    await expect(dialog(page, "Confirm in Plain Wallet")).toBeVisible();
+    await expect(page.getByText("0x15d3…6A65")).toBeVisible();
     await app.reject();
-    await expect(page.getByRole("alert")).toHaveText("You refused in your wallet");
+    await expect(dialog(page, "Plain Wallet")).toContainText("Not approved in Plain Wallet.");
     await button(page, "Close").click();
     await button(page, "Sign a message").click();
     await expect(status(page)).toHaveText(/^Signed: 0x/);
     expect(await standIns.run(standIns.sessions)).toHaveLength(1);
 
-    await pick(page, EXTENSION);
+    await change(page, "Plain Wallet");
     await app.approve();
     await expect(account(page, EXTENSION)).toBeVisible();
     await expect.poll(() => standIns.run(standIns.sessions)).toHaveLength(0);
@@ -232,19 +272,22 @@ describe.runIf(process.env["NIGHT"]).concurrent("what a user does in the middle"
 });
 
 describe.runIf(process.env["NIGHT"]).concurrent("other browsers", () => {
-  test("offers links to wallets on a phone, and no code", async ({ app }) => {
+  test("opens the app of a wallet on a phone, and shows no code", async ({ app }) => {
     const { page } = app;
-    await page.addInitScript(() => {
-      const matchMedia = window.matchMedia.bind(window);
-      window.matchMedia = (query) => matchMedia(query === "(pointer: coarse)" ? "all" : query);
-    });
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "userAgent", { value: "iPhone" }),
+    );
+    const APP = /^https:\/\/metamask\.app\.link\/wc\?uri=wc%3A/;
+    await page.context().route(APP, (route) => route.fulfill({ body: "" }));
     await page.reload();
-    await pick(page, PHONE);
+    const [opened] = await Promise.all([page.waitForEvent("popup"), pick(page, "MetaMask")]);
+    await expect.poll(() => opened.url()).toMatch(APP);
+    // The link is there for a browser that opened nothing.
     const link = page.getByRole("link", { name: "Open MetaMask" });
-    await expect(link).toHaveAttribute("href", /^https:\/\/metamask\.app\.link\/wc\?uri=wc%3A/);
+    await expect(link).toHaveAttribute("href", APP);
     await expect(code(page)).toBeHidden();
     await link.click();
-    await expect(account(page, "Test phone")).toBeVisible();
+    await expect(account(page, PHONE)).toBeVisible();
   });
 
   test("connects where the page may keep nothing", async ({ app }) => {
@@ -257,9 +300,9 @@ describe.runIf(process.env["NIGHT"]).concurrent("other browsers", () => {
       }),
     );
     await page.reload();
-    await pick(page, PHONE);
-    await code(page).click();
-    await expect(account(page, "Test phone")).toBeVisible();
+    await pick(page, "WalletConnect");
+    await scan(page);
+    await expect(account(page, PHONE)).toBeVisible();
   });
 });
 
@@ -268,8 +311,10 @@ test("takes no account from a node that is away, and says so", async ({ app }) =
   await app.faster(5);
   app.node("down");
   await pick(page, "Local key");
-  await expect(page.getByRole("alert")).toHaveText(/could not connect: .* failed: /);
+  await expect(dialog(page, "Local key")).toContainText("Local key could not connect.");
+  await page.getByText("What the wallet said").click();
+  await expect(page.getByText(/ failed: /)).toBeVisible();
   app.node("up");
-  await list(page).getByText("Local key", { exact: true }).click();
-  await expect(account(page, "Local key")).toBeVisible();
+  await button(page, "Try again").click();
+  await expect(account(page, KEY)).toBeVisible();
 });

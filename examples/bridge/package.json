@@ -5,7 +5,7 @@
   "description": "Ether and tokens from Ethereum to Base and back, in React",
   "type": "module",
   "scripts": {
-    "predev": "vp run @ethect/core#build",
+    "predev": "vp run @ethect/core#build && vp run @ethect/ui#build",
     "dev": "vp dev",
     "build": "vp build",
     "test": "vp test",
@@ -13,13 +13,13 @@
   },
   "dependencies": {
     "@ethect/core": "workspace:*",
+    "@ethect/ui": "workspace:*",
     "effect": "catalog:",
     "react": "catalog:examples",
     "react-dom": "catalog:examples"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@effect/vitest": "catalog:",
     "@ethect/examples-devnet": "workspace:*",
     "@types/node": "catalog:",
     "@types/react": "catalog:examples",

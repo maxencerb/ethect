@@ -113,17 +113,18 @@ function DepositSteps({ place }: { readonly place: Place | undefined }) {
 }
 
 function Retry({ retry, chain }: { readonly retry: Deposit.Retry; readonly chain: Chain.Chain }) {
-  const [saying, setSaying] = useState("");
+  const [isBusy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<{ text: string; isDone: boolean }>();
   const ask = () => {
+    setBusy(true);
     setAnswer(undefined);
     run(
-      redeliver(retry, chain, setSaying).pipe(
+      redeliver(retry, chain).pipe(
         Effect.match({
           onSuccess: () => setAnswer({ text: `It is on ${chain.name} now`, isDone: true }),
           onFailure: (error: Failure) => setAnswer({ text: inWords(error, chain), isDone: false }),
         }),
-        Effect.ensuring(Effect.sync(() => setSaying(""))),
+        Effect.ensuring(Effect.sync(() => setBusy(false))),
       ),
     );
   };
@@ -135,8 +136,8 @@ function Retry({ retry, chain }: { readonly retry: Deposit.Retry; readonly chain
         lost: ask again, with a transaction on {chain.name}.
       </p>
       {answer && <p role="alert">{answer.text}</p>}
-      <button onClick={ask} disabled={saying !== ""}>
-        {saying || "Ask again"}
+      <button onClick={ask} disabled={isBusy}>
+        {isBusy ? `Asking ${chain.name} again…` : "Ask again"}
       </button>
     </>
   );
@@ -194,7 +195,7 @@ function Standings({
   now,
 }: CardProps & { readonly withdrawal: Withdrawal.Withdrawal }) {
   const [standing, setStanding] = useState<Standing>();
-  const [saying, setSaying] = useState("");
+  const [isBusy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const next = transfer.next?.withdrawal === withdrawal.hash ? transfer.next : undefined;
   const nextId =
@@ -234,14 +235,15 @@ function Standings({
   const { status, ready, later } = standing;
 
   const act = () => {
+    setBusy(true);
     setProblem("");
     run(
-      advance(transfer, withdrawal, account!, setSaying).pipe(
+      advance(transfer, withdrawal, account!).pipe(
         Effect.match({
           onSuccess: setProblem,
           onFailure: (error: Failure) => setProblem(inWords(error, ethereum)),
         }),
-        Effect.ensuring(Effect.sync(() => setSaying(""))),
+        Effect.ensuring(Effect.sync(() => setBusy(false))),
       ),
     );
   };
@@ -270,8 +272,8 @@ function Standings({
       {problem && <p role="alert">{problem}</p>}
       {isDue &&
         (account ? (
-          <button onClick={act} disabled={saying !== "" || !ready || ready.problem !== undefined}>
-            {saying || (status._tag === "ReadyToProve" ? "Prove" : "Finish")}
+          <button onClick={act} disabled={isBusy || !ready || ready.problem !== undefined}>
+            {status._tag === "ReadyToProve" ? "Prove" : "Finish"}
           </button>
         ) : (
           <p className="note">Connect a wallet to go on. Any account can do it.</p>

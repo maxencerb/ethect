@@ -16,8 +16,6 @@ main {
   gap: 1.25rem;
 }
 header,
-.account,
-.wallets,
 .tabs,
 .amount {
   display: flex;
@@ -27,6 +25,7 @@ header,
 }
 header {
   justify-content: space-between;
+  min-width: 0; /* on a phone, the long name of a network is cut */
 }
 h1,
 h2,
@@ -95,12 +94,6 @@ button:disabled {
 button[aria-pressed="true"] {
   border-color: currentColor;
   font-weight: 600;
-}
-button img {
-  width: 1.1rem;
-  height: 1.1rem;
-  margin-right: 0.4rem;
-  vertical-align: text-bottom;
 }
 .quiet {
   justify-self: start;

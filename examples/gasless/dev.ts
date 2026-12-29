@@ -26,7 +26,7 @@ export const local = (): Plugin => {
   let testing = false;
   return {
     name: "local",
-    apply: "serve",
+    apply: (_, { command, isPreview }) => command === "serve" && !isPreview,
     config: async (_, { mode }) => {
       testing = mode === "test"; // each test starts its own: see `test/app.ts`
       if (testing) return;

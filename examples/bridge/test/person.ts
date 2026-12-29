@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { Transport } from "@ethect/core";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { TestSigner } from "@ethect/core/testing";
-import { ethereum } from "../src/chains.ts";
+import { ethereum, l2 } from "../src/chains.ts";
 import { TOKENS } from "../src/tokens.ts";
 import { type App, expect } from "./app.ts";
 
@@ -14,10 +14,14 @@ export const ETHER = 10n ** 18n;
 export const [, CBETH, USDC] = TOKENS;
 
 export const connect = async (app: App, wallet: string) => {
-  await app.page.getByRole("button", { name: wallet, exact: true }).click();
+  await app.page.getByRole("button", { name: "Connect wallet" }).click();
+  await app.page.getByRole("dialog").getByRole("button", { name: wallet }).click();
   await app.approve();
   await expect(app.page.getByRole("form", { name: "Move" })).toBeVisible();
 };
+/** The button that says on which chain the wallet is. */
+export const network = ({ page }: App, chain: { readonly name: string }) =>
+  page.getByRole("button", { name: `${chain.name} Switch network` });
 
 export const fill = async ({ page }: App, to: string, token: string, amount: string) => {
   await page.getByRole("button", { name: `To ${to}`, exact: true }).click();
@@ -49,8 +53,10 @@ export const start = async (app: App) => {
   await connect(app, "Batching Wallet");
   await fill(app, ethereum.name, "ETH", "1");
   await expect(app.page.getByText(`Later, on ${ethereum.name}`)).toBeVisible();
+  await expect(network(app, ethereum)).toBeVisible();
   await move(app, ethereum.name);
   await app.approve(); // the wallet goes to the L2
+  await expect(network(app, l2)).toBeVisible();
   await app.approve();
   await expect(step(app)).toContainText("hears of it");
 };

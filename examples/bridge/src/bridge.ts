@@ -175,15 +175,13 @@ export const send = (
   Effect.gen(function* () {
     const from = fromOf(direction);
     const { calls } = yield* quote(direction, token, amount, account);
-    say(`Your wallet goes to ${from.name}…`);
     yield* bring(from);
     yield* Effect.gen(function* () {
       const steps = yield* Tx.plan(calls);
       for (const step of steps.slice(0, -1)) {
-        say(`Approve ${token.symbol} in your wallet`);
-        const pending = yield* Tx.submit(step);
         say(`Approving ${token.symbol}…`);
-        yield* Tx.wait(pending);
+        yield* Tx.wait(yield* Tx.submit(step));
+        say("");
       }
       // Kept before the wallet is asked: a page that is closed now may leave a transfer behind.
       const transfer: Transfer = {
@@ -193,7 +191,6 @@ export const send = (
         what: `${show(amount, token.decimals)} ${symbolOn(token, from)}`,
       };
       keep(transfer);
-      say("Confirm in your wallet");
       const first = yield* Tx.submit(steps.at(-1)!).pipe(
         // Lost: it may be on its way all the same, and the card stays.
         Effect.tapError((error) =>

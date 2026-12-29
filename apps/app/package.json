@@ -1,0 +1,31 @@
+{
+  "name": "@ethect/app",
+  "version": "0.0.0",
+  "private": true,
+  "description": "connect.ethect.dev: one button for every kind of wallet, and what a page does with it",
+  "type": "module",
+  "scripts": {
+    "predev": "vp run @ethect/core#build && vp run @ethect/walletconnect#build && vp run @ethect/ui#build",
+    "dev": "vp dev",
+    "build": "vp build",
+    "preview": "vp preview",
+    "deploy": "cf deploy",
+    "test": "vp test",
+    "typecheck": "tsc --paths null"
+  },
+  "dependencies": {
+    "@ethect/core": "workspace:*",
+    "@ethect/ui": "workspace:*",
+    "@ethect/walletconnect": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "catalog:app",
+    "@ethect/examples-devnet": "workspace:*",
+    "@types/node": "catalog:",
+    "cf": "catalog:docs",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

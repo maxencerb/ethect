@@ -11,10 +11,18 @@ const test = appTest(fileURLToPath(new URL("..", import.meta.url)));
 const bob = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8"); // of Plain Wallet
 const carol = Address.makeUnsafe("0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC");
 
-const connect = async ({ page, approve }: App) => {
-  await page.getByRole("button", { name: "Plain Wallet" }).click();
-  await approve();
-  await expect(page.getByText("0x7099…79C8")).toBeVisible();
+/** Presses the button of the page, then the wallet in its list. */
+const choose = async ({ page }: App) => {
+  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Plain Wallet" }).click();
+};
+/** The button, once Bob is connected. */
+const account = ({ page }: App) => page.getByRole("button", { name: "0x7099…79C8", exact: true });
+
+const connect = async (app: App) => {
+  await choose(app);
+  await app.approve();
+  await expect(account(app)).toBeVisible();
 };
 
 const pay = async ({ page }: App, amount: string) => {
@@ -23,13 +31,14 @@ const pay = async ({ page }: App, amount: string) => {
   await page.getByLabel("Amount").press("Enter");
 };
 
-const status = ({ page }: App) => page.getByRole("status");
+const status = ({ page }: App) => page.locator("main > [role=status]");
 
 describe.concurrent("pay", () => {
   test("pays, and the balance follows the chain", async ({ app }) => {
     await connect(app);
     await expect(app.page.getByText("10,000 USDC")).toBeVisible();
     await pay(app, "12.50");
+    await expect(app.page.getByText("Review the payment in Plain Wallet")).toBeVisible();
     await app.approve();
     await expect(status(app)).toHaveText("Paid 12.5 USDC to 0x3C44…93BC");
     await expect(app.page.getByText("9,987.5 USDC")).toBeVisible();
@@ -38,11 +47,12 @@ describe.concurrent("pay", () => {
   });
 
   test("says so when the person refuses to connect, then to pay", async ({ app }) => {
-    await app.page.getByRole("button", { name: "Plain Wallet" }).click();
+    await choose(app);
     await app.reject();
-    await expect(app.page.getByRole("alert")).toHaveText(/^You refused in your wallet/);
+    await expect(app.page.getByText("Not approved in Plain Wallet.")).toBeVisible();
 
-    await connect(app);
+    await app.page.getByRole("button", { name: "Try again" }).click();
+    await app.approve();
     await pay(app, "1");
     await app.reject();
     await expect(status(app)).toHaveText("You refused in your wallet. Nothing was paid");
@@ -78,16 +88,16 @@ describe.concurrent("pay", () => {
 
   test("keeps the wallet over a reload, and forgets it when asked", async ({ app }) => {
     const { page } = app;
-    const title = page.getByRole("heading", { name: "Pay in USDC" });
+    const button = page.getByRole("button", { name: "Connect wallet" });
     await connect(app);
-    await expect(title).toBeFocused();
+    await expect(account(app)).toBeFocused();
     await page.reload();
     await expect(page.getByText("10,000 USDC")).toBeVisible();
+    await account(app).click();
     await page.getByRole("button", { name: "Disconnect" }).click();
-    await expect(page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
-    await expect(title).toBeFocused();
+    await expect(button).toBeFocused();
     await page.reload();
-    await expect(page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await expect(button).toBeVisible();
     await expect(page.getByLabel("Amount")).toBeHidden();
   });
 });

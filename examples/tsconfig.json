@@ -22,6 +22,8 @@
     "paths": {
       "@ethect/core": ["../packages/core/src/index.ts"],
       "@ethect/core/*": ["../packages/core/src/*.ts"],
+      "@ethect/ui": ["../packages/ui/src/index.ts"],
+      "@ethect/ui/*": ["../packages/ui/src/*.ts"],
       "@ethect/walletconnect": ["../packages/walletconnect/src/index.ts"],
       "@ethect/walletconnect/*": ["../packages/walletconnect/src/*.ts"]
     }

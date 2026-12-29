@@ -2,6 +2,7 @@
 
 Pay somebody in USDC, and see where the payment is. One page, whose interface is made with
 `effect/ui`, the interface library of Effect 4.2. It is marked experimental: its API may still change.
+The wallet is one of its components, `WalletButton` of `@ethect/ui`.
 
 ```sh
 vp install
@@ -24,6 +25,7 @@ Nothing stands between the page and the chain: no runtime, no hook, no store.
 
 | On the chain or in the wallet   | In the page                                        |
 | ------------------------------- | -------------------------------------------------- |
+| a wallet connects, or leaves    | an event of `WalletButton`, which gives a message  |
 | a stream, such as `Block.watch` | a subscription, which runs while an account is set |
 | an effect, such as `Tx.submit`  | a command, which ends with a message               |
 | a failure, such as `TxReverted` | a message like the others, with its words          |
@@ -37,7 +39,8 @@ Four parts of `effect/ui/kit` do what a page often forgets:
 - `Input` shows what the page holds, and nothing else.
 - `Button` keeps the focus while the payment is on its way, and cannot be pressed.
 
-They bring no style: [`src/style.css`](src/style.css) is all of it, in light and in dark.
+They bring no style: [`src/style.css`](src/style.css) is all of it, in light and in dark. The wallet
+button has its own, `@ethect/ui/styles.css`, and a `theme` that gives it the colours of the page.
 
 ## What it leaves out
 

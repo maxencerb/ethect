@@ -26,12 +26,15 @@ const shown = ({ method, params }: Asked) =>
     ? messageOf((params as [string])[0])
     : JSON.stringify(params ?? [], null, 2);
 
-const style = `
+/** The look of that window, by script: a page with a policy may refuse a `<style>`. */
+const look = new CSSStyleSheet();
+look.replaceSync(`
   dialog[data-wallet] { font: 14px/1.5 system-ui; box-sizing: border-box; width: min(24rem, 100vw - 2rem);
     border: 1px solid #8886; border-radius: 12px; padding: 1rem; margin: 1rem 1rem auto auto; }
   dialog[data-wallet] pre { font-size: 11px; max-height: 14rem; overflow: auto; white-space: pre-wrap;
     overflow-wrap: anywhere; background: #8882; padding: .5rem; border-radius: 6px; }
-  dialog[data-wallet] form { display: flex; gap: .5rem; justify-content: end; }`;
+  dialog[data-wallet] form { display: flex; gap: .5rem; justify-content: end; }`);
+document.adoptedStyleSheets.push(look);
 
 /** The window of a wallet. One at a time, and the same in every tab. */
 let open: HTMLDialogElement | undefined;
@@ -42,12 +45,14 @@ const ask = (asked: Asked | undefined) => {
   const dialog = (open = document.createElement("dialog"));
   dialog.id = asked.key;
   dialog.dataset["wallet"] = asked.wallet;
+  // It is above a dialog of the page too, as the window of an extension is: a kit that makes the rest
+  // of the page inert leaves a live region alone.
+  dialog.ariaLive = "assertive";
   const text = (tag: string, value: string) => {
     const element = document.createElement(tag);
     element.textContent = value;
     dialog.append(element);
   };
-  text("style", style);
   text("strong", `${asked.wallet}: ${asked.method}`);
   text("pre", shown(asked));
   const form = document.createElement("form");
