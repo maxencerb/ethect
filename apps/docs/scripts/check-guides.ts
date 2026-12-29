@@ -50,7 +50,14 @@ const LIMITS = {
   items: 5,
 };
 
-const GUIDES = ["getting-started/", "guides/", "concepts/", "rpc/guides/", "walletconnect/guides/"];
+const GUIDES = [
+  "getting-started/",
+  "guides/",
+  "concepts/",
+  "rpc/guides/",
+  "walletconnect/guides/",
+  "ui/guides/",
+];
 
 /** Pages a reader looks something up in, by its name. */
 const LOOKUP = new Set([

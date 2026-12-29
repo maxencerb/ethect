@@ -1,15 +1,15 @@
 /**
- * Coverage gate for the docs site: every module the entry points of `@ethect/core` and
- * `@ethect/walletconnect` export, every export of each module and every JSON-RPC method must be
- * documented on a page that the sidebar reaches, in the part of the site that belongs to its entry
- * point.
+ * Coverage gate for the docs site: every module the entry points of `@ethect/core`,
+ * `@ethect/walletconnect` and `@ethect/ui` export, every export of each module and every JSON-RPC
+ * method must be documented on a page that the sidebar reaches, in the part of the site that belongs
+ * to its entry point.
  *
  * What is public is read from the built packages, not listed by hand:
  * - the entry points are the paths of its `exports` map built at the root of `dist` (`.`,
  *   `./chains`, `./coinbase`, `./ens`, `./erc4337`, `./mnemonic`, `./op-stack`,
  *   `./rpc`, `./safe`, `./siwe`, `./testing`), and those of the word lists (`./mnemonic/english`). Any other path is that of
- *   one module (`./Abi`, `./rpc/Log`): TypeScript names the types of the module through it in a
- *   declaration it emits;
+ *   one module (`./Abi`, `./rpc/Log`), whose file has a name with a capital: TypeScript names the
+ *   types of the module through it in a declaration it emits;
  * - the modules of an entry are the namespaces its declaration file exports (`Eth`, `Block`, …);
  * - a contract an entry exports (`Erc20`: a function with its definitions on it, and a path of
  *   its own whose module exports each definition alone) is checked as a module: every definition
@@ -18,7 +18,10 @@
  *   an object with the same definitions on it;
  * - `@ethect/core/chains` gathers no module: what it exports are values, one per chain. Nor does
  *   `@ethect/walletconnect/apps`, with one per app of a phone, nor a word list: it is one value,
- *   `english` of `@ethect/core/mnemonic/english`;
+ *   `english` of `@ethect/core/mnemonic/english`. `@ethect/ui` exports its components beside its
+ *   module, and `@ethect/ui/locales` one value per language;
+ * - an import that is there for what it does exports nothing: `@ethect/ui/react`, which gives the tag
+ *   its type, and `@ethect/ui/styles.css`;
  * - the exports of a module are what the type checker finds in it, types included;
  * - a method is an export that carries a `method` wire name, a subscription one with a `kind`.
  *
@@ -31,7 +34,7 @@
  *   `@ethect/core/safe` under `reference/safe/`, `@ethect/core/siwe` under `reference/siwe/`,
  *   `@ethect/core/testing` under `reference/testing/`, `@ethect/core/chains` under
  *   `reference/chains/`, `@ethect/walletconnect` under `walletconnect/`, and its apps under
- *   `walletconnect/apps/`:
+ *   `walletconnect/apps/`, `@ethect/ui` under `ui/`, and its languages under `ui/languages/`:
  *   {@link HOME_OF_ENTRY} is the list;
  * - a method `Eth.getBalance` needs a sidebar page titled `Eth.getBalance`, or a page under
  *   `rpc/eth` with a heading `getBalance`; that page must name the wire method
@@ -71,8 +74,10 @@
  * - a type an entry point exports on its own (`_`) has a place, written alone, on a page of
  *   that entry point;
  * - a value an entry point exports on its own (`mainnet`, of `@ethect/core/chains`) has one
- *   the same way. Only the entry points of {@link holdsValues} may export one: anywhere
- *   else a value belongs to a module;
+ *   the same way, or a page titled with it, as a component has. Only the entry points of
+ *   {@link holdsValues} may export one: anywhere else a value belongs to a module;
+ * - an entry point that exports nothing is named, as it is imported, on a page of its part of the
+ *   site;
  * - every module has a path of its own: the one of its entry point followed by its name, and it
  *   opens the file of the module. It has no place of its own on the site: the pages of the
  *   module cover it. A path that opens anything else fails, a file under `internal` first of all;
@@ -124,7 +129,7 @@ import { traces } from "../src/components/motion/trace.ts";
 
 const docsRoot = fileURLToPath(new URL("..", import.meta.url));
 const contentDir = join(docsRoot, "src/content/docs");
-const PACKAGES = ["@ethect/core", "@ethect/walletconnect"];
+const PACKAGES = ["@ethect/core", "@ethect/walletconnect", "@ethect/ui"];
 /** What the messages below call the low-level layer by. */
 const RPC = "@ethect/core/rpc";
 
@@ -146,18 +151,26 @@ const HOME_OF_ENTRY: Record<string, string> = {
   "@ethect/walletconnect/wallet": "walletconnect/wallet/",
   "@ethect/walletconnect/relay": "walletconnect/relay/",
   "@ethect/walletconnect/server": "walletconnect/server/",
+  "@ethect/ui": "ui/",
+  "@ethect/ui/locales": "ui/languages/",
+  "@ethect/ui/react": "ui/element/",
+  "@ethect/ui/styles.css": "ui/",
 };
 
 /** The path of a word list, `@ethect/core/mnemonic/english`, opens a file of this folder. */
 const WORDLISTS = "./dist/mnemonic/wordlists/";
 
 /**
- * Whether an entry point exports values on their own, and no module: one constant per chain, one
- * per app of a phone, or the one list of words.
+ * Whether an entry point exports values on their own: one constant per chain, per app of a phone or
+ * per language, the one list of words, or the components of an interface beside its module.
  */
 const holdsValues = ({ specifier, file }: Opened) =>
-  ["@ethect/core/chains", "@ethect/walletconnect/apps"].includes(specifier) ||
-  file.startsWith(WORDLISTS);
+  [
+    "@ethect/core/chains",
+    "@ethect/walletconnect/apps",
+    "@ethect/ui",
+    "@ethect/ui/locales",
+  ].includes(specifier) || file.startsWith(WORDLISTS);
 
 /** Where an entry point is documented. The word lists are on the pages of the seed phrases. */
 const homeOf = ({ specifier, file }: Opened): string | undefined =>
@@ -362,12 +375,12 @@ type Place = "title" | "heading" | "cell" | "link";
  * Where a page gives the export `member` of `module` a place of its own, written there: the
  * page is titled `Module.member`, a heading names it, or a table cell holds its name with no
  * link (`` `Block.Header` `` in the table of schemas). The export that has the name of its
- * module, `AnvilNode.AnvilNode`, is what the page titled with the module is about. The word
- * alone in prose, or the name written in a sentence, is not a place: a section can be deleted
- * around it.
+ * module, `AnvilNode.AnvilNode`, is what the page titled with the module is about, and so is the
+ * export of an entry point, `WalletButton`, of the page titled with it. The word alone in prose, or
+ * the name written in a sentence, is not a place: a section can be deleted around it.
  */
 function placeOn(page: Page, module: string, member: string): Place | undefined {
-  if (module !== "" && page.title === (member === module ? module : `${module}.${member}`)) {
+  if (page.title === (module === "" || member === module ? member : `${module}.${member}`)) {
     return "title";
   }
   if (headingNames(page, module, member)) return "heading";
@@ -456,7 +469,7 @@ function checkPlace(
   const { place, deadEnds } = placeOf(documentation, titled, module, member);
   const links = deadEnds.join("; ");
   if (place === undefined) {
-    const title = module === "" ? "" : `no page titled "${module}.${member}", `;
+    const title = `no page titled "${module === "" ? "" : `${module}.`}${member}", `;
     fail(`${label}: ${title}no heading or table cell of it on ${where}${links && `; ${links}`}`);
     return;
   }
@@ -475,7 +488,7 @@ function pagesOfModule(name: string, homeOfEntry: string): Page[] {
   if (home === undefined) return [];
   const isOverview = fileOf(home.slug)?.endsWith("index.mdx") === true;
   return isOverview
-    ? pages.filter((page) => page.slug === home.slug || page.slug.startsWith(`${home.slug}/`))
+    ? [home, ...pages.filter((page) => page.slug.startsWith(`${home.slug}/`))]
     : [home];
 }
 
@@ -499,21 +512,28 @@ const opened: Opened[] = [];
 for (const name of PACKAGES) {
   const root = dirname(fileURLToPath(import.meta.resolve(`${name}/package.json`)));
   const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
-    exports: Record<string, string>;
+    exports: Record<string, string | { default: string }>;
   };
-  for (const [subpath, file] of Object.entries(manifest.exports)) {
+  for (const [subpath, target] of Object.entries(manifest.exports)) {
     if (subpath === "./package.json") continue;
+    const file = typeof target === "string" ? target : target.default;
     opened.push({ specifier: `${name}${subpath.slice(1)}`, root, file });
   }
 }
+/** A style sheet has nothing to read: no module, no value and no type. */
+const isSheet = ({ file }: Opened) => file.endsWith(".css");
 /**
  * An entry point gathers modules, and is built at the root of `dist`: `./dist/rpc.mjs`. A word
- * list is one too, wherever it is built: no entry point exports it.
+ * list is one too, wherever it is built: no entry point exports it. A module that is built there has
+ * its own name, with a capital: `./dist/WalletUi.mjs`.
  */
-const isEntry = ({ file }: Opened) => /^\.\/dist\/[^/]+$/.test(file) || file.startsWith(WORDLISTS);
+const isEntry = (path: Opened) =>
+  !isSheet(path) && (/^\.\/dist\/[a-z][^/]*$/.test(path.file) || path.file.startsWith(WORDLISTS));
 /** The other paths, each with the file it opens: `@ethect/core/Abi` opens `./dist/abi/Abi.mjs`. */
 const modulePaths = new Map(
-  opened.filter((path) => !isEntry(path)).map(({ specifier, file }) => [specifier, file]),
+  opened
+    .filter((path) => !isEntry(path) && !isSheet(path))
+    .map(({ specifier, file }) => [specifier, file]),
 );
 const entries: Entry[] = opened
   .filter(isEntry)
@@ -521,9 +541,9 @@ const entries: Entry[] = opened
 function declarationsOf({ root, file }: Opened) {
   return join(root, file.replace(/\.mjs$/, ".d.mts"));
 }
-for (const entry of entries) {
-  if (homeOf(entry) === undefined) {
-    fail(`the entry point "${entry.specifier}" has no place on the site: add it to HOME_OF_ENTRY`);
+for (const path of [...entries, ...opened.filter(isSheet)]) {
+  if (homeOf(path) === undefined) {
+    fail(`the entry point "${path.specifier}" has no place on the site: add it to HOME_OF_ENTRY`);
   }
 }
 
@@ -558,10 +578,13 @@ const fileDeclaring = (symbol: TsSymbol) =>
 /** The types of a union, or the type itself. */
 const eachOf = (type: Type): ReadonlyArray<Type> => (type.isUnionType() ? type.getTypes() : [type]);
 
-/** The types an entry point exports on its own, by entry point: `_` is the only one. */
+/** The types an entry point exports on its own, by entry point: `_`, `Language`. */
 const typesOfEntry = new Map<string, string[]>();
 
-/** The values an entry point exports on its own, by entry point: the chains of `chains`. */
+/**
+ * The values an entry point exports on its own, by entry point: the chains of `chains`, and the
+ * components of `@ethect/ui`. One that is a type too, as the events of a component, is there once.
+ */
 const valuesOfEntry = new Map<string, string[]>();
 
 /** The path each module has, with the file it is built to. */
@@ -628,7 +651,8 @@ function modulesOf(entry: Entry): Map<string, string[]> {
   const modules = new Map<string, string[]>();
   for (const exported of checker.getExportsOfModule(symbol)) {
     const target = resolved(exported);
-    if (target.flags & SymbolFlags.TypeAlias) {
+    const isType = target.flags & (SymbolFlags.TypeAlias | SymbolFlags.Interface);
+    if (isType && !(target.flags & SymbolFlags.Value)) {
       typesOfEntry.set(entry.specifier, [
         ...(typesOfEntry.get(entry.specifier) ?? []),
         exported.name,
@@ -871,11 +895,22 @@ for (const entry of entries) {
     if (!(value in values)) fail(`${entry.specifier}: "${value}" is declared and not exported`);
     checkPlace(`${entry.specifier}: ${value}`, pagesOfEntry, [], "", value, where);
   }
-  summary.push(
-    holdsValues(entry)
-      ? `${entry.specifier}: ${own.length} values`
-      : `${entry.specifier}: ${modules.size} modules`,
-  );
+  const isNothing = modules.size + own.length === 0;
+  if (isNothing) checkNamed(entry);
+  const counts = [
+    ...(modules.size > 0 ? [`${modules.size} modules`] : []),
+    ...(own.length > 0 ? [`${own.length} values`] : []),
+  ];
+  summary.push(`${entry.specifier}: ${isNothing ? "nothing to name" : counts.join(", ")}`);
+}
+for (const sheet of opened.filter(isSheet)) checkNamed(sheet);
+
+/** What exports nothing is still imported: a page of its part of the site says by what name. */
+function checkNamed(path: Opened) {
+  const home = homeOf(path) ?? "";
+  if (!pages.some((page) => under(page, home) && page.text.includes(path.specifier))) {
+    fail(`${path.specifier}: no page under ${home} names it`);
+  }
 }
 
 // --- the paths of single modules -------------------------------------------
@@ -1188,7 +1223,7 @@ const ownScenes: Readonly<Record<string, string>> = {
 };
 const pendingTraces = new Set([...Object.keys(traces), ...Object.keys(ownScenes)]);
 const importPath = new RegExp(
-  `(?:${PACKAGES.map(escape).join("|")})(?:/[\\w-]+)*(?:\\.json)?`,
+  `(?:${PACKAGES.map(escape).join("|")})(?:/[\\w-]+)*(?:\\.(?:json|css))?`,
   "g",
 );
 for (const file of await contentFiles(contentDir)) {
@@ -1269,7 +1304,7 @@ console.log(
     `${moduleCount} modules (${contractCount} of them contracts), ${methods} methods, ${reExports} re-exported methods, ${subscriptions} subscription kinds`,
     `${named} definitions with every param named`,
     `${members} other exports (schemas, types, functions, classes)`,
-    `${constants} values of an entry point (chains, apps of phones, word lists)`,
+    `${constants} values of an entry point (chains, apps of phones, components, languages, word lists)`,
     `places of their own: ${placed.title} page titles, ${placed.heading} headings, ${placed.cell} table cells, ${placed.link} links to one`,
     `${pages.length} pages in the sidebar`,
   ].join("\n"),

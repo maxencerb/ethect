@@ -1,0 +1,174 @@
+---
+title: Offer every wallet
+description: The Safe around your page, the extensions, a passkey, the apps of phones and any other wallet. One line each, and what each one weighs.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+Somebody has an extension, somebody else an app on their phone, a Safe, or no wallet at all. Each is one line in your
+list. The button shows what each one needs: a code to scan, a link to an app, a window.
+
+You need `wallet.ts` of [Add the button](/ui/guides/button/), and a project id for the phones, free on
+[dashboard.reown.com](https://dashboard.reown.com). Allow the address of your site there.
+
+<Tabs syncKey="pm">
+  <TabItem label="npm">
+    ```sh
+    npm install @ethect/walletconnect@alpha
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```sh
+    pnpm add @ethect/walletconnect@alpha
+    ```
+  </TabItem>
+  <TabItem label="bun">
+    ```sh
+    bun add @ethect/walletconnect@alpha
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```sh
+    yarn add @ethect/walletconnect@alpha
+    ```
+  </TabItem>
+</Tabs>
+
+## 1. Define
+
+In `src/connection.ts`, each kind of wallet is a line of `Wallets.all`:
+
+```ts title="connection.ts"
+import { Layer } from "effect";
+import { Socket } from "effect/socket";
+import { Connection, Wallets } from "@ethect/core";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+import { SafeApp } from "@ethect/core/safe";
+import { WalletConnect } from "@ethect/walletconnect";
+import { popular } from "@ethect/walletconnect/apps";
+
+// What a wallet shows of your site when it is asked.
+const metadata = {
+  name: "Example",
+  description: "An example",
+  url: "https://example.com", // the address of your site
+  icons: ["https://example.com/icon.png"],
+};
+
+export const AnyWallet = Connection.page({
+  wallets: Wallets.all([
+    SafeApp.wallets,
+    Wallets.browser,
+    CoinbaseWallet.wallets,
+    WalletConnect.apps(popular),
+    WalletConnect.wallets,
+  ]),
+}).pipe(
+  Layer.provide([
+    SafeApp.layer(),
+    CoinbaseWallet.layer({ metadata }),
+    WalletConnect.layer({ metadata, projectId: "…" }),
+  ]),
+  // what they keep for the next visit, and the way to the phones
+  Layer.provide([Wallets.storage, Socket.layerWebSocketConstructorGlobal]),
+);
+```
+
+Take out the lines that you do not want, each with its layer below. "Weighs" is what a line adds to your page, gzipped:
+
+| Line | Adds | Weighs |
+| --- | --- | --- |
+| `SafeApp.wallets` | the Safe, when its owners open your page [in Safe\{Wallet}](/guides/inside-a-safe/) | 7.5 kB |
+| `Wallets.browser` | the extensions, and the browser inside the app of a wallet | 0.7 kB |
+| `CoinbaseWallet.wallets` | a passkey, with [nothing to install](/guides/coinbase-wallet/) | 9.9 kB |
+| `WalletConnect.apps(popular)` | the [apps of phones](/walletconnect/apps/) that most people have, each by its name | 48.6 kB, with the next line |
+| `WalletConnect.wallets` | any other wallet that scans a code | 44.9 kB alone |
+
+## 2. Wire it
+
+`AnyWallet` takes the place of `Connection.page(…)`, on the marked line. The networks are still said once: the phones
+and the passkey take those of `Transport.chains`.
+
+```ts title="wallet.ts" {10}
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+import { AnyWallet } from "./connection";
+
+export const runtime = ManagedRuntime.make(
+  WalletUi.element().pipe(
+    Layer.provideMerge(AnyWallet),
+    Layer.provideMerge(
+      Transport.chains([
+        mainnet.pipe(Transport.http()),
+        base.pipe(Transport.http()),
+      ]),
+    ),
+    Layer.provide(FetchHttpClient.layer),
+  ),
+);
+
+runtime.runFork(Effect.void); // the button is there from now on
+```
+
+## Run it
+
+Open the page on a computer and pick an app: its code is there to scan. On a phone, the same press opens the app, and
+"Get Rainbow" is there for somebody who does not have it. Your programs stay as they are.
+
+## Variations
+
+**The apps that you choose.** Name them, and your page ships the icons of those alone:
+
+```ts
+import { WalletConnect } from "@ethect/walletconnect";
+import { metaMask, rainbow } from "@ethect/walletconnect/apps";
+
+const Phones = WalletConnect.apps([metaMask, rainbow]);
+```
+
+**Hundreds of them.** WalletConnect has a directory. Its wallets come when somebody presses "All wallets":
+
+```ts
+import { Wallets } from "@ethect/core";
+import { WalletConnect } from "@ethect/walletconnect";
+import { popular } from "@ethect/walletconnect/apps";
+
+const Everyone = Wallets.all([
+  Wallets.browser,
+  WalletConnect.apps(popular),
+  WalletConnect.wallets,
+  WalletConnect.directory(), // the last one
+]);
+```
+
+[Their names and their pictures](/walletconnect/directory/) are those of WalletConnect's server.
+
+**The order.** It is the one of your lines, but for the wallet that they used last, which is first. Six are shown large.
+"All wallets" has the others, with a search.
+
+**The same wallet twice.** It is there once, from the first line that gives it. Somebody who has the extension of Rainbow
+sees Rainbow once.
+
+**A page in a Safe, or in the app of a wallet.** It is connected to that wallet with no click, and there is no list.
+
+**A wallet of your own.** Anything that has a provider: [`Wallets.of`](/reference/wallets/#a-wallet-of-your-own). A
+window that it draws in your page has to be a modal `<dialog>`: the panel then closes by itself. Anything else is out of
+reach until people close the panel.
+
+## When it fails
+
+| The list says | Why | What to do |
+| --- | --- | --- |
+| "WalletConnect is not set up for this site." | the project id is wrong, or your site is not allowed on it | fix it on the dashboard |
+| "You are offline, or WalletConnect is." | the relay between the page and the phone does not answer | they try again |
+| "This code is no longer valid." | nobody scanned it in five minutes | they ask for a new one |
+| "Your browser stopped the window of Coinbase Wallet." | it came too long after the press | they press the button that opens it |
+
+## Next
+
+- [Change the look](/ui/guides/look/)
+- [Wallet quirks](/guides/what-wallets-do/): what differs from one wallet to the next
+- [Your own relay](/walletconnect/guides/relay/): try the phones with no project id

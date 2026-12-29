@@ -1,0 +1,136 @@
+---
+title: The button (WalletButton)
+description: The component behind the tag, for an app made with effect/ui. It connects a wallet, opens the account and the networks, and shows what waits in the wallet.
+---
+
+The button that connects a wallet, and all that it opens. It is what [`<ethect-wallet>`](/ui/element/) draws, as a
+component for an app made with effect/ui. It needs [`WalletUi.layer`](/ui/#layer) and the
+[styles](/ui/guides/components/). The guide is [The components](/ui/guides/components/).
+
+## Usage
+
+```ts title="Header.ts"
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { WalletButton } from "@ethect/ui";
+
+const Message = UiSchema.TaggedEnum({
+  ConnectedWallet: { wallet: Schema.String },
+  DisconnectedWallet: {},
+});
+
+export const Header = Html.component({
+  name: "Header",
+  model: Schema.Struct({ wallet: Schema.NullOr(Schema.String) }),
+  message: Message,
+}).make({
+  init: () => ({ wallet: null }),
+  update: {
+    ConnectedWallet: ($, { wallet }) => $.evolve({ wallet }),
+    DisconnectedWallet: ($) => $.evolve({ wallet: null }),
+  },
+  view: (h, model) =>
+    h.header(
+      model.wallet !== null && h.p("Connected with ", model.wallet),
+      WalletButton(h, {
+        props: { show: ["avatar", "name", "balance"] },
+        onEmit: {
+          Connected: ({ wallet }) => Message.ConnectedWallet({ wallet }),
+          Disconnected: () => Message.DisconnectedWallet(),
+          SwitchedNetwork: () => undefined, // not used here
+        },
+      }),
+    ),
+});
+```
+
+## What it shows
+
+| When | The button |
+| --- | --- |
+| nobody is connected | "Connect wallet" |
+| a wallet is asked | "Connecting…" |
+| the wallet of the last visit is coming back | its account, paler: the wallet has not said yet that it is still so |
+| a wallet is connected | the account, as `show` says |
+| the wallet is on a network that your app does not have | the same, with a warning on the button of the network. With `networkButton: false`, on this one |
+| the wallet was asked to sign, to pay or to switch | the same, with a mark that turns |
+
+With an account, a press opens [it](/ui/wallet-account/). Else it opens [the list](/ui/wallet-list/). In a page that is
+open in the app of a wallet, or in a Safe, there is no list: the press asks that wallet.
+
+When your app has several networks, or the wallet is on another one, a small button beside the account has the icon of the
+network it is on. It opens [the list](/ui/wallet-networks/).
+
+A panel is a dialog, or a sheet from the bottom in a window up to 580 px wide. Escape, a press outside, a swipe down and
+the cross close it. The focus goes back to the button, unless your page gave it to a field of its own.
+
+## WalletButtonProps
+
+All of them can be left out.
+
+| Field | Type | Default | Is |
+| --- | --- | --- | --- |
+| `show` | a list of `"avatar"`, `"name"`, `"balance"`, `"network"` | `["avatar", "name"]` | what the button shows of the account |
+| `size` | `"normal"` or `"small"` | `"normal"` | 48 px high, or 38 px. On a touch screen both are 48 |
+| `networkButton` | `"icon"`, `"name"` or `false` | `"icon"` | the second button, when your app has several networks: the icon of the network, its icon and its name, or none |
+| `requests` | `boolean` | `true` | whether it shows what waits in the wallet, as [`WalletRequest`](/ui/wallet-request/) does |
+| `initial` | [`Connection.State`](/reference/connection/state/) | nobody | [the connection to draw first](#on-a-server) |
+| `language` | [`Language`](/ui/languages/#language) | English | the texts |
+| `theme` | [a record](#theme) | none | the look |
+| `mascot` | `boolean` | `true` | the little mountain over the list of wallets |
+
+- **The avatar alone** makes a square button, and a round one with a `buttonRadius` of `99px`.
+- **`show: []`** draws no button. The panels are there for [`WalletUi.connect`](/ui/#connect) and
+  [`WalletUi.open`](/ui/#open).
+- **The order is always the same**, whatever the order of `show`: the network, the balance, the avatar, the name.
+- **`networkButton: false`** loses nothing: [the panel of the account](/ui/wallet-account/) changes the network too.
+
+### theme
+
+Each field is [the CSS variable](/ui/element/#variables) of its name, `onAccent` for `--ethect-on-accent`, and wins over
+it. `colorScheme` is one more: the scheme of the button, where it is not the one of the page.
+
+```ts
+import type { WalletButtonProps } from "@ethect/ui";
+
+const props: WalletButtonProps = {
+  theme: {
+    accent: "light-dark(#0a7d5a, #4fd1a5)",
+    buttonRadius: "8px",
+    colorScheme: "dark",
+  },
+};
+```
+
+### On a server
+
+A server has no wallet. `initial` is the connection that the browser said it had, so that the first HTML has the account
+in it. A server does not know your networks either: with several, say which `networkButton` you have, `"icon"` too.
+
+```ts
+import { Connection } from "@ethect/core";
+import type { WalletButtonProps } from "@ethect/ui";
+
+// `request` is the one that your server answers.
+const propsOf = (request: Request): WalletButtonProps => ({
+  initial: Connection.fromCookie(request.headers.get("cookie")),
+  networkButton: "icon", // the first HTML has the network too
+});
+```
+
+[`Connection.page`](/reference/connection/page/) writes that cookie. The account is drawn as one that is coming back,
+until the browser has asked the wallet.
+
+## WalletButtonEvents
+
+Each one says what happened, whoever caused it: a press, your program, or the wallet itself.
+
+| Event | Has | When |
+| --- | --- | --- |
+| `Connected` | `wallet`, `accounts`, `chainId` | there is an account: they connected, or the wallet of the last visit is back. [Again](/ui/element/#connected-again) with other accounts: `accounts[0]` is the one in use |
+| `Disconnected` | | there is none any more |
+| `SwitchedNetwork` | `chainId` | the wallet is on another network |
+
+`onEmit` has a handler for each. One that returns `undefined` sends no message. A program that is no component follows
+[`Connection.changes`](/reference/connection/state/#changes).

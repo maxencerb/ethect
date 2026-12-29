@@ -101,7 +101,7 @@ import DiagramFrame from "./DiagramFrame.astro";
   }
 
   .ethect-sp-steps.is-two > .ethect-dg-wire {
-    --ethect-dg-len: 16px;
+    --site-dg-len: 16px;
     margin-inline-start: 24px;
   }
 
@@ -110,8 +110,8 @@ import DiagramFrame from "./DiagramFrame.astro";
   .ethect-sp-step {
     display: inline-flex;
     gap: 6px;
-    border: 1px dashed var(--ethect-dg-stroke);
-    border-radius: var(--ethect-radius-md);
+    border: 1px dashed var(--site-dg-stroke);
+    border-radius: var(--site-radius-md);
     padding: 6px;
   }
 
@@ -123,7 +123,7 @@ import DiagramFrame from "./DiagramFrame.astro";
   .ethect-sp-step.is-one {
     gap: 0;
     border-style: solid;
-    border-color: var(--ethect-dg-wallet);
+    border-color: var(--site-dg-wallet);
   }
 
   .ethect-sp-step.is-one .ethect-dg-node:first-child {

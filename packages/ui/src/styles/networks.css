@@ -1,0 +1,58 @@
+.ethect-part {
+  & .ethect-networks .ethect-scroll {
+    margin-block-start: 0;
+    padding-block-end: var(--_pad);
+  }
+  & .ethect-networks .ethect-row {
+    gap: 12px;
+    min-block-size: 60px;
+    padding: 12px;
+  }
+  & .ethect-networks .ethect-chain {
+    inline-size: 32px;
+    block-size: 32px;
+  }
+  & .ethect-networks .ethect-row[aria-pressed="true"] {
+    background: var(--_soft);
+  }
+  & .ethect-active {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+    color: var(--_ink);
+    font-size: 0.84em;
+  }
+  & .ethect-test {
+    color: var(--_quiet);
+    font-size: 0.78em;
+    font-weight: 400;
+  }
+  & .ethect-netnote {
+    margin: 2px 6px 12px;
+    color: var(--_quiet);
+    font-size: 0.925em;
+  }
+  & .ethect-network-step .ethect-network-label {
+    flex-direction: column;
+    gap: 14px;
+  }
+  & .ethect-network-step .ethect-chain {
+    inline-size: 52px;
+    block-size: 52px;
+  }
+  & .ethect-network-step .ethect-center {
+    padding-block: 20px;
+  }
+  /* The check says it alone, and a screen reader says the word. */
+  @container ethect (width < 380px) {
+    & .ethect-active > span {
+      position: absolute;
+      inline-size: 1px;
+      clip-path: inset(50%);
+      overflow: hidden;
+      white-space: nowrap;
+    }
+  }
+}

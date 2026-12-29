@@ -2,7 +2,7 @@
 // Sidebar tree for the docs site, imported by `astro.config.mjs`, by `Sidebar.astro` and by the
 // llms outputs.
 //
-// It is written in four parts. Each belongs to one of the three tabs of the site, and
+// It is written in five parts. Each belongs to one of the four tabs of the site, and
 // `Sidebar.astro` draws one tree per tab:
 //
 //   Guides          one question of a reader per page. A group is what the reader is doing: Start,
@@ -16,6 +16,8 @@
 //                   definitions and its wire types
 //   WalletConnect   the package `@ethect/walletconnect`, by who reads: an app, a wallet, whoever
 //                   runs a relay. Then its API
+//   Wallet UI       the package `@ethect/ui`: a button on a page, then how to make it yours, then its
+//                   components in an app made with effect/ui. Then its API
 //
 // The label of a guide is one to three words that somebody who never saw the library understands,
 // and no other page has it, in any tab. A group of guides has seven pages at most.
@@ -41,7 +43,7 @@
  * A part of the sidebar: the top-level groups of a tab, under a title when the tab has several
  * parts. `note` is the entry point the part documents.
  *
- * @typedef {{ tab: "Guides" | "Reference" | "WalletConnect", title?: string, note?: string, groups: Sidebar }} Part
+ * @typedef {{ tab: "Guides" | "Reference" | "WalletConnect" | "Wallet UI", title?: string, note?: string, groups: Sidebar }} Part
  */
 
 /** @type {ReadonlyArray<Part>} */
@@ -1012,6 +1014,46 @@ export const parts = [
           },
           { label: "Relays", badge: "Relay", slug: "walletconnect/relay" },
           { label: "Relay server", badge: "RelayServer", slug: "walletconnect/server" },
+        ],
+      },
+    ],
+  },
+  {
+    tab: "Wallet UI",
+    groups: [
+      {
+        label: "Start",
+        items: [
+          { label: "Add the button", slug: "ui/guides/button" },
+          { label: "Sign and pay", slug: "ui/guides/sign" },
+          { label: "Switch network", slug: "ui/guides/networks" },
+          { label: "Every wallet", slug: "ui/guides/wallets" },
+        ],
+      },
+      {
+        label: "Make it yours",
+        items: [
+          { label: "Change the look", slug: "ui/guides/look" },
+          { label: "Translate it", slug: "ui/guides/languages" },
+          { label: "Names and pictures", slug: "ui/guides/names" },
+        ],
+      },
+      {
+        label: "In effect/ui",
+        items: [{ label: "The components", slug: "ui/guides/components" }],
+      },
+      {
+        label: "API",
+        items: [
+          { label: "In a program", badge: "WalletUi", slug: "ui" },
+          { label: "The tag", badge: "ethect-wallet", slug: "ui/element" },
+          { label: "Button", badge: "WalletButton", slug: "ui/wallet-button" },
+          { label: "List of wallets", badge: "WalletList", slug: "ui/wallet-list" },
+          { label: "Account panel", badge: "WalletAccount", slug: "ui/wallet-account" },
+          { label: "Network panel", badge: "WalletNetworks", slug: "ui/wallet-networks" },
+          { label: "Request reminder", badge: "WalletRequest", slug: "ui/wallet-request" },
+          { label: "Account picture", badge: "AddressAvatar", slug: "ui/address-avatar" },
+          { label: "Languages", badge: "locales", slug: "ui/languages" },
         ],
       },
     ],

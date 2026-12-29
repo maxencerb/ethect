@@ -1,0 +1,204 @@
+.ethect-part {
+  /* --- the first wallets, in a grid --- */
+  & .ethect-selector .ethect-head {
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 0 var(--_pad);
+  }
+  & .ethect-selector .ethect-title {
+    padding-inline: 16px;
+    font-size: 1.55em;
+    text-align: center;
+  }
+  & .ethect-selector .ethect-round {
+    position: absolute;
+    z-index: 1;
+    inset-block-start: 10px;
+    inset-inline-end: 10px;
+  }
+  & .ethect-selector .ethect-round:first-child {
+    inset-inline: 10px auto;
+  }
+  /* With no mountain, the title is beside the buttons. */
+  & .ethect-selector .ethect-head:not(:has(.ethect-art)) {
+    padding: 24px 46px 22px;
+  }
+  & .ethect-options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-inline: -3px;
+  }
+  & .ethect-options:has(> :is(:nth-child(2), :nth-child(4)):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  & .ethect-options:has(> :only-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .ethect-options .ethect-row {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    min-block-size: 122px;
+    padding: 10px 5px;
+    border-radius: calc(var(--_radius) * 0.63);
+    background: var(--_raised);
+    font-size: 0.84375em;
+    letter-spacing: -0.025em;
+    text-align: center;
+  }
+  & .ethect-options .ethect-logo {
+    inline-size: 42px;
+    block-size: 42px;
+    margin-block-end: 9px;
+    transition: transform 0.23s var(--_ease);
+  }
+  & .ethect-options [data-icon] {
+    display: none;
+  }
+  & .ethect-tag {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: auto;
+    color: var(--_quiet);
+    font-size: 0.78125em;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  & .ethect-tag .ethect-icon {
+    inline-size: 15px;
+    block-size: 15px;
+  }
+  & .ethect-tag + .ethect-icon:last-child {
+    margin-inline-start: 0;
+  }
+  & .ethect-tag:is([data-tag="recent"], [data-tag="waiting"]) {
+    padding: 3px 9px;
+    border-radius: 20px;
+    background: var(--_soft);
+    color: var(--_ink);
+    font-size: 0.75em;
+    font-weight: var(--_weight);
+  }
+  & .ethect-options .ethect-tag {
+    margin: 3px 0 0;
+    padding: 0;
+    background: none;
+    font-size: 0.9em;
+  }
+  /* Two wallets have one name: what each calls itself is under it. */
+  & .ethect-name > .ethect-id {
+    display: block;
+    color: var(--_quiet);
+    font-size: 0.85em;
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  & .ethect-selector .ethect-scroll > p {
+    margin: 0 auto 12px;
+    text-align: center;
+  }
+  & .ethect-more {
+    padding-block: var(--_gap);
+  }
+  & .ethect-options + .ethect-more {
+    margin-block-start: var(--_gap);
+  }
+  & .ethect-more .ethect-row {
+    min-block-size: 54px;
+  }
+  & .ethect-foot {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    padding: 5px var(--_pad);
+    border-block-start: var(--_stroke) solid var(--_line);
+  }
+  @media (hover: hover) {
+    & .ethect-options .ethect-row:hover {
+      background: var(--_soft);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--_accent) 32%, transparent);
+    }
+    & .ethect-options .ethect-row:hover .ethect-logo {
+      transform: translateY(-2px);
+    }
+  }
+
+  /* --- all of them, in rows --- */
+  & .ethect-all .ethect-scroll {
+    max-block-size: 467px;
+    padding-block-end: 16px;
+  }
+  & .ethect-field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-block: 6px 10px;
+    padding-inline: 12px;
+    border: 1px solid var(--_quiet);
+    border-radius: calc(var(--_radius) * 0.54);
+    background: var(--_raised);
+    color: var(--_quiet);
+  }
+  & .ethect-field:focus-within {
+    outline: 3px solid var(--_focus);
+    outline-offset: 2px;
+  }
+  /* Safari on a phone zooms into a field whose text is smaller. */
+  & .ethect-input {
+    flex: 1;
+    color: var(--_text);
+    font-size: max(16px, 1em);
+    font-weight: 400;
+  }
+  & .ethect-input:focus-visible {
+    outline: 0;
+  }
+  & .ethect-input::placeholder {
+    color: var(--_quiet);
+    opacity: 1;
+  }
+  & .ethect-rest p {
+    padding: 14px var(--_gap);
+    color: var(--_quiet);
+    font-size: 0.94em;
+    text-align: center;
+  }
+  & .ethect-all .ethect-link {
+    margin-inline: auto;
+  }
+
+  @container ethect (width < 400px) {
+    & .ethect-options {
+      gap: 8px;
+      margin-inline: -6px;
+    }
+    & .ethect-options .ethect-row {
+      padding-inline: 3px;
+      font-size: 0.82em;
+    }
+  }
+  @container ethect (width < 376px) {
+    & .ethect-options:not(:has(> :only-child)) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    & .ethect-options {
+      margin-inline: 0;
+    }
+    & .ethect-options .ethect-row {
+      min-block-size: 96px;
+      padding: 7px 3px;
+      font-size: 0.92em;
+    }
+    & .ethect-options .ethect-name {
+      font-size: 0.94em;
+    }
+    & .ethect-options .ethect-logo {
+      inline-size: 35px;
+      block-size: 35px;
+      margin-block-end: 5px;
+    }
+  }
+}

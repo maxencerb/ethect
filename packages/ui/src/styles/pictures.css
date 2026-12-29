@@ -1,0 +1,169 @@
+/* The pictures of the others are cut to one shape, whatever is in them. */
+.ethect-part {
+  & .ethect-logo,
+  & .ethect-tile {
+    display: block;
+    flex: none;
+    inline-size: 34px;
+    block-size: 34px;
+    border-radius: var(--_ir);
+    outline: 1px solid #79769020;
+    outline-offset: -1px;
+    background: var(--_raised);
+    object-fit: contain;
+  }
+  & .ethect-tile {
+    display: grid;
+    place-items: center;
+    outline: 0;
+  }
+  & .ethect-chain,
+  & .ethect-avatar {
+    display: block;
+    flex: none;
+    inline-size: 24px;
+    block-size: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  & .ethect-chain {
+    outline: 1px solid #87869b33;
+    outline-offset: -1px;
+  }
+  & .ethect-network-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-inline-size: 0;
+  }
+  & .ethect-warning {
+    display: inline-flex;
+    align-items: center;
+    color: var(--_warning);
+  }
+  & .ethect-warning .ethect-icon {
+    inline-size: 17px;
+  }
+  /* The place of an amount that is on its way. */
+  & .ethect-coming {
+    inline-size: 56px;
+    block-size: 0.8em;
+    border-radius: 6px;
+    background: var(--_line);
+  }
+  /* The wallet is asked. It turns for four seconds: a page that never rests is tiring. */
+  & .ethect-waits,
+  & .ethect-wait[data-asked]::before {
+    border: 3px solid var(--_soft);
+    border-block-start-color: var(--_accent);
+    border-radius: 50%;
+    animation: ethect-loop 1s linear 4;
+  }
+
+  /* --- the little mountain, and its sky --- */
+  & .ethect-art {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: end;
+    justify-content: center;
+    gap: 13px;
+    inline-size: 100%;
+    block-size: 102px;
+    padding-block-end: 9px;
+    background: linear-gradient(var(--_soft), var(--_surface));
+  }
+  & .ethect-sky {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    color: var(--_accent);
+    fill: currentColor;
+    shape-rendering: crispEdges;
+  }
+  & .ethect-peak {
+    position: relative;
+    flex: none;
+    inline-size: 60px;
+    block-size: 60px;
+    shape-rendering: crispEdges;
+    transform-origin: 50% 90%;
+    animation: ethect-greet calc(var(--_time) * 2.3) var(--_ease);
+  }
+  & .ethect-eye {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  & .ethect-spark {
+    position: relative;
+    align-self: center;
+    inline-size: 12px;
+    block-size: 12px;
+    background: var(--_accent);
+    clip-path: polygon(
+      40% 0,
+      60% 0,
+      60% 25%,
+      75% 25%,
+      75% 40%,
+      100% 40%,
+      100% 60%,
+      75% 60%,
+      75% 75%,
+      60% 75%,
+      60% 100%,
+      40% 100%,
+      40% 75%,
+      25% 75%,
+      25% 60%,
+      0 60%,
+      0 40%,
+      25% 40%,
+      25% 25%,
+      40% 25%
+    );
+    animation: ethect-spark 0.72s ease-out;
+  }
+  & .ethect-spark:last-child {
+    scale: 0.7;
+    translate: 0 20px;
+    animation-delay: 0.11s;
+  }
+  @media (hover: hover) {
+    & .ethect-art:hover .ethect-eye:last-child {
+      animation: ethect-wink 0.58s steps(2);
+    }
+  }
+}
+@keyframes ethect-loop {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes ethect-greet {
+  20% {
+    transform: scale(1.09, 0.92);
+  }
+  46% {
+    transform: translateY(-5px) rotate(-8deg);
+  }
+  74% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes ethect-spark {
+  0%,
+  45% {
+    transform: scale(0);
+  }
+  80% {
+    transform: scale(1.22);
+  }
+}
+@keyframes ethect-wink {
+  38%,
+  60% {
+    transform: scaleY(0.28);
+  }
+}

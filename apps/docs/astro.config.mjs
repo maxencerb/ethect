@@ -17,6 +17,8 @@ export default defineConfig({
   scopedStyleStrategy: "where",
   vite: {
     build: {
+      // The live button of `WalletDemo` is one file of 600 kB, loaded when a reader asks for it.
+      chunkSizeWarningLimit: 700,
       rollupOptions: {
         // Astro tags every content module with a "use astro:head-inject" directive that it
         // reads itself. Rolldown then warns, once per page, that a bundle may not preserve a

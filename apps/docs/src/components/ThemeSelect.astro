@@ -86,7 +86,7 @@ const options = [
   ethect-theme-switch {
     display: inline-flex;
     gap: 0.125rem;
-    border: 1px solid var(--ethect-border);
+    border: 1px solid var(--site-border);
     border-radius: var(--peak-radius);
     padding: 0.125rem;
     background: var(--peak-mist);
@@ -101,7 +101,7 @@ const options = [
     border-radius: calc(var(--peak-radius) - 0.1875rem);
     padding: 0;
     background: transparent;
-    color: var(--ethect-text-2);
+    color: var(--site-text-2);
     font-size: 0.875rem;
     cursor: pointer;
     transition:
@@ -110,13 +110,13 @@ const options = [
   }
 
   button:hover {
-    color: var(--ethect-heading);
+    color: var(--site-heading);
   }
 
   button[aria-pressed="true"] {
     background: var(--peak-paper);
     color: var(--peak-action);
-    box-shadow: inset 0 0 0 1px var(--ethect-border);
+    box-shadow: inset 0 0 0 1px var(--site-border);
   }
 
   @media (max-width: 49.999rem), (pointer: coarse) {

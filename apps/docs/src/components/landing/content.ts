@@ -73,7 +73,12 @@ export const anatomy = [
 /** What a visitor comes to build, each with the guide that builds it. */
 export const starts = [
   {
-    title: "Connect a wallet",
+    title: "Add a wallet button",
+    detail: "One tag, on any page: connect, change network, see what the wallet waits for.",
+    href: "/ui/guides/button/",
+  },
+  {
+    title: "Draw your own picker",
     detail: "List the wallets a browser has, and follow the account the user picks.",
     href: "/guides/wallet-selection/",
   },
@@ -115,8 +120,8 @@ export const starts = [
  */
 export const limits = [
   {
-    what: "A React package",
-    so: "The hooks are a few lines you keep: see [the setup](/guides/wallet-selection/#3-wire-it) of the wallet picker.",
+    what: "Hooks for React",
+    so: "They are a few lines you keep: see [the setup](/guides/wallet-selection/#3-wire-it) of the wallet picker. The [wallet button](/ui/guides/button/) is ready for React.",
   },
   {
     what: "Connectors for the SDK of a wallet",
@@ -228,6 +233,14 @@ export const entries = [
       "Let a wallet on a phone connect to your page. A package of its own, installed beside core.",
     names: "WalletConnect · Wallet · Relay",
     href: "/walletconnect/",
+  },
+  {
+    path: "@ethect/ui",
+    title: "The wallet button",
+    detail:
+      "Connect a wallet and change network from one button, on any page. A package of its own, installed beside core.",
+    names: "WalletUi · WalletButton · WalletList",
+    href: "/ui/",
   },
 ] as const;
 

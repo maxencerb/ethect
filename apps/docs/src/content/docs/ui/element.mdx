@@ -1,0 +1,166 @@
+---
+title: The tag of the button (ethect-wallet)
+description: The wallet button as a tag, for any page. Its attributes, its events, the CSS variables that give its look, and its type for React.
+---
+
+The wallet button as a tag, for any page: HTML, React, Vue, Svelte. [`WalletUi.element`](/ui/#element) defines it. The
+guide is [Add the button](/ui/guides/button/).
+
+## Usage
+
+```html title="index.html"
+<ethect-wallet show="avatar name balance" size="small"></ethect-wallet>
+```
+
+It is a [`WalletButton`](/ui/wallet-button/), with all that it opens. In HTML it needs its end tag: with
+`<ethect-wallet />`, the rest of the page is inside it, and is not shown.
+
+A page can have several, as one in its header and one in the menu of a phone. They show the same connection, and a
+program opens the last one that a person can reach.
+
+## Attributes
+
+Each one wins over [the option](/ui/#element) of its name. A tag follows its attributes when they change.
+
+| Attribute | Value | Left out |
+| --- | --- | --- |
+| `show` | any of `avatar`, `name`, `balance` and `network`, with a space between | `avatar name` |
+| `size` | `small`: 38 px high, and still 48 on a touch screen | 48 px high |
+| `network-button` | `icon`, `name` or `false`: the icon of the network, its icon and its name, or no second button | `icon`, when your app has several networks |
+| `requests` | `false`: the page does not say what waits in the wallet | it does |
+| `locale` | the tag of a [language](/ui/languages/): `fr` | the nearest `lang` around it, else English |
+
+- **`show="avatar"`** makes a square button, and a round one with `--ethect-button-radius: 99px`.
+- **`show=""`** draws no button. What it opens is there for [`WalletUi.connect`](/ui/#connect) and
+  [`WalletUi.open`](/ui/#open), and for a button of your own.
+- **`network-button="false"`** loses nothing: [the panel of the account](/ui/wallet-account/) changes the network too.
+- **`fr-CA` finds `fr`.** A language that the page does not have is English, or
+  [the one that you gave in its place](/ui/guides/languages/#variations).
+- **An attribute that does not read**, as `size="huge"`, is as one that is not there. Your console says which.
+
+## Events
+
+The tag says what happened, whoever caused it: a press, your program, or the wallet itself.
+
+| Event | `detail` has | When |
+| --- | --- | --- |
+| `connected` | `wallet`, `accounts`, `chainId` | there is an account: they connected, or the wallet of the last visit is back. [Again](#connected-again) with other accounts |
+| `disconnected` | | there is none any more |
+| `switchednetwork` | `chainId` | the wallet is on another network |
+
+```html
+<script type="module">
+  const button = document.querySelector("ethect-wallet");
+  button.addEventListener("connected", ({ detail }) => {
+    console.log(detail.accounts[0]);
+  });
+</script>
+```
+
+They go up through the page, as a click does: one listener on `document` hears them all. A program follows
+[`Connection.changes`](/reference/connection/state/#changes), which has the same as data.
+
+When you hear `connected`, the list is closed: your page can give the focus to a field of its own.
+
+### Connected again
+
+`connected` comes again when the wallet gives other accounts: they picked another one there, or shared one more. The one
+in use is `accounts[0]`. If your page empties a form for a new account, compare it with the last one first.
+
+## Variables
+
+The tag draws in a shadow root. Your CSS changes nothing in it, but for these variables, the font around it and
+`color-scheme`. Set them on the tag, or on anything around it. The guide is [Change the look](/ui/guides/look/).
+
+```css title="style.css"
+ethect-wallet {
+  --ethect-accent: light-dark(#0a7d5a, #4fd1a5);
+  --ethect-radius: 12px;
+  --ethect-button-radius: 8px;
+}
+```
+
+| Variable | Is | By default |
+| --- | --- | --- |
+| `--ethect-accent` | the one thing to press, and what is picked | `light-dark(#633ee7, #bba8ff)` |
+| `--ethect-on-accent` | the text on it | with an accent of yours, black or white, whichever is read best |
+| `--ethect-surface` | the panels, and the button | `light-dark(white, #1d1c30)` |
+| `--ethect-surface-raised` | what lies on them: tiles, lines | `light-dark(#f6f6fa, #29283f)` |
+| `--ethect-text` | the text | `light-dark(#19182a, #faf9ff)` |
+| `--ethect-text-quiet` | what is said beside it | `light-dark(#68677b, #b8b7cc)` |
+| `--ethect-line` | the borders | `light-dark(#e9e9f1, #3c3b52)` |
+| `--ethect-danger` | "Disconnect" | `light-dark(#b32949, #ffa1b4)` |
+| `--ethect-success` | what is copied, the network that is on | `light-dark(#107155, #79e0be)` |
+| `--ethect-focus` | the ring around what has the focus | `light-dark(#6041de, #c0adff)` |
+| `--ethect-backdrop` | what covers your page behind a panel | `light-dark(#19143852, #09071c91)` |
+| `--ethect-radius` | the corners of a panel | `24px` |
+| `--ethect-button-radius` | those of a button | `13px` |
+| `--ethect-icon-radius` | those of the icon of a wallet | from `--ethect-radius` |
+| `--ethect-border-width` | the borders | `1px` |
+| `--ethect-shadow` | the shadow of a panel | three soft ones |
+| `--ethect-space` | what the space between things is made from | `8px` |
+| `--ethect-button-height` | the button | `48px` |
+| `--ethect-dialog-width` | a panel, on a computer | `406px` |
+| `--ethect-qr-size` | the code to scan | `292px` |
+| `--ethect-font` | the font | the one around the tag |
+| `--ethect-font-size` | the text | `16px` |
+| `--ethect-font-weight` | names, titles and buttons | `700` |
+| `--ethect-duration` | how long a panel takes to come | `280ms` |
+| `--ethect-ease` | how it comes | `cubic-bezier(.2, .8, .2, 1)` |
+
+`light-dark()` of CSS gives one value for each scheme. The scheme is the `color-scheme` of your page: with none, it is
+light.
+
+Say it when your own CSS has `light-dark()`, on a light page too: `:root { color-scheme: light; }`. Vite 8 rewrites
+`light-dark()` for older browsers, and what it writes has no colour without it.
+
+A value of [`theme`](/ui/wallet-button/#theme), in the options, wins over the variable of its name.
+
+## In React
+
+React has no type for a tag that it does not know. One import, once in the app, adds it. The events are props, with `on`
+before their name:
+
+```tsx
+import "@ethect/ui/react";
+
+export function Header({ greet }: { greet: (account: string) => void }) {
+  return (
+    <header>
+      <ethect-wallet
+        show="avatar name balance"
+        onconnected={({ detail }) => greet(detail.accounts[0])}
+      />
+    </header>
+  );
+}
+```
+
+`@ethect/ui/react` is a type and no code: it adds nothing to your page, and the package does not depend on React.
+
+### EthectWalletAttributes
+
+The type of the attributes, for a component of yours that passes them on:
+
+```tsx
+import type { EthectWalletAttributes } from "@ethect/ui/react";
+
+export const SmallButton = (props: EthectWalletAttributes) => (
+  <ethect-wallet {...props} size="small" />
+);
+```
+
+## Before it is there
+
+A tag is empty until your JavaScript has run. Keep its place, so that the page does not move:
+
+```css
+ethect-wallet:not(:defined) {
+  display: inline-block;
+  inline-size: 168px; /* about "Connect wallet" */
+  block-size: 48px;
+  vertical-align: top;
+}
+```
+
+A server that renders [`WalletButton`](/ui/wallet-button/#on-a-server) sends the button itself, with the account.

@@ -1,0 +1,193 @@
+.ethect-part {
+  /* On its own a panel is a card, and its width decides its layout. */
+  &.ethect-panel {
+    container: ethect / inline-size;
+    display: flex;
+    flex-direction: column;
+    inline-size: 100%;
+    max-inline-size: var(--_width);
+    min-block-size: 0;
+    contain-intrinsic-inline-size: var(--_width);
+    overflow: hidden;
+    border-radius: var(--_radius);
+    background: var(--_surface);
+  }
+  /* In a dialog of ours, it is what the dialog holds. */
+  & .ethect-popup .ethect-panel {
+    max-inline-size: none;
+    border-radius: 0;
+  }
+  & .ethect-step {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+  & .ethect-step[data-comes] {
+    --_from: calc(var(--_way) * 12px);
+    animation: ethect-come calc(var(--_time) * 0.72) var(--_ease);
+  }
+  & .ethect-step[data-comes="back"] {
+    --_from: calc(var(--_way) * -12px);
+  }
+  & .ethect-scroll,
+  & .ethect-center {
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-padding: 6px;
+    scrollbar-color: var(--_quiet) transparent;
+    scrollbar-width: thin;
+  }
+  /* The ring of the focus is 5 px around the first of them. */
+  & .ethect-scroll {
+    margin-block-start: -5px;
+    padding: 5px var(--_pad) 0;
+  }
+
+  & .ethect-head {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    padding-block: calc(var(--_gap) * 2) var(--_gap);
+    padding-inline: var(--_pad) calc(var(--_pad) - 6px);
+  }
+  & .ethect-head:has([data-icon="back"]) {
+    padding-inline-start: calc(var(--_pad) - 6px);
+  }
+  & .ethect-title {
+    min-inline-size: 0;
+    font-size: 1.415em;
+    font-weight: var(--_weight);
+    letter-spacing: -0.043em;
+    line-height: 1.18;
+    text-wrap: balance;
+  }
+  /*
+   * A title takes the focus as a panel comes. It is where to start from, and nothing to press: it shows
+   * nothing. Safari counts a focus that a script gives as one to show, after a tap too.
+   */
+  & .ethect-title:focus {
+    outline: 0;
+  }
+  & .ethect-round {
+    position: relative;
+    flex: none;
+    inline-size: 48px;
+    block-size: 48px;
+    border-radius: 50%;
+    color: var(--_quiet);
+  }
+  & .ethect-round:last-child {
+    margin-inline-start: auto;
+  }
+  & .ethect-round::before {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border-radius: 50%;
+    background: var(--_surface);
+    box-shadow: 0 1px 4px #27205014;
+    transition: background 0.15s;
+  }
+  & .ethect-round .ethect-icon {
+    position: relative;
+  }
+
+  & .ethect-action {
+    inline-size: 100%;
+    padding: 10px 14px;
+    background: var(--_accent);
+    color: var(--_on);
+    text-align: center;
+  }
+  & .ethect-link {
+    padding-inline: 6px;
+    color: var(--_ink);
+    font-size: 0.91em;
+    text-align: center;
+  }
+  & .ethect-link .ethect-icon {
+    inline-size: 17px;
+  }
+  & [data-copied] {
+    background: var(--_raised);
+    color: var(--_success);
+  }
+  & .ethect-row {
+    justify-content: start;
+    gap: calc(var(--_gap) * 1.5);
+    inline-size: 100%;
+    padding: 7px var(--_gap);
+  }
+  & .ethect-row > :is([data-icon="next"], [data-icon="external"]):last-child {
+    inline-size: 17px;
+    margin-inline-start: auto;
+    color: var(--_quiet);
+    transition: translate 0.18s;
+  }
+  @media (hover: hover) {
+    & .ethect-row:hover {
+      background: var(--_raised);
+    }
+    & .ethect-row:hover > [data-icon="next"] {
+      color: var(--_ink);
+      translate: calc(var(--_way) * 2px);
+    }
+    & .ethect-round:hover::before {
+      background: var(--_line);
+    }
+    & .ethect-link:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    & .ethect-action:hover:not(:disabled) {
+      box-shadow: inset 0 0 0 100px #10102517;
+    }
+  }
+
+  /* --- in a sheet --- */
+  & [data-sheet] .ethect-head {
+    padding-block-start: 20px;
+  }
+  & [data-sheet] .ethect-art {
+    background: none;
+  }
+  & [data-sheet] .ethect-sky {
+    inset-block-start: 12px;
+    block-size: calc(100% - 12px);
+  }
+
+  @container ethect (width < 380px) {
+    & :is(.ethect-head, .ethect-center, .ethect-scroll, .ethect-foot) {
+      --_pad: 12px;
+      --_gap: 6px;
+    }
+    & .ethect-row {
+      gap: 8px;
+    }
+    & .ethect-head {
+      gap: 9px;
+    }
+    & .ethect-title {
+      font-size: 1.28em;
+    }
+    & .ethect-action {
+      font-size: 0.95em;
+    }
+    & .ethect-art {
+      block-size: 85px;
+    }
+    & .ethect-peak {
+      inline-size: 48px;
+      block-size: 48px;
+    }
+  }
+}
+@keyframes ethect-come {
+  from {
+    opacity: 0;
+    transform: translateX(var(--_from));
+  }
+}

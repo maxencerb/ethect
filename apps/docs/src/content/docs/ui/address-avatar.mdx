@@ -1,0 +1,30 @@
+---
+title: The picture of an account (AddressAvatar)
+description: A small landscape drawn from an address, the same on every site. For the pages of an effect/ui app that list accounts.
+---
+
+A small landscape drawn from an address alone. An account has the same one on every site, and no request is made for it.
+The button shows it when the account has no picture of its own.
+
+## Usage
+
+```ts
+import type { Html } from "effect/ui/html";
+import type { Address } from "@ethect/core";
+import { AddressAvatar } from "@ethect/ui";
+
+// A line of a list of payments, in an effect/ui view.
+const payee = <M>(h: Html.H<M>, address: Address.Address, name: string) =>
+  h.li(AddressAvatar(h, { address, size: 32 }), name);
+```
+
+Two accounts can have the same landscape. Show the name or the address beside it.
+
+## Parameters
+
+| Field | Type | Default | Is |
+| --- | --- | --- | --- |
+| `address` | `Address.Address` | required | the account |
+| `size` | `number` | `28` | the width and the height, in pixels |
+
+It is a picture with an empty `alt`: a screen reader leaves it out, and reads what is beside it.

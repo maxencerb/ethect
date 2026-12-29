@@ -1,0 +1,183 @@
+/** The wallet interface as an application uses it: over its wallets and its chains, with nothing said twice. */
+import { type Address, type Call, Connection, Signer, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+import { WalletAccount, WalletButton, WalletList, WalletNetworks, WalletUi } from "@ethect/ui";
+import * as Entry from "@ethect/ui";
+import { en, type Language } from "@ethect/ui/locales";
+import { Context, Effect, Layer, ManagedRuntime, Schema, type Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Component, UiSchema } from "effect/ui";
+import { BrowserHost, Html } from "effect/ui/html";
+// an app that has no types for a style sheet still imports ours
+import "@ethect/ui/styles.css";
+import { expectType, type Same } from "./assert.js";
+
+expectType<
+  Same<
+    keyof typeof Entry,
+    | "AddressAvatar"
+    | "WalletAccount"
+    | "WalletAccountEvents"
+    | "WalletAccountProps"
+    | "WalletButton"
+    | "WalletButtonEvents"
+    | "WalletButtonProps"
+    | "WalletList"
+    | "WalletListEvents"
+    | "WalletListProps"
+    | "WalletNetworks"
+    | "WalletNetworksEvents"
+    | "WalletNetworksProps"
+    | "WalletRequest"
+    | "WalletRequestEvents"
+    | "WalletRequestProps"
+    | "WalletUi"
+  >
+>();
+
+// --- the tag -------------------------------------------------------------------
+
+// The wallets and the networks are those of the app: there is nothing to say again.
+const Chains = Transport.chains([mainnet.pipe(Transport.http()), base.pipe(Transport.http())]);
+const Wallet = Connection.page({ wallets: Wallets.browser });
+const Tag = WalletUi.element();
+const App = Tag.pipe(
+  Layer.provideMerge(Wallet),
+  Layer.provideMerge(Chains),
+  Layer.provide(FetchHttpClient.layer),
+);
+export const runtime = ManagedRuntime.make(App);
+
+// What it is made over, by name, in the error of an app that forgot one.
+expectType<
+  Same<
+    typeof Tag,
+    Layer.Layer<
+      WalletUi.WalletUi,
+      never,
+      Connection.Connection | Wallets.Wallets | Transport.Chains | Call.Reader
+    >
+  >
+>();
+
+// All that a tag starts from, and it is plain data but for the names.
+export const Mine = WalletUi.element({
+  show: ["avatar", "name", "balance"],
+  size: "small",
+  networkButton: false,
+  requests: false,
+  mascot: false,
+  theme: { accent: "light-dark(#0a4, #5e8)", radius: "12px", colorScheme: "dark" },
+  language: { ...en, "button.connect": "Sign in" },
+  locales: [en],
+  profile: () => Effect.succeed({ name: "Alice" }),
+});
+// @ts-expect-error a variable of the look has a name
+WalletUi.element({ theme: { colour: "red" } });
+// @ts-expect-error what the button shows is one of four things
+WalletUi.element({ show: ["picture"] });
+// @ts-expect-error the button of the network has its icon, its icon and its name, or is not there
+WalletUi.element({ networkButton: true });
+
+// ENS is the program's: its layer, on the chain it is on.
+const Named = WalletUi.element({ profile: WalletUi.ens });
+expectType<
+  Same<
+    Layer.Services<typeof Named>,
+    Connection.Connection | Wallets.Wallets | Transport.Chains | Call.Reader | Ens.Ens
+  >
+>();
+export const WithNames = Named.pipe(
+  Layer.provide(Ens.layer().pipe(Layer.provide(Transport.fromChains(mainnet)))),
+  Layer.provideMerge(Wallet),
+  Layer.provideMerge(Chains),
+  Layer.provide(FetchHttpClient.layer),
+);
+// one that is ready made gives what a function of the app reads
+WalletUi.element({
+  profile: (address) => Effect.map(WalletUi.ens(address), ({ name = "Somebody" }) => ({ name })),
+});
+// a name from a server of the app: the layer asks for what it needs
+class Names extends Context.Service<
+  Names,
+  { readonly of: (address: Address.Address) => Effect.Effect<string, "away"> }
+>()("test/Names") {}
+const FromServer = WalletUi.layer({
+  profile: (address) =>
+    Names.use((names) => Effect.map(names.of(address), (name) => ({ name, picture: "/me.png" }))),
+});
+expectType<Same<Layer.Services<typeof FromServer>, WalletUi.Needs | Names>>();
+// @ts-expect-error a profile has a name and a picture, no other field
+WalletUi.layer({ profile: () => Effect.succeed({ title: "Alice" }) });
+
+// --- in a program --------------------------------------------------------------
+
+export const hello = Effect.gen(function* () {
+  const { accounts } = yield* WalletUi.connect;
+  const signature = yield* Signer.signMessage("Hello");
+  return { account: accounts[0], signature };
+});
+expectType<Same<Effect.Error<typeof WalletUi.connect>, Signer.Rejected>>();
+runtime.runPromise(hello);
+runtime.runPromise(Connection.switchChain(base));
+runtime.runPromise(WalletUi.open("networks"));
+runtime.runPromise(WalletUi.close);
+// @ts-expect-error there are three panels
+void (() => WalletUi.open("wallet"));
+expectType<Same<Stream.Success<typeof WalletUi.changes>, WalletUi.State>>();
+
+// --- a language ----------------------------------------------------------------
+
+export const mine: Language = { ...en, "button.connect": "Sign in" };
+// @ts-expect-error a text that is not there
+export const typo: Language = { ...en, "button.conect": "Sign in" };
+
+// --- in an app made with effect/ui ----------------------------------------------
+
+const Header = Html.component({
+  name: "Header",
+  model: Schema.Struct({ chainId: Schema.NullOr(Schema.Number), isPicking: Schema.Boolean }),
+  message: UiSchema.TaggedEnum({
+    Moved: { chainId: Schema.Number },
+    Left: {},
+    Closed: {},
+  }),
+}).make({
+  init: () => ({ chainId: null, isPicking: true }),
+  update: {
+    Moved: ($, { chainId }) => $.evolve({ chainId }),
+    Left: ($) => $.evolve({ chainId: null }),
+    Closed: ($) => $.evolve({ isPicking: false }),
+  },
+  view: (h, { isPicking }) =>
+    h.header(
+      WalletButton(h, {
+        props: { show: ["avatar", "name", "balance"], theme: { accent: "rebeccapurple" } },
+        onEmit: {
+          Connected: ({ chainId }) => ({ _tag: "Moved", chainId }) as const,
+          SwitchedNetwork: ({ chainId }) => ({ _tag: "Moved", chainId }) as const,
+          Disconnected: () => ({ _tag: "Left" }) as const,
+        },
+      }),
+      isPicking &&
+        WalletList(h, {
+          props: { canClose: true },
+          onEmit: {
+            Connected: ({ chainId }) => ({ _tag: "Moved", chainId }) as const,
+            RequestedClose: () => ({ _tag: "Closed" }) as const,
+            RequestedBack: () => undefined,
+          },
+        }),
+      WalletAccount(h, {}),
+      WalletNetworks(h, {}),
+    ),
+});
+// Every component needs one service, which the layer of the app gives.
+expectType<Same<Component.Requirements<typeof Header>, WalletUi.WalletUi>>();
+export const mounted = BrowserHost.mount(Header, {}, document.body).pipe(
+  Layer.provide(WalletUi.layer()),
+  Layer.provide(Wallet),
+  Layer.provide(Chains),
+  Layer.provide(FetchHttpClient.layer),
+);

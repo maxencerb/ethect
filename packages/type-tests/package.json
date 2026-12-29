@@ -1,15 +1,17 @@
 {
   "name": "@ethect/type-tests",
   "private": true,
-  "description": "The published types of @ethect/core and @ethect/walletconnect, used as an application would and checked by every supported type checker",
+  "description": "The published types of @ethect/core, @ethect/walletconnect and @ethect/ui, used as an application would and checked by every supported type checker",
   "type": "module",
   "dependencies": {
     "@ethect/core": "workspace:*",
+    "@ethect/ui": "workspace:*",
     "@ethect/walletconnect": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@types/react": "catalog:examples",
     "tsrs": "catalog:checkers",
     "typescript": "catalog:"
   }

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Wallet interface: every state</title>
+    <link rel="stylesheet" href="./gallery.css" />
+  </head>
+  <body class="switches">
+    <form>
+      <label>
+        Screen
+        <select name="width">
+          <option value="100%">Computer</option>
+          <option value="390px">Phone, 390 px</option>
+          <option value="320px">Phone, 320 px</option>
+        </select>
+      </label>
+      <label>
+        Theme
+        <select name="theme">
+          <option>light</option>
+          <option>dark</option>
+        </select>
+      </label>
+      <label>
+        Language
+        <select name="language"></select>
+      </label>
+      <label>
+        Site
+        <select name="site"></select>
+      </label>
+      <label>
+        Phone
+        <select name="system">
+          <option>ios</option>
+          <option>android</option>
+        </select>
+      </label>
+      <label><input type="checkbox" name="mascot" value="off" /> No mountain</label>
+      <label><input type="checkbox" name="alone" value="on" /> With no dialog</label>
+      <label><input type="checkbox" name="root" value="shadow" /> In shadow roots</label>
+      <label><input type="checkbox" name="hostile" value="on" /> Hostile page</label>
+    </form>
+    <iframe title="The frames"></iframe>
+    <script type="module" src="./index.ts"></script>
+  </body>
+</html>

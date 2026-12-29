@@ -1,0 +1,193 @@
+---
+title: Add a wallet button to your page
+description: A button that connects a wallet, shows the account and switches network. One file and one tag, in plain HTML, React, Vue or Svelte.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+import { WalletDemo } from '~/components/docs';
+
+A button that connects a wallet, shows the account and its balance, and switches network. Your page gets it from one
+file and one tag.
+
+**Try it here.** The wallets, the networks and the balance are made up, and no request leaves this page.
+[connect.ethect.dev](https://connect.ethect.dev) is the same with real wallets.
+
+<WalletDemo />
+
+You need a project that has a bundler. `npm create vite@latest` makes one. Then install:
+
+<Tabs syncKey="pm">
+  <TabItem label="npm">
+    ```sh
+    npm install @ethect/ui@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="pnpm">
+    ```sh
+    pnpm add @ethect/ui@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="bun">
+    ```sh
+    bun add @ethect/ui@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+  <TabItem label="yarn">
+    ```sh
+    yarn add @ethect/ui@alpha @ethect/core@alpha effect
+    ```
+  </TabItem>
+</Tabs>
+
+## 1. Define
+
+In `src/wallet.ts`, say which wallets and which networks your page has. The button shows both:
+
+```ts title="wallet.ts"
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Connection, Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+
+const Page = WalletUi.element().pipe(
+  // the wallets that are installed in the browser
+  Layer.provideMerge(Connection.page({ wallets: Wallets.browser })),
+  // the networks, each with the node to read it from
+  Layer.provideMerge(
+    Transport.chains([
+      mainnet.pipe(Transport.http()),
+      base.pipe(Transport.http()),
+    ]),
+  ),
+  Layer.provide(FetchHttpClient.layer),
+);
+
+/** Runs the programs of your page. */
+export const runtime = ManagedRuntime.make(Page);
+
+// It starts with its first program:
+// this one does nothing, and the button is there.
+runtime.runFork(Effect.void);
+```
+
+`Transport.http()` asks the node that each network names. For a site that people use, give it
+[the address of yours](/guides/transports/).
+
+## 2. Wire it
+
+Load that file once, and put the tag where the button goes:
+
+<Tabs syncKey="framework">
+  <TabItem label="HTML">
+    ```html title="index.html"
+    <!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width" />
+      </head>
+      <body>
+        <header>
+          <ethect-wallet></ethect-wallet>
+        </header>
+        <script type="module" src="/src/wallet.ts"></script>
+      </body>
+    </html>
+    ```
+  </TabItem>
+  <TabItem label="React">
+    ```tsx title="App.tsx"
+    import "@ethect/ui/react"; // the type of the tag
+    import "./wallet";
+
+    export default function App() {
+      return (
+        <header>
+          <ethect-wallet />
+        </header>
+      );
+    }
+    ```
+  </TabItem>
+  <TabItem label="Vue">
+    ```vue title="App.vue"
+    <script setup lang="ts">
+    import "./wallet";
+    </script>
+
+    <template>
+      <header>
+        <ethect-wallet />
+      </header>
+    </template>
+    ```
+  </TabItem>
+  <TabItem label="Svelte">
+    ```svelte title="App.svelte"
+    <script lang="ts">
+      import "./wallet";
+    </script>
+
+    <header>
+      <ethect-wallet></ethect-wallet>
+    </header>
+    ```
+  </TabItem>
+</Tabs>
+
+## Run it
+
+Open the page and press the button. It lists the wallets of your browser. Pick one, say yes in its window, and the
+button shows your account. Reload the page: you are still connected.
+
+## Variations
+
+**What the button shows.** The avatar and the name, unless you say more:
+
+```html
+<ethect-wallet show="avatar name balance" size="small"></ethect-wallet>
+```
+
+**One network.** `Transport.layer` in place of `Transport.chains`. The network then has a button only while the wallet is
+on another one:
+
+```ts
+import { Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+
+const Network = Transport.layer(base.pipe(Transport.http()));
+```
+
+**A page that comes from a server.** `wallet.ts` can run there, where it asks nothing. The tag is empty until it has run
+in the browser. Keep its place, so that the header does not move:
+
+```css
+ethect-wallet:not(:defined) {
+  display: inline-block;
+  inline-size: 168px; /* about "Connect wallet" */
+  block-size: 48px;
+  vertical-align: top;
+}
+```
+
+**Phones, passkeys and Safes.** One line each: [Every wallet](/ui/guides/wallets/).
+
+## When it fails
+
+| You see | Why | What to do |
+| --- | --- | --- |
+| no button at all | the runtime has not started | `runtime.runFork(Effect.void)`, in a file that the browser loads |
+| no button in Next.js | a component stays on the server there | `"use client";` on top of the file that has the tag |
+| "No wallet was found in this browser." | no wallet is installed | install one, or [add phones and passkeys](/ui/guides/wallets/) |
+| "Not available" in place of the balance | the node of that network did not answer | give it [another node](/guides/transports/) |
+| the rest of the page is gone | `<ethect-wallet />` does not end in HTML | write `<ethect-wallet></ethect-wallet>` |
+| "Failed to resolve component" from Vue | it looks for a component of that name | say that it is a tag, with [`isCustomElement`](https://vuejs.org/guide/extras/web-components.html#skipping-component-resolution) |
+
+## Next
+
+- [Sign and pay](/ui/guides/sign/) from a button of your page
+- [Switch network](/ui/guides/networks/) from a program
+- [Every wallet](/ui/guides/wallets/): phones, a passkey, a Safe
+- [Change the look](/ui/guides/look/): your colour, your corners, your font
+- [All of it, with real wallets](https://connect.ethect.dev)

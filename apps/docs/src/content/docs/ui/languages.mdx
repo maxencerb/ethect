@@ -1,0 +1,52 @@
+---
+title: The languages of the button (locales)
+description: Every text of the wallet button, one record for each language. English is built in, four others are ready, and any text can be yours.
+---
+
+Every text of the wallet button, one record for each language. English is built in. A page ships the languages that it
+imports, and no other. The guide is [Translate it](/ui/guides/languages/).
+
+## Usage
+
+```ts
+import { WalletUi } from "@ethect/ui";
+import { ar, de, fr, ja } from "@ethect/ui/locales";
+
+// The tag takes the language of the page: `<html lang="fr">`.
+const Button = WalletUi.element({ locales: [ar, de, fr, ja] });
+```
+
+| Export | Language |
+| --- | --- |
+| `en` | English |
+| `de` | German |
+| `fr` | French |
+| `ja` | Japanese |
+| `ar` | Arabic, from right to left |
+
+## Language
+
+`Language` is the type of each: `locale`, its tag, and a sentence for each key. A key that is missing does not compile.
+
+```ts
+import { en, type Language } from "@ethect/ui/locales";
+
+const mine: Language = { ...en, "button.connect": "Sign in" };
+```
+
+A name between braces is replaced by the name of a wallet or of a network, which is not translated. It may be anywhere in
+its sentence.
+
+| Keys that begin with | Are for |
+| --- | --- |
+| `button.` | the button |
+| `selector.` | the list of wallets |
+| `nav.` | the arrow, the cross, and the way back to the list |
+| `qr.` | a code to scan |
+| `screen.` | a wallet that is asked |
+| `error.` | a wallet that did not connect, or that still shows an older request |
+| `intro.` | somebody who has no wallet |
+| `account.` | the account, and what its wallet can do |
+| `network.` | the networks |
+| `request.` | what waits in the wallet |
+| `status.` | what a screen reader is told, once it happened |

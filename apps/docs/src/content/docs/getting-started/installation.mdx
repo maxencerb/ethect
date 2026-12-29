@@ -90,7 +90,7 @@ Most programs use the first two.
 | `@ethect/core/rpc` | [each JSON-RPC method](/rpc/) as a function: `Eth.getBalance` |
 | `@ethect/core/testing` | [a node, a wallet and a signer](/reference/testing/) for tests |
 
-Each of these is a feature of its own, and a program that does not import it does not ship it:
+A program ships one of these only when it imports it:
 
 | Import from | For |
 | --- | --- |
@@ -101,7 +101,9 @@ Each of these is a feature of its own, and a program that does not import it doe
 | `@ethect/core/safe` | [Safe accounts](/guides/send-from-a-safe/) |
 | `@ethect/core/coinbase` | [the passkey wallet of Coinbase](/guides/coinbase-wallet/) |
 | `@ethect/core/op-stack` | [deposits to an L2, and withdrawals](/guides/bridge/) |
-| `@ethect/walletconnect` | [the wallet on a phone](/walletconnect/guides/connect/). A package to install |
+
+Two packages are installed beside core: `@ethect/ui`, [a wallet button](/ui/guides/button/), and
+`@ethect/walletconnect`, [the wallet on a phone](/walletconnect/guides/connect/).
 
 ## One copy of the package
 
@@ -117,7 +119,7 @@ copy also [counts the nonces](/reference/signer/nonces/#one-key-two-transports-o
 itself. Sign with one copy only.
 
 If you publish a library, put `@ethect/core` and `effect` in its `peerDependencies`.
-`@ethect/walletconnect` does.
+`@ethect/walletconnect` and `@ethect/ui` do.
 
 ## Bundle size
 

@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@ethect/core": "workspace:*",
+    "@ethect/ui": "workspace:*",
     "@ethect/walletconnect": "workspace:*",
     "@safe-global/api-kit": "6.0.0",
     "@safe-global/protocol-kit": "9.0.0",

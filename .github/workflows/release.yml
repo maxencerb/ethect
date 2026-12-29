@@ -1,9 +1,9 @@
 # Every push to `main`: all the checks, then one of two things:
 #   (a) there are changesets: it opens or updates the "version packages" pull request;
-#   (b) there are none: it publishes @ethect/core and @ethect/walletconnect, each when the
-#       version in its package.json is not on npm yet, with npm's trusted publishing (OIDC),
-#       then tags and creates the GitHub releases. At version 0.0.0, which was never released,
-#       a package is not published.
+#   (b) there are none: it publishes @ethect/core, @ethect/walletconnect and @ethect/ui, each
+#       when the version in its package.json is not on npm yet, with npm's trusted publishing
+#       (OIDC), then tags and creates the GitHub releases. At version 0.0.0, which was never
+#       released, a package is not published.
 #
 # The checks may restore a cache, and one of them runs the code of wallets: they can say no, and they
 # hand nothing over. The job that publishes restores no cache, and builds what it publishes.

@@ -1,0 +1,160 @@
+---
+title: Switch the network of the wallet
+description: The networks of your app come from its transport. A person switches with the button, a program with one line, and a wallet that is somewhere else is told so.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+A wallet is on one network at a time, and your app may work on several. A person switches with the button, and a program
+of yours can ask for it.
+
+You need `wallet.ts` of [Add the button](/ui/guides/button/).
+
+## 1. Define
+
+The networks are the chains of your transport, in your order. Nothing else names them. In `wallet.ts`, `Networks` takes
+the place of `Transport.chains([…])`:
+
+```ts title="networks.ts"
+import { Transport } from "@ethect/core";
+import { base, baseSepolia, mainnet } from "@ethect/core/chains";
+
+export const Networks = Transport.chains([
+  base.pipe(Transport.http()),
+  mainnet.pipe(Transport.http()),
+  baseSepolia.pipe(Transport.http()), // marked as a test network
+]);
+```
+
+With several of them, a connected wallet has a small button beside the account: the icon of the network. It opens the
+others.
+
+## 2. Write the program
+
+A button of your page can take the wallet there itself:
+
+```ts title="play.ts"
+import { Effect } from "effect";
+import { Connection } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+
+/** Takes the wallet to Base, and gives the sentence to show. */
+export const playOnBase = Effect.gen(function* () {
+  yield* WalletUi.connect;
+  yield* Connection.switchChain(base);
+  return "You are on Base";
+}).pipe(
+  Effect.catchTag("SignerRejected", () =>
+    Effect.succeed("You stay where you are"),
+  ),
+  Effect.catch(({ message }) => Effect.succeed(message)),
+);
+```
+
+A wallet that does not know Base is asked to add it first.
+
+**Before a payment**, `Tx.send` with `Transport.on(base)` takes the wallet to Base by itself, when the wallet knows Base.
+Switch first for the others, as [`pay`](/ui/guides/sign/) does.
+
+## 3. Wire it
+
+Run it from a click, with the runtime of your page:
+
+<Tabs syncKey="framework">
+  <TabItem label="HTML">
+    ```ts title="page.ts" uses="ui/guides/button/wallet.ts"
+    import { playOnBase } from "./play";
+    import { runtime } from "./wallet";
+
+    const status = document.querySelector("[role=status]")!;
+
+    document.querySelector("#play")!.addEventListener("click", async () => {
+      status.textContent = await runtime.runPromise(playOnBase);
+    });
+    ```
+
+    ```html
+    <button id="play">Play on Base</button>
+    <p role="status"></p>
+    <script type="module" src="/src/page.ts"></script>
+    ```
+  </TabItem>
+  <TabItem label="React">
+    ```tsx title="PlayButton.tsx" uses="ui/guides/button/wallet.ts"
+    import { useState } from "react";
+    import { playOnBase } from "./play";
+    import { runtime } from "./wallet";
+
+    export function PlayButton() {
+      const [status, setStatus] = useState("");
+      const onPlay = async () => setStatus(await runtime.runPromise(playOnBase));
+      return (
+        <>
+          <button onClick={onPlay}>Play on Base</button>
+          <p role="status">{status}</p>
+        </>
+      );
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+## Run it
+
+Connect, press the icon beside your account, and pick another network. Your wallet asks you, and the button follows.
+
+## Variations
+
+**A link of your own.** It opens the same list:
+
+```ts
+import { WalletUi } from "@ethect/ui";
+
+const chooseNetwork = WalletUi.open("networks");
+```
+
+**An icon for your network.** One that the button does not know has the first letter of its name:
+[give its chain an icon](/ui/wallet-networks/#icons).
+
+**The name of the network too**, where your header has the room. Or no second button: the panel of the account changes
+the network all the same.
+
+```html
+<ethect-wallet network-button="name"></ethect-wallet>
+<ethect-wallet network-button="false"></ethect-wallet>
+```
+
+**A wallet on another network.** People can switch in their wallet, to a network that your app does not have. The button
+then shows a warning, and offers yours.
+
+Your programs go on: each reads and pays on the chain that it names. To say where the wallet is, follow the connection:
+
+```ts
+import { Stream } from "effect";
+import { Connection } from "@ethect/core";
+
+const chainId = Connection.changes.pipe(
+  // while another wallet is asked, this one is in `replaces`
+  Stream.map((state) => (state._tag === "Connecting" ? state.replaces : state)),
+  Stream.map((it) => (it && "chainId" in it ? it.chainId : undefined)),
+  Stream.changes,
+);
+```
+
+## When it fails
+
+The panel says why, and offers to try again. For a program of yours:
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `SignerRejected` | they said no | nothing: the wallet stays where it is |
+| `SignerError`, reason `RequestPending` | the wallet still shows an older request | tell them to answer it first |
+| `SignerError`, reason `UnknownChain` or `Unsupported` | the wallet does not take this network | tell them, or offer another one |
+| `SignerError`, reason `ChainMismatch` | the wallet said yes, and did not move | show `message` |
+
+## Next
+
+- [Several chains](/guides/multi-chain/): what a program reads and pays, and where
+- [`Connection.switchChain`](/reference/connection/switch-chain/), and what each wallet does with it
+- [The networks that are ready](/reference/chains/), and [one of your own](/reference/chain/)

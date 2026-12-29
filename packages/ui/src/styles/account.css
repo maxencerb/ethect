@@ -1,0 +1,139 @@
+.ethect-part {
+  &.ethect-account .ethect-scroll {
+    padding-block-end: 14px;
+  }
+  & .ethect-user {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px;
+  }
+  & .ethect-user > div {
+    min-inline-size: 0;
+  }
+  & .ethect-user .ethect-avatar {
+    inline-size: 58px;
+    block-size: 58px;
+  }
+  & .ethect-user strong {
+    display: block;
+    overflow: hidden;
+    font-size: 1.25em;
+    font-weight: var(--_weight);
+    letter-spacing: -0.03em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & .ethect-user .ethect-link {
+    justify-content: start;
+    padding: 0;
+    font-weight: 400;
+  }
+  & .ethect-user strong + .ethect-link {
+    margin-block: -4px -8px;
+  }
+  /* With no name, the address is the name. */
+  & .ethect-user .ethect-link:first-child {
+    font-size: 1.1em;
+    font-weight: var(--_weight);
+  }
+  & .ethect-user [data-copied] {
+    background: none;
+  }
+  & .ethect-details {
+    margin-block: 12px;
+    padding: 10px 16px;
+    border-radius: calc(var(--_radius) * 0.58);
+    background: var(--_raised);
+  }
+  & .ethect-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: start;
+    gap: 4px 6px;
+    inline-size: 100%;
+    min-block-size: 43px;
+    padding-block: 8px;
+    font-size: 0.94em;
+    font-weight: var(--_weight);
+  }
+  & .ethect-line + .ethect-line {
+    border-block-start: 1px solid var(--_line);
+  }
+  & button.ethect-line {
+    position: relative;
+    min-block-size: 48px;
+    padding-inline-end: calc(15px + var(--_gap));
+    border-radius: calc(var(--_radius) * 0.34);
+  }
+  /* At the end of the row, also when the network goes under its label. */
+  & .ethect-line > [data-icon="next"] {
+    position: absolute;
+    inset-inline-end: 0;
+  }
+  & .ethect-line .ethect-icon {
+    inline-size: 15px;
+    color: var(--_quiet);
+  }
+  & .ethect-line .ethect-warning .ethect-icon {
+    inline-size: 17px;
+    color: inherit;
+  }
+  & .ethect-label {
+    margin-inline-end: auto;
+    color: var(--_quiet);
+    font-weight: 400;
+  }
+  & .ethect-held {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 0;
+  }
+  & .ethect-held .ethect-logo {
+    inline-size: 23px;
+    block-size: 23px;
+  }
+  /* It is said of the wallet: no rule is between them. */
+  & .ethect-can {
+    display: grid;
+    gap: 5px;
+    margin-block: -1px 8px;
+    color: var(--_quiet);
+    font-size: 0.86em;
+    list-style: none;
+  }
+  & .ethect-can > li {
+    display: flex;
+    gap: 7px;
+  }
+  & .ethect-can .ethect-icon {
+    inline-size: 15px;
+    block-size: 1.35em;
+    color: var(--_success);
+  }
+  & .ethect-unread {
+    color: var(--_quiet);
+    font-weight: 400;
+  }
+  & .ethect-note {
+    margin: -2px 8px 10px;
+    color: var(--_quiet);
+    font-size: 0.875em;
+  }
+  &.ethect-account .ethect-row {
+    gap: 14px;
+  }
+  &.ethect-account .ethect-row:not(.ethect-leave) .ethect-icon {
+    color: var(--_quiet);
+  }
+  & .ethect-leave {
+    margin-block-start: 5px;
+    color: var(--_danger);
+  }
+  & button.ethect-line:is(:hover, :focus-visible) .ethect-network-label {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}

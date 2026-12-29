@@ -1,0 +1,62 @@
+/*
+ * A site may set any `--ethect-*` variable. Each is read here, once, with what it is without the site.
+ *
+ * Every browser that this sheet is for meets the condition: it is for the bundler of a site. One that
+ * builds for older browsers writes `light-dark()` as two variables, that a page with no `color-scheme`
+ * in its CSS does not have, and nothing has a color then. Within the condition it leaves it.
+ */
+@supports (color: light-dark(white, black)) {
+  .ethect-part {
+    --_accent: var(--ethect-accent, light-dark(#633ee7, #bba8ff));
+    --_on: var(--ethect-on-accent, light-dark(white, #18122d));
+    --_surface: var(--ethect-surface, light-dark(white, #1d1c30));
+    --_raised: var(--ethect-surface-raised, light-dark(#f6f6fa, #29283f));
+    --_text: var(--ethect-text, light-dark(#19182a, #faf9ff));
+    --_quiet: var(--ethect-text-quiet, light-dark(#68677b, #b8b7cc));
+    --_line: var(--ethect-line, light-dark(#e9e9f1, #3c3b52));
+    --_danger: var(--ethect-danger, light-dark(#b32949, #ffa1b4));
+    --_success: var(--ethect-success, light-dark(#107155, #79e0be));
+    --_warning: light-dark(#985300, #ffcf82);
+    --_focus: var(--ethect-focus, light-dark(#6041de, #c0adff));
+    --_backdrop: var(--ethect-backdrop, light-dark(#19143852, #09071c91));
+    --_radius: var(--ethect-radius, 24px);
+    --_br: var(--ethect-button-radius, 13px);
+    --_ir: var(--ethect-icon-radius, min(27%, calc(var(--_radius) * 0.47)));
+    --_stroke: var(--ethect-border-width, 1px);
+    --_shadow: var(
+      --ethect-shadow,
+      0 18px 42px -15px light-dark(#24204b30, #05041280),
+      0 3px 8px -3px light-dark(#24204b13, #05041252),
+      0 1px 2px #201d3810
+    );
+    --_gap: var(--ethect-space, 8px);
+    --_pad: calc(var(--_gap) * 2.5);
+    --_height: var(--ethect-button-height, 48px);
+    --_width: var(--ethect-dialog-width, 406px);
+    --_qr: var(--ethect-qr-size, 292px);
+    --_size: var(--ethect-font-size, 16px);
+    --_weight: var(--ethect-font-weight, 700);
+    --_time: var(--ethect-duration, 280ms);
+    --_ease: var(--ethect-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+    --_soft: color-mix(in srgb, var(--_accent) 10%, var(--_surface));
+    --_ink: color-mix(in srgb, var(--_accent) 82%, var(--_text));
+    /* Which way a line goes: what moves along it goes the other way in Arabic. */
+    --_way: 1;
+  }
+}
+.ethect-part[dir="rtl"] {
+  --_way: -1;
+}
+@supports (color: light-dark(white, black)) and (color: oklch(from red l c h)) {
+  .ethect-part {
+    /* With an accent and no `--ethect-on-accent`: black or white on it, whichever is read best. */
+    --_best: lch(from var(--ethect-accent) calc((49.44 - l) * infinity) 0 0);
+    --_on: var(--ethect-on-accent, var(--_best, light-dark(white, #18122d)));
+    /* Words in an accent that is too pale to be read are darker than it, and lighter at night. */
+    --_mix: color-mix(in srgb, var(--_accent) 82%, var(--_text));
+    --_ink: light-dark(
+      oklch(from var(--_mix) min(l, 0.52) c h),
+      oklch(from var(--_mix) max(l, 0.76) c h)
+    );
+  }
+}

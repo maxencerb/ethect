@@ -1,19 +1,20 @@
 # ethect documentation site
 
-The user documentation of `@ethect/core` and `@ethect/walletconnect`: an
+The user documentation of `@ethect/core`, `@ethect/walletconnect` and `@ethect/ui`: an
 [Astro Starlight](https://starlight.astro.build) site with a custom theme. Every code example is
 typechecked against the built packages, and a coverage check fails when a public module or method
 has no page.
 
 ## Structure
 
-The site has three tabs. Each has a sidebar of its own, and `sidebar.mjs` holds all three.
+The site has four tabs. Each has a sidebar of its own, and `sidebar.mjs` holds all four.
 
 | Tab               | URL prefix                                                        | Documents                                                                                                |
 | ----------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | **Guides**        | `/getting-started/`, `/guides/`, `/concepts/`                     | what a newcomer reads first, and one guide per thing a reader wants to do                                |
 | **Reference**     | `/reference/`, and `/rpc/` for the JSON-RPC part, with its guides | every function of `@ethect/core` and its entry points, then `@ethect/core/rpc`, the low-level layer      |
 | **WalletConnect** | `/walletconnect/`, with its guides in `/walletconnect/guides/`    | `@ethect/walletconnect`: use it in an app, build a wallet, run a relay, then the reference of each entry |
+| **Wallet UI**     | `/ui/`, with its guides in `/ui/guides/`                          | `@ethect/ui`: put the button on a page, make it yours, then the reference of the tag and its components  |
 
 - **The tab of a page comes from its address.** `src/components/navigation.ts` names the tabs,
   for the header, the drawer of a phone, and the line above a title.
@@ -38,7 +39,7 @@ The site has three tabs. Each has a sidebar of its own, and `sidebar.mjs` holds 
 From the repository root, the library must be built before the gates run:
 
 ```bash
-vp install
+vp install                               # builds @ethect/core and @ethect/ui: the site has a live button
 vp run -r build                          # builds the packages, then this site
 ```
 
@@ -55,6 +56,7 @@ bun run check:snippets guides/errors     # only the pages whose path contains a 
 bun run check:coverage                   # every export of the entry points has a page
 bun run build                            # the full gate: MDX, every internal link and anchor
 bun run typecheck                        # tsc, on the components and scripts
+node scripts/picture-wallet-demo.ts      # takes the pictures of the live button, of the built site
 ```
 
 The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:snippets`.
@@ -66,32 +68,33 @@ The same scripts run through Vite+ from the root: `vp run @ethect/docs#check:sni
 
 ## Where things are
 
-| Path                        | What                                                                                         |
-| --------------------------- | -------------------------------------------------------------------------------------------- |
-| `site.mjs`                  | the site URL, the repository and npm links, the title and description: change them here only |
-| `sidebar.mjs`               | the three sidebars: a new page must be added here. Its header says where it goes             |
-| `redirects.mjs`             | the old address of each page that moved, and the new one                                     |
-| `src/content/docs/**`       | the pages: `getting-started/`, `guides/`, `concepts/`, `reference/`, `rpc/`                  |
-| `src/styles/tokens.css`     | design tokens (`--ethect-*`), dark by default, light under `data-theme="light"`              |
-| `src/styles/theme.css`      | maps the tokens onto Starlight's `--sl-*` variables and restyles its chrome                  |
-| `src/components/*.astro`    | Starlight overrides (header, sidebar, page title, right column, hero), listed in the config  |
-| `src/components/Mark.astro` | the pixel diamond and its hero and header gestures                                           |
-| `src/components/motion/`    | the shared playback clock, execution paths and the portfolio player                          |
-| `src/components/landing.ts` | what the landing page imports: `Section` and the figures under it                            |
-| `src/components/landing/`   | the landing page's components, and `content.ts`, the copy they and its Markdown share        |
-| `public/favicon.svg`        | the pixel diamond in the browser tab                                                         |
-| `ec.config.mjs`             | Expressive Code, for every code block: here so that the `<Code>` component can read it       |
-| `src/components/docs.ts`    | what a page imports: `Files`, `Requests`, `Phase`, `Request` and the diagrams                |
-| `src/components/docs/`      | the components a page writes: files as tabs, and the list of requests                        |
-| `src/components/diagrams/`  | one component per diagram, the frame they share, and `captions.ts`                           |
-| `src/pages/[...slug].md.ts` | serves every page as Markdown at `<path>.md` (the conversion is `src/lib/page-markdown.ts`)  |
-| `src/pages/llms*.txt.ts`    | `/llms.txt`, `/llms-full.txt` and `/llms-small.txt`, assembled from that Markdown            |
-| `src/pages/404.astro`       | the 404 page (Starlight's built-in one is disabled)                                          |
-| `scripts/format-code.ts`    | the code of the pages at 80 characters, with the lines a fence marks moved along             |
-| `scripts/check-guides.ts`   | the form of a guide: its budgets are the constants at the top                                |
-| `scripts/check-snippets.ts` | the snippet gate                                                                             |
-| `scripts/check-coverage.ts` | the coverage gate: the entry points and their exports are read from the built package        |
-| `cloudflare.config.ts`      | the Cloudflare Workers static-assets deployment (`bun run deploy`), served at `ethect.dev`   |
+| Path                          | What                                                                                         |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `site.mjs`                    | the site URL, the repository and npm links, the title and description: change them here only |
+| `sidebar.mjs`                 | the four sidebars: a new page must be added here. Its header says where it goes              |
+| `redirects.mjs`               | the old address of each page that moved, and the new one                                     |
+| `src/content/docs/**`         | the pages, by the prefix of their address: `guides/`, `reference/`, `rpc/`, `ui/` and so on  |
+| `src/styles/tokens.css`       | design tokens (`--site-*`), dark by default, light under `data-theme="light"`                |
+| `src/styles/theme.css`        | maps the tokens onto Starlight's `--sl-*` variables and restyles its chrome                  |
+| `src/components/*.astro`      | Starlight overrides (header, sidebar, page title, right column, hero), listed in the config  |
+| `src/components/Mark.astro`   | the pixel diamond and its hero and header gestures                                           |
+| `src/components/motion/`      | the shared playback clock, execution paths and the portfolio player                          |
+| `src/components/landing.ts`   | what the landing page imports: `Section` and the figures under it                            |
+| `src/components/landing/`     | the landing page's components, and `content.ts`, the copy they and its Markdown share        |
+| `public/favicon.svg`          | the pixel diamond in the browser tab                                                         |
+| `ec.config.mjs`               | Expressive Code, for every code block: here so that the `<Code>` component can read it       |
+| `src/components/docs.ts`      | what a page imports: `Files`, `Requests`, `Phase`, `Request` and the diagrams                |
+| `src/components/docs/`        | the components a page writes: files as tabs, and the list of requests                        |
+| `src/components/diagrams/`    | one component per diagram, the frame they share, and `captions.ts`                           |
+| `src/components/wallet-demo/` | the live button of the Wallet UI guides, its made-up wallets and nodes, and its pictures     |
+| `src/pages/[...slug].md.ts`   | serves every page as Markdown at `<path>.md` (the conversion is `src/lib/page-markdown.ts`)  |
+| `src/pages/llms*.txt.ts`      | `/llms.txt`, `/llms-full.txt` and `/llms-small.txt`, assembled from that Markdown            |
+| `src/pages/404.astro`         | the 404 page (Starlight's built-in one is disabled)                                          |
+| `scripts/format-code.ts`      | the code of the pages at 80 characters, with the lines a fence marks moved along             |
+| `scripts/check-guides.ts`     | the form of a guide: its budgets are the constants at the top                                |
+| `scripts/check-snippets.ts`   | the snippet gate                                                                             |
+| `scripts/check-coverage.ts`   | the coverage gate: the entry points and their exports are read from the built package        |
+| `cloudflare.config.ts`        | the Cloudflare Workers static-assets deployment (`bun run deploy`), served at `ethect.dev`   |
 
 ## Design
 
@@ -156,7 +159,8 @@ what they need. Open the nearest existing page next to yours and match it.
   `@ethect/core/testing`.
   `WalletConnect` comes from `@ethect/walletconnect`, `Wallet` from `@ethect/walletconnect/wallet`,
   `Relay` from `@ethect/walletconnect/relay`, and `RelayServer` from
-  `@ethect/walletconnect/server`. The gates refuse anything else.
+  `@ethect/walletconnect/server`. `WalletUi` and the components come from `@ethect/ui`, and a
+  language from `@ethect/ui/locales`. The gates refuse anything else.
 - **Secrets are never written.** A private key is read with `Config.Redacted("PRIVATE_KEY")`,
   and so is a URL with a key in it. No example holds one, not even a fake one.
 - **A line is marked only to point at it.** The sentence just before the code says what the
@@ -248,9 +252,9 @@ A page that uses one imports it on the line after its frontmatter, followed by a
 import { Files, Request, Requests } from '~/components/docs';
 ```
 
-No script is loaded for any of them. The Markdown outputs (`<path>.md`, `llms-full.txt`) are
-written by `src/lib/page-markdown.ts`, which knows each one: a new component needs a rule
-there, or its tag is dropped and its text is kept.
+No script is loaded for any of them, but for [the live button](#the-live-button). The Markdown
+outputs (`<path>.md`, `llms-full.txt`) are written by `src/lib/page-markdown.ts`, which knows each
+one: a new component needs a rule there, or its tag is dropped and its text is kept.
 
 ### Files as tabs
 
@@ -348,6 +352,18 @@ tag on a line of its own, `<SendPlan />`.
 - **A new one** is three things: the component, its caption in `captions.ts` under the name
   of its tag, and its export in `docs.ts`. The Markdown outputs print the caption of any tag
   named in `captions.ts`.
+
+### The live button
+
+`<WalletDemo />` is the button of `@ethect/ui` itself, in a small page of its own. With
+`look="green"` it has the variables of the guide Change the look.
+
+- **Nothing is real there.** The wallets and the nodes are in `wallet-demo/made-up.ts`. No request
+  leaves the page, and nothing is stored.
+- **It is loaded when a reader asks for it**: at the focus of "Try it", or at a press. Until then,
+  and without JavaScript, there is a picture.
+- **The pictures are of the button itself.** When its look changes, build the packages and the
+  site, run `node scripts/picture-wallet-demo.ts`, look at the eight, and build the site again.
 
 ## Stack notes
 

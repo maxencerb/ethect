@@ -1,0 +1,4 @@
+{
+  "extends": "../walletconnect/tsconfig.build.json",
+  "include": ["src"]
+}

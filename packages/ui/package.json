@@ -1,0 +1,74 @@
+{
+  "name": "@ethect/ui",
+  "version": "0.0.0",
+  "description": "A wallet button for any page: connect a wallet, switch network, see what the wallet waits for. A web component, and the effect/ui components it is made of.",
+  "homepage": "https://ethect.dev",
+  "bugs": {
+    "url": "https://github.com/maxencerb/ethect/issues"
+  },
+  "license": "MIT",
+  "author": "Maxence Raballand <dev@maxencerb.com>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maxencerb/ethect.git",
+    "directory": "packages/ui"
+  },
+  "files": [
+    "dist",
+    "NOTICE.md"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./locales": "./dist/locales.mjs",
+    "./react": "./dist/react.mjs",
+    "./styles.css": {
+      "types": "./dist/styles.css.d.ts",
+      "default": "./dist/styles.css"
+    },
+    "./WalletUi": "./dist/WalletUi.mjs",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "test": "vp test",
+    "test:browser": "vp pack && vp test run --config browser.config.ts",
+    "check": "vp check",
+    "gallery": "vp dev gallery --config gallery/vite.config.ts",
+    "check:gallery": "vp build gallery --config gallery/vite.config.ts && node gallery/check.ts",
+    "prepublishOnly": "vp run build"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@ethect/core": "workspace:*",
+    "@ethect/walletconnect": "workspace:*",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:examples",
+    "@types/react-dom": "catalog:examples",
+    "effect": "catalog:",
+    "happy-dom": "catalog:",
+    "jsqr": "^1.4.0",
+    "playwright": "catalog:examples",
+    "react": "catalog:examples",
+    "react-dom": "catalog:examples",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "@ethect/core": "workspace:^",
+    "@types/react": "*",
+    "effect": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
+  }
+}

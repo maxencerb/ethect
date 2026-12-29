@@ -102,6 +102,8 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 | the word list, `english` | does so | 13.2 kB | 7.0 kB |
 | [`@ethect/walletconnect`](/walletconnect/guides/connect/) | connects browser wallets and sends | 119.8 kB | 45.5 kB |
 | `@ethect/walletconnect` | only connects browser wallets | 170.3 kB | 63.4 kB |
+| [the wallet button](/ui/guides/button/), as a tag | connects browser wallets and sends, on two networks | 311.0 kB | 106.4 kB |
+| [the wallet button](/ui/guides/components/), as a component | does so in a page made with effect/ui | 190.4 kB | 65.6 kB |
 | [`Transport.fallback`](/reference/transport/fallback/) over two URLs | uses `Transport.http` | 21.4 kB | 7.5 kB |
 | a [`Transport.wrap`](/reference/transport/wrap/) | uses `Transport.http` | 0.9 kB | 0.3 kB |
 | [`Transport.measured`](/reference/transport/measured/) | uses `Transport.http` | 6.4 kB | 2.4 kB |
@@ -109,6 +111,9 @@ You pay for a feature when you name it, and there is nothing to turn off. What e
 | [`Transport.measuredSubscriptions`](/reference/transport/measured-subscriptions/) | uses `Transport.http` | 15.1 kB | 5.3 kB |
 
 A program on `Transport.webSocket` already has the code of subscriptions: there, the last two add 1.2 kB and 4.4 kB.
+
+Most of the button is effect/ui, which draws it. Its list is lighter or heavier with
+[the wallets that you give it](/ui/guides/wallets/).
 
 [A wallet](/walletconnect/guides/wallet/) that sends with a key is 143.8 kB gzipped, and 200.1 kB once apps can
 connect to it: 56.3 kB more.
@@ -156,6 +161,7 @@ same module: `import * as Abi from "@ethect/core/Abi"` is the `Abi` of `@ethect/
 | `@ethect/walletconnect/wallet/…` | `Wallet` |
 | `@ethect/walletconnect/relay/…` | `Relay` |
 | `@ethect/walletconnect/server/…` | `RelayServer` |
+| `@ethect/ui/…` | `WalletUi` |
 
 No other path is exported: `@ethect/core/Eth` does not resolve, and neither does a file of the package.
 

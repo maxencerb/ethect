@@ -1,0 +1,143 @@
+---
+title: Sign a message and pay
+description: A button of your page that signs or pays with the wallet. With nobody connected, the list of wallets opens first, and the program goes on after.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+Two buttons of your page: one signs a message, one pays. With nobody connected, the list of wallets opens first, and
+your program goes on once a wallet said yes.
+
+You need `wallet.ts` of [Add the button](/ui/guides/button/).
+
+## 1. Write the program
+
+`WalletUi.connect` gives the connection, and opens the list when there is none. What comes after it has a wallet:
+
+```ts title="actions.ts"
+import { Effect } from "effect";
+import {
+  Amount,
+  type Address,
+  Connection,
+  Signer,
+  Transport,
+  Tx,
+} from "@ethect/core";
+import { base } from "@ethect/core/chains";
+import { WalletUi } from "@ethect/ui";
+
+/** Signs a message, and gives the sentence to show. */
+export const sign = Effect.gen(function* () {
+  yield* WalletUi.connect;
+  const signature = yield* Signer.signMessage("I was here");
+  return `Signed: ${signature}`;
+}).pipe(
+  Effect.catchTag("SignerRejected", () => Effect.succeed("Not signed")),
+  Effect.catch(({ message }) => Effect.succeed(message)),
+);
+
+/** Pays 0.001 ether on Base, and gives the sentence to show. */
+export const pay = (to: Address.Address) =>
+  Effect.gen(function* () {
+    yield* WalletUi.connect;
+    yield* Connection.switchChain(base);
+    const receipt = yield* Tx.send({ to, value: Amount.ether / 1000n });
+    return `Paid: ${receipt.transactionHash}`;
+  }).pipe(
+    Transport.on(base),
+    Effect.catchTag("SignerRejected", () => Effect.succeed("Not paid")),
+    Effect.catch(({ message }) => Effect.succeed(message)),
+  );
+```
+
+`Transport.on(base)` says where it pays. `Connection.switchChain(base)` takes the wallet there first, and offers Base to
+one that does not know it.
+
+## 2. Wire it
+
+Run them from a click, with the runtime of your page. The files go in `src/`, beside `wallet.ts`:
+
+<Tabs syncKey="framework">
+  <TabItem label="HTML">
+    ```ts title="page.ts" uses="ui/guides/button/wallet.ts"
+    import { Address } from "@ethect/core";
+    import { pay, sign } from "./actions";
+    import { runtime } from "./wallet";
+
+    const SHOP = Address.makeUnsafe("0x…"); // your address
+    const status = document.querySelector("[role=status]")!;
+
+    document.querySelector("#sign")!.addEventListener("click", async () => {
+      status.textContent = await runtime.runPromise(sign);
+    });
+    document.querySelector("#pay")!.addEventListener("click", async () => {
+      status.textContent = await runtime.runPromise(pay(SHOP));
+    });
+    ```
+
+    ```html
+    <button id="sign">Sign</button>
+    <button id="pay">Pay 0.001 ETH</button>
+    <p role="status"></p>
+    <script type="module" src="/src/page.ts"></script>
+    ```
+  </TabItem>
+  <TabItem label="React">
+    ```tsx title="Buttons.tsx" uses="ui/guides/button/wallet.ts"
+    import { useState } from "react";
+    import { Address } from "@ethect/core";
+    import { pay, sign } from "./actions";
+    import { runtime } from "./wallet";
+
+    const SHOP = Address.makeUnsafe("0x…"); // your address
+
+    export function Buttons() {
+      const [status, setStatus] = useState("");
+      const onSign = async () => setStatus(await runtime.runPromise(sign));
+      const onPay = async () => setStatus(await runtime.runPromise(pay(SHOP)));
+      return (
+        <>
+          <button onClick={onSign}>Sign</button>
+          <button onClick={onPay}>Pay 0.001 ETH</button>
+          <p role="status">{status}</p>
+        </>
+      );
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+## Run it
+
+Press "Sign" before you connect. The list opens, you pick a wallet, and it asks you twice: to connect, then to sign. Press
+it again: it asks you to sign at once.
+
+## What the person sees
+
+Many people miss the window of their wallet. Your page says which wallet to look at, with nothing to write for it:
+
+| Their wallet | The page |
+| --- | --- |
+| an extension | "Review the message in MetaMask", in a corner, after a second |
+| on their phone, with your page on a computer | the same, and "Open Rainbow on your phone to answer." |
+| an app of the phone that shows your page | a button that opens the app |
+| in a window that the browser refused | a button that opens the window |
+
+## When it fails
+
+| Failure | What happened | What to do |
+| --- | --- | --- |
+| `SignerRejected` | they closed the list, or said no in the wallet | nothing: it is an answer |
+| `SignerError` | the wallet could not. `reason` says why | show `message` |
+| `TxReverted` | the payment is in a block, and did nothing | show `message` |
+| `TxLost` | nobody knows whether it was sent | tell them to look in their wallet before they pay again |
+
+[Errors of a payment](/guides/send-errors/) has the others.
+
+## Next
+
+- [Sign in](/guides/sign-in/): a message that your server checks
+- [Transaction button](/guides/transaction-button/): what to say while it waits
+- [Never pay twice](/guides/send-once/): what to do when no answer came
+- [Switch network](/ui/guides/networks/)

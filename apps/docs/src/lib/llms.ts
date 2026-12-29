@@ -14,7 +14,7 @@ const SUMMARY =
 
 /** One line per entry point: a list is read, and a block of four hundred words is not. */
 const DETAILS = [
-  `${SITE_TITLE} has one entry point per part of the library. There is no React package.`,
+  `${SITE_TITLE} has one entry point per part of the library. A wallet button for any page is a package of its own, \`@ethect/ui\`. There are no React hooks.`,
   [
     `- \`${PACKAGE_NAME}\`: the main APIs, below`,
     `- \`${PACKAGE_NAME}/chains\`: more than thirty chains as plain data, with testnets and anvil: mainnet, base, optimism, unichain, arbitrum, polygon, bsc, avalanche, gnosis, linea, scroll, celo, monad and others`,
@@ -28,6 +28,7 @@ const DETAILS = [
     `- \`${PACKAGE_NAME}/rpc\`: the low-level JSON-RPC layer. The eth, anvil, evm, txpool, debug, net, web3, wallet, bundler and paymaster methods are functions that return an Effect, checked by Schema in both directions, with the wire types`,
     `- \`${PACKAGE_NAME}/testing\`: AnvilNode, MockProvider, TestWallet, TestSafe, TestCoinbase, TestSigner, TestBundler and TestPasskey`,
     "- `@ethect/walletconnect`: a package of its own. WalletConnect connects the wallet of a phone with a code to scan, with no WalletConnect SDK. Wallet (`@ethect/walletconnect/wallet`) makes a wallet that any app with a WalletConnect button can connect to, Relay carries the messages, and RelayServer (`@ethect/walletconnect/server`) is a relay to run yourself",
+    "- `@ethect/ui`: a package of its own. The tag `<ethect-wallet>` is a wallet button for HTML, React, Vue or Svelte: people pick a wallet, see their account and switch network. `WalletUi.element` defines it over `Connection.page` and `Transport.chains`, with nothing to configure twice, and `WalletUi.connect` gives a program the connection. The components it is made of, for effect/ui, are exported too",
   ].join("\n"),
   `\`${PACKAGE_NAME}\` holds:`,
   [
@@ -76,15 +77,16 @@ const isGroup = (item: unknown): item is { label: string; items: unknown[] } =>
 /**
  * The sections of the index, with the pages each one holds: a top-level sidebar group, and
  * for a group made of groups (the JSON-RPC layer) one section per group inside it, named
- * after both ("JSON-RPC: Eth"). Those of the WalletConnect tab have its name first: the index has
- * no tabs, and "API" alone would not say of what.
+ * after both ("JSON-RPC: Eth"). Those of a tab that is a package of its own have its name first: the
+ * index has no tabs, and "API" alone would not say of what.
  */
 function sidebarGroups(): Group[] {
   const groups: Group[] = [];
   for (const { tab, groups: ofPart } of parts) {
     for (const group of ofPart) {
       if (!isGroup(group)) continue;
-      const label = tab === "WalletConnect" ? `${tab}: ${group.label}` : group.label;
+      const isPackage = tab === "WalletConnect" || tab === "Wallet UI";
+      const label = isPackage ? `${tab}: ${group.label}` : group.label;
       const items: unknown[] = group.items;
       const own = items.filter((item) => !isGroup(item));
       if (own.length > 0) groups.push({ label, slugs: own.flatMap(slugsOf) });
@@ -134,7 +136,7 @@ export async function llmsIndex(origin: string): Promise<Response> {
       "## Documentation sets",
       [
         `- [Complete documentation](${origin}/llms-full.txt): every page in one file`,
-        `- [Guides only](${origin}/llms-small.txt): every guide, those of the JSON-RPC layer and of WalletConnect included, without the reference`,
+        `- [Guides only](${origin}/llms-small.txt): every guide, those of the JSON-RPC layer, of WalletConnect and of the wallet button included, without the reference`,
       ].join("\n"),
       "## Optional",
       LINKS.map(({ label, url }) => `- [${label}](${url})`).join("\n"),

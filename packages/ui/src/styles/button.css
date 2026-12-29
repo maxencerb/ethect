@@ -1,0 +1,153 @@
+.ethect-part {
+  &.ethect-button {
+    display: inline-flex;
+    gap: 8px;
+    max-inline-size: 100%;
+    vertical-align: middle;
+  }
+  & .ethect-trigger {
+    flex: 0 1 auto;
+    gap: 8px;
+    block-size: var(--_height);
+    min-block-size: var(--_height);
+    padding-inline: 12px;
+    border: var(--_stroke) solid var(--_line);
+    background: var(--_surface);
+    box-shadow:
+      0 2px 6px #1613270b,
+      0 1px 2px #16132709;
+    font-size: 0.94em;
+    white-space: nowrap;
+  }
+  & .ethect-trigger[data-state="connect"] {
+    padding-inline: 18px;
+    border: 0;
+    background: var(--_accent);
+    color: var(--_on);
+  }
+  /*
+   * A header has more in it than the button. Where there is no room for all, the name of the network
+   * gives way, down to its icon and its arrow: an account is read by the end of its address.
+   */
+  & .ethect-trigger[data-state="chain"]:not([data-alone]) {
+    flex-shrink: 9999;
+    min-inline-size: 78px;
+    padding-inline: 10px;
+  }
+  & .ethect-trigger .ethect-network-label {
+    flex-shrink: 9999;
+    min-inline-size: 24px;
+  }
+  & .ethect-trigger:has(> .ethect-avatar:first-child):not([data-alone]) {
+    padding-inline-start: 9px;
+  }
+  & .ethect-trigger:focus-visible {
+    outline-offset: 3px;
+  }
+  & .ethect-trigger .ethect-avatar {
+    inline-size: 28px;
+    block-size: 28px;
+  }
+  & .ethect-trigger .ethect-name {
+    max-inline-size: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & .ethect-divider {
+    flex: none;
+    inline-size: 1px;
+    block-size: 20px;
+    background: var(--_line);
+  }
+  /* What ends a button is 16 px wide, whatever it says: the header around it does not move. */
+  & .ethect-trigger > :is([data-icon="down"], .ethect-waits, .ethect-warning) {
+    flex: none;
+    justify-content: center;
+    inline-size: 16px;
+  }
+  & .ethect-trigger > .ethect-waits {
+    block-size: 16px;
+    border: 2px solid color-mix(in srgb, currentColor 22%, transparent);
+    border-block-start-color: currentColor;
+  }
+  /* What is of the last visit: the wallet has not said yet that it is still so. */
+  & .ethect-trigger[data-unsure] {
+    color: var(--_quiet);
+  }
+  & .ethect-trigger[data-unsure] img {
+    opacity: 0.55;
+  }
+  /* The picture alone, of an account or of a network: what there is to say sits on its corner. */
+  & .ethect-trigger[data-alone] {
+    position: relative;
+    flex: none;
+    aspect-ratio: 1;
+    padding: 0;
+  }
+  & .ethect-trigger[data-alone] > .ethect-chain {
+    inline-size: 26px;
+    block-size: 26px;
+  }
+  & .ethect-trigger[data-alone] > [data-icon="down"] {
+    display: none;
+  }
+  & .ethect-trigger[data-alone] > :is(.ethect-waits, .ethect-warning) {
+    position: absolute;
+    inset-block-end: 3px;
+    inset-inline-end: 3px;
+    border-radius: 50%;
+    background: var(--_surface);
+  }
+  &[data-size="small"] .ethect-trigger {
+    block-size: 38px;
+    min-block-size: 38px;
+    font-size: 0.86em;
+  }
+  &[data-size="small"] .ethect-trigger > :is(.ethect-avatar, .ethect-chain) {
+    inline-size: 23px;
+    block-size: 23px;
+  }
+  @media (pointer: coarse) {
+    & .ethect-trigger {
+      min-block-size: max(48px, var(--_height));
+    }
+    &[data-size="small"] .ethect-trigger {
+      min-block-size: 48px;
+    }
+  }
+  @media (hover: hover) {
+    & .ethect-trigger:hover {
+      box-shadow:
+        0 0 0 3px var(--_soft),
+        0 3px 6px #140b3618;
+    }
+  }
+  /* The header of a phone has the mark of the site too, beside the network and the account. */
+  @media (width < 410px) {
+    &.ethect-button:has(> [data-state="chain"]) {
+      gap: 6px;
+      & > .ethect-trigger {
+        gap: 5px;
+        padding-inline: 8px;
+        font-size: 0.8125em;
+        & .ethect-avatar {
+          inline-size: 24px;
+          block-size: 24px;
+        }
+        & .ethect-network-label {
+          gap: 5px;
+        }
+        & .ethect-network-label > .ethect-chain {
+          inline-size: 21px;
+          block-size: 21px;
+        }
+        & > .ethect-name {
+          max-inline-size: 96px;
+        }
+      }
+      & > [data-state="chain"]:not([data-alone]) {
+        min-inline-size: 66px;
+      }
+    }
+  }
+}

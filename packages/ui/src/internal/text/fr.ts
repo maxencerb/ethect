@@ -1,0 +1,105 @@
+import type { Language } from "./language.ts";
+
+/** French. */
+export const fr: Language = {
+  locale: "fr",
+
+  "button.connect": "Connecter un portefeuille",
+  "button.connecting": "Connexion…",
+  "button.account": "Voir le compte",
+  "button.waiting": "Une demande attend dans {wallet}",
+  "button.checking": "Vérification de votre portefeuille",
+
+  "selector.title": "Connecter un portefeuille",
+  "selector.recent": "Récent",
+  "selector.extension": "Installé",
+  "selector.scan": "Code QR",
+  "selector.app": "Appli mobile",
+  "selector.passkey": "Clé d’accès",
+  "selector.waiting": "En attente",
+  "selector.all": "Tous les portefeuilles",
+  "selector.search": "Rechercher un portefeuille",
+  "selector.none": "Aucun portefeuille ne porte ce nom.",
+  "selector.unread": "Les autres portefeuilles n’ont pas pu être chargés.",
+  "selector.empty": "Aucun portefeuille n’a été trouvé dans ce navigateur.",
+  "selector.new": "Je n’ai pas de portefeuille",
+
+  "nav.close": "Fermer",
+  "nav.back": "Retour",
+  "nav.other": "Choisir un autre portefeuille",
+
+  "qr.title": "Scanner avec {wallet}",
+  "qr.general": "Scanner pour se connecter",
+  "qr.explain": "Ouvrez {wallet} sur votre téléphone et scannez ce code.",
+  "qr.other": "Scannez ce code avec un portefeuille compatible avec WalletConnect.",
+  "qr.copy": "Copier le lien",
+  "qr.copied": "Lien copié",
+  "qr.alt": "Code QR de connexion au portefeuille",
+
+  "screen.confirm": "Confirmer dans {wallet}",
+  "screen.window": "Vérifiez la demande de connexion dans votre portefeuille.",
+  "screen.lookup":
+    "La demande n’apparaît pas\u202f? Regardez dans le menu des extensions du navigateur.",
+  "screen.passkey": "Utilisez votre clé d’accès dans la fenêtre {wallet}.",
+  "screen.preparing": "Un instant…",
+  "screen.open": "Ouvrir {wallet}",
+  "screen.get": "Obtenir {wallet}",
+
+  "error.refused": "Connexion non approuvée dans {wallet}.",
+  "error.pending": "{wallet} affiche encore une demande précédente. Répondez-y d’abord.",
+  "error.noAccount":
+    "{wallet} n’a donné aucun compte. Ouvrez le portefeuille et choisissez-en un pour ce site.",
+  "error.expired": "Ce code n’est plus valable.",
+  "error.unreachable":
+    "Vous êtes hors ligne, ou WalletConnect est injoignable. Rien n’a été envoyé.",
+  "error.blocked": "Votre navigateur a bloqué la fenêtre {wallet}.",
+  "error.unsupported": "{wallet} n’a aucun des réseaux de ce site.",
+  "error.notSetUp": "WalletConnect n’est pas configuré pour ce site.",
+  "error.noAnswer": "{wallet} n’a pas répondu.",
+  "error.unknown": "{wallet} n’a pas pu se connecter.",
+  "error.again": "Réessayer",
+  "error.newCode": "Nouveau code",
+  "error.details": "Message du portefeuille",
+
+  "intro.title": "Qu’est-ce qu’un portefeuille\u202f?",
+  "intro.what":
+    "Un portefeuille conserve vos clés. Il vous permet de vous connecter à des sites et d’approuver des paiements.",
+  "intro.passkey": "Utiliser une clé d’accès avec {wallet}",
+
+  "account.title": "Compte",
+  "account.copy": "Copier l’adresse",
+  "account.copied": "Adresse copiée",
+  "account.network": "Réseau",
+  "account.balance": "Solde",
+  "account.unread": "Indisponible",
+  "account.wallet": "Portefeuille",
+  "account.can": "Ce que {wallet} permet",
+  "account.atomic": "Une approbation pour plusieurs étapes",
+  "account.paymasterService": "Les sites peuvent payer les frais de réseau",
+  "account.auxiliaryFunds": "Peut utiliser vos fonds gardés ailleurs",
+  "account.several": "Pour utiliser un autre compte, choisissez-le dans {wallet}.",
+  "account.explorer": "Voir sur l’explorateur",
+  "account.change": "Changer de portefeuille",
+  "account.leave": "Se déconnecter",
+
+  "network.title": "Changer de réseau",
+  "network.current": "Actuel",
+  "network.test": "Réseau de test",
+  "network.unsupported": "Ce site ne prend pas en charge votre réseau actuel.",
+  "network.unnamed": "Réseau {network}",
+  "network.confirm": "Confirmez le changement de réseau dans {wallet}.",
+  "network.refused": "Le changement de réseau n’a pas été approuvé dans {wallet}.",
+  "network.cannot": "{wallet} ne peut pas passer sur ce réseau.",
+  "network.unknown": "{wallet} n’a pas changé de réseau.",
+  "network.other": "Choisir un autre réseau",
+
+  "request.sign": "Vérifiez le message dans {wallet}",
+  "request.send": "Vérifiez le paiement dans {wallet}",
+  "request.switch": "Confirmez le changement de réseau dans {wallet}",
+  "request.watch": "Confirmez le jeton dans {wallet}",
+  "request.phone": "Ouvrez {wallet} sur votre téléphone pour répondre.",
+
+  "status.connected": "Connexion établie avec {wallet}",
+  "status.disconnected": "Portefeuille déconnecté",
+  "status.network": "Le réseau est maintenant {network}",
+};

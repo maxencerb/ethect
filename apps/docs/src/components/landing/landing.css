@@ -1,5 +1,5 @@
 .landing-wrap {
-  width: var(--ethect-landing-width);
+  width: var(--site-landing-width);
   margin-inline: auto;
   color: var(--peak-ink);
   font: 1rem/1.62 var(--peak-sans);
@@ -94,7 +94,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .landing-wrap :is(.landing-primary, .landing-secondary, .landing-release) svg {
-    transition: transform 200ms var(--ethect-ease-out);
+    transition: transform 200ms var(--site-ease-out);
   }
   .landing-wrap :is(.landing-primary, .landing-secondary):hover svg {
     transform: translateX(3px);

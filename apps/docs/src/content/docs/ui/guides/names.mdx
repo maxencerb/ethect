@@ -1,0 +1,105 @@
+---
+title: Show a name and a picture
+description: The ENS name and the avatar of an account in the button, or the ones that your server has. Without them, the address and a landscape drawn from it.
+---
+
+The button shows the address of an account, and a landscape drawn from it. With one more option, it shows the ENS name
+and the avatar, or the name that your own server has.
+
+You need `wallet.ts` of [Add the button](/ui/guides/button/).
+
+## 1. Define
+
+`WalletUi.ens` reads both. Names are on mainnet, whichever network the wallet is on. In `wallet.ts`, `Button` takes the
+place of `WalletUi.element()`:
+
+```ts title="button.ts"
+import { Layer } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+import { WalletUi } from "@ethect/ui";
+
+export const Button = WalletUi.element({ profile: WalletUi.ens }).pipe(
+  Layer.provide(Ens.layer()),
+  Layer.provide(Transport.fromChains(mainnet)),
+);
+```
+
+`Transport.fromChains(mainnet)` takes the node that `Transport.chains` has for mainnet.
+
+## Run it
+
+Connect an account that has a name. The button shows the address at once, and the name as soon as it is found.
+
+## Variations
+
+**From your server.** `profile` is any function from an address to an Effect. Give what you have:
+
+```ts title="profile.ts"
+import { Effect, Schema } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import type { Address } from "@ethect/core";
+import { WalletUi } from "@ethect/ui";
+
+const User = Schema.Struct({ name: Schema.String, picture: Schema.String });
+
+const userOf = (address: Address.Address) =>
+  HttpClient.get(`/users/${address}`).pipe(
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(User)),
+  );
+
+export const Button = WalletUi.element({ profile: userOf });
+```
+
+**Your server first, then ENS.** Take the second when the first fails. `nameOf` is then the `profile` of step 1:
+
+```ts
+import { Effect } from "effect";
+import type { Address } from "@ethect/core";
+import { WalletUi } from "@ethect/ui";
+
+// Stands for the function above.
+declare const userOf: (
+  address: Address.Address,
+) => Effect.Effect<{ readonly name: string }, Error>;
+
+const nameOf = (address: Address.Address) =>
+  Effect.catch(userOf(address), () => WalletUi.ens(address));
+```
+
+**An app that has no mainnet.** The names have a node of their own. Provide it to `Ens.layer()` alone: the button shows
+the networks that it is given.
+
+```ts
+import { Layer } from "effect";
+import { Transport } from "@ethect/core";
+import { mainnet } from "@ethect/core/chains";
+import { Ens } from "@ethect/core/ens";
+import { WalletUi } from "@ethect/ui";
+
+const Names = Ens.layer().pipe(
+  Layer.provide(Transport.layer(mainnet.pipe(Transport.http()))),
+);
+
+const Button = WalletUi.element({ profile: WalletUi.ens }).pipe(
+  Layer.provide(Names),
+);
+```
+
+## When it fails
+
+A function that fails is as one that found nothing: the button shows the address.
+
+| You see | Why |
+| --- | --- |
+| the address of an account that has a name | the name does not point back to the account, or the node did not answer |
+| the landscape, with the name | the name has no avatar, or it did not load |
+
+A name is looked for once for each account, until the page is loaded again.
+
+## Next
+
+- [ENS lookup](/guides/ens-lookup/): names in the rest of your page
+- [`AddressAvatar`](/ui/address-avatar/): the same landscape in a list of yours
+- [Change the look](/ui/guides/look/)
