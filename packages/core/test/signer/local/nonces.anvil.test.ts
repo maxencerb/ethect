@@ -21,6 +21,7 @@ import { chain } from "../../harness/chains.ts";
 import * as Counting from "../../harness/counting.ts";
 import * as Leased from "../../harness/leased.ts";
 import { hurry } from "../../harness/hurry.ts";
+import { aLook } from "../../tx/kit.ts";
 import {
   Alice,
   alice,
@@ -422,9 +423,10 @@ anvil("pipelined nonces", (it) => {
    * A broadcast that refuses the transaction at `nonce`, the first time it
    * comes, once `after` others were accepted. Those at `held` and above wait
    * until another one was accepted at the nonce that was refused, and the
-   * refusal waits for the first of them.
+   * refusal waits for the first of them. None is over before so many are on
+   * their way `together`, and one more had the time to come.
    */
-  const refusingOnce = (nonce: number, { after = 0, held = Infinity } = {}) => {
+  const refusingOnce = (nonce: number, { after = 0, held = Infinity, together = 0 } = {}) => {
     let refused = false;
     let retaken = false;
     let waiting = held === Infinity;
@@ -436,6 +438,10 @@ anvil("pipelined nonces", (it) => {
       send: (raw) =>
         Effect.gen(function* () {
           const at = nonceOf(raw);
+          if (seen.most < together) {
+            yield* until(() => seen.most >= together);
+            yield* aLook;
+          }
           if (at === nonce && !refused) {
             refused = true;
             yield* until(() => seen.accepted >= after && waiting);
@@ -465,7 +471,7 @@ anvil("pipelined nonces", (it) => {
 
   it.effect("fifty sends, sixteen on their way at once, fifty nonces in a row", () =>
     Effect.gen(function* () {
-      const { broadcast, seen } = refusingOnce(-1);
+      const { broadcast, seen } = refusingOnce(-1, { together: 16 });
       const pendings = yield* Effect.forEach(
         Array.from({ length: 50 }, (_, index) => BigInt(index + 1)),
         (value) => sent(alice.address, [pay(bob.address, value)]),

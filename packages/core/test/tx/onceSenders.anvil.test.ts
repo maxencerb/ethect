@@ -28,6 +28,7 @@ import { type AnvilNode, TestBundler, TestSafe, TestWallet } from "../../src/tes
 import { Batching, deployed } from "../delegation/kit.ts";
 import { between, betweenNode, Mine, setup } from "../erc4337/kit.ts";
 import { hurriedAnvil } from "../harness/anvil.ts";
+import * as Chain from "../harness/chain.ts";
 import * as Safes from "../harness/safes.ts";
 import { alice, bob, carol, nobody, signerOf } from "../safe/owners.ts";
 import { aLook, eventually, quickly } from "./kit.ts";
@@ -366,6 +367,7 @@ hurriedAnvil("Tx.sendOnce, killed as its payment leaves", (it) => {
             assert.strictEqual(yield* next("receipts"), "receipts");
           }
           yield* others ?? Effect.void;
+          yield* Chain.allMined;
           assert.strictEqual(yield* paid, 7n);
           const last = moment === "before" || others ? "receipts" : said;
           assert.strictEqual(yield* next(last), last);
