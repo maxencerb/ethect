@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { type Hash, type Hex } from "../../src/index.ts";
-import { Anvil, Eth } from "../../src/rpc.ts";
+import { Anvil, Eth, Txpool } from "../../src/rpc.ts";
 
 /**
  * Sends 1 wei between the first two dev accounts and returns the receipt.
@@ -19,6 +19,11 @@ export const mined = (hash: Hash.Hash) =>
     Effect.repeat({ until: (receipt) => receipt !== null }),
     Effect.map((receipt) => receipt!),
   );
+
+/** Waits until all that was sent is in a block: anvil answers the one who sends it before that. */
+export const allMined = Effect.asVoid(
+  Effect.repeat(Txpool.status(), { until: ({ pending }) => pending === 0 }),
+);
 
 /** Mines `blocks` blocks, one by default. */
 export const mine = (blocks = 1) => Anvil.mine(blocks);

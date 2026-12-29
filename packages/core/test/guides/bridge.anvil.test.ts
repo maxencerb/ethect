@@ -29,6 +29,7 @@ import {
   statusOf,
 } from "../op-stack/kit.ts";
 import { type Request, through } from "../op-stack/requests.ts";
+import * as Chain from "../harness/chain.ts";
 import { programs } from "../harness/page.ts";
 
 // The files of `guides/bridge`, taken from the page, over the real contracts of Ethereum. The days go
@@ -257,7 +258,7 @@ recorded(
 
 /**
  * Runs of `next` that die one request later each, until one ends. A program that starts again has a
- * signer that remembers nothing.
+ * signer that remembers nothing, and finds in a block what the one before sent.
  */
 const dying = Effect.gen(function* () {
   let sent = 0;
@@ -273,6 +274,7 @@ const dying = Effect.gen(function* () {
       Effect.provide(Layer.fresh(as(alice))),
     );
     const exit = yield* Effect.exit(visit);
+    yield* Chain.allMined.pipe(Transport.on(mainnet));
     if (Exit.isSuccess(exit)) return { status: exit.value, deaths: last - 1, sent };
     assert(Cause.hasInterruptsOnly(exit.cause), String(exit.cause));
   }
