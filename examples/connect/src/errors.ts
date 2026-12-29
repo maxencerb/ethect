@@ -14,7 +14,7 @@ export type Failure =
 export const inWords = (error: Failure): string => {
   switch (error._tag) {
     case "SignerRejected":
-      return "You refused in your wallet";
+      return "You said no, and nothing was done";
     case "SignerError":
       switch (Option.getOrUndefined(WalletConnect.reasonOf(error))?._tag) {
         case "NoAnswer":

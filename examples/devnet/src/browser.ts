@@ -21,8 +21,9 @@ import * as Wallets from "./wallets.ts";
  */
 export const expect = baseExpect.configure({ timeout: 60_000 });
 
-/** The node of a page under test. */
+/** The node of a page under test, and the one of the chain beside it. */
 const NODE = "http://127.0.0.1:8545/";
+const BESIDE = "http://127.0.0.1:9545/";
 
 /** Runs in a page before the app does: its clock, and the timers it starts, go `speed` times faster. */
 const clock = (first: number) => {
@@ -74,7 +75,11 @@ const build = async (config: InlineConfig): Promise<ReadonlyMap<string, string>>
     ...config,
     mode: "test",
     logLevel: "error",
-    define: { "import.meta.env.VITE_RPC_URL": JSON.stringify(NODE) }, // the test says where it goes
+    // the test says where they go
+    define: {
+      "import.meta.env.VITE_RPC_URL": JSON.stringify(NODE),
+      "import.meta.env.VITE_BESIDE_RPC_URL": JSON.stringify(BESIDE),
+    },
     build: { write: false, minify: false, reportCompressedSize: false, modulePreload: false },
   });
   const { output } = built as Extract<typeof built, { output: unknown }>;
@@ -127,6 +132,8 @@ export const serve = (config: InlineConfig & { readonly root: string }): Promise
       ...config,
       mode: "test",
       logLevel: "error",
+      // Two workers that fill the same one at once take it from each other, and from an open `vp dev`.
+      cacheDir: `node_modules/.vite/test-${process.env["VITEST_POOL_ID"]}`,
       server: { port: 0, host: "127.0.0.1", hmr: false, watch: null, preTransformRequests: false },
       optimizeDeps: { noDiscovery: true, include: [] },
       plugins: [serving(await build(config))],
@@ -141,8 +148,8 @@ export const serve = (config: InlineConfig & { readonly root: string }): Promise
 
 /**
  * `test` for the page of a folder: `test("shows …", async ({ page }) => { … })`. Each test has a
- * browser profile of its own, and fails on an error that nothing caught in the page. The test opens
- * the page itself: `page.goto("/")`.
+ * browser profile of its own, and fails on an error that nothing caught in the page, or on what the
+ * policy of the page refused. The test opens the page itself: `page.goto("/")`.
  */
 export const pageTest = (root: string) =>
   base
@@ -153,12 +160,15 @@ export const pageTest = (root: string) =>
     .extend("browser", { scope: "file" }, ({}) => (chrome ??= chromium.launch()))
     .extend("page", async ({ server, browser }, { onCleanup }): Promise<Page> => {
       const context = await newContext(browser, { baseURL: server });
-      const uncaught: Array<Error> = [];
+      const wrong: Array<Error | string> = [];
       onCleanup(async () => {
         await context.close();
-        baseExpect(uncaught, "errors nothing caught in the page").toEqual([]);
+        baseExpect(wrong, "errors nothing caught, and what the policy refused").toEqual([]);
       });
-      context.on("weberror", (error) => uncaught.push(error.error()));
+      context.on("weberror", (error) => wrong.push(error.error()));
+      context.on("console", (message) => {
+        if (message.text().includes("Content Security Policy")) wrong.push(message.text());
+      });
       // Playwright answers the preflight of a page itself. Most nodes allow no such header.
       await context.route(
         (url) => url.origin !== new URL(server).origin,
@@ -175,8 +185,11 @@ export type Node = "up" | "down" | "busy" | "silent";
 
 class TestWallets extends Context.Service<TestWallets, Wallets.Made>()("examples/TestWallets") {}
 
-const services = <E>(options: Devnet.Options<E>) =>
-  Layer.effect(TestWallets, Wallets.make).pipe(Layer.provideMerge(Devnet.layer(options)));
+/** What the devnet of an app has. */
+export interface AppOptions<E = never> extends Devnet.Options<E>, Wallets.Options {}
+
+const services = <E>(options: AppOptions<E>) =>
+  Layer.effect(TestWallets, Wallets.make(options)).pipe(Layer.provideMerge(Devnet.layer(options)));
 
 /** The app in a browser, on a chain of its own. */
 export interface App {
@@ -192,7 +205,7 @@ export interface App {
   /** Answers the wallet that asks: waits for its window, then clicks. */
   readonly approve: () => Promise<void>;
   readonly reject: () => Promise<void>;
-  /** From now on the node answers, refuses the connection, answers 429, or never answers. */
+  /** From now on the nodes answer, refuse the connection, answer 429, or never answer. */
   readonly node: (state: Node) => void;
   /** From now on, time goes this many times faster in the page. */
   readonly faster: (times: number) => Promise<void>;
@@ -202,7 +215,7 @@ export interface App {
  * `test` for an app on the devnet: `test("wraps", async ({ app }) => { … })`. Each test has its own
  * chain and its own wallets, and starts on the page.
  */
-export const appTest = <E = never>(root: string, options: Devnet.Options<E> = {}) =>
+export const appTest = <E = never>(root: string, options: AppOptions<E> = {}) =>
   pageTest(root).extend("app", async ({ page }, { onCleanup }): Promise<App> => {
     const runtime = ManagedRuntime.make(services(options));
     onCleanup(() => runtime.dispose());
@@ -216,13 +229,17 @@ export const appTest = <E = never>(root: string, options: Devnet.Options<E> = {}
 
     const { httpUrl } = await runtime.runPromise(AnvilNode.AnvilNode);
     let state: Node = "up";
-    await context.route(`${NODE}**`, (route: Route) => {
-      if ("traceparent" in route.request().headers()) return route.fallback();
-      if (state === "down") return route.abort("connectionrefused");
-      if (state === "busy") return route.fulfill({ status: 429, body: "Too many requests" });
-      if (state === "silent") return; // until the page goes
-      return route.continue({ url: httpUrl });
-    });
+    const nodes = new Map([[NODE, httpUrl]]);
+    if (made.besideUrl !== undefined) nodes.set(BESIDE, made.besideUrl);
+    for (const [address, url] of nodes) {
+      await context.route(`${address}**`, (route: Route) => {
+        if ("traceparent" in route.request().headers()) return route.fallback();
+        if (state === "down") return route.abort("connectionrefused");
+        if (state === "busy") return route.fulfill({ status: 429, body: "Too many requests" });
+        if (state === "silent") return; // until the page goes
+        return route.continue({ url });
+      });
+    }
 
     /** Every hash the node told the page, that of each block with them. */
     const heard = new Set<string>();

@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Connect an extension, a phone, a passkey or a Safe with one button, and see what a page does with it."
+    />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <script>
+      // Until the script of the page has run, a press would be lost: the last one on a button is made
+      // again once the page answers, as `src/client.ts` says.
+      {
+        let button;
+        const keep = ({ target }) => (button = target.closest("button") ?? button);
+        const press = () => {
+          removeEventListener("click", keep, true);
+          button?.click();
+        };
+        addEventListener("click", keep, true);
+        addEventListener("hydrated", press, { once: true });
+      }
+    </script>
+    <script type="module" src="/src/client.ts"></script>
+  </head>
+  <body>
+    <noscript>
+      <p>Connecting a wallet takes JavaScript. You can read the page without it.</p>
+    </noscript>
+    <div id="app"><!--app-html--></div>
+  </body>
+</html>

@@ -1,8 +1,9 @@
 import { type Context, Effect, Layer, Option, Schedule, Schema, Stream } from "effect";
 import { Command, Component, Subscription, UiSchema, Validation } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html } from "effect/ui/html";
 import { Button, Field, fieldValidationProps, Form, Input } from "effect/ui/kit";
-import { Address, Connection, Tx, Wallets } from "@ethect/core";
+import { Address, Tx } from "@ethect/core";
+import { WalletButton } from "@ethect/ui";
 import { balances, check, dollars, inWords, Payment, settle, sign, Typed } from "./usdc.ts";
 
 /** The payment, as the person types it. */
@@ -18,16 +19,11 @@ const PaymentForm = Validation.make({
 });
 const empty = PaymentForm.init({ to: "", amount: "" });
 
-/** What happened. The person, the wallets, the chain and the commands below all say it so. */
+/** What happened. The person, the wallet button, the chain and the commands below all say it so. */
 export const PayMessage = UiSchema.TaggedEnum({
-  FoundWallets: { wallets: Schema.Array(Wallets.Info) },
   ChangedAccount: { account: Schema.NullOr(Address.schema) },
   ReadBalance: { balance: Schema.BigInt },
   LostNetwork: {},
-  ClickedWallet: { id: Schema.String },
-  ClickedDisconnect: {},
-  SucceededConnect: {},
-  FailedConnect: { reason: Schema.String },
   UpdatedField: { name: Schema.Literals(["to", "amount"]), value: Schema.String },
   SubmittedForm: {},
   SucceededCheck: { payment: Payment },
@@ -44,30 +40,6 @@ const using = <Args, A, R>(body: (args: Args) => Effect.Effect<A, never, R>) =>
 
 const failed = (error: Parameters<typeof inWords>[0]) =>
   PayMessage.FailedPayment({ reason: inWords(error) });
-
-export class Connect extends Command.Service<Connect>()("pay/Connect", {
-  args: { id: Schema.String },
-  success: PayMessage,
-  mode: "switch", // another click asks another wallet, and closes the window of this one
-}) {
-  static readonly layer = this.toLayer(
-    using(({ id }) =>
-      Effect.gen(function* () {
-        const wallet = yield* Wallets.find(id);
-        if (Option.isSome(wallet)) yield* Connection.connect(wallet.value);
-      }).pipe(
-        Effect.match({
-          onSuccess: () => PayMessage.SucceededConnect(),
-          onFailure: (error) => PayMessage.FailedConnect({ reason: inWords(error) }),
-        }),
-      ),
-    ),
-  );
-}
-
-export class Disconnect extends Command.Service<Disconnect>()("pay/Disconnect", {}) {
-  static readonly layer = this.toLayer(using(() => Connection.disconnect));
-}
 
 // A payment is three commands. Each ends with a message, and `update` runs the next one.
 export class CheckPayment extends Command.Service<CheckPayment>()("pay/CheckPayment", {
@@ -115,7 +87,7 @@ export class SettlePayment extends Command.Service<SettlePayment>()("pay/SettleP
 /** The steps of a payment, and what the page says at each. */
 const STEPS = [
   { name: "Check", says: "Checking the payment…" },
-  { name: "Sign", says: "Confirm in your wallet…" },
+  { name: "Sign", says: "" }, // the wallet button says where to look
   { name: "Settle", says: "Sent. Waiting for its block…" },
 ];
 
@@ -140,14 +112,24 @@ const at = (done: number) => (last: Progress | null) => last && { ...last, done 
 const says = ({ payment: { amount, to }, done, problem }: Progress) =>
   problem ?? STEPS[done]?.says ?? `Paid ${dollars(amount)} to ${inShort(to)}`;
 
-/** The button that was pressed is gone after it: the focus goes to the title, never to nothing. */
-const Title = Html.ref("Pay.title", "h1");
-const focusTitle = HtmlCommand.focus(Title, () => Component.noop);
+/** The colours of `style.css`, for the wallet button and what it opens. */
+const theme = {
+  accent: "var(--accent)",
+  onAccent: "var(--on-accent)",
+  surface: "var(--card)",
+  surfaceRaised: "var(--page)",
+  text: "var(--text)",
+  textQuiet: "var(--quiet)",
+  line: "var(--line)",
+  danger: "var(--wrong)",
+  focus: "var(--accent)",
+  radius: "16px",
+  buttonRadius: "10px",
+};
 
 export const PayNoDeps = Html.component({
   name: "Pay",
   model: Schema.Struct({
-    wallets: Schema.Array(Wallets.Info),
     account: Schema.NullOr(Address.schema),
     /** `null` until the node answered. */
     balance: Schema.NullOr(Schema.BigInt),
@@ -155,38 +137,19 @@ export const PayNoDeps = Html.component({
     form: PaymentForm.State,
     /** The payment on its way, or the last one. */
     progress: Schema.NullOr(Progress),
-    notice: Schema.NullOr(Schema.String),
   }),
   message: PayMessage,
 }).make({
   init: () => ({
-    wallets: [],
     account: null,
     balance: null,
     isOffline: false,
     form: empty,
     progress: null,
-    notice: null,
   }),
 
-  // Each runs while it is listed. A connected account is followed until it is another one.
+  // It runs while it is listed: a connected account is followed until it is another one.
   subscriptions: ({ model: { account } }) => [
-    Subscription.make(
-      "wallets",
-      // A message holds data, and a wallet is functions: `info` is what a page shows of one.
-      Wallets.changes.pipe(
-        Stream.map((wallets) => PayMessage.FoundWallets({ wallets: wallets.map(Wallets.info) })),
-      ),
-    ),
-    Subscription.make(
-      "account",
-      Connection.changes.pipe(
-        // At a visit, the account of the last one is there before its wallet answers.
-        Stream.map((state) => ("accounts" in state ? (state.accounts[0] ?? null) : null)),
-        Stream.changes, // a wallet that changes chain keeps its account
-        Stream.map((account) => PayMessage.ChangedAccount({ account })),
-      ),
-    ),
     account &&
       Subscription.make("balance", account, () =>
         balances(account).pipe(
@@ -198,15 +161,12 @@ export const PayNoDeps = Html.component({
   ],
 
   update: {
-    FoundWallets: ($, { wallets }) => $.evolve({ wallets }),
-    ChangedAccount: ($, { account }) => $.evolve({ account, balance: null, isOffline: false }),
+    ChangedAccount: ($, { account }) =>
+      account === $.model.account
+        ? $.model // the wallet shares one more account, and this one keeps its balance
+        : $.evolve({ account, balance: null, isOffline: false }),
     ReadBalance: ($, { balance }) => $.evolve({ balance, isOffline: false }),
     LostNetwork: ($) => $.evolve({ isOffline: true }),
-
-    ClickedWallet: ($, { id }) => $.evolve({ notice: null }).run(Connect.make({ id })),
-    SucceededConnect: ($) => $.run(focusTitle),
-    FailedConnect: ($, { reason }) => $.evolve({ notice: reason }),
-    ClickedDisconnect: ($) => $.run(Disconnect.make(), focusTitle),
 
     UpdatedField: ($, { name, value }) => $.evolve({ form: PaymentForm.change(name, value) }),
     SubmittedForm: ($) => {
@@ -233,7 +193,7 @@ export const PayNoDeps = Html.component({
       $.evolve({ progress: (last) => last && { ...last, problem: reason } }),
   },
 
-  view: (h, { wallets, account, balance, isOffline, form, progress, notice }) => {
+  view: (h, { account, balance, isOffline, form, progress }) => {
     const { fields } = PaymentForm.validate(form);
     const isBusy = isOnItsWay(progress);
 
@@ -257,28 +217,19 @@ export const PayNoDeps = Html.component({
 
     return h.main(
       h.header(
-        h.h1.ref(Title).attr("tabindex", "-1").children("Pay in USDC"),
-        account !== null &&
-          h.div
-            .class("account")
-            .children(
-              h.span.attr("title", Address.checksum(account)).children(inShort(account)),
-              Button(h, { onPress: PayMessage.ClickedDisconnect() }).children("Disconnect"),
-            ),
+        h.h1("Pay in USDC"),
+        WalletButton(h, {
+          props: { theme },
+          onEmit: {
+            Connected: ({ accounts }) => PayMessage.ChangedAccount({ account: accounts[0] }),
+            Disconnected: () => PayMessage.ChangedAccount({ account: null }),
+            SwitchedNetwork: () => undefined, // a payment brings the wallet back
+          },
+        }),
       ),
 
       account === null
-        ? h.section
-            .class("wallets")
-            .attr("aria-label", "Wallets")
-            .children(
-              h.p(wallets.length > 0 ? "Pick a wallet" : "This browser has no wallet yet"),
-              wallets.map(({ id, name, icon }) =>
-                Button(h, { onPress: PayMessage.ClickedWallet({ id }) })
-                  .key(id)
-                  .children(icon !== undefined && h.img.attrs({ src: icon, alt: "" }), name),
-              ),
-            )
+        ? h.p("Connect a wallet to pay somebody.")
         : Form(h, {
             onEmit: () => PayMessage.SubmittedForm(),
             view: (parts) =>
@@ -313,22 +264,12 @@ export const PayNoDeps = Html.component({
         .attr("role", "status")
         .class(progress?.problem != null && "problem")
         .children(progress && says(progress)),
-      h.p
-        .attr("role", "alert")
-        .children(notice ?? (isOffline ? "The network does not answer. Trying again…" : null)),
+      h.p.attr("role", "alert").children(isOffline && "The network does not answer. Trying again…"),
     );
   },
 });
 
-/** The page. What is left to provide is a chain, the wallets and a signer. */
+/** The page. What is left to provide is a chain, a signer, and what the wallet button needs. */
 export const Pay = PayNoDeps.pipe(
-  Component.provide(
-    Layer.mergeAll(
-      Connect.layer,
-      Disconnect.layer,
-      CheckPayment.layer,
-      SignPayment.layer,
-      SettlePayment.layer,
-    ),
-  ),
+  Component.provide(Layer.mergeAll(CheckPayment.layer, SignPayment.layer, SettlePayment.layer)),
 );

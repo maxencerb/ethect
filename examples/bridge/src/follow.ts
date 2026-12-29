@@ -202,7 +202,6 @@ export const advance = (
   { id }: Transfer,
   withdrawal: Withdrawal.Withdrawal,
   account: Address.Address,
-  say: (text: string) => void,
 ) =>
   Effect.gen(function* () {
     // Asked again: the page may have been open since yesterday.
@@ -210,9 +209,7 @@ export const advance = (
     if (status._tag === "Finalized") return "Somebody has finished this withdrawal already";
     const call = yield* due(withdrawal, status);
     if (call === undefined || !(status._tag in STEPS)) return "There is nothing to sign yet";
-    say(`Your wallet goes to ${ethereum.name}…`);
     yield* bring(ethereum);
-    say("Confirm in your wallet");
     const pending = yield* Tx.submit(call, { from: account });
     const step = STEPS[status._tag as keyof typeof STEPS];
     update(id, (kept) => ({ ...kept, next: { withdrawal: withdrawal.hash, step, pending } }));
@@ -220,15 +217,8 @@ export const advance = (
   }).pipe(Transport.on(ethereum));
 
 /** Asks a chain again for a token that did not come out there. Anyone can. */
-export const redeliver = (
-  { call, fields }: Deposit.Retry,
-  chain: Chain.Chain,
-  say: (text: string) => void,
-) =>
+export const redeliver = ({ call, fields }: Deposit.Retry, chain: Chain.Chain) =>
   Effect.gen(function* () {
     yield* bring(chain);
-    say("Confirm in your wallet");
-    const pending = yield* Tx.submit(call, { fields });
-    say(`Asking ${chain.name} again…`);
-    yield* Tx.wait(pending);
+    yield* Tx.wait(yield* Tx.submit(call, { fields }));
   }).pipe(Transport.on(chain));

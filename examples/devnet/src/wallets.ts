@@ -1,7 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Deferred, Effect, Fiber, type Scope, Stream, SubscriptionRef } from "effect";
-import { TestSigner, TestWallet } from "@ethect/core/testing";
+import { NodeServices } from "@effect/platform-node";
+import { Deferred, Effect, Fiber, Layer, type Scope, Stream, SubscriptionRef } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Chain, Transport } from "@ethect/core";
+import { anvil } from "@ethect/core/chains";
+import { AnvilNode, TestSigner, TestWallet } from "@ethect/core/testing";
+import * as Local from "./local.ts";
 
 /** What the page is told of a wallet. */
 export interface Announced {
@@ -57,9 +62,29 @@ export const makeWith = Effect.fnUntraced(function* <R>(
   };
   return { wallets, windows };
 });
-/** The same, on the one chain of the devnet. */
-export const make = makeWith(TestWallet.make);
-export type Made = Effect.Success<typeof make>;
+
+export interface Options {
+  /** The id of a second chain, with nothing on it: the wallets go from one to the other. */
+  readonly beside?: number | undefined;
+}
+
+/** The same, on the chain of the devnet, and on the one beside it: `besideUrl` is its node. */
+export const make = Effect.fnUntraced(function* ({ beside }: Options = {}) {
+  if (beside === undefined) return yield* makeWith(TestWallet.make);
+  const chain = Chain.make({ ...anvil, id: beside });
+  const { httpUrl } = yield* AnvilNode.AnvilNode;
+  const { httpUrl: besideUrl } = yield* Local.start(chain).pipe(Effect.provide(NodeServices.layer));
+  // The wallets ask these nodes for as long as the scope is open.
+  const nodes = yield* Transport.chains([
+    anvil.pipe(Transport.http(httpUrl)),
+    chain.pipe(Transport.http(besideUrl)),
+  ]).pipe(Layer.provide(FetchHttpClient.layer), Layer.build);
+  const made = yield* makeWith((options) =>
+    TestWallet.onChains({ ...options, chains: [anvil.id, beside] }),
+  ).pipe(Effect.provideContext(nodes));
+  return { ...made, besideUrl };
+});
+export type Made = Effect.Success<ReturnType<typeof makeWith>> & { readonly besideUrl?: string };
 export type Wallets = Made["wallets"];
 
 const names = { batching: "Batching Wallet", plain: "Plain Wallet" };

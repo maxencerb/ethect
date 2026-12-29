@@ -20,7 +20,7 @@ export const safes = (): Plugin => {
   let site = "";
   return {
     name: "safes",
-    apply: "serve",
+    apply: (_, { command, isPreview }) => command === "serve" && !isPreview,
     config: async ({ define }, { mode }) => {
       if (mode === "test") return; // each test has Safes of its own
       runtime = ManagedRuntime.make(layerOf(JSON.parse(define!["import.meta.env.VITE_RPC_URL"])));

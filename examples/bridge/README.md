@@ -2,7 +2,7 @@
 
 Ether and tokens from Ethereum to Base, and back. A withdrawal takes a week and three transactions
 on two chains: the page says what comes next, when, what it costs and on which chain. React, with no
-other library than ethect and Effect.
+other library than ethect and Effect. The wallet is one tag, `<ethect-wallet>`.
 
 ```sh
 vp install
@@ -19,7 +19,8 @@ No network is needed. Five buttons at the bottom of the page do what a week does
 | Refuse the claims               | what Ethereum was told of the L2 is refused: a proof has to be made again |
 | Pause, or open again            | the bridge lets nothing out, as its guardian can decide                   |
 
-`Plain Wallet` does not know the L2: the page has it added.
+`Plain Wallet` does not know the L2: the page has it added. Once a wallet is connected, a button says on
+which of the two chains it is, and takes it to the other.
 
 ## What to look at
 
@@ -29,7 +30,8 @@ No network is needed. Five buttons at the bottom of the page do what a week does
 | [`src/bridge.ts`](src/bridge.ts)       | what a transfer costs, why it does not go, and its signatures on the right chain          |
 | [`src/find.ts`](src/find.ts)           | a transfer found again on any device, from the hash of its first transaction              |
 | [`src/transfers.ts`](src/transfers.ts) | what is kept in the browser, shared by its tabs                                           |
-| [`src/ethect.ts`](src/ethect.ts)       | two chains in one setup                                                                   |
+| [`src/ethect.ts`](src/ethect.ts)       | two chains and the wallet button in one setup                                             |
+| [`src/App.tsx`](src/App.tsx)           | the tag, whose events give the page its account                                           |
 | [`src/errors.ts`](src/errors.ts)       | each failure, in words                                                                    |
 | [`dev/`](dev)                          | the two chains, what carries things between them, and the clock. No app needs it          |
 

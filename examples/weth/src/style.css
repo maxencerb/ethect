@@ -8,41 +8,33 @@
   display: none !important;
 }
 body {
-  margin: 0;
-  display: grid;
-  place-items: start center;
+  max-width: 26rem;
+  margin: 0 auto;
   padding: 10vh 1rem;
-}
-main {
-  width: min(26rem, 100%);
-  display: grid;
-  gap: 1rem;
 }
 header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 48px; /* of the button, that the script draws: nothing moves when it comes */
+  margin-bottom: 1rem;
+}
+main {
+  display: grid;
+  gap: 1rem;
 }
 h1 {
   margin: 0;
   font-size: 1.4rem;
 }
-#account,
 #network,
 #status {
   margin: 0;
   font-size: 0.9rem;
   opacity: 0.8;
   overflow-wrap: anywhere;
-}
-#wallets {
-  display: grid;
-  gap: 0.5rem;
-}
-#wallets img {
-  width: 1.25rem;
-  height: 1.25rem;
 }
 #form,
 fieldset {
@@ -77,10 +69,6 @@ button {
   border-radius: 8px;
 }
 button {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: center;
   cursor: pointer;
 }
 button:disabled {

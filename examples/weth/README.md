@@ -1,7 +1,7 @@
 # weth
 
 Wrap ether, unwrap it, and see both balances follow the chain. The smallest app: one page, in
-TypeScript, with no framework.
+TypeScript, with no framework. The wallet is one tag in its HTML, `<ethect-wallet>`.
 
 ```sh
 vp install
@@ -16,9 +16,9 @@ that hold 10,000 ether each. Nothing you do there leaves your machine.
 
 | File                             | Shows                                                                                       |
 | -------------------------------- | ------------------------------------------------------------------------------------------- |
-| [`src/ethect.ts`](src/ethect.ts) | the whole setup: a chain and its node, the wallets, the signer                              |
+| [`src/ethect.ts`](src/ethect.ts) | the whole setup: a chain and its node, the wallets, the signer, the button                  |
 | [`src/weth.ts`](src/weth.ts)     | a contract from two signatures, balances at each block, a transaction followed to its block |
-| [`src/main.ts`](src/main.ts)     | the page: a list of wallets, a form, and each failure in words                              |
+| [`src/main.ts`](src/main.ts)     | the page: a form, and each failure in words                                                 |
 
 ## What it leaves out
 

@@ -30,8 +30,7 @@ main {
   display: grid;
   gap: 1.25rem;
 }
-header,
-.account {
+header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -42,25 +41,13 @@ h1 {
   font-size: 1.375rem;
   letter-spacing: -0.01em;
 }
-.account {
-  color: var(--quiet);
-  font-size: 0.875rem;
-}
-main form,
-.wallets {
+main form {
   display: grid;
   gap: 1.25rem;
   padding: 1.5rem;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--card);
-}
-.wallets {
-  gap: 0.625rem;
-}
-.wallets p {
-  margin-bottom: 0.25rem;
-  color: var(--quiet);
 }
 .balance span {
   display: block;
@@ -106,14 +93,7 @@ input[aria-invalid="true"] {
   outline-offset: 2px;
 }
 button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.625rem;
   cursor: pointer;
-}
-button:hover {
-  border-color: var(--quiet);
 }
 button[type="submit"] {
   border-color: transparent;
@@ -124,19 +104,6 @@ button[type="submit"] {
 button[data-disabled] {
   opacity: 0.55;
   cursor: default;
-}
-.account button {
-  min-height: 2.25rem;
-  padding: 0.25rem 0.75rem;
-  color: var(--text);
-}
-.wallets button {
-  justify-content: start;
-}
-.wallets img {
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 6px;
 }
 .field p,
 .problem,

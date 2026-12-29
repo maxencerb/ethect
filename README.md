@@ -218,7 +218,7 @@ Fourteen [apps](examples) to run on a local chain, and to copy to start your own
 - [`pay`](examples/pay): pay somebody in USDC, in a page made with `effect/ui`
 - [`morpho-deposit`](examples/morpho-deposit): deposit in a vault of Morpho, in React
 - [`swap`](examples/swap): swap tokens on Uniswap, in React
-- [`connect`](examples/connect): connect every kind of wallet, in React
+- [`connect`](examples/connect): connect every kind of wallet with one button, in React
 - [`bridge`](examples/bridge): move ether and tokens to an L2 and back, in React
 - [`sign-in`](examples/sign-in): sign in with a wallet, with its server
 - [`treasury`](examples/treasury): pay a list of people from a Safe, in React
@@ -229,6 +229,10 @@ Fourteen [apps](examples) to run on a local chain, and to copy to start your own
 - [`keeper`](examples/keeper): a bot that liquidates positions of a Morpho market
 - [`script`](examples/script): a payroll paid from the terminal, in one transaction
 
+`weth`, `pay`, `connect` and `bridge` have the wallet button of [`@ethect/ui`](packages/ui).
+[connect.ethect.dev](https://connect.ethect.dev) is that button online, with every kind of wallet. Its source is
+in [`apps/app`](apps/app).
+
 ## Packages
 
 | Package                                           | What it is                                                                                                                                      |
@@ -237,6 +241,7 @@ Fourteen [apps](examples) to run on a local chain, and to copy to start your own
 | [`@ethect/walletconnect`](packages/walletconnect) | WalletConnect, with no SDK: the wallet of a phone for `@ethect/core`, with a code to scan, and a wallet that WalletConnect apps can connect to  |
 | [`@ethect/ui`](packages/ui)                       | A wallet button for any page, a web component on `@ethect/core`: pick a wallet, see the account, switch network. No configuration of its own    |
 | [`apps/docs`](apps/docs)                          | The documentation site. Its README says how pages are written and checked                                                                       |
+| [`apps/app`](apps/app)                            | The page at [connect.ethect.dev](https://connect.ethect.dev): one button for every kind of wallet, made with `effect/ui` and drawn on a server  |
 | [`examples`](examples)                            | The apps above, and the local chain they run on                                                                                                 |
 | [`packages/type-tests`](packages/type-tests)      | Fixtures that use the built packages as an application does, checked under three type checkers                                                  |
 
@@ -252,7 +257,7 @@ vp run --filter './packages/*' test   # the packages' tests: anvil and recorded 
 vp run test:night                     # the core's again, with all the generated cases that run at night
 vp run -r build                       # build every package, then the documentation site
 vp run ready                          # all of the above, then the type checkers and the documentation's gates
-vp run examples                       # the example apps and the wallet button, in a browser
+vp run examples                       # the example apps, the wallet button and the live page, in a browser
 vp run examples:night                 # the same with the tests that run at night
 vp run dev                            # serve the documentation site
 ```

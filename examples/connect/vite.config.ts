@@ -1,7 +1,7 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite-plus";
+import { standIns } from "@ethect/examples-devnet/stand-ins/vite";
 import { devnet } from "@ethect/examples-devnet/vite";
-import { standIns } from "./stand-ins/vite.ts";
 
 export default defineConfig({
   plugins: [react(), devnet(), standIns()],

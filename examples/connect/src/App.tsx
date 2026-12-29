@@ -1,61 +1,64 @@
+import "@ethect/ui/react"; // the type of the tag
 import { Effect } from "effect";
-import { useState } from "react";
-import { Connection, Wallets } from "@ethect/core";
-import { Account } from "./Account.tsx";
-import { inWords } from "./errors.ts";
-import { run } from "./ethect.ts";
-import { useStream } from "./hooks.ts";
-import { Picker } from "./Picker.tsx";
+import { type FormEvent, useState } from "react";
+import { Address, Amount, Signer, Tx } from "@ethect/core";
+import { SafeApp } from "@ethect/core/safe";
+import { WalletUi } from "@ethect/ui";
+import { type Failure, inWords } from "./errors.ts";
+import { run, type Services } from "./ethect.ts";
 
-const remembered = Connection.fromCookie(document.cookie);
-
+/** The button, one signature and one payment. They are the same for every wallet. */
 export function App() {
-  const connection = useStream<Connection.State>(Connection.changes, remembered);
-  const wallets = useStream(Wallets.changes, []);
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState("");
-  // While another wallet is asked, the page goes on showing the account there is.
-  const shown = connection._tag === "Connecting" ? connection.replaces : connection;
+  const [status, setStatus] = useState("");
+  const [asking, setAsking] = useState(false);
 
-  const connect = (wallet: Wallets.Wallet) => {
-    setError("");
+  /** One thing at a time: `asking` while the wallet has to be looked at. */
+  const act = (action: Effect.Effect<string, Failure, Services>) => {
+    setAsking(true);
+    setStatus("");
     run(
-      Effect.match(Connection.connect(wallet), {
-        onSuccess: () => setOpen(false),
-        onFailure: (error) => setError(inWords(error)),
-      }),
+      Effect.match(action, { onSuccess: setStatus, onFailure: (e) => setStatus(inWords(e)) }).pipe(
+        Effect.ensuring(Effect.sync(() => setAsking(false))),
+      ),
     );
+  };
+  const sign = Effect.gen(function* () {
+    yield* WalletUi.connect; // with nobody connected, the list opens first
+    return `Signed: ${yield* Signer.signMessage("Hello")}`;
+  });
+  const pay = (to: string, amount: string) =>
+    Effect.gen(function* () {
+      const payment = { to: yield* Address.make(to), value: yield* Amount.parse(amount, 18) };
+      const { wallet } = yield* WalletUi.connect;
+      const pending = yield* Tx.submit(payment);
+      setAsking(false);
+      setStatus(wallet === SafeApp.id ? "Waiting for the owners of the Safe…" : "Sent…");
+      yield* Tx.wait(pending);
+      return `Paid ${amount} ether`;
+    });
+  const onPay = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    act(pay(form.get("to") as string, form.get("amount") as string));
   };
 
   return (
-    <main>
-      <h1>Every kind of wallet</h1>
-      {shown?._tag === "Connected" ? (
-        <Account
-          key={shown.accounts[0]}
-          connection={shown}
-          wallets={wallets}
-          onChange={() => setOpen(true)}
-        />
-      ) : shown?._tag === "Reconnecting" || (connection._tag === "Connecting" && !open) ? (
-        <p>Connecting…</p>
-      ) : (
-        <button onClick={() => setOpen(true)}>Connect a wallet</button>
-      )}
-      {open && (
-        <Picker
-          wallets={wallets}
-          asked={connection._tag === "Connecting" ? connection.wallet : undefined}
-          error={error}
-          onPick={connect}
-          onCancel={() => run(Connection.cancel)}
-          onClose={() => {
-            run(Connection.cancel);
-            setError("");
-            setOpen(false);
-          }}
-        />
-      )}
-    </main>
+    <>
+      <header>
+        <h1>Every kind of wallet</h1>
+        <ethect-wallet />
+      </header>
+      <main>
+        <button disabled={asking} onClick={() => act(sign)}>
+          Sign a message
+        </button>
+        <form onSubmit={onPay}>
+          <input name="to" aria-label="Address" placeholder="0x…" autoComplete="off" required />
+          <input name="amount" aria-label="Ether" placeholder="0.01" autoComplete="off" required />
+          <button disabled={asking}>Pay</button>
+        </form>
+        <p role="status">{status}</p>
+      </main>
+    </>
   );
 }

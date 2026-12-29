@@ -1,26 +1,27 @@
 import { type Effect, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Chain, Connection, Transport, Wallets } from "@ethect/core";
+import { WalletUi } from "@ethect/ui";
 import { ethereum, l2 } from "./chains.ts";
 
-/** A chain at your node, or at its public one: ten seconds of silence are no answer. */
+/** A chain at your node, or at the one that it names: ten seconds of silence are no answer. */
 const at = (chain: Chain.Chain, url: string | undefined) =>
   chain.pipe(Transport.http(url || chain.rpc.http[0]!, { timeout: "10 seconds" }));
 
-// A bridge is between two chains, each with its node.
+// A bridge is between two chains, each with its node. The button takes the wallet to either.
 const Network = Transport.chains([
   at(ethereum, import.meta.env["VITE_ETHEREUM_RPC_URL"]),
   at(l2, import.meta.env["VITE_L2_RPC_URL"]),
 ]).pipe(Layer.provide(FetchHttpClient.layer));
 
 /**
- * The wallets that are installed, and the signer of the one that is connected. A cookie remembers it
- * for the next visit.
+ * The button, the wallets that are installed, and the signer of the one that is connected. A cookie
+ * remembers it for the next visit.
  */
-const Wallet = Connection.page({ wallets: Wallets.browser });
-
-/** The page has all of these. */
-const App = Layer.merge(Wallet, Network);
+const App = WalletUi.element().pipe(
+  Layer.provideMerge(Connection.page({ wallets: Wallets.browser })),
+  Layer.provideMerge(Network),
+);
 export type Services = Layer.Success<typeof App>;
 
 const runtime = ManagedRuntime.make(App);

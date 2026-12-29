@@ -11,6 +11,25 @@
         "vite-plus": "catalog:",
       },
     },
+    "apps/app": {
+      "name": "@ethect/app",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
+        "@ethect/walletconnect": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@cloudflare/vite-plugin": "catalog:app",
+        "@ethect/examples-devnet": "workspace:*",
+        "@types/node": "catalog:",
+        "cf": "catalog:docs",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "apps/docs": {
       "name": "@ethect/docs",
       "dependencies": {
@@ -48,13 +67,13 @@
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "effect": "catalog:",
         "react": "catalog:examples",
         "react-dom": "catalog:examples",
       },
       "devDependencies": {
         "@effect/platform-node": "catalog:",
-        "@effect/vitest": "catalog:",
         "@ethect/examples-devnet": "workspace:*",
         "@types/node": "catalog:",
         "@types/react": "catalog:examples",
@@ -70,14 +89,13 @@
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "@ethect/walletconnect": "workspace:*",
         "effect": "catalog:",
-        "qrcode.react": "catalog:examples",
         "react": "catalog:examples",
         "react-dom": "catalog:examples",
       },
       "devDependencies": {
-        "@effect/platform-node": "catalog:",
         "@ethect/examples-devnet": "workspace:*",
         "@types/node": "catalog:",
         "@types/react": "catalog:examples",
@@ -95,6 +113,7 @@
         "@effect/platform-node": "catalog:",
         "@effect/vitest": "catalog:",
         "@ethect/core": "workspace:*",
+        "@ethect/walletconnect": "workspace:*",
         "effect": "catalog:",
         "playwright": "catalog:examples",
       },
@@ -188,6 +207,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -328,6 +348,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@ethect/core": "workspace:*",
+        "@ethect/ui": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -519,6 +540,9 @@
     "vite-plus": "1.12.0",
   },
   "catalogs": {
+    "app": {
+      "@cloudflare/vite-plugin": "2.0.3",
+    },
     "checkers": {
       "tsrs": "7.1.0",
     },
@@ -678,6 +702,10 @@
 
     "@cloudflare/runtime-types": ["@cloudflare/runtime-types@1.0.3", "", { "dependencies": { "miniflare": "5.20261208.1", "workerd": "1.20261208.1" } }, "sha512-8aexgsFJLAol594EYQZl6IUh32+yYLCix5iyg7tK1jIoJjwR9t+RQZHz5zwznonmJhbPW2clpl0AtzMwm7DzHg=="],
 
+    "@cloudflare/unenv-preset": ["@cloudflare/unenv-preset@2.16.2", "", { "peerDependencies": { "unenv": "2.0.0-rc.24", "workerd": ">1.20260305.0 <2.0.0-0" }, "optionalPeers": ["workerd"] }, "sha512-JBP1+Z7ZSNG/d4mRP+y8VC5dka3tZVMLEZRvS+rzQ4DGV1EoxRFQckcJTTkXbHSQiTj0DtNI01Zwb/V2fX0mvQ=="],
+
+    "@cloudflare/vite-plugin": ["@cloudflare/vite-plugin@2.0.3", "", { "dependencies": { "@cloudflare/build-output-utils": "1.0.2", "@cloudflare/config": "1.1.1", "@cloudflare/runtime-types": "1.0.3", "@cloudflare/unenv-preset": "2.16.2", "miniflare": "5.20261208.1", "unenv": "2.0.0-rc.24", "ws": "8.23.1" }, "peerDependencies": { "vite": "^7.0.0 || ^8.0.0" } }, "sha512-pHVIppqwp3C1yldPAawlV6k8U3chL7NMFqhRfinksDJQCgNbLSS8rGYThxB4rZzOohe4mykO2RiJYhwNNQSNbg=="],
+
     "@cloudflare/workerd-darwin-64": ["@cloudflare/workerd-darwin-64@1.20261208.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-lUJd9RX0Br8dO7ck9eq7U0LJarHAau54RX70HZRhTTjrYesfD0uFbaJojgEm5LcPY5swkj90qKiGmg38wFe4Aw=="],
 
     "@cloudflare/workerd-darwin-arm64": ["@cloudflare/workerd-darwin-arm64@1.20261208.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-UdqFpeLp/Ltwk1eXb8hSmrZWem2rZW2EJj1IMukXEZTXS+ISgEzKycQcxt73Zl1dLfE7thuV0aEhnBdyjKKRoA=="],
@@ -759,6 +787,8 @@
     "@esbuild/win32-ia32": ["@esbuild/win32-ia32@0.28.2", "", { "os": "win32", "cpu": "ia32" }, "sha512-YmJbfTlvU7Sdn9BB+4PRES4oB6pxgS37MAONj+hBr/cpXS1aBPKXxNnDbu+QCWPj0o9dgyxeq79g6c5P8KeuYA=="],
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.28.2", "", { "os": "win32", "cpu": "x64" }, "sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g=="],
+
+    "@ethect/app": ["@ethect/app@workspace:apps/app"],
 
     "@ethect/bench": ["@ethect/bench@workspace:packages/bench"],
 
@@ -2029,6 +2059,8 @@
     "undici": ["undici@8.14.0", "", {}, "sha512-MqM6wqORYo0jb1WFUwFKZTFWFz6VeBMPj9op5Hq+RvlrQjISQCyLEfx5+/iqOLWC/LL1HliJ5t0NP1BgYpXeVQ=="],
 
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
+
+    "unenv": ["unenv@2.0.0-rc.24", "", { "dependencies": { "pathe": "^2.0.3" } }, "sha512-i7qRCmY42zmCwnYlh9H2SvLEypEFGye5iRmEMKjcGi7zk9UquigRjFtTLz0TYqr0ZGLZhaMHl/foy1bZR+Cwlw=="],
 
     "unified": ["unified@11.0.5", "", { "dependencies": { "@types/unist": "^3.0.0", "bail": "^2.0.0", "devlop": "^1.0.0", "extend": "^3.0.0", "is-plain-obj": "^4.0.0", "trough": "^2.0.0", "vfile": "^6.0.0" } }, "sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA=="],
 

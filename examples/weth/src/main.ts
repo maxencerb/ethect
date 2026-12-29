@@ -1,13 +1,5 @@
 import { Effect, Result, Stream } from "effect";
-import {
-  Address,
-  Amount,
-  type Call,
-  Connection,
-  type Transport,
-  type Tx,
-  Wallets,
-} from "@ethect/core";
+import { Amount, type Call, type Transport, type Tx } from "@ethect/core";
 import { run } from "./ethect.ts";
 import { DECIMALS, holdings, unwrap, wrap } from "./weth.ts";
 
@@ -15,8 +7,6 @@ const element = <E extends HTMLElement>(id: string) => document.getElementById(i
 const form = element<HTMLFormElement>("form");
 const fields = element<HTMLFieldSetElement>("fields");
 const amount = element<HTMLInputElement>("amount");
-const wallets = element("wallets");
-const disconnect = element("disconnect");
 const say = (text: string) => void (element("status").textContent = text);
 
 /** Thousands with commas. `Amount.format` cuts the digits, and it is never rounded up. */
@@ -43,37 +33,10 @@ const inWords = (error: Tx.Failure<never, Transport.UnknownChain> | Call.Error):
   }
 };
 
-// The wallets of the browser, one button each. A click connects.
-run(
-  Stream.runForEach(Wallets.changes, (found) =>
-    Effect.sync(() => {
-      const buttons = found.map((wallet) => {
-        const button = document.createElement("button");
-        button.textContent = wallet.name;
-        if (wallet.icon) button.prepend(Object.assign(new Image(), { src: wallet.icon, alt: "" }));
-        button.onclick = () => run(connect(wallet));
-        return button;
-      });
-      wallets.replaceChildren(...buttons);
-    }),
-  ),
-);
-
-const connect = (wallet: Wallets.Wallet) =>
-  Connection.connect(wallet).pipe(
-    Effect.map(() => ""),
-    Effect.catch((error) => Effect.succeed(inWords(error))),
-    Effect.map(say),
-  );
-disconnect.onclick = () => run(Connection.disconnect);
-
-// Who is connected, and what they hold: the page shows the wallets, or the form.
+// What the connected account holds. The form is there for as long as somebody is connected.
 run(
   Stream.runForEach(holdings, ({ account, held, isOffline }) =>
     Effect.sync(() => {
-      element("account").textContent = account ? Address.checksum(account) : "";
-      disconnect.hidden = account === undefined;
-      wallets.hidden = account !== undefined;
       form.hidden = account === undefined;
       element("ether").textContent = held ? show(held.ether) : "…";
       element("weth").textContent = held ? show(held.weth) : "…";
@@ -87,7 +50,7 @@ const start = (action: typeof wrap) => {
   const typed = Result.getOrElse(Amount.parseResult(amount.value, DECIMALS), () => 0n);
   if (typed === 0n) return say(`"${amount.value}" is not an amount of ether`);
   fields.disabled = true;
-  say("Checking…");
+  say("One moment…");
   run(
     action(typed, say).pipe(
       Effect.catch((error) => Effect.succeed(inWords(error))),

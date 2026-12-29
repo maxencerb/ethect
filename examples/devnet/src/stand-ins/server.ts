@@ -142,8 +142,7 @@ export const layer = (url: string, knownAs?: `ws://${string}`) => {
   return HttpRouter.serve(Routes, { disableLogger: true, disableListenLog: true }).pipe(
     Layer.provide(Safe),
     Layer.provideMerge(People),
-    Layer.provide([KeyValueStore.layerMemory, Transport.chains([node])]),
-    Layer.provide(Transport.layer(node)),
+    Layer.provide([KeyValueStore.layerMemory, Transport.layer(node)]),
     Layer.provideMerge(NodeHttpServer.layer(createServer, { port: 0, host: "127.0.0.1" })),
     Layer.provide(FetchHttpClient.layer),
   );

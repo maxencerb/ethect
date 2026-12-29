@@ -1,0 +1,8 @@
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Safe{Wallet} reads these two before it shows the page.
+/manifest.json
+  Access-Control-Allow-Origin: *
+/icon.svg
+  Access-Control-Allow-Origin: *

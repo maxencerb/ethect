@@ -128,10 +128,11 @@ jobs:
       - name: Tests
         run: vp run test:examples${{ inputs.night && ':night' || '' }} --shard=${{ matrix.shard }}/2
 
-  # The wallet button, in a browser too: every state on a page (what is read, what is pressed, a code
-  # that a camera reads), and whole visits with wallets that stand in for the real ones.
+  # The wallet button and connect.ethect.dev, in a browser too: every state on a page (what is read, what is
+  # pressed, a code that a camera reads), whole visits with wallets that stand in for the real ones,
+  # and the live page.
   button:
-    name: Wallet button
+    name: Wallet button and live page
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -140,6 +141,7 @@ jobs:
         with:
           tasks: button
           replay: ${{ inputs.replay }}
+      - uses: ./.github/actions/foundry
       - name: Chromium
         run: node_modules/.bin/playwright install --only-shell chromium
         working-directory: examples/devnet
