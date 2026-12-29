@@ -17,6 +17,8 @@
  * prompt(wallet, asks)    what the connected wallet is asked next, as a part of connecting it
  *                         a connect, a disconnect, or whoever waits goes: interrupted, its own `cancel`
  *
+ * waiting                 see `waiting.ts`
+ *
  * cancel                  the wallet being asked is interrupted, as above
  *
  * accountsChanged(list)   the accounts. An empty list → disconnected
@@ -61,6 +63,7 @@ import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError } from "../../signer/errors.ts";
 import * as Chains from "../../signer/wallet/chain.ts";
 import { listen } from "../../signer/wallet/link.ts";
+import { nextId, noted } from "../../signer/wallet/waiting.ts";
 import { type Wallet as Listed, Wallets } from "../service.ts";
 import { type Asking, type Kept, leaving, type Open, settle, shown } from "./kept.ts";
 import { make as reconnecting } from "./reconnect.ts";
@@ -82,6 +85,7 @@ import {
   soonChainId,
   switchTo,
 } from "./wallet.ts";
+import { waiting } from "./waiting.ts";
 
 /**
  * How long a wallet that a user just approved has to say its chain. It shows nothing for it, and
@@ -421,7 +425,7 @@ export const sharing = (
         const attempt = Effect.acquireUseRelease(
           change((now) => {
             const left = now.settled._tag === "Disconnected" ? now.settled.left : undefined;
-            asking = { wallet, left };
+            asking = { id: nextId(), wallet, left };
             return {
               ...(over === undefined ? now : settle(now, over.from, over.settled)),
               asking,
@@ -511,7 +515,8 @@ export const sharing = (
           if (asking !== undefined || (session !== undefined && session.wallet !== wallet)) {
             return Effect.interrupt;
           }
-          const attempt = Effect.onInterrupt(asks, () => cancel(wallet));
+          const asked = session === undefined ? asks : noted(session.provider, "Sign")(asks);
+          const attempt = Effect.onInterrupt(asked, () => cancel(wallet));
           return joined(attempting(wallet, attempt));
         });
 
@@ -597,6 +602,7 @@ export const sharing = (
       return {
         get,
         changes: SubscriptionRef.changes(kept).pipe(Stream.map(shown), Stream.changes),
+        waiting: waiting(kept),
         connect,
         prompt,
         cancel: giveUp,

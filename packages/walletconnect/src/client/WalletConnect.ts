@@ -2,28 +2,32 @@
  * An app's side of WalletConnect: it shows a code, a wallet scans it, and what comes back is a
  * provider like any other wallet's.
  */
-import { type DateTime, type Duration, type Effect, Layer, type Option, Stream } from "effect";
+import { type DateTime, type Duration, Effect, Layer, type Option, Redacted, Stream } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type { WebSocketConstructor } from "effect/socket/Socket";
 import type * as Chain from "@ethect/core/Chain";
 import type * as Eip1193 from "@ethect/core/Eip1193";
 import type * as Signer from "@ethect/core/Signer";
+import { Chains } from "@ethect/core/Transport";
 import type { WalletConnectError } from "../protocol/errors.ts";
 import type { Metadata } from "../protocol/metadata.ts";
 import type { Account } from "../protocol/namespaces.ts";
 import type { RelayError } from "../relay/errors.ts";
 import type { Relay } from "../relay/service.ts";
 import * as Relays from "../relay/Relay.ts";
+import type { App } from "./app.ts";
 import { make } from "./make.ts";
-import { WalletConnect } from "./service.ts";
+import { Project, WalletConnect } from "./service.ts";
 
 export { WalletConnectError as Error } from "../protocol/errors.ts";
 export type { Metadata } from "../protocol/metadata.ts";
 export type { Account } from "../protocol/namespaces.ts";
+export type { App } from "./app.ts";
+export { directory } from "./directory.ts";
 export { link } from "./link.ts";
 export { reasonOf } from "./provider.ts";
-export { WalletConnect } from "./service.ts";
-export { id, wallets } from "./wallets.ts";
+export { Project, WalletConnect } from "./service.ts";
+export { apps, id, wallets } from "./wallets.ts";
 
 /** What a session allows, as it stands now: the wallet can change it. */
 export interface Approved {
@@ -41,6 +45,12 @@ export interface Approved {
  * `Session.get` is what it approved.
  */
 export interface ConnectOptions {
+  /**
+   * The app that the person picked, for a list of your own: `code` and the session have it, and so
+   * does the next page. `WalletConnect.apps` does it for its entries, and speaks for the sessions
+   * that have their app. The wallet that scans the code may be another one: `Session.peer` says.
+   */
+  readonly app?: App;
   /** The session starts on the first one the wallet approves. */
   readonly chains?: readonly [Chain.Chain, ...ReadonlyArray<Chain.Chain>];
   /** The methods the app calls. Default: every one that `Signer` and `Connection` send. */
@@ -58,9 +68,12 @@ export interface ConnectOptions {
 }
 
 /** What a wallet is told of the app, and what it is asked for each time the app connects. */
-export interface Options extends ConnectOptions {
+export interface Options extends Omit<ConnectOptions, "app"> {
   readonly metadata: Metadata;
-  /** The chains of the app. A session starts on the first one the wallet approves. */
+  /**
+   * The chains of the app. A session starts on the first one the wallet approves. `layer` and
+   * `onRelay` take those of `Transport.chains` when they are given none.
+   */
   readonly chains: readonly [Chain.Chain, ...ReadonlyArray<Chain.Chain>];
 }
 
@@ -92,6 +105,8 @@ export interface Code {
    * interrupted, and the `Connection` that asked is as it was before.
    */
   readonly cancel: Effect.Effect<void>;
+  /** The app it is for, when `connect` was given one. */
+  readonly app?: App;
 }
 
 /**
@@ -102,6 +117,8 @@ export interface Session extends Eip1193.Provider {
   readonly topic: string;
   /** The wallet, as it says it is. */
   readonly peer: Metadata;
+  /** The app that `connect` was given, which may not be the wallet that scanned the code. */
+  readonly app?: App;
   /** What the wallet approved, as it stands. Nothing, once the session is over. */
   readonly get: Effect.Effect<Approved>;
   /** `Signer.wallet(session)`: what signs and sends with the wallet. */
@@ -153,20 +170,72 @@ export const code: Stream.Stream<Option.Option<Code>, never, WalletConnect> = St
   WalletConnect.useSync((service) => service.code),
 );
 
-/** WalletConnect on the relay in context, with the sessions in the `KeyValueStore` in context. */
-export const onRelay = (
-  options: Options,
-): Layer.Layer<WalletConnect, never, KeyValueStore | Relay> =>
-  Layer.effect(WalletConnect)(make(options));
+/** With no `chains`, it needs those of the app: the signature that leaves them out says so. */
+const forChains = ({
+  chains,
+  ...app
+}: Omit<Options, "chains"> & { readonly chains?: Options["chains"] | undefined }) =>
+  Layer.effect(WalletConnect)(
+    Effect.flatMap(
+      chains === undefined ? Chains.useSync(({ all }) => all) : Effect.succeed(chains),
+      (all) => make(app, all),
+    ),
+  ) as Layer.Layer<WalletConnect, never, KeyValueStore | Relay>;
+
+/**
+ * WalletConnect on the relay in context, with the sessions in the `KeyValueStore` in context. A
+ * wallet is asked for `chains`, or for every chain of `Transport.chains` when it is left out.
+ */
+export const onRelay: {
+  /**
+   * WalletConnect on the relay in context, for every chain of `Transport.chains`, in their order.
+   * The sessions are kept in the `KeyValueStore` in context.
+   */
+  (
+    options: Omit<Options, "chains"> & { readonly chains?: undefined },
+  ): Layer.Layer<WalletConnect, never, KeyValueStore | Relay | Chains>;
+  /**
+   * WalletConnect on the relay in context, for the chains it is given. The sessions are kept in the
+   * `KeyValueStore` in context.
+   */
+  (options: Options): Layer.Layer<WalletConnect, never, KeyValueStore | Relay>;
+} = forChains;
 
 /**
  * WalletConnect on Reown's relay, the one every wallet is on. Its project id is made on
  * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. A socket
  * is open while there is something to listen to, one for all the tabs of an app: see
  * `Relay.acrossTabs`. It gives that relay too, so that a page can say with `Relay.changes` that the
- * network is away.
+ * network is away, and the project, for `directory`. A wallet is asked for `chains`, or for every
+ * chain of `Transport.chains` when it is left out.
  */
-export const layer = (
-  options: Options & { readonly projectId: string },
-): Layer.Layer<WalletConnect | Relay, never, KeyValueStore | WebSocketConstructor> =>
-  Layer.provideMerge(onRelay(options), Relays.acrossTabs(Relays.reown(options)));
+export const layer: {
+  /**
+   * WalletConnect on Reown's relay, for every chain of `Transport.chains`, in their order. Its
+   * project id is made on https://dashboard.reown.com. The sessions and their keys are kept in the
+   * `KeyValueStore`. It gives the relay too: a page says with `Relay.changes` that the network is
+   * away.
+   */
+  (
+    options: Omit<Options, "chains"> & {
+      readonly chains?: undefined;
+      readonly projectId: string;
+    },
+  ): Layer.Layer<
+    WalletConnect | Relay | Project,
+    never,
+    KeyValueStore | WebSocketConstructor | Chains
+  >;
+  /**
+   * WalletConnect on Reown's relay, for the chains it is given. Its project id is made on
+   * https://dashboard.reown.com. The sessions and their keys are kept in the `KeyValueStore`. It
+   * gives the relay too: a page says with `Relay.changes` that the network is away.
+   */
+  (
+    options: Options & { readonly projectId: string },
+  ): Layer.Layer<WalletConnect | Relay | Project, never, KeyValueStore | WebSocketConstructor>;
+} = (options: Parameters<typeof forChains>[0] & { readonly projectId: string }) =>
+  Layer.merge(
+    Layer.provideMerge(forChains(options), Relays.acrossTabs(Relays.reown(options))),
+    Layer.succeed(Project)({ id: Redacted.make(options.projectId) }),
+  );

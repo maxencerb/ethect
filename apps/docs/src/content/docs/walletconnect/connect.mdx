@@ -96,7 +96,7 @@ const connect = Effect.gen(function* () {
 | --- | --- |
 | before it opened | `sessions` has the session. No code is shown |
 | after it showed its own code | `approval` gives the session, and the new code is given up |
-| on none of the `chains` that `connect` asked for | `approval` goes on waiting. The session is in `sessions` |
+| on none of the `chains` that `connect` asked for, or for another `app` | `approval` goes on waiting. The session is in `sessions` |
 
 An approval is found for five minutes after the code ran out. A second tab leaves the code to the tab that
 shows it.
@@ -148,6 +148,7 @@ Each field that is left out is the one of the [layer](/walletconnect/#layer).
 | `chains` | at least one [chain](/reference/chains/) | The session starts on the first one the wallet approves. |
 | `methods` | `ReadonlyArray<string>` | The methods your app calls. |
 | `timeout` | `Duration.Input` | How long the code is good for. Five minutes is the default and the most: `"1 hour"` is five minutes too. |
+| `app` | [`WalletConnect.App`](/walletconnect/apps/#app) | The app of a phone the code is for. Its session has it too. The wallet is not told. |
 | `sessionProperties` | `Record<string, string>` | Told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>` | The same, by chain. |
 
@@ -172,7 +173,7 @@ What a wallet is asked for when neither the layer nor `connect` says `methods`.
 | `SignerRejected` | | the user refused on the phone |
 | `WalletConnectError` | `NoAnswer` | no wallet approved before the `timeout`, or a wallet approved, and never sent its accounts |
 | `WalletConnectError` | `Unsupported` | no account on a chain that was asked, a session that is over already, or the wallet refused for a reason of its own |
-| `WalletConnectError` | `InvalidOption` | the `timeout` is no duration, or none above zero. `"120"` is none: `"120 seconds"` is. Nobody was asked |
+| `WalletConnectError` | `InvalidOption` | the `timeout` is no duration, or none above zero. `"120"` is none: `"120 seconds"` is. Or [`Transport.chains`](/walletconnect/#say-your-chains-once) has no chain. Nobody was asked |
 | `WalletConnectError` | `Closed` | the layer was closed first. The code goes on at the next start |
 | `WalletConnectError` | `Storage` | the session could not be kept |
 | `RelayError` | [any](/walletconnect/relay/#errors) | the relay cannot be reached, or refuses |

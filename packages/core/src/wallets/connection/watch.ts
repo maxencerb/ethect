@@ -16,6 +16,7 @@ import type * as WatchAsset from "../../rpc/shapes/wallet/WatchAsset.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import { SignerRejected } from "../../signer/errors.ts";
 import { failure, prompted } from "../../signer/wallet/failures.ts";
+import { noted } from "../../signer/wallet/waiting.ts";
 import { Connection } from "./service.ts";
 import { over } from "./wallet.ts";
 
@@ -34,6 +35,7 @@ export const watchAsset: (
         () => Effect.succeed(true),
       ),
       Effect.mapError((error) => prompted(what, error) ?? failure(what)(error)),
+      noted(provider, "Watch"),
     );
     if (!taken) return yield* new SignerRejected({ message: `The user refused to ${what}` });
   },

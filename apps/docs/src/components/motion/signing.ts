@@ -3072,6 +3072,69 @@ export const signing = {
       },
     ],
   },
+  "reference/connection/waiting": {
+    question: "What does the page know while the wallet asks its person?",
+    paths: [
+      {
+        label: "A payment",
+        summary: "Say that a payment waits, then that nothing does.",
+        demo: {
+          api: "Connection.waiting",
+          moves: [
+            ["store", "payment", "Waiting", "Send"],
+            ["Wallet", "eth_sendTransaction", "Reply", "0x9b…c7"],
+            ["store", "answered", "Waiting", "None"],
+          ],
+        },
+        names: ["Asked", "Approve", "Answered"],
+        steps: [
+          ["Program", "Give a request `for` a payment as the wallet is asked.", 'for: "Send"'],
+          ["Wallet", "Return the hash once the person approves.", "eth_sendTransaction"],
+          ["Program", "Give none: nothing waits for the person.", "Option.none()"],
+        ],
+      },
+      {
+        label: "Another chain",
+        summary: "Show the change of chain first, then the payment.",
+        demo: {
+          api: "Connection.waiting",
+          moves: [
+            ["store", "Base first", "Waiting", "Switch"],
+            ["Wallet", "switch 0x2105", "Wallet", "8453"],
+            ["store", "payment", "Waiting", "Send"],
+            ["Wallet", "eth_sendTransaction", "Reply", "0x9b…c7"],
+          ],
+        },
+        names: ["Switch", "Confirm", "Payment", "Approve"],
+        steps: [
+          ["Program", "Give the switch that the payment needs.", 'for: "Switch"'],
+          ["Wallet", "Go to Base once the person confirms.", "eth_chainId → 8453"],
+          ["Program", "Give the payment, a request with an `id` of its own.", 'for: "Send"'],
+          ["Wallet", "Return the hash once the person approves.", "eth_sendTransaction"],
+        ],
+      },
+      {
+        label: "Refused popup",
+        summary: "Draw the button that opens what the browser refused.",
+        demo: {
+          api: "Connection.waiting",
+          moves: [
+            ["Wallet", "popup", "Popup", "Refused", true],
+            ["store", "blocked", "Shows", "Window"],
+            ["Wallet", "open in a click", "Popup", "Open"],
+            ["store", "opened", "Shows", "None"],
+          ],
+        },
+        names: ["Refused", "Button", "Click", "Opened"],
+        steps: [
+          ["Wallet", "Need a popup that the browser refuses outside a click.", "Popup refused"],
+          ["Program", "Give the request with a `Window` to open in `shows`.", "shows: Window"],
+          ["Wallet", "Open the popup in the click on your button.", "Run open"],
+          ["Program", "Give the request again, with nothing left to show.", "shows: none"],
+        ],
+      },
+    ],
+  },
   "reference/connection/switch-chain": {
     question: "What happens when the wallet is asked to switch to Base?",
     paths: [

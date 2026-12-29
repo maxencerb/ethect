@@ -101,7 +101,8 @@ export const pureDefinitions = {
     code: string,
     id: string,
   ) {
-    if (!id.includes("/src/")) return null;
+    // in a declaration, a call is how the build keeps a `declare module`
+    if (!id.includes("/src/") || !/(?<!\.d)\.ts$/.test(id)) return null;
     const program = this.parse(code, { lang: "ts" }) as Node;
     const { calls, bases, reading } = atLoad(program, modulesOf(program));
     // A call of what a call returns, `make()(…)`, starts where that one does: one mark is for both.

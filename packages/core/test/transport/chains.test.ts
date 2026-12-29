@@ -95,6 +95,28 @@ describe("Transport.chains", () => {
     }),
   );
 
+  it.effect("has the last of two entries with one id, once", () =>
+    Effect.gen(function* () {
+      const on = (length: number) =>
+        chain(1).pipe(
+          Transport.fromLayer(transportOf(MockChain.make({ chainId: 1, length })).layer),
+        );
+      const [first, last] = [on(3), on(7)];
+      const other = chain(8453).pipe(
+        Transport.fromLayer(transportOf(MockChain.make({ chainId: 8453 })).layer),
+      );
+      yield* Effect.gen(function* () {
+        const { all } = yield* Transport.Chains;
+        assert.deepStrictEqual(
+          all.map(({ id }) => id),
+          [1, 8453],
+        );
+        assert.strictEqual(all[0], last);
+        assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(1)), 6n);
+      }).pipe(Effect.provide(Transport.chains([first, other, last])));
+    }),
+  );
+
   it.effect("gives what the transports need from where it is provided", () =>
     Effect.gen(function* () {
       class Endpoint extends Context.Service<Endpoint, MockChain.MockChain>()("test/Endpoint") {}
@@ -340,14 +362,41 @@ describe("Transport.layer", () => {
     }),
   );
 
-  it.effect("gives what its transport pushes with", () =>
+  it.effect("gives what its transport pushes with, on its chain too", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ chainId: 1 });
       const canPush = Effect.map(Effect.serviceOption(Transport.Subscriptions), Option.isSome);
       const over = <R>(transport: Layer.Layer<Transport.Transport, never, R>) =>
         Transport.layer(chain(1).pipe(Transport.fromLayer(transport)));
-      assert.isFalse(yield* canPush.pipe(Effect.provide(over(transportOf(node).layer))));
-      assert.isTrue(yield* canPush.pipe(Effect.provide(over(pushingTransportOf(node)))));
+      for (const pushes of [canPush, canPush.pipe(Transport.on(1))]) {
+        assert.isFalse(yield* pushes.pipe(Effect.provide(over(transportOf(node).layer))));
+        assert.isTrue(yield* pushes.pipe(Effect.provide(over(pushingTransportOf(node)))));
+      }
+    }),
+  );
+
+  it.effect("is a list of one: what is on its chain is on the same transport", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ chainId: 8453, length: 4 });
+      const { life, layer } = transportOf(node);
+      const base = chain(8453).pipe(Transport.fromLayer(layer));
+      const transport = Effect.service(Transport.Transport);
+      yield* Effect.gen(function* () {
+        const { all } = yield* Transport.Chains;
+        assert.deepStrictEqual(all, [base]);
+        assert.strictEqual(yield* transport.pipe(Transport.on(8453)), yield* transport);
+        assert.strictEqual(yield* Eth.blockNumber().pipe(Transport.on(base)), 3n);
+        assert.strictEqual(yield* Eth.blockNumber(), 3n);
+        assert.strictEqual(node.count("eth_chainId"), 1);
+        assert.strictEqual(life.built, 1);
+        const error = yield* Eth.blockNumber().pipe(Transport.on(1), Effect.flip);
+        assert.deepInclude(error, {
+          _tag: "TransportUnknownChain",
+          chainId: 1,
+          message:
+            "No transport was given for chain 1: Transport.layer has Chain 8453 (chain 8453)",
+        });
+      }).pipe(Effect.provide(Transport.layer(base)));
     }),
   );
 });

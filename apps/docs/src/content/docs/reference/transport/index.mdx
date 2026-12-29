@@ -73,9 +73,9 @@ The [Transports guide](/guides/transports/) explains how to choose one.
 
 | Export | Kind | Description |
 | --- | --- | --- |
-| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain, and the [reader](/reference/call/reader/) that batches. The node is asked `eth_chainId` with the first request, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). |
+| [`Transport.layer(chain)`](/reference/transport/layer/) | layer | The transport of an app on one chain, that chain as [a list of one](/reference/transport/layer/#a-list-of-one), and the [reader](/reference/call/reader/) that batches. The node is asked `eth_chainId` with the first request, and the chain sets [the defaults of its transport](/reference/transport/layer/#what-the-chain-sets). |
 | [`Transport.chains(chains)`](/reference/transport/chains/) | layer | Every chain of an app on several, as a list. See [Several chains](#several-chains). |
-| [`Transport.bare(chain)`](/reference/transport/layer/#bare) | layer | The transport alone, without the reader. For a program that reads no contract, or picks its reader. |
+| [`Transport.bare(chain)`](/reference/transport/layer/#bare) | layer | The transport alone, without the list and the reader. For a program that reads no contract, or picks its reader. |
 | [`Transport.bareChains(chains)`](/reference/transport/chains/#barechains) | layer | The chains alone, without the reader. |
 | [`Transport.fromChains(chain)`](/reference/transport/chains/#fromchains) | layer | The node of one chain of `Transport.chains`, for a layer that takes a transport, as `Ens.layer` does. |
 
@@ -207,7 +207,7 @@ at once, and each part of the program says which chain it is on.
 | [`Transport.on(chain)`](/reference/transport/chains/#on) | function | Says which chain an effect or a stream is on, by the chain or by its id: the node of that chain is its `Transport`. |
 | [`Transport.fromChains(chain)`](/reference/transport/chains/#fromchains) | layer | The same, for a layer: the node of that chain is the `Transport` of what is built on it. |
 | [`Transport.chainId`](/reference/transport/chains/#chainid) | effect | The chain id of the transport in context. For a transport given for a chain it is the id of that chain, once its node was checked. For a transport provided without a chain, the node is asked once, with `eth_chainId`, and the answer is kept for as long as the transport lives. A wallet given for no chain is asked each time. |
-| [`Transport.Chains`](/reference/transport/chains/#returns) | service | What `Transport.chains` provides. It is not a `Transport`: against several chains, a program that does not say its chain does not compile. |
+| [`Transport.Chains`](/reference/transport/chains/#the-service) | service | The chains of the app: `all` of them, and the transport of each. It is not a `Transport`: against `Transport.chains`, a program that does not say its chain does not compile. |
 | [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | error | A chain the program has no node for. It holds the `chainId`. |
 
 ## When a request fails

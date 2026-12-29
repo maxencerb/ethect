@@ -3,13 +3,18 @@
  * `@ethect/core`.
  */
 import * as Connection from "@ethect/core/Connection";
-import { Schema } from "effect";
+import { Option, Schema, Stream } from "effect";
 
 type Wallet = Parameters<typeof Connection.connect>[0];
 
 export const layer = Connection.layer();
 export const remembered = Connection.remembered;
 export const state = Connection.get;
+export const waiting = Connection.waiting;
+export const shown = Stream.map(
+  Connection.waiting,
+  Option.flatMap(({ shows }) => shows),
+);
 export const connect = (wallet: Wallet) => Connection.connect(wallet);
 export const session = Connection.session;
 export const watch = Connection.watchAsset;

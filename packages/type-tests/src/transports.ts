@@ -87,9 +87,13 @@ Eip1193.make((method) => Transport.Transport.use(({ request }) => request(method
 // @ts-expect-error a wallet refuses with a code
 Eip1193.make(() => Effect.fail({ message: "no" }));
 
-// with its chain, each gives a layer of what it can do and the reader, which asks for its
-// platform piece
-type Of<Provided, R = never> = Layer.Layer<Provided | Call.Reader, Transport.UnknownChain, R>;
+// with its chain, each gives a layer of what it can do, of that chain as the one of a list, and of
+// the reader. It asks for its platform piece
+type Of<Provided, R = never> = Layer.Layer<
+  Provided | Transport.Chains | Call.Reader,
+  Transport.UnknownChain,
+  R
+>;
 const over = {
   http: Transport.layer(mainnet.pipe(http)),
   webSocket: Transport.layer(mainnet.pipe(webSocket)),

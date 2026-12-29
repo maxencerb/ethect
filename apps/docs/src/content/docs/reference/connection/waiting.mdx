@@ -1,0 +1,125 @@
+---
+title: Connection.waiting
+description: What waits for the person in their wallet, and what the page has to show for it. A code to scan, a window the browser refused, the link of an app.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+What waits for the person in their wallet: a connection, a message, a payment, another chain, a
+token. It is none when nothing does. Draw from it what they have to do.
+
+## Usage
+
+```ts
+import { Effect, Option, Stream } from "effect";
+import { Connection } from "@ethect/core";
+
+const words: Record<Connection.Waiting["for"], string> = {
+  Connect: "Connect your wallet",
+  Sign: "Review the message in your wallet",
+  Send: "Review the payment in your wallet",
+  Switch: "Confirm the network change in your wallet",
+  Watch: "Confirm the token in your wallet",
+};
+
+// A banner: it is there for as long as something waits.
+const banner = (render: (text: string) => void) =>
+  Connection.waiting.pipe(
+    Stream.map(
+      Option.match({
+        onNone: () => "",
+        onSome: (waiting) => words[waiting.for],
+      }),
+    ),
+    Stream.runForEach((text) => Effect.sync(() => render(text))),
+  );
+```
+
+### What the page has to show
+
+An extension opens a window of its own. Another wallet needs the page: `shows` says for what.
+
+```ts
+import { type Effect, Option } from "effect";
+import type { Connection } from "@ethect/core";
+
+// Stand for your page.
+declare const drawCode: (text: string) => void;
+declare const drawButton: (label: string, press: Effect.Effect<void>) => void;
+declare const drawLink: (label: string, href: string) => void;
+
+const draw = ({ shows }: Connection.Waiting) => {
+  if (Option.isNone(shows)) return;
+  switch (shows.value._tag) {
+    case "Code": // a phone scans it
+      return drawCode(shows.value.uri);
+    case "Window": // the browser refused it: it opens in a click
+      return drawButton("Open the wallet", shows.value.open);
+    case "App": // the request is in the app of the phone
+      return drawLink("Open the wallet", shows.value.link);
+  }
+};
+```
+
+## Returns
+
+`Stream<Option<Connection.Waiting>, never, Connection.Connection>`
+
+What waits now, then again each time it changes.
+
+| Field of `Connection.Waiting` | Type | Holds |
+| --- | --- | --- |
+| `id` | `number` | a number of its own: two payments in a row are two requests |
+| `wallet` | `string` | the `id` of the [wallet](/reference/wallets/#wallet) |
+| `for` | one of the five below | what it was asked |
+| `shows` | `Option<Wallets.Shown>` | [what the wallet has the page show](/reference/wallets/#what-the-page-shows-for-a-wallet), and none for one that has a window of its own |
+
+| `for` | What was asked | By |
+| --- | --- | --- |
+| `"Connect"` | its accounts | [`Connection.connect`](/reference/connection/connect/), or `reconnect`. It is there while the state is `Connecting` |
+| `"Sign"` | a message, or typed data | [`Signer.signMessage`](/reference/signer/sign-message/), [`Signer.signTypedData`](/reference/signer/sign-typed-data/), the second prompt of [`Siwe.connect`](/reference/siwe/connect/) |
+| `"Send"` | a transaction, or a batch | [`Tx.send`](/reference/tx/send/), and all that sends. [`Signer.signTransaction`](/reference/signer/sign-transaction/) too |
+| `"Switch"` | to go to another chain | [`Connection.switchChain`](/reference/connection/switch-chain/), and a payment or typed data for another chain, before the request itself |
+| `"Watch"` | to show a token | [`Connection.watchAsset`](/reference/connection/watch-asset/) |
+
+## Behavior
+
+- **It is there while a program waits.** A request that was given up is gone at once. Its wallet may
+  show it still, and the person may still say yes: see [Never pay twice](/guides/send-once/).
+- **Of several, it is the one asked last.** Once that one is answered, the one before is there again,
+  with the `id` it had.
+- **It is asked already.** A second payment waits for its turn, and is there once the wallet is asked
+  for it.
+- **It is of one wallet:** the connected one, or the one that is asked to connect. What waits in a
+  wallet that the person left is not in it.
+- **What you ask of a `provider` yourself is not in it.** The connection knows of what goes through
+  `Signer`, `Tx` and `Connection`.
+
+### A popup that the browser refused
+
+A browser opens a popup in a click, and refuses it later. [Coinbase Wallet](/reference/coinbase/#blocked)
+then needs a second click. It waits for one while a page can show the button, and gives the request up
+after a second when none does.
+
+`Connection.waiting` follows the wallet for as long as it knows of a request in it. So a page that runs this
+stream has to draw the button of `Window`: the request waits for it.
+
+## Under the hood
+
+<Trace />
+
+The wallet is asked nothing for it.
+
+<Requests>
+  <Phase when="the state is `Connecting`">
+    <Request to="program">`"Connect"`, of the wallet that is asked</Request>
+  </Phase>
+  <Phase when="the connected wallet is asked something">
+    <Request to="program">noted by the provider of the wallet, whichever signer asks</Request>
+    <Case when="it answers, or whoever asked gives up">it is no longer there</Case>
+  </Phase>
+  <Phase when="for as long as a request is there">
+    <Request to="program">follows the `shows` of its wallet, when it has one</Request>
+    <Case when="`shows` dies">the log has a warning, and the request is there with nothing to show</Case>
+  </Phase>
+</Requests>

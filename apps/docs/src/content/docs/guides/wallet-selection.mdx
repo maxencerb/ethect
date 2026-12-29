@@ -209,8 +209,8 @@ const metadata = {
   icons: ["https://example.com/icon.png"],
 };
 const Remote = Layer.merge(
-  CoinbaseWallet.layer({ metadata, chains: [mainnet] }),
-  WalletConnect.layer({ metadata, chains: [mainnet], projectId: "…" }),
+  CoinbaseWallet.layer({ metadata }),
+  WalletConnect.layer({ metadata, projectId: "…" }),
 ).pipe(Layer.provide(Wallets.storage));
 
 export const App = Connection.page({

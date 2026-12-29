@@ -11,6 +11,8 @@ export const blocked = CoinbaseWallet.blocked;
 export const provider = CoinbaseWallet.provider;
 export const layer = CoinbaseWallet.layer;
 export const onPopup = (options: CoinbaseWallet.Options) => CoinbaseWallet.onPopup(options);
+export const everyChain = CoinbaseWallet.layer({ metadata: { name: "Test dapp" } });
+export const everyChainOnPopup = CoinbaseWallet.onPopup({ metadata: { name: "Test dapp" } });
 export const first = Stream.runHead(CoinbaseWallet.blocked);
 export const service = CoinbaseWallet.CoinbaseWallet.use((wallet) => Effect.succeed(wallet));
 export const browser = Popup.browser;

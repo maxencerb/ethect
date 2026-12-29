@@ -17,10 +17,12 @@ import type { Needs, On, Provides } from "./Transport.ts";
 
 export { TransportUnknownChain } from "./unknownChain.ts";
 
-/** Service: several chains, each transport built once and kept. */
+/** Service: the chains of an app, each transport built once and kept. */
 export class Chains extends Context.Service<
   Chains,
   {
+    /** The chains of the app, in the order they were given. */
+    readonly all: ReadonlyArray<Chain.Chain>;
     /** The transport of a chain, with its `Subscriptions` when it can push. */
     readonly get: (
       chainId: number,
@@ -110,6 +112,15 @@ export const bare = <const Entry extends Connected<any, any>>(
 /** How calls are read: asked of the reader, which merges them into multicalls by default. */
 const reads = Layer.succeed(Reader)(complete(batched));
 
+/** What a chain that was not given fails with. `from` is the layer that has the others. */
+const notIn = (from: string, chains: ReadonlyArray<Chain.Chain>, chainId: number) =>
+  Effect.fail(
+    new TransportUnknownChain({
+      chainId,
+      message: `No transport was given for chain ${chainId}: ${from} has ${chains.length === 0 ? "no chain" : chains.map(called).join(", ")}`,
+    }),
+  );
+
 /**
  * Layer: one chain and its node.
  *
@@ -121,8 +132,10 @@ const reads = Layer.succeed(Reader)(complete(batched));
  *
  * With no URL, `mainnet.pipe(Transport.http())` asks the node that the chain names.
  *
- * It is `Transport.bare` and the reader that batches: a call run as an effect,
- * `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives. What most programs want.
+ * It is `Transport.bare`, and what most programs want beside it. A call run as an effect,
+ * `Erc20(USDC).balanceOf(owner)`, asks the reader this layer gives, which batches. The `Chains` it
+ * gives have this chain alone, on the same transport: a wallet button that offers the chains of the
+ * app takes them from there.
  *
  * No request is made when the layer is built. The node is asked `eth_chainId` with the first
  * request: one on another chain fails every request. The layer fails with `TransportUnknownChain`
@@ -130,8 +143,21 @@ const reads = Layer.succeed(Reader)(complete(batched));
  */
 export const layer = <const Entry extends Connected<any, any>>(
   chain: Entry,
-): Layer.Layer<Provides<Entry> | Reader, TransportUnknownChain, Needs<Entry>> =>
-  Layer.merge(bare(chain), reads);
+): Layer.Layer<Provides<Entry> | Chains | Reader, TransportUnknownChain, Needs<Entry>> =>
+  Layer.merge(
+    reads,
+    Layer.effectContext(
+      Effect.map(Layer.build(onChain(given(chain))), (transport) =>
+        Context.add(transport, Chains, {
+          all: [chain],
+          get: (chainId) =>
+            chainId === chain.id
+              ? Effect.succeed(transport)
+              : notIn("Transport.layer", [chain], chainId),
+        }),
+      ),
+    ),
+  ) as Layer.Layer<Provides<Entry> | Chains | Reader, TransportUnknownChain, Needs<Entry>>;
 
 /**
  * Layer: every chain of an app, each with its node, and the reader that batches. Each transport is
@@ -166,8 +192,9 @@ export const bareChains = <const Entries extends ReadonlyArray<Connected<any, an
       /** The transport of a chain that is used after the layer was released: it says so. */
       const over = (chain: Chain.Chain) =>
         Context.make(Transport, { request: () => Effect.fail(closedOf(chain)) });
-      const known = byId.size === 0 ? "no chain" : [...byId.values()].map(called).join(", ");
+      const all = [...byId.values()];
       return Chains.of({
+        all,
         get: (chainId) =>
           byId.has(chainId)
             ? Effect.suspend(() =>
@@ -175,12 +202,7 @@ export const bareChains = <const Entries extends ReadonlyArray<Connected<any, an
                   ? Effect.succeed(over(byId.get(chainId)!))
                   : Effect.scoped(built.contextEffect(chainId)),
               )
-            : Effect.fail(
-                new TransportUnknownChain({
-                  chainId,
-                  message: `No transport was given for chain ${chainId}: Transport.chains has ${known}`,
-                }),
-              ),
+            : notIn("Transport.chains", all, chainId),
       });
     }),
   ) as Layer.Layer<Chains, never, Needs<Entries[number]>>;
@@ -212,6 +234,9 @@ type InsideEffect = Effect.Effect<unknown, unknown, Transport>;
  * inside. Reads go to it, and a send asks the wallet to be on that chain. The chain is said
  * by itself or by its id: only the id is read, and its transport is the one `Transport.chains`
  * was given.
+ *
+ * A chain that is not in the list fails with `TransportUnknownChain`, when it runs and not when it is
+ * compiled: `Transport.layer(mainnet)` is a list of one, where `Transport.on(base)` finds nothing.
  */
 export const on =
   (chain: Chain.Chain | number) =>

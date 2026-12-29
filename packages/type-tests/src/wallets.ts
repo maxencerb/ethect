@@ -9,7 +9,7 @@ import {
   Wallets,
 } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
 
@@ -33,6 +33,8 @@ expectType<
   Same<typeof Wallets.changes, Stream.Stream<ReadonlyArray<Wallets.Wallet>, never, Wallets.Wallets>>
 >();
 expectType<Same<Wallets.Wallet["provider"], Effect.Effect<Eip1193.Provider, Signer.Error>>>();
+// the rest of a long list, which may be out of reach
+expectType<Same<typeof Wallets.more, Effect.Effect<void, Wallets.Error, Wallets.Wallets>>>();
 
 // The wallet around the page, and what a wallet ends when the user leaves it: both can be left out.
 export const phone: Wallets.Wallet = { ...ledger, host: true, disconnect: Effect.void };
@@ -140,6 +142,27 @@ export const shown = (state: Connection.State): Address.Address | string => {
       return state.accounts[0];
   }
 };
+
+// What waits for the person in their wallet, and what the page shows for it.
+expectType<
+  Same<
+    typeof Connection.waiting,
+    Stream.Stream<Option.Option<Connection.Waiting>, never, Connection.Connection>
+  >
+>();
+export const drawn = (waiting: Connection.Waiting) =>
+  Option.map(waiting.shows, (shown) => {
+    switch (shown._tag) {
+      case "Code":
+        return shown.uri;
+      case "Window":
+        expectType<Same<typeof shown.open, Effect.Effect<void>>>();
+        return "Open the window";
+      case "App":
+        return shown.link;
+    }
+  });
+expectType<Same<ReturnType<typeof drawn>, Option.Option<string>>>();
 
 export const switched = [Connection.switchChain(8453), Connection.switchChain(base)] as const;
 expectType<

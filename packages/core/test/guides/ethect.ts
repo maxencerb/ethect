@@ -39,9 +39,12 @@ const remembered = ({ document, ...options }: Options) =>
     ).pipe(Semaphore.withPermit(building)),
   );
 
-/** `Also` is what the layer of the wallets gives beside them: `SafeApp`, in the guide of a Safe. */
+/**
+ * `Also` is what the layer of the wallets gives beside them: `SafeApp`, in the guide of a Safe. A
+ * wallet that is told the chains of the app takes them from the page.
+ */
 export const ethect = <Also = never>(
-  wallets: Layer.Layer<Wallets.Wallets | Also>,
+  wallets: Layer.Layer<Wallets.Wallets | Also, never, Transport.Chains>,
   { away = () => false, ...options }: Options = {},
 ) =>
   Effect.gen(function* () {

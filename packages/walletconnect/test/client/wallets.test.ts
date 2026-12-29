@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Result, Stream } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import type * as Address from "@ethect/core/Address";
@@ -57,7 +57,7 @@ describe("WalletConnect as a wallet of the list", () => {
       const relay = yield* memory;
       yield* Effect.gen(function* () {
         const [entry] = yield* Wallets.get;
-        assert.deepInclude(entry, { id: "walletConnect", name: "WalletConnect" });
+        assert.deepInclude(entry, { id: "walletConnect", name: "WalletConnect", kind: "any" });
         const connecting = yield* Effect.forkChild(connect);
         const { uri } = yield* code;
         const phone = yield* (yield* scan(relay, uri)).approve({
@@ -257,15 +257,16 @@ describe("WalletConnect as a wallet of the list", () => {
       const relay = yield* memory;
       const kept = yield* store;
       const icon = "https://wallet.example.com/icon.png";
-      const usual = { id: "walletConnect", name: "WalletConnect", icon: undefined };
       const faces = (list: ReadonlyArray<Wallets.Wallet>) =>
         list.map(({ icon, id, name }) => ({ id, name, icon }));
-      yield* Effect.gen(function* () {
+      const usual = yield* Effect.gen(function* () {
         const lists = yield* Queue.unbounded<ReadonlyArray<Wallets.Wallet>>();
         yield* Effect.forkScoped(
           Stream.runForEach(Wallets.changes, (list) => Queue.offer(lists, list)),
         );
-        assert.deepStrictEqual(faces(yield* Queue.take(lists)), [usual]);
+        const [usual] = faces(yield* Queue.take(lists));
+        assert.deepInclude(usual, { id: "walletConnect", name: "WalletConnect" });
+        assert.match(usual!.icon!, /^data:image\/svg\+xml,/);
         const states = yield* Queue.unbounded<Connection.State>();
         yield* Effect.forkScoped(
           Stream.runForEach(Connection.changes, (state) => Queue.offer(states, state)),
@@ -290,6 +291,7 @@ describe("WalletConnect as a wallet of the list", () => {
           ["Connecting", "Connected", "Connected"],
         );
         assert.strictEqual(yield* Queue.size(lists), 0);
+        return usual;
       }).pipe(Effect.scoped, Effect.provide(page(relay, kept)));
 
       // it is there as soon as the page opens again, and gone with the session
@@ -306,33 +308,83 @@ describe("WalletConnect as a wallet of the list", () => {
     }),
   );
 
-  it.effect("keeps the name WalletConnect for a wallet that says none, or no icon to show", () =>
-    Effect.gen(function* () {
-      const relay = yield* memory;
-      yield* Effect.gen(function* () {
-        for (const [said, name, icon] of [
-          [{ name: " ", icons: [] }, "WalletConnect", undefined],
-          [{ name: "One", icons: ["javascript:alert(1)", "icon.png"] }, "One", undefined],
-          [
-            { name: "Two", icons: ["", "http://a.example/1.png", "https://a.example/2.png"] },
-            "Two",
-            "https://a.example/2.png",
-          ],
-        ] as const) {
+  it.effect(
+    "keeps its own name and icon for a wallet that says no name, and shows no unsafe icon",
+    () =>
+      Effect.gen(function* () {
+        const relay = yield* memory;
+        yield* Effect.gen(function* () {
+          const [usual] = yield* Wallets.get;
+          for (const [said, name, icon] of [
+            [{ name: " ", icons: [] }, "WalletConnect", usual!.icon],
+            [{ name: "One", icons: ["javascript:alert(1)", "icon.png"] }, "One", undefined],
+            [
+              { name: "Two", icons: ["", "http://a.example/1.png", "https://a.example/2.png"] },
+              "Two",
+              "https://a.example/2.png",
+            ],
+          ] as const) {
+            const connecting = yield* Effect.forkChild(connect);
+            yield* (yield* scan(relay, (yield* code).uri)).approve({
+              namespaces: approving([1]),
+              controller: { publicKey: "", metadata: said },
+            });
+            yield* Fiber.join(connecting);
+            const [entry] = yield* Wallets.get;
+            assert.strictEqual(entry?.name, name);
+            assert.strictEqual(entry?.icon, icon);
+            yield* Connection.disconnect;
+          }
+        }).pipe(Effect.provide(page(relay, yield* store)));
+      }),
+  );
+
+  for (const [redirect, link] of [
+    [{ universal: "https://phone.example", native: "phone://" }, "https://phone.example/wc?"],
+    [{ universal: "javascript:alert(1)//", native: "data://text/html,1" }, undefined],
+  ] as const) {
+    it.effect(`shows its code, then ${link ?? "no link"} while a request waits`, () =>
+      Effect.gen(function* () {
+        const relay = yield* memory;
+        yield* Effect.gen(function* () {
+          const [entry] = yield* Wallets.get;
+          const all = yield* Queue.unbounded<Wallets.Shown | undefined>();
+          yield* Effect.forkScoped(
+            Stream.runForEach(entry!.shows!, (now) => Queue.offer(all, Option.getOrUndefined(now))),
+            { startImmediately: true },
+          );
+          assert.isUndefined(yield* Queue.take(all));
           const connecting = yield* Effect.forkChild(connect);
-          yield* (yield* scan(relay, (yield* code).uri)).approve({
+          const drawn = yield* Queue.take(all);
+          assert(drawn?._tag === "Code");
+          // any wallet may scan it: there is no app to open
+          assert.notProperty(drawn, "link");
+          const phone = yield* (yield* scan(relay, drawn.uri)).approve({
             namespaces: approving([1]),
-            controller: { publicKey: "", metadata: said },
+            controller: { publicKey: "", metadata: { name: "Phone", icons: [], redirect } },
           });
           yield* Fiber.join(connecting);
-          const [entry] = yield* Wallets.get;
-          assert.strictEqual(entry?.name, name);
-          assert.strictEqual(entry?.icon, icon);
-          yield* Connection.disconnect;
-        }
-      }).pipe(Effect.provide(page(relay, yield* store)));
-    }),
-  );
+          assert.isUndefined(yield* Queue.take(all));
+
+          const provider = yield* entry!.provider;
+          const signing = yield* Effect.forkChild(
+            requested(provider, { method: "personal_sign", params: ["0x00", alice] }),
+          );
+          const request = yield* Queue.take(phone.inbox);
+          if (link !== undefined) {
+            assert.deepStrictEqual(yield* Queue.take(all), {
+              _tag: "App",
+              link: `${link}requestId=${request.id}&sessionTopic=${phone.topic}`,
+            });
+          }
+          yield* phone.answer(request, Result.succeed("0x12"));
+          assert.strictEqual(yield* Effect.orDie(Fiber.join(signing)), "0x12");
+          if (link !== undefined) assert.isUndefined(yield* Queue.take(all));
+          assert.strictEqual(yield* Queue.size(all), 0);
+        }).pipe(Effect.scoped, Effect.provide(page(relay, yield* store)));
+      }),
+    );
+  }
 
   it.effect("with two sessions, has the name of the one it uses, and then of the other", () =>
     Effect.gen(function* () {

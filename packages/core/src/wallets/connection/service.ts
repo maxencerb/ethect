@@ -1,11 +1,11 @@
-import { Context, type Effect, type Stream } from "effect";
+import { Context, type Effect, type Option, type Stream } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Method from "../../rpc/Method.ts";
 import { type SignerRejected, SignerError } from "../../signer/errors.ts";
 import type { Transport } from "../../transport/service.ts";
 import type { Wallet } from "../service.ts";
-import type { Connected, Session, State } from "../Connection.ts";
+import type { Connected, Session, State, Waiting } from "../Connection.ts";
 
 // Declared in the file of its module, `Connection`.
 export type { Session } from "../Connection.ts";
@@ -16,6 +16,8 @@ export class Connection extends Context.Service<
   {
     readonly get: Effect.Effect<State>;
     readonly changes: Stream.Stream<State>;
+    /** What waits for the person in their wallet, and none when nothing does. */
+    readonly waiting: Stream.Stream<Option.Option<Waiting>>;
     /**
      * `accounts` is the request that asks the wallet for its accounts, with a prompt:
      * `eth_requestAccounts` when it is left out.

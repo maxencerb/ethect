@@ -18,7 +18,8 @@ import { expectType, type Same } from "./assert.js";
 
 const metadata = { name: "Test dapp", icons: ["https://example.com/icon.png"] };
 
-// --- the layers: what the wallet keeps is in a store, and its reads go over HTTP ---
+// --- the layers: what the wallet keeps is in a store, and its reads go over HTTP. A function that
+// is passed as it is has the type of its last signature: the one that is given the chains ---
 type Needs = KeyValueStore.KeyValueStore | HttpClient.HttpClient;
 expectType<
   Same<
@@ -37,6 +38,31 @@ expectType<
     typeof CoinbaseWallet.wallets,
     Layer.Layer<Wallets.Wallets, never, CoinbaseWallet.CoinbaseWallet>
   >
+>();
+
+// with no chains, those of the app: the type says that they are needed, and what gives them ends it
+const Every = CoinbaseWallet.layer({ metadata });
+expectType<
+  Same<typeof Every, Layer.Layer<CoinbaseWallet.CoinbaseWallet, never, Needs | Transport.Chains>>
+>();
+const EveryOnPopup = CoinbaseWallet.onPopup({ metadata });
+expectType<
+  Same<
+    typeof EveryOnPopup,
+    Layer.Layer<CoinbaseWallet.CoinbaseWallet, never, Needs | Popup.Popup | Transport.Chains>
+  >
+>();
+export const Said = Every.pipe(
+  Layer.provide(Transport.chains([mainnet, base].map(Transport.http()))),
+  Layer.provide([FetchHttpClient.layer, Wallets.storage]),
+);
+expectType<Same<typeof Said, Layer.Layer<CoinbaseWallet.CoinbaseWallet>>>();
+export const SaidAlone = Every.pipe(
+  Layer.provide(Transport.layer(base.pipe(Transport.http()))),
+  Layer.provide([FetchHttpClient.layer, Wallets.storage]),
+);
+expectType<
+  Same<typeof SaidAlone, Layer.Layer<CoinbaseWallet.CoinbaseWallet, Transport.UnknownChain>>
 >();
 
 const Coinbase = CoinbaseWallet.layer({ metadata, chains: [base, mainnet] }).pipe(
@@ -65,8 +91,16 @@ export const renamed = CoinbaseWallet.wallets.pipe(
   Wallets.map((wallet) => ({ ...wallet, name: "Passkey wallet" })),
 );
 
+// options that a program read somewhere, passed on
+declare const read: Effect.Effect<CoinbaseWallet.Options>;
+export const Read = Layer.unwrap(Effect.map(read, CoinbaseWallet.layer));
+expectType<Same<typeof Read, Layer.Layer<CoinbaseWallet.CoinbaseWallet, never, Needs>>>();
+
 // @ts-expect-error an account is on a chain: there is a first one
 CoinbaseWallet.layer({ metadata, chains: [] });
+declare const some: { readonly metadata: typeof metadata; readonly chains: Array<typeof base> };
+// @ts-expect-error a list that may be empty is not left out: say which it is
+CoinbaseWallet.layer(some);
 // @ts-expect-error the wallet shows who asks
 CoinbaseWallet.layer({ chains: [base] });
 

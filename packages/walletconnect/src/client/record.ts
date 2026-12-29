@@ -17,6 +17,7 @@ import { orderOf, type Request } from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import * as Read from "../protocol/read.ts";
 import * as Sessions from "../protocol/sessions.ts";
+import { App } from "./app.ts";
 import type { Approved } from "./service.ts";
 
 const Properties = Schema.Record(Schema.String, Schema.Unknown);
@@ -33,6 +34,8 @@ export const Record = Schema.Struct({
   /** What the wallet says of itself, for all chains and by chain. */
   properties: Properties,
   scoped: Properties,
+  /** The app that was picked, for a session that was made for one. */
+  app: Schema.optionalKey(App),
 });
 export type Record = typeof Record.Type;
 

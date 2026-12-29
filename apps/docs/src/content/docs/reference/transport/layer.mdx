@@ -1,13 +1,14 @@
 ---
 title: Transport.layer
-description: The transport of an application on one chain, and the reader that batches. It takes a chain with the way to reach it, and checks the node against it. Transport.bare gives the transport alone.
+description: The transport of an application on one chain, its chain as a list of one, and the reader that batches. It takes a chain with the way to reach it, and checks the node against it. Transport.bare gives the transport alone.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
-The transport of an application on one chain, and the [reader](/reference/call/reader/) that
-batches. It takes a [chain](/reference/chain/) with the way to reach it, and gives the `Layer` a
-program is provided with. [`Transport.bare`](#bare) gives the transport alone.
+The transport of an application on one chain, [its chain as a list of one](#a-list-of-one), and the
+[reader](/reference/call/reader/) that batches. It takes a [chain](/reference/chain/) with the way to
+reach it, and gives the `Layer` a program is provided with. [`Transport.bare`](#bare) gives the
+transport alone.
 
 ## Usage
 
@@ -84,7 +85,8 @@ import { base } from "@ethect/core/chains";
 const Live = Transport.layer(
   base.pipe(Transport.webSocket("wss://base.example")),
 ).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal));
-// Layer<Transport | Subscriptions | Call.Reader, Transport.UnknownChain>
+// Layer<Transport | Subscriptions | Transport.Chains | Call.Reader,
+//   Transport.UnknownChain>
 ```
 
 ### Several nodes for the chain
@@ -108,12 +110,43 @@ const Base = Transport.layer(
 ).pipe(Layer.provide(FetchHttpClient.layer));
 ```
 
+### A list of one
+
+The layer gives [`Transport.Chains`](/reference/transport/chains/#the-service) too, with this chain
+alone. A wallet button lists the chains of the app from there, and a part of a program that says its
+chain runs on it.
+
+```ts
+import { Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Call, Transport } from "@ethect/core";
+import { base } from "@ethect/core/chains";
+
+const Base = Transport.layer(base.pipe(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const program = Effect.gen(function* () {
+  const { all } = yield* Transport.Chains; // Base, and no other
+  // on the transport of the layer
+  const height = yield* Call.blockNumber.pipe(Transport.on(base));
+  return { chains: all.map(({ name }) => name), height };
+}).pipe(Effect.provide(Base));
+```
+
+- **Another chain fails where it is said.** Under `Transport.on(mainnet)`, this program compiles, and
+  fails with [`TransportUnknownChain`](/reference/transport/chains/#unknownchain). Nothing is sent.
+- **Beside [`Transport.chains`](/reference/transport/chains/), take
+  [`Transport.fromChains(base)`](/reference/transport/chains/#fromchains)**, or `Transport.bare`. A
+  program has one list: of two layers that are merged, that of the last.
+
 ## bare
 
-`Transport.bare(chain)` is the same layer without the reader: the transport alone. For a program
-that reads no contract, a send, a plain request such as [`Eth.getBalance`](/rpc/eth/get-balance/),
-a signature checked with [`Signature.verify`](/reference/signature/verify/), it ships none of
-the code that reads. For a program that picks its reader, it is what the reader is merged with.
+`Transport.bare(chain)` is the same layer without the list and the reader: the transport alone. For a
+program that reads no contract, a send, a plain request such as
+[`Eth.getBalance`](/rpc/eth/get-balance/), a signature checked with
+[`Signature.verify`](/reference/signature/verify/), it ships none of the code that reads. For a
+program that picks its reader, it is what the reader is merged with.
 
 ```ts
 import { Layer } from "effect";
@@ -142,16 +175,17 @@ A read on `Transport.bare` alone does not compile: its type asks for
 
 | Layer | Provides | Ships |
 | --- | --- | --- |
-| `Transport.layer(chain)` | `Transport`, `Call.Reader`, `Subscriptions` when it can push | the transport, and the reader that batches |
+| `Transport.layer(chain)` | `Transport`, `Transport.Chains`, `Call.Reader`, `Subscriptions` when it can push | the transport, and the reader that batches |
 | `Transport.bare(chain)` | `Transport`, `Subscriptions` when it can push | the transport |
 
 ## Returns
 
-`Layer<Transport | Call.Reader, Transport.UnknownChain, R>`
+`Layer<Transport | Transport.Chains | Call.Reader, Transport.UnknownChain, R>`
 
-A layer that provides `Transport` and [`Call.Reader`](/reference/call/reader/), the reader that
-batches, and `Subscriptions` when the transport of the chain can push. `Transport.bare` gives
-the same without `Call.Reader`. It needs what that transport needs: an `HttpClient` for
+A layer that provides `Transport`, [`Transport.Chains`](#a-list-of-one) with this chain alone, and
+[`Call.Reader`](/reference/call/reader/), the reader that batches. It provides `Subscriptions` when the
+transport of the chain can push. `Transport.bare` gives the same without `Transport.Chains` and
+`Call.Reader`. It needs what that transport needs: an `HttpClient` for
 [`Transport.http`](/reference/transport/http/), a `WebSocketConstructor` for
 [`Transport.webSocket`](/reference/transport/web-socket/).
 

@@ -45,11 +45,13 @@ interface Seen {
 }
 
 /**
- * The same wallet, with its windows in sight: each one that was opened, and whether the page
- * closed it. `answered` runs right after an answer is given to the page, before it is read.
+ * The same wallet, with its windows in sight: each one that was opened, whether the page closed it,
+ * and all that the page posted. `answered` runs right after an answer is given to the page, before
+ * it is read.
  */
 export const watched = (coinbase: TestCoinbase.TestCoinbase, answered: () => void = () => {}) => {
   const windows: Array<Seen> = [];
+  const posted: Array<unknown> = [];
   const layer = Layer.effect(Popup.Popup)(
     Effect.map(Popup.Popup, (popup) => ({
       ...popup,
@@ -62,11 +64,17 @@ export const watched = (coinbase: TestCoinbase.TestCoinbase, answered: () => voi
           const seen: Seen = { closed: false };
           windows.push(seen);
           yield* Effect.addFinalizer(() => Effect.sync(() => void (seen.closed = true)));
-          return page;
+          return {
+            ...page,
+            post: (message) => {
+              posted.push(message);
+              return page.post(message);
+            },
+          };
         }),
     })),
   ).pipe(Layer.provideMerge(coinbase.layer));
-  return { ...coinbase, layer, windows };
+  return { ...coinbase, layer, posted, windows };
 };
 
 /**

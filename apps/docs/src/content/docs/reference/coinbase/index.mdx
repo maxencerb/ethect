@@ -25,14 +25,12 @@ import { Connection, Transport, Wallets } from "@ethect/core";
 import { base, mainnet } from "@ethect/core/chains";
 import { CoinbaseWallet } from "@ethect/core/coinbase";
 
-const Coinbase = CoinbaseWallet.layer({
-  metadata: { name: "Test dapp" },
-  chains: [base, mainnet],
-});
+const Coinbase = CoinbaseWallet.layer({ metadata: { name: "Test dapp" } });
 
 const App = Connection.page({ wallets: CoinbaseWallet.wallets }).pipe(
   Layer.provideMerge(Coinbase),
-  Layer.provideMerge(Transport.layer(base.pipe(Transport.http()))),
+  // the account starts on the first one
+  Layer.provideMerge(Transport.chains([base, mainnet].map(Transport.http()))),
   Layer.provideMerge(Wallets.storage),
   Layer.provide(FetchHttpClient.layer),
 );
@@ -60,7 +58,7 @@ const connect = Effect.gen(function* () {
 
 ## layer
 
-- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, KeyValueStore>`
+- **Type:** `(options: Options) => Layer<CoinbaseWallet, never, KeyValueStore | HttpClient>`
 
 ```ts
 import { Layer } from "effect";
@@ -84,28 +82,56 @@ const Coinbase = CoinbaseWallet.layer({
 | --- | --- | --- |
 | `metadata.name` | `string` | |
 | `metadata.icons` | `ReadonlyArray<string>`, optional | none: the wallet shows no icon |
-| `chains` | one [`Chain`](/reference/chain/) or more | |
+| `chains` | one [`Chain`](/reference/chain/) or more, optional | [those of `Transport.chains`](#say-your-chains-once) |
 | `url` | `string`, optional | `https://keys.coinbase.com/connect` |
 | `loadTimeout` | `Duration.Input`, optional | `"30 seconds"` |
 
 `url` has to be on `https`, or on localhost: over `http`, anyone on the network could answer in place of
 the wallet. A request to another address fails, and opens nothing.
 
-It needs two services of Effect.
+It needs these services.
 
 | Service | Is used for |
 | --- | --- |
+| `Transport.Chains` | the chains of your app. Only with no `chains` |
 | `KeyValueStore` | the session: the keys of the page, the account, the chain. With [`Wallets.storage`](/reference/wallets/#storage), a reload finds them. With `KeyValueStore.layerMemory`, a reload forgets them |
 | `HttpClient` | what the popup does not answer: the status of a batch, and every read |
 
 Building the layer opens nothing and sends nothing.
+
+### Say your chains once
+
+An app that gives a node for each chain has said its chains. Leave `chains` out: the wallet is told of all
+of them, in their order, and the account starts on the first one.
+
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { CoinbaseWallet } from "@ethect/core/coinbase";
+
+const Nodes = Transport.chains([base, mainnet].map(Transport.http()));
+
+const Coinbase = CoinbaseWallet.layer({
+  metadata: { name: "Test dapp" },
+}).pipe(
+  Layer.provide(Nodes),
+  Layer.provide([FetchHttpClient.layer, Wallets.storage]),
+);
+```
+
+Without `Nodes`, this does not compile. An app on one chain has a
+[list of one](/reference/transport/layer/#a-list-of-one), from `Transport.layer`.
+
+With an empty list, the account starts on Ethereum. The user can still connect, and sign a message.
 
 ## onPopup
 
 - **Type:** `(options: Options) => Layer<CoinbaseWallet, never, Popup | KeyValueStore | HttpClient>`
 
 The same wallet over the [`Popup`](/reference/coinbase/popup/) in context. A test gives the one of
-[`TestCoinbase`](/reference/testing/test-coinbase/).
+[`TestCoinbase`](/reference/testing/test-coinbase/). With no `chains`, it needs `Transport.Chains` too.
 
 ```ts
 import { Layer } from "effect";
@@ -130,10 +156,17 @@ const page = (coinbase: TestCoinbase.TestCoinbase) =>
 
 - **Type:** `Layer<Wallets.Wallets, never, CoinbaseWallet>`
 
-A list of one [wallet](/reference/wallets/#wallet): `id: "com.coinbase.keys"`, which is `CoinbaseWallet.id`,
-`name: "Coinbase Wallet (passkey)"`, no icon. Its `disconnect` drops the session. Its `cancel` closes the popup
-of a connection that was given up: the user picked another wallet, or `connect` was interrupted. So
-it does for the signature of [`Siwe.connect`](/reference/siwe/connect/).
+A list of one [wallet](/reference/wallets/#wallet), for a picker.
+
+| Field | Is |
+| --- | --- |
+| `id` | `"com.coinbase.keys"`, which is `CoinbaseWallet.id` |
+| `name` | `"Coinbase Wallet (passkey)"` |
+| `icon` | the logo of Coinbase Wallet |
+| `kind` | `"passkey"` |
+| `disconnect` | drops the session |
+| `cancel` | closes the popup of a connection that was given up: the user picked another wallet, or `connect` was interrupted. So it does for the signature of [`Siwe.connect`](/reference/siwe/connect/) |
+| `shows` | a popup that the browser refused, for a button that opens it. [`Connection.waiting`](/reference/connection/waiting/) gives it with the request it is for |
 
 ```ts
 import { Wallets } from "@ethect/core";
@@ -185,12 +218,16 @@ const watch = CoinbaseWallet.blocked.pipe(
 | `cancel` | `Effect<void>` | gives the request up: it fails with [`Signer.Rejected`](/reference/signer/) |
 
 - **A request waits only while this stream runs.** With nobody to show the button for one second, it
-  fails with `SignerError`, and the message says that the popup was blocked. A dialog that is drawn
-  because a wallet is asked is in time.
+  fails with `SignerError`, and the message says that the popup was blocked. For a page to tell it from
+  another failure, the `data` of its `cause` has `reason: { _tag: "PopupBlocked" }`. A dialog that is
+  drawn because a wallet is asked is in time.
 - **`open` may be blocked too.** The browser blocks the popups of this page, or the frame that the page
   is in does. The request still waits, and `message` says what the user can do.
 - **Several requests wait for one click.** They go out in the same popup, and a second click opens no
   other.
+- **A page that follows [`Connection.waiting`](/reference/connection/waiting/) needs no `blocked`.** It has
+  the same button there, for the requests of the connection. One you send to the [`provider`](#provider)
+  yourself is in `blocked` alone.
 
 ## provider
 

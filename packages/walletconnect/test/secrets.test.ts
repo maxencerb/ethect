@@ -1,14 +1,19 @@
 /**
- * The keys of a pairing and of its session, the seed of the identity at the relay, and a secret URL
- * are in no log, no failure and no span, whatever is done with a session.
+ * The keys of a pairing and of its session, the seed of the identity at the relay, a secret URL and
+ * the id of a project are in no log, no failure and no span, whatever is done.
  */
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Logger, Redacted, References, Tracer } from "effect";
+import * as HttpClient from "effect/http/HttpClient";
+import { HttpClientError, TransportError } from "effect/http/HttpClientError";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
 import { inspect } from "node:util";
 import * as Signer from "@ethect/core/Signer";
 import * as Tx from "@ethect/core/Tx";
+import * as Wallets from "@ethect/core/Wallets";
+import { WalletConnect } from "../src/index.ts";
 import { Relay } from "../src/relay.ts";
 import { Wallet } from "../src/wallet.ts";
 import { chains, start, store } from "./harness/app.ts";
@@ -249,5 +254,46 @@ describe("secrets", () => {
       assert.include(everything, "It may have been sent");
       hidden(everything, secrets);
     }),
+  );
+
+  const answers = [
+    ["is offline", () => undefined, "did not answer"],
+    ["refuses", (url: string) => new Response(url, { status: 400 }), "refused to answer"],
+    ["answers with a page", (url: string) => new Response(`<a href="${url}">`), "something else"],
+    ["answers with another list", (url: string) => Response.json({ url }), "something else"],
+  ] as const;
+  it.effect.each(answers)(
+    "are in nothing the directory of wallets says when its server %s",
+    ([, answer, message]) =>
+      Effect.gen(function* () {
+        const { layer, note, said, spans } = watching();
+        const client = HttpClient.make((request, { href }) => {
+          const response = answer(href);
+          return response === undefined
+            ? Effect.fail(
+                new HttpClientError({ reason: new TransportError({ request, cause: href }) }),
+              )
+            : Effect.succeed(HttpClientResponse.fromWeb(request, response));
+        });
+        const service = yield* start(yield* memory, yield* store);
+        yield* Effect.gen(function* () {
+          note(yield* WalletConnect.Project);
+          const exit = yield* Effect.exit(Wallets.more);
+          note(exit);
+          yield* Effect.logError("The wallets did not load", exit);
+        }).pipe(
+          Effect.withSpan("all wallets"),
+          Effect.provide(WalletConnect.directory()),
+          Effect.provideService(HttpClient.HttpClient, client),
+          Effect.provideService(WalletConnect.Project, { id: Redacted.make("marker") }),
+          Effect.provideService(WalletConnect.WalletConnect, service),
+          Effect.provide(layer),
+        );
+        for (const span of spans) note(span);
+        const everything = said.join("\n");
+        assert.include(everything, "all wallets");
+        assert.include(everything, message);
+        hidden(everything, ["marker"]);
+      }),
   );
 });

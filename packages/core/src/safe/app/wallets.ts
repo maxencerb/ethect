@@ -2,7 +2,7 @@
  * The Safe around the page, as a wallet of the list.
  *
  * ```text
- * the page around is Asking or Safe       [{ id: "safe", name: "Safe", host: true }]
+ * the page around is Asking or Safe       [{ id: "safe", name: "Safe", icon, host: true }]
  * Outside                                 []
  *
  * no `cancel`     a page cannot close a window of Safe{Wallet}: a prompt over one would be answered
@@ -14,6 +14,7 @@
  * ```
  */
 import { Effect, Exit, Layer, type Scope, Stream } from "effect";
+import * as logos from "../../internal/logos.ts";
 import { SignerError } from "../../signer/errors.ts";
 import { type Wallet, Wallets } from "../../wallets/service.ts";
 import { identity } from "./answers.ts";
@@ -42,6 +43,7 @@ export const wallets: Layer.Layer<Wallets, never, SafeApp> = Layer.effect(Wallet
     const safe: Wallet = {
       id,
       name: "Safe",
+      icon: logos.safe,
       host: true,
       provider: Effect.mapError(
         provider,

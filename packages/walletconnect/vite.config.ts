@@ -4,7 +4,7 @@ import { defineConfig } from "vite-plus";
 import { effectByModule, namespaces, pureDefinitions } from "../core/vite.config.ts";
 
 /** The entry points: modules that only gather others under a name. */
-const gathering = ["index", "wallet", "relay", "server"];
+const gathering = ["index", "apps", "wallet", "relay", "server"];
 
 const core = new URL("../core/", import.meta.url);
 

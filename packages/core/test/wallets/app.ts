@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, type Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { Cause, Effect, Exit, type Fiber, Layer, Option, Stream, SubscriptionRef } from "effect";
 import { Connection, type Eip1193, Wallets } from "../../src/index.ts";
 
 /** The layers of an app, without its node: a connection over the wallets given. */
@@ -38,6 +38,18 @@ export const watched = Effect.gen(function* () {
   );
   yield* turn;
   return states;
+});
+
+/** Every value `Connection.waiting` gives from now on, as they come. None is `undefined`. */
+export const followed = Effect.gen(function* () {
+  const seen: Array<Connection.Waiting | undefined> = [];
+  yield* Effect.forkScoped(
+    Stream.runForEach(Connection.waiting, (waiting) =>
+      Effect.sync(() => seen.push(Option.getOrUndefined(waiting))),
+    ),
+  );
+  yield* Effect.repeat(Effect.yieldNow, { until: () => seen.length > 0 });
+  return seen;
 });
 
 /** Waits for the state to have this `_tag`: what a wallet's answer brings is not there at once. */

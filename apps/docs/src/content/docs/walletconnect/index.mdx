@@ -66,10 +66,14 @@ No project id and no phone yet? [Run your own relay](/walletconnect/guides/relay
 | [`WalletConnect.Approved`, `WalletConnect.Account`](/walletconnect/session/#approved) | type | What the wallet approved, and an account of it. |
 | [`WalletConnect.sessions`](/walletconnect/session/#sessions) | effect | The sessions there are, those of earlier visits included. |
 | [`WalletConnect.changes`](/walletconnect/session/#changes) | stream | The same list, and again each time it changes. |
+| [`WalletConnect.apps(apps)`](/walletconnect/apps/) | function | The apps of phones as wallets of a picker, each with a code and a session of its own. |
+| [`WalletConnect.App`](/walletconnect/apps/#app) | type | One of them: its `id`, its `name`, what its links begin with. |
 | [`WalletConnect.wallets`](/walletconnect/wallets/) | layer | WalletConnect as a wallet of a picker, for [`Connection`](/reference/connection/). |
+| [`WalletConnect.directory()`](/walletconnect/directory/) | function | Every wallet of WalletConnect's directory in a picker, loaded when the user asks for all wallets. |
+| [`WalletConnect.Project`](/walletconnect/directory/#returns) | service | The id of your project, which `layer` gives and the directory needs. |
 | [`WalletConnect.id`](/walletconnect/wallets/#returns) | constant | `"walletConnect"`, the `id` of that wallet. |
 | [`WalletConnect.code`](/walletconnect/wallets/#code) | stream | The code a picker has to show now. |
-| [`WalletConnect.Code`](/walletconnect/wallets/#code) | type | That code: `uri` and `cancel`. |
+| [`WalletConnect.Code`](/walletconnect/wallets/#code) | type | That code: `uri`, `cancel`, and the `app` it is for. |
 | [`WalletConnect.link(wallet, uri)`](/walletconnect/wallets/#link) | function | The link that opens a wallet's app on a code. |
 | [`WalletConnect.Metadata`](#metadata) | type | What an app or a wallet says of itself. |
 | [`WalletConnect.Error`](#errors) | error | What goes wrong, by `reason`. |
@@ -80,27 +84,64 @@ No project id and no phone yet? [Run your own relay](/walletconnect/guides/relay
 
 WalletConnect on Reown's relay. Existing wallets are all on that one.
 
-- **Type:** `Layer<WalletConnect | Relay, never, KeyValueStore | WebSocketConstructor>`
+- **Type:** `Layer<WalletConnect | Relay | Project, never, KeyValueStore | WebSocketConstructor>`
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `projectId` | `string` | | The id of your project, made on [dashboard.reown.com](https://dashboard.reown.com). It is public: it is in the page. The dashboard says which sites may use it. |
 | `metadata` | [`WalletConnect.Metadata`](#metadata) | | What the wallet shows of your app. |
-| `chains` | at least one [chain](/reference/chains/) | | The chains your app works on. A session starts on the first one the wallet approves. |
+| `chains` | at least one [chain](/reference/chains/) | [those of your app](#say-your-chains-once) | The chains your app works on. A session starts on the first one the wallet approves. |
 | `methods` | `ReadonlyArray<string>` | [what ethect sends to a wallet](/walletconnect/connect/#the-default-methods) | The methods your app calls. |
 | `timeout` | `Duration.Input` | five minutes, the longest | [How long a code is good for](/walletconnect/connect/#give-up-a-code). |
 | `sessionProperties` | `Record<string, string>`, optional | | [Extra facts](/walletconnect/connect/#tell-the-wallet-more), told to the wallet as they are. |
 | `scopedProperties` | `Record<string, unknown>`, optional | | The same, by chain. |
 
-It needs two services:
+It needs these services:
 
 | Service | What gives it |
 | --- | --- |
+| `Transport.Chains`, with no `chains`: the chains of your app | [`Transport.chains`](/reference/transport/chains/) |
 | `KeyValueStore`: where the sessions are kept | [`Wallets.storage`](/reference/wallets/#storage) in a browser, [`KeyValueStore.layerFileSystem(directory)`](#on-node) on Node |
 | `WebSocketConstructor`: how a socket is opened | `Socket.layerWebSocketConstructorGlobal`, of `effect/socket`, in both |
 
 It gives its relay beside `WalletConnect`. Your page can then say that the network is away with
-[`Relay.changes`](/walletconnect/relay/#changes), and has nothing more to wire.
+[`Relay.changes`](/walletconnect/relay/#changes), and has nothing more to wire. It gives your project too, for
+[`WalletConnect.directory`](/walletconnect/directory/).
+
+### Say your chains once
+
+An app that gives a node for each chain has said its chains. Leave `chains` out: a wallet is asked for all of
+them, in their order.
+
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { Transport, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const Nodes = Transport.chains([mainnet, base].map(Transport.http())).pipe(
+  Layer.provide(FetchHttpClient.layer),
+);
+
+const WalletConnectLive = WalletConnect.layer({
+  projectId: "…",
+  metadata: {
+    name: "Example",
+    description: "",
+    url: "https://example.com",
+    icons: [],
+  },
+}).pipe(
+  Layer.provide(Nodes),
+  Layer.provide(Wallets.storage),
+  Layer.provide(Socket.layerWebSocketConstructorGlobal),
+);
+```
+
+Without `Nodes`, this does not compile. With an empty list, `connect` fails with
+[`InvalidOption`](#errors): there is nothing to ask a wallet for.
 
 ### On Node
 
@@ -159,7 +200,7 @@ The same on another relay: the [`Relay`](/walletconnect/relay/) in context. Both
 
 - **Type:** `Layer<WalletConnect, never, KeyValueStore | Relay>`
 
-It takes the options of [`layer`](#layer), and no `projectId`.
+It takes the options of [`layer`](#layer), and no `projectId`. With no `chains`, it needs `Transport.Chains` too.
 
 ```ts
 import { Layer } from "effect";
@@ -209,7 +250,7 @@ removed, so the address is safe to use in a link.
 | `NoAnswer` | For a code: no wallet approved before its `timeout`. For a request: the wallet did not answer in time. It may have it, so look in the wallet first. |
 | `Unsupported` | The wallet approved no account on a chain that was asked, or cannot do what was asked. |
 | `InvalidUri` | A text is no WalletConnect code, or its time is over. |
-| `InvalidOption` | A `timeout` is no duration, such as `"120"`, or none above zero. No code was made. |
+| `InvalidOption` | A `timeout` is no duration, such as `"120"`, or none above zero. Or there is no chain to ask for. No code was made. |
 | `Ended` | The session is over. Or its identity at the relay was lost: the message says which. |
 | `Closed` | The layer the session comes from is closed. Keep it open with a `ManagedRuntime`, or use the session inside the program. |
 | `Storage` | The `KeyValueStore` could not be read or written. Its error is the `cause`. |

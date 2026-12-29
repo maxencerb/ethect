@@ -6,7 +6,8 @@ description: Adds WalletConnect to the list of a wallet picker, for Connection t
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
 
 Adds WalletConnect to the list of a wallet picker. A click connects it like any other wallet, while
-your page shows [the code](#code).
+your page shows [the code](#code). To list the apps of phones by their names, use
+[`WalletConnect.apps`](/walletconnect/apps/).
 
 ## Usage
 
@@ -30,28 +31,34 @@ shows the code.
 
 A [source](/reference/wallets/#a-source-of-your-own) of one wallet, for
 [`Wallets.all`](/reference/wallets/#all). Its `id` is
-`"walletConnect"`, which is `WalletConnect.id`.
+`"walletConnect"`, which is `WalletConnect.id`. Its `kind` is `"any"`: whichever wallet scans the code.
 
 | | `name` | `icon` |
 | --- | --- | --- |
-| with no session | `"WalletConnect"` | none |
+| with no session | `"WalletConnect"` | the one of WalletConnect |
 | while there is a session | the name of the wallet on the phone | its first image over `https`, if it has one |
 
 A wallet says its name and its icon itself, and nobody has checked them. When there are two sessions,
 they are those of the one the entry uses. [`Wallets.changes`](/reference/wallets/#changes) gives the list again
 when they change, and the connection goes on.
 
-To give the entry an icon of yours until then, use [`Wallets.map`](/reference/wallets/#map):
+The icon of WalletConnect is an address in `data:`. A page with a Content-Security-Policy needs
+`img-src data:`.
 
-```ts
-import { Wallets } from "@ethect/core";
-import { WalletConnect } from "@ethect/walletconnect";
+## What the page shows
 
-const withIcon = WalletConnect.wallets.pipe(
-  // the icon of the phone's wallet, once there is one, takes its place
-  Wallets.map((wallet) => ({ icon: "/walletconnect.svg", ...wallet })),
-);
-```
+The `shows` of the entry is [what your page draws for it](/reference/wallets/#what-the-page-shows-for-a-wallet).
+
+| While | `shows` | Draw |
+| --- | --- | --- |
+| it connects | `Code` | `uri` as a QR code, and a button that copies it |
+| a request waits for the user | `App`, or none | `link`, which opens the wallet on the request |
+| the rest of the time | none | |
+
+- **A `Code` has no `link` here:** any wallet can scan it. An [app](/walletconnect/apps/) that the user picks
+  has one.
+- **An `App` has the link that the wallet gave**, when it is safe: over `https`, or of a scheme of its own,
+  `wallet://`. `javascript:` and `data:` are never put in your page.
 
 ## What the wallet does
 
@@ -59,7 +66,7 @@ const withIcon = WalletConnect.wallets.pipe(
 | --- | --- |
 | `Connection.connect` | The last session, if there is one. Else a code, and the wallet that scans it. |
 | `Connection.reconnect` | The last session, with no code. With none, the state is `Disconnected`. |
-| `Connection.disconnect` | The code is closed, if one is shown. Every session ends, and their wallets are told. |
+| `Connection.disconnect` | The code is closed, if one is shown. Every session ends, and their wallets are told. Those of [an app](/walletconnect/apps/) stay. |
 | Two clicks | One code: both wait for the same wallet. |
 | A click on another wallet | The code goes away by itself. The sessions stay. |
 
@@ -72,7 +79,7 @@ relay. [`WalletConnect.reasonOf`](/walletconnect/#reasonof) gives its reason. A 
 - **Type:** `Stream<Option<WalletConnect.Code>, never, WalletConnect>`
 
 The code that waits for a wallet, and none once it is no longer needed: a wallet approved, the
-user refused, the code was closed, or its `timeout` is over.
+user refused, the code was closed, or its `timeout` is over. When several wait, it is the last one made.
 
 ```ts
 import { Effect, type Option, Stream } from "effect";
@@ -91,6 +98,7 @@ const watch = WalletConnect.code.pipe(
 | --- | --- | --- |
 | `uri` | `string` | The text of the code. |
 | `cancel` | `Effect<void>` | Closes it. `Connection.connect` is interrupted, and the state is the one before the click. |
+| `app` | [`WalletConnect.App`](/walletconnect/apps/#app), optional | The app it is for, when the user picked one. |
 
 **Run `cancel` when your dialog closes.** Else the click still waits, until the `timeout` of the code. It is no
 refusal, and nothing fails. When the user picks another wallet, `Connection` closes the code for you.
@@ -134,7 +142,7 @@ WalletConnect.link("example-wallet://", "wc:7f3a");
   </Phase>
   <Phase when="`disconnect`">
     <Request to="program">forgets the code that is shown, if there is one</Request>
-    <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, for each session</Request>
+    <Request to="other" label="the relay" method="irn_publish">`wc_sessionDelete`, for each session made for no app</Request>
   </Phase>
   <Phase when="anything else">
     <Request to="wallet" method="wc_sessionRequest">what [the session](/walletconnect/session/#what-it-answers) does with it</Request>

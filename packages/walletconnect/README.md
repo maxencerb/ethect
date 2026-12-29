@@ -111,7 +111,8 @@ const wallet = Wallet.run({ onProposal, onRequest });
 
 - **A session is a wallet like any other.** It is an EIP-1193 provider, and its `signer` works with
   every function of ethect. `WalletConnect.wallets` puts it in a wallet picker, under the name of the
-  wallet on the phone.
+  wallet on the phone. `WalletConnect.apps` lists Rainbow, Zerion and the others by their names, each with a
+  code of its own. `WalletConnect.directory` adds hundreds more, when the user asks for all wallets.
 - **It is there on the next visit.** The session is in the `KeyValueStore` you provide. So is a code
   whose page was closed while the user approved.
 - **It never says to pay again when the wallet may have paid.** "Nothing was sent" is only said when it is
@@ -141,6 +142,7 @@ the current versions of the two. If one misbehaves,
 | Import from                    | Holds                                                    |
 | ------------------------------ | -------------------------------------------------------- |
 | `@ethect/walletconnect`        | `WalletConnect`: an app's side                           |
+| `@ethect/walletconnect/apps`   | The phone apps that people have, one constant for each   |
 | `@ethect/walletconnect/wallet` | `Wallet`: a wallet's side                                |
 | `@ethect/walletconnect/relay`  | `Relay`: what carries the messages, and cannot read them |
 | `@ethect/walletconnect/server` | `RelayServer`: a relay to run yourself                   |

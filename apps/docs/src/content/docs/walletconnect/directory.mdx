@@ -1,0 +1,173 @@
+---
+title: WalletConnect.directory
+description: Adds every wallet of WalletConnect's directory to a wallet picker, hundreds of them, and loads them when the user asks for all wallets.
+---
+
+import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
+
+Adds every wallet of WalletConnect's directory to a wallet picker. There are hundreds of them, and they are
+loaded when the user asks for all wallets. Each one is a wallet like those of
+[`WalletConnect.apps`](/walletconnect/apps/).
+
+On 29 December 2026, Reown's server gave 420 wallets in under a second. None of them was in the list twice with those
+of [`popular`](/walletconnect/apps/#the-apps-there-are).
+
+## Usage
+
+```ts
+import { Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Socket } from "effect/socket";
+import { Connection, Wallets } from "@ethect/core";
+import { base, mainnet } from "@ethect/core/chains";
+import { WalletConnect } from "@ethect/walletconnect";
+import { popular } from "@ethect/walletconnect/apps";
+
+const WalletConnectLive = WalletConnect.layer({
+  projectId: "…",
+  metadata: {
+    name: "Example",
+    description: "",
+    url: "https://example.com",
+    icons: [],
+  },
+  chains: [mainnet, base],
+});
+
+const App = Connection.page({
+  wallets: Wallets.all([
+    Wallets.browser,
+    WalletConnect.apps(popular),
+    WalletConnect.wallets,
+    WalletConnect.directory(),
+  ]),
+}).pipe(
+  Layer.provide(WalletConnectLive),
+  Layer.provide([
+    Wallets.storage,
+    Socket.layerWebSocketConstructorGlobal,
+    FetchHttpClient.layer,
+  ]),
+);
+```
+
+Put it last. [`Wallets.all`](/reference/wallets/#all) keeps the first wallet of an `id`, so Rainbow is there
+once, with the link and the icon of [`popular`](/walletconnect/apps/#the-apps-there-are).
+
+### Show all wallets
+
+[`Wallets.more`](/reference/wallets/#more) loads them, a hundred at a time.
+[`Wallets.changes`](/reference/wallets/#changes) gives the longer list after each hundred.
+
+```ts
+import { Effect, Stream } from "effect";
+import { Wallets } from "@ethect/core";
+
+// Stand for your page.
+declare const drawRows: (wallets: ReadonlyArray<Wallets.Wallet>) => void;
+declare const drawFailure: (message: string) => void;
+
+const rows = Stream.runForEach(Wallets.changes, (all) =>
+  Effect.sync(() => drawRows(all)),
+);
+
+// A click on "All wallets", then on "Try again".
+const showAll = Wallets.more.pipe(
+  Effect.catch(({ message }) => Effect.sync(() => drawFailure(message))),
+);
+```
+
+Give the images `loading="lazy"`: the browser then asks for those that the user sees.
+
+### On another relay
+
+[`WalletConnect.onRelay`](/walletconnect/#onrelay) knows no project. Give yours:
+
+```ts
+import { Layer, Redacted } from "effect";
+import { WalletConnect } from "@ethect/walletconnect";
+
+const Project = Layer.succeed(WalletConnect.Project)({
+  id: Redacted.make("…"),
+});
+
+const Directory = WalletConnect.directory().pipe(Layer.provide(Project));
+```
+
+## Returns
+
+`() => Layer<Wallets.Wallets, never, WalletConnect | Project | HttpClient>`
+
+A [source](/reference/wallets/#a-source-of-your-own) of wallets for [`Wallets.all`](/reference/wallets/#all). The
+`kind` of each is `"phone"`.
+
+| It needs | What gives it |
+| --- | --- |
+| `WalletConnect` | [`WalletConnect.layer`](/walletconnect/#layer), or [`onRelay`](/walletconnect/#onrelay) |
+| `WalletConnect.Project`: the id of your project | `WalletConnect.layer`, or [you](#on-another-relay) |
+| `HttpClient`: what asks the server | `FetchHttpClient.layer`, of `effect/http` |
+
+## What it lists
+
+| When | The list has |
+| --- | --- |
+| before `Wallets.more` | the wallets of the directory that the user connected, or whose code waits |
+| while it loads | a hundred more each time |
+| after a failure | what was loaded. `Wallets.more` goes on from there |
+| once it is whole | every wallet. `Wallets.more` does nothing any more |
+
+The next visit finds the wallet that the user picked, with nothing loaded: the store has it, with its session.
+
+### A wallet of the directory
+
+| Field | Holds |
+| --- | --- |
+| `id` | The reverse domain name that its extension announces: `"me.rainbow"`. With none, its id in the directory. |
+| `name` | Its name. |
+| `icon` | The address of its picture on Reown's server. Your project id is in it. |
+| `get` | The pages of its app in the stores, and its site. |
+
+The names, the pictures and the links are Reown's, and ethect tries none of them. It leaves out a wallet that a
+user could do nothing with:
+
+- **It has no name**, or no link that opens its app.
+- **Its link is not safe:** it is neither over `https`, nor of a scheme of its own, `wallet://`.
+- **It reads codes of the first version alone.** WalletConnect has given that version up.
+
+## Errors
+
+`Wallets.more` fails with [`Wallets.Error`](/reference/wallets/#more).
+
+| `reason` | When |
+| --- | --- |
+| `Unreachable` | The server did not answer in 10 seconds, or the user is offline. |
+| `Unexpected` | It answered something else than a list. With HTTP status 400, 401 or 403, your project id may be wrong, or not allow your site. |
+
+Your project id is in no failure, log or span.
+
+## The policy of your page
+
+A page with a Content-Security-Policy needs `https://explorer-api.walletconnect.com` in `connect-src` for the
+list, and in `img-src` for the pictures.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Phase when="the list is read">
+    <Request to="program">reads the store, for the apps that have a session or a code that waits</Request>
+  </Phase>
+  <Phase when="`Wallets.more`">
+    <Request to="other" label="the directory" method="GET /v3/wallets?projectId=…&entries=100&page=1&chains=eip155:1" gives="100 wallets">the wallets that are on Ethereum</Request>
+    <Case when="there are more">
+      <Request to="other" label="the directory" method="GET /v3/wallets?…&page=2">one page after the other, until the last one</Request>
+    </Case>
+  </Phase>
+  <Phase when="your page draws a wallet">
+    <Request to="other" label="the directory" method="GET /v3/logo/md/<image>?projectId=…">its picture, asked for by the browser</Request>
+  </Phase>
+  <Phase when="the user picks one">
+    <Request to="program">what [`WalletConnect.apps`](/walletconnect/apps/#under-the-hood) does for its own</Request>
+  </Phase>
+</Requests>

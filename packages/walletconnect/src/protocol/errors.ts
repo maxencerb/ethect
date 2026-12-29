@@ -7,7 +7,8 @@ export class WalletConnectError extends Data.TaggedError("WalletConnectError")<{
    *   show a new one. For a request: the wallet may have it, and may have done it. Look there first.
    * - `Unsupported`: the two sides share no chain, or the wallet cannot do what was asked.
    * - `InvalidUri`: the text is no `wc:` code of version 2, or its five minutes are over.
-   * - `InvalidOption`: a `timeout` that is no duration, or none above zero. Nobody was asked.
+   * - `InvalidOption`: a `timeout` that is no duration, or none above zero, or no chain at all.
+   *   Nobody was asked.
    * - `Ended`: the session is over: disconnected by one side, expired, or lost by the store.
    * - `Closed`: the layer this comes from is closed: the program that built it is over.
    * - `Storage`: the `KeyValueStore` could not be read or written: see `cause`.

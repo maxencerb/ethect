@@ -11,11 +11,13 @@
  * reads, the status of a batch   the node the wallet named for the chain, with the `HttpClient`
  * ```
  */
-import { Context, type Duration, Effect, Layer, type Option, Stream } from "effect";
+import { Context, type Duration, Effect, Layer, Option, Stream } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import type * as Chain from "../chain/Chain.ts";
 import { inApp } from "../internal/coinbaseApp.ts";
+import * as logos from "../internal/logos.ts";
+import { Chains } from "../transport/chains.ts";
 import type * as Eip1193 from "../transport/Eip1193.ts";
 import { named } from "../transport/url.ts";
 import { of } from "../wallets/sources.ts";
@@ -33,7 +35,10 @@ export interface Options {
     /** The first one is shown. Left out: the wallet shows none. */
     readonly icons?: ReadonlyArray<string>;
   };
-  /** The chains of the app. The account starts on the first one. */
+  /**
+   * The chains of the app. The account starts on the first one. `layer` and `onPopup` take those of
+   * `Transport.chains` when they are given none.
+   */
   readonly chains: readonly [Chain.Chain, ...ReadonlyArray<Chain.Chain>];
   /**
    * Where the wallet is, over https: whoever is between could answer in its place. Only one on
@@ -82,23 +87,16 @@ export class CoinbaseWallet extends Context.Service<
   }
 >()("@ethect/core/coinbase/CoinbaseWallet") {}
 
-/**
- * Over the `Popup` in context: a wallet a test controls, or a window of your own. `layer` gives
- * it the popup of the browser.
- *
- * The keys of the page, the account and its chain are kept in the store under
- * `coinbase/<host of the wallet>`, and read again for each request: another tab may have changed
- * them. Whoever reads the store can read what the page and the wallet say to each other. They
- * cannot sign: that takes the person, their passkey, and the popup.
- */
-export const onPopup = (
-  options: Options,
-): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore | HttpClient.HttpClient> =>
+/** With no `chains`, it needs those of the app: the signature that leaves them out says so. */
+const made = ({
+  chains,
+  loadTimeout = "30 seconds",
+  metadata,
+  url = "https://keys.coinbase.com/connect",
+}: Omit<Options, "chains"> & { readonly chains?: Options["chains"] | undefined }) =>
   Layer.effect(CoinbaseWallet)(
     Effect.gen(function* () {
-      const { chains, loadTimeout = "30 seconds", metadata } = options;
-      const { url = "https://keys.coinbase.com/connect" } = options;
-      const ids = chains.map((chain) => chain.id);
+      const ids = (chains ?? (yield* Chains).all).map((chain) => chain.id);
       const { available } = yield* Popup.Popup;
       const windows = yield* Windows.make({
         url,
@@ -107,7 +105,8 @@ export const onPopup = (
       });
       const { cancel, disconnect, provider } = yield* Provider.make({
         chains: ids,
-        first: chains[0].id,
+        // an app may have no chain: Coinbase's SDK starts on this one too when it is told of none
+        first: ids[0] ?? 1,
         key: `coinbase/${named(url)}`,
         windows,
       });
@@ -122,16 +121,52 @@ export const onPopup = (
         listed: available && !inApp(),
       };
     }),
-  );
+  ) as Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore | HttpClient.HttpClient>;
+
+/**
+ * Over the `Popup` in context: a wallet a test controls, or a window of your own. `layer` gives
+ * it the popup of the browser. The wallet is told of `chains`, or of every chain of
+ * `Transport.chains` when they are left out.
+ *
+ * The keys of the page, the account and its chain are kept in the store under
+ * `coinbase/<host of the wallet>`, and read again for each request: another tab may have changed
+ * them. Whoever reads the store can read what the page and the wallet say to each other. They
+ * cannot sign: that takes the person, their passkey, and the popup.
+ */
+export const onPopup: {
+  /**
+   * Over the `Popup` in context, for every chain of `Transport.chains`, in their order. The account
+   * starts on the first one.
+   */
+  (
+    options: Omit<Options, "chains"> & { readonly chains?: undefined },
+  ): Layer.Layer<
+    CoinbaseWallet,
+    never,
+    Popup.Popup | KeyValueStore | HttpClient.HttpClient | Chains
+  >;
+  /** Over the `Popup` in context, for the chains it is given. */
+  (
+    options: Options,
+  ): Layer.Layer<CoinbaseWallet, never, Popup.Popup | KeyValueStore | HttpClient.HttpClient>;
+} = made;
 
 /**
  * Over a popup of this browser. Nothing opens until a request needs the person: then
- * `window.open` comes first, so that a request made in a click is let through.
+ * `window.open` comes first, so that a request made in a click is let through. The wallet is told
+ * of `chains`, or of every chain of `Transport.chains` when they are left out.
  */
-export const layer = (
-  options: Options,
-): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient.HttpClient> =>
-  Layer.provide(onPopup(options), Popup.browser);
+export const layer: {
+  /**
+   * Over a popup of this browser, for every chain of `Transport.chains`, in their order. The account
+   * starts on the first one.
+   */
+  (
+    options: Omit<Options, "chains"> & { readonly chains?: undefined },
+  ): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient.HttpClient | Chains>;
+  /** Over a popup of this browser, for the chains it is given. */
+  (options: Options): Layer.Layer<CoinbaseWallet, never, KeyValueStore | HttpClient.HttpClient>;
+} = (options: Parameters<typeof made>[0]) => Layer.provide(made(options), Popup.browser);
 
 /**
  * The `id` of this wallet in a list, and in the state of a connection. The one of the extension is
@@ -144,9 +179,12 @@ export const id = "com.coinbase.keys";
  * `Wallets.all`. It is empty in the browser of Coinbase's own app, where `Wallets.browser` has the
  * wallet as the host of the page, and where the `Popup` opens nothing: on a server. A server has
  * no `localStorage` either: give it another store, or layers without this wallet.
+ *
+ * It has the page show a popup that the browser refused, for a click to open. `Connection.waiting` gives
+ * it with the request it is for, so a page that follows that needs no `blocked`.
  */
 export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Layer.unwrap(
-  CoinbaseWallet.useSync(({ cancel, disconnect, listed, provider }) =>
+  CoinbaseWallet.useSync(({ blocked, cancel, disconnect, listed, provider }) =>
     of(
       listed
         ? [
@@ -154,6 +192,16 @@ export const wallets: Layer.Layer<Wallets.Wallets, never, CoinbaseWallet> = Laye
               id,
               // the extension is "Coinbase Wallet": a user who has both sees two names
               name: "Coinbase Wallet (passkey)",
+              icon: logos.coinbase,
+              kind: "passkey",
+              shows: Stream.map(
+                blocked,
+                Option.map(({ cancel, open }): Wallets.Window => ({
+                  _tag: "Window",
+                  open,
+                  cancel,
+                })),
+              ),
               provider: Effect.succeed(provider),
               disconnect,
               cancel,

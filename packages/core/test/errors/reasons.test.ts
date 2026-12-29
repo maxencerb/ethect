@@ -16,6 +16,7 @@ import {
   Signer,
   Transaction,
   Tx,
+  Wallets,
 } from "../../src/index.ts";
 import { Ens } from "../../src/ens.ts";
 import { UserOperation } from "../../src/erc4337.ts";
@@ -260,6 +261,10 @@ failure<Hex.Error>((reason) => new Hex.Error({ reason, value: "0x", message }), 
   Length: bare,
   NotText: bare,
   OutOfRange: bare,
+});
+failure<Wallets.Error>((reason) => new Wallets.Error({ reason, message }), {
+  Unreachable: bare,
+  Unexpected: bare,
 });
 failure<Siwe.Refused>((reason) => new Siwe.Refused({ reason, message }), {
   Domain: bare,
