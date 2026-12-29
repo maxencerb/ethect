@@ -1,5 +1,122 @@
 # @ethect/walletconnect
 
+## 0.1.0-alpha.4
+
+### Minor Changes
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **`@ethect/walletconnect/apps` has the phone apps that people use: MetaMask, Rabby, Zerion, Rainbow, Trust Wallet, OKX, Binance, Bitget, and three more.**
+  
+  ```ts
+  import { popular } from "@ethect/walletconnect/apps";
+  
+  const wallets = Wallets.all([
+    Wallets.browser,
+    WalletConnect.apps(popular),
+    WalletConnect.wallets,
+  ]);
+  ```
+  
+  - **[One constant for each app](https://ethect.dev/walletconnect/apps/#the-apps-there-are)**, with its name, its icon, its link and its stores. `popular` is the list of eight, 4 kB compressed. A page that names two ships the icons of two.
+  - **Each `id` is the one the extension of the wallet announces**, so a user who has the extension sees the wallet once.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **`WalletConnect.apps` lists the apps of phones by their names, each as a wallet of its own.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | A `WalletConnect.WalletConnect` service of your own had `code` | It has `codes` too: every code that waits for a wallet, the latest last |
+  
+  **New**
+  
+  - **[`WalletConnect.apps(apps)`](https://ethect.dev/walletconnect/apps/)** is a source of wallets, for `Wallets.all`. Each app has its own code, its own session, and its own `cancel` and `disconnect`. A page that is loaded again finds the app that was picked.
+  
+    ```ts
+    const example: WalletConnect.App = {
+      id: "com.example.wallet",
+      name: "Example Wallet",
+      icon: "/wallets/example.svg",
+      link: "https://wallet.example",
+    };
+  
+    const wallets = Wallets.all([
+      Wallets.browser,
+      WalletConnect.apps([example]),
+      WalletConnect.wallets,
+    ]);
+    ```
+  
+  - **[`shows`](https://ethect.dev/walletconnect/apps/#what-the-page-shows)** of each one is what the page has to draw: the code, with the link that opens the app on it. While a request waits on the phone, it is the link that opens the app on that request.
+  - **[`WalletConnect.connect({ app })`](https://ethect.dev/walletconnect/connect/#parameters)** makes a code for an app. `app` of a code and of a session is the app it was made for. A session of an earlier version has none, and stays with `WalletConnect.wallets`.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **An app says its chains once: `WalletConnect.layer` and `onRelay` take those of `Transport.chains` when they are given none.**
+  
+  ```ts
+  const Nodes = Transport.chains([mainnet, base].map(Transport.http()));
+  
+  const WalletConnectLive = WalletConnect.layer({ projectId, metadata }).pipe(
+    Layer.provide([Nodes, Wallets.storage, Socket.layerWebSocketConstructorGlobal]),
+  );
+  ```
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `chains` of the `WalletConnect.WalletConnect` service had one chain at least, by its type | It is a `ReadonlyArray`, as `Transport.chains` may be given an empty one |
+  
+  **New**
+  
+  - **[`chains` can be left out](https://ethect.dev/walletconnect/#say-your-chains-once)**: a wallet is asked for every chain of the app, in their order. The layer then needs `Transport.Chains`, and says so in its type. With `chains`, nothing changes.
+  - **An app with no chain** makes no code: `WalletConnect.connect` fails with `WalletConnect.Error`, reason `InvalidOption`.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **A wallet picker can have every wallet of WalletConnect's directory: `WalletConnect.directory()`.**
+  
+  ```ts
+  const Sources = Wallets.all([
+    Wallets.browser,
+    WalletConnect.apps(popular),
+    WalletConnect.wallets,
+    WalletConnect.directory(),
+  ]);
+  
+  // a click on "All wallets"
+  const showAll = Wallets.more;
+  ```
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | A `WalletConnect.WalletConnect` service of your own had no `picked` | It needs one: the apps that have a session, or a code that waits |
+  
+  **New**
+  
+  - **[`WalletConnect.directory()`](https://ethect.dev/walletconnect/directory/)** lists hundreds of wallets, each with a code and a session of its own, as those of `WalletConnect.apps`. They are loaded when `Wallets.more` runs. The next visit has the wallet that was picked, with nothing loaded. It needs an `HttpClient`.
+  - **`WalletConnect.Project`** has the id of your project at Reown. `WalletConnect.layer` gives it. No failure, log or span shows it.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **The WalletConnect entry of a list has an icon, a `kind`, and says what your page shows for it.**
+  
+  **What breaks**
+  
+  | Before | Now |
+  | --- | --- |
+  | `WalletConnect.wallets` had no `icon` with no session, and took yours from `Wallets.map((wallet) => ({ icon, ...wallet }))` | It has the icon of WalletConnect. For yours: `Wallets.map((wallet) => (wallet.name === "WalletConnect" ? { ...wallet, icon } : wallet))` |
+  | A page with a Content-Security-Policy had no `data:` image from it | The icon needs `img-src data:` |
+  
+  **New**
+  
+  - **[`shows`](https://ethect.dev/walletconnect/wallets/#what-the-page-shows)** has the code while the entry connects. While a request waits on the phone, it has the link that opens the wallet on that request, if the wallet gave one that is safe.
+  - **`kind` is `"any"`**, for a list that tells it from a wallet with a name.
+
+### Patch Changes
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **An address of a wallet, or of an app, that begins as the one of another site is left out**: `https://app.example.com@evil.example` is a page of `evil.example`. It was in the `url`, the icons and the links of what the other side says of itself.
+
+- [#181](https://github.com/maxencerb/ethect/pull/181) [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1) Thanks [@maxencerb](https://github.com/maxencerb)! - **A user who gives a wallet up, and picks it again, always gets a new code.** `cancel` in the turn its code was asked for had left the wallet with none until the page was loaded again. Given up while the store was read, it showed a code that nobody waited for.
+- Updated dependencies [[`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1), [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1), [`8fb0ab2`](https://github.com/maxencerb/ethect/commit/8fb0ab287ce2327a6f8e2f5b42213716a0352413), [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1), [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1), [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1), [`a378776`](https://github.com/maxencerb/ethect/commit/a378776293c9d3ebb998fb7215c2ccd8fcdabca1)]:
+  - @ethect/core@0.1.0-alpha.11
+
 ## 0.1.0-alpha.3
 
 ### Minor Changes

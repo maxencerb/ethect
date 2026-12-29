@@ -1,6 +1,6 @@
 {
   "name": "@ethect/ui",
-  "version": "0.0.0",
+  "version": "0.1.0-alpha.0",
   "description": "A wallet button for any page: connect a wallet, switch network, see what the wallet waits for. A web component, and the effect/ui components it is made of.",
   "homepage": "https://ethect.dev",
   "bugs": {
