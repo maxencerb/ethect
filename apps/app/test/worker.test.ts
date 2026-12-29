@@ -226,7 +226,12 @@ describe("the Worker", () => {
       const runScript = await reloadWithoutScript(page);
       await expect(account).toContainText("Checking your wallet");
       const drawn = await places(page);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      // A scrollbar takes room of its own on some systems: nothing is wider than what is left.
+      const over = await page.evaluate(() => {
+        const { scrollWidth, clientWidth } = document.documentElement;
+        return scrollWidth - clientWidth;
+      });
+      expect(over).toBe(0);
 
       await runScript();
       await expect(account).not.toContainText("Checking your wallet");
