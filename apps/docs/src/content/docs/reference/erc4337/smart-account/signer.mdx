@@ -101,8 +101,9 @@ sent by both can be the same operation, which runs once.
 
 ### The first operation
 
-- **It goes alone.** Only one operation can deploy the account. The sends beside it wait until it is
-  in a block, before anybody is asked to sign them.
+- **It goes alone.** Only one operation can deploy the account, and a bundler holds one authorization
+  of a key at a time. The sends beside it wait until it is in a block, before anybody is asked to
+  sign them.
 - **They wait two minutes.** They are then refused, as
   [`Deployment`](/reference/erc4337/user-operation/reason-of/#reasons): nothing of them was sent.
 - **In doubt, it is given again.** When nobody can say whether the bundler has it, the next send first
@@ -110,6 +111,8 @@ sent by both can be the same operation, which runs once.
 - **When it is lost, send the same one again**, with
   [`UserOperation.send(pending)`](/reference/erc4337/user-operation/prepare/#send). To give it up, build the
   signer again: a new operation takes the same nonce, and the chain runs one of the two.
+- **A lost one of a key holds nobody.** The next send upgrades the account, and both can run, each
+  once.
 - **It can happen twice.** A reorg can take away the block that deployed the account. The next send
   then deploys it again.
 
