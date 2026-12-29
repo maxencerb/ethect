@@ -8,8 +8,14 @@ import { type App, expect } from "@ethect/examples-devnet/browser";
 import { standInsTest } from "@ethect/examples-devnet/stand-ins";
 import { verify } from "../src/programs/verify.ts";
 
+/** The top of the page stands still: a slow machine would draw it in place of the tests. */
+export const still = { reducedMotion: "reduce" } as const;
+
 /** The page and its server, on two local chains, with a stand-in for each wallet that is no extension. */
-export const test = standInsTest(fileURLToPath(new URL("..", import.meta.url)), { beside: 31_338 });
+export const test = standInsTest(fileURLToPath(new URL("..", import.meta.url)), {
+  beside: 31_338,
+  browser: still,
+});
 
 type Page = App["page"];
 /** The page, or the frame that a Safe has it in. */

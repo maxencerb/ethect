@@ -191,6 +191,7 @@ footer {
     padding-block: clamp(4rem, 9vw, 7.5rem);
   }
   h1 {
+    margin-top: clamp(1.5rem, 3svh, 2rem);
     color: var(--page-ink);
     font:
       700 clamp(3.375rem, 6.85vw, 6.125rem) / 1.065 "DM Sans",
@@ -210,6 +211,41 @@ footer {
     text-wrap: pretty;
   }
 }
+/* The version that is on this page, after a light with a ring around it. */
+.release {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.4375rem 0.875rem;
+  background: var(--page-paper);
+  border: 1px solid var(--page-line);
+  border-radius: 2rem;
+  color: var(--page-ink);
+  font: 0.8125rem/1.3 var(--page-mono);
+}
+.release::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: var(--page-action);
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--page-mist);
+}
+.release::after {
+  content: "";
+  position: absolute;
+  left: calc(0.875rem - 4px);
+  width: 15px;
+  height: 15px;
+  background: var(--page-action);
+  border-radius: 50%;
+  opacity: 0;
+}
+.release:hover {
+  border-color: currentColor;
+  color: var(--page-action);
+}
 .links {
   display: flex;
   flex-wrap: wrap;
@@ -228,25 +264,6 @@ footer {
     color: var(--page-action);
   }
 }
-.land {
-  --ridge-0: light-dark(#e1ddff, #3c337a);
-  --ridge-1: light-dark(#d0cbff, #534496);
-  --ridge-2: light-dark(#bcb7fa, #6651aa);
-  --ridge-3: light-dark(#a7a5f4, #483990);
-  --ridge-4: light-dark(#8886e6, #30276c);
-  --ridge-5: light-dark(#7164d1, #201c4d);
-  --ridge-6: light-dark(#5041ae, #141331);
-  --clouds: light-dark(#fff, #50488c);
-  --stars: light-dark(#fff, #ffffff99);
-  position: absolute;
-  z-index: -1;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  height: 100%;
-  mask-image: linear-gradient(to right, transparent, #0000000a 22%, #00000052 42%, black 68%);
-}
-
 /* What the page knows: a panel, as those of the wallet. */
 aside {
   position: relative;
@@ -259,11 +276,6 @@ aside {
     0 3px 8px -3px light-dark(#24204b13, #05041252);
   font-size: 0.9375rem;
 
-  .mark {
-    position: absolute;
-    right: 2rem;
-    bottom: calc(100% - 5px);
-  }
   h2 {
     color: var(--page-ink);
     font-size: 1.25rem;
@@ -735,11 +747,6 @@ legend {
   }
   .hero h1 {
     font-size: clamp(2.5rem, 14.7vw, 5.4375rem);
-  }
-  .land {
-    width: max(100%, 840px);
-    height: 55%;
-    mask-image: linear-gradient(transparent, #00000038 30%, black 60%);
   }
   .kinds {
     grid-template-columns: repeat(2, minmax(0, 1fr));

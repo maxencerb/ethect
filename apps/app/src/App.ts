@@ -3,12 +3,14 @@ import { Command, Component, Head, UiSchema } from "effect/ui";
 import { Html, HtmlHead } from "effect/ui/html";
 import { Address, Connection } from "@ethect/core";
 import { AddressAvatar, WalletButton } from "@ethect/ui";
+import { version } from "@ethect/ui/package.json";
 import "@ethect/ui/styles.css";
 import { Action } from "./Action.ts";
 import { Name, networkOf } from "./actions.ts";
 import { Change, cssOf, languages, Look } from "./look.ts";
-import { Icon, Mark } from "./pictures.ts";
+import { Icon, Landscape, Mark } from "./pictures.ts";
 import "./style.css";
+import "./scene.css";
 import { Yours } from "./Yours.ts";
 
 /** Who is connected, as far as the page needs to know. */
@@ -32,6 +34,7 @@ const Keep = Command.make("Keep", { args: { look: Look } }, ({ look }) =>
 
 const DOCS = "https://ethect.dev";
 const SOURCE = "https://github.com/maxencerb/ethect/tree/main/apps/app";
+const RELEASES = "https://github.com/maxencerb/ethect/releases";
 /** Opens this page in Safe{Wallet}. `vp dev` has a page that plays it. */
 const IN_A_SAFE = import.meta.env.DEV
   ? "/stand-ins/safe.html"
@@ -129,12 +132,13 @@ export const App = Html.component({
       ),
       h.main(
         h.section.class("hero").children(
-          h.svg
-            .class("land")
-            .attrs({ preserveAspectRatio: "none", "aria-hidden": "true" })
-            .children(h.use.attr("href", "/landscape.svg#land")),
+          Landscape(h),
           h.div.class("wide").children(
             h.div(
+              h.a
+                .class("release")
+                .attr("href", RELEASES)
+                .children(`@ethect/ui ${version}`, Icon(h, "external", 13)),
               h.h1("Every wallet, ", h.span("one button.")),
               h.p(
                 "Connect the wallet that you have. Then see what a page does with it, and the few lines that do it.",
@@ -149,7 +153,12 @@ export const App = Html.component({
                 ),
             ),
             h.aside(
-              Mark(h, 88),
+              // Another account or network is another element: what it does when it comes starts again.
+              h.div
+                .key(here === null ? "nobody" : `${here.address} ${here.chainId}`)
+                .class(here === null ? "peak" : "peak glad")
+                .attr("aria-hidden", "true")
+                .children(Icon(h, "spark", 21), Mark(h, 96), Icon(h, "spark", 13)),
               h.h2("What this page knows of you"),
               here === null
                 ? h.p.class("who").children("Nobody is connected.")
