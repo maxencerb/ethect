@@ -10,6 +10,7 @@ import * as Fn from "../../src/contract/Fn.ts";
 import { Bundler, EntryPoint, SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import {
   type Address,
+  Delegation,
   Hash,
   RpcError,
   Signer,
@@ -34,7 +35,7 @@ import {
   quickly,
   TWO_MINUTES,
 } from "../tx/kit.ts";
-import { chain as delegatedChain } from "./delegated.ts";
+import { chain as delegatedChain, newcomers, OfKey } from "./delegated.ts";
 import {
   arrived,
   between,
@@ -1353,51 +1354,109 @@ anvil("A send that is cut while the bundler has its operation", (it) => {
     );
   }
 
-  it.effect("and runs no more when it was the first, and never left: Bob is paid once", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      const { operations, provide } = recorded();
-      const mute = muted(false);
-      yield* Effect.gen(function* () {
-        const pay = giving(token, yield* funded);
-        yield* cut(pay, () => mute.says.taken === 1);
-        mute.says.isMute = false;
-        // the person is told that it took too long, and pays again
-        yield* Tx.send(pay);
-      }).pipe(Effect.provide(Mine()), mute.provide, provide);
-      assert.deepStrictEqual(
-        operations.map(({ nonce }) => nonce),
-        ["0x0"],
-      );
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
-    }).pipe(Effect.provide(TestBundler.layer())),
-  );
-
-  it.effect("and is waited for by the next one, when it was the first and the bundler has it", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      const { operations, lookedFor, provide } = recorded();
-      const mute = muted();
-      yield* Effect.gen(function* () {
-        const me = yield* funded;
-        yield* cut(giving(token, me), () => mute.says.taken === 1);
-        mute.says.isMute = false;
-        const next = yield* Effect.forkChild(Tx.submit(giving(token, me, 1n)));
-        yield* lookedFor({ id: mute.says.hash } as Tx.Handle);
-        // it has the nonce of the first, which the bundler has: it was refused
+  for (const { whose, setup, App, isFirst, notYet } of newcomers) {
+    it.effect(`and runs no more when it was the first of ${whose}, and never left`, () =>
+      Effect.gen(function* () {
+        const token = yield* setup;
+        const { operations, provide } = recorded();
+        const mute = muted(false);
+        yield* Effect.gen(function* () {
+          const pay = giving(token, yield* funded);
+          yield* cut(pay, () => mute.says.taken === 1);
+          mute.says.isMute = false;
+          // the person is told that it took too long, and pays again
+          yield* Tx.send(pay);
+        }).pipe(Effect.provide(App()), mute.provide, provide);
         assert.deepStrictEqual(
           operations.map(({ nonce }) => nonce),
-          ["0x0", "0x0"],
+          ["0x0"],
         );
-        yield* bundled;
-        const pending = yield* Fiber.join(next);
-        yield* bundled;
-        yield* Tx.wait(pending);
-      }).pipe(Effect.provide(Mine()), mute.provide, provide, quickly);
-      assert.strictEqual(operations.at(-1)!.initCode, "0x");
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
-    }).pipe(Effect.provide(Manual)),
-  );
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(TestBundler.layer())),
+    );
+
+    it.effect(`and is waited for, when it was the first of ${whose} and the bundler has it`, () =>
+      Effect.gen(function* () {
+        const token = yield* setup;
+        const { operations, lookedFor, provide } = recorded();
+        const mute = muted();
+        yield* Effect.gen(function* () {
+          const me = yield* funded;
+          yield* cut(giving(token, me), () => mute.says.taken === 1);
+          mute.says.isMute = false;
+          const next = yield* Effect.forkChild(Tx.submit(giving(token, me, 1n)));
+          yield* lookedFor({ id: mute.says.hash } as Tx.Handle);
+          // it has the nonce of the first, which the bundler has: it was refused
+          assert.deepStrictEqual(
+            operations.map(({ nonce }) => nonce),
+            ["0x0", "0x0"],
+          );
+          yield* bundled;
+          const pending = yield* Fiber.join(next);
+          yield* bundled;
+          yield* Tx.wait(pending);
+        }).pipe(Effect.provide(App()), mute.provide, provide, quickly);
+        assert.deepStrictEqual(operations.map(isFirst), [true, true, false]);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 5n);
+      }).pipe(Effect.provide(Manual)),
+    );
+
+    it.effect(`and the next one of ${whose} is not sent, when the first waits two minutes`, () =>
+      Effect.gen(function* () {
+        const token = yield* setup;
+        const mute = muted();
+        yield* Effect.gen(function* () {
+          const me = yield* funded;
+          yield* cut(giving(token, me), () => mute.says.taken === 1);
+          mute.says.isMute = false;
+          const error = yield* Effect.flip(jump(Tx.submit(giving(token, me, 1n))));
+          assert.strictEqual(
+            error.message,
+            `The account ${me} ${notYet}: its first operation, ${mute.says.hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
+          );
+          yield* bundled;
+        }).pipe(Effect.provide(App()), mute.provide);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(Manual)),
+    );
+
+    it.effect(`and the next one of ${whose} takes its place, once the first is lost`, () =>
+      Effect.gen(function* () {
+        const token = yield* setup;
+        const { operations, provide } = recorded();
+        const mute = muted(false);
+        let isHeld = true;
+        yield* Effect.gen(function* () {
+          const pay = giving(token, yield* funded);
+          yield* cut(pay, () => mute.says.taken === 1);
+          mute.says.isMute = false;
+          const refused = Effect.flip(Tx.submit(pay));
+          const [early, late] = yield* jump(Effect.all([refused, refused]));
+          assert.match(
+            early.message,
+            /is still on its way after two minutes\. This one was not sent/,
+          );
+          assert.match(late.message, /nobody can say whether its first .*, and was not sent$/);
+          isHeld = false;
+          const pending = yield* Tx.submit(pay);
+          yield* bundled;
+          yield* Tx.wait(pending);
+        }).pipe(
+          Effect.provide(App()),
+          mute.provide,
+          between(
+            (request) => (method, params) =>
+              method === "eth_sendUserOperation" && isHeld
+                ? answered(-32500, "AA25 invalid account nonce: another one is waiting")
+                : request(method, params),
+          ),
+          provide,
+        );
+        assert.lengthOf(operations, 1);
+        assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
+      }).pipe(Effect.provide(Manual)),
+    );
+  }
 
   it.effect("and is not waited for any more, once another program took its nonce", () =>
     Effect.gen(function* () {
@@ -1420,53 +1479,28 @@ anvil("A send that is cut while the bundler has its operation", (it) => {
     }).pipe(Effect.provide(Manual)),
   );
 
-  it.effect("and the next one is not sent, when the bundler keeps the first for two minutes", () =>
+  it.effect("and is waited for once: not again after it ran, and its key took the code back", () =>
     Effect.gen(function* () {
-      const { token } = yield* setup;
+      const { token } = yield* delegatedChain();
       const mute = muted();
+      const { layer } = warnings();
+      let refused = 0;
+      const refusing = between((request) => (method, params) => {
+        if (method !== "eth_sendUserOperation" || mute.says.isMute) return request(method, params);
+        refused += 1;
+        return answered(-32500, "AA25 invalid account nonce: another one is waiting");
+      });
       yield* Effect.gen(function* () {
         const me = yield* funded;
         yield* cut(giving(token, me), () => mute.says.taken === 1);
-        mute.says.isMute = false;
-        const error = yield* Effect.flip(jump(Tx.submit(giving(token, me, 1n))));
-        assert.strictEqual(
-          error.message,
-          `The account ${me} is not there yet: its first operation, ${mute.says.hash}, is still on its way after two minutes. This one was not sent. Wait for that one with Tx.wait, then send it again`,
-        );
         yield* bundled;
-      }).pipe(Effect.provide(Mine()), mute.provide);
-      assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
-    }).pipe(Effect.provide(Manual)),
-  );
-
-  it.effect("and the next one takes its place, once the bundler has lost the first", () =>
-    Effect.gen(function* () {
-      const { token } = yield* setup;
-      const { operations, provide } = recorded();
-      const mute = muted(false);
-      let isHeld = true;
-      yield* Effect.gen(function* () {
-        const pay = giving(token, yield* funded);
-        yield* cut(pay, () => mute.says.taken === 1);
+        yield* Delegation.revoke.pipe(Effect.provide(Signer.privateKey(key(0))));
         mute.says.isMute = false;
-        const error = yield* Effect.flip(jump(Tx.submit(pay)));
-        assert.include(error.message, "was not sent");
-        isHeld = false;
-        const pending = yield* Tx.submit(pay);
-        yield* bundled;
-        yield* Tx.wait(pending);
-      }).pipe(
-        Effect.provide(Mine()),
-        mute.provide,
-        between(
-          (request) => (method, params) =>
-            method === "eth_sendUserOperation" && isHeld
-              ? answered(-32500, "AA25 invalid account nonce: another one is waiting")
-              : request(method, params),
-        ),
-        provide,
-      );
-      assert.lengthOf(operations, 1);
+        // the bundler has one of another program with this nonce, and nobody can say so
+        const pending = yield* Tx.submit(giving(token, me, 1n));
+        assert.strictEqual(pending._tag, "Handle");
+      }).pipe(Effect.provide(OfKey()), refusing, mute.provide, Effect.provide(layer));
+      assert.strictEqual(refused, 2);
       assert.strictEqual(yield* Token(token).balanceOf(bob), 4n);
     }).pipe(Effect.provide(Manual)),
   );
