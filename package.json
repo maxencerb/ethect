@@ -19,6 +19,7 @@
     "check:code": "vp run build:packages && vp check && vp run typecheck:checkers && vp run typecheck:apps",
     "check:docs": "vp run @ethect/docs#check:format && vp run @ethect/docs#check:guides && vp run -r build && vp run @ethect/docs#typecheck && vp run @ethect/docs#check:snippets && vp run @ethect/docs#check:packages && vp run @ethect/docs#check:coverage",
     "build:packages": "vp run --filter './packages/*' build",
+    "test:runtimes": "vp run @ethect/core#build && vp run @ethect/runtime-tests#test:runtimes",
     "test:night": "vp run --filter './packages/*' test:night",
     "typecheck:checkers": "node packages/type-tests/scripts/matrix.ts",
     "typecheck:apps": "vp run --filter './examples/*' --filter '@ethect/app' typecheck",
@@ -82,7 +83,8 @@
   },
   "catalogs": {
     "app": {
-      "@cloudflare/vite-plugin": "2.2.3"
+      "@cloudflare/vite-plugin": "2.2.3",
+      "miniflare": "5.20261217.1"
     },
     "docs": {
       "@astrojs/starlight": "^0.43.4",

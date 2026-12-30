@@ -427,6 +427,18 @@
         "effect": "catalog:",
       },
     },
+    "packages/runtime-tests": {
+      "name": "@ethect/runtime-tests",
+      "devDependencies": {
+        "@effect/platform-node": "catalog:",
+        "@effect/vitest": "catalog:",
+        "@types/node": "catalog:",
+        "effect": "catalog:",
+        "miniflare": "catalog:app",
+        "typescript": "catalog:",
+        "vite-plus": "catalog:",
+      },
+    },
     "packages/type-tests": {
       "name": "@ethect/type-tests",
       "dependencies": {
@@ -548,6 +560,7 @@
   "catalogs": {
     "app": {
       "@cloudflare/vite-plugin": "2.2.3",
+      "miniflare": "5.20261217.1",
     },
     "checkers": {
       "tsrs": "7.1.0",
@@ -831,6 +844,8 @@
     "@ethect/example-weth": ["@ethect/example-weth@workspace:examples/weth"],
 
     "@ethect/examples-devnet": ["@ethect/examples-devnet@workspace:examples/devnet"],
+
+    "@ethect/runtime-tests": ["@ethect/runtime-tests@workspace:packages/runtime-tests"],
 
     "@ethect/type-tests": ["@ethect/type-tests@workspace:packages/type-tests"],
 
