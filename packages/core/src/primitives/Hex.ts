@@ -4,7 +4,6 @@
  */
 import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
-import { digitAt } from "../internal/digits.ts";
 import * as Plain from "../internal/plain.ts";
 import { quoted, textOf, typed } from "../internal/quoted.ts";
 
@@ -197,32 +196,14 @@ const invalidHex = (hex: string) =>
 export const toBytesResult = (hex: string): Result.Result<Uint8Array, HexError> => {
   // a number out of a JSON body is no text, whatever its type says
   if (typeof hex !== "string" || !hex.startsWith("0x")) return invalidHex(hex);
-  const digits = hex.length - 2;
-  // Past 64 bytes, Effect's decoder hands the digits to the native `Uint8Array.fromHex` where
-  // there is one. Up to that, they are read here, in place: no copy of them, no closure.
-  if (digits > 128) {
-    // That of Node 26 reads a letter past U+00FF as its low byte, so that a Cyrillic letter is a
-    // digit: a text that takes more bytes than characters in UTF-8 has one, and is refused.
-    if (new TextEncoder().encode(hex).length !== hex.length) return invalidHex(hex);
-    const bytes = Encoding.decode(wholeBytes(hex.slice(2)));
-    return Result.isSuccess(bytes) ? Result.succeed(bytes.success) : invalidHex(hex);
+  // Past 64 bytes, Effect hands the digits to the engine's `Uint8Array.fromHex`. That of Node 26
+  // reads a letter past U+00FF as its low byte, so that a Cyrillic letter is a digit: a text that
+  // takes more bytes than characters in UTF-8 has one, and is refused.
+  if (hex.length > 130 && new TextEncoder().encode(hex).length !== hex.length) {
+    return invalidHex(hex);
   }
-  const bytes = new Uint8Array((digits + 1) >> 1);
-  // an odd first digit is a byte alone, as if a zero stood in front of it
-  let index = 2;
-  let at = 0;
-  if (digits % 2 === 1) {
-    const low = digitAt(hex, index++);
-    if (low === 16) return invalidHex(hex);
-    bytes[at++] = low;
-  }
-  for (; index < hex.length; index += 2) {
-    const high = digitAt(hex, index);
-    const low = digitAt(hex, index + 1);
-    if ((high | low) > 15) return invalidHex(hex);
-    bytes[at++] = (high << 4) | low;
-  }
-  return Result.succeed(bytes);
+  const bytes = Encoding.decode(wholeBytes(hex.slice(2)));
+  return Result.isSuccess(bytes) ? Result.succeed(bytes.success) : invalidHex(hex);
 };
 
 /**
