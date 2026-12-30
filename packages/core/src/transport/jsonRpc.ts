@@ -5,6 +5,7 @@
 import { Effect, Exit, Predicate, Schema } from "effect";
 import * as RpcError from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
+import { quoted } from "../internal/quoted.ts";
 import { toJson } from "../internal/untyped.ts";
 import type { Params } from "./Transport.ts";
 
@@ -53,7 +54,8 @@ export const read = (message: unknown, http?: RpcError.Http): Message => {
   if (error !== undefined && isWire(error)) {
     return { _tag: "Answer", id, outcome: Exit.fail(RpcError.fromWire(error, http)) };
   }
-  if ("id" in message && "result" in message) {
+  // An error that cannot be read says all the same that the result beside it is none.
+  if (!error && "id" in message && "result" in message) {
     return { _tag: "Answer", id, outcome: Exit.succeed(result) };
   }
   // `eth_subscription`, or a namespace's own.
@@ -82,7 +84,10 @@ const shown = 100;
  */
 const head = 1024;
 
-/** What an answer starts with, as it came, on one line. A page of HTML is said by its title. */
+/**
+ * What an answer starts with, on one line, with no character that a terminal obeys. A page of HTML
+ * is said by its title.
+ */
 export const startOf = (body: unknown): string => {
   const said = typeof body === "string" ? body : JSON.stringify(toJson(body));
   const title = /^\s*<[^]*?<title[^>]*>([^<]+)/i.exec(said.slice(0, head))?.[1];
@@ -90,7 +95,7 @@ export const startOf = (body: unknown): string => {
     .slice(0, 4 * shown)
     .replace(/\s+/g, " ")
     .trim();
-  const start = line.length > shown ? `${line.slice(0, shown)}…` : line;
+  const start = quoted(line, shown);
   return title === undefined ? start : `a web page, "${start}"`;
 };
 

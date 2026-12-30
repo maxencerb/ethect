@@ -13,6 +13,7 @@
 import { Effect, type Layer, Result, type Scope } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import { ask } from "../internal/ask.ts";
+import { isOf } from "../internal/isOf.ts";
 import type * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { getBlockByHash } from "../rpc/namespaces/eth/blocks.ts";
@@ -145,7 +146,8 @@ export const ofTransaction: (
 > = Effect.fnUntraced(function* (hash) {
   const source = yield* Source;
   const sent = yield* ask(getTransactionByHash(hash));
-  if (sent === null) return yield* absent(`The node knows no transaction ${hash}`);
+  if (sent === null || !isOf(hash, sent.hash))
+    return yield* absent(`The node knows no transaction ${hash}`);
   if (!("blobVersionedHashes" in sent)) {
     return yield* absent(`The transaction ${hash} carries no blobs`);
   }

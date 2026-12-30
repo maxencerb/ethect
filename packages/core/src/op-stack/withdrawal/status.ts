@@ -33,7 +33,7 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import type { Transport } from "../../transport/service.ts";
 import type { TransportUnknownChain } from "../../transport/unknownChain.ts";
-import { failedMessages, successfulMessages } from "../messenger.ts";
+import { failedMessages, runs, successfulMessages } from "../messenger.ts";
 import * as Definitions from "../OptimismPortal.ts";
 import { L2_MESSENGER } from "../predeploys.ts";
 import type { Status, Withdrawal } from "../Withdrawal.ts";
@@ -127,8 +127,8 @@ const proofOf = Effect.fnUntraced(function* (
 const finalized = Effect.fnUntraced(function* (withdrawal: Withdrawal, readAt: DateTime.Utc) {
   const over: Status.Finalized = { _tag: "Finalized", readAt };
   const { sender, target: messenger, data, gasLimit: gas } = withdrawal;
-  if (sender !== L2_MESSENGER) return over;
   const messageHash = Hash.keccak256(Bytes.fromDigits(data, 2));
+  if (sender !== L2_MESSENGER || !runs(data, messageHash)) return over;
   const { failed, succeeded } = yield* all({
     failed: failedMessages(messageHash).at(messenger),
     succeeded: successfulMessages(messageHash).at(messenger),

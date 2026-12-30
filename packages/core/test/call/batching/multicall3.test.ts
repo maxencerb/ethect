@@ -57,6 +57,21 @@ describe("Multicall3", () => {
     assert.strictEqual(Result.isFailure(odd) && odd.failure._tag, "AbiError");
   });
 
+  it("refuses an answer whose entries share their bytes, which no aggregator writes", () => {
+    const word = (value: number) => value.toString(16).padStart(64, "0");
+    /** `count` entries, whose bytes are the one word of the last of them. */
+    const shared = (count: number): Hex.Hex =>
+      `0x${[
+        word(32),
+        word(count),
+        ...Array.from({ length: count }, () => word(32 * count)),
+        ...[1, 64, 32, 7].map(word),
+      ].join("")}`;
+    const [one, ten] = [1, 10].map((count) => Multicall3.outcomesOf(shared(count), count));
+    assert.deepStrictEqual(one, Result.succeed([Exit.succeed(`0x${word(7)}` as const)]));
+    assert.strictEqual(Result.isFailure(ten!) && ten.failure._tag, "AbiError");
+  });
+
   it("reads what aggregate3 returned: the bytes of a call, or the data it reverted with", () => {
     const answer = encodeFunctionResult({
       abi: multicall3Abi,

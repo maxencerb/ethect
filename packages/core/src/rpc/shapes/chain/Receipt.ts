@@ -21,6 +21,7 @@ const fields = {
   transactionIndex: Quantity.numberSchema,
   blockHash: Hash.schema,
   blockNumber: Quantity.schema,
+  blockTimestamp: nullish(Quantity.schema),
   from: Address.wireSchema,
   to: Schema.NullOr(Address.wireSchema),
   contractAddress: nullish(Address.wireSchema),
@@ -44,9 +45,10 @@ export interface schema extends Schema.Struct<typeof fields> {
 /**
  * A receipt. `status` is absent before Byzantium, where `root` is the state
  * root instead; `contractAddress` is set when the transaction created a
- * contract. `effectiveGasPrice` is absent from nodes that predate London, and
- * from zkSync when it has none to report. The last four are of the OP Stack: what
- * publishing the transaction on the L1 cost, and what the operator's fee is made of.
+ * contract. `blockTimestamp` is there where the node sends it. `effectiveGasPrice`
+ * is absent from nodes that predate London, and from zkSync when it has none to
+ * report. The last four are of the OP Stack: what publishing the transaction on the
+ * L1 cost, and what the operator's fee is made of.
  */
 export const schema: schema = Schema.Struct(fields);
 /** The receipt of a transaction, decoded: what executing it did. */
