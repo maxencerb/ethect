@@ -464,7 +464,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   // --- who runs it ------------------------------------------------------------------
 
   /** The reconnection that runs, for whoever waits for it. */
-  let running: Fiber.Fiber<State> | undefined;
+  const running = yield* FiberHandle.make<State, never>();
 
   /**
    * The reconnection of a connection that is not confirmed, once the click that is asked has ended.
@@ -481,7 +481,8 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
   );
 
   const run = Effect.suspend(() => {
-    if (running !== undefined) return Fiber.join(running);
+    const known = FiberHandle.getUnsafe(running);
+    if (Option.isSome(known)) return Fiber.join(known.value);
     const state = SubscriptionRef.getUnsafe(kept);
     const { settled } = state;
     const clicked = state.asking !== undefined;
@@ -490,19 +491,9 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     }
     // It is no caller's own: one who gives up takes it from nobody who waits for it. It starts
     // before the page goes on, which finds the state it leads to.
-    // It is known from the moment it starts: one who gives up between the two would leave it
-    // unknown, and the next caller would start another.
-    return Effect.uninterruptibleMask((restore) =>
-      Effect.flatMap(
-        Effect.forkIn(clicked ? afterClick : reconnection(settled), scope, {
-          startImmediately: true,
-        }),
-        (fiber) => {
-          running = fiber;
-          fiber.addObserver(() => (running = undefined));
-          return restore(Fiber.join(fiber));
-        },
-      ),
+    return Effect.flatMap(
+      FiberHandle.run(running, clicked ? afterClick : reconnection(settled)),
+      Fiber.join,
     );
   });
 
@@ -510,7 +501,7 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     /** One reconnection for all who ask. */
     run,
     /** The reconnection that runs, or `undefined` when none does. */
-    running: () => running,
+    running: () => Option.getOrUndefined(FiberHandle.getUnsafe(running)),
     /** The user connects or disconnects a wallet: none is taken by itself from now on. */
     stop: Effect.sync(() => {
       acted = true;
@@ -524,7 +515,8 @@ export const make = Effect.fnUntraced(function* (connection: Connection) {
     restart: Effect.gen(function* () {
       acted = false;
       missing = undefined;
-      if (running !== undefined) yield* Fiber.await(running);
+      const known = FiberHandle.getUnsafe(running);
+      if (Option.isSome(known)) yield* Fiber.await(known.value);
       yield* Effect.forkIn(run, scope);
     }),
     /** The user did since the page opened: a wallet that is asked is one they picked. */

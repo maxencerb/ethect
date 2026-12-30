@@ -50,6 +50,7 @@ import {
   Exit,
   Fiber,
   FiberHandle,
+  FiberMap,
   Layer,
   Option,
   Schema,
@@ -326,7 +327,7 @@ export const sharing = (
       const attempts = yield* FiberHandle.make<unknown, unknown>();
 
       /** The last attempt at each wallet, by id, until it is over. */
-      const latest = new Map<string, Fiber.Fiber<unknown, unknown>>();
+      const latest = yield* FiberMap.make<string>();
 
       /**
        * What a wallet is ending, by id: what it shows, or what it keeps open, since another one
@@ -380,12 +381,7 @@ export const sharing = (
       /** Runs what a wallet is asked, in place of what one was asked before. */
       const attempting = <A, E, R>(wallet: Listed, attempt: Effect.Effect<A, E, R>) =>
         Effect.tap(FiberHandle.run(attempts, attempt), (fiber) =>
-          Effect.sync(() => {
-            latest.set(wallet.id, fiber);
-            fiber.addObserver(() => {
-              if (latest.get(wallet.id) === fiber) latest.delete(wallet.id);
-            });
-          }),
+          FiberMap.set(latest, wallet.id, fiber),
         );
 
       /**
@@ -417,9 +413,9 @@ export const sharing = (
         });
         const cancelled = Effect.suspend(() => (showing ? cancel(wallet) : Effect.void));
         // Given up by this one, it may have something to cancel.
-        const before = latest.get(wallet.id);
+        const before = FiberMap.getUnsafe(latest, wallet.id);
         const ready = Effect.andThen(
-          before === undefined ? Effect.void : Fiber.await(before),
+          Option.match(before, { onNone: () => Effect.void, onSome: Fiber.await }),
           Effect.suspend(() => ended(wallet.id)),
         );
         const attempt = Effect.acquireUseRelease(
