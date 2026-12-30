@@ -227,6 +227,10 @@ And it is bounded:
 | bytes one lookup sends to gateways and reads from them, all together | 10 MiB |
 | time a lookup takes, from its first request | 30 seconds |
 
+A lookup that waits for one of the 16 requests loses none of its time, so a long list of names is read to
+its end. An avatar that is an NFT can take three lookups. On a server, put `Effect.timeout` around either: it
+also ends one that waits.
+
 - **The Universal Resolver batches the lookups of the resolvers it asks.** The batch is not sent
   to a batch gateway: each query is asked of its own gateway from your program, as viem does.
   No server in between sees them all.

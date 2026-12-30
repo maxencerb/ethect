@@ -467,6 +467,26 @@ describe("the servers of a Call.ccipRead", () => {
 });
 
 describe("a lookup whose servers never answer", () => {
+  it.effect("is given up by the timeout of the program, also while it waits for a place", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => Effect.never);
+      const answer = ({ to }: Call.Request): Answer => asks("https://silent.test/{data}", to!);
+      yield* Effect.gen(function* () {
+        for (let index = 1; index <= 16; index++) {
+          yield* Effect.forkChild(Effect.exit(raw(at(index))), { startImmediately: true });
+        }
+        yield* TestClock.adjust("1 second");
+        const waiting = yield* raw(at(17)).pipe(
+          Effect.timeoutOption("5 seconds"),
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* TestClock.adjust("5 seconds");
+        assert.isTrue((yield* Fiber.join(waiting))._tag === "None");
+        assert.lengthOf(http.requests, 16);
+      }).pipe(reads(answer, http));
+    }),
+  );
+
   it.effect("has four of the sixteen places, however many it asks: another one is answered", () =>
     Effect.gen(function* () {
       const http = FakeHttp.make(({ url }) =>
