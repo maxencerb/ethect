@@ -45,7 +45,7 @@ const Networks = <M>(h: Html.H<M>) =>
 | [`Headless.WalletRequest`](#walletrequest) | component | What waits in the wallet. |
 | [`Headless.WalletCode`](#walletcode) | component | A code to scan, and the link that opens an app with it. |
 | [`Headless.Screen`](#screens) | type | What a component has to show at one moment. |
-| [`Headless.screenOf(state, wallet?)`](#in-any-other-page) | function | The same with no effect/ui, and six more. |
+| [`Headless.screenOf(state, wallet?)`](#in-any-other-page) | function | The same with no effect/ui, and eight more. |
 
 ## layer
 
@@ -255,9 +255,11 @@ The same, as functions of [`WalletUi.State`](/ui/#state), for React, Vue or no f
 import { Effect, Stream } from "effect";
 import { Headless, WalletUi } from "@ethect/ui";
 
+const system = Headless.systemOf(navigator); // a phone opens an app
+
 const follow = (render: (screen: Headless.Screen) => void, picked?: string) =>
   WalletUi.changes.pipe(
-    Stream.map((state) => Headless.screenOf(state, picked)),
+    Stream.map((state) => Headless.screenOf(state, picked, { system })),
     Stream.runForEach((screen) => Effect.sync(() => render(screen))),
   );
 ```

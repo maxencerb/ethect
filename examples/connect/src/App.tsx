@@ -1,5 +1,5 @@
 import "@ethect/ui/react"; // the type of the tag
-import { Effect } from "effect";
+import { Effect, Schedule } from "effect";
 import { type FormEvent, useState } from "react";
 import { Address, Amount, Signer, Tx } from "@ethect/core";
 import { SafeApp } from "@ethect/core/safe";
@@ -33,7 +33,13 @@ export function App() {
       const pending = yield* Tx.submit(payment);
       setAsking(false);
       setStatus(wallet === SafeApp.id ? "Waiting for the owners of the Safe…" : "Sent…");
-      yield* Tx.wait(pending);
+      // The node may be away for a while: until the end is known, nobody is told to pay again.
+      yield* Tx.wait(pending).pipe(
+        Effect.retry({
+          while: (error) => !Tx.isOutcome(error) && error._tag !== "TxLost",
+          schedule: Schedule.spaced("3 seconds"),
+        }),
+      );
       return `Paid ${amount} ether`;
     });
   const onPay = (event: FormEvent<HTMLFormElement>) => {

@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Headless, type WalletUi } from "@ethect/ui";
 import { codes, run, useLatest } from "./ui.ts";
 
+const system = Headless.systemOf(navigator); // a phone opens an app
+
 export const Picker = ({ state }: { readonly state: WalletUi.State }) => {
   const code = useLatest(codes, null);
   const [picked, setPicked] = useState<string>();
-  const screen = Headless.screenOf(state, picked);
+  const screen = Headless.screenOf(state, picked, { system });
   const { action } = screen;
   const go = (id?: string) => {
     setPicked(id);
@@ -21,7 +23,11 @@ export const Picker = ({ state }: { readonly state: WalletUi.State }) => {
         </button>
       ))}
       {screen.code && code && <img src={Headless.qr(code.uri)} width={320} alt="QR code" />}
-      {action && <button onClick={() => run(() => action.run)}>{action.text}</button>}
+      {action && (
+        <button disabled={!action.isReady} onClick={() => run(() => action.run)}>
+          {action.text}
+        </button>
+      )}
       {screen.wallet && <button onClick={() => go()}>Back</button>}
     </section>
   );

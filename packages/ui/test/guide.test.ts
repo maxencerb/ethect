@@ -34,6 +34,7 @@ describe("the guide to a button of your own", () => {
       "SignIn.tsx",
       "Waiting.ts",
       "Wallets.ts",
+      "Welcome.ts",
       "my-wallet.css",
       "runtime.ts",
       "ui.ts",

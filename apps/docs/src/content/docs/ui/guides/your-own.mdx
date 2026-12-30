@@ -24,38 +24,56 @@ draws it.
 
 ## 2. The components
 
-Each is a child in your view, with the look of the button. Here the list is a part of the page, with no dialog:
+Each is a child in your view, with the look of the button. Here the list is a part of the page, with no dialog, while
+nobody is connected. `WalletUi.changes` says who is, after a reload too:
 
 ```ts title="Welcome.ts"
-import type { Html } from "effect/ui/html";
-import { WalletList } from "@ethect/ui";
+import { Schema, Stream } from "effect";
+import { Subscription, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { WalletList, WalletUi } from "@ethect/ui";
 
-export const Welcome = <M>(h: Html.H<M>, connected: M) =>
-  h.section(
-    h.h1("Welcome"),
-    WalletList(h, {
-      onEmit: {
-        Connected: () => connected,
-        RequestedClose: () => undefined,
-        RequestedBack: () => undefined,
-      },
-    }),
-  );
+const Message = UiSchema.TaggedEnum({
+  Changed: { isConnected: Schema.Boolean },
+});
+
+export const Welcome = Html.component({
+  name: "Welcome",
+  model: Schema.Struct({ isConnected: Schema.Boolean }),
+  message: Message,
+}).make({
+  init: () => ({ isConnected: false }),
+  update: { Changed: (_, { isConnected }) => ({ isConnected }) },
+  subscriptions: () => [
+    Subscription.make(
+      "connection",
+      Stream.map(WalletUi.changes, ({ connection }) =>
+        Message.Changed({ isConnected: connection._tag === "Connected" }),
+      ),
+    ),
+  ],
+  view: (h, { isConnected }) =>
+    h.main(
+      h.h1("Welcome"),
+      isConnected
+        ? h.p("You are in.")
+        : WalletList(h, { onEmit: () => undefined }),
+    ),
+});
 ```
 
-[The components](/ui/guides/components/) has the rest of that app.
+It takes the place of `Page` in [the `main.ts` of the components](/ui/guides/components/#1-define).
 
 ## 3. Your own
 
-A component of `Headless` draws nothing. It gives your view its parts, and you put each one on an element of yours. This
-is what the files below make:
+A component of `Headless` draws nothing. It gives your view its parts. The files below make this:
 
 <OwnWallet />
 
 ### The button
 
-`parts.button(h.button)` is your `<button>`, with its words and what a press does. `parts.panels` draws the one of your
-three panels that is open:
+`parts.button(h.button)` is your `<button>`, with its words and its press. `parts.panels` draws the panel
+that is open. A long list fills a phone, which has no Escape: `parts.close` is the way out.
 
 ```ts title="MyWallet.ts"
 import type { Html } from "effect/ui/html";
@@ -80,6 +98,7 @@ export const MyWallet = <M>(h: Html.H<M>) =>
               account: Account,
               networks: Networks,
             }),
+            parts.close(h.button),
           ),
         ),
       ),
@@ -241,11 +260,13 @@ The parts have no class and no rule. This is all that you saw above:
 .panel {
   position: fixed; inset: 0; margin: auto; overflow: auto;
   width: min(400px, 100%); height: fit-content; max-height: 100dvh;
-  background: #fffdf6;
 }
-.panel section {
-  display: grid; gap: 12px; padding: 24px; text-align: center;
+.panel, .waiting:not(:empty) { background: #fffdf6; color: #1c1917; }
+.panel > button {
+  position: sticky; bottom: 0; width: 100%;
+  background: inherit; /* a list that is longer goes under it */
 }
+.panel section { display: grid; gap: 12px; padding: 24px; text-align: center; }
 .panel :is(h2, p) {
   margin: 0; outline: none; /* the focus is for a screen reader */
 }
@@ -254,15 +275,12 @@ The parts have no class and no rule. This is all that you saw above:
   display: grid; grid-template-columns: 32px 1fr auto; gap: 12px;
   align-items: center; text-align: start;
 }
-.row[aria-pressed="true"] {
-  background: #1d5c4018; /* the network that the wallet is on */
-}
+.row[aria-pressed="true"] { background: #1d5c4018; /* where the wallet is */ }
 .code { display: grid; place-items: center; }
 .code img { grid-area: 1 / 1; /* the logo is in the middle */ }
 .code img:first-child { width: 100%; height: auto; }
 .waiting:not(:empty) {
   position: fixed; inset: auto 16px 16px auto; padding: 16px;
-  background: #fffdf6;
 }
 .spoken {
   position: absolute; clip-path: inset(50%); /* read aloud, not seen */
@@ -274,7 +292,8 @@ The parts have no class and no rule. This is all that you saw above:
 
 ### Wire it
 
-`Headless.layer()` takes the place of `WalletUi.layer()`. `MyWallet` is a child of your page:
+`Headless.layer()` takes the place of `WalletUi.layer()`. `MyWallet` is a child of your page, and `#app` an empty `<div>`
+of your HTML:
 
 <Files>
 ```ts title="Page.ts"
@@ -319,6 +338,9 @@ BrowserHost.mount(Page, {}, document.querySelector("#app")!).pipe(
 ```
 </Files>
 
+`Wallets.browser` is the extensions alone. Phones, with their code, and passkeys are
+[a line each](/ui/guides/wallets/), and your list draws them as it is.
+
 ## What stays yours
 
 | | The parts have | You give |
@@ -354,7 +376,8 @@ export const Waiting = <M>(h: Html.H<M>) =>
   });
 ```
 
-**Without effect/ui.** `Headless` has the same as functions of the state. In React, with the wallets in the page:
+**Without effect/ui.** `Headless` has the same as functions of the state. In React, `<SignIn />` has the wallets in the
+page:
 
 <Files>
 ```tsx title="Picker.tsx"
@@ -362,10 +385,12 @@ import { useState } from "react";
 import { Headless, type WalletUi } from "@ethect/ui";
 import { codes, run, useLatest } from "./ui";
 
+const system = Headless.systemOf(navigator); // a phone opens an app
+
 export const Picker = ({ state }: { readonly state: WalletUi.State }) => {
   const code = useLatest(codes, null);
   const [picked, setPicked] = useState<string>();
-  const screen = Headless.screenOf(state, picked);
+  const screen = Headless.screenOf(state, picked, { system });
   const { action } = screen;
   const go = (id?: string) => {
     setPicked(id);
@@ -384,7 +409,12 @@ export const Picker = ({ state }: { readonly state: WalletUi.State }) => {
         <img src={Headless.qr(code.uri)} width={320} alt="QR code" />
       )}
       {action && (
-        <button onClick={() => run(() => action.run)}>{action.text}</button>
+        <button
+          disabled={!action.isReady}
+          onClick={() => run(() => action.run)}
+        >
+          {action.text}
+        </button>
       )}
       {screen.wallet && <button onClick={() => go()}>Back</button>}
     </section>
@@ -480,6 +510,7 @@ The dialog, the focus and what a screen reader hears are then yours too.
 
 ## Next
 
+- [Sign and pay](/ui/guides/sign/) with the wallet that is connected
 - [Every part](/ui/headless/), and what each one is for
 - [Change the look](/ui/guides/look/) of the button that is there
 - [The page of this guide](https://github.com/maxencerb/ethect/tree/main/packages/ui/test/browser/pages/own), as the tests run it

@@ -41,6 +41,9 @@ export const SignIn = Html.component({
 While it is on the page, [`WalletUi.connect`](/ui/#connect) opens nothing: it moves the focus to the title of the list,
 and waits.
 
+`Connected` is for a wallet that they pick. After a reload they are connected with no press, and
+[`WalletUi.changes`](/ui/#changes) says so: [a page that follows it](/ui/guides/your-own/#2-the-components).
+
 ## What it shows
 
 The wallets come from [`Connection.page`](/reference/connection/page/), in your order. The one that they used last is
