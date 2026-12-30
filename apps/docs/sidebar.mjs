@@ -410,6 +410,7 @@ export const parts = [
               { label: "generate", slug: "reference/mnemonic/generate" },
               { label: "make", slug: "reference/mnemonic/make" },
               { label: "privateKey, toSeed, path", slug: "reference/mnemonic/private-key" },
+              { label: "address, xpub, xprv", slug: "reference/mnemonic/address" },
             ],
           },
           { label: "Keystore files", badge: "Keystore", slug: "reference/keystore" },

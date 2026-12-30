@@ -680,7 +680,7 @@ describe("two sends at once", () => {
         const filled: Array<number> = [];
         const { use } = Signer.Nonces.pipelined({ inFlight: 3, gap: "fill" });
         const sends = <A, E, R>(ending: Effect.Effect<A, E, R>, after: Duration.Input) =>
-          Effect.exit(use(alice.address, 1, () => Effect.delay(ending, after)));
+          Effect.exit(use(alice.address, 1, 1, () => Effect.delay(ending, after)));
         const refused = sends(Effect.fail("not signed"), "1 second");
         const all = [refused, sends(Effect.flatten(Held), "2 seconds"), refused];
         const sending = yield* Effect.forkChild(

@@ -28,7 +28,7 @@
  * Nothing this signer sends changes the code of the account between the moment a batch reads it and
  * the moment the batch is mined: see `turns.ts`.
  */
-import { Context, Effect, Layer, Option, Result } from "effect";
+import { Context, Effect, Layer, Option, Predicate, Result, Schedule } from "effect";
 import type * as Call from "../call/Call.ts";
 import * as Encode from "../crypto/transaction/encode.ts";
 import { ask } from "../internal/ask.ts";
@@ -187,11 +187,12 @@ const through = (
       : Effect.map(ask(getCode(to, "latest")), (code) =>
           code === "0x" ? undefined : Option.isNone(fromCode(code)),
         );
-    let runs = yield* answer;
     // a node behind the others does not have the contract yet
-    for (let left = missed.has(chainId) ? 0 : 2; runs === undefined && left > 0; left--) {
-      runs = yield* Effect.delay(answer, "500 millis");
-    }
+    const runs = yield* Effect.repeat(answer, {
+      while: Predicate.isUndefined,
+      schedule: Schedule.spaced("500 millis"),
+      times: missed.has(chainId) ? 0 : 2,
+    });
     if (runs) {
       found.add(chainId);
       return;
