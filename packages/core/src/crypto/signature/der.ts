@@ -27,6 +27,7 @@ export const fromDer = (der: Hex.Hex | Uint8Array): Result.Result<Hex.Hex, Signa
         DER.toSig(Predicate.isUint8Array(der) ? der : (Bytes.whole(der) ?? Bytes.empty), LONGEST),
       catch: () =>
         new SignatureError({
+          reason: { _tag: "InvalidSignature" },
           message: "Expected a signature in DER: a list of two integers, r and s, and nothing else",
         }),
     }),

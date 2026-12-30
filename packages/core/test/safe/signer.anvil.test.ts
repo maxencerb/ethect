@@ -413,6 +413,65 @@ anvil("Safe.signer", (it) => {
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
+  it.effect("says that it waits, for an owner that cannot ask who was to send it", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)])).pipe(as(alice));
+      const { id, ...handle } = yield* Safe.propose(signed);
+      const sent = { ...handle, id: `${id}.${alice.address}:eip5792:0x77` };
+      const status = Signer.Sender.use((sender) => sender.status(sent));
+      const proposer = Safe.proposer(safe).pipe(Layer.provide(contractOf(bob.address, bob)));
+      expect(yield* status.pipe(Effect.provide(proposer))).toEqual({ _tag: "Pending" });
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is never dropped by the Safe of another chain, at the same address", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC, threshold: 2 });
+      const pending = yield* Tx.submit([pay(1n)]).pipe(Effect.provide(safeOf(safe, alice)));
+      // what a wallet reads once its user has it on a chain where this Safe did something else
+      const paid = yield* Safe.sign(yield* Safe.prepare(safe, [pay(2n)])).pipe(as(alice));
+      const both = yield* Safe.sign(paid).pipe(as(bob));
+      yield* Effect.flatMap(Safe.execute(both), (sent) => Tx.wait(sent)).pipe(as(Safes.stranger));
+      yield* Anvil.mine(20);
+      const moved = Effect.updateService(Transport.Transport, (inner) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            method === "eth_chainId" ? Effect.succeed("0x1") : inner.request(method, params),
+        }),
+      );
+      const status = Signer.Sender.use((sender) => sender.status(pending as Tx.Handle)).pipe(
+        Effect.provide(safeOf(safe, alice)),
+      );
+      expect(yield* status).toMatchObject({ _tag: "Dropped" });
+      expect(yield* Effect.flip(status.pipe(moved))).toMatchObject({
+        _tag: "SignerError",
+        reason: { _tag: "ChainMismatch" },
+      });
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("signs no typed data that has no hash, and asks nobody", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const owner = counted(alice);
+      const data = {
+        domain: {},
+        types: { Order: [{ name: "amount", type: "uint256" }] },
+        primaryType: "Order",
+        message: { amount: "a lot" },
+      } as unknown as Signer.TypedData;
+      const signing = Signer.signTypedData(data).pipe(
+        Effect.provide(Safe.signer(safe).pipe(Layer.provide(owner.layer))),
+      );
+      expect(yield* Effect.flip(signing)).toMatchObject({
+        _tag: "SignerError",
+        reason: { _tag: "Unknown" },
+      });
+      expect(owner.asked).toEqual([]);
+    }).pipe(Effect.provide(SafeQueue.memory)),
+  );
+
   it.effect("creates no contract, and says it before anything of a list goes out", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });

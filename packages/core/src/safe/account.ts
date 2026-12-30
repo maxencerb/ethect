@@ -32,8 +32,9 @@ const HANDLER = 0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918
 /** Where the lists of a Safe start: its owners, its modules. */
 export const SENTINEL = "0x0000000000000000000000000000000000000001" as Address.Address;
 
-/** How many modules are read at once. */
-const PAGE = 50n;
+/** How many modules are read at once, and how many at most. */
+const PAGE = 50;
+const MOST = 1_000;
 
 /** What signing and running a transaction takes to know of a Safe. */
 export interface Standing {
@@ -125,24 +126,24 @@ export const standing = (
     Effect.flatMap((read) => standingOf(safe, read)),
   );
 
-/** The modules after one of them, or from the start. */
-const modulesAfter = (
+/** All the modules of a Safe, whose first page was read: a page that is full may have one after it. */
+const modulesFrom = Effect.fnUntraced(function* (
   safe: Address.Address,
-  start: Address.Address,
-): Effect.Effect<ReadonlyArray<Address.Address>, SafeError | Transport.Error, Reads> =>
-  unpiped(Call.all([Contract(safe).getModulesPaginated(start, PAGE)])).pipe(
-    reading(safe),
-    Effect.flatMap(([{ array }]) => restOf(safe, array)),
-  );
-
-/** A page of modules, and the pages after it when it is full. */
-const restOf = (
-  safe: Address.Address,
-  page: ReadonlyArray<Address.Address>,
-): Effect.Effect<ReadonlyArray<Address.Address>, SafeError | Transport.Error, Reads> =>
-  page.length < Number(PAGE)
-    ? Effect.succeed(page)
-    : Effect.map(modulesAfter(safe, page.at(-1)!), (more) => [...page, ...more]);
+  first: ReadonlyArray<Address.Address>,
+): Effect.fn.Return<ReadonlyArray<Address.Address>, SafeError | Transport.Error, Reads> {
+  const all = [...first];
+  for (let last = first; last.length >= PAGE;) {
+    // any contract can say that it is a Safe, and give one page after the other for ever
+    if (all.length >= MOST) {
+      return yield* notASafe(safe, `it says that it has more than ${MOST} modules`);
+    }
+    const next = Contract(safe).getModulesPaginated(last.at(-1)!, BigInt(PAGE));
+    const [{ array }] = yield* unpiped(Call.all([next])).pipe(reading(safe));
+    all.push(...array);
+    last = array;
+  }
+  return all;
+});
 
 /** The address a slot holds, when it holds one. */
 const inSlot = (word: string): Address.Address | undefined => {
@@ -157,13 +158,13 @@ export const info = (
   const contract = Contract(safe);
   const asked = {
     ...basics(safe),
-    modules: contract.getModulesPaginated(SENTINEL, PAGE),
+    modules: contract.getModulesPaginated(SENTINEL, BigInt(PAGE)),
     guard: contract.getStorageAt(GUARD, 1n),
     handler: contract.getStorageAt(HANDLER, 1n),
   };
   return unpiped(Effect.all([chainId, reading(safe)(Call.all(asked))], { concurrency: 2 })).pipe(
     Effect.flatMap(([chainId, read]) =>
-      Effect.all([standingOf(safe, read), restOf(safe, read.modules.array)]).pipe(
+      Effect.all([standingOf(safe, read), modulesFrom(safe, read.modules.array)]).pipe(
         Effect.map(([{ version, owners, threshold, nonce }, modules]) => {
           const guard = inSlot(read.guard);
           const fallbackHandler = inSlot(read.handler);

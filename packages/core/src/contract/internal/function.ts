@@ -12,6 +12,7 @@ import { decodeParameters, encodeParameters, type Failed } from "../../abi/codec
 import type { Type } from "../../abi/Type.ts";
 import type { Fields as Written } from "../../abi/types/struct.ts";
 import { AbiError } from "../../errors/AbiError.ts";
+import { abiError, about } from "../../internal/abiError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type * as Err from "../Err.ts";
@@ -190,14 +191,12 @@ export const failedIn = <E extends object>(fn: Fn.Any, failure: E): E => {
 /** An `AbiError` of a function says which one. The error of a type of your own is as it is. */
 const of = <A>(fn: Fn.Any, result: Result.Result<A, Failed>): Result.Result<A, Failed> =>
   Result.mapError(result, (failure) =>
-    failure instanceof AbiError
-      ? failedIn(fn, new AbiError({ message: `${fn.name}: ${failure.message}` }))
-      : failure,
+    failure instanceof AbiError ? failedIn(fn, about(fn.name, failure)) : failure,
   );
 
 /** What is said of a function that returned no bytes where it returns something. */
 export const noData = (fn: Fn.Any, cause: string): AbiError =>
-  failedIn(fn, new AbiError({ message: `${fn.name}: it returned no data: ${cause}` }));
+  failedIn(fn, abiError("NoData", `${fn.name}: it returned no data: ${cause}`));
 
 /** The calldata of a call: the selector, then the arguments. */
 export const encodeInput = (
@@ -268,9 +267,7 @@ export const encodeOutput = (fn: Fn.Any, result: unknown): Result.Result<Hex.Hex
       onFailure: (failure) => {
         const [name, why] = refusalOf({ names, types }, given, failure);
         // the error of a type of your own is the caller's, as it is
-        return name !== undefined && why instanceof AbiError
-          ? new AbiError({ message: `${name}: ${why.message}` })
-          : why;
+        return name !== undefined && why instanceof AbiError ? about(name, why) : why;
       },
     }),
   );

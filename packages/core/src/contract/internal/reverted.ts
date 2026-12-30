@@ -4,7 +4,8 @@ import { encodeParameters } from "../../abi/codec/parameters.ts";
 import type { Type } from "../../abi/Type.ts";
 import { string } from "../../abi/types/elementary.ts";
 import { uint256 } from "../../abi/types/integers.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import * as Revert from "../Revert.ts";
 import { dataOf, madeFrom } from "./error.ts";
@@ -36,11 +37,9 @@ export const encode = (error: unknown): Result.Result<Hex.Hex, AbiError> => {
   if (definition === undefined) {
     return (
       plain(error) ??
-      Result.fail(
-        new AbiError({
-          message:
-            "Not an error of a contract: no Err.make class built it. For a TxReverted, give its reason",
-        }),
+      failed(
+        "InvalidValue",
+        "Not an error of a contract: no Err.make class built it. For a TxReverted, give its reason",
       )
     );
   }
