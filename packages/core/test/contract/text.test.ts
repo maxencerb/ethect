@@ -10,6 +10,15 @@ describe("a value as text", () => {
     assert.strictEqual(shown([1n, 2n], 66), '["1","2"]');
   });
 
+  it("ends, for a value that holds itself", () => {
+    const list: Array<unknown> = [1n];
+    list.push(list, { list });
+    assert.strictEqual(written(list), '["1",null,{"list":null}]');
+    // the same value twice, side by side, is written twice
+    const one = { a: 1n };
+    assert.strictEqual(written([one, one]), '[{"a":"1"},{"a":"1"}]');
+  });
+
   it("is between quotes in a message, unless it is hex", () => {
     assert.strictEqual(shown(""), '""');
     assert.strictEqual(shown("b, c"), '"b, c"');

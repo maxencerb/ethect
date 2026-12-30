@@ -536,6 +536,32 @@ describe("errors and their Schemas", () => {
     assert.isTrue(decoded._tag === "Failure");
   });
 
+  it("a refusal of Safe{Wallet} is read with the text it gave, and its cause", () => {
+    const schema = Err.schema(SafeApp.Error);
+    const cause = new CodecError.CodecError({
+      method: "sendTransactions",
+      on: "result",
+      value: { safeTxHash: 1 },
+      cause: new Error("Expected string"),
+    });
+    const unreadable = new SafeApp.Error({
+      reason: { _tag: "Unreadable" },
+      message: "The answer has another shape",
+      cause,
+    });
+    const back = across(schema, unreadable) as SafeApp.Error;
+    assert.instanceOf(back.cause, CodecError.CodecError);
+    assert.strictEqual(back.cause?.message, cause.message);
+    const read = (answer: unknown) =>
+      Schema.decodeUnknownExit(schema)({
+        _tag: "SafeAppError",
+        reason: { _tag: "Refused", answer },
+        message: "Safe{Wallet} refused",
+      })._tag;
+    assert.strictEqual(read("Transaction was rejected"), "Success");
+    assert.strictEqual(read(1), "Failure");
+  });
+
   it("an error is read by its tag alone: the tags it had before are not read", () => {
     const read = Schema.decodeUnknownExit(
       Schema.Union([Err.schema(Signer.Rejected), Err.schema(Transport.UnknownChain)]),
