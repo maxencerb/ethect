@@ -156,6 +156,7 @@
     "./testing/MockProvider": "./dist/testing/MockProvider.mjs",
     "./testing/TestBundler": "./dist/testing/TestBundler.mjs",
     "./testing/TestCoinbase": "./dist/testing/TestCoinbase.mjs",
+    "./testing/TestEns": "./dist/testing/TestEns.mjs",
     "./testing/TestPasskey": "./dist/testing/TestPasskey.mjs",
     "./testing/TestPaymaster": "./dist/testing/TestPaymaster.mjs",
     "./testing/TestSafe": "./dist/testing/TestSafe.mjs",
