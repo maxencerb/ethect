@@ -1,4 +1,4 @@
-/** Rainbow, from the archive of its release. */
+/** Rainbow, from the Chrome Web Store. */
 import { accounts } from "../../suite/chains.ts";
 import { type Browser, byTestId, clickAny, type Extension, shows } from "../Extension.ts";
 import { type Answer, appUrl, type Ask, json, type Route } from "../Network.ts";
@@ -194,10 +194,11 @@ const prompts = ({ context }: Browser) =>
 export const rainbow: Extension = {
   id: "me.rainbow",
   name: "Rainbow",
+  // What its users have. The releases on GitHub have no archive since 1.6.3.
   release: {
-    version: "1.6.3",
-    url: "https://github.com/rainbow-me/browser-extension/releases/download/v1.6.3/rainbowbx-chrome-v1.6.3.zip",
-    sha256: "fb5c165e729bde38c86500a04d3bb5c129dc11c80e8429b16f59085213ada695",
+    version: "1.6.13",
+    url: "https://clients2.googleusercontent.com/crx/blobs/AVFY1MNOg8N3jgEl5LU7SxRPpoASkAad6twX6rbnG8jmFtWCiWOzC1fQU_8I5qiA2wmLri_I93Q2qZl37ej2Aq3IpZ9yyzmVhIIsvag_9qFvvncEqeEoKn7VmjqQ2_ZxBLjwAMZSmuXFV8CXLtCWfvuX7Y6GrbXNAL3gsw/OPFGELMCMBIAJAMEPNMLOIJBPOLEIAMA_1_6_13_0.crx",
+    sha256: "e7273b005dadcf97522815929a39af44f1370390f2df9bdb4a5568e26a31d2cb",
   },
   nodeOf: (host, path) =>
     host === "rpc.rainbow.me" ? Number(/^\/v1\/(\d+)\//.exec(path)?.[1]) : undefined,
