@@ -275,9 +275,11 @@ export const closing = {
 
 export const agentPrompt = (
   site: string,
-) => `Use ${pkg.name} (${release.version}) and Effect v4 in this TypeScript project. Read ${site}/llms.txt for the documentation index or ${site}/llms-full.txt for the full text. Check the installed version before changing dependencies. This package is ESM only.
+) => `Use ${pkg.name} (${release.version}) and Effect v4 in this TypeScript project. This package is ESM only.
 
 Install: ${managers[0].command}
+
+Then read node_modules/${pkg.name}/AGENTS.md before you write code. It is for the installed version: whole programs to start from, what does not compile, what is dangerous, and which page of node_modules/${pkg.name}/docs to read for the rest. Trust it over what you remember. With no node_modules, ${site}/llms.txt is the index of the same pages, and ${site}/llms-full.txt has their full text.
 
 ${entries.map((entry) => `${entry.path}: ${entry.title}. ${entry.detail}`).join("\n")}
 
