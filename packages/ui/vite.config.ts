@@ -26,6 +26,14 @@ export const source = Object.entries(
     ),
   }));
 
+/** A link that a test presses is not followed: happy-dom would ask its host for the page. */
+const navigation = {
+  disableMainFrameNavigation: true,
+  disableChildFrameNavigation: true,
+  disableChildPageNavigation: true,
+  disableFallbackToSetURL: true,
+};
+
 export default defineConfig({
   pack: {
     entry: ["src/**/*.ts", "!src/**/*.d.ts", "!src/index.ts", "src/styles.css"],
@@ -46,5 +54,6 @@ export default defineConfig({
     testTimeout: process.env["CI"] ? 60_000 : 20_000,
     hookTimeout: process.env["CI"] ? 60_000 : 20_000,
     isolate: false,
+    environmentOptions: { happyDOM: { settings: { navigation } } },
   },
 });
