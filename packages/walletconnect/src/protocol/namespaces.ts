@@ -39,6 +39,16 @@ export const Grant: Schema.Codec<Grant, unknown> = Schema.Struct({
 
 const NAMESPACE = "eip155";
 
+/** One namespace of a message, of an app or of a wallet. */
+const namespaceOf = Read.reading(
+  Schema.Struct({
+    chains: Read.field(Schema.Array(Schema.Unknown)),
+    accounts: Read.field(Schema.Array(Schema.Unknown)),
+    methods: Read.field(Schema.Array(Schema.Unknown)),
+    events: Read.field(Schema.Array(Schema.Unknown)),
+  }),
+);
+
 /** Whether a namespace is Ethereum's: `eip155`, or one chain of it. */
 const isOurs = (name: string) => name === NAMESPACE || name.startsWith(`${NAMESPACE}:`);
 
@@ -84,7 +94,7 @@ export const read = (namespaces: unknown): ReadonlyArray<Grant> =>
   Object.entries(Read.fields(namespaces))
     .filter(([name]) => isOurs(name))
     .map(([, namespace]) => {
-      const { accounts, methods, events } = Read.fields(namespace);
+      const { accounts, methods, events } = namespaceOf(namespace);
       return {
         accounts: distinct(
           Read.texts(accounts).flatMap(accountOf),
@@ -172,8 +182,8 @@ const NAME = /^([-a-z0-9]{3,8})(?::([-_a-zA-Z0-9]{1,32}))?$/;
 
 /** The chains of a namespace: those it lists, or the one it is named by. */
 const chainsIn = (name: string, namespace: unknown): ReadonlyArray<unknown> => {
-  const { chains } = Read.fields(namespace);
-  return NAME.exec(name)?.[2] === undefined ? Read.items(chains) : [name, ...Read.items(chains)];
+  const { chains = [] } = namespaceOf(namespace);
+  return NAME.exec(name)?.[2] === undefined ? chains : [name, ...chains];
 };
 
 /**
@@ -188,7 +198,7 @@ const isEvent = (name: string) => name.trim() !== "" && name.length <= LONGEST;
 const scopeOf = (namespaces: unknown): Scope => {
   const ours = Object.entries(Read.fields(namespaces)).filter(([name]) => isOurs(name));
   const all = (key: "methods" | "events") => [
-    ...new Set(ours.flatMap(([, namespace]) => Read.texts(Read.fields(namespace)[key]))),
+    ...new Set(ours.flatMap(([, namespace]) => Read.texts(namespaceOf(namespace)[key]))),
   ];
   const chains = ours.flatMap(([name, namespace]) =>
     chainsIn(name, namespace).flatMap((chain) => chainOf(chain) ?? []),
