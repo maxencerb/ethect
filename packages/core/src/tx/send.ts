@@ -291,7 +291,14 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
     );
     // Of what is signed next, nothing left yet. One of a program may have sent what it refuses.
     const refused = "_tag" in signed;
-    if (!refused || isOurs(signer)) yield* leaves("nothing");
+    // At once with its receipts: a time that is over in between would say that nothing was sent.
+    yield* Effect.uninterruptible(
+      Effect.map(refused && !isOurs(signer) ? Effect.void : leaves("nothing"), () => {
+        if (refused) return;
+        receipts.push(...signed);
+        at.first += step.calls.length;
+      }),
+    );
     if (refused) {
       yield* Effect.logDebug(
         `${step.calls.length} calls go one by one, and not as one: ${signed.message}`,
@@ -302,8 +309,6 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
       if (several !== undefined) return yield* several;
       steps = [...each, ...next];
     } else {
-      receipts.push(...signed);
-      at.first += step.calls.length;
       steps = next;
     }
   }
