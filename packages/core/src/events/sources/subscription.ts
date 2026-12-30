@@ -30,6 +30,7 @@ const QUIETEST = 600_000;
  *   is no proof: most events are rare. So a node that pushed none for a minute is asked for those of
  *   the blocks since the last look, `eth_blockNumber` then `eth_getLogs`, and again after twice as
  *   long each time, up to ten minutes. The last 16 blocks are left out: it may be about to push them.
+ *   The log says it once, as a warning: events came late, and another node or source has them on time.
  */
 const pushed = (
   asked: Asked,
@@ -70,10 +71,20 @@ const pushed = (
       Stream.catchTag("Refused", () => filtered),
     );
 
+  let isSaid = false;
   return Stream.unwrap(
-    Effect.map(Pushed.pusher, (pushes) =>
-      Option.isNone(pushes) || given.isSilent() ? filtered : over(pushes.value),
-    ),
+    Effect.gen(function* () {
+      const pushes = yield* Pushed.pusher;
+      if (Option.isNone(pushes)) return filtered;
+      if (!given.isSilent()) return over(pushes.value);
+      if (!isSaid) {
+        isSaid = true;
+        yield* Effect.logWarning(
+          "The node took `eth_subscribe` and did not push an event that it has: it is asked from now on. With `Ev.filter` as `Ev.Source` it is asked from the start",
+        );
+      }
+      return filtered;
+    }),
   );
 };
 

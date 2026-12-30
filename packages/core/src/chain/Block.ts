@@ -206,7 +206,8 @@ const heads = (run: Run) =>
         let pauses = SILENT;
         let silent = 0;
         return Effect.gen(function* () {
-          const one = pauseNow();
+          // an interval of 0 is no pause to double
+          const one = Math.max(pauseNow(), 1);
           const wait = Math.min(pauses * one, Math.max(SILENT * one, QUIETEST));
           yield* resting(wait);
           const tip = yield* Effect.orElseSucceed(latest, () => undefined);

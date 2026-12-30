@@ -1,7 +1,7 @@
 import { assert, describe } from "@effect/vitest";
-import { Deferred, Effect, Latch, Stream } from "effect";
+import { Deferred, Effect, Latch, Logger, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Ev, RpcError, Transport } from "../../src/index.ts";
+import { Block, Ev, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { taking } from "../harness/taking.ts";
 import { settled } from "../harness/waits.ts";
@@ -11,6 +11,13 @@ import { it, noting } from "./unit.ts";
 
 // Some public nodes take `eth_subscribe` and push nothing under it, for an hour or for good. For events
 // that is what a node does that has none to push: only an event that it has and did not push tells.
+
+/** What a node says that does not answer. */
+const internal = RpcError.fromWire({ code: -32603, message: "Internal error" });
+const away = new TransportError.TransportError({
+  reason: { _tag: "Timeout" },
+  message: "The node is away",
+});
 
 const SLOT = 12;
 const HOUR = 300;
@@ -128,6 +135,46 @@ describe("Ev.watch, over a node that takes the subscription and pushes no log", 
       assert.deepStrictEqual(seen.slice(60, 62), ["+61@404 in 334", "+62@409 in 334"]);
     }),
   );
+
+  it.effect("the log says it once, also when the node fails later and is asked again", () => {
+    const logged: Array<string> = [];
+    return Effect.gen(function* () {
+      let isDown = false;
+      let refused = 0;
+      const { pass, watching } = yield* make((node) =>
+        Transport.Transport.of({
+          request: (method, params) =>
+            isDown && method === "eth_getFilterChanges"
+              ? Effect.suspend(() => {
+                  refused++;
+                  return Effect.fail(away);
+                })
+              : node.transport.request(method, params),
+        }),
+      );
+      const { seen } = yield* watching().pipe(
+        Effect.provideService(Block.Retry, Schedule.spaced("12 seconds")),
+      );
+      yield* pass(100, { events: each(50), pushes: () => nothing });
+      isDown = true;
+      yield* pass(3, { events: none, pushes: () => nothing });
+      isDown = false;
+      assert.isAbove(refused, 1);
+      yield* pass(60, { events: (slot) => (slot === 150 ? 1 : 0), pushes: () => nothing });
+      assert.deepStrictEqual(given(seen), chained(160, 50));
+      assert.deepStrictEqual(logged, [
+        "Warn: The node took `eth_subscribe` and did not push an event that it has: it is asked from now on. With `Ev.filter` as `Ev.Source` it is asked from the start",
+      ]);
+    }).pipe(
+      Effect.provide(
+        Logger.layer([
+          Logger.make(
+            ({ logLevel, message }) => void logged.push(`${logLevel}: ${String(message)}`),
+          ),
+        ]),
+      ),
+    );
+  });
 
   it.effect("what a reorg replaced meanwhile is taken back, or never given", () =>
     Effect.gen(function* () {
@@ -318,9 +365,7 @@ describe("Ev.watch, over a node that pushes its logs", () => {
             isDown
               ? Effect.suspend(() => {
                   refused++;
-                  return Effect.fail(
-                    RpcError.fromWire({ code: -32603, message: "Internal error" }),
-                  );
+                  return Effect.fail(internal);
                 })
               : node.transport.request(method, params),
         }),
