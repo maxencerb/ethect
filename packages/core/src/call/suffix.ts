@@ -8,7 +8,8 @@
  */
 import { Effect } from "effect";
 import type * as Fn from "../contract/Fn.ts";
-import { AbiError } from "../errors/AbiError.ts";
+import type { AbiError } from "../errors/AbiError.ts";
+import { abiError } from "../internal/abiError.ts";
 import * as Hex from "../primitives/Hex.ts";
 import type { Call } from "./Call.ts";
 
@@ -16,7 +17,7 @@ import type { Call } from "./Call.ts";
 const MARKER = "80218021802180218021802180218021";
 
 /** The bytes after these. The same codes twice in a row are written once. */
-const after = (data: Hex.Hex, bytes: Hex.Hex): Hex.Hex => {
+export const after = (data: Hex.Hex, bytes: Hex.Hex): Hex.Hex => {
   const more = bytes.slice(2);
   return more.endsWith(MARKER) && data.endsWith(more) ? data : `${data}${more}`;
 };
@@ -55,9 +56,10 @@ export const attribution = (codes: ReadonlyArray<string>): Effect.Effect<Hex.Hex
   const text = codes.join(",");
   if (codes.length === 0 || text.length > 255 || !codes.every((code) => CODE.test(code))) {
     return Effect.fail(
-      new AbiError({
-        message: `Expected codes of printable ASCII with no comma, 255 characters in all at most, got ${JSON.stringify(codes)}`,
-      }),
+      abiError(
+        "InvalidValue",
+        `Expected codes of printable ASCII with no comma, 255 characters in all at most, got ${JSON.stringify(codes)}`,
+      ),
     );
   }
   const length = text.length.toString(16).padStart(2, "0");

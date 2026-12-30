@@ -5,6 +5,7 @@ import { Effect, Result } from "effect";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
 import { SafeError } from "../internal/safeError.ts";
+import { unwritable } from "../internal/unwritable.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
@@ -22,6 +23,18 @@ export type Said = Pick<Safe.Transaction, "since"> &
   Partial<
     Pick<Safe.Transaction, "confirmations" | "note" | "origin" | "proposedBy" | "proposedAt">
   >;
+
+/**
+ * What is said beside what is signed, and nothing else that came with it. What is not said is left
+ * out.
+ */
+const beside = ({ confirmations, note, origin, proposedAt, proposedBy }: Omit<Said, "since">) => ({
+  confirmations: (confirmations ?? []).map((confirmation) => ({ ...confirmation })),
+  ...(note !== undefined && { note }),
+  ...(origin !== undefined && { origin }),
+  ...(proposedBy !== undefined && { proposedBy }),
+  ...(proposedAt !== undefined && { proposedAt }),
+});
 
 /**
  * A transaction of these fields: its hash and what it does are read from them, and from nothing
@@ -61,15 +74,7 @@ export const checked = (
   transaction: Safe.Transaction,
 ): Effect.Effect<Safe.Transaction, SafeError> => {
   // from the fields alone: nothing the transaction says of itself goes into what it is held to
-  const { confirmations, note, origin, proposedAt, proposedBy, since } = transaction;
-  const read = of(transaction, {
-    since,
-    confirmations: confirmations.map((confirmation) => ({ ...confirmation })),
-    ...(note !== undefined && { note }),
-    ...(origin !== undefined && { origin }),
-    ...(proposedBy !== undefined && { proposedBy }),
-    ...(proposedAt !== undefined && { proposedAt }),
-  });
+  const read = of(transaction, { since: transaction.since, ...beside(transaction) });
   if (Result.isFailure(read)) return Effect.fail(read.failure);
   const { safeTxHash, calls } = read.success;
   if (safeTxHash !== transaction.safeTxHash) {
@@ -97,18 +102,7 @@ export const ofEntry = (
   { fields, ...entry }: Entry,
   since: Safe.Transaction["since"],
 ): Result.Result<Safe.Transaction, SafeError> => {
-  const { confirmations, note, origin, proposedBy, proposedAt } = entry;
-  const read = of(
-    { safe, chainId, fields },
-    {
-      since,
-      confirmations,
-      ...(note !== undefined && { note }),
-      ...(origin !== undefined && { origin }),
-      ...(proposedBy !== undefined && { proposedBy }),
-      ...(proposedAt !== undefined && { proposedAt }),
-    },
-  );
+  const read = of({ safe, chainId, fields }, { since, ...beside(entry) });
   return Result.flatMap(read, (transaction) =>
     transaction.safeTxHash === safeTxHash
       ? Result.succeed(transaction)
@@ -196,6 +190,16 @@ export const make: (
     });
   }
   const actions = yield* Effect.forEach(calls, actionOf);
+  // the hash of one call refuses what is no value of its field. A batch is bytes by then
+  for (const [index, call] of calls.entries()) {
+    const why = unwritable(call);
+    if (why !== undefined) {
+      return yield* new SafeError({
+        reason: { _tag: "Unreadable" },
+        message: `This is no transaction of a Safe: calls[${index}] ${why}`,
+      });
+    }
+  }
   const [first = { to: safe, value: 0n, data: "0x", operation: "call" }, ...more] = actions;
   const one: Safe.Action =
     more.length === 0

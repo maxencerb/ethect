@@ -321,6 +321,21 @@ describe("Fn.firstOf", () => {
     }),
   );
 
+  it.effect("forgets the one that answered when none answers any more", () =>
+    Effect.gen(function* () {
+      const { node, answering } = wrappers();
+      const underlyingOf = Fn.firstOf(four);
+      const read = underlyingOf().at(C_USDC).pipe(node.provide);
+      yield* read;
+      answering.delete(C_USDC);
+      assert.isTrue(Result.isFailure(yield* Effect.result(read)));
+      assert.deepStrictEqual(sent(node), [4, 1, 4]);
+      // nobody is remembered: the four are asked at once, with no request to one alone before
+      assert.isTrue(Result.isFailure(yield* Effect.result(read)));
+      assert.deepStrictEqual(sent(node), [4, 1, 4, 4]);
+    }),
+  );
+
   it.effect("remembers per chain, for every transport given with it", () =>
     Effect.gen(function* () {
       const [first, second] = [wrappers({ onChain: true }), wrappers({ onChain: true })];

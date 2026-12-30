@@ -49,19 +49,9 @@ const isField = (u: unknown): u is Types[string][number] =>
   u.name !== "" &&
   Predicate.isString(u.type);
 
-/**
- * `EIP712Domain` for a domain: the fields it has, in the order of the
- * standard. A field the standard does not define cannot be hashed, and is
- * returned as `stray`.
- */
-export const domainType = (
-  domain: TypedData["domain"],
-): { readonly fields: Types[string]; readonly stray: string | undefined } => ({
-  fields: domainFields.filter(({ name }) => domain[name] != null),
-  stray: Object.keys(domain).find(
-    (key) => domain[key] != null && !domainFields.some(({ name }) => name === key),
-  ),
-});
+/** `EIP712Domain` for a domain: the fields it has, in the order of the standard. */
+export const domainType = (domain: TypedData["domain"]): Types[string] =>
+  domainFields.filter(({ name }) => domain[name] != null);
 
 /**
  * What keeps the types from being hashed, if anything: a struct under the name

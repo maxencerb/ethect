@@ -50,11 +50,11 @@ const inTime: Through = (request) => {
  * the reason `Timeout`. What may ask a person has no limit: `Effect.timeout` around it gives one.
  *
  * Each request is logged at the Debug level once it is answered, with its
- * method, how long it took, its params, and the answer or the error as the
- * provider gave them. A wallet's requests never show in the Network tab of a
- * browser: this is where they show, with `References.MinimumLogLevel` set to
- * `"Debug"`. At the default level, nothing is logged. A provider has no URL,
- * and its requests carry no key: nothing secret is written.
+ * method, how long it took and how it ended. A wallet's requests never show in
+ * the Network tab of a browser: this is where they show, with
+ * `References.MinimumLogLevel` set to `"Debug"`. At the default level, nothing
+ * is logged. The params and the answer are not in the log: they may hold the
+ * URL of a node, a message or a signature.
  */
 export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subscriptions> =>
   Layer.effectContext(
@@ -64,7 +64,6 @@ export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subsc
       // on whichever chain the wallet is, as what it is made of
       mark(transport);
 
-      // a wallet writes no text whose size is known, and the page is in its hands
       const { push, listen } = SubscriptionsOver.listeners();
       // From the first subscription on, and not before: the provider Rainbow announces hears
       // nothing more once it has lost its last listener, which a request would add and remove.
@@ -123,10 +122,7 @@ const staying = (
       }),
     );
   return Liveness.mark(
-    remaking(
-      { opened, subscribe: (params) => Stream.switchMap(opened(params), ({ items }) => items) },
-      (through) => staying(remade(pusher, through), here),
-    ),
+    remaking({ opened }, (through) => staying(remade(pusher, through), here)),
     Liveness.of(pusher),
   );
 };

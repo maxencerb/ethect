@@ -89,7 +89,8 @@ export const hosted: (
  * runs it sees each proposal, and so does whoever it lets ask. Safe{Wallet} shows the owners only
  * what the service of Safe{Wallet} has.
  *
- * In a page, `/safe` is an address of the site. Elsewhere the URL has to be absolute.
+ * In a page, `/safe` is an address of the site. Any other URL has to be `https://…`. A user and a
+ * password in it are sent as the `Authorization` header.
  */
 export const at: (
   url: string | Redacted.Redacted<string>,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { base } from "../../src/chains.ts";
 import { Abi, type Address, Hash, type Hex, Transport } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
@@ -48,7 +48,8 @@ describe("Withdrawal.of", () => {
       );
       assert(withdrawal !== undefined);
       assert.strictEqual(withdrawal.value, 5n);
-      assert.strictEqual(Withdrawal.fromJson(Withdrawal.toJson(withdrawal))._tag, "Some");
+      const read = yield* Withdrawal.fromJson(base, Withdrawal.toJson(withdrawal));
+      assert.deepStrictEqual(read, Option.some(withdrawal));
     }),
   );
 

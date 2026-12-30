@@ -1,0 +1,107 @@
+---
+title: Signature.unwrap
+description: Takes apart the signature of an account that is not deployed yet (ERC-6492). It gives the call that deploys the account, and the signature that a contract takes.
+---
+
+import { Request, Requests, Trace } from '~/components/docs';
+
+Takes apart the signature of an account that is not deployed yet. A smart wallet signs before its
+contract exists, and puts beside its signature how to deploy it
+([ERC-6492](https://eips.ethereum.org/EIPS/eip-6492)).
+
+[`Signature.verify`](/reference/signature/verify/) reads such a signature as it is. Most contracts do
+not: an exchange asks the account by ERC-1271, and refuses the whole. Deploy the account first, then
+give the exchange the signature inside.
+
+## Usage
+
+```ts
+import { Data, Effect } from "effect";
+import {
+  Abi,
+  Address,
+  Fn,
+  Signature,
+  Tx,
+  TypedData,
+  type Hex,
+} from "@ethect/core";
+import { Eth } from "@ethect/core/rpc";
+
+const Order = TypedData.make("Order", {
+  maker: Abi.address,
+  amount: Abi.uint256,
+});
+const fill = Fn.nonpayable("fill", { inputs: [Order, Abi.bytes] });
+
+const EXCHANGE = Address.makeUnsafe(
+  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+);
+// the factories of the wallets this app takes
+const FACTORIES = [
+  Address.makeUnsafe("0xBA5ED110eFDBa3D005bfC882d75358ACBbB85842"),
+];
+
+class UnknownFactory extends Data.TaggedError("UnknownFactory")<{
+  readonly factory: Address.Address;
+}> {}
+
+const settle = (order: Parameters<typeof Order.hash>[0], signed: Hex.Hex) =>
+  Effect.gen(function* () {
+    const { factory, factoryData, signature } = Signature.unwrap(signed);
+    const code = yield* Eth.getCode(order.maker, "latest");
+    if (factory !== undefined && code === "0x") {
+      if (!FACTORIES.some((known) => Address.equals(known, factory))) {
+        return yield* new UnknownFactory({ factory });
+      }
+      yield* Tx.send({ to: factory, data: factoryData });
+    }
+    return yield* Tx.send(fill(order, signature).at(EXCHANGE));
+  });
+```
+
+:::caution[The call is written by whoever sent the signature]
+`factory` is any address and `factoryData` any call: a transfer of your own tokens, for instance. Compare
+`factory` with those you know before you send it from an account of yours.
+:::
+
+## Returns
+
+[`Signature.Unwrapped`](#unwrapped). It cannot fail, and it asks nothing.
+
+### Unwrapped
+
+| Field | Type | Is |
+| --- | --- | --- |
+| `factory` | `Address.Address`, or `undefined` | the contract to call, so that the account is there |
+| `factoryData` | `Hex.Hex`, or `undefined` | what to call it with |
+| `signature` | `Hex.Hex` | the signature of the account, for a contract |
+
+`factory` and `factoryData` are there together, or not at all.
+
+## Parameters
+
+### signature
+
+- **Type:** [`Hex.Hex`](/reference/primitives/hex/)
+
+Any signature. One of an account that is there, or of a key, is given back as it is, without a
+`factory`.
+
+## Behavior
+
+- **It checks nothing.** [`Signature.verify`](/reference/signature/verify/) says whether the account
+  signed. Give it the whole signature, before you deploy anything.
+- **An account that is there can still wrap its signature.** Deploy it only when there is no code at its
+  address: many factories revert the second time.
+- **Bytes that end in `6492…6492` and hold no such signature** are given back as they are. No account
+  takes them.
+- **One signature is taken apart.** When the one inside is of the same form, it stays whole.
+
+## Under the hood
+
+<Trace />
+
+<Requests>
+  <Request to="program">no request: the bytes before the last 32 are read as `(address, bytes, bytes)`</Request>
+</Requests>

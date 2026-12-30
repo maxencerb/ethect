@@ -1,13 +1,19 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { SqliteClient, SqliteMigrator } from "@effect/sql-sqlite-node";
-import { Array, Context, Effect, Layer } from "effect";
+import { Array, Context, Data, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Address, Ev, Hash } from "@ethect/core";
 import type { Page, Source } from "./source.ts";
 
 /** SQLite takes 32,766 values in one statement: a row of this file has at most 10. */
 const ROWS_PER_INSERT = 1_000;
+
+/** The most transfers a balance is counted from: above, one question would keep the others waiting. */
+const MOST_TRANSFERS = 20_000;
+
+/** An account with too many transfers to count its balances from them. */
+export class TooMany extends Data.TaggedError("TooMany")<{ readonly message: string }> {}
 
 /** `Ev.Page.ends` as text, and back: JSON has no `bigint`. */
 const textOf = (ends: ReadonlyArray<Ev.Cursor>) =>
@@ -209,7 +215,14 @@ const make = Effect.gen(function* () {
       ) AS savedBlock
       FROM transfers
       LEFT JOIN tokens ON tokens.chainId = transfers.chainId AND tokens.address = transfers.token
-      WHERE sender = ${account} OR recipient = ${account}`.pipe(
+      WHERE sender = ${account} OR recipient = ${account} LIMIT ${MOST_TRANSFERS + 1}`.pipe(
+      Effect.filterOrFail(
+        ({ length }) => length <= MOST_TRANSFERS,
+        () =>
+          new TooMany({
+            message: `${account} has more than ${MOST_TRANSFERS} transfers: ask the contracts for its balances`,
+          }),
+      ),
       Effect.map((rows) =>
         Object.values(Array.groupBy(rows, (row) => `${row.chainId}:${row.token}`)).map(
           (moves): Balance => {

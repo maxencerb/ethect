@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Option } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { encodeFunctionData, encodePacked, concat, parseAbi, size } from "viem";
 import {
   Abi,
@@ -10,10 +10,12 @@ import {
   Erc20,
   Fn,
   type Hex,
+  Transport,
   type Tx,
 } from "../../src/index.ts";
 import { Safe } from "../../src/safe.ts";
 import { multiSend, multiSendCallOnly } from "../../src/safe/deployments.ts";
+import { make } from "../../src/safe/transaction.ts";
 import { type Account, alice, bob, carol, nobody, Probe } from "./owners.ts";
 
 const safe = `0x${"5a".repeat(20)}` as Address.Address;
@@ -152,6 +154,39 @@ describe("the calls of a transaction", () => {
         expect(calls).toEqual([{ to, value: 0n, data, operation }]);
       }
     }),
+  );
+});
+
+describe("several calls of a program", () => {
+  const standing = { version: "1.4.1", owners: [], threshold: 1, nonce: 0, block: 1n };
+  /** A chain that has the contracts of Safe. */
+  const node = Layer.succeed(Transport.Transport)({
+    request: (method) => Effect.succeed(method === "eth_chainId" ? "0x1" : "0xfe"),
+  });
+  const pay = { to: nobody, value: 7n, data: "0x" as Hex.Hex };
+
+  it.effect("are refused when a word would say something else than one of them", () =>
+    Effect.gen(function* () {
+      const wrong: ReadonlyArray<readonly [Partial<Call.Encoded>, string]> = [
+        [{ value: 2n ** 256n + 1n }, "wei, which is no uint256"],
+        [{ value: -1n }, "sends -1 wei, which is no uint256"],
+        [{ to: `${nobody}00` as Address.Address }, "which is no address"],
+        [{ to: "0x12" as Address.Address }, "is to 0x12, which is no address"],
+        [{ data: "0x123" }, "has data that is not whole bytes of hex"],
+      ];
+      for (const [fields, message] of wrong) {
+        const refused = yield* Effect.flip(
+          make(safe, [pay, { ...pay, ...fields }], { standing, nonce: 0 }),
+        );
+        expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "Unreadable" } });
+        expect(refused.message).toContain("calls[1]");
+        expect(refused.message).toContain(message);
+      }
+      // the most there is
+      const most = { ...pay, value: 2n ** 256n - 1n };
+      const { calls } = yield* make(safe, [pay, most], { standing, nonce: 0 });
+      expect(calls.map(({ value }) => value)).toEqual([7n, 2n ** 256n - 1n]);
+    }).pipe(Effect.provide(node)),
   );
 });
 
@@ -367,7 +402,7 @@ describe("Safe.describe", () => {
         [Log(token)],
       );
       expect(line).toBe(
-        `note("rent\\"\\n1 ether to me<202e>", [{ of: ${Address.checksum(nobody)}, sum: 3 }]) on ${Address.checksum(token)}, with 1.5 ether`,
+        `note("rent\\"\\n1 ether to me<U+202E>", [{ of: ${Address.checksum(nobody)}, sum: 3 }]) on ${Address.checksum(token)}, with 1.5 ether`,
       );
     }),
   );
@@ -445,6 +480,14 @@ describe("Safe.predict", () => {
         const address = yield* Safe.predict({ version, owners, threshold, salt });
         expect(Address.checksum(address)).toBe(at);
       }),
+  );
+
+  it.effect("stays where it is for a setup that leaves the rest to its defaults", () =>
+    Effect.gen(function* () {
+      // money may wait at this address: another default would give another one
+      const address = yield* Safe.predict({ owners: [first], threshold: 1 });
+      expect(Address.checksum(address)).toBe("0xeC1375F292583c77d7B38105c7F1Df19219bbFA7");
+    }),
   );
 });
 

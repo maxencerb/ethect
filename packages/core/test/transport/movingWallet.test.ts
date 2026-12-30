@@ -593,6 +593,20 @@ describe("a wallet given for a chain, which its user moves with no word", () => 
       }).pipe(Effect.scoped),
     );
 
+    it.effect("one that is kept for a minute asks its chain again too", () =>
+      Effect.gen(function* () {
+        const { current, layer } = between();
+        const minute = Call.caching({
+          functions: [Call.rule(Erc20.totalSupply, { timeToLive: "1 minute" })],
+        });
+        yield* Effect.gen(function* () {
+          assert.strictEqual(yield* reasonOf(Erc20(TOKEN).totalSupply()), "WrongChain");
+          current.node = FakeNode.make({ chainId: 10, contract: () => FakeNode.word(6) });
+          assert.strictEqual(yield* Erc20(TOKEN).totalSupply(), 6n);
+        }).pipe(Effect.provide(minute), Effect.provide(layer));
+      }).pipe(Effect.scoped),
+    );
+
     it.effect("in a group, the question is asked once for all, when one of them is kept", () =>
       Effect.gen(function* () {
         const { current, provider, layer } = between();
@@ -771,7 +785,6 @@ describe("a wallet given for a chain, which its user moves with no word", () => 
           Layer.mergeAll(
             Layer.succeed(Transport.Transport)({ request: () => Effect.succeed("0xa") }),
             Layer.succeed(Transport.Subscriptions)({
-              subscribe: () => Stream.make(NEXT),
               opened: () =>
                 Stream.concat(Stream.make({ id: "0x2", items: Stream.make(NEXT) }), Stream.never),
             }),

@@ -176,14 +176,15 @@ describe("the types of Abi.fromJson", () => {
     expectTypeOf(error).toExtend<Cause.YieldableError>();
   });
 
-  it("a contract is one record of its functions, events and errors: a constructor, receive and an anonymous event declare nothing", () => {
+  it("a contract is one record of its functions, events and errors: a constructor and receive declare nothing", () => {
     expectTypeOf<keyof typeof contract>().toEqualTypeOf<
-      "balanceOf" | "wrap" | "reserves" | "pair" | "fill" | "old" | "Filled" | "TooLate"
+      "balanceOf" | "wrap" | "reserves" | "pair" | "fill" | "old" | "Filled" | "Hidden" | "TooLate"
     >();
     expectTypeOf<keyof Contract.Functions<typeof contract>>().toEqualTypeOf<
       "balanceOf" | "wrap" | "reserves" | "pair" | "fill" | "old"
     >();
-    expectTypeOf<keyof Contract.Events<typeof contract>>().toEqualTypeOf<"Filled">();
+    expectTypeOf<keyof Contract.Events<typeof contract>>().toEqualTypeOf<"Filled" | "Hidden">();
+    expectTypeOf(contract.Hidden.topic).toEqualTypeOf<undefined>();
     expectTypeOf<keyof Contract.Errors<typeof contract>>().toEqualTypeOf<"TooLate">();
   });
 

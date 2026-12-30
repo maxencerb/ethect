@@ -60,7 +60,7 @@ export const ccipRead = (
       const { follow } = following(inner, yield* servers(options.hosts));
 
       const call: Call.Reader["call"] = (request) =>
-        Effect.catchTag(inner.call(request), "RevertUnknown", (revert) =>
+        Effect.catchTag(inner.call({ ...request, follow: false }), "RevertUnknown", (revert) =>
           Effect.catchTag(follow(request, revert), "Unanswered", (none) =>
             Effect.fail(none.by === "contract" ? because(revert, failed(none)) : failed(none)),
           ),
@@ -93,14 +93,14 @@ export const ccipRead = (
       const many = inner.callMany ?? each;
 
       return complete({
-        call,
+        call: (request) => (request.follow === false ? inner.call(request) : call(request)),
         callMany: (requests) =>
-          Effect.flatMap(many(requests), (answers) =>
+          Effect.flatMap(many(requests.map((each) => ({ ...each, follow: false }))), (answers) =>
             Effect.forEach(
               answers,
               (answer, index) => {
                 const request = requests[index];
-                return Result.isSuccess(answer) || request === undefined
+                return Result.isSuccess(answer) || request === undefined || request.follow === false
                   ? Effect.succeed(answer)
                   : settled(request, answer.failure);
               },

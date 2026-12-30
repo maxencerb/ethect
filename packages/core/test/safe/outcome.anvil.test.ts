@@ -7,6 +7,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { placeMulticall3 } from "../../src/testing/multicall3.ts";
 import { anvil } from "../harness/anvil.ts";
+import { building } from "../harness/building.ts";
 import * as Safes from "../harness/safes.ts";
 import { aheadOfTime, more, quickly } from "../tx/kit.ts";
 import { alice, as, bob, bytesOf, carol, nobody, safeOf } from "./owners.ts";
@@ -211,6 +212,53 @@ anvil("What became of a transaction of a Safe", (it) => {
     }).pipe(quickly, Effect.provide(SafeQueue.memory)),
   );
 
+  it.effect("is not executed while the node builds the block of its receipt", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const node = building();
+      const signed = yield* Safe.sign(yield* Safe.prepare(safe, [pay(7n)]));
+      const sent = yield* Safe.execute(signed);
+      const [receipt] = yield* Tx.wait(sent);
+      const handle = sentIn(yield* Safe.propose(signed), receipt!.transactionHash);
+      // the logs of the chain do not have it either: they are of the blocks that it has
+      const logs = yield* lateLogs;
+      yield* logs.hide(true);
+      const status = logs.provide(node.provide(Safe.status(handle)));
+      expect((yield* status)._tag).not.toBe("Executed");
+      node.sealed = true;
+      expect(yield* status).toMatchObject({ _tag: "Executed", hash: receipt!.transactionHash });
+    }).pipe(quickly, as(alice), Effect.provide(SafeQueue.memory)),
+  );
+
+  it.effect("is not what the receipt of another transaction says", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      yield* Effect.gen(function* () {
+        const [first] = yield* Tx.wait(yield* Tx.submit([pay(1n)]));
+        yield* Anvil.setAutomine(false);
+        const pending = yield* Tx.submit([pay(2n)]);
+        // a cache in front of the node, that gives the last receipt it has
+        const cached = Effect.updateService(Transport.Transport, (inner) =>
+          Transport.Transport.of({
+            request: (method, params) =>
+              inner.request(
+                method,
+                method === "eth_getTransactionReceipt" ? [first!.transactionHash] : params,
+              ),
+          }),
+        );
+        expect((yield* Safe.status(pending).pipe(cached))._tag).toBe("Confirmed");
+        yield* Anvil.mine();
+        yield* Anvil.setAutomine(true);
+        const [second] = yield* Tx.wait(pending);
+        expect(yield* Safe.status(pending)).toMatchObject({
+          _tag: "Executed",
+          hash: second!.transactionHash,
+        });
+      }).pipe(Effect.provide(safeOf(safe, alice)));
+    }).pipe(quickly, Effect.provide(SafeQueue.memory)),
+  );
+
   it.effect("is not replaced for a sender whose handle the node does not know", () =>
     Effect.gen(function* () {
       const { safe } = yield* Safes.make({ owners: ABC });
@@ -237,8 +285,13 @@ anvil("What became of a transaction of a Safe", (it) => {
         const safeTxHash = yield* Safe.hash({ ...prepared, fields });
         return yield* Safe.sign({ ...prepared, fields, safeTxHash });
       });
-      const good = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)]));
-      const all = [yield* limited(other, 0), good, yield* limited(safe, 1)];
+      const good = yield* Safe.sign(yield* Safe.prepare(safe, [pay(1n)], { nonce: 1 }));
+      const all = [
+        yield* limited(other, 0),
+        yield* limited(safe, 0),
+        good,
+        yield* limited(other, 1),
+      ];
       const calls = yield* Effect.forEach(all, (one) =>
         Effect.map(bytesOf(one), (callData) => ({
           target: one.safe,
@@ -261,10 +314,10 @@ anvil("What became of a transaction of a Safe", (it) => {
       const statuses = yield* Effect.forEach(all, (one) =>
         Effect.flatMap(Safe.propose(one), (handle) => Safe.status(sentIn(handle, transactionHash))),
       );
-      expect(statuses.map(({ _tag }) => _tag)).toEqual(["Failed", "Executed", "Failed"]);
+      expect(statuses.map(({ _tag }) => _tag)).toEqual(["Failed", "Failed", "Executed", "Failed"]);
       for (const one of statuses) expect(one).toMatchObject({ hash: transactionHash });
       // sending it was the approval, and another got in before it: it ran under another hash. It is
-      // the execution of its own Safe, and the first one here is of another
+      // the last execution of its own Safe, and the last one here is of another
       const later = yield* Safe.prepare(safe, [pay(9n)], { nonce: 5 });
       const moved = yield* Safe.propose(yield* Safe.sign(later));
       expect(yield* Safe.status(sentIn(moved, transactionHash, ""))).toMatchObject({

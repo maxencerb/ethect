@@ -364,8 +364,11 @@ describe("the types of Abi.parse", () => {
       Refused<["function f"]>
     >().toEqualTypeOf<"A function has a name, then its parameters in parentheses">();
     expectTypeOf<
-      Refused<["event E(uint256 x) anonymous"]>
-    >().toEqualTypeOf<"anonymous is not expected after the parameters of an event">();
+      Refused<["event E(uint256 x) view"]>
+    >().toEqualTypeOf<"view is not expected after the parameters of an event">();
+    expectTypeOf<
+      Refused<["error E(uint256 x) anonymous"]>
+    >().toEqualTypeOf<"anonymous is not expected after the parameters of an error">();
     expectTypeOf<Refused<["error E(uint256 x"]>>().toEqualTypeOf<"A parenthesis is not closed">();
     expectTypeOf<
       Refused<["func f()"]>

@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { Effect } from "effect";
-import { hashTypedData, keccak256, pad, toHex } from "viem";
+import { concat, hashTypedData, keccak256, pad, toHex } from "viem";
 import { type Address, Erc20, Err, type Hex, Revert, Signer, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
@@ -10,6 +10,7 @@ import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import * as SmartAccountCode from "../fixtures/contracts/SmartAccount.ts";
 import * as TokenCode from "../fixtures/contracts/Token.ts";
 import { anvil } from "../harness/anvil.ts";
+import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
 import * as Safes from "../harness/safes.ts";
 import { halting } from "../harness/transports.ts";
@@ -547,6 +548,23 @@ anvil("A Safe, one step at a time", (it) => {
       const slot = keccak256(toHex("guard_manager.guard.address"));
       yield* Anvil.setStorageAt(safe, slot, pad(nobody));
       expect(yield* Safe.info(safe)).toMatchObject({ guard: nobody });
+    }),
+  );
+
+  it.effect("gives up on a contract whose list of modules has no end", () =>
+    Effect.gen(function* () {
+      const { safe } = yield* Safes.make({ owners: ABC });
+      const modules = Array.from({ length: 50 }, (_, index) => pad(toHex(index + 16)));
+      // each module leads to the next one, and the last one to the first
+      for (const [index, module] of [pad("0x1"), ...modules].entries()) {
+        const slot = keccak256(concat([module, pad("0x1")]));
+        yield* Anvil.setStorageAt(safe, slot, modules[index] ?? modules[0]!);
+      }
+      const node = Counting.make();
+      const refused = yield* Effect.flip(Safe.info(safe).pipe(node.provide));
+      expect(refused).toMatchObject({ _tag: "SafeError", reason: { _tag: "NotASafe" } });
+      expect(refused.message).toContain("more than 1000 modules");
+      expect(node.count("eth_call")).toBeLessThanOrEqual(21);
     }),
   );
 

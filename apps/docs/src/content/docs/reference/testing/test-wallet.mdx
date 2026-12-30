@@ -396,6 +396,9 @@ chain already and no other request of the page is open.
 
 An `approve` that is interrupted is a window closed with no answer: `4001`, as for a `false`.
 
+`approve` is also the place to check what was asked. When an assertion in it does not hold, the test fails, whatever
+the page made of the refusal.
+
 ```ts
 import { Effect, Ref } from "effect";
 import type { Address } from "@ethect/core";

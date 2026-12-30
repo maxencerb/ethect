@@ -3,10 +3,11 @@ import * as Socket from "effect/socket/Socket";
 import { type Connector, located } from "./connector.ts";
 import * as Framing from "./framing.ts";
 import * as Liveness from "./liveness.ts";
+import { goingTo } from "./nodes.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
-import { asked, named, reveal, sealing, type Url } from "./url.ts";
+import { asked, cleaning, named, reveal, sealing, type Url } from "./url.ts";
 
 /**
  * The same transport, whose failures do not hold its URL: those of a call and
@@ -23,7 +24,6 @@ const sealed =
     const sealedOver = (subscriptions: Subscriptions["Service"]): Subscriptions["Service"] =>
       remaking(
         {
-          subscribe: (params) => Stream.mapError(subscriptions.subscribe(params), seal),
           opened: (params) =>
             subscriptions.opened(params).pipe(
               Stream.map(({ id, items }) => ({ id, items: Stream.mapError(items, seal) })),
@@ -39,7 +39,11 @@ const sealed =
       Effect.map(Layer.build(layer), (context) => {
         const transport = Context.get(context, Transport);
         const subscriptions = Context.get(context, Subscriptions);
-        return Context.make(Transport, { request: sealedRequest(transport.request) }).pipe(
+        const service = goingTo(
+          { request: sealedRequest(transport.request) },
+          { name: named(url), clean: cleaning(url) },
+        );
+        return Context.make(Transport, service).pipe(
           Context.add(
             Subscriptions,
             // the connection is the same one: what is known of it is known of this too

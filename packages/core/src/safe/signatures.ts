@@ -22,7 +22,7 @@ import { SafeError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import type * as Transport from "../transport/service.ts";
-import { hashOf } from "./hash.ts";
+import { bytesOf, hashOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
 
 const invalid = (message: string) => new SafeError({ reason: { _tag: "Signature" }, message });
@@ -62,6 +62,22 @@ export const byKey = (
   const made = Result.getOrUndefined(ofKey(bytes, signature));
   return made?.owner === owner ? { owner, signature: made.signature } : undefined;
 };
+
+/**
+ * Fails when a signature is not of the key of the owner it names. That of a contract is left to
+ * the contract, which says it on the chain.
+ */
+export const ofOwners = (transaction: Safe.Transaction): Result.Result<void, SafeError> =>
+  Result.flatMap(bytesOf(transaction), (bytes) => {
+    const wrong = transaction.confirmations.find(
+      (one) => one.contract !== true && byKey(bytes, one) === undefined,
+    );
+    return wrong === undefined
+      ? Result.void
+      : Result.fail(
+          invalid(`The signature of ${wrong.owner} is not one of ${transaction.safeTxHash}`),
+        );
+  });
 
 /** `isValidSignature(bytes,bytes)`: how a Safe before 1.5.0 asks a contract. */
 const LEGACY = "0x20c13b0b";

@@ -20,6 +20,8 @@ import { aheadOfTime, eventually, quickly } from "./kit.ts";
 const SYNC = "eth_sendRawTransactionSync";
 const RAW = "eth_sendRawTransaction";
 const RECEIPT = "eth_getTransactionReceipt";
+/** Of the receipt that came: some nodes give one while its block is still being built. */
+const BLOCK = "eth_getBlockByNumber";
 
 const payment = pay(bob.address, 7n);
 
@@ -70,12 +72,12 @@ const gone = new TransportError.TransportError({
 const reverting = { data: "0x60006000fd" as Hex.Hex, value: 0n };
 
 anvil("Tx.sync: the receipt in the answer of the send", (it) => {
-  it.effect("one call: one request once it is signed", () =>
+  it.effect("one call: one request once it is signed, and the block of its receipt", () =>
     Effect.gen(function* () {
       const requests = Counting.make();
       const receipt = yield* Tx.send(payment).pipe(Tx.sync(), requests.provide);
       assert.strictEqual(receipt.status, "success");
-      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+      assert.deepStrictEqual(sinceSent(requests), [SYNC, BLOCK]);
       assert.deepStrictEqual(receipt, (yield* Eth.getTransactionReceipt(receipt.transactionHash))!);
       assert.strictEqual(yield* mined(alice.address), 1);
     }).pipe(Effect.provide(Alice), quickly),
@@ -140,7 +142,17 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
         Tx.sync(),
         requests.provide,
       );
-      assert.deepStrictEqual(sinceSent(requests), [RAW, RAW, SYNC, RECEIPT, RECEIPT]);
+      // anvil mines each in a block of its own
+      assert.deepStrictEqual(sinceSent(requests), [
+        RAW,
+        RAW,
+        SYNC,
+        RECEIPT,
+        RECEIPT,
+        BLOCK,
+        BLOCK,
+        BLOCK,
+      ]);
       const nonces = yield* Effect.forEach(receipts, ({ transactionHash }) =>
         Effect.map(Eth.getTransactionByHash(transactionHash), (found) => found?.nonce),
       );
@@ -156,13 +168,13 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
         Tx.send(payment).pipe(Tx.sync(), Tx.confirmations(2), requests.provide),
       );
       // the node said how deep it is, and the wait looks for the next head
-      yield* eventually(() => sinceSent(requests).includes("eth_getBlockByNumber"));
+      yield* eventually(() => sinceSent(requests).filter((method) => method === BLOCK).length > 1);
       yield* Chain.mine(1);
       const receipt = yield* Fiber.join(sending);
       assert.strictEqual(receipt.status, "success");
       // read once more at the head that makes it deep enough, as any other
       assert.deepStrictEqual(
-        sinceSent(requests).filter((method) => method !== "eth_getBlockByNumber"),
+        sinceSent(requests).filter((method) => method !== BLOCK),
         [SYNC, "eth_blockNumber", RECEIPT],
       );
     }).pipe(Effect.provide(Alice), quickly),
@@ -362,10 +374,10 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
       const sequencer = { send: (raw: Hex.Hex) => Eth.sendRawTransactionSync(raw) };
       const provided = Effect.provideService(Tx.Broadcast, sequencer);
       yield* Tx.send(payment).pipe(provided, requests.provide);
-      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+      assert.deepStrictEqual(sinceSent(requests), [SYNC, BLOCK]);
       const three = Counting.make();
       yield* Tx.send([payment, payment, payment]).pipe(provided, three.provide);
-      assert.deepStrictEqual(sinceSent(three), [SYNC, SYNC, SYNC]);
+      assert.deepStrictEqual(sinceSent(three), [SYNC, SYNC, SYNC, BLOCK, BLOCK, BLOCK]);
       // whoever submits and waits asks: the receipt is not in the pending
       const apart = Counting.make();
       yield* Tx.submit(payment).pipe(
@@ -373,7 +385,7 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
         provided,
         apart.provide,
       );
-      assert.deepStrictEqual(sinceSent(apart), [SYNC, RECEIPT]);
+      assert.deepStrictEqual(sinceSent(apart), [SYNC, RECEIPT, BLOCK]);
       assert.strictEqual(yield* mined(alice.address), 5);
     }).pipe(Effect.provide(Alice), quickly),
   );
@@ -389,7 +401,7 @@ anvil("Tx.sync: the receipt in the answer of the send", (it) => {
       );
       assert.strictEqual(new Set(receipts.map((receipt) => receipt.transactionHash)).size, 1);
       assert.strictEqual(receipts[0]!.type, "eip7702");
-      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+      assert.deepStrictEqual(sinceSent(requests), [SYNC, BLOCK]);
     }).pipe(quickly),
   );
 

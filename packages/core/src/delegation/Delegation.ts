@@ -169,18 +169,45 @@ export const simple7702: Simple7702 = {
   encode: Batch.executeBatch,
 };
 
+/** What {@link erc7821} gives: a {@link Known} whose batch may have bytes beside its calls. */
+export interface Erc7821 extends Known {
+  /**
+   * The data of a batch. `opData` is what the contract reads beside the calls, such as a signature of
+   * its owner: its own source says what it has to be. The library writes the bytes as they are.
+   */
+  readonly encode: (
+    calls: ReadonlyArray<Call.Encoded>,
+    options?: { readonly opData?: Hex.Hex },
+  ) => Effect.Effect<Hex.Hex, AbiError>;
+  /**
+   * The data of several batches in one call, each with its own `opData`. All of them succeed, or none.
+   * A contract need not have this mode: ERC-7821 leaves it out of what it asks for.
+   */
+  readonly encodeBatches: (
+    batches: ReadonlyArray<{
+      readonly calls: ReadonlyArray<Call.Encoded>;
+      readonly opData?: Hex.Hex;
+    }>,
+  ) => Effect.Effect<Hex.Hex, AbiError>;
+}
+
 /**
  * A contract with the batch function of ERC-7821: Solady's, OpenZeppelin's, or one's own. It is
  * asked whether it has it before the first batch on a chain.
  *
  * Two things to know of it first, since its code can move all the account holds. It has to refuse
- * a batch that does not come from the account itself. And if it is given an owner, the function
- * that names one has to refuse any call but the account's own: whoever has the authorization of the
- * account may send it alone, and call that function first.
+ * a batch that comes from neither the account itself nor somebody it can check, by a signature in
+ * `opData`. And if it is given an owner, the function that names one has to refuse any call but the
+ * account's own: whoever has the authorization of the account may send it alone, and call that
+ * function first.
+ *
+ * {@link batching} sends batches with no `opData`. With it, a relayer sends the data to the account:
+ * `Tx.send({ to: account, data: yield* Delegation.erc7821(contract).encode(calls, { opData }) })`.
  */
-export const erc7821 = (address: Address.Address): Known => ({
+export const erc7821 = (address: Address.Address): Erc7821 => ({
   address,
   encode: Batch.execute,
+  encodeBatches: Batch.executeBatches,
 });
 
 /** `EIP7702StatelessDeleGator` of MetaMask, the one its extension upgrades an account to. */

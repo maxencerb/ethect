@@ -254,6 +254,10 @@ const Button = WalletUi.element({ profile: WalletUi.ens }).pipe(
 );
 ```
 
+The browser loads the avatar from the server that the owner of the name chose. That server sees the network address of
+your visitor, and is not told which page shows the picture. `hosts` of `Ens.layer` does not limit it: the `img-src` of
+your Content-Security-Policy does.
+
 The whole page is in [Names and pictures](/ui/guides/names/).
 
 ## GetBalance

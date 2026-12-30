@@ -247,10 +247,11 @@ export const make = ({
     });
 
     /** Forgets the batches of every session that is no longer there. */
-    const tidy = Effect.flatMap(Effect.option(sessions.all), (all) =>
-      all._tag === "None"
-        ? Effect.void
-        : batches.keep(new Set(all.value.map(({ topic }) => topic))),
+    const tidy = sessions.all.pipe(
+      // read first: those that are over are gone by then
+      Effect.andThen(sessions.topics),
+      Effect.flatMap(batches.keep),
+      Effect.ignore,
     );
     yield* Effect.gen(function* () {
       yield* tidy;

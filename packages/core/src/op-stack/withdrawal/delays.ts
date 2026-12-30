@@ -5,6 +5,7 @@
  * before it was made, and the L1 knows the number of that block and not its time.
  */
 import { Duration, Effect, Option } from "effect";
+import { max } from "effect/BigInt";
 import { all } from "../../call/all.ts";
 import type * as Call from "../../call/Call.ts";
 import type * as Chain from "../../chain/Chain.ts";
@@ -14,7 +15,6 @@ import type { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import type { Delays } from "../Withdrawal.ts";
 import { WithdrawalUnsupported } from "./errors.ts";
 import * as Games from "./games.ts";
-import { latest } from "./moments.ts";
 import { settings } from "./status.ts";
 
 /** How many games are asked: one alone may be in a dispute, or end sooner than the others. */
@@ -39,7 +39,8 @@ export const delays: (
       finality: settings.finality().at(portal),
     }),
   );
-  if (Option.isNone(said)) return yield* new WithdrawalUnsupported({ portal });
+  if (Option.isNone(said))
+    return yield* new WithdrawalUnsupported({ reason: { _tag: "OldPortal", portal } });
   const { registry, factory, maturity, finality } = said.value;
   const { gameType, count } = yield* all({
     gameType: Games.Registry(registry).respectedGameType(),
@@ -55,9 +56,10 @@ export const delays: (
       ),
     { concurrency: "unbounded" },
   );
-  const [clock, ...others] = clocks.flat();
-  if (clock === undefined) return {};
+  const known = clocks.flat();
+  if (known.length === 0) return {};
+  const longest = known.reduce((a, b) => max(a, b));
   // the portal wants both delays to be past, and a second more
-  const seconds = latest(maturity, latest(clock, ...others) + finality) + 1n;
+  const seconds = max(maturity, longest + finality) + 1n;
   return { afterProof: Duration.seconds(Number(seconds)) };
 });

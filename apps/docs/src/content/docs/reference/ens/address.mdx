@@ -1,6 +1,6 @@
 ---
 title: Ens.address
-description: The address a name points to, or none when the name has no resolver or no address.
+description: The address a name points to, on Ethereum, on another EVM chain, or on Bitcoin and Solana.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
@@ -65,13 +65,51 @@ const onBase = Ens.address("jesse.base.eth", { chainId: BASE });
 const onEthereum = Ens.address("jesse.base.eth");
 ```
 
-You never write a coin type: the chain id is turned into the one a resolver knows the chain
-by ([ENSIP-11](https://docs.ens.domains/ensip/11)).
+For an EVM chain you write its id, and never a coin type: the id is turned into the one a resolver
+knows the chain by ([ENSIP-11](https://docs.ens.domains/ensip/11)).
 
 | `chainId` | The resolver is asked for coin type |
 | --- | --- |
 | `1` | `60`, Ethereum's |
 | any other, such as `8453` | `0x80000000 + chainId` |
+
+### The address on Bitcoin, Solana and others
+
+A name can also hold an address on a chain that has nothing to do with Ethereum, so that somebody can
+send bitcoin to `alice.eth`. `coinType` asks for it, by the number that
+[SLIP-44](https://github.com/satoshilabs/slips/blob/master/slip-0044.md) gives each coin.
+
+```ts
+import { Effect, Option } from "effect";
+import { Ens } from "@ethect/core/ens";
+
+const BITCOIN = 0n;
+const SOLANA = 501n;
+
+const program = Effect.gen(function* () {
+  const script = yield* Ens.address("alice.eth", { coinType: BITCOIN });
+  // such as Option.some("0x0014751e76e8199196d454941c45d1b3a323f1433bd6")
+  const key = yield* Ens.address("alice.eth", { coinType: SOLANA });
+  return {
+    script: Option.getOrUndefined(script),
+    key: Option.getOrUndefined(key),
+  };
+});
+```
+
+The answer is the bytes the name holds, in the binary form of that chain
+([ENSIP-9](https://docs.ens.domains/ensip/9)). A wallet shows the same address as text.
+[`@ensdomains/address-encoder`](https://github.com/ensdomains/address-encoder), a package of ENS, writes
+them as a `bc1…` or a Solana address, and refuses bytes that are no address of the coin.
+
+| Coin | `coinType` | The bytes |
+| --- | --- | --- |
+| Bitcoin | `0n` | the output script (`scriptPubKey`) that pays the address |
+| Litecoin | `2n` | the same, on Litecoin |
+| Dogecoin | `3n` | the same, on Dogecoin |
+| Solana | `501n` | the public key: 32 bytes |
+
+A chain id is a number and a coin type a bigint, so that one does not compile in place of the other.
 
 ### A name or an address
 
@@ -84,6 +122,9 @@ with a mistyped address. `Ens.address` refuses an address: it is no name.
 
 The [address](/reference/primitives/address/), in lowercase, or `Option.none` when the name
 has none.
+
+With `coinType`, `Effect<Option<Hex.Hex>, Ens.Error | Transport.Error, Ens.Ens>`: the bytes, in
+lowercase.
 
 ## Parameters
 
@@ -99,8 +140,16 @@ The name, as it was typed. It is normalised by the rules of
 - **Type:** `number`
 - **Default:** none: the address on Ethereum
 
-The id of an EVM chain: a whole number from 0 to 2,147,483,647. Only EVM chains can be asked
-for, since their addresses are the twenty bytes an `Address.Address` is.
+The id of an EVM chain: a whole number from 0 to 2,147,483,647.
+
+### options.coinType (optional)
+
+- **Type:** `bigint`
+- **Default:** none
+
+The coin of a chain that is no EVM chain, by its number in SLIP-44: from `0n` to `2147483647n`. It is
+given in place of `chainId`, never beside it. The coin type of an EVM chain, such as `60n`, is refused
+with the `chainId` to write.
 
 ## Behavior
 
@@ -120,6 +169,11 @@ for, since their addresses are the twenty bytes an `Address.Address` is.
   the same record in most resolvers.
 - **An address a resolver answers bare is read.** `addr(node, coinType)` returns `bytes`. Some
   resolvers answer twenty bytes or one word instead.
+- **The bytes of a `coinType` are not checked.** Whoever manages the name writes them, and a resolver
+  can answer anything. Turn them into an address of the coin before you send money: bytes that do not
+  turn into one are no address.
+- **A name written with an address has no `coinType`.** `0xd8da…6045.eth` is refused before anything is
+  sent: that address says nothing of another coin.
 - **The address is not checksummed.** Every `Address.Address` is lowercase:
   [`Address.checksum`](/reference/primitives/address/) gives the mixed case, to show it.
 
@@ -129,9 +183,11 @@ for, since their addresses are the twenty bytes an `Address.Address` is.
 | --- | --- | --- |
 | `EnsError` | `InvalidName` | the name does not normalise: nothing was sent |
 | `EnsError` | `InvalidName` | the name is written with an address, `0xd8da…6045.eth`, and does not lead to it |
+| `EnsError` | `InvalidName` | the name is written with an address, and `coinType` is given: nothing was sent |
 | `EnsError` | `Gateway` | a gateway of an offchain name did not answer |
 | `EnsError` | `Resolver` | the record is not an address, the Universal Resolver reverted, or there is no contract at its address |
 | `EnsError` | `Resolver` | `chainId` is no chain id, such as `-1` or `1.5`: nothing was sent |
+| `EnsError` | `Resolver` | `coinType` is that of an EVM chain, or is out of range: nothing was sent |
 | [`RpcError`](/reference/errors/rpc-error/) | | the node answered with an error that is not a revert |
 | [`TransportError`](/reference/errors/transport-error/) | | the node could not be reached, or did not answer |
 
@@ -159,6 +215,7 @@ The `Transport` of [the layer](/reference/ens/layer/) is asked, through
 | --- | --- |
 | `Ens.address(name)` | `addr(bytes32 node)` |
 | `Ens.address(name, { chainId })` | `addr(bytes32 node, uint256 coinType)`, with the coin type of the chain |
+| `Ens.address(name, { coinType })` | `addr(bytes32 node, uint256 coinType)`, with the one you gave |
 
 This is the `eth_call` viem's `getEnsAddress` sends for the same name, once normalised.
 

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { modeOf } from "../scripts/publish-mode.ts";
+import { missingFrom } from "../scripts/tarball.ts";
 
 describe("the script that publishes", () => {
   it("publishes in GitHub's Actions alone, and says why elsewhere", () => {
@@ -20,5 +21,26 @@ describe("the script that publishes", () => {
         assert.isObject(modeOf(args, env));
       }
     }
+  });
+
+  it("refuses a tarball without what an agent reads", () => {
+    const whole = [
+      "package/package.json",
+      "package/README.md",
+      "package/LICENSE",
+      "package/AGENTS.md",
+      "package/CLAUDE.md",
+      "package/dist/index.mjs",
+      "package/dist/index.d.mts",
+      "package/docs/README.md",
+      "package/docs/api.md",
+      "package/docs/guides/contracts.md",
+    ];
+    assert.deepStrictEqual(missingFrom(whole), []);
+    for (const file of whole.slice(0, -1)) {
+      const without = whole.filter((each) => each !== file);
+      assert.deepStrictEqual(missingFrom(without), [file.replace("package/", "")]);
+    }
+    assert.deepStrictEqual(missingFrom(whole.slice(0, -1)), ["the pages of docs/"]);
   });
 });

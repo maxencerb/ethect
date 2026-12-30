@@ -20,8 +20,9 @@
  *
  * The tag is all the relay knows of a message. A reader goes by the method, never by the tag.
  */
-import { Data, Option, Result } from "effect";
+import { Data, Option, Result, Schema } from "effect";
 import * as Read from "./read.ts";
+import { visible } from "./visible.ts";
 
 /** How a message is handed to the relay. */
 export interface Posting {
@@ -56,15 +57,19 @@ const postings: Readonly<Record<string, Posting>> = {
 
 const other: Posting = { tag: 0, ttl: DAY, prompt: false };
 
+/** How a request of a method is, when it is one of these: the name is the other side's to choose. */
+const postingOf = (method: string): Posting | undefined =>
+  Object.hasOwn(postings, method) ? postings[method] : undefined;
+
 /** How a request of a method is handed to the relay. */
-export const asking = (method: string): Posting => postings[method] ?? other;
+export const asking = (method: string): Posting => postingOf(method) ?? other;
 
 /**
  * How the answer to a request of a method is. A proposal that is refused has tags of its own: one
  * for the no of a person, and one for that of the wallet itself.
  */
 export const answering = (method: string, refusal?: Refusal): Posting => {
-  const asked = postings[method];
+  const asked = postingOf(method);
   if (asked === undefined) return other;
   const { ttl } = asked;
   if (method === "wc_sessionPropose" && refusal !== undefined) {
@@ -138,25 +143,39 @@ export const answer = (id: Id, outcome: Result.Result<unknown, Refusal>): string
   );
 
 /** An error as a peer sends it: some wallets answer `{}`. */
+const errorOf = Read.reading(
+  Schema.Struct({
+    code: Read.field(Schema.Int),
+    message: Read.field(Schema.String),
+    data: Read.field(Schema.Unknown),
+  }),
+);
 const refusalOf = (error: unknown): Refusal => {
-  const { code, message, data } = Read.fields(error);
-  const read = Read.count(code);
-  return new Refusal({
-    message: Read.text(message),
-    ...(read === undefined ? {} : { code: read }),
-    ...(data === undefined ? {} : { data }),
-  });
+  const { message = "", ...rest } = errorOf(error);
+  return new Refusal({ message: visible(message), ...rest });
 };
+
+const messageOf = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      // a number JSON has no more digits for is read as infinite: nobody can be answered under it
+      id: Schema.Union([Schema.String, Schema.Finite]),
+      method: Read.field(Schema.String),
+      params: Read.field(Schema.Unknown),
+      result: Read.field(Schema.Unknown),
+      error: Read.field(Schema.Unknown),
+    }),
+  ),
+);
 
 /** The message a text holds, or `undefined` when it is no JSON-RPC. */
 export const read = (text: string): Message | undefined => {
-  const message = Read.fields(Read.json(text));
+  const message = Option.getOrUndefined(messageOf(text));
+  if (message === undefined) return undefined;
   const { id, method, params } = message;
-  // a number JSON has no more digits for is read as infinite: nobody can be answered under it
-  if (typeof id !== "string" && !Number.isFinite(id)) return undefined;
-  if (typeof method === "string") return { _tag: "Request", id: id as Id, method, params };
+  if (method !== undefined) return { _tag: "Request", id, method, params };
   const outcome = Read.outcomeOf(message, refusalOf);
-  return outcome === undefined ? undefined : { _tag: "Answer", id: id as Id, outcome };
+  return outcome === undefined ? undefined : { _tag: "Answer", id, outcome };
 };
 
 /**

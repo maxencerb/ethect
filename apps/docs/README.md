@@ -53,6 +53,7 @@ bun run check:guides                     # fails if a guide is too long, or mark
 bun run check:guides guides/errors       # one guide, even one that is still to be written again
 bun run check:snippets                   # typechecks every ts and tsx fence, and the READMEs
 bun run check:snippets guides/errors     # only the pages whose path contains a filter
+bun run check:packages                   # packs the packages: what an agent reads in them, its links, its size
 bun run check:coverage                   # every export of the entry points has a page
 bun run build                            # the full gate: MDX, every internal link and anchor
 bun run typecheck                        # tsc, on the components and scripts
@@ -220,6 +221,22 @@ A reader copies the files from top to bottom, runs them, and has the result. Fiv
 - **A test runs the files of the page**, with `programs` of `packages/core/test/harness/page.ts`:
   it reads them from the MDX, so they cannot differ. Write one when the program sends, signs or
   adds up money.
+
+## What a package ships
+
+A coding agent reads the package that is installed, often with no network. Each package has:
+
+- **`docs/`**, the guides as Markdown. `scripts/package-docs.ts` writes it at the end of the `build` of
+  the package, with the code that makes the `.md` pages of the site. It is never committed.
+- **`docs/api.md`**, one line for each function, with the file that declares it. The pages of the
+  reference stay on the site: they would add 738 kB to the 1.1 MB of `@ethect/core`, and the comments of the
+  `.d.mts` files say most of it.
+- **`AGENTS.md`**, written by hand, and `CLAUDE.md`, the same bytes. Edit the first and copy it.
+
+A line of `AGENTS.md` is there because an agent went wrong without it. Give it whole programs, what does not
+compile and what to write instead, what loses money, and the page to read for the rest. An agent reads all of
+it each time: 25 kB at most for the core, and 8 kB for the others. `check:snippets` compiles its programs, and
+`check:packages` finds each file and each function that it names.
 
 ## Code fences
 

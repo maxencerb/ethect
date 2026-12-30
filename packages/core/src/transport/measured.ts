@@ -74,7 +74,7 @@ export const measured: Wrap = wrap({
     }
     const { about, codes } = series;
     const ended = (started: bigint) => (exit: Exit.Exit<unknown, { readonly _tag: string }>) =>
-      Effect.flatMap(Clock.currentTimeNanos, (now) => {
+      Effect.flatMap(Clock.monotonicTimeNanos, (now) => {
         const counted = (outcome: Outcome) =>
           Effect.andThen(
             Metric.update(series[outcome].requests, 1),
@@ -101,16 +101,24 @@ export const measured: Wrap = wrap({
           Effect.andThen(Effect.annotateCurrentSpan(failed)),
         );
       });
-    return Effect.flatMap(Clock.currentTimeNanos, (started) =>
-      Effect.onExit(next(request), ended(started)),
-    ).pipe(
-      Effect.withSpan(
-        // the span of the method is named by the method alone: this one says whose it is
-        `transport ${request.method}`,
-        { kind: "client", attributes: about },
-        // where the span was made is here, whatever the request
-        { captureStackTrace: false },
-      ),
-    );
+    return Effect.suspend(() => {
+      // Kept beside the span, which holds what it ends with: a node may repeat its URL in an answer.
+      let answer: unknown;
+      return Effect.flatMap(Clock.monotonicTimeNanos, (started) =>
+        Effect.onExit(next(request), ended(started)),
+      ).pipe(
+        Effect.map((given) => {
+          answer = given;
+        }),
+        Effect.withSpan(
+          // the span of the method is named by the method alone: this one says whose it is
+          `transport ${request.method}`,
+          { kind: "client", attributes: about },
+          // where the span was made is here, whatever the request
+          { captureStackTrace: false },
+        ),
+        Effect.map(() => answer),
+      );
+    });
   },
 });

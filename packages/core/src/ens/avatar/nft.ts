@@ -10,7 +10,7 @@ import { word } from "../../internal/integer.ts";
 import type { _ } from "../../internal/names.ts";
 import { readChainId } from "../../internal/readChainId.ts";
 import * as Address from "../../primitives/Address.ts";
-import { type Http, jsonOf, send } from "../../internal/http.ts";
+import { type Http, jsonOf, MAX_URL, send } from "../../internal/http.ts";
 import type { Resolving } from "../resolving.ts";
 import { imageAt, type Located, locate } from "./uri.ts";
 
@@ -33,7 +33,7 @@ interface Nft {
   readonly tokenId: bigint;
 }
 
-const isStandard = (name: string): name is keyof typeof standards => name in standards;
+const isStandard = (name: string): name is keyof typeof standards => Object.hasOwn(standards, name); // `in` finds what every object has too
 
 /**
  * `eip155:<chain>/<erc721|erc1155>:<contract>/<token>` (CAIP-22 and CAIP-29), or the same as a
@@ -64,9 +64,14 @@ const parse = (record: string): Option.Option<Nft> => {
 /**
  * The URI of the metadata, or of the image it names, with the token in place
  * of every `{id}`. ERC-1155 writes it as 64 hex digits, ERC-721 as the number.
+ *
+ * What is longer than any URL stays as it is: a contract could have an image written sixteen times
+ * as long as what it answered.
  */
 const withId = (template: string, { standard, tokenId }: Nft): string =>
-  template.replaceAll(/(?:0x)?{id}/g, standard === "erc1155" ? word(tokenId) : `${tokenId}`);
+  template.length > MAX_URL
+    ? template
+    : template.replaceAll(/(?:0x)?{id}/g, standard === "erc1155" ? word(tokenId) : `${tokenId}`);
 
 /** The image a token's metadata names: `image`, `image_url` or `image_data`. */
 const imageOf = (metadata: unknown): Option.Option<string> =>

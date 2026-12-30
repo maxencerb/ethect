@@ -4,11 +4,24 @@
  * absent, and one nobody knows is ignored. What cannot be done without is checked by whoever
  * needs it.
  */
-import { Predicate, Result } from "effect";
+import { Effect, Option, Predicate, Result, Schema } from "effect";
 import type { Metadata } from "./metadata.ts";
 import { visible } from "./visible.ts";
 
+/** A field as the other side may write it: one that is missing, or of another type, is absent. */
+export const field = <S extends Schema.Constraint>(schema: S) =>
+  Schema.optionalKey(schema).pipe(Schema.catchDecoding(() => Effect.succeedNone));
+
 type Fields = { readonly [key: string]: unknown };
+
+/**
+ * Reads an object whose every field is a {@link field}. What is no object at all is one with none of
+ * them.
+ */
+export const reading = <A extends object>(schema: Schema.Codec<A, unknown>) => {
+  const read = Schema.decodeUnknownOption(schema);
+  return (value: unknown): A => Option.getOrElse(read(value), () => ({}) as A);
+};
 
 /** The fields of an object, and none for anything else. */
 export const fields = (value: unknown): Fields =>
@@ -81,19 +94,35 @@ const opensAnApp = (address: unknown): address is string => {
 
 /**
  * What a browser opens itself, with nothing that keeps it from being changed on its way, and what a
- * phone does: a call, or a message to write.
+ * phone or a computer does: a call, a message to write, another machine to go to, an install.
  */
 const NOT_A_WALLET = new Set([
+  "afp:",
   "facetime-audio:",
   "facetime:",
   "ftp:",
   "http:",
+  "itms-services:",
   "mailto:",
+  "nfs:",
+  "sftp:",
+  "smb:",
   "sms:",
+  "ssh:",
   "tel:",
+  "telnet:",
+  "vnc:",
   "ws:",
   "wss:",
 ]);
+
+/**
+ * What the links of an app begin with, over https or by a scheme of its own, with no space: a browser
+ * passes over one, and a page may read another address. With a scheme there is a plain path at most,
+ * `wallet://main`: the link goes on where it ends, and anything more, such as a second address, is for
+ * the app of that scheme to do something else than to open.
+ */
+const BEGINS = /^(?:https:\/\/\S*$|[a-z][a-z\d+.-]*:\/\/[\w./-]*$)/i;
 
 /**
  * What the links to the app of a wallet begin with, of the addresses the wallet gives: the
@@ -104,7 +133,7 @@ export const appLink = (addresses: unknown): string | undefined => {
   const { native, universal } = fields(addresses);
   return [universal, native].find(
     (address): address is string =>
-      opensAnApp(address) && address.includes("://") && !NOT_A_WALLET.has(schemeOf(address)!),
+      opensAnApp(address) && BEGINS.test(address) && !NOT_A_WALLET.has(schemeOf(address)!),
   );
 };
 
@@ -124,13 +153,21 @@ const shown = (value: unknown, most: number): string =>
       .replace(/[\r\n\t]+/g, " "),
   );
 
+/** An address that opens an app when it is put in a link. */
+const Opens = field(Schema.String.check(Schema.makeFilter(opensAnApp)));
+
+const said = reading(
+  Schema.Struct({
+    name: field(Schema.String),
+    description: field(Schema.String),
+    url: field(Schema.String),
+    icons: field(Schema.Array(Schema.Unknown)),
+    redirect: field(Schema.Struct({ native: Opens, universal: Opens })),
+  }),
+);
+
 export const metadata = (value: unknown): Metadata => {
-  const { name, description, url, icons, redirect } = fields(value);
-  const { native, universal } = fields(redirect);
-  const opens = {
-    ...(opensAnApp(native) ? { native } : {}),
-    ...(opensAnApp(universal) ? { universal } : {}),
-  };
+  const { name, description, url, icons, redirect = {} } = said(value);
   return {
     name: shown(name, NAME),
     description: shown(description, DESCRIPTION),
@@ -140,7 +177,7 @@ export const metadata = (value: unknown): Metadata => {
     icons: texts(icons)
       .filter((icon) => schemeOf(icon) === "https:")
       .slice(0, ICONS),
-    ...(Object.keys(opens).length === 0 ? {} : { redirect: opens }),
+    ...(Object.keys(redirect).length === 0 ? {} : { redirect }),
   };
 };
 

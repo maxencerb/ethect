@@ -123,8 +123,8 @@ const wallet = Wallet.run({ onProposal, onRequest });
   network, or for an app and a wallet that are both yours.
 - **Every failure is typed**, with a message that says what to do. The keys are `Redacted` in memory,
   and in no failure, log or span.
-- **Three dependencies, all for cryptography:** `@noble/ciphers`, `@noble/curves` and
-  `@noble/hashes`. `effect` and `@ethect/core` are its peer dependencies.
+- **Two dependencies, both for cryptography:** `@noble/curves` and `@noble/hashes`. `effect` and
+  `@ethect/core` are its peer dependencies.
 
 It does not use Verify, Reown's service that tells a wallet which site is asking. Some wallets will say
 they could not verify your site. Everything works all the same:
@@ -154,6 +154,8 @@ the current versions of the two. If one misbehaves,
 - [Answer an app](https://ethect.dev/walletconnect/guides/wallet/): the screens of a wallet.
 - [Run your own relay](https://ethect.dev/walletconnect/guides/relay/), in place of Reown's.
 - [The reference](https://ethect.dev/walletconnect/) of each function.
+- For a coding agent, [`AGENTS.md`](https://ethect.dev/getting-started/work-with-an-agent/) and `docs/`, in the
+  package.
 
 ## Status
 

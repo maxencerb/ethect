@@ -6,7 +6,7 @@
  * the contract at an address, and the contract itself, a record of its definitions. And no type that computed a contract is
  * left in what it exports: a parsed contract is written as its functions, events and errors.
  */
-import { Abi, Call, Fn, Tx } from "@ethect/core";
+import { Abi, Call, Ev, Fn, Tx } from "@ethect/core";
 import { Effect } from "effect";
 
 // --- declared ---------------------------------------------------------------------
@@ -73,6 +73,17 @@ const wethLike = [
 // an ABI that is only known when the program runs
 declare const loaded: ReadonlyArray<unknown>;
 export const Loose = Abi.fromJson(loaded);
+
+// an anonymous event: it has no topic
+export const Notes = Abi.parse([
+  "event LogNote(bytes4 indexed sig, address indexed usr, bytes data) anonymous",
+]);
+export const Note = Notes.LogNote;
+export class LogNote extends Ev.make(
+  "LogNote",
+  { sig: Abi.indexed(Abi.bytes4), data: Abi.bytes },
+  { anonymous: true },
+) {}
 
 // a name that a function, an event and an error share is none of theirs, and neither is `then`
 export const Merged = Abi.fromJson([

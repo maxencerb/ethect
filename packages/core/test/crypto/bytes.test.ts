@@ -39,6 +39,13 @@ describe("Bytes", () => {
     assert.deepStrictEqual(Bytes.fromDigits(`0x${digits}`, 2), bytes);
   });
 
+  it("makes no byte of what is no digit, or half a byte, and does not throw", () => {
+    // short and long: past 64 bytes the engine may read the digits itself
+    for (const text of ["zz", "abc", `${"ab".repeat(100)}zz`, `${"ab".repeat(100)}a`, "ａｂ"]) {
+      assert.strictEqual(Bytes.fromDigits(text).length, 0, text);
+    }
+  });
+
   it("reads hex of the size asked for, and nothing else", () => {
     assert.deepStrictEqual(Bytes.sized("0x00ff", 2), Uint8Array.of(0, 0xff));
     assert.deepStrictEqual(Bytes.sized("0xABcd", 2), Uint8Array.of(0xab, 0xcd));

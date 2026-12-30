@@ -1,6 +1,14 @@
 import { assert } from "@effect/vitest";
-import { DateTime, Duration, Effect, Fiber, Stream } from "effect";
-import { createPublicClient, custom, encodeFunctionData, parseAbi } from "viem";
+import { DateTime, Duration, Effect, Fiber, Option, Schema, Stream } from "effect";
+import {
+  createPublicClient,
+  custom,
+  encodeAbiParameters,
+  encodeFunctionData,
+  keccak256,
+  parseAbi,
+  parseAbiParameters,
+} from "viem";
 import { base as viemBase } from "viem/chains";
 import { buildProveWithdrawal } from "viem/op-stack";
 import { base, mainnet, optimism } from "../../src/chains.ts";
@@ -453,7 +461,7 @@ recorded(
     yield* Anvil.setCode(portal, code).pipe(Transport.on(mainnet));
     const error = yield* Effect.flip(statusOf({ ...withdrawal, portal }));
     assert(error._tag === "WithdrawalUnsupported");
-    assert.strictEqual(error.portal, portal);
+    assert.deepStrictEqual(error.reason, { _tag: "OldPortal", portal });
     assert.include(error.message, portal);
     const old = { ...base, opStack: { ...base.opStack, portal } };
     const unsaid = yield* Withdrawal.delays(old).pipe(Transport.on(mainnet), Effect.flip);
@@ -461,6 +469,51 @@ recorded(
     // PUSH1 1 PUSH0 MSTORE PUSH1 20 PUSH0 RETURN: true to everything
     yield* Anvil.setCode(portal, "0x60015f5260205ff3").pipe(Transport.on(mainnet));
     assert.strictEqual((yield* statusOf({ ...withdrawal, portal }))._tag, "Finalized");
+  }),
+);
+
+recorded(
+  "a text with a portal and a messenger of a forger is refused: every step would be sent to them",
+  Effect.gen(function* () {
+    const withdrawal = yield* started(base, ON_BASE);
+    const portal = "0x00000000000000000000000000000000000000a1" as Address.Address;
+    const messenger = "0x00000000000000000000000000000000000000a2" as Address.Address;
+    // the portal answers true to everything, and the messenger to `failedMessages(bytes32)` alone:
+    //   PUSH0 CALLDATALOAD PUSH1 e0 SHR PUSH4 a4e7f8bd EQ PUSH0 MSTORE PUSH1 20 PUSH0 RETURN
+    yield* Anvil.setCode(portal, "0x60015f5260205ff3").pipe(Transport.on(mainnet));
+    yield* Anvil.setCode(messenger, "0x5f3560e01c63a4e7f8bd145f5260205ff3").pipe(
+      Transport.on(mainnet),
+    );
+    const message = {
+      nonce: withdrawal.nonce,
+      sender: "0x4200000000000000000000000000000000000007" as Address.Address,
+      target: messenger,
+      value: 0n,
+      gasLimit: 100_000n,
+      data: `0xd764ad0b${"00".repeat(32)}`,
+    } as const;
+    const hash = keccak256(
+      encodeAbiParameters(
+        parseAbiParameters("uint256, address, address, uint256, uint256, bytes"),
+        [message.nonce, message.sender, messenger, 0n, message.gasLimit, message.data],
+      ),
+    ) as Hash.Hash;
+    const forged = Withdrawal.toJson({ ...withdrawal, ...message, portal, hash });
+    const error = yield* Effect.flip(Withdrawal.fromJson(base, forged));
+    assert.strictEqual(error.reason._tag, "OtherPortal");
+
+    // the schema trusts the portal: this is what the check keeps away
+    const trusted = yield* Schema.decodeEffect(Schema.fromJsonString(Withdrawal.schema))(forged);
+    const status = yield* statusOf(trusted);
+    assert(status._tag === "Finalized" && status.undelivered !== undefined);
+    assert.strictEqual(Withdrawal.retry(status.undelivered).call.to, messenger);
+    const { to } = Withdrawal.finalize(trusted, { submitter: messenger });
+    assert.strictEqual(to, portal);
+
+    // with the portal of the chain, a withdrawal that was never started is no finalised one
+    const invented = Withdrawal.toJson({ ...withdrawal, ...message, hash });
+    const read = Option.getOrThrow(yield* Withdrawal.fromJson(base, invented));
+    assert.notStrictEqual((yield* statusOf(read))._tag, "Finalized");
   }),
 );
 

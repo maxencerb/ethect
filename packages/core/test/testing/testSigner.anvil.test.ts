@@ -1,6 +1,6 @@
 import { assert } from "@effect/vitest";
 import { Effect } from "effect";
-import { decodeErrorResult, decodeFunctionResult, encodeFunctionData } from "viem";
+import { decodeErrorResult } from "viem";
 import {
   type Address,
   type Call,
@@ -22,11 +22,9 @@ import { deploy } from "../harness/deploy.ts";
 import { bob as Bob, keyOf } from "../signer/local/kit.ts";
 import { first, sidecarOf } from "../fixtures/blobs.ts";
 import { blobless, parsed } from "../signer/parsed.ts";
+import { fail, pay, set, users, valueOf } from "./kit.ts";
 
 const ANVIL = 31337;
-
-/** The first two accounts of the node. */
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
 
 /** A call of the probe, as a signer takes it. */
 const call = (to: Address.Address, data: Hex.Hex, value = 0n): Call.Encoded => ({
@@ -34,23 +32,12 @@ const call = (to: Address.Address, data: Hex.Hex, value = 0n): Call.Encoded => (
   data,
   value,
 });
-const set = (value: bigint) =>
-  encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] });
-const fail = encodeFunctionData({ abi: Probe.abi, functionName: "fail" });
-const pay = encodeFunctionData({ abi: Probe.abi, functionName: "pay" });
 
 /** What the probe's `fail` reverted with: who called it, and the value it held. */
 const failed = (data: Hex.Hex | undefined) => {
   const [sender, value] = decodeErrorResult({ abi: Probe.abi, data: data! }).args;
   return [sender.toLowerCase(), value];
 };
-
-/** The value the probe holds. */
-const valueOf = (probe: Address.Address) =>
-  Effect.map(
-    Eth.call({ to: probe, data: encodeFunctionData({ abi: Probe.abi, functionName: "value" }) }),
-    (data) => decodeFunctionResult({ abi: Probe.abi, functionName: "value", data }),
-  );
 
 /** Hands calls of `from` to the signer in context, on anvil's chain. */
 const submit = (

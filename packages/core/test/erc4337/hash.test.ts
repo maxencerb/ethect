@@ -236,6 +236,15 @@ describe("UserOperation", () => {
         yield* messageOf(UserOperation.hash({ ...operation, nonce: -1n }, on(EntryPoint.v06))),
         "uint256",
       );
+      for (const field of ["nonce", "preVerificationGas"] as const) {
+        const reasons = yield* Effect.forEach(entryPoints, (entryPoint) =>
+          UserOperation.hash({ ...operation, [field]: 1n << 256n }, on(entryPoint)).pipe(
+            Effect.flip,
+            Effect.map(({ reason }) => reason._tag),
+          ),
+        );
+        assert.deepStrictEqual(reasons, Array(4).fill("OutOfRange"), field);
+      }
       assert.include(
         yield* messageOf(UserOperation.hash({ ...operation, callData: "0x1" }, on(EntryPoint.v07))),
         "callData",

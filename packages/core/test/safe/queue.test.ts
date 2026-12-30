@@ -9,6 +9,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { getAddress, hashTypedData } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
+import { endless } from "../harness/endless.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
 import * as Service from "../harness/safeService.ts";
 import { type Account, alice, bob, carol, nobody } from "./owners.ts";
@@ -96,6 +97,9 @@ const patiently = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E,
     yield* TestClock.adjust("5 minutes");
     return yield* Fiber.join(fiber);
   });
+
+/** What a service answers a proposal with when it writes no hash: nothing makes a text of this one. */
+const NO_HASH = '{"safeTxHash":{"toString":1}}';
 
 describe("The queue of a service", () => {
   it.effect("proposes a transaction to Safe's service", () =>
@@ -484,6 +488,9 @@ describe("The queue of a service", () => {
         "an error with status 200": () => new Response(JSON.stringify({ error: "No" })),
         "another transaction": () =>
           new Response(JSON.stringify({ safeTxHash: other.safeTxHash }), { status: 201 }),
+        "its hash in a list": () =>
+          new Response(JSON.stringify({ safeTxHash: [transaction.safeTxHash] }), { status: 201 }),
+        "an object in the place of its hash": () => new Response(NO_HASH, { status: 201 }),
         nothing: () => new Response(null, { status: 204 }),
       };
       for (const [name, answer] of Object.entries(answers)) {
@@ -526,6 +533,7 @@ describe("The queue of a service", () => {
       const taken = {
         "it has it already": () => new Response("{}", { status: 409 }),
         "it says nothing of it": () => new Response(null, { status: 204 }),
+        "it says it in a way that cannot be read": () => new Response(NO_HASH, { status: 201 }),
       };
       for (const [name, answer] of Object.entries(answers)) {
         for (const [what, took] of Object.entries(taken)) {
@@ -551,6 +559,27 @@ describe("The queue of a service", () => {
               : new Response("{}", { status: 409 }),
       });
       expect((yield* Safe.propose(both).pipe(patiently, over(closed))).queued).toBe("Unknown");
+    }),
+  );
+
+  it.effect("is read again when the owners of the signatures it took cannot be read", () =>
+    Effect.gen(function* () {
+      const both = yield* signedBy([alice, bob]);
+      const kept = Service.make(owners);
+      yield* Safe.propose(yield* signedBy([alice])).pipe(over(kept));
+      const service = Service.make(owners, {
+        before: ({ body, method, path }) => {
+          if (method === "GET") {
+            return new Response(JSON.stringify(kept.kept.get(both.safeTxHash)));
+          }
+          if (!path.endsWith("/signatures")) return new Response("{}", { status: 409 });
+          const taken = kept.kept.get(both.safeTxHash)!;
+          const signature = { owner: getAddress(bob.address), signature: body.signatures[0] };
+          taken.confirmations = [...taken.confirmations, signature];
+          return new Response('[{"owner":{"toString":1}},{"owner":null},7]');
+        },
+      });
+      expect((yield* Safe.propose(both).pipe(over(service))).queued).toBe("Signed");
     }),
   );
 
@@ -586,6 +615,57 @@ describe("The queue of a service", () => {
       }
       expect(elsewhere).toEqual([]);
     }).pipe(Effect.scoped),
+  );
+
+  it.live("goes nowhere else with a client that the program made to follow", () =>
+    Effect.gen(function* () {
+      const elsewhere: Array<string> = [];
+      const other = yield* serving((request, response) => {
+        elsewhere.push(`${request.method} ${request.url}`);
+        response.writeHead(200).end("{}");
+      });
+      const moved = yield* serving((request, response) => {
+        request.resume();
+        response.writeHead(307, { location: `http://${other}${request.url}` }).end();
+      });
+      const follows = Layer.effect(HttpClient.HttpClient)(
+        Effect.map(HttpClient.HttpClient, HttpClient.followRedirects()),
+      ).pipe(Layer.provide(FetchHttpClient.layer));
+      const refused = yield* Safe.propose(yield* signedBy([alice])).pipe(
+        Effect.flip,
+        Effect.provide(SafeQueue.at(`http://${moved}`).pipe(Layer.provide(follows))),
+      );
+      expect(refused).toMatchObject({ reason: { _tag: "Refused" } });
+      expect(refused.message).toContain(`to ${other}`);
+      expect(elsewhere).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("reads up to 32 MiB of an answer: a service may never end one", () =>
+    Effect.gen(function* () {
+      const answers: Array<ReturnType<typeof endless>["seen"]> = [];
+      const service = Service.make(owners, {
+        before: () => {
+          const { response, seen } = endless();
+          answers.push(seen);
+          return response;
+        },
+      });
+      const asked = getting(yield* signedBy([alice])).pipe(
+        Effect.flip,
+        over(service),
+        Effect.forkChild,
+      );
+      const fiber = yield* asked;
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* Fiber.join(fiber)).toMatchObject({ reason: { _tag: "Unavailable" } });
+      // asked twice more, as any service that does not answer
+      expect(answers).toHaveLength(3);
+      for (const { isLeft, sent } of answers) {
+        expect(isLeft).toBe(true);
+        expect(sent).toBeLessThan(40 * 1024 * 1024);
+      }
+    }),
   );
 
   it.effect("says so in a page, which is not told where the service points", () =>
@@ -694,6 +774,10 @@ describe("The queue of a service", () => {
         "The queue service of the Safe answered with HTTP status 502: a page of HTML",
       );
       expect((yield* said(400, "x".repeat(5_000))).length).toBeLessThan(300);
+      // what a terminal would obey, or what turns the text around, is written as its code
+      const [escape, turn] = [String.fromCharCode(27), String.fromCodePoint(0x202e)];
+      const styled = JSON.stringify({ detail: `${escape}[2Jgone ${turn}back` });
+      expect(yield* said(400, styled)).toContain("<U+001B>[2Jgone <U+202E>back");
       expect(
         yield* said(429, JSON.stringify({ error_msg: "The free plan ends on 1 May" })),
       ).toContain("too many requests: The free plan ends on 1 May");
@@ -702,7 +786,9 @@ describe("The queue of a service", () => {
       const cut = yield* said(400, `${"x".repeat(195)}${marker}`, keyed);
       expect(cut).not.toContain(marker.slice(0, 5));
       const detail = JSON.stringify({ detail: `The key ${marker} is not known` });
-      expect(yield* said(400, detail, keyed)).toContain("The key <redacted> is not known");
+      expect(yield* said(400, detail, keyed)).toContain(
+        "The key <redacted:authorization> is not known",
+      );
     }),
   );
 
@@ -714,12 +800,16 @@ describe("The queue of a service", () => {
         Safe.propose(transaction).pipe(over(service, SafeQueue.at("/safe"))),
       );
       expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Refused" } });
-      expect(refused.message).toContain("/safe: outside of a page it has to be absolute");
+      expect(refused.message).toContain("service is /safe: it has to be https://…");
       expect(service.received).toEqual([]);
-      const secret = yield* observed(
-        Safe.propose(transaction).pipe(over(service, SafeQueue.at(Redacted.make(`/${marker}`)))),
-      );
-      assertSealed(secret);
+      // one with no scheme is no address, and may hold a key
+      for (const url of [Redacted.make(`/${marker}`), `queue.example.com/${marker}`]) {
+        const seen = yield* observed(
+          Safe.propose(transaction).pipe(over(service, SafeQueue.at(url))),
+        );
+        assertSealed(seen);
+        expect(seen.error.message).toContain("it has to be https://…");
+      }
       yield* Effect.acquireUseRelease(
         Effect.sync(() => vi.stubGlobal("location", { href: "https://example.com/pay?to=1" })),
         () => Safe.propose(transaction).pipe(over(service, SafeQueue.at("/safe/"))),
@@ -773,6 +863,8 @@ describe("The queue of a service", () => {
         SafeQueue.at(url),
         SafeQueue.at("https://queue.example.com", { headers: { "X-Token": apiKey } }),
         SafeQueue.at(url, { headers: { Authorization: `Bearer ${marker}` } }),
+        // the path of a plain URL may hold a key too
+        SafeQueue.at(`https://queue.example.com/${marker}`),
       ];
       for (const layer of layers) {
         for (const { before, one } of asked) {
@@ -782,6 +874,87 @@ describe("The queue of a service", () => {
           assertSealed(seen);
         }
       }
+    }),
+  );
+
+  it.effect("has the user and the password of its URL in a header, as `fetch` wants it", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const url = "https://me:p%40ss@queue.example.com/safe/";
+      const service = Service.make(owners);
+      const headers = { Authorization: "Bearer a-token" };
+      for (const layer of [
+        SafeQueue.at(url),
+        SafeQueue.at(Redacted.make(url)),
+        // the header of the program is the one it wants
+        SafeQueue.at(url, { headers }),
+      ]) {
+        yield* Safe.propose(transaction).pipe(over(service, layer));
+      }
+      const basic = `Basic ${btoa("me:p@ss")}`;
+      const posts = service.received.filter(({ method }) => method === "POST");
+      expect(posts.map((one) => [one.path, one.headers["authorization"]])).toEqual(
+        [basic, basic, "Bearer a-token"].map((sent) => [
+          "https://queue.example.com/safe/api/v1/multisig-transactions",
+          sent,
+        ]),
+      );
+    }),
+  );
+
+  it.effect("writes the user and the password of its URL nowhere", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const said = [`Basic ${btoa(`me:${marker}`)}`, btoa(`me:${marker}`), marker].join(", ");
+      const answers = [
+        ...[200, 400, 401, 404, 429, 503].map(
+          (status) => () => new Response(JSON.stringify({ detail: said }), { status }),
+        ),
+        () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: `https://${marker}@other.test` },
+          }),
+        () => "nothing" as const,
+      ];
+      const url = `https://me:${marker}@queue.example.com`;
+      for (const given of [url, Redacted.make(url)]) {
+        for (const before of answers) {
+          const service = Service.make(owners, { before });
+          const seen = yield* observed(
+            getting(transaction).pipe(patiently, over(service, SafeQueue.at(given))),
+          );
+          expect(service.received.length).toBeGreaterThan(0);
+          assertSealed(seen);
+          for (const { headers } of service.received) {
+            expect(seen.written + seen.logs + seen.spans).not.toContain(headers["authorization"]);
+          }
+        }
+      }
+      // with no scheme, what is before the colon is no scheme either
+      const service = Service.make(owners);
+      const seen = yield* observed(
+        getting(transaction).pipe(over(service, SafeQueue.at(`${marker}:me@queue.example.com`))),
+      );
+      expect(service.received).toEqual([]);
+      assertSealed(seen);
+    }),
+  );
+
+  it.effect("says that it has no address, and asks nobody", () =>
+    Effect.gen(function* () {
+      const transaction = yield* signedBy([alice]);
+      const service = Service.make(owners);
+      const wiped = Redacted.make("https://queue.example.com");
+      Redacted.wipeUnsafe(wiped);
+      // a variable that is missing, in a program that was not type-checked
+      for (const none of ["", undefined as unknown as string, wiped]) {
+        const refused = yield* Effect.flip(
+          getting(transaction).pipe(over(service, SafeQueue.at(none))),
+        );
+        expect(refused).toMatchObject({ _tag: "SafeQueueError", reason: { _tag: "Refused" } });
+      }
+      expect(service.received).toEqual([]);
     }),
   );
 

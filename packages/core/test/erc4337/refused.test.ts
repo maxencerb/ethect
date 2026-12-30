@@ -120,12 +120,12 @@ describe("UserOperation.Refused", () => {
     const codes: { readonly [reason in UserOperation.Reason["_tag"]]?: ReadonlyArray<string> } = {
       Deployment: ["AA10", "AA13", "AA14", "AA15", "AA20"],
       CannotPay: ["AA21"],
-      Expired: ["AA22", "AA32"],
+      Expired: ["AA22", "AA27", "AA32", "AA37"],
       Validation: ["AA23"],
       Signature: ["AA24"],
       Nonce: ["AA25"],
       Gas: ["AA26", "AA36", "AA40", "AA41", "AA51", "AA94", "AA95"],
-      Paymaster: ["AA30", "AA31", "AA33", "AA34", "AA50"],
+      Paymaster: ["AA30", "AA31", "AA33", "AA34", "AA35", "AA50"],
     };
     for (const [reason, all] of Object.entries(codes)) {
       for (const code of all) {
@@ -144,6 +144,11 @@ describe("UserOperation.Refused", () => {
     assert.strictEqual(
       read(cause, about).message,
       "The bundler refused the operation (the bundler said: Invalid params: missing field `sender`)",
+    );
+    const data = `${String.fromCharCode(27)}[2Jgone`;
+    assert.include(
+      read(RpcError.fromWire({ code: -32602, message: "Invalid params", data }), about).message,
+      "Invalid params: <U+001B>[2Jgone",
     );
   });
 

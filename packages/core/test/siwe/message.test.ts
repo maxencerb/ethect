@@ -127,11 +127,36 @@ describe("Siwe.make", () => {
     }),
   );
 
-  it.effect("leaves out a statement and a request id that are empty", () =>
+  it.effect("writes a statement and a request id that are empty, as viem does", () =>
     Effect.gen(function* () {
-      const empty = yield* Siwe.make({ ...least, statement: "", requestId: "" });
-      assert.deepStrictEqual(empty, yield* Siwe.make(least));
+      const empty = { ...least, statement: "", requestId: "" };
+      const { text, version: _, ...message } = yield* Siwe.make(empty);
+      assert.deepStrictEqual(message, empty as typeof message);
+      assert.strictEqual(
+        text,
+        createSiweMessage({
+          domain: least.domain,
+          address: Address.checksum(alice),
+          uri: least.uri,
+          version: "1",
+          chainId: least.chainId,
+          nonce: least.nonce,
+          statement: "",
+          requestId: "",
+          issuedAt: new Date("2021-09-30T16:25:24Z"),
+        }),
+      );
       assert.deepStrictEqual((yield* Siwe.make({ ...least, resources: [] })).resources, []);
+    }),
+  );
+
+  it.effect("leaves out a field that is undefined, or null in an answer", () =>
+    Effect.gen(function* () {
+      const nothing = { statement: null, requestId: null, scheme: null } as never as {};
+      const { text } = yield* Siwe.make(least);
+      assert.strictEqual((yield* Siwe.make({ ...least, ...nothing })).text, text);
+      const undefinedOnes = { statement: undefined, requestId: undefined, scheme: undefined };
+      assert.strictEqual((yield* Siwe.make({ ...least, ...undefinedOnes })).text, text);
     }),
   );
 

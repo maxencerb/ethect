@@ -2,9 +2,8 @@
  * `0x`-prefixed hexadecimal strings, the wire format of every Ethereum JSON-RPC
  * byte value.
  */
-import { Context, Data, Effect, Result, Schema, SchemaTransformation } from "effect";
+import { Data, Effect, Result, Schema, SchemaTransformation } from "effect";
 import * as Encoding from "effect/encoding/Hex";
-import * as Plain from "../internal/plain.ts";
 import { quoted, textOf, typed } from "../internal/quoted.ts";
 
 /**
@@ -41,37 +40,10 @@ class HexError extends Data.TaggedError("HexError")<{
 
 export { HexError as Error };
 
-// What each character is worth as a hex digit, 16 for what is none. Built by a call, which the
-// build marks pure: a program that reads no hex drops it. `Quantity`, `crypto/bytes.ts` and
-// `abi/codec/hex.ts` have a table of their own: one that is imported costs a third more here.
-const DIGITS = (() => {
-  const digits = new Uint8Array(128).fill(16);
-  for (let digit = 0; digit < 16; digit++) {
-    digits["0123456789abcdef".charCodeAt(digit)] = digit;
-    digits["0123456789ABCDEF".charCodeAt(digit)] = digit;
-  }
-  return digits;
-})();
-const digitAt = (value: string, index: number): number => {
-  const code = value.charCodeAt(index);
-  return code < 128 ? DIGITS[code]! : 16;
-};
-
-/**
- * Whether `value` is `0x` and hex digits. Read from the table, where a
- * character past it reads `undefined`, which is not below 16 either: inside a
- * decoder, this costs less than a regular expression on a 32-byte hash.
- */
-const isHexText = (value: string): boolean => {
-  if (value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) return false;
-  for (let index = 2; index < value.length; index++) {
-    if (!(DIGITS[value.charCodeAt(index)]! < 16)) return false;
-  }
-  return true;
-};
+const HEX_REGEXP = /^0x[0-9a-fA-F]*$/;
 
 /** Whether `u` is a `0x`-prefixed hexadecimal string. */
-export const isHex = (u: unknown): u is Hex => typeof u === "string" && isHexText(u);
+export const isHex = (u: unknown): u is Hex => typeof u === "string" && HEX_REGEXP.test(u);
 
 /** Pure variant of {@link make}, for callers that compose `Result`s. */
 export const makeResult = (value: string): Result.Result<Hex, HexError> =>
@@ -89,46 +61,6 @@ export const make = (value: string): Effect.Effect<Hex, HexError> =>
  * validates it, and in lowercase. What is no hex **throws** the `Hex.Error`, when the module loads.
  */
 export const makeUnsafe = (value: string): Hex => Result.getOrThrow(makeResult(value));
-
-// Whether `value` starts with `0x`: all that is read of the hex of an answer that is trusted.
-const prefixed = (value: string): boolean =>
-  value.charCodeAt(0) === 48 && value.charCodeAt(1) === 120;
-
-/**
- * How the hex of what a node answers is checked: its hashes, its addresses and
- * its bytes.
- *
- * ```text
- * "shape"    it is a string that starts with `0x`, as long as what it is: 66 characters
- *            for a hash, 42 for an address, any length for bytes. Its digits are not read
- * "strict"   the same, and every character after `0x` is a hex digit
- * ```
- *
- * Either way it decodes to lowercase. A quantity is always read in full: its
- * digits are what it is worth. So is everything a program passes in: an
- * address, the params of a call.
- */
-export type Check = "shape" | "strict";
-
-/**
- * How the hex of an answer is checked inside a program: a reference, `"shape"`
- * where nothing says otherwise. Reading every digit of an answer is most of
- * what decoding it costs, and a node a program chose is trusted to send hex
- * where hex goes. One that is not is checked with `"strict"`: for one call
- * with {@link withCheck}, for a whole program with
- * `Layer.succeed(Hex.Check, "strict")`. A read of a function with a read rule that joins the
- * same read on its way, or is answered from memory, gets the answer as the read that asked the
- * node had it checked: for a strict check of every answer, give it to the whole program.
- */
-export const Check: Context.Reference<Check> = Context.Reference<Check>("@ethect/core/Hex/Check", {
-  defaultValue: () => "shape",
-});
-
-/** Every answer decoded inside `effect` has its hex checked as `check` says. */
-export const withCheck =
-  (check: Check) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-    Effect.provideService(effect, Check, check);
 
 /**
  * Schema for a hex string matching `pattern`, described as `expected` in
@@ -158,29 +90,17 @@ export interface schema extends Schema.decodeTo<Schema.refine<Hex, Schema.String
 
 /**
  * What {@link matching} builds, as one check in place of the pattern and the
- * refinement after it: a node's answers hold thousands of hashes, and each
- * check is a step of the decoder for every one of them. `digits` is the
- * pattern of what the schema generates.
+ * refinement after it: a node's answers hold thousands of hashes. `digits` is
+ * the pattern of what the schema generates.
  */
-const lowercased = (
-  is: (value: string) => boolean,
-  shape: (value: string) => boolean,
-  digits: string,
-  expected: string,
-): schema =>
+const lowercased = (is: (value: string) => boolean, digits: string, expected: string): schema =>
   Schema.String.pipe(
     Schema.decodeTo(
       Schema.String.pipe(
-        Schema.refine(
-          (value): value is Hex => is(value),
-          Plain.trusting(
-            shape,
-            Plain.tested(is, {
-              expected,
-              arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
-            }),
-          ),
-        ),
+        Schema.refine((value): value is Hex => is(value), {
+          expected,
+          arbitraryConstraint: { patterns: [{ source: `^0x${digits}$`, flags: "" }] },
+        }),
       ),
       SchemaTransformation.toLowerCase(),
     ),
@@ -190,18 +110,12 @@ const lowercased = (
  * Schema for any `0x`-prefixed hexadecimal string. An odd number of digits is
  * allowed: quantities are hex too.
  */
-export const schema: schema = lowercased(
-  isHexText,
-  prefixed,
-  "[0-9a-f]*",
-  "a 0x-prefixed hex string",
-);
+export const schema: schema = lowercased(isHex, "[0-9a-f]*", "a 0x-prefixed hex string");
 
 /** Schema for exactly `size` bytes of hex, such as a 32-byte hash or an 8-byte nonce. */
 export const sized = (size: number): schema =>
   lowercased(
-    (value) => value.length === 2 + size * 2 && isHexText(value),
-    (value) => value.length === 2 + size * 2 && prefixed(value),
+    (value) => value.length === 2 + size * 2 && isHex(value),
     `[0-9a-f]{${size * 2}}`,
     `${size} bytes of 0x-prefixed hex`,
   );
@@ -228,32 +142,14 @@ const invalidHex = (hex: string) =>
 export const toBytesResult = (hex: string): Result.Result<Uint8Array, HexError> => {
   // a number out of a JSON body is no text, whatever its type says
   if (typeof hex !== "string" || !hex.startsWith("0x")) return invalidHex(hex);
-  const digits = hex.length - 2;
-  // Past 64 bytes, Effect's decoder hands the digits to the native `Uint8Array.fromHex` where
-  // there is one. Up to that, they are read here, in place: no copy of them, no closure.
-  if (digits > 128) {
-    // That of Node 26 reads a letter past U+00FF as its low byte, so that a Cyrillic letter is a
-    // digit: a text that takes more bytes than characters in UTF-8 has one, and is refused.
-    if (new TextEncoder().encode(hex).length !== hex.length) return invalidHex(hex);
-    const bytes = Encoding.decode(wholeBytes(hex.slice(2)));
-    return Result.isSuccess(bytes) ? Result.succeed(bytes.success) : invalidHex(hex);
+  // Past 64 bytes, Effect hands the digits to the engine's `Uint8Array.fromHex`. That of Node 26
+  // reads a letter past U+00FF as its low byte, so that a Cyrillic letter is a digit: a text that
+  // takes more bytes than characters in UTF-8 has one, and is refused.
+  if (hex.length > 130 && new TextEncoder().encode(hex).length !== hex.length) {
+    return invalidHex(hex);
   }
-  const bytes = new Uint8Array((digits + 1) >> 1);
-  // an odd first digit is a byte alone, as if a zero stood in front of it
-  let index = 2;
-  let at = 0;
-  if (digits % 2 === 1) {
-    const low = digitAt(hex, index++);
-    if (low === 16) return invalidHex(hex);
-    bytes[at++] = low;
-  }
-  for (; index < hex.length; index += 2) {
-    const high = digitAt(hex, index);
-    const low = digitAt(hex, index + 1);
-    if ((high | low) > 15) return invalidHex(hex);
-    bytes[at++] = (high << 4) | low;
-  }
-  return Result.succeed(bytes);
+  const bytes = Encoding.decode(wholeBytes(hex.slice(2)));
+  return Result.isSuccess(bytes) ? Result.succeed(bytes.success) : invalidHex(hex);
 };
 
 /**

@@ -85,8 +85,6 @@ const look = Effect.fnUntraced(function* (
     // not from the sender: the address of a contract that it creates comes from its nonce
     { from: ASKER, to: READER, data },
   ).pipe(
-    // the answer is read digit by digit below: its hex is checked in full first
-    Hex.withCheck("strict"),
     Effect.catchReasons("RpcError", {
       IntrinsicGasTooLow: (_, { message }) => tooMuch(message),
       BlockGasLimitExceeded: (_, { message }) => tooMuch(message),

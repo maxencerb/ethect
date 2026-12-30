@@ -66,6 +66,28 @@ const Sponsored = SmartAccount.sponsored(SmartAccount.coinbase()).pipe(
 They are two functions, so that a program says who pays: one that calls `sponsored` and gives no
 paymaster does not compile.
 
+### The code of your app
+
+A code after the calldata of an operation says which app it came from
+([ERC-8021](https://www.erc8021.com/), a draft). On Base it is your Builder Code. Ask for it with the
+capability `dataSuffix`:
+
+```ts
+import { Effect } from "effect";
+import { type Address, Call, Erc20, Tx } from "@ethect/core";
+
+const pay = (token: Address.Address, to: Address.Address) =>
+  Effect.gen(function* () {
+    const value = yield* Call.attribution(["bc_b7k3p9da"]);
+    return yield* Erc20(token)
+      .transfer(to, 1n)
+      .pipe(Tx.send, Tx.capabilities({ dataSuffix: { value } }));
+  });
+```
+
+The account signs the bytes with the calls, and does not run them. [`Call.suffix`](/reference/call/suffix/)
+puts them inside one of the calls, where nobody counts them.
+
 ## Returns
 
 | Function | Type |
@@ -187,7 +209,7 @@ Nothing was sent when `submit` fails, whatever the error. You can send again.
 | `Tx.Unsupported` | `Creation` | a call with no `to`. An account deploys no contract: call a factory |
 | `Tx.Unsupported` | `Atomic` | several sets of `fields`. `Tx.send` then sends the calls one by one |
 | `Tx.Unsupported` | `Signing` | `Signer.signTransaction`, `Tx.delegate`, or a field an operation has no place for |
-| `Tx.Unsupported` | `Capability` | an EIP-5792 capability that is not `optional` |
+| `Tx.Unsupported` | `Capability` | an EIP-5792 capability that is not `optional`, other than `dataSuffix`. Or a `dataSuffix` whose `value` is no bytes |
 | `RpcError`, `TransportError` | | the node, the bundler or the paymaster did not answer before the operation was sent, or let nobody in: HTTP 401 or 403 |
 
 A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
@@ -231,6 +253,7 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
       <Request to="node" method="eth_getCode">is the account still there? If not, the send starts again and deploys it</Request>
     </Case>
     <Case when="it is refused after an answer that was lost" gives="a `Tx.Handle`">in doubt, with a warning in the log</Case>
+    <Case when="it answers with the hash of another operation" gives="a `Tx.Handle`">of yours, in doubt, with a warning in the log</Case>
     <Case when="another program used the nonce, or created the account">prepared and signed again, once, in another series</Case>
   </Phase>
   <Phase when="`status(handle)`, which `Tx.wait` asks at each head">
@@ -242,6 +265,7 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
       <Request to="node" method="eth_getCode">if not, for one that deploys its account: is that there without it?</Request>
       <Request to="node" method="eth_getLogs">if it is: which operation deployed it. This one is `Dropped`, with the transaction of that one</Request>
       <Request to="node" method="eth_getCode">when no log says it: was it there 10 blocks ago? This one is then `Dropped`, and `pending` until then</Request>
+      <Request to="node" method="eth_chainId">before it is said to be `Dropped`, for a wallet that may have moved: the same account on another chain says nothing of this operation, and the look fails</Request>
     </Case>
     <Case when="none, for an operation of a signer that was built before">
       <Request to="node" method="eth_blockNumber">up to which block the logs are read</Request>
@@ -253,5 +277,6 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
       <Case when="it does not, at three looks in a row, and for two minutes" fails="`TxLost`">nobody can say whether it will run</Case>
     </Case>
     <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
+    <Request to="node" method="eth_getBlockByNumber">does the chain have its block?</Request>
   </Phase>
 </Requests>

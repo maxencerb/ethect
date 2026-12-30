@@ -11,11 +11,10 @@ import {
   toHex,
 } from "viem";
 import { buildProveWithdrawal, getWithdrawalHashStorageSlot } from "viem/op-stack";
-import { base } from "../../src/chains.ts";
+import { base, optimism } from "../../src/chains.ts";
 import { Address, type Hash, Transport } from "../../src/index.ts";
 import { Withdrawal } from "../../src/op-stack.ts";
 import { Proof } from "../../src/rpc.ts";
-import { lastBlockAt } from "../../src/op-stack/withdrawal/blocks.ts";
 import * as Bytes from "../../src/crypto/bytes.ts";
 import * as Rlp from "../../src/crypto/Rlp.ts";
 import * as Trie from "../../src/crypto/Trie.ts";
@@ -66,16 +65,56 @@ const withdrawal: Withdrawal.Withdrawal = {
   ) as Hash.Hash,
 };
 
+/** What reading a text fails with. */
+const unread = (stored: string) => Effect.flip(Withdrawal.fromJson(base, stored));
+
 describe("a withdrawal, stored", () => {
-  it("comes back as it was, and is text a server reads: addresses in EIP-55, numbers in hex", () => {
-    const text = Withdrawal.toJson(withdrawal);
-    assert.deepStrictEqual(Withdrawal.fromJson(text), Option.some(withdrawal));
-    assert.include(JSON.parse(text), {
-      chainId: 8453,
-      sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
-      value: "0x2386f26fc10000",
-    });
-  });
+  it.effect(
+    "comes back as it was, and is text a server reads: addresses in EIP-55, numbers in hex",
+    () =>
+      Effect.gen(function* () {
+        const text = Withdrawal.toJson(withdrawal);
+        assert.deepStrictEqual(yield* Withdrawal.fromJson(base, text), Option.some(withdrawal));
+        assert.include(JSON.parse(text), {
+          chainId: 8453,
+          sender: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+          value: "0x2386f26fc10000",
+        });
+      }),
+  );
+
+  it.effect("is read by the next versions: the text of today, and one that says more", () =>
+    Effect.gen(function* () {
+      // written on 2026-12-30: it stays as it is, since programs have such texts
+      const written = `{"chainId":8453,"sourceId":1,"portal":"0x49048044D57e1C92A77f79988d21Fa8fAF74E97e","transactionHash":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","blockNumber":"0x46ecfc9","timestamp":"0x6b2c49c3","nonce":"0x1000000000000000000000000000000000000000000000000000000000007","sender":"0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266","target":"0x70997970C51812dc3A010C7d01b50e0d17dc79C8","value":"0x2386f26fc10000","gasLimit":"0x186a0","data":"0x","hash":"0xf68e067114a18df5786e0cc966ca925701ad6f20a9e2d110b0a665f640013503"}`;
+      assert.deepStrictEqual(yield* Withdrawal.fromJson(base, written), Option.some(withdrawal));
+      const more = JSON.stringify({ version: 2, ...JSON.parse(written), note: "for the rent" });
+      assert.deepStrictEqual(yield* Withdrawal.fromJson(base, more), Option.some(withdrawal));
+    }),
+  );
+
+  it.effect(
+    "is refused with a portal that is not the one of its chain: the hash says nothing of it",
+    () =>
+      Effect.gen(function* () {
+        const forger = Address.makeUnsafe("0x00000000000000000000000000000000000000a1");
+        const forged = Withdrawal.toJson({ ...withdrawal, portal: forger });
+        const expected = base.opStack.portal;
+        const changed = yield* unread(forged);
+        assert.deepStrictEqual(changed.reason, { _tag: "OtherPortal", portal: forger, expected });
+        assert.include(changed.message, forger);
+        assert.include(changed.message, expected);
+
+        // one of Base, read with another chain
+        const text = Withdrawal.toJson(withdrawal);
+        const elsewhere = yield* Effect.flip(Withdrawal.fromJson(optimism, text));
+        assert.deepStrictEqual(elsewhere.reason, {
+          _tag: "OtherPortal",
+          portal: expected,
+          expected: optimism.opStack.portal,
+        });
+      }),
+  );
 
   it("is a field of data of one's own", () => {
     const Row = Schema.Struct({ user: Schema.String, withdrawal: Withdrawal.schema });
@@ -84,110 +123,144 @@ describe("a withdrawal, stored", () => {
     assert.deepStrictEqual(Schema.decodeUnknownSync(Row)(encoded), row);
   });
 
-  it("is none when nothing was stored, or something else", () => {
-    const { hash: _, ...without } = JSON.parse(Withdrawal.toJson(withdrawal));
-    for (const stored of [null, undefined, "", "{", "[]", "{}", JSON.stringify(without)]) {
-      assert.deepStrictEqual(Withdrawal.fromJson(stored), Option.none());
-    }
-  });
-
-  it("is none once its message was edited: the hash is of another one", () => {
-    const stored = JSON.parse(Withdrawal.toJson(withdrawal));
-    const edits = {
-      nonce: "0x8",
-      sender: stored.target,
-      target: stored.sender,
-      value: "0x1",
-      gasLimit: "0x1",
-      data: "0x00",
-      hash: `0x${"bb".repeat(32)}`,
-    };
-    for (const [key, value] of Object.entries(edits)) {
-      const edited = JSON.stringify({ ...stored, [key]: value });
-      assert.deepStrictEqual(Withdrawal.fromJson(edited), Option.none(), key);
-    }
-    // more than 256 bits: no message holds it
-    const beyond = JSON.stringify({ ...stored, value: `0x1${"0".repeat(64)}` });
-    assert.deepStrictEqual(Withdrawal.fromJson(beyond), Option.none());
-    // it is written all the same, whatever it is
-    assert.include(Withdrawal.toJson({ ...withdrawal, value: 1n }), withdrawal.hash);
-    assert.include(Withdrawal.toJson({ ...withdrawal, value: -5n }), '"value":"-0x5"');
-    const loops: Record<string, unknown> = { ...withdrawal, value: 1n };
-    loops["value"] = loops;
-    const text = Withdrawal.toJson(loops as unknown as Withdrawal.Withdrawal);
-    assert.deepStrictEqual(Withdrawal.fromJson(text), Option.none());
-  });
-});
-
-/** A node with a block at each of these times, in seconds. */
-const nodeAt = (times: ReadonlyArray<number>) => {
-  const mock = MockChain.make();
-  let asked = 0;
-  const transport = Transport.Transport.of({
-    request: (method, params) =>
-      Effect.sync(() => {
-        assert.strictEqual(method, "eth_getBlockByNumber");
-        asked++;
-        const [tag] = params as ReadonlyArray<string>;
-        const number = tag === "latest" ? times.length - 1 : Number(tag);
-        const time = times[number];
-        if (time === undefined) return null;
-        const block = { ...mock.wireAt(0), number: `0x${number.toString(16)}` };
-        return { ...block, timestamp: `0x${time.toString(16)}` };
-      }),
-  });
-  return { transport, asked: () => asked };
-};
-
-describe("the block of the L2 at a time", () => {
-  /** The last block at a time or before it, from the first one. */
-  const search = (times: ReadonlyArray<number>, time: number) =>
+  it.effect("is none when nothing was stored, and a failure when something else was", () =>
     Effect.gen(function* () {
-      const node = nodeAt(times);
-      const number = yield* lastBlockAt(BigInt(time), {
-        number: 0n,
-        timestamp: BigInt(times[0]!),
-      }).pipe(Effect.provideService(Transport.Transport, node.transport));
-      return { number, asked: node.asked() };
-    });
-
-  it.effect("is the last one at that second or before it, whatever the pace of the chain", () =>
-    Effect.gen(function* () {
-      // paces met on the chains: two seconds, five blocks in a second, and a chain that stood still
-      const paces = {
-        steady: (index: number) => index * 2,
-        fast: (index: number) => Math.floor(index / 5),
-        changing: (index: number) =>
-          index < 150 ? index * 2 : 300 + Math.floor((index - 150) / 5),
-        stopped: (index: number) => index * 2 + (index > 120 ? 5_000 : 0),
-      };
-      for (const pace of Object.values(paces)) {
-        const times = Array.from({ length: 300 }, (_, index) => 1_000 + pace(index));
-        const last = times.at(-1)!;
-        for (let time = times[0]!; time < last; time += 7) {
-          const { number } = yield* search(times, time);
-          const expected = times.findLastIndex((each) => each <= time);
-          assert.strictEqual(number, BigInt(expected), `at ${time}`);
-        }
+      const { hash: _, ...without } = JSON.parse(Withdrawal.toJson(withdrawal));
+      for (const stored of [null, undefined]) {
+        assert.deepStrictEqual(yield* Withdrawal.fromJson(base, stored), Option.none());
+      }
+      const cut = Withdrawal.toJson(withdrawal).slice(0, -1);
+      for (const stored of [
+        "",
+        "{",
+        "[]",
+        "{}",
+        "null",
+        cut,
+        withdrawal.hash,
+        JSON.stringify(without),
+      ]) {
+        const error = yield* unread(stored);
+        assert.strictEqual(error.reason._tag, "Unreadable", stored);
+        assert.include(error.message, "The text that was stored is no withdrawal");
+        assert.include(error.message, "Withdrawal.of");
       }
     }),
   );
 
-  it.effect("is not known while a later block could still be at that time", () =>
+  it.effect("is a failure once its message was edited: the hash is of another one", () =>
     Effect.gen(function* () {
-      const times = [1_000, 1_002, 1_004];
-      assert.isUndefined((yield* search(times, 1_004)).number);
-      assert.isUndefined((yield* search(times, 1_100)).number);
-      assert.strictEqual((yield* search(times, 1_003)).number, 1n);
+      const stored = JSON.parse(Withdrawal.toJson(withdrawal));
+      const edits = {
+        nonce: "0x8",
+        sender: stored.target,
+        target: stored.sender,
+        value: "0x1",
+        gasLimit: "0x1",
+        data: "0x00",
+        hash: `0x${"bb".repeat(32)}`,
+      };
+      for (const [key, value] of Object.entries(edits)) {
+        const edited = JSON.stringify({ ...stored, [key]: value });
+        assert.strictEqual((yield* unread(edited)).reason._tag, "Unreadable", key);
+      }
+      // more than 256 bits: no message holds it
+      const beyond = JSON.stringify({ ...stored, value: `0x1${"0".repeat(64)}` });
+      assert.strictEqual((yield* unread(beyond)).reason._tag, "Unreadable");
+      // it is written all the same, whatever it is
+      assert.include(Withdrawal.toJson({ ...withdrawal, value: 1n }), withdrawal.hash);
+      assert.include(Withdrawal.toJson({ ...withdrawal, value: -5n }), '"value":"-0x5"');
+      const loops: Record<string, unknown> = { ...withdrawal, value: 1n };
+      loops["value"] = loops;
+      const text = Withdrawal.toJson(loops as unknown as Withdrawal.Withdrawal);
+      assert.strictEqual((yield* unread(text)).reason._tag, "Unreadable");
+    }),
+  );
+});
+
+describe("a game about a time", () => {
+  /** The block whose state is asked for, and the blocks that were read to find it. */
+  const asked = (timestamp: bigint, instead: (tag: string) => unknown = () => undefined) =>
+    Effect.gen(function* () {
+      const chain = MockChain.make({ length: 400, blockTime: 2, chainId: 8453 });
+      const read: Array<string> = [];
+      let proof: unknown;
+      const game: Withdrawal.Game = {
+        index: 5n,
+        address: withdrawal.sender,
+        type: 0,
+        root: `0x${"de".repeat(32)}` as Hash.Hash,
+        at: { _tag: "Timestamp", timestamp },
+      };
+      const started = { ...withdrawal, blockNumber: 100n, timestamp: 200n };
+      const failure = yield* Withdrawal.prove(started, [game]).pipe(
+        Effect.flip,
+        Effect.provideService(Transport.Transport, {
+          request: (method, params) => {
+            const [first, , block] = params as ReadonlyArray<string>;
+            if (method === "eth_getProof") {
+              proof = block;
+              return Effect.succeed(null);
+            }
+            if (method === "eth_getBlockByNumber") read.push(first!);
+            const other = instead(first!);
+            return other === undefined
+              ? chain.transport.request(method, params)
+              : Effect.succeed(other);
+          },
+        }),
+      );
+      return { failure: failure._tag, proof, read };
+    });
+
+  it.effect("asks for the state of the last block at that time, found in one look", () =>
+    Effect.gen(function* () {
+      const { proof, read } = yield* asked(501n);
+      assert.strictEqual(proof, "0xfa");
+      assert.deepStrictEqual(read, ["latest", "0xfa", "0xfb", "0xfa"]);
     }),
   );
 
-  it.effect("takes one look on a steady chain: the latest block, then two at the place", () =>
+  it.effect("waits while a later block could still be at that time", () =>
     Effect.gen(function* () {
-      const times = Array.from({ length: 5_000 }, (_, index) => 1_000 + index * 2);
-      const { number, asked } = yield* search(times, 5_001);
-      assert.strictEqual(number, 2_000n);
-      assert.strictEqual(asked, 3);
+      for (const timestamp of [798n, 799n, 5_000n]) {
+        assert.deepStrictEqual(yield* asked(timestamp), {
+          failure: "WithdrawalNoGame",
+          proof: undefined,
+          read: ["latest"],
+        });
+      }
+      assert.strictEqual((yield* asked(797n)).proof, "0x18e");
+    }),
+  );
+
+  it.effect("is of no use when that time is before the withdrawal", () =>
+    Effect.gen(function* () {
+      const { failure, proof, read } = yield* asked(199n);
+      assert.strictEqual(failure, "WithdrawalNoGame");
+      assert.isUndefined(proof);
+      assert.deepStrictEqual(read, []);
+      assert.strictEqual((yield* asked(200n)).proof, "0x64");
+    }),
+  );
+
+  it.effect("is not looked for without end when the node gives one block for every number", () =>
+    Effect.gen(function* () {
+      const one = MockChain.make({ length: 400, blockTime: 2, chainId: 8453 }).wireAt(103);
+      const { failure, proof, read } = yield* asked(501n, (tag) =>
+        tag?.startsWith("0x") ? one : undefined,
+      );
+      assert.strictEqual(failure, "TransportError");
+      assert.isUndefined(proof);
+      assert.isAtMost(read.length, 3);
+    }),
+  );
+
+  it.effect("fails with the node when it does not have the block", () =>
+    Effect.gen(function* () {
+      const { failure, proof } = yield* asked(501n, (tag) => (tag === "0xfa" ? null : undefined));
+      assert.strictEqual(failure, "TransportError");
+      assert.isUndefined(proof);
     }),
   );
 });
@@ -285,7 +358,12 @@ describe("a storage proof whose leaf is inside of its last branch", () => {
     () =>
       Effect.gen(function* () {
         const failure = yield* Effect.flip(proving(20, 2).call);
-        assert.strictEqual(failure._tag, "WithdrawalNoGame");
+        assert(failure._tag === "WithdrawalNoGame");
+        const tried = failure.games.map(({ index }) => index).join(", ");
+        assert.strictEqual(
+          failure.message,
+          `None of the dispute games ${tried} claims the state the node of the L2 has with the withdrawal ${withdrawal.hash}`,
+        );
       }),
   );
 });

@@ -268,7 +268,7 @@ describe("Call.callOf", () => {
 
   it.effect("also when it is an AbiError: it takes the name of no read", () =>
     Effect.gen(function* () {
-      const mine = new Abi.Error({ message: "not listed" });
+      const mine = new Abi.Error({ reason: { _tag: "InvalidValue" }, message: "not listed" });
       const { stack } = mine;
       const Listed = Abi.address.pipe(
         Abi.mapOrFail({
@@ -362,7 +362,12 @@ describe("what the read adds to a failure", () => {
         Effect.flip(silent.provide(Erc20(TOKEN).symbol())),
       );
       assert.isTrue(Equal.equals(answers[0], answers[1]));
-      assert.isTrue(Equal.equals(answers[0], new Abi.Error({ message: answers[0]!.message })));
+      assert.isTrue(
+        Equal.equals(
+          answers[0],
+          new Abi.Error({ reason: { _tag: "NoData" }, message: answers[0]!.message }),
+        ),
+      );
     }),
   );
 
@@ -408,7 +413,7 @@ describe("what the read adds to a failure", () => {
       const error = yield* failed(Names(TOKEN).take(frame));
       assert.strictEqual(
         error.message,
-        `take("x\\n    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data: there may be no such function there`,
+        `take("x<U+000A>    at transfer(0xdead) (/app/x.ts:1:1)") at ${TOKEN} reverted without data: there may be no such function there`,
       );
       assert.lengthOf(Cause.pretty(Cause.fail(error)).split("\n"), 2);
       // the words of the contract stay as they are, and take one line inside a sentence
@@ -422,7 +427,7 @@ describe("what the read adds to a failure", () => {
       const reverted = new Tx.Reverted({ reason, receipts: [] });
       assert.strictEqual(
         reverted.message,
-        "A call reverted: x\\n    at transfer(0xdead) (/app/x.ts:1:1)",
+        "A call reverted: x<U+000A>    at transfer(0xdead) (/app/x.ts:1:1)",
       );
     }),
   );

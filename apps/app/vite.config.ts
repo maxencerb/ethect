@@ -19,5 +19,11 @@ export default defineConfig(({ mode }) => ({
   ssr: { noExternal: ["effect", "@ethect/core", "@ethect/ui", "@ethect/walletconnect"] },
   // A build of the packages writes hundreds of files, and each would reload the server. Start it again.
   server: { watch: { ignored: ["**/packages/*/dist/**"] } },
-  test: { testTimeout: 240_000, hookTimeout: 60_000, maxConcurrency: 4 },
+  test: {
+    testTimeout: 240_000,
+    hookTimeout: 60_000,
+    maxConcurrency: 4,
+    // a test that asks another machine fails
+    setupFiles: "../../packages/core/test/harness/offline.ts",
+  },
 }));

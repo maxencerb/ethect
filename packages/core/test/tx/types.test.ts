@@ -4,6 +4,7 @@ import {
   Abi,
   type Address,
   type Call,
+  type Deploy,
   Erc20,
   Err,
   type Fn,
@@ -16,6 +17,8 @@ import {
   type TransportError,
   Tx,
 } from "../../src/index.ts";
+import type { UserOperation } from "../../src/erc4337.ts";
+import type { Fee } from "../../src/op-stack.ts";
 import type { Receipt } from "../../src/rpc.ts";
 import {
   type ExceededMaxDeposit,
@@ -581,5 +584,35 @@ describe("Tx.isOutcome", () => {
     expectTypeOf<Effect.Services<typeof both>>().toEqualTypeOf<
       Tx.Once | Signer.Sender | Transport.Transport
     >();
+  });
+});
+
+describe("Tx.preconfirmed", () => {
+  it("gives one for a hash, a list for a pending, and asks a signer for a handle alone", () => {
+    const one = Tx.preconfirmed(hash);
+    expectTypeOf(one).toEqualTypeOf<
+      Effect.Effect<Tx.Preconfirmed, Tx.Unsupported | Transport.Error, Transport.Transport>
+    >();
+    expectTypeOf(Tx.preconfirmed(transactions, { every: "1 second" })).toEqualTypeOf<
+      Effect.Effect<
+        ReadonlyArray<Tx.Preconfirmed>,
+        Tx.Unsupported | Transport.UnknownChain | Transport.Error,
+        Transport.Transport
+      >
+    >();
+    expectTypeOf(Tx.submit(pay).pipe(Effect.flatMap(Tx.preconfirmed))).toExtend<
+      Effect.Effect<ReadonlyArray<Tx.Preconfirmed>, unknown, Signer.Sender | Transport.Transport>
+    >();
+  });
+
+  it("is no receipt: nothing that takes one takes it", () => {
+    const early = {} as Tx.Preconfirmed;
+    expectTypeOf(early).not.toExtend<Tx.Receipt>();
+    expectTypeOf<Tx.Receipt>().not.toEqualTypeOf<Tx.Preconfirmed>();
+    // each public function of a receipt
+    expectTypeOf(early).not.toExtend<Parameters<typeof Deploy.deployed>[0]>();
+    expectTypeOf(early).not.toExtend<Parameters<typeof Fee.paid>[0]>();
+    expectTypeOf(early).not.toExtend<Parameters<typeof UserOperation.logs>[0]>();
+    expectTypeOf<[Tx.Preconfirmed]>().not.toExtend<Tx.Reverted["receipts"]>();
   });
 });

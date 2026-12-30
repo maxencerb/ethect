@@ -5,7 +5,7 @@ import type { APIRoute, GetStaticPaths, InferGetStaticPropsType } from "astro";
 import { getCollection } from "astro:content";
 
 import { SITE_URL } from "../../site.mjs";
-import { hasMarkdown, markdownPath, pageToMarkdown } from "../lib/page-markdown.ts";
+import { hasMarkdown, linksTo, markdownPath, pageToMarkdown } from "../lib/page-markdown.ts";
 
 export const prerender = true;
 
@@ -26,7 +26,7 @@ export const GET: APIRoute<Props> = ({ props, site }) => {
   const { body, data } = props.entry;
   const markdown = pageToMarkdown(
     { id: props.entry.id, body, title: data.title, description: data.description, hero: data.hero },
-    site?.href ?? SITE_URL,
+    linksTo(site?.href ?? SITE_URL),
   );
   return new Response(markdown, {
     headers: { "Content-Type": "text/markdown; charset=utf-8" },

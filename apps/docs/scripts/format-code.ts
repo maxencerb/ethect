@@ -4,7 +4,8 @@
  *
  * `vp check` leaves the pages alone: the formatter would also write their tables and their prose
  * its own way, and it does not know the lines a fence marks. So this script gives it each ts and
- * tsx fence of src/content/docs, and does the rest itself:
+ * tsx fence of src/content/docs, and of the `AGENTS.md` of each published package, and does the rest
+ * itself:
  *
  * - a comment that is too long is broken over lines, at the end of a sentence or of a clause when
  *   there is one near. The words stay the same;
@@ -35,6 +36,10 @@ import { format } from "vite-plus/fmt";
 const WIDTH = 80;
 
 const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
+/** What an agent reads in each published package. `check:packages` says when its copy is behind. */
+const AGENTS = ["core", "ui", "walletconnect"].map((name) =>
+  join("../../../../../packages", name, "AGENTS.md"),
+);
 const args = process.argv.slice(2);
 const check = args.includes("--check");
 const filters = args.filter((arg) => !arg.startsWith("--"));
@@ -388,8 +393,10 @@ async function formatPage(page: string, source: string): Promise<string> {
   return out.join("\n");
 }
 
-const pages = (await readdir(contentDir, { recursive: true }))
-  .filter((page) => /\.mdx?$/.test(page))
+const pages = [
+  ...(await readdir(contentDir, { recursive: true })).filter((page) => /\.mdx?$/.test(page)),
+  ...AGENTS,
+]
   .filter((page) => filters.length === 0 || filters.some((filter) => page.includes(filter)))
   .sort();
 if (pages.length === 0) {

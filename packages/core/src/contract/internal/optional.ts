@@ -3,7 +3,7 @@
  * be: its answer an `Option`. Shipped only by a program that imports `Fn.optional`.
  */
 import { Duration, Effect, Exit, Option, Result } from "effect";
-import { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import type * as Fn from "../Fn.ts";
 import type * as Revert from "../Revert.ts";
 import { define } from "./define.ts";
@@ -61,7 +61,7 @@ export const optional = <
           : Result.map(decodeOutput(fn, data, to), Option.some),
       encode: (answer) => {
         if (!Option.isOption(answer)) {
-          return Result.fail(new AbiError({ message: `${fn.name}: Expected an Option` }));
+          return failed("InvalidValue", `${fn.name}: Expected an Option`);
         }
         return Option.isNone(answer) ? Result.succeed("0x") : encodeOutput(fn, answer.value);
       },

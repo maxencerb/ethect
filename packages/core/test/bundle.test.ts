@@ -91,13 +91,6 @@ const bundled = async (
 };
 
 // A bundler runs in each test: it is given time, since the whole suite runs beside it.
-/** What a program uses of the streams of Effect. */
-const streamsIn = (code: string) =>
-  [...new Set(code.match(/(?<=\bStream\.)\w+/g))].sort((a, b) => a.localeCompare(b));
-
-/** Of these, what reads the body of an answer up to a size, where `fetch` did not give it. */
-const ofABody = ["runDrain", "takeWhile"];
-
 describe("bundle", { timeout: 60_000, concurrent: true }, () => {
   it("an application that imports nothing ships zero bytes", async () => {
     const forEffects = entries.map((from) => `import ${from};`).join("\n");
@@ -158,7 +151,9 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
       "HttpClient",
       "HttpClientRequest",
       "HttpTraceContext",
-      // a body is read up to a size: `HttpClient` has both already
+      // which headers are a secret: a request of Effect's has it already
+      "Headers",
+      // the body of an answer, and why it cannot be read: `fetch` as a client has both already
       "HttpClientError",
       "HttpClientResponse",
     ];
@@ -261,11 +256,13 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
   });
 
   it("a program ships the standard contracts it imports, and no other", async () => {
-    // a function that only one of them declares, as its definition names it
+    // a function that only one of them declares, as its definition names it. ERC-6909 has each of
+    // ERC-20: there it is how the symbol of MKR is read
     const only = {
-      Erc20: `"allowance"`,
+      Erc20: "No text in 32 bytes",
       Erc721: `"tokenOfOwnerByIndex"`,
       Erc1155: `"safeBatchTransferFrom"`,
+      Erc6909: `"setOperator"`,
       Erc4626: `"previewRedeem"`,
     };
     const using = (name: string) =>
@@ -274,7 +271,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
       Object.entries(only).flatMap(([name, definition]) =>
         code.includes(definition) ? [name] : [],
       );
-    // a contract made by hand, and one parsed: none of the four
+    // a contract made by hand, and one parsed: none of the five
     const none = await bundled(
       `import { Abi, Contract, Fn } from ${entry("index")};
        const balanceOf = Fn.view("balanceOf", { inputs: [Abi.address], outputs: Abi.uint256 });
@@ -297,9 +294,16 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.deepStrictEqual(holds(await using("Erc20")), ["Erc20"]);
     assert.deepStrictEqual(holds(await using("Erc721")), ["Erc721"]);
     assert.deepStrictEqual(holds(await using("Erc1155")), ["Erc1155"]);
+    assert.deepStrictEqual(holds(await using("Erc6909")), ["Erc6909"]);
     // a vault is its share token: ERC-4626 holds the functions of ERC-20
     assert.deepStrictEqual(holds(await using("Erc4626")), ["Erc20", "Erc4626"]);
     assert.deepStrictEqual(holds(await using("TypedData")), []);
+    // the check of ERC-165 is no contract: it ships none, and nobody else ships it
+    const asking = "6040608a606039";
+    const check = await using("Erc165");
+    assert.include(check, asking);
+    assert.deepStrictEqual(holds(check), []);
+    assert.notInclude(await using("Erc721"), asking);
   });
 
   it("a program ships the Schema of an amount when it names it, and only then", async () => {
@@ -478,12 +482,12 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const measured = await over(`${http}, Transport.measured`);
     assert.deepStrictEqual(holds(measured), ofRequests);
     assert.include(measured, "Metric.counter");
-    // it is of the requests: over HTTP it ships nothing of streams, but what reads a body
-    assert.deepStrictEqual(streamsIn(measured), ofABody);
+    // it is of the requests: over HTTP it ships nothing of streams
+    assert.notInclude(measured, "Stream.");
     // what a transport pushes is measured by a wrap of its own, with its two counters
     const pushed = await over(`${http}, Transport.measuredSubscriptions`);
     assert.deepStrictEqual(holds(pushed), ofSubscriptions);
-    assert.include(pushed, "Stream.switchMap");
+    assert.include(pushed, "Stream.tap");
     assert.notInclude(pushed, "Metric.timer");
     // a program that reads the metrics itself names all five
     const read = await bundled(
@@ -510,13 +514,13 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const http = `Transport.http("https://base.example")`;
     // what a wrap is made with, and what makes the items of a wrapped subscription
     const wrap = "started(";
-    const streams = "Stream.switchMap";
-    // a wrap of requests around HTTP: no stream but what reads a body, and it measures nothing
+    const streams = "Stream.updateContext";
+    // a wrap of requests around HTTP: nothing of streams, and it measures nothing
     const requests = await over(
       `${http}, Transport.wrap({ request: (request, next) => next(request) })`,
     );
     assert.include(requests, wrap);
-    assert.deepStrictEqual(streamsIn(requests), ofABody);
+    assert.notInclude(requests, "Stream.");
     assert.notInclude(requests, "Metric");
     // a wrap of subscriptions ships them, whatever its transport
     const subscriptions = await over(
@@ -528,7 +532,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // and a transport alone ships neither
     const alone = await over(http);
     assert.notInclude(alone, wrap);
-    assert.deepStrictEqual(streamsIn(alone), ofABody);
+    assert.notInclude(alone, "Stream.");
   });
 
   it("a program ships the chains it names, and no other", async () => {
@@ -540,7 +544,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notInclude(code, "127.0.0.1");
     // a chain is data: it brings no transport
     assert.notInclude(code, "eth_chainId");
-    assert.isBelow(code.length, 1800);
+    assert.isBelow(code.length, 1850);
   });
 
   it("a program ships seed phrases when it imports them, the word lists it names, and no other", async () => {

@@ -1,0 +1,223 @@
+---
+title: ERC-6909 tokens (Erc6909)
+description: The ERC-6909 multi-token, built in. Many tokens in one contract, each under an id, as the claims of Uniswap v4. A contract of its functions and its events, with no ABI to write.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Many tokens in one contract, each under an id: the functions and the events of
+[EIP-6909](https://eips.ethereum.org/EIPS/eip-6909), with no ABI to write. It does what
+[ERC-1155](/reference/standards/erc1155/) does with less: a contract that receives tokens is not
+called, and each id has an allowance of its own. The pool manager of Uniswap v4 keeps what it owes
+as such tokens.
+
+`Erc6909` is a [contract](/reference/contract/): a function with its definitions on it.
+`Erc6909(TOKENS)` gives its functions bound to an address: `Erc6909(TOKENS).balanceOf(owner, id)` is
+a read, and `Erc6909(TOKENS).transfer(to, id, amount)` a call to send. `Erc6909.allowance` is the
+function itself, and `Erc6909.Transfer` an event.
+
+```ts
+import { Effect } from "effect";
+import { Address, Call, Erc20, Erc6909 } from "@ethect/core";
+
+// Uniswap v4, on Ethereum
+const POOL_MANAGER = Address.makeUnsafe(
+  "0x000000000004444c5dc75cB358380D2e3dE08A90",
+);
+
+/** What an account can claim of a currency in the pools, and its decimals. */
+const claimOf = (owner: Address.Address, currency: Address.Address) =>
+  Effect.gen(function* () {
+    const [amount, decimals] = yield* Call.all([
+      // the id of a currency there is its address, as a number
+      Erc6909(POOL_MANAGER).balanceOf(owner, BigInt(currency)),
+      Erc20(currency).decimals(),
+    ]);
+    return { amount, decimals };
+  });
+```
+
+Import it from the root, `import { Erc6909 } from "@ethect/core"`. Each definition is also
+exported alone from `@ethect/core/Erc6909`, for a program that ships one function:
+`import { balanceOf } from "@ethect/core/Erc6909"`, then `balanceOf(owner, id).at(TOKENS)`.
+
+| Export | Kind | Gives |
+| --- | --- | --- |
+| [`Erc6909(tokens)`](#functions) | contract | the functions, bound to the contract |
+| [`Erc6909.balanceOf(owner, id)`](#functions) | `view` | `bigint` |
+| `Erc6909.allowance(owner, spender, id)` | `view` | `bigint` |
+| `Erc6909.isOperator(owner, spender)` | `view` | `boolean` |
+| `Erc6909.transfer(receiver, id, amount)` | `nonpayable` | `boolean` |
+| `Erc6909.transferFrom(sender, receiver, id, amount)` | `nonpayable` | `boolean` |
+| `Erc6909.approve(spender, id, amount)` | `nonpayable` | `boolean` |
+| `Erc6909.setOperator(spender, approved)` | `nonpayable` | `boolean` |
+| `Erc6909.supportsInterface(interfaceId)` | `view` | `boolean` |
+| `Erc6909.name(id)` | `view` | `string`. Optional: metadata |
+| `Erc6909.symbol(id)` | `view` | `string`. Optional: metadata |
+| `Erc6909.decimals(id)` | `view` | `number`. Optional: metadata |
+| `Erc6909.contractURI()` | `view` | `string`. Optional: content URI |
+| `Erc6909.tokenURI(id)` | `view` | `string`. Optional: content URI |
+| `Erc6909.totalSupply(id)` | `view` | `bigint`. Optional: token supply |
+| [`Erc6909.Transfer`](#events) | event | `caller`, `sender`, `receiver`, `id`, `amount` |
+| `Erc6909.OperatorSet` | event | `owner`, `spender`, `approved` |
+| `Erc6909.Approval` | event | `owner`, `spender`, `id`, `amount` |
+
+## What it declares
+
+The seven functions and the three events of the EIP, the `supportsInterface` of the
+[ERC-165](https://eips.ethereum.org/EIPS/eip-165) it requires, and its three optional extensions.
+
+No later version adds a name to `Erc6909`: in `Contract.extend(yours, Erc6909)`, what you declare under
+any other name stays.
+
+```solidity
+function balanceOf(address owner, uint256 id) view returns (uint256)
+function allowance(address owner, address spender, uint256 id) view returns (uint256)
+function isOperator(address owner, address spender) view returns (bool)
+function transfer(address receiver, uint256 id, uint256 amount) returns (bool)
+function transferFrom(address sender, address receiver, uint256 id, uint256 amount) returns (bool)
+function approve(address spender, uint256 id, uint256 amount) returns (bool)
+function setOperator(address spender, bool approved) returns (bool)
+
+// ERC-165
+function supportsInterface(bytes4 interfaceId) view returns (bool)
+
+// optional: metadata
+function name(uint256 id) view returns (string)
+function symbol(uint256 id) view returns (string)
+function decimals(uint256 id) view returns (uint8)
+
+// optional: content URI
+function contractURI() view returns (string)
+function tokenURI(uint256 id) view returns (string)
+
+// optional: token supply
+function totalSupply(uint256 id) view returns (uint256)
+
+event Transfer(address caller, address indexed sender, address indexed receiver, uint256 indexed id, uint256 amount)
+event OperatorSet(address indexed owner, address indexed spender, bool approved)
+event Approval(address indexed owner, address indexed spender, uint256 indexed id, uint256 amount)
+```
+
+- **The extensions are optional.** On a contract without one, reading its functions fails.
+  [`Fn.optional(Erc6909.symbol)`](/reference/fn/optional/) gives an `Option` in place of the failure.
+- **It declares no error.** The EIP has none: each contract reverts with its own, and
+  [`Contract.extend`](/reference/contract/extend/) adds them.
+
+## Beside ERC-1155
+
+`balanceOf(owner, id)` and `supportsInterface` are the same functions. The rest differs:
+
+| | `Erc6909` | [`Erc1155`](/reference/standards/erc1155/) |
+| --- | --- | --- |
+| Let an account move some of one id | `approve(spender, id, amount)`, read with `allowance` | none |
+| Let an account move everything | `setOperator`, read with `isOperator` | `setApprovalForAll`, read with `isApprovedForAll` |
+| Move one id | `transfer`, or `transferFrom` for another account | `safeTransferFrom`, with `data` |
+| Move or read several ids at once | none: [send](/reference/tx/send/) or [read](/reference/call/all/) a list of calls | `safeBatchTransferFrom`, `balanceOfBatch` |
+| A contract that receives | is not asked, and may never move the tokens again | is asked, and can refuse |
+| Decimals, name and symbol | of each id, optional | none |
+
+## Functions
+
+Each function takes the arguments of the EIP, by the names it gives them, and gives its
+[data](/reference/fn/#its-data). `Erc6909(tokens)` puts each at an address: a call of a `view` is a
+[read](/reference/call/read/), an effect that `yield*` runs, and a call of a `nonpayable` function is
+a call to give to [`Tx.send`](/reference/tx/send/).
+
+### An allowance, or an operator
+
+An allowance is for one id and one amount, and goes down as it is used. The largest `uint256` stands
+for no limit, and should stay as it is. An operator moves every id, those the owner gets later too,
+and uses no allowance.
+
+```ts
+import { Effect } from "effect";
+import { Address, Erc6909, Tx } from "@ethect/core";
+
+const TOKENS = Address.makeUnsafe("0x…"); // the contract of the tokens
+const tokens = Erc6909(TOKENS);
+
+// this much of this id, and nothing else
+const allow = (spender: Address.Address, id: bigint, amount: bigint) =>
+  tokens.approve(spender, id, amount).pipe(Tx.send);
+
+// whether an account can move an amount for an owner: either way counts
+const canMove = (
+  owner: Address.Address,
+  spender: Address.Address,
+  id: bigint,
+  amount: bigint,
+) =>
+  Effect.gen(function* () {
+    if (yield* tokens.isOperator(owner, spender)) return true;
+    return (yield* tokens.allowance(owner, spender, id)) >= amount;
+  });
+```
+
+## Events
+
+The events are the classes [`Ev.make`](/reference/ev/make/) gives. `caller` is who asked for the
+transfer: the owner, or an account that it let do so.
+
+```ts
+import { Address, Erc6909, Ev } from "@ethect/core";
+
+const TOKENS = Address.makeUnsafe("0x…"); // the contract of the tokens
+
+// what an account was given, from a block on
+const received = (receiver: Address.Address, fromBlock: bigint) =>
+  Ev.logs(Erc6909.Transfer, {
+    address: TOKENS,
+    args: { receiver },
+    fromBlock,
+  });
+```
+
+## Compared with viem's `erc6909Abi`
+
+The same fourteen functions and three events, by signature, by mutability and by the names of their
+fields. The ABI you gave viem works as it is: `Abi.fromJson(erc6909Abi)`.
+
+## Behavior
+
+- **Nothing is encoded or sent.** `Erc6909(TOKENS)` asks no node. A read reaches a node when it
+  is run, a call to send when it is given to `Tx.send`.
+- **`decimals` is asked at each read.** `Erc20.decimals` is kept for as long as the program runs. Here
+  a contract can answer `0` for an id until it is told, and a `0` that is kept would show a wrong
+  amount.
+- **`false` stays `false`.** The EIP says that a transfer returns `true` or reverts. A contract that
+  returns `false` moved nothing, and its transaction succeeds:
+  [`Tx.simulate`](/reference/tx/simulate/) shows what it returns.
+- **The arguments have names.** An editor shows `transfer(receiver, id, amount)`: the id comes before
+  the amount, and both are a `bigint`.
+- **A program ships what it uses.** `Erc6909` holds every definition of the EIP. A program
+  that imports `balanceOf` from `@ethect/core/Erc6909` ships that function alone.
+
+## Errors
+
+`Erc6909` declares no error, and none of its exports fails.
+
+| Error | When |
+| --- | --- |
+| [`Call.Error`](/reference/call/#what-a-read-fails-with) | reading a call: the node cannot be reached, the call reverts, or what came back is not what the function returns |
+| [`AbiError`](/reference/abi/error/) | using a function of a contract given to `Contract.extend`, when its signature did not parse |
+
+## Under the hood
+
+<Trace />
+
+`Erc6909` asks no node. Its definitions are built once, when its module is loaded, with the
+[definers](/reference/fn/view/) a contract made by hand uses. A request is sent when a call
+is read or sent.
+
+<Requests>
+  <Phase when="`Erc6909(POOL_MANAGER).balanceOf(owner, id)`">
+    <Request to="program">no request: a read of the data `{ fn: balanceOf, args: [owner, id] }` at POOL_MANAGER</Request>
+  </Phase>
+  <Phase when="`yield*` of the read">
+    <Request to="node" method="eth_call({ to: POOL_MANAGER, data: 0x00fdd58e + owner + id })">the read</Request>
+  </Phase>
+</Requests>
+
+A read goes through [`Call.Reader`](/reference/call/reader/), and a call that is sent through
+[`Tx.send`](/reference/tx/send/#under-the-hood).

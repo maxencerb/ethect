@@ -14,7 +14,8 @@
  *   it may have taken it one time before           the hash, in doubt: another one that used the
  *                                                  nonce may be undone by a reorganization
  * it does not say: no answer in the end, one       the hash, in doubt, and a warning in the log
- * that cannot be read, an error of its own
+ * that cannot be read, an error of its own, the
+ * hash of another operation
  * the program is interrupted before it says        the same warning: nobody is there for the hash
  * ```
  *
@@ -22,7 +23,8 @@
  * out what became of the operation: it is never signed again on a guess.
  */
 import { Cause, Effect, Exit, Option } from "effect";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { abiError } from "../../internal/abiError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
@@ -160,6 +162,7 @@ export const sent = (
     const unlessItRan = (refusal: UserOperationRefused | RpcError) =>
       Effect.flatMap(since, (since) =>
         fateOf({
+          chainId,
           entryPoint,
           sender,
           nonce,
@@ -201,7 +204,9 @@ export const sent = (
         while: (error) => Effect.map(time, (left) => isPassing(error) && left > PAUSE),
         schedule: again,
       }),
-      Effect.as(sure),
+      Effect.flatMap((said) =>
+        said === id ? Effect.succeed(sure) : maybe(`the bundler answered with the hash ${said}`),
+      ),
       Effect.catch((error): Effect.Effect<Sent, Failure, Transport.Transport> => {
         if (error._tag === "TransportError") {
           return lost ? maybe(error.message) : Effect.fail(error);
@@ -232,9 +237,11 @@ export const given = (
   operation: UserOperation,
 ): Effect.Effect<boolean, never, Bundler | Transport.Transport> =>
   Effect.gen(function* () {
+    const { chainId } = yield* Bundler;
+    const id = yield* hash(operation, { entryPoint, chainId });
     const wire = yield* signed(operation, entryPoint);
     return yield* toBundler(within(ATTEMPT, ask(sendUserOperation(wire, entryPoint.address)))).pipe(
-      Effect.as(true),
+      Effect.map((said) => said === id),
       Effect.catchTag("RpcError", (error) => Effect.succeed(isKnown(error))),
     );
   }).pipe(Effect.catch(() => Effect.succeed(false)));
@@ -254,7 +261,8 @@ export const given = (
  * RPC       to the bundler: eth_sendUserOperation
  *           to the node, when it is refused: eth_blockNumber, eth_call for the nonce, and
  *           eth_getLogs when it is used, since that may be by this very operation: in the last 64
- *           blocks, then 1,000, then 10,000. eth_getCode for one that deploys its account
+ *           blocks, then 1,000, then 10,000. eth_getCode for one that deploys its account.
+ *           eth_chainId before another one is said to have it, when the chain is not known
  * ```
  */
 export const send = (
@@ -264,9 +272,10 @@ export const send = (
     const held = pending._tag === "Handle" ? yield* heldIn(pending) : Option.none();
     if (pending._tag !== "Handle" || Option.isNone(held)) {
       const what = pending._tag === "Handle" ? `handle ${pending.id}` : "transactions";
-      return yield* new AbiError({
-        message: `There is no operation in the ${what}: UserOperation.pending makes one that holds it`,
-      });
+      return yield* abiError(
+        "NotFound",
+        `There is no operation in the ${what}: UserOperation.pending makes one that holds it`,
+      );
     }
     yield* callsOnChain(yield* Bundler, pending.chainId);
     yield* sent(held.value.entryPoint, held.value.operation);

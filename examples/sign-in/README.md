@@ -45,6 +45,8 @@ the server asks its node.
 - **The inside of Safe{Wallet}.** There, the page is in a frame of another site, and a browser gives
   it no `SameSite=Lax` cookie. Over https, `sameSite: "none"` and `partitioned: true` bring it back.
 - **A limit on how often a visitor asks.** Effect has one: `HttpMiddleware.rateLimit`.
+- **A secret in the database.** Whoever reads its file has every open session. It is in a folder that
+  the user of the server alone can open: keep its backups as you keep a key.
 - **Several machines.** Two processes on one machine can share the file: a nonce still opens one
   session. For more, put the three tables in a database they share. `NoncesInSql` works on Postgres
   as it is, and the other two each have a word that only SQLite knows.

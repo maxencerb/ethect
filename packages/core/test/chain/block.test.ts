@@ -589,6 +589,25 @@ describe("Block.watch, over a transport that pushes", () => {
     }),
   );
 
+  it.effect("is joined however long the node had no block to push", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 5 });
+      const { sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const first = yield* watching;
+        yield* until(() => first.heads.length === 1 && sent("eth_subscribe") === 1);
+        // a subscription is not late, as a poller that has not asked for so long is
+        yield* TestClock.adjust("1 hour");
+        const second = yield* watching;
+        yield* until(() => second.heads.length === 1);
+        yield* settled;
+        assert.deepStrictEqual(second.heads, [node.at(4)]);
+        assert.strictEqual(sent("eth_subscribe"), 1);
+        assert.strictEqual(latestAsked(node), 1);
+      }).pipe(run);
+    }),
+  );
+
   it.effect("keeps 4,096 blocks for a slow reader, who starts over from the oldest of them", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ length: 1 });

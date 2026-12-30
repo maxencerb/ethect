@@ -18,16 +18,17 @@
  * Signer.sign…       the account's own signature, wrapped while it is not deployed (ERC-6492)
  * ```
  */
-import { Effect, type Layer, Predicate } from "effect";
+import { BigInt as BigInts, Effect, type Layer, Predicate } from "effect";
+import { after } from "../../call/suffix.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
-import { smaller } from "../../internal/bigint.ts";
 import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
 import { leaves, own } from "../../internal/limit.ts";
 import { Marking } from "../../internal/mark.ts";
+import { quoted } from "../../internal/quoted.ts";
 import type * as Hash from "../../primitives/Hash.ts";
-import type * as Hex from "../../primitives/Hex.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
 import { irreplaceable } from "../../signer/irreplaceable.ts";
@@ -65,16 +66,49 @@ const REMEMBERED = 1_024;
 
 type Submission = Parameters<Sender["Service"]["submit"]>[0];
 
-/** All the calls of an operation succeed or fail as one, and somebody may be asked to sign it. */
+/**
+ * All the calls of an operation succeed or fail as one, and somebody may be asked to sign it. The
+ * code of an app (ERC-8021) goes after the calldata of the operation, where it is looked for.
+ */
 const capabilities: Capabilities = {
   atomic: "supported",
   unattended: false,
   creates: false,
-  all: {},
+  all: { dataSuffix: { supported: true } },
 };
 
 const unsupported = (reason: TxUnsupported["reason"], message: string) =>
   Effect.fail(new TxUnsupported({ reason, message }));
+
+/**
+ * The account, with the bytes a program asks for after its calls. In one of the calls they are
+ * inside the calldata of the operation, and nobody who counts them looks there.
+ */
+const endingWith = (
+  account: SmartAccount,
+  asked: Submission["capabilities"] = {},
+): Effect.Effect<SmartAccount, TxUnsupported> => {
+  const { dataSuffix, ...others } = asked;
+  const lacking = required(others);
+  if (lacking !== undefined) {
+    return unsupported(
+      { _tag: "Capability" },
+      `A smart account has no capability "${lacking}": it is this program that makes its operations`,
+    );
+  }
+  if (dataSuffix === undefined) return Effect.succeed(account);
+  const { value } = dataSuffix;
+  if (!Hex.isHex(value) || value.length % 2 !== 0) {
+    return unsupported(
+      { _tag: "Capability" },
+      `The capability "dataSuffix" takes its bytes as { value: "0x…" }, and was given ${quoted(value)}`,
+    );
+  }
+  return Effect.succeed({
+    ...account,
+    encodeCalls: (calls) => Effect.map(account.encodeCalls(calls), (data) => after(data, value)),
+  });
+};
 
 /** What an operation fails with until it is on its way: nothing was sent. */
 type Failure =
@@ -132,7 +166,7 @@ const suggested = ({
             cap ?? (tip === undefined || tip < asked.maxFeePerGas ? asked.maxFeePerGas : tip);
           return {
             maxFeePerGas,
-            maxPriorityFeePerGas: smaller(tip ?? asked.maxPriorityFeePerGas, maxFeePerGas),
+            maxPriorityFeePerGas: BigInts.min(tip ?? asked.maxPriorityFeePerGas, maxFeePerGas),
           };
         }),
       );
@@ -247,6 +281,7 @@ const make = Effect.fnUntraced(function* (
 
   /** The calls as an operation on its way. */
   const operate = (
+    ending: SmartAccount,
     calls: ReadonlyArray<Execution>,
     given: Given,
     limit: bigint | undefined,
@@ -263,7 +298,7 @@ const make = Effect.fnUntraced(function* (
             const { operation: unsigned, since } = yield* Effect.all(
               {
                 operation: prepared({
-                  account,
+                  account: ending,
                   calls,
                   nonce: lanes.nonce(lane),
                   arrival,
@@ -322,7 +357,7 @@ const make = Effect.fnUntraced(function* (
         // The chain says that an operation of another program used the nonce, or deployed the
         // account: this one can never run, and is prepared again, once, where that one is not.
         return passing === undefined
-          ? Effect.andThen(leaves("nothing"), operate(calls, given, limit, tried))
+          ? Effect.andThen(leaves("nothing"), operate(ending, calls, given, limit, tried))
           : Effect.fail(refusal);
       }),
     );
@@ -375,17 +410,11 @@ const make = Effect.fnUntraced(function* (
             `A smart account does not take the code of ${delegate.address} as it sends: Tx.delegate is for a signer with a key, and SmartAccount.simple7702 delegates in its first operation`,
           );
         }
-        const lacking = required(asked);
-        if (lacking !== undefined) {
-          return yield* unsupported(
-            { _tag: "Capability" },
-            `A smart account has no capability "${lacking}": it is this program that makes its operations`,
-          );
-        }
+        const ending = yield* endingWith(account, asked);
         const runs = yield* executions(calls);
         const given = yield* fieldsOf(fields);
         yield* callsOnChain(bundler, chainId);
-        return yield* operate(runs, given, limit).pipe(
+        return yield* operate(ending, runs, given, limit).pipe(
           asSigner,
           Effect.provideService(Bundler, bundler),
         );

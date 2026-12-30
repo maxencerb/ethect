@@ -10,6 +10,9 @@ export default defineConfig({
       // The documentation pages are MDX: their code fences are formatted and typechecked by two
       // scripts of the docs app, and the prose is wrapped by hand.
       "apps/docs/src/content/**",
+      // What an agent reads in a package: the same two scripts check it. A table that is not aligned
+      // is a third shorter.
+      "packages/*/{AGENTS,CLAUDE}.md",
       "**/.astro/**",
       "**/.cloudflare/**",
       "**/.snippets/**",
@@ -49,8 +52,9 @@ export default defineConfig({
     ignorePatterns: ["apps/docs/**", "packages/type-tests/src/**", "packages/bench/**"],
   },
   test: {
-    // Half of them download a wallet and run it in a browser: `packages/wallet-tests/README.md`.
-    exclude: [...configDefaults.exclude, "packages/wallet-tests/**"],
+    // Half of the first download a wallet and run it in a browser: `packages/wallet-tests/README.md`.
+    // The second need the built package: `vp run test:runtimes`.
+    exclude: [...configDefaults.exclude, "packages/wallet-tests/**", "packages/runtime-tests/**"],
   },
   run: {
     cache: true,

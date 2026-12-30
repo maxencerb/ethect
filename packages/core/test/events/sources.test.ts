@@ -462,7 +462,6 @@ const pushing = (
     readonly limits?: boolean;
     /** The node answers `eth_subscribe` when the test says so, and not before. */
     readonly holds?: boolean;
-    readonly socket?: Transport.SocketOptions;
   } = {},
 ) => {
   let subscriptions = 0;
@@ -519,7 +518,7 @@ const pushing = (
       socket.sent.filter(
         (message) => message.method === method && message.params[0] !== "newHeads",
       ),
-    run: Effect.provide(alone(Transport.ipc(options.socket)).pipe(Layer.provide(socket.layer))),
+    run: Effect.provide(alone(Transport.ipc()).pipe(Layer.provide(socket.layer))),
   };
 };
 
@@ -660,7 +659,7 @@ describe("Ev.subscription", () => {
     () =>
       Effect.gen(function* () {
         const node = MockNode.make({ length: 100 });
-        const { socket, push, sent, run } = pushing(node, { socket: { maxAnswerBytes: 60_000 } });
+        const { socket, push, sent, run } = pushing(node);
         yield* Effect.gen(function* () {
           const slow = Latch.makeUnsafe(false);
           const { seen, has } = yield* noting(
@@ -672,10 +671,10 @@ describe("Ev.subscription", () => {
           );
           yield* until(() => sent("eth_subscribe").length === 1);
           yield* until(() => node.called("eth_getLogs").length === 17);
-          // the node says each one twenty times: more than what waits for a reader
+          // the node says each one 700 times: more than what waits for a reader
           for (let block = 0; block < 30; block++) {
             node.emit();
-            push(20);
+            push(700);
           }
           slow.openUnsafe();
           yield* has(30);
@@ -835,6 +834,31 @@ describe("Ev.subscription", () => {
         assert.strictEqual(sent("eth_subscribe").length, 1);
         assert.strictEqual(sent("eth_newFilter").length, 1);
       }).pipe(run, Effect.provideService(Block.Interval, "1 second"));
+    }),
+  );
+
+  it.effect("leaves out a log that is pushed and was not asked for", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const { push, socket, sent, run } = pushing(node);
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* watching(Ev.subscription);
+        yield* until(() => sent("eth_getLogs").length === 3);
+        node.emit();
+        const [log] = node.news() as ReadonlyArray<object>;
+        socket.push({
+          jsonrpc: "2.0",
+          method: "eth_subscription",
+          params: {
+            subscription: "0xsub1",
+            result: { ...log, address: `0x${"66".repeat(20)}` },
+          },
+        });
+        node.emit();
+        push();
+        yield* has(1);
+        assert.deepStrictEqual(seen, ["+2@4"]);
+      }).pipe(run);
     }),
   );
 

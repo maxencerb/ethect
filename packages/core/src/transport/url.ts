@@ -1,7 +1,6 @@
 import { Redacted } from "effect";
 import { RpcError } from "../errors/RpcError.ts";
 import { TransportError } from "../errors/TransportError.ts";
-import { base64 } from "../internal/base64.ts";
 import { malformed } from "./jsonRpc.ts";
 import type { Error } from "./service.ts";
 import type { HttpOptions, Url } from "./Transport.ts";
@@ -65,14 +64,18 @@ export const attributesOf = (url: Url | URL): Record<string, string | number> =>
   };
 };
 
-/** A text of a URL without its percent signs, where they are well written. */
-const decoded = (text: string): string => {
+/** Writes a text in another way, where it can be written so. */
+const attempted = (write: (text: string) => string) => (text: string) => {
   try {
-    return decodeURIComponent(text);
+    return write(text);
   } catch {
     return text;
   }
 };
+
+/** A text of a URL without its percent signs, and a text with those of a URL. */
+const decoded = attempted(decodeURIComponent);
+const encoded = attempted(encodeURIComponent);
 
 /** A URL as a request is made to it. */
 export interface Asked {
@@ -95,7 +98,9 @@ export const asked = (url: Url | URL): Asked => {
   const user = `${decoded(parts.username)}:${decoded(parts.password)}`;
   parts.username = "";
   parts.password = "";
-  return { url: parts.href, authorization: `Basic ${base64(user)}` };
+  // `btoa` takes one byte a character
+  const bytes = String.fromCharCode(...new TextEncoder().encode(user));
+  return { url: parts.href, authorization: `Basic ${btoa(bytes)}` };
 };
 
 type Headers = HttpOptions["headers"];
@@ -119,9 +124,9 @@ const longEnoughForAKey = 8;
 /**
  * Every way a secret URL may be written in a text: as it was given, as a URL parser writes it,
  * and each part of it that can hold a key. A key is in the path with most providers, and in the
- * host or the query with others. A server may repeat the key alone: a long piece of the path
- * or of the query is one more spelling, as it is in the URL and decoded. Its user and its password
- * are looked for in `carriedBy`.
+ * host or the query with others. A server may repeat the key alone: a long piece of the host, of the
+ * path or of the query is three more spellings, as it is in the URL, decoded and encoded. Its user
+ * and its password are looked for in `carriedBy`.
  */
 const spellings = (url: string): ReadonlyArray<string> =>
   [
@@ -134,21 +139,28 @@ const spellings = (url: string): ReadonlyArray<string> =>
       parts.pathname,
       parts.search,
       ...[
-        ...parts.pathname.split("/").flatMap((piece) => [piece, decoded(piece)]),
+        ...parts.hostname.split("."),
+        ...parts.pathname.split("/"),
         ...parts.searchParams.values(),
-      ].filter((piece) => piece.length >= longEnoughForAKey),
+        // a value as it is in the URL, and a name that has none
+        ...parts.search
+          .slice(1)
+          .split("&")
+          .map((pair) => pair.slice(pair.indexOf("=") + 1)),
+      ]
+        .flatMap((piece) => [piece, decoded(piece), encoded(piece)])
+        .filter((piece) => piece.length >= longEnoughForAKey),
     ]),
   ]
     // "/" and "" are parts of every URL, and say nothing of this one
     .filter((spelling) => spelling.length > 1)
     .toSorted((a, b) => b.length - a.length);
 
-const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A slash. A text in JSON may write it `\/`, and `\\\/` when it is in a text of that JSON. */
+const slash = String.raw`\\{0,3}/`;
 
-/** A slash. A text in JSON may write it `\/`. */
-const slash = String.raw`\\?/`;
-
-const withSlashes = (path: string) => path.split("/").map(literally).join(slash);
+const literally = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("/", () => slash);
 
 /**
  * How a URL that is no secret is found in a text: by its path, whole or alone, and with
@@ -178,22 +190,22 @@ const found = (url: string): RegExp | undefined => {
     path === ""
       ? // with no path, its host tells it
         String.raw`${scheme}(?:[^\s/?#@"'<>\\]*@)?${itsHost}${end}|(?:${itsHost}|${start})${slash}${query}`
-      : String.raw`(?:${scheme}[^\s/?#"'<>\\]*|${itsHost}|${start})(?:${[path, decoded(path)].map(withSlashes).join("|")})(?![\w%-])${end}`,
+      : String.raw`(?:${scheme}[^\s/?#"'<>\\]*|${itsHost}|${start})(?:${[path, decoded(path)].map(literally).join("|")})(?![\w%-])${end}`,
     "gi",
   );
 };
 
 /**
  * Writes a text without a URL: wherever it is found, there is its name. A secret URL is
- * unwrapped for the time of the writing, and not kept.
+ * unwrapped here: it is for the texts of one failure, and is not to be kept.
  */
-export const withoutUrl = (url: Url | URL): ((text: string) => string) => {
+const withoutUrl = (url: Url | URL): ((text: string) => string) => {
   const name = named(url);
   if (Redacted.isRedacted(url)) {
-    return (text) => {
-      const spelled = spellings(Redacted.value(url)).map(literally).join("|");
-      return text.replace(new RegExp(spelled, "gi"), () => name);
-    };
+    const spelled = spellings(Redacted.value(url)).map(literally).join("|");
+    // one that is empty is found nowhere
+    const its = new RegExp(spelled || "(?!)", "gi");
+    return (text) => text.replace(its, () => name);
   }
   const its = found(String(url));
   return its === undefined
@@ -211,11 +223,16 @@ const longEnoughToStandOut = 4;
  */
 const carriedBy = (url: Url | URL, headers: Headers): ReadonlyMap<string, string> => {
   const carried = new Map<string, string>();
-  // whole, and without its scheme: `Bearer a-token`
+  // whole, without its scheme, `Bearer a-token`, and each value of a cookie, `id=a-token; theme=dark`
   const secret = (name: string, value: string) => {
-    const [first = "", ...others] = value.trim().split(/\s+/);
+    const [first = "", ...others] = value.trim().split(/[\s;]+/);
     for (const said of [value.trim(), ...others]) carried.set(said, name);
-    if (first.length >= longEnoughForAKey) carried.set(first, name);
+    for (const said of [
+      first,
+      ...others.concat(first).map((pair) => pair.replace(/^[^=]*=/, "")),
+    ]) {
+      if (said.length >= longEnoughForAKey) carried.set(said, name);
+    }
   };
   const { authorization } = asked(url);
   if (authorization !== undefined) {
@@ -237,28 +254,39 @@ const carriedBy = (url: Url | URL, headers: Headers): ReadonlyMap<string, string
     }
   }
   carried.delete("");
-  return carried;
+  // a server may write it as a part of a URL
+  return new Map([
+    ...Array.from(carried, ([said, name]) => [encoded(said), name] as const),
+    ...carried,
+  ]);
 };
 
 /**
  * Writes a text without what a request carries. A server may repeat it, and `fetch` quotes a header
- * it cannot send.
+ * it cannot send. It is for the texts of one failure, as `withoutUrl` is.
  */
-export const withoutCarried =
-  (url: Url | URL, headers: Headers): ((text: string) => string) =>
-  (text) => {
-    const carried = carriedBy(url, headers);
-    if (carried.size === 0) return text;
-    const spelled = Array.from(carried.keys())
-      .toSorted((a, b) => b.length - a.length)
-      .map((said) => literally(said) + (said.length < longEnoughToStandOut ? "(?!\\w)" : ""))
-      .join("|");
-    return text.replace(new RegExp(spelled, "g"), (said, at: number) =>
+export const withoutCarried = (url: Url | URL, headers: Headers): ((text: string) => string) => {
+  const carried = carriedBy(url, headers);
+  if (carried.size === 0) return (text) => text;
+  const spelled = Array.from(carried.keys())
+    .toSorted((a, b) => b.length - a.length)
+    .map((said) => literally(said) + (said.length < longEnoughToStandOut ? "(?!\\w)" : ""))
+    .join("|");
+  const its = new RegExp(spelled, "g");
+  return (text) =>
+    text.replace(its, (said, at: number) =>
       said.length < longEnoughToStandOut && /\w/.test(text.charAt(at - 1))
         ? said
-        : `<redacted:${carried.get(said)}>`,
+        : `<redacted:${carried.get(said) ?? carried.get(said.replace(/\\+\//g, "/"))}>`,
     );
-  };
+};
+
+/** Writes the texts of one failure without the URL, nor what a request to it carries. */
+export const without = (url: Url | URL, headers: Headers): ((text: string) => string) => {
+  const withoutIt = withoutUrl(url);
+  const withoutThem = withoutCarried(url, headers);
+  return (text) => withoutThem(withoutIt(text));
+};
 
 /** How deep what a server answered is read again. A few kB of brackets are deeper than the stack. */
 const deepest = 100;
@@ -372,33 +400,81 @@ const kept =
 /** Bytes in hex, as a node sends them, and as some send a revert: `Reverted 0x…`. */
 const bytes = /^(?:Reverted )?0x[\da-f]*$/i;
 
+/** What is written for a text that was a secret, and nothing else. */
+const hidden = /^(?:Reverted )?<redacted[^>]*>$/;
+
+/**
+ * Writes a text of an answer. Bytes in hex are those of a revert, which nothing may be taken out of,
+ * whatever they have in common with a secret. Those that are the secret itself, `0x` and all, are none.
+ */
+const inAnswer = (write: (text: string) => string) => (text: string) => {
+  const written = write(text);
+  return bytes.test(text) && !hidden.test(written) ? text : written;
+};
+
+/** Whether `write` changes a text of an answer, however deep it is: a node may nest one below any stack. */
+const isRepeating = (write: (text: string) => string, answer: unknown): boolean => {
+  const left = [answer];
+  // what a wallet gives may hold itself
+  const seen = new Set<unknown>();
+  while (left.length > 0) {
+    const one = left.pop();
+    if (typeof one === "string") {
+      if (write(one) !== one) return true;
+    } else if (typeof one === "object" && one !== null && !seen.has(one)) {
+      seen.add(one);
+      if (!Array.isArray(one)) for (const key of Object.keys(one)) left.push(key);
+      for (const value of Object.values(one)) left.push(value);
+    }
+  }
+  return false;
+};
+
+/**
+ * Writes an answer without the URL, nor what a request to it carries: the answer itself where it
+ * repeats nothing of them, and `throughout` where it does. So is one that throws while it is read,
+ * which is no node's: a wallet gives objects of its own.
+ */
+export const cleaning =
+  (url: Url | URL, headers?: Headers) =>
+  (answer: unknown): unknown => {
+    const write = inAnswer(without(url, headers));
+    try {
+      return isRepeating(write, answer) ? throughout(write)(answer) : answer;
+    } catch {
+      return answer;
+    }
+  };
+
 /**
  * Makes the failures of a transport safe to write. A URL holds a key more often than not, so
  * its message is written with the name of the URL, and so is a body the server answered with.
  * Its `cause` is a plain error with the tag, the code and the message of the one that was met.
- * So is every text in the `data` of a node's error, but for bytes in hex: they are those of a
- * revert, which nothing may be taken out of.
+ * So is every text in the `data` of a node's error: see `inAnswer` for the bytes of a revert.
  *
  * Of a secret URL nothing is left, down to a long piece of its path said alone. A plain one is
  * its host where it is repeated, whole or by its path. A key of it said alone is left. Nothing is
  * left of the user and the password in the URL, nor of a secret header.
  */
-export const sealing = (url: Url | URL, headers?: Headers): ((error: Error) => Error) => {
-  const withoutIt = withoutUrl(url);
-  const without = withoutCarried(url, headers);
-  const write = (text: string) => without(withoutIt(text));
-  const keep = kept(write);
-  const sealed = throughout((text) => (bytes.test(text) ? text : write(text)));
-  return (error) => {
+export const sealing =
+  (url: Url | URL, headers?: Headers): ((error: Error) => Error) =>
+  (error) => {
+    const write = without(url, headers);
+    const keep = kept(write);
     const message = write(error.message);
     if (error._tag === "RpcError") {
+      const answered = inAnswer(write);
       // what the node sent, as it classified: only its words are read again
       const { code, data, reason, http } = error;
+      const isSecret =
+        reason._tag === "ExecutionReverted" &&
+        reason.data !== undefined &&
+        answered(reason.data) !== reason.data;
       return new RpcError({
         code,
         message,
-        ...(data === undefined ? {} : { data: sealed(data) }),
-        reason,
+        ...(data === undefined ? {} : { data: throughout(answered)(data) }),
+        reason: isSecret ? { ...reason, data: undefined } : reason,
         ...(http === undefined ? {} : { http }),
       });
     }
@@ -416,4 +492,3 @@ export const sealing = (url: Url | URL, headers?: Headers): ((error: Error) => E
       ...(error.cause === undefined ? {} : { cause: keep(error.cause) }),
     });
   };
-};

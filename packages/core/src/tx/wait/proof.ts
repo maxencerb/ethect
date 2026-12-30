@@ -29,20 +29,20 @@
  * ```
  *
  * Whoever is told that a transaction is over, or lost, signs it again, and pays twice when it is
- * mined after all. Receipts that all say a success ask for nothing.
+ * mined after all. Receipts that all say a success ask for nothing more: their block was seen when
+ * they were read, by the head (standing.ts) or by its number (follow.ts).
  */
 import { Effect, Schedule } from "effect";
 import { TransportError } from "../../errors/TransportError.ts";
-import { ask } from "../../internal/ask.ts";
+import { AT_ONCE } from "../../internal/atOnce.ts";
+import { hashAt, saidOf } from "../../internal/inChain.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import { idIn } from "../../internal/quoted.ts";
 import type * as Hash from "../../primitives/Hash.ts";
-import { getBlockByNumber } from "../../rpc/namespaces/eth/blocks.ts";
 import type * as Receipt from "../../rpc/shapes/chain/Receipt.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { type Confirmations, isDeep, reachOf } from "./depth.ts";
 import { isKnown } from "./known.ts";
-import * as Receipts from "./receipts.ts";
 import { isSure, seen, UNREAD } from "./signs.ts";
 import { isHeld } from "./silence.ts";
 import type { Followed } from "./standing.ts";
@@ -71,9 +71,49 @@ const elsewhere = ({ transactionHash, blockNumber, blockHash }: Receipt.Receipt)
  * behind the one that gave it. Then it fails, as a reorg may have taken that block.
  */
 export const placed = (receipt: Receipt.Receipt): Effect.Effect<void, Error, Transport> =>
-  Effect.flatMap(ask(getBlockByNumber(receipt.blockNumber, false)), (block) =>
-    block?.hash === receipt.blockHash ? Effect.void : Effect.fail(elsewhere(receipt)),
+  Effect.flatMap(hashAt(receipt.blockNumber), (hash) =>
+    hash === receipt.blockHash ? Effect.void : Effect.fail(elsewhere(receipt)),
   ).pipe(Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 3 }));
+
+/**
+ * The transactions whose receipts are of blocks that the chain has. The others are on their way: their
+ * receipt is forgotten, and read again at the next head.
+ */
+export const inBlocks: (
+  txs: ReadonlyArray<Followed>,
+  waited: number,
+) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(
+  function* (txs, waited) {
+    const numbers = new Set(txs.flatMap(({ receipt }) => receipt?.blockNumber ?? []));
+    const hashes = new Map<bigint, Hash.Hash | undefined>();
+    yield* Effect.forEach(
+      numbers,
+      (number) => Effect.map(hashAt(number), (hash) => hashes.set(number, hash)),
+      { ...AT_ONCE, discard: true },
+    );
+    const holds = ({ receipt }: Followed) =>
+      receipt === undefined || hashes.get(receipt.blockNumber) === receipt.blockHash;
+    if (txs.every(holds)) return txs;
+    return yield* Effect.forEach(txs, (tx) =>
+      holds(tx) ? Effect.succeed(tx) : misplaced(tx, tx.receipt!, waited),
+    );
+  },
+);
+
+/**
+ * One whose receipt is of another block than the one the chain has there: on its way again. When that
+ * lasts, two nodes contradict each other, and nobody can say.
+ */
+export const misplaced = (
+  tx: Followed,
+  receipt: Receipt.Receipt,
+  waited: number,
+): Effect.Effect<Followed, Error> => {
+  const sign = seen(tx.misplaced, waited);
+  return isSure(sign, waited, UNREAD)
+    ? Effect.fail(elsewhere(receipt))
+    : Effect.succeed({ ...tx, receipt: undefined, settled: false, fresh: false, misplaced: sign });
+};
 
 /**
  * The transactions as they are when what they rest on holds. Otherwise those whose block the chain
@@ -85,31 +125,10 @@ export const proven: (
 ) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(
   function* (txs, waited) {
     if (txs.some(({ lost }) => lost !== undefined)) {
-      const looked = yield* Effect.forEach(txs, (tx) => again(tx, waited), {
-        concurrency: "unbounded",
-      });
+      const looked = yield* Effect.forEach(txs, (tx) => again(tx, waited), AT_ONCE);
       return looked.every((tx, index) => tx === txs[index]) ? txs : looked;
     }
-    if (!isFailure(txs)) return txs;
-    const numbers = new Set(txs.flatMap(({ receipt }) => receipt?.blockNumber ?? []));
-    const hashes = new Map<bigint, Hash.Hash | null | undefined>();
-    yield* Effect.forEach(
-      numbers,
-      (number) =>
-        Effect.map(ask(getBlockByNumber(number, false)), (block) =>
-          hashes.set(number, block?.hash),
-        ),
-      { concurrency: "unbounded", discard: true },
-    );
-    const holds = ({ receipt }: Followed) =>
-      receipt === undefined || hashes.get(receipt.blockNumber) === receipt.blockHash;
-    if (txs.every(holds)) return txs;
-    return yield* Effect.forEach(txs, (tx) => {
-      if (tx.receipt === undefined || holds(tx)) return Effect.succeed(tx);
-      const misplaced = seen(tx.misplaced, waited);
-      if (isSure(misplaced, waited, UNREAD)) return Effect.fail(elsewhere(tx.receipt));
-      return Effect.succeed({ ...tx, receipt: undefined, settled: false, fresh: false, misplaced });
-    });
+    return isFailure(txs) ? yield* inBlocks(txs, waited) : txs;
   },
 );
 
@@ -128,15 +147,14 @@ export const placeOf: (
   confirmations: Confirmations,
 ) => Effect.Effect<Place | undefined, Error, Transport> = Effect.fnUntraced(
   function* (hash, confirmations) {
-    const receipt = yield* Receipts.of(hash);
+    const receipt = yield* saidOf(hash);
     if (receipt === undefined) return undefined;
     // at two blocks deep, the second one is on top of its own
     const topped = typeof confirmations === "string" ? confirmations : 2;
     const reach = yield* reachOf(topped);
     if (!isDeep(confirmations, receipt, reach)) return { _tag: "shallow" };
     const { blockHash, blockNumber } = receipt;
-    const block = yield* ask(getBlockByNumber(blockNumber, false));
-    if (block?.hash !== blockHash) return { _tag: "shallow" };
+    if ((yield* hashAt(blockNumber)) !== blockHash) return { _tag: "shallow" };
     return isDeep(topped, receipt, reach)
       ? { _tag: "settled" }
       : { _tag: "last", block: blockHash };
@@ -152,20 +170,20 @@ export const isFinal: (
   confirmations: Confirmations,
 ) => Effect.Effect<boolean, never, Transport> = Effect.fnUntraced(
   function* (hash, confirmations) {
-    const receipt = yield* Receipts.of(hash);
+    const receipt = yield* saidOf(hash);
     if (receipt === undefined) return false;
     // what is final is "safe" too
     const depth = typeof confirmations === "string" ? "finalized" : confirmations;
     const [block, final, reach] = yield* Effect.all(
       [
-        ask(getBlockByNumber(receipt.blockNumber, false)),
+        hashAt(receipt.blockNumber),
         reachOf("finalized"),
         depth === "finalized" ? Effect.undefined : reachOf(depth),
       ],
       { concurrency: "unbounded" },
     );
     return (
-      block?.hash === receipt.blockHash &&
+      block === receipt.blockHash &&
       isDeep("finalized", receipt, final) &&
       (depth === "finalized" || isDeep(depth, receipt, reach))
     );

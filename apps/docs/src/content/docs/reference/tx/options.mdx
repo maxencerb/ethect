@@ -92,7 +92,7 @@ const early = Erc20(USDC)
 ## confirmations
 
 `Tx.confirmations(depth)`, the key `confirmations`. How deep each transaction must be before its
-receipt is given: a number, `"safe"` or `"finalized"`. Default `1`: in a block. Also a key of
+receipt is given: a number, `"safe"` or `"finalized"`. Default `1`: in a block of the chain. Also a key of
 [`Tx.wait`](/reference/tx/wait/#optionsconfirmations-optional).
 
 ## batch
@@ -151,6 +151,8 @@ const whenCheap = (call: Call.Call<unknown, unknown>) =>
 
 A send with a limit asks for the latest block, also when `fields` has every fee and the gas.
 
+- **Without one, the node names the price.** A key of your program signs the fee that its node suggests, and a
+  smart account the one of its bundler. Give a limit to a server that signs with nobody there to look.
 - **It is for the price of gas alone.** It limits no total, nor the fee of blobs, nor what an L2 charges for
   its data on Ethereum.
 - **It is for what a call signs.** Bytes that [`Tx.sendOnce`](/reference/tx/send-once/#two-payments-alike) kept
@@ -165,7 +167,7 @@ A send with a limit asks for the latest block, also when `fields` has every fee 
 
 ## sync
 
-`Tx.sync(within?)`, the key `sync`. The node answers a send with its receipt, in one request. It has
+`Tx.sync(within?)`, the key `sync`. The node answers a send with its receipt. It has
 [its page](/reference/tx/sync/).
 
 ## capabilities

@@ -9,6 +9,7 @@ import {
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
+import { TestEns } from "@ethect/core/testing";
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
@@ -56,12 +57,27 @@ expectType<Same<ReturnType<typeof Ens.normalize>, Effect.Effect<string, Ens.Erro
 expectType<Same<ReturnType<typeof Ens.namehash>, Effect.Effect<Hex.Hex, Ens.Error>>>();
 
 export const onBase = Ens.address("jesse.base.eth", { chainId: 8453 });
+export const onBitcoin = Ens.address("vitalik.eth", { coinType: 0n });
+expectType<Same<typeof onBase, Lookup<Address.Address>>>();
+expectType<Same<typeof onBitcoin, Lookup<Hex.Hex>>>();
+// passed as it is, it gives the address on Ethereum
+export const passed = Effect.succeed("vitalik.eth").pipe(Effect.flatMap(Ens.address));
+expectType<Same<typeof passed, Lookup<Address.Address>>>();
+// what a program exports around it keeps both types
+export const around = <A>(of: (script: Hex.Hex) => A) =>
+  Ens.address("vitalik.eth", { coinType: 0n }).pipe(Effect.map(Option.map(of)));
+expectType<Same<ReturnType<typeof around<number>>, Lookup<number>>>();
 export const primaryOnBase = Ens.name(user, { chainId: 8453 });
 
 // @ts-expect-error a name is not an address: `Ens.name` takes what `Ens.address` gives
 Ens.name("vitalik.eth");
-// @ts-expect-error the chain is asked for by its id: no coin type is written
-Ens.address("vitalik.eth", { coinType: 60 });
+// @ts-expect-error a coin type is a bigint: a chain id, a number, does not go in its place
+Ens.address("vitalik.eth", { coinType: 8453 });
+// @ts-expect-error a chain id is a number
+Ens.address("vitalik.eth", { chainId: 8453n });
+const both = { chainId: 8453, coinType: 0n };
+// @ts-expect-error one chain is asked for: by its id, or by its coin type
+Ens.address("vitalik.eth", both);
 // @ts-expect-error a chain id is a number
 Ens.name(user, { chainId: 8453n });
 // @ts-expect-error the gateways are for IPFS and Arweave
@@ -88,13 +104,10 @@ expectType<
   >
 >();
 
-// The service is what a test or another naming system provides.
-export const fixed = Layer.succeed(Ens.Ens)({
-  address: () => Effect.succeed(Option.some(user)),
-  name: () => Effect.succeed(Option.some("vitalik.eth")),
-  text: () => Effect.succeedNone,
-  avatar: () => Effect.succeedNone,
-  resolver: () => Effect.succeedNone,
-  canWrite: () => Effect.succeed(false),
+// A test writes the names it needs, and another naming system is a contract: `resolver`, above.
+export const fixed = TestEns.layer({
+  "alice.eth": { address: user, chainId: { 8453: user }, text: { url: "https://alice.example" } },
 });
-expectType<Same<typeof fixed, Layer.Layer<Ens.Ens>>>();
+expectType<Same<typeof fixed, Layer.Layer<Ens.Ens, Ens.Error>>>();
+// @ts-expect-error the service is opaque: a layer of the library makes it
+Layer.succeed(Ens.Ens)({ address: () => Effect.succeedNone });

@@ -9,7 +9,8 @@ import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 import { Effect, Redacted } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { bytes32 } from "../protocol/hex.ts";
-import { shown } from "../protocol/store.ts";
+import { nameIn, shown } from "../protocol/store.ts";
+import { hostOf, type Url } from "./address.ts";
 import { RelayError } from "./errors.ts";
 import { alone } from "./locks.ts";
 import * as Token from "./token.ts";
@@ -20,6 +21,13 @@ const failed = (cause: KeyValueStore.KeyValueStoreError | string) =>
     message: "The KeyValueStore could not keep the identity this program has at the relay",
     cause: typeof cause === "string" ? cause : shown(cause),
   });
+
+/**
+ * What the identity at a relay is kept under: another name for each relay. It is made of the host
+ * alone, for a key in the URL may be changed for another one. It is the hash of it, since a store
+ * says the name of what it could not keep, and a secret URL is in no failure.
+ */
+export const nameAt = (url: Url): string => nameIn("walletconnect/relay", hostOf(url));
 
 export interface Identity {
   /** What a token is signed with. */

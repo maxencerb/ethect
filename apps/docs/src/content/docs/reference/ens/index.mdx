@@ -13,6 +13,7 @@ allows. The import is `@ethect/core/ens`, an entry point of its own.
 | --- | --- | --- |
 | who a person typed, by a name or an address | [`Ens.lookup(typed)`](/reference/ens/lookup/) | `Option<Ens.Account>` |
 | the address a name points to | [`Ens.address(name)`](/reference/ens/address/) | `Option<Address>` |
+| its address on Bitcoin, Solana or another coin | [`Ens.address(name, { coinType })`](/reference/ens/address/#the-address-on-bitcoin-solana-and-others) | `Option<Hex>`: the bytes |
 | the name of an address, checked to point back | [`Ens.name(address)`](/reference/ens/name/) | `Option<string>` |
 | a text record: `url`, `com.github` | [`Ens.text(name, key)`](/reference/ens/text/) | `Option<string>` |
 | the avatar, as a URL an image loads | [`Ens.avatar(name)`](/reference/ens/avatar/) | `Option<string>` |
@@ -39,7 +40,7 @@ given a resolver in the ENS app, not here.
 | [`Ens.namehash(name)`](/reference/ens/normalize/#namehash) | the hash the contracts of ENSv1 know a name by |
 | [`Ens.Error`](#failures) | what each of them fails with: a name that cannot be asked about, a resolver that misbehaves, a gateway that fails |
 | [`Ens.EACUnauthorizedAccountRoles`](/reference/ens/records/#eacunauthorizedaccountroles) | what a resolver of ENSv2 reverts with when the account may not write |
-| [`Ens.Ens`](#the-service) | the service, for a test or another naming system |
+| [`Ens.Ens`](#the-service) | the service, which `Ens.layer` gives, and `TestEns.layer` in a test |
 
 ## Read
 
@@ -183,7 +184,7 @@ const recipient = (typed: string) =>
 | `InvalidName` | an address with `.eth` after it, and the name does not lead to that address | where it leads |
 | `Gateway` | a server an offchain name sent the lookup to did not answer | which gateway, and what it did |
 | `Resolver` | a contract reverted where it may not, answered what does not decode, or asked for a lookup it may not ask for | what it did |
-| `Resolver` | what is asked for cannot be asked of a resolver: a `chainId` that is no chain id | what was given |
+| `Resolver` | what is asked for cannot be asked of a resolver: a `chainId` that is no chain id, a `coinType` that is an EVM chain's | what was given |
 | `Resolver` | the record cannot be written: the name has no resolver, or one that `Ens.records` cannot write with | which of the two, and what to do |
 
 The class is no Schema: [`Err.schema(Ens.Error)`](/reference/err/schema/) is its Schema. It is
@@ -206,7 +207,7 @@ sent:
 | --- | --- |
 | the address of the contract that asks | the URL of your node |
 | the call that contract wants answered: it holds the name, and the record asked for | your account, unless it is the address being looked up |
-| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, or a trace header |
+| what an HTTP request always carries: your IP address, and what your `HttpClient` adds to every request | a cookie, a trace header, or the address of the page that asks |
 
 The request is a `GET` of the gateway's URL with `{sender}` and `{data}` replaced, or a `POST`
 of `{ "data", "sender" }` as JSON when the URL has no `{data}`.
@@ -215,14 +216,20 @@ And it is bounded:
 
 | Bound | Value |
 | --- | --- |
-| a gateway's URL | `https`, with a domain name. An IP address, or a name with no dot, only when [`hosts`](#only-some-gateways) names it |
+| a gateway's URL | `https`, with a public domain name. An IP address, a name with no dot, or one of a private network such as `https://vault.internal`, only when [`hosts`](#only-some-gateways) names it |
 | redirects | none is followed. The message names the host it leads to |
 | requests on their way at once, for all the lookups of the layer | 16. A request that the server stopped, as Cloudflare Workers do with a visitor that is gone, counts for 10 seconds |
+| of them, those of one lookup | 4 |
 | lookups a read follows one after the other | 4 |
 | requests one lookup makes, whatever it is told to ask | 256 |
 | time a gateway has to answer, its body included | 10 seconds |
-| bytes read from gateways, all their answers of one lookup together | 10 MiB |
+| a gateway's URL, with the values in it | 64 kB |
+| bytes one lookup sends to gateways and reads from them, all together | 10 MiB |
 | time a lookup takes, from its first request | 30 seconds |
+
+A lookup that waits for one of the 16 requests loses none of its time, so a long list of names is read to
+its end. An avatar that is an NFT can take three lookups. On a server, put `Effect.timeout` around either: it
+also ends one that waits.
 
 - **The Universal Resolver batches the lookups of the resolvers it asks.** The batch is not sent
   to a batch gateway: each query is asked of its own gateway from your program, as viem does.
@@ -254,9 +261,10 @@ const Names = Ens.layer({ hosts: ["api.coinbase.com"] }).pipe(
 );
 ```
 
-Without `hosts`, a gateway is any `https` server with a domain name, and what the name resolves to
-is not checked. On a server of yours, a name can still point inside your network: name the
-`hosts`, or run the program where it cannot reach what is private.
+Without `hosts`, a gateway is any `https` server with a public domain name, on any port, and what the
+name resolves to is not checked: it can point inside your network. On a server of yours, name the
+`hosts`, or have the network refuse what the server sends to private addresses, such as `10.0.0.0/8`
+and `169.254.169.254`. A page has nothing to do.
 
 ## What your bundle holds
 
@@ -266,9 +274,9 @@ ships nothing of it. The tables of ENSIP-15 are the largest part.
 | An application that | Minified | Gzipped |
 | --- | --- | --- |
 | imports nothing from `@ethect/core/ens` | none of it | none of it |
-| already reads contracts, and adds the names | 65 kB more | 28 kB more |
+| already reads contracts, and adds the names | 62 kB more | 26 kB more |
 | of which normalisation: the tables and the algorithm | 44 kB | 20 kB |
-| does nothing but look a name up, Effect included | 305 kB | 112 kB |
+| does nothing but look a name up, Effect included | 302 kB | 110 kB |
 
 The rest is what any read of a contract ships: the ABI codec, and the reader that merges reads.
 The tables are read the first time a name needs them, not when the module loads: a name of plain
@@ -278,28 +286,22 @@ the module itself later, when somebody types a name, with
 
 ## The service
 
-`Ens.Ens` is a service with the four lookups, the resolver of a name, and whether an account may write
-to it. `Ens.layer` provides ENS. A test, or another naming system, provides its own.
+Every lookup asks `Ens.Ens`. It is opaque: a layer makes it, and a program does not write one.
+
+**In a test**, [`TestEns`](/reference/testing/test-ens/) takes the names, and asks no node:
 
 ```ts
-import { Effect, Layer, Option } from "effect";
-import { Address } from "@ethect/core";
+import { Effect } from "effect";
 import { Ens } from "@ethect/core/ens";
+import { TestEns, TestSigner } from "@ethect/core/testing";
 
-// In a test: one name, and no node.
-const Fixed = Layer.succeed(Ens.Ens)({
-  address: (name) =>
-    Effect.succeed(
-      name === "alice.eth" ? Option.some(Address.zero) : Option.none(),
-    ),
-  name: () => Effect.succeedNone,
-  text: () => Effect.succeedNone,
-  avatar: () => Effect.succeedNone,
-  resolver: () => Effect.succeedNone,
-  canWrite: () => Effect.succeed(false),
-});
+const [alice] = TestSigner.accounts;
+const Names = TestEns.layer({ "alice.eth": { address: alice } });
 
-const found = Ens.address("alice.eth").pipe(Effect.provide(Fixed));
+const found = Ens.address("alice.eth").pipe(Effect.provide(Names));
 ```
+
+**Another naming system** is a contract that answers as the Universal Resolver does. Give its address
+as the [`resolver`](/reference/ens/layer/#another-resolver) of `Ens.layer`.
 
 A name is never accepted where an address is expected: resolving one is a step you write.

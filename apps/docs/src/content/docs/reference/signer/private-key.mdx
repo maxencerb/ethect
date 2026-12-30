@@ -198,6 +198,10 @@ A key that has to be written down is a [seed phrase](/guides/keys/):
   send, or a tip above its cap, fails before the node is asked anything.
 - **It signs for the chain of the transport.** Calls for another chain fail with
   `ChainMismatch`.
+- **Name the chain when a key signs.** `mainnet.pipe(Transport.http(url))` is signed for with the id of
+  `mainnet`, and over a node of another chain nothing is signed. A [transport provided without a
+  chain](/reference/transport/chains/#chainid) is on the one its node says, and the key signs for that
+  one: what it signs can be mined there.
 - **It gives transaction hashes, never a handle.** Any node says where they stand.
 
 ## Errors

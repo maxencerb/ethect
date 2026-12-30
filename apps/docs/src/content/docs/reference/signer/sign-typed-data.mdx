@@ -75,7 +75,7 @@ The signature: `r ‖ s ‖ v`, 65 bytes, with `v` as 27 or 28.
 
 | Property | Type | Holds |
 | --- | --- | --- |
-| `domain` | `Record<string, unknown>` | what the signature is for: `name`, `version`, `chainId`, `verifyingContract`, `salt`, each optional |
+| `domain` | `Record<string, unknown>` | what the signature is for: `name`, `version`, `chainId`, `verifyingContract`, `salt`, each optional. [`TypedData.domainOf`](/reference/signer/typed-data/#domainof) reads it from the contract |
 | `types` | `Record<string, ReadonlyArray<{ name: string; type: string }>>` | the structs, each a list of fields |
 | `primaryType` | `string` | the struct that `message` is |
 | `message` | `Record<string, unknown>` | the value to sign |
@@ -109,8 +109,11 @@ after that, and a signature given there reaches nobody: see
   names the type or the field: `Order.expiry is missing`.
 - **`EIP712Domain` is built from the fields the domain has**, in the order of the standard,
   unless `types` declares it.
-- **A domain field the standard does not define is refused.** It would be left out of the
-  hash, and the signature would be for something else than what was shown.
+- **A domain field that would not be signed is refused**: one the standard does not define, or one
+  that the `EIP712Domain` of `types` leaves out. The signature would be for something else than
+  what was shown.
+- **A field of the message that `types` does not declare is not signed.** It is ignored, as other
+  libraries do. Show and check only the fields of the declared types.
 - **A field whose name has a parenthesis or a comma is refused.** It could write the type of
   something else, such as an order that sells an NFT, under names that hide it.
 - **The same key and data give the same signature.**

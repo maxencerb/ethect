@@ -10,6 +10,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import { Transport } from "../transport/service.ts";
 import { chainId as transportChainId } from "./chainId.ts";
 import { now } from "./now.ts";
+import { perTransport } from "./perTransport.ts";
 
 /** What a wait concluded of one transaction. */
 export interface Over {
@@ -50,46 +51,47 @@ interface Lookout {
   /** The hashes the node may have at a nonce, as far as it knows: of a raise, when it sent one. */
   readonly at: (nonce: number) => ReadonlyArray<Hash.Hash>;
   /** Ends when no look runs. */
-  readonly quiet: Effect.Effect<void>;
+  readonly quiet: Effect.Effect<void, never, Transport>;
   /** Gives the nonce of the transaction, when it is one of the account. */
   readonly over: (over: Over) => number | undefined;
 }
 
 /** The lookouts of each transport, by chain and account. Gone with the transport. */
-const lookouts = new WeakMap<Transport["Service"], Map<string, Lookout>>();
+const lookoutsOf = perTransport((): Map<string, Lookout> => new Map());
 
 /** Leaves the lookout of an account that sent something through the transport in context. */
 export const leave = (lookout: Lookout): Effect.Effect<void, never, Transport> =>
   Transport.useSync((transport) => {
-    const known = lookouts.get(transport) ?? new Map<string, Lookout>();
-    lookouts.set(transport, known.set(`${lookout.chainId}:${lookout.account}`, lookout));
+    lookoutsOf(transport).set(`${lookout.chainId}:${lookout.account}`, lookout);
   });
-
-/** The lookouts for the chain the transport is on now: a wallet's user may move it. */
-const here = Effect.flatMap(Transport, (transport) => {
-  const known = [...(lookouts.get(transport)?.values() ?? [])];
-  return known.length === 0
-    ? Effect.succeed(known)
-    : Effect.map(transportChainId, (chainId) => known.filter((one) => one.chainId === chainId));
-});
-
-/** Runs the look of an account beside the caller, when a signer of this transport left one. */
-export const look = (account: Address.Address): Effect.Effect<void, never, Transport> =>
-  here.pipe(
-    Effect.flatMap((known) => known.find((one) => one.account === account)?.look ?? Effect.void),
-    // the node did not say its chain: the next look asks again
-    Effect.ignore,
-    Effect.forkDetach,
-    Effect.asVoid,
-  );
 
 /**
  * The lookout of `account`, or all when nobody said who sent a transaction: its hash says whose it
- * is.
+ * is. They are those for the chain the transport is on now: a wallet's user may move it. None when
+ * the node does not say its chain: whoever asks next asks it again.
  */
-const of = (account: Address.Address | undefined) =>
-  Effect.map(here, (known) =>
-    known.filter((one) => account === undefined || account === one.account),
+const of = (
+  account: Address.Address | undefined,
+): Effect.Effect<ReadonlyArray<Lookout>, never, Transport> =>
+  Transport.use((transport) => {
+    const known = [...lookoutsOf(transport).values()];
+    if (known.length === 0) return Effect.succeed(known);
+    return transportChainId.pipe(
+      Effect.map((chainId) =>
+        known.filter(
+          (one) => one.chainId === chainId && (account === undefined || account === one.account),
+        ),
+      ),
+      Effect.orElseSucceed(() => []),
+    );
+  });
+
+/** Runs the look of an account beside the caller, when a signer of this transport left one. */
+export const look = (account: Address.Address): Effect.Effect<void, never, Transport> =>
+  of(account).pipe(
+    Effect.flatMap(([one]) => one?.look ?? Effect.void),
+    Effect.forkDetach,
+    Effect.asVoid,
   );
 
 /** What the signers of this transport know of a transaction, whether or not its sender is known. */
@@ -97,38 +99,24 @@ export const word = (
   hash: Hash.Hash,
   sent: { readonly from: Address.Address; readonly nonce: number } | undefined,
 ): Effect.Effect<Word | undefined, never, Transport> =>
-  Effect.flatMap(of(sent?.from), (known) =>
-    known.length === 0
-      ? Effect.succeed(undefined)
-      : Effect.map(now, (now) => {
-          const words = known.map((one) => one.word({ hash, nonce: sent?.nonce }, now));
-          return words.find((word) => word !== undefined);
-        }),
-  ).pipe(
-    // the node did not say its chain
-    Effect.orElseSucceed(() => undefined),
-  );
+  Effect.zipWith(of(sent?.from), now, (known, now) => {
+    const words = known.map((one) => one.word({ hash, nonce: sent?.nonce }, now));
+    return words.find((word) => word !== undefined);
+  });
 
 /** What the node may have at a nonce of an account, as the signers of this transport know it. */
 export const keptAt = (
   account: Address.Address,
   nonce: number,
 ): Effect.Effect<ReadonlyArray<Hash.Hash>, never, Transport> =>
-  of(account).pipe(
-    Effect.map((known) => known.flatMap((one) => one.at(nonce))),
-    // the node did not say its chain
-    Effect.orElseSucceed(() => []),
-  );
+  Effect.map(of(account), (known) => known.flatMap((one) => one.at(nonce)));
 
 /** Ends when no look runs for an account: what one sent has reached the node. */
 export const quiet = (
   account: Address.Address | undefined,
 ): Effect.Effect<void, never, Transport> =>
-  of(account).pipe(
-    Effect.flatMap((known) =>
-      Effect.forEach(known, (one) => one.quiet, { concurrency: "unbounded", discard: true }),
-    ),
-    Effect.ignore,
+  Effect.flatMap(of(account), (known) =>
+    Effect.forEach(known, (one) => one.quiet, { concurrency: "unbounded", discard: true }),
   );
 
 /**
@@ -139,11 +127,7 @@ export const tell = (
   over: Over,
   account: Address.Address | undefined,
 ): Effect.Effect<number | undefined, never, Transport> =>
-  of(account).pipe(
-    Effect.map((known) => {
-      const nonces = known.map((one) => one.over(over));
-      return nonces.find((nonce) => nonce !== undefined);
-    }),
-    // the node did not say its chain
-    Effect.orElseSucceed(() => undefined),
-  );
+  Effect.map(of(account), (known) => {
+    const nonces = known.map((one) => one.over(over));
+    return nonces.find((nonce) => nonce !== undefined);
+  });

@@ -4,7 +4,8 @@
  */
 import { Predicate, Result } from "effect";
 import { encodeParameters } from "../../abi/codec/parameters.ts";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { definitionOf } from "./event.ts";
 import * as Fields from "./fields.ts";
@@ -14,7 +15,7 @@ import * as Fields from "./fields.ts";
  * say.
  */
 export interface Emitted {
-  /** The hash of the signature, then one word for each indexed field. */
+  /** The hash of the signature, unless the event is anonymous, then one word for each indexed field. */
   readonly topics: ReadonlyArray<Hex.Hex>;
   /** The other fields, encoded together. */
   readonly data: Hex.Hex;
@@ -27,14 +28,14 @@ const KEPT = { _tag: "its tag is its name", log: "its log is where it comes from
 export const encode = (event: unknown, values: unknown): Result.Result<Emitted, AbiError> => {
   const definition = definitionOf(event);
   if (definition === undefined) {
-    return Result.fail(new AbiError({ message: "Not an event: an event is a class of Ev.make" }));
+    return failed("InvalidDefinition", "Not an event: an event is a class of Ev.make");
   }
   const { name, topic, indexed, data, refused } = definition;
   const names = [...indexed.names, ...data.names];
   const lost = (["_tag", "log"] as const).find((field) => names.includes(field));
   if (lost !== undefined && isInstance(event, values, names)) {
     const message = `${name}: the value of its field ${lost} is not kept: ${KEPT[lost]}. Give its fields`;
-    return Result.fail(new AbiError({ message }));
+    return failed("InvalidValue", message);
   }
   const given = Fields.valuesOf(indexed.names, values);
   return Result.mapError(
@@ -43,7 +44,10 @@ export const encode = (event: unknown, values: unknown): Result.Result<Emitted, 
         indexed.types.map((type, index) => encodeParameters([type], [given[index]])),
       );
       const body = yield* Fields.encode({ ...data, refused }, values);
-      return { topics: [topic, ...words.map(Hex.fromBytes)], data: Hex.fromBytes(body) };
+      return {
+        topics: [...(topic === undefined ? [] : [topic]), ...words.map(Hex.fromBytes)],
+        data: Hex.fromBytes(body),
+      };
     }),
     (failure) =>
       Fields.refusedBy(

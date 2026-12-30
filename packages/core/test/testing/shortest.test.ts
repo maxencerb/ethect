@@ -10,7 +10,7 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 
 it.effect("reads", () => {
   const provider = MockProvider.make([
-    MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)),
+    MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n), { at: USDC }),
   ]);
   return Effect.gen(function* () {
     assert.strictEqual(yield* Erc20(USDC).balanceOf(alice), 7n);

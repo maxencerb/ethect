@@ -15,7 +15,7 @@ const Main = Effect.gen(function* () {
   const rpc = yield* Config.Redacted("RPC_URL");
   const database = yield* Config.String("DATABASE").pipe(Config.withDefault("data/sign-in.db"));
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(3000));
-  mkdirSync(dirname(database), { recursive: true });
+  mkdirSync(dirname(database), { recursive: true, mode: 0o700 }); // for this user alone
   return HttpRouter.serve(
     Layer.merge(Api(site, mainnet.id), HttpStaticServer.layer({ root: "dist" })),
   ).pipe(

@@ -1,4 +1,6 @@
-/** New blocks, as one stream per transport that everyone who watches shares. */
+/**
+ * New blocks, as one stream per transport that everyone who watches shares, and the block of a time.
+ */
 import {
   type Cause,
   Context,
@@ -26,6 +28,8 @@ import { advance, type Chain } from "./follow.ts";
 import { byHash, fromBlock, latest } from "./heads.ts";
 import { again, Retry } from "./retry.ts";
 
+export { at } from "./at.ts";
+export { BlockNotFound as NotFound } from "./errors.ts";
 export { Retry } from "./retry.ts";
 
 /** What a watcher needs of a block: where it is, what it follows, and what its gas costs. */
@@ -64,7 +68,10 @@ const halfBlockTime = (
       ? pace.maximum
       : Duration.clamp(Duration.millis(Duration.toMillis(blockTime) / 2), pace);
   }
-  return Duration.clamp(Duration.seconds(Number(last.timestamp - before.timestamp) / 2), pace);
+  // more than one block apart where the ones in between were left out
+  const blocks = Number(last.number - before.number);
+  const seconds = Number(last.timestamp - before.timestamp) / blocks;
+  return Duration.clamp(Duration.seconds(seconds / 2), pace);
 };
 
 /**
@@ -82,21 +89,52 @@ const polled = <E, R>(
     ),
   );
 
-/** The blocks one watcher has seen, and how it is brought up to the heads that come. */
-const walking = () => {
+/**
+ * The blocks one watcher has seen, and how it is brought up to the heads that come. Those of a run
+ * are given to its watchers in the same instant: who joins has the block before the next one given.
+ */
+const walking = (run?: Run) => {
   let chain: Chain = [];
+  /** A block before the first one of the chain. It says the pace, and is no part of the chain. */
+  let before: Head | undefined;
+  const see = (
+    next: Chain,
+    fresh: ReadonlyArray<Head>,
+    reached: boolean,
+    earlier: Head | undefined,
+  ) => {
+    before = earlier;
+    chain = next;
+    if (run !== undefined) give(run, fresh);
+    return [fresh, reached ? Option.none() : Option.some(undefined)] as const;
+  };
   return {
-    seen: () => chain,
+    /** What the pace is read from. */
+    known: () => (before === undefined ? chain : [before, ...chain]),
+    /** The parent of the first block, when it was read. */
+    startsAfter: (parent: Head | undefined) => {
+      if (parent !== undefined && parent.hash === chain[0]?.parentHash) before = parent;
+    },
     /** One step at a time towards each head the node shows, until it is reached. */
     upTo: <E, R>(tips: Stream.Stream<Head | undefined, E, R>) =>
       tips.pipe(
         Stream.filter(Predicate.isNotUndefined),
         Stream.flatMap((tip) =>
           Stream.paginate(undefined, () =>
-            Effect.map(advance(chain, tip), ([next, fresh]) => {
-              chain = next;
-              const reached = fresh.length === 0 || next.at(-1)?.hash === tip.hash;
-              return [fresh, reached ? Option.none() : Option.some(undefined)] as const;
+            Effect.suspend(() => {
+              const last = chain.at(-1);
+              // nobody wants the blocks in between: nothing is asked for them, and the chain starts
+              // over at the head
+              if (run !== undefined && !wantsEvery(run) && last && tip.number > last.number)
+                return Effect.succeed(see([tip], [tip], true, last));
+              return Effect.map(advance(chain, tip), ([next, fresh]) =>
+                see(
+                  next,
+                  fresh,
+                  fresh.length === 0 || next.at(-1)?.hash === tip.hash,
+                  next[0] === chain[0] ? before : undefined,
+                ),
+              );
             }),
           ),
         ),
@@ -106,8 +144,8 @@ const walking = () => {
 
 /**
  * Every block of a transport, from the latest one on: none is skipped while the head is within
- * what is remembered, and after a reorg the new blocks are emitted from where the chain left
- * the old ones.
+ * what is remembered, and after a reorg the new blocks are given from where the chain left
+ * the old ones. While no watcher wants every block, each head is given alone.
  */
 const heads = (run: Run) =>
   Stream.unwrap(
@@ -116,17 +154,7 @@ const heads = (run: Run) =>
       const every = yield* Interval;
       /** How often a block comes, where the transport was given for a chain that says it. */
       const blockTime = chainOf(yield* Transport)?.blockTime;
-      const { seen, upTo } = walking();
-      /** The parent of the first block polled, when it was read. */
-      let parent: Head | undefined;
-      /**
-       * The blocks the pace is read from: the chain, after the parent of its first block when it is
-       * known.
-       */
-      const known = () =>
-        parent !== undefined && seen()[0]?.parentHash === parent.hash
-          ? [parent, ...seen()]
-          : seen();
+      const { known, startsAfter, upTo } = walking(run);
       const pause = Effect.suspend(() => {
         const wait = every === "auto" ? halfBlockTime(known(), blockTime) : every;
         return Effect.andThen(expected(run, wait), Effect.sleep(wait));
@@ -141,11 +169,7 @@ const heads = (run: Run) =>
         every !== "auto" || tip === undefined || blockTime !== undefined
           ? pause
           : byHash(tip.parentHash).pipe(
-              Effect.tap((head) =>
-                Effect.sync(() => {
-                  parent = head;
-                }),
-              ),
+              Effect.map(startsAfter),
               Effect.ignore,
               Effect.andThen(pause),
             );
@@ -189,13 +213,23 @@ type Watcher = Queue.Queue<Head, Error | Cause.Done>;
 
 /** One run of the stream of a transport: from its first watcher to its last. */
 interface Run {
-  readonly watchers: Set<Watcher>;
+  /** Each watcher, and whether it wants every block or the newest one alone. */
+  readonly watchers: Map<Watcher, boolean>;
   /** The last block it gave: the first one a watcher who joins is given. */
   latest: Head | undefined;
   fiber: Fiber.Fiber<void, Error> | undefined;
   /** When it is late, on the clock of `now`: it may ask nothing any more. See {@link join}. */
   due: number;
 }
+
+/** Whether one who watches wants every block. */
+const wantsEvery = (run: Run) => [...run.watchers.values()].includes(true);
+
+/** Gives blocks to all who watch. */
+const give = (run: Run, blocks: ReadonlyArray<Head>) => {
+  run.latest = blocks.at(-1) ?? run.latest;
+  for (const watcher of run.watchers.keys()) Queue.offerAllUnsafe(watcher, blocks);
+};
 
 /** The node is asked again after `wait`, or the run is late. */
 const expected = (run: Run, wait: Duration.Input) =>
@@ -218,35 +252,31 @@ const hubOf = perTransport((): { current: Run | undefined } => ({ current: undef
 const join = (
   hub: { current: Run | undefined },
   watcher: Watcher,
+  every: boolean,
   heads: (run: Run) => Stream.Stream<Head, Error>,
 ): Effect.Effect<Run> =>
   Effect.flatMap(now, (at) => {
     const running = hub.current;
     if (running !== undefined && at < running.due) {
       if (running.latest !== undefined) Queue.offerUnsafe(watcher, running.latest);
-      running.watchers.add(watcher);
+      running.watchers.set(watcher, every);
       return Effect.succeed(running);
     }
     const run: Run = {
-      watchers: new Set([watcher]),
+      watchers: new Map([[watcher, every]]),
       latest: undefined,
       fiber: undefined,
       due: at + LATE,
     };
     hub.current = run;
     return heads(run).pipe(
-      Stream.runForEachArray((given) =>
-        Effect.sync(() => {
-          run.latest = given.at(-1);
-          for (const each of run.watchers) Queue.offerAllUnsafe(each, given);
-        }),
-      ),
+      Stream.runDrain,
       // A run that fails ends with the watchers it has: the next one starts another, and does
       // not inherit the failure.
       Effect.onExit((exit) =>
         Effect.sync(() => {
           if (hub.current === run) hub.current = undefined;
-          for (const each of run.watchers) {
+          for (const each of run.watchers.keys()) {
             if (Exit.isSuccess(exit)) Queue.endUnsafe(each);
             else Queue.failCauseUnsafe(each, exit.cause);
           }
@@ -271,6 +301,25 @@ const leave = (hub: { current: Run | undefined }, run: Run, watcher: Watcher) =>
     return run.fiber === undefined ? Effect.void : Fiber.interrupt(run.fiber);
   });
 
+/** The blocks of a transport for one watcher: every one of them, or the newest each time. */
+const watching = (every: boolean) =>
+  Effect.gen(function* () {
+    const transport = yield* Transport;
+    const hub = hubOf(transport);
+    const given = (run: Run) =>
+      heads(run).pipe(
+        Stream.provideService(Transport, transport),
+        // Whoever starts it is inside a span that ends long before the stream does: its
+        // requests are spans with no parent, and not the children of a watcher that left.
+        inContext<never, never>(Context.omit(Tracer.ParentSpan)),
+      );
+    return Stream.callback<Head, Error>(
+      (watcher) =>
+        Effect.acquireRelease(join(hub, watcher, every, given), (run) => leave(hub, run, watcher)),
+      { bufferSize: WAITING, strategy: "sliding" },
+    );
+  });
+
 /**
  * The latest block at once, then every new one: pushed when the transport can, polled
  * otherwise. Shared by all who watch.
@@ -292,20 +341,7 @@ const leave = (hub: { current: Run | undefined }, run: Run, watcher: Watcher) =>
  */
 export const watch: Stream.Stream<Head, Error, Transport> = Stream.unwrap(
   Effect.gen(function* () {
-    const transport = yield* Transport;
-    const hub = hubOf(transport);
-    const given = (run: Run) =>
-      heads(run).pipe(
-        Stream.provideService(Transport, transport),
-        // Whoever starts it is inside a span that ends long before the stream does: its
-        // requests are spans with no parent, and not the children of a watcher that left.
-        inContext<never, never>(Context.omit(Tracer.ParentSpan)),
-      );
-    const shared = Stream.callback<Head, Error>(
-      (watcher) =>
-        Effect.acquireRelease(join(hub, watcher, given), (run) => leave(hub, run, watcher)),
-      { bufferSize: WAITING, strategy: "sliding" },
-    );
+    const shared = yield* watching(true);
     // One that goes on after a failure joins the next run, which starts at the latest block: it
     // walks there from the last block it gave.
     return (yield* Retry) === undefined ? shared : again(walking().upTo(shared));
@@ -319,6 +355,8 @@ const away = { first: Duration.seconds(1), most: Duration.seconds(30) };
  * Runs an effect at the latest block, then at each new one, and gives what each run ended with.
  *
  * - One run at a time. The blocks that come meanwhile are skipped, but for the newest.
+ * - A transport that is polled is asked for its latest block alone: several blocks that came
+ *   between two polls are one, the newest. It is the poller of `watch`, when a program has both.
  * - It never fails. A run that fails is a `Result` failure, and the next block runs again. A
  *   defect of a run, or its interruption, ends the stream.
  * - So is a node that does not give its blocks: it is asked again after 1 s, then after twice as
@@ -327,7 +365,7 @@ const away = { first: Duration.seconds(1), most: Duration.seconds(30) };
  *
  * {@link Retry} says nothing of it: the pauses are its own, so that each failure is given.
  *
- * It is `watch`, a sliding buffer of one block, and `Effect.result` around the run.
+ * It is a watcher of the newest block, a sliding buffer of one, and `Effect.result` around the run.
  */
 export const refresh = <A, E, R>(
   run: (head: Head) => Effect.Effect<A, E, R>,
@@ -339,8 +377,7 @@ export const refresh = <A, E, R>(
       pause = Duration.min(Duration.times(pause, 2), away.most);
       return Effect.sleep(now);
     });
-    return watch.pipe(
-      Stream.provideService(Retry, undefined),
+    return Stream.unwrap(watching(false)).pipe(
       Stream.buffer({ capacity: 1, strategy: "sliding" }),
       Stream.mapEffect((head) => {
         pause = away.first;

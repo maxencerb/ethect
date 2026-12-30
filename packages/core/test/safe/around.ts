@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { Hash } from "../../src/index.ts";
-import { FAILURE, SUCCESS } from "../../src/safe/app/taken.ts";
+import { FAILURE, SUCCESS } from "../../src/safe/executions.ts";
 import type { Frame, Received } from "../../src/safe/app/frame.ts";
 
 /** Where Safe{Wallet} is, for a page that is told of no other. */

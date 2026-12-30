@@ -44,7 +44,7 @@ import * as Messages from "./messages.ts";
 import { Metadata } from "./metadata.ts";
 import { Grant } from "./namespaces.ts";
 import { noted } from "./noted.ts";
-import * as Read from "./read.ts";
+import * as Params from "./params.ts";
 import { seconds } from "./seconds.ts";
 import * as Store from "./store.ts";
 
@@ -88,6 +88,11 @@ export interface Session<A> extends Room {
 export interface Sessions<A> {
   /** Those of the store, read again: another tab may have made one, or ended one. */
   readonly all: Effect.Effect<ReadonlyArray<Session<A>>, WalletConnectError>;
+  /**
+   * The topics of those of the store, one that another version of this package wrote included: it is
+   * not of `all`, and what is kept of it is not to be forgotten.
+   */
+  readonly topics: Effect.Effect<ReadonlySet<string>, WalletConnectError>;
   /** Those of the last time the store was read, and what happened since. */
   readonly known: () => ReadonlyArray<Session<A>>;
   /** What is kept of a session, or why nothing more can be asked of it. */
@@ -295,8 +300,7 @@ export const make = <A extends Kept>(options: {
               return yield* reply(session, request, Result.fail(Messages.unordered.extend));
             }
             const latest = (yield* seconds) + Messages.SESSION_TTL;
-            // the specification has the new expiry in it, and the SDK leaves each side to count
-            const asked = Read.count(Read.fields(request.params)["expiry"]) ?? latest;
+            const { expiry: asked = latest } = Params.extend(request.params);
             // one that was applied is given again by a relay, and answered again
             yield* change(session, (now) =>
               isLate(now, "extend", order)
@@ -461,13 +465,17 @@ export const make = <A extends Kept>(options: {
         return yield* new WalletConnectError({
           reason: { _tag: "Ended" },
           message:
-            "This WalletConnect session was made under another identity at the relay, and hears nothing under this one. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
+            "This WalletConnect session was made on another relay, or under another identity at the relay, and hears nothing here. The identity is kept in the KeyValueStore given to the relay: give it the one the sessions are in. Then disconnect this session, and connect again",
         });
       }
     });
 
     return {
       all,
+      topics: Effect.map(
+        records.names,
+        (names) => new Set(names.filter((topic) => !gone.has(topic))),
+      ),
       known: listed,
       current,
       stored: ({ topic }) => records.get(topic),
