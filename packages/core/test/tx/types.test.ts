@@ -199,6 +199,47 @@ describe("types of Tx.send", () => {
     >();
   });
 
+  it("takes on a call no word that says how it is sent", () => {
+    type Options = keyof Tx.SendOnceOptions | keyof Tx.OnSigned<never, never>;
+    // each option and each field, those that come later too
+    expectTypeOf<Exclude<Options | keyof Tx.Fields, keyof Tx.Misplaced>>().toEqualTypeOf<never>();
+    // and none that a call has
+    expectTypeOf<"to" | "data" | "value">().not.toExtend<keyof Tx.Misplaced>();
+    const wrong = { from: me, to: me, value: 1n };
+    // @ts-expect-error Give it in the second argument: { from }
+    void Tx.send({ from: me, to: me, value: 1n });
+    // @ts-expect-error in a variable too
+    void Tx.send(wrong);
+    // @ts-expect-error in a list too
+    void Tx.send([pay, { from: me, to: me, value: 1n }]);
+    // @ts-expect-error a variable in a list. Beside a wider one, TypeScript forgets its other names
+    void Tx.send([wrong]);
+    // @ts-expect-error Give it in the second argument: { fields: { gas } }
+    void Tx.send({ to: me, value: 1n, gas: 21_000n });
+    // @ts-expect-error The field is `value`, in wei
+    void Tx.send({ to: me, data: "0x", amount: 1n });
+    // @ts-expect-error beside the bytes of a function
+    void Tx.send({ ...deposit, from: me });
+    // @ts-expect-error nor to submit
+    void Tx.submit(wrong);
+    // @ts-expect-error nor to plan
+    void Tx.plan(wrong);
+    // @ts-expect-error nor to prepare
+    void Tx.prepare(wrong);
+    // @ts-expect-error nor to estimate
+    void Tx.estimate(wrong);
+    // @ts-expect-error nor to simulate
+    void Tx.simulate(wrong);
+    // @ts-expect-error nor to preview
+    void Tx.preview(wrong);
+    // @ts-expect-error nor once
+    void Tx.sendOnce(wrong, { key: "salary" });
+    // @ts-expect-error nor what `Tx.prepare` gave: its nonce and its fees would be read again
+    void Effect.flatMap(Tx.prepare(pay), (prepared) => Tx.send(prepared));
+    // what else a value of yours has does no harm
+    void Tx.send({ id: 7, name: "Ada", to: me, value: 1n } as const);
+  });
+
   it("takes no call that only reads: it is an effect, and is run", () => {
     const read = Token(TOKEN).balanceOf(me);
     const write = Token(TOKEN).transfer(me, 1n);

@@ -385,3 +385,14 @@ export const lost = (maybe: Address.Address | undefined) => [
   Tx.send([{ to: me, value: 1n }, { value: 1n }]),
   Tx.send({ to: maybe, data: "0x6000" }),
 ];
+
+/** How a call is sent goes beside it, never on it. */
+export const misplaced = [
+  // @ts-expect-error Give it in the second argument: { from }
+  Tx.send({ from: me, to: me, value: 1n }),
+  // @ts-expect-error Give it in the second argument: { fields: { gas } }
+  Tx.send({ to: me, value: 1n, gas: 21_000n }),
+  // @ts-expect-error The transport says the chain: Transport.on(chain)
+  Tx.send({ to: me, value: 1n, chainId: 1 }),
+  Tx.send({ to: me, value: 1n }, { from: me, fields: { gas: 21_000n } }),
+];
