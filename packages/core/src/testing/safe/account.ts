@@ -39,6 +39,7 @@ import type * as Safe from "../../safe/Safe.ts";
 import { toJson } from "../../signer/wallet/typedData.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { pack, type Packed } from "../../tx/simulate/pack.ts";
+import { onRealClock } from "../realClock.ts";
 
 /**
  * `execute(bytes32,bytes,bool)`, and the event of calls that failed in a transaction that did not.
@@ -110,12 +111,6 @@ const minesByItself = Effect.gen(function* () {
   return (yield* ask(getAutomine())) && !(yield* ask(getMiningPaused()));
 });
 
-/** 20 milliseconds of real time, as the node counts it: a test may hold the `Clock`. */
-const pause = Effect.callback<void>((resume) => {
-  const timer = setTimeout(() => resume(Effect.void), 20);
-  return Effect.sync(() => clearTimeout(timer));
-});
-
 /** Waits for the block of a transaction, 5 seconds at least, on a node that mines by itself. */
 const mined = Effect.fnUntraced(function* (
   hash: Hash.Hash,
@@ -123,7 +118,7 @@ const mined = Effect.fnUntraced(function* (
   for (let asked = 0; asked < 250; asked++) {
     if ((yield* ask(getTransactionReceipt(hash))) !== null) return;
     if (!(yield* minesByItself)) return;
-    yield* pause;
+    yield* onRealClock(Effect.sleep("20 millis"));
   }
   return yield* Effect.fail({
     message: `The node mines by itself, and the transaction ${hash} is in no block after 5 seconds`,
