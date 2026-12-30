@@ -198,6 +198,7 @@ layer(Fork)("deposit", (it) =>
       const [alice] = yield* Eth.accounts();
       const wallet = yield* TestWallet.make({
         accounts: [alice!],
+        permitted: true, // the page was connected before: the user refuses the deposit
         approve: () => Effect.succeed(false),
       });
       const outcome = yield* deposit.pipe(Effect.provide(Signer.wallet(wallet.provider)));

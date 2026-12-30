@@ -248,7 +248,7 @@ it.live("a wallet that takes none: they pay, or nobody can, and what is missing 
     const me = accounts[2]!.address;
     const { pay, way } = yield* files("pay.ts", "reference/tx/estimate/way.ts");
     yield* paid(me, 100n * USD);
-    const { provider } = yield* TestWallet.make({ accounts: [me] });
+    const { provider } = yield* TestWallet.make({ accounts: [me], permitted: true });
     const Wallet = Signer.wallet(provider);
     const asking = way(payment, me).pipe(Effect.provide(Wallet));
 

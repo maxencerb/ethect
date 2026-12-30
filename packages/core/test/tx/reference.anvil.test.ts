@@ -298,7 +298,7 @@ anvil("reference: Tx.plan and Tx.submit", (it) => {
   it.effect("a wallet says no fee: there is nothing to bump with", () =>
     Effect.gen(function* () {
       const { me, usdc, to } = yield* addresses;
-      const wallet = yield* TestWallet.make({ accounts: [me] });
+      const wallet = yield* TestWallet.make({ accounts: [me], permitted: true });
       const pending = yield* Tx.submit({ to: usdc, data: Token.transfer(to, 1n) }).pipe(
         Effect.provide(Signer.wallet(wallet.provider)),
       );

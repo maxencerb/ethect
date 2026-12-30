@@ -77,7 +77,7 @@ anvil("Signer.wallet: one call", (it) => {
   it.effect("is sent and mined when the user approves", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider);
       const pending = yield* signer.submit({
         calls: [{ to: probe, data: data.set(7n), value: 0n }],
@@ -112,7 +112,7 @@ anvil("Signer.wallet: one call", (it) => {
 
   it.effect("is the call, with the fees of a transaction that was read and given whole", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider);
       const pending = yield* signer.submit({
         calls: [{ to: bob, data: "0x", value: 5n }],
@@ -135,7 +135,11 @@ anvil("Signer.wallet: one call", (it) => {
   it.effect("is SignerRejected when the user refuses, and nothing was sent", () =>
     Effect.gen(function* () {
       const refusing = user("eth_sendTransaction");
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: refusing.approve,
+      });
       const signer = yield* over(wallet.provider);
       yield* Chain.automine(false);
       const error = yield* Effect.flip(
@@ -155,7 +159,7 @@ anvil("Signer.wallet: one call", (it) => {
 
   it.effect("fails as a value for an account the wallet does not hold, or once it is gone", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider);
       const transfer = (from: Address.Address) =>
         Effect.flip(
@@ -180,7 +184,11 @@ anvil("Signer.wallet: several calls", (it) => {
     Effect.gen(function* () {
       const probe = yield* deploy(Probe);
       const asking = user();
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asking.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: asking.approve,
+      });
       const signer = yield* over(wallet.provider);
       yield* Chain.automine(false);
       const calls = twoCalls(probe);
@@ -235,7 +243,7 @@ anvil("Signer.wallet: several calls", (it) => {
   it.effect("say reverted, with the hash, when one of them reverts", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider);
       const calls = [
         { to: probe, data: data.set(7n), value: 0n },
@@ -259,7 +267,7 @@ anvil("Signer.wallet: several calls", (it) => {
   it.effect("say nothing sure when the transaction left the pool", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider);
       yield* Chain.automine(false);
       const pending = yield* signer.submit({
@@ -288,6 +296,7 @@ anvil("Signer.wallet: several calls", (it) => {
       const asking = user();
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         atomic: "ready",
         approve: asking.approve,
       });
@@ -310,6 +319,7 @@ anvil("Signer.wallet: several calls", (it) => {
       const declining = user("upgrade");
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         atomic: "ready",
         approve: declining.approve,
       });
@@ -328,7 +338,7 @@ anvil("Signer.wallet: several calls", (it) => {
     it.effect(`fail with TxUnsupported atomic on a wallet that is ${atomic}`, () =>
       Effect.gen(function* () {
         const probe = yield* deploy(Probe);
-        const wallet = yield* TestWallet.make({ accounts: [alice], atomic });
+        const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, atomic });
         const signer = yield* over(wallet.provider);
         yield* Chain.automine(false);
         assert.strictEqual((yield* signer.capabilities(alice, ANVIL)).atomic, "unsupported");
@@ -349,7 +359,7 @@ anvil("Signer.wallet: several calls", (it) => {
 
   it.effect("fail on a capability the wallet lacks, unless it is optional", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider);
       const sponsored = (optional: boolean) =>
         signer.submit({
@@ -368,7 +378,7 @@ anvil("Signer.wallet: several calls", (it) => {
   it.effect("give the same handle for the same id, and send once", () =>
     Effect.gen(function* () {
       const probe = yield* deploy(Probe);
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider);
       const submit = signer.submit({
         calls: twoCalls(probe),
@@ -400,7 +410,11 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
   it.effect("is brought to the chain of the transaction, then signs", () =>
     Effect.gen(function* () {
       const asking = user();
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: asking.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: asking.approve,
+      });
       const signer = yield* over(wallet.provider);
       yield* wallet.setChain(1);
       const pending = yield* signer.submit(transfer);
@@ -429,6 +443,7 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
       const asking = user();
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         chains: [ANVIL, 1],
         approve: asking.approve,
       });
@@ -450,7 +465,7 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
 
   it.effect('fails with ChainMismatch under "fail", and is not asked to switch', () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider, { onWrongChain: "fail" });
       // the user leaves for another chain
       yield* wallet.setChain(1);
@@ -472,7 +487,7 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
 
   it.effect("fails with UnknownChain when the wallet does not have that chain", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice], chains: [1] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true, chains: [1] });
       const signer = yield* over(wallet.provider);
       const error = yield* Effect.flip(signer.submit(transfer));
       assert.strictEqual(tagged(error), "SignerError UnknownChain");
@@ -487,7 +502,11 @@ anvil("Signer.wallet: a wallet on another chain", (it) => {
   it.effect("fails with SignerRejected when the user refuses to switch", () =>
     Effect.gen(function* () {
       const refusing = user("wallet_switchEthereumChain");
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: refusing.approve });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: refusing.approve,
+      });
       const signer = yield* over(wallet.provider);
       yield* wallet.setChain(1);
       yield* Chain.automine(false);
@@ -504,7 +523,7 @@ anvil("Signer.wallet: capabilities and listeners", (it) => {
     "asks capabilities once, keeps them after chainChanged, and asks again after accountsChanged",
     () =>
       Effect.gen(function* () {
-        const wallet = yield* TestWallet.make({ accounts: [alice] });
+        const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
         const signer = yield* over(wallet.provider);
         const expected: Signer.Capabilities = {
           atomic: "supported",
@@ -529,7 +548,7 @@ anvil("Signer.wallet: capabilities and listeners", (it) => {
 
   it.effect("leaves no listener on the provider once the layer's scope closes", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const events = ["accountsChanged", "message"];
       const listeners = Effect.forEach(events, wallet.listenerCount);
       const during = yield* Effect.andThen(Signer.accounts, listeners).pipe(
@@ -545,7 +564,7 @@ anvil("Signer.wallet: capabilities and listeners", (it) => {
 anvil("Signer.wallet: signing without sending", (it) => {
   it.effect("signs a message as the account's key does", () =>
     Effect.gen(function* () {
-      const wallet = yield* TestWallet.make({ accounts: [alice] });
+      const wallet = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const signer = yield* over(wallet.provider);
       const raw = Hex.fromUtf8("hello");
       assert.strictEqual(
@@ -554,6 +573,7 @@ anvil("Signer.wallet: signing without sending", (it) => {
       );
       const refusing = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         approve: user("personal_sign").approve,
       });
       const error = yield* Effect.flip((yield* over(refusing.provider)).signMessage(alice, raw));
@@ -565,7 +585,11 @@ anvil("Signer.wallet: signing without sending", (it) => {
     it.effect(`signs typed data as the account's key does: ${name}`, () =>
       Effect.gen(function* () {
         // on the chain of the node, and it knows mainnet, which most of the fixtures are for
-        const wallet = yield* TestWallet.make({ accounts: [alice], chains: [ANVIL, 1] });
+        const wallet = yield* TestWallet.make({
+          accounts: [alice],
+          permitted: true,
+          chains: [ANVIL, 1],
+        });
         const signer = yield* over(wallet.provider);
         // anvil hashes the JSON with code of its own: the same signature is the same digest
         assert.strictEqual(
@@ -581,6 +605,7 @@ anvil("Signer.wallet: signing without sending", (it) => {
       const asking = user();
       const wallet = yield* TestWallet.make({
         accounts: [alice],
+        permitted: true,
         chains: [ANVIL, 1],
         approve: asking.approve,
       });
@@ -602,7 +627,7 @@ anvil("Signer.wallet: signing without sending", (it) => {
       assert.deepStrictEqual((yield* asked(wallet)).slice(4), ["eth_signTypedData_v4"]);
 
       // a wallet that does not know the chain, and one that may not be moved
-      const elsewhere = yield* TestWallet.make({ accounts: [alice] });
+      const elsewhere = yield* TestWallet.make({ accounts: [alice], permitted: true });
       const unknown = yield* Effect.flip(
         (yield* over(elsewhere.provider)).signTypedData(alice, fixtures.permit),
       );

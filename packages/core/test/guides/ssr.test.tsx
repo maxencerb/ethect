@@ -142,9 +142,10 @@ const opened = Effect.fnUntraced(function* (
   { html, props }: { readonly html: string; readonly props: Props },
   options: { readonly cookie?: string; readonly holds?: Address.Address } = {},
 ) {
-  const wallet = yield* TestWallet.make({ accounts: [options.holds ?? alice] }).pipe(
-    Effect.provideService(Transport.Transport, FakeNode.make({ chainId: 1 }).transport),
-  );
+  const wallet = yield* TestWallet.make({
+    accounts: [options.holds ?? alice],
+    permitted: true,
+  }).pipe(Effect.provideService(Transport.Transport, FakeNode.make({ chainId: 1 }).transport));
   const page = yield* browser({
     html,
     wallets: [{ ...wallet, wallet: { ...wallet.wallet, id: "io.test" } }],

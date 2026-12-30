@@ -41,7 +41,6 @@ export const makeWith = Effect.fnUntraced(function* <R>(
   type Window = Asked & { readonly answer: Deferred.Deferred<boolean> };
   const windows = yield* SubscriptionRef.make<ReadonlyArray<Window>>([]);
   const user = (id: Id) => ({
-    permitted: false, // the page is given no account until its user connects
     approve: Effect.fnUntraced(function* (request: Pick<Asked, "method" | "params">) {
       const answer = yield* Deferred.make<boolean>();
       const window = { key: crypto.randomUUID(), wallet: names[id], ...request, answer };

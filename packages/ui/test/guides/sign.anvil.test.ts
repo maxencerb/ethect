@@ -61,7 +61,6 @@ const visit = Effect.gen(function* () {
   const wallet = yield* TestWallet.onChains({
     accounts: [alice],
     chains: [mainnet.id],
-    permitted: false,
     approve: ({ method }) => {
       asked.push(method);
       return person.says;
