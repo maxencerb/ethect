@@ -204,6 +204,32 @@ describe("Transport.measured", () => {
     }),
   );
 
+  it.effect("a method counts 64 codes apart, and the others together", () =>
+    Effect.gen(function* () {
+      const a = node(7);
+      const seen = yield* watched(
+        Effect.gen(function* () {
+          for (let code = 0; code < 100; code++) {
+            a.answers = Effect.fail(RpcError.fromWire({ code, message: "refused" }));
+            yield* Effect.flip(Eth.blockNumber());
+          }
+          // one that has its own keeps it
+          a.answers = Effect.fail(reverted);
+          yield* Effect.flip(Eth.blockNumber());
+        }).pipe(Effect.provide(Transport.layer(chain(1).pipe(a.connector, Transport.measured)))),
+      );
+      const failures = seen.metrics.filter((line) => line.startsWith("ethect_transport_failures"));
+      assert.lengthOf(failures, 65);
+      const code = (said: string, count: number) =>
+        `ethect_transport_failures ${about("eth_blockNumber", "custom", { error: "RpcError", "error.code": said })} ${count}`;
+      assert.include(failures, code("3", 2));
+      assert.include(failures, code("63", 1));
+      assert.include(failures, code("other", 36));
+      // the span says the code, whatever it is
+      assert.strictEqual(seen.spans.at(-2)?.attributes["error.code"], "99");
+    }),
+  );
+
   it.effect("counts a failure with what failed, and the code of a node's error", () =>
     Effect.gen(function* () {
       const a = node(7);

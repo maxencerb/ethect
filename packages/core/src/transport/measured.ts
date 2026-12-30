@@ -20,6 +20,12 @@ import { wrap } from "./wrap.ts";
 type Outcome = "ok" | "failure" | "interrupted";
 
 /**
+ * The codes of a node's errors that a method counts apart. A series is kept for as long as the
+ * program lives, and a node says any number: the codes past these are counted together.
+ */
+const CODES = 64;
+
+/**
  * What a request of one method is measured with: its attributes, and `requests` and `duration`
  * with them for each way it can end. A metric keeps the key of its attributes once it is made:
  * made once for each method of a transport, the key is not made again for each request.
@@ -34,6 +40,7 @@ const seriesOf = (about: Readonly<Record<string, string>>) => {
     ok: ending("ok"),
     failure: ending("failure"),
     interrupted: ending("interrupted"),
+    codes: new Set<string>(),
   };
 };
 
@@ -65,7 +72,7 @@ export const measured: Wrap = wrap({
       series = seriesOf({ "rpc.method": request.method, "chain.id": String(chain.id), transport });
       known.set(request.method, series);
     }
-    const { about } = series;
+    const { about, codes } = series;
     const ended = (started: bigint) => (exit: Exit.Exit<unknown, { readonly _tag: string }>) =>
       Effect.flatMap(Clock.currentTimeNanos, (now) => {
         const counted = (outcome: Outcome) =>
@@ -84,9 +91,12 @@ export const measured: Wrap = wrap({
             ...("code" in error ? { "error.code": String(error.code) } : {}),
           }),
         });
+        const code = failed["error.code"];
+        if (code !== undefined && codes.size < CODES) codes.add(code);
+        const other = code === undefined || codes.has(code) ? {} : { "error.code": "other" };
         return counted("failure").pipe(
           Effect.andThen(
-            Metric.update(Metric.withAttributes(failures, { ...about, ...failed }), 1),
+            Metric.update(Metric.withAttributes(failures, { ...about, ...failed, ...other }), 1),
           ),
           Effect.andThen(Effect.annotateCurrentSpan(failed)),
         );
