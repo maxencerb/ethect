@@ -49,8 +49,8 @@ export const suffix =
 const CODE = /^[ -+\--~]+$/;
 
 /**
- * Writes the suffix that says which app a transaction came from: its codes, as ERC-8021 has them
- * (schema 0). For `Call.suffix`, or for the `dataSuffix` capability of a wallet.
+ * Writes the suffix that says which app a transaction came from: its builder codes, as Base calls
+ * them (ERC-8021, schema 0). For `Call.suffix`, or for the `dataSuffix` capability of a wallet.
  */
 export const attribution = (codes: ReadonlyArray<string>): Effect.Effect<Hex.Hex, AbiError> => {
   const text = codes.join(",");

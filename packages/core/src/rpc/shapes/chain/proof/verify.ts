@@ -120,9 +120,9 @@ const invalid = (proof: Proof, stateRoot: Hash.Hash): ProofInvalid | undefined =
 };
 
 /**
- * Checks what `Eth.getProof` answered against the state root of a block you trust, and gives it
- * back. An account or a slot that does not exist is checked too: there is a proof that it is
- * absent, and a zero without one is refused.
+ * Checks the proof of a balance or of a storage slot, as `Eth.getProof` answers it, against the
+ * state root of a block you trust, and gives it back. An account or a slot that does not exist is
+ * checked too: there is a proof that it is absent, and a zero without one is refused.
  *
  * It proves what the answer says of the account and of the slots it names. `Eth.getProof` makes
  * sure that they are those that were asked for. For a proof that comes from elsewhere, compare

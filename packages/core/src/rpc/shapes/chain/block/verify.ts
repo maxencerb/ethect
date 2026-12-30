@@ -95,8 +95,8 @@ const added: ReadonlyArray<Field> = [
 ];
 
 /**
- * Checks that the fields of a header give a hash you trust, and gives the header back with those
- * fields alone. It takes a block too, and says nothing of its body.
+ * Checks the hash of a block header: hashes its fields, compares with a hash you trust, and gives
+ * the header back with those fields alone. It takes a block too, and says nothing of its body.
  *
  * With `Proof.verify` it ties a balance to a block hash: the hash gives the state root, and the
  * state root gives the balance. The `hash` that the block says of itself is not looked at.

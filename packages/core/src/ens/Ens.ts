@@ -110,7 +110,8 @@ export const lookup = (
   );
 
 /**
- * The address a name points to. `chainId` asks for its address on another EVM chain (ENSIP-11).
+ * The address a name points to: on Ethereum, on another EVM chain with `chainId` (ENSIP-11), or on
+ * Bitcoin and other chains with `coinType`.
  *
  * `coinType` asks for its address on any other chain, by the number SLIP-44 gives the coin: `0n`
  * for Bitcoin, `501n` for Solana. The answer is the bytes the name holds (ENSIP-9), unchecked.
