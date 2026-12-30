@@ -180,11 +180,13 @@ const costly = (fee: bigint, maxFee: bigint, by: keyof typeof advice): SignerErr
 const leastOf = (marks: Marks | undefined, fee: bigint): bigint =>
   marks?.({ maxFeePerGas: fee || 1n, maxPriorityFeePerGas: 0n }).maxFeePerGas ?? fee;
 
+/** What was set of the price of a unit of gas. A tip that is alone is the least that it can be. */
+const priceIn = ({ gasPrice, maxFeePerGas, maxPriorityFeePerGas }: Fees): bigint | undefined =>
+  gasPrice ?? maxFeePerGas ?? maxPriorityFeePerGas;
+
 /** What writes the mark of a key in fees that were picked. One that was `set` is never changed. */
 const marksOf = (set: Fees, cap: bigint | undefined, mark: Marks | undefined) =>
-  (set.gasPrice ?? set.maxFeePerGas ?? set.maxPriorityFeePerGas) === undefined && cap
-    ? mark
-    : undefined;
+  priceIn(set) === undefined && cap ? mark : undefined;
 
 /** The fees that were picked, with a cap and a tip that are not above `most`. */
 const lowered = <A extends Fees>(picked: A, cap: bigint, most: bigint): A => ({
@@ -196,13 +198,13 @@ const lowered = <A extends Fees>(picked: A, cap: bigint, most: bigint): A => ({
 /**
  * The fees that were picked, with the mark of a key, and under the `maxGasPrice` of a send.
  *
- * | With a `maxGasPrice`                      | The fees are                              |
- * | ----------------------------------------- | ----------------------------------------- |
+ * | With a `maxGasPrice`                      | The fees are                               |
+ * | ----------------------------------------- | ------------------------------------------ |
  * | the base fee is above it                  | none: `GasPriceTooHigh`, nothing is signed |
- * | a fee that was `set` is above it          | the same: what was set is never changed   |
- * | the suggested `gasPrice` is above it      | the same: all of a `gasPrice` is paid     |
- * | the cap that was picked is above it       | it, and a tip that is not above it        |
- * | it has no room for the mark over the base | none: `GasPriceTooHigh`                   |
+ * | a fee that was `set` is above it          | the same: what was set is never changed    |
+ * | the suggested `gasPrice` is above it      | the same: all of a `gasPrice` is paid      |
+ * | the cap that was picked is above it       | it, and a tip that is not above it         |
+ * | it has no room for the mark over the base | none: `GasPriceTooHigh`                    |
  *
  * Two payments alike under two keys would have the same fees under the same maximum, and be one
  * transaction. So a mark is never left out for one.
@@ -215,7 +217,7 @@ export const within = Effect.fnUntraced(function* <A extends Fees, E, R>(
   mark?: Marks,
 ): Effect.fn.Return<A, E | SignerError, R> {
   const { maxFeePerGas: cap } = picked;
-  const own = set.gasPrice ?? set.maxFeePerGas ?? set.maxPriorityFeePerGas;
+  const own = priceIn(set);
   const marks = marksOf(set, cap, mark);
   if (maxGasPrice !== undefined) {
     const now = (yield* base) ?? 0n;
@@ -325,9 +327,9 @@ export const fitted = Effect.fnUntraced(function* <A extends Priced, E, R>(
   const { fee, caps } = divided(over(now, true), left);
   if (caps === undefined) {
     const owned = all.reduce((sum, transaction, index) => {
-      const { gasPrice, maxFeePerGas, maxPriorityFeePerGas, maxFeePerBlobGas } = set[index]! as A;
-      const price = gasPrice ?? maxFeePerGas ?? maxPriorityFeePerGas ?? 0n;
-      return sum + transaction.gas * price + (maxFeePerBlobGas ? blobsOf(transaction) : 0n);
+      const own = set[index]! as A;
+      const blobs = own.maxFeePerBlobGas ? blobsOf(transaction) : 0n;
+      return sum + transaction.gas * (priceIn(own) ?? 0n) + blobs;
     }, 0n);
     const fits = (base: bigint, marked: boolean) =>
       divided(over(base, marked), left).caps !== undefined;
@@ -336,12 +338,11 @@ export const fitted = Effect.fnUntraced(function* <A extends Priced, E, R>(
     return yield* costly(fee + blobs, maxFee, owned > maxFee ? "own" : isMark ? "key" : "market");
   }
   return all.map((transaction, index) => {
-    const own = set[index]!;
     const { maxFeePerGas: cap } = transaction;
     const most = caps[index]!;
     // one that does not move has its own cap there
     if (!cap || cap <= most) return transaction;
     const fits = lowered(transaction, cap, most);
-    return marksOf(own, cap, mark)?.(fits, most) ?? fits;
+    return marksOf(set[index]!, cap, mark)?.(fits, most) ?? fits;
   });
 });
