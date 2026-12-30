@@ -94,5 +94,5 @@ export const installed = (
   return filters;
 };
 
-/** `eth_newFilter`, then `eth_getFilterChanges` at every interval. */
+/** `eth_newFilter`, then `eth_getFilterChanges` with each new block, or at every interval. */
 export const filter: Source = Given.source(installed);
