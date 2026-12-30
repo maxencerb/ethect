@@ -1,4 +1,4 @@
-import { Data, Effect, Layer, Schema, SchemaTransformation } from "effect";
+import { Data, DateTime, Effect, Layer, Schema, SchemaTransformation } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { Address, Amount } from "@ethect/core";
 import { Indexer } from "./Indexer.ts";
@@ -82,10 +82,11 @@ const status = Effect.gen(function* () {
   const indexer = yield* Indexer;
   const sources = yield* indexer.status;
   return yield* HttpServerResponse.json(
-    sources.map(({ chainId, address, savedBlock, headBlock, error }) => ({
+    sources.map(({ chainId, address, savedBlock, savedAt, headBlock, error }) => ({
       chainId,
       contract: address,
       savedBlock: savedBlock === undefined ? null : Number(savedBlock),
+      savedAt: savedAt === undefined ? null : DateTime.formatIso(savedAt),
       headBlock: headBlock === undefined ? null : Number(headBlock),
       error: error ?? null,
     })),
