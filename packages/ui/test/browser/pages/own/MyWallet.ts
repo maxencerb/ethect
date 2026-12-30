@@ -22,6 +22,7 @@ export const MyWallet = <M>(h: Html.H<M>) =>
                 .popup(h.div.class("panel"))
                 .children(
                   parts.panels(h, { wallets: Wallets, account: Account, networks: Networks }),
+                  parts.close(h.button),
                 ),
             ),
         ),
