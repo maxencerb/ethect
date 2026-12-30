@@ -833,7 +833,7 @@ anvil("Signer.wallet: a wallet that names the transaction of a batch", (it) => {
       yield* Chain.mined(hashes![0]!);
 
       // After a reload, with another wallet, which knows nothing of the batch.
-      const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(handle)));
+      const stored = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(handle)));
       assert.deepStrictEqual(stored, handle);
       const other = yield* TestWallet.make({ accounts: [alice] });
       const receipts = yield* Tx.wait(stored).pipe(

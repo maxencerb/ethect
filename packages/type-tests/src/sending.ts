@@ -309,10 +309,11 @@ expectType<
   Same<Extract<Effect.Error<typeof byHash>, { readonly _tag: "TransportUnknownChain" }>, never>
 >();
 
-// what was stored comes back as plain data: written as text, and read as a pending or none
+// what was stored comes back as plain data: written as text, and read as a pending or none.
+// A text that is no pending is a failure: it may have been sent
 export const written: string = Tx.toJson(transactions);
 export const stored = Tx.fromJson(localStorage.getItem("transfer"));
-expectType<Same<typeof stored, Option.Option<Tx.Pending>>>();
+expectType<Same<typeof stored, Effect.Effect<Option.Option<Tx.Pending>, Tx.Lost>>>();
 expectType<Same<Tx.Pending, Tx.Transactions | Tx.Handle>>();
 // what each transaction went out with is the fields of a submit: given back with no cast
 expectType<Same<Tx.Transactions["fields"], ReadonlyArray<Tx.Fields> | undefined>>();
@@ -337,7 +338,10 @@ expectType<
 >();
 expectType<Same<typeof Tx.cancel, typeof Tx.speedUp>>();
 // what was stored, whoever sent it: a pending of a wallet is refused as it runs
-export const button = Effect.flatMap(Effect.fromOption(stored), (pending) => Tx.cancel(pending));
+export const button = stored.pipe(
+  Effect.flatMap(Effect.fromOption),
+  Effect.flatMap((pending) => Tx.cancel(pending)),
+);
 Tx.speedUp(transactions, { limit: 200n * 10n ** 9n });
 Tx.speedUp(transactions, { fees: { maxFeePerGas: 90n, maxPriorityFeePerGas: 5n } });
 // @ts-expect-error the gas stays: only what is paid for it changes

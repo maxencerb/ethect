@@ -127,7 +127,7 @@ export const start = (to: Address.Address, value: bigint) =>
   }).pipe(Transport.on(mainnet));
 
 export const resume = Effect.gen(function* () {
-  const sent = Tx.fromJson(localStorage.getItem("deposit"));
+  const sent = yield* Tx.fromJson(localStorage.getItem("deposit"));
   if (Option.isNone(sent)) return [];
   const receipts = yield* Tx.wait(sent.value, { confirmations: 5 });
   const logs = receipts.flatMap((receipt) => receipt.logs);

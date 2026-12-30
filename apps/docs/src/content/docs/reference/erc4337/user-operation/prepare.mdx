@@ -97,7 +97,7 @@ export const confirm = (
 
 // The page opens again: the same operation, which runs once
 export const resume = Effect.gen(function* () {
-  const stored = Tx.fromJson(localStorage.getItem("deposit"));
+  const stored = yield* Tx.fromJson(localStorage.getItem("deposit"));
   if (Option.isNone(stored)) return [];
   // refused: the bundler may have the first one, and the wait says so
   yield* UserOperation.send(stored.value).pipe(

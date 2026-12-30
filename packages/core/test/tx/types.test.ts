@@ -593,10 +593,10 @@ describe("types of several sends in one Effect.all", () => {
 });
 
 describe("types of what is pending", () => {
-  it("is written as text, and read back as a pending or none", () => {
+  it("is written as text, and read back as a pending, as none, or as a failure", () => {
     expectTypeOf(Tx.toJson).toEqualTypeOf<(pending: Tx.Pending) => string>();
     expectTypeOf(Tx.fromJson).toEqualTypeOf<
-      (text: string | null | undefined) => Option.Option<Tx.Pending>
+      (text: string | null | undefined) => Effect.Effect<Option.Option<Tx.Pending>, Tx.Lost>
     >();
     // what local storage gives, and what a cookie gives
     expectTypeOf(Tx.fromJson).toBeCallableWith(null);

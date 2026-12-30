@@ -94,7 +94,7 @@ const start = (usdc: Address.Address, to: Address.Address) =>
 
 // After a reload, with the same wallet connected. None: nothing was stored.
 const resume = Effect.gen(function* () {
-  const pending = Tx.fromJson(localStorage.getItem("transfer"));
+  const pending = yield* Tx.fromJson(localStorage.getItem("transfer"));
   return Option.isSome(pending) ? yield* Tx.wait(pending.value) : [];
 });
 ```

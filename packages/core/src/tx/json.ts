@@ -14,8 +14,9 @@
  * address is written. Reading takes an address in any case: what was stored lowercase
  * before still reads.
  */
-import { Option, Schema, SchemaTransformation } from "effect";
+import { Effect, Option, Schema, SchemaTransformation } from "effect";
 import { Count, textOf } from "../internal/json.ts";
+import { quoted } from "../internal/quoted.ts";
 import { absent } from "../internal/schema.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
@@ -23,6 +24,7 @@ import * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import * as Authorization from "../rpc/shapes/chain/Authorization.ts";
+import { TxLost } from "./errors.ts";
 import type { Pending } from "./Tx.ts";
 
 /** What one transaction went out with. What its signer did not say is absent. */
@@ -98,7 +100,7 @@ const text = textOf(schema);
 /**
  * Writes a pending as text: `JSON.stringify` of what the schema encodes it to. It cannot fail. What
  * the schema refuses, such as a chain id that is no count or a negative fee, which no signer gives,
- * is written as it is, and {@link fromJson} reads none from it.
+ * is written as it is, and {@link fromJson} refuses it.
  */
 export const toJson = (pending: Pending): string => text.toJson(pending);
 
@@ -111,10 +113,28 @@ export const id = (pending: Pending): string =>
   pending._tag === "Handle" ? pending.id : (pending.hashes.at(-1) ?? "");
 
 /**
- * Reads the pending a text holds. It never fails: nothing stored, and what is no pending, are none.
+ * How much of a text that cannot be read is said: its `_tag`, or enough of a hash to find it. The text
+ * may be a secret under the wrong name, and this is far from the whole of a private key.
+ */
+const SAID = 24;
+
+/**
+ * Reads the pending that a text holds. Nothing stored is none: `null`, `undefined`, or an empty text.
+ *
+ * A text that is there and is no pending is a {@link TxLost} `Unreadable`, and never none: it was
+ * stored because something was sent. It may be a hash alone, a text that was cut, or the pending of a
+ * later version. A program that waits for what was stored, or else pays, would pay twice.
+ *
  * It reads what {@link toJson} wrote, what it wrote before addresses were checksummed, and what
  * `JSON.stringify` wrote of a pending before one held its fees. Its addresses are lowercase, read
  * in any case.
  */
-export const fromJson = (stored: string | null | undefined): Option.Option<Pending> =>
-  text.fromJson(stored);
+export const fromJson = (
+  stored: string | null | undefined,
+): Effect.Effect<Option.Option<Pending>, TxLost> => {
+  if (stored === null || stored === undefined || stored === "") return Effect.succeedNone;
+  const pending = text.fromJson(stored);
+  if (Option.isSome(pending)) return Effect.succeed(pending);
+  const reason = { _tag: "Unreadable", begins: quoted(stored, SAID) } as const;
+  return Effect.fail(new TxLost({ reason, receipts: [] }));
+};

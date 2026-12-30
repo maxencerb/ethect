@@ -296,6 +296,8 @@ const outOfTime = ({ pending, transaction, receipts }: TxLost): string => {
  * - `TimedOut`: the `timeout` was over. Giving up took nothing back. With a `pending`, wait for it
  *   again, and what `receipts` holds is in a block already. Without one, the prompt of the wallet is
  *   still open, and may be approved later.
+ * - `Unreadable`: {@link fromJson} was given a text that is no pending. Something was stored there, so
+ *   something may have been sent: the text is what is wrong.
  *
  * It is no Schema: `Err.schema(Tx.Lost)` is its Schema, which writes the receipts as a node
  * writes them. `new` checks nothing, and never throws.
@@ -324,7 +326,12 @@ export class TxLost extends Data.TaggedError("TxLost")<{
         readonly sameCalls?: false;
       }
     | { readonly _tag: "UnknownBatch" }
-    | { readonly _tag: "TimedOut" };
+    | { readonly _tag: "TimedOut" }
+    | {
+        readonly _tag: "Unreadable";
+        /** The first characters of the text, and never the whole of it: it may hold what was signed. */
+        readonly begins: string;
+      };
   /**
    * What was waited for: `Tx.wait` takes it again. For a batch the wallet did not answer about, the
    * id it was given. Absent when a hash alone was waited for, and when a wallet did not say whether
@@ -341,6 +348,9 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   override get message(): string {
     const { reason } = this;
     if (reason._tag === "TimedOut") return outOfTime(this);
+    if (reason._tag === "Unreadable") {
+      return `What was stored is no pending that can be read here. It begins with "${reason.begins}". What it was stored for may have been sent: look for it before you send again. A newer version of ethect may have written it, or it was cut, or it is a hash alone, which \`Tx.wait\` takes`;
+    }
     if (reason._tag === "Unanswered") {
       // for whoever is at the wallet, who has one thing to do. `cause` says why
       return this.pending === undefined

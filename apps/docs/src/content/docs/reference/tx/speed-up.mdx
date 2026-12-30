@@ -88,7 +88,7 @@ const store = (pending: Tx.Pending) =>
 const pressed = (press: typeof Tx.speedUp) =>
   Effect.gen(function* () {
     const stored = yield* Effect.fromOption(
-      Tx.fromJson(localStorage.getItem("payment")),
+      yield* Tx.fromJson(localStorage.getItem("payment")),
     );
     return yield* Effect.tap(press(stored), store);
   }).pipe(

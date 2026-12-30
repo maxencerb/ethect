@@ -127,6 +127,7 @@ failure<Tx.Lost>(
     NonceTaken: [[{}], [{ replacedBy: other }], [{ replacedBy: other, sameCalls: false }]],
     UnknownBatch: bare,
     TimedOut: bare,
+    Unreadable: [[{ begins: "0x5e" }]],
   },
   Err.schema(Tx.Lost),
 );

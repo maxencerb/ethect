@@ -33,7 +33,7 @@ anvil("Tx.fromSigned", (it) => {
         const submitted = yield* Tx.submit(pay, { fields: pending.fields! });
         assert.deepStrictEqual(pending, submitted);
         assert.deepStrictEqual(Object.keys(pending), Object.keys(submitted));
-        assert.deepStrictEqual(Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
+        assert.deepStrictEqual(yield* Tx.fromJson(Tx.toJson(pending)), Option.some(pending));
         yield* Tx.wait(pending);
       }
     }).pipe(Effect.provide(Alice), quickly),
@@ -119,7 +119,7 @@ anvil("Tx.fromSigned", (it) => {
       yield* Chain.automine(false);
       const signed = yield* Signer.signTransaction(pay);
       yield* deliver(signed);
-      const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(Tx.fromSigned(signed))));
+      const stored = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(Tx.fromSigned(signed))));
       const faster = yield* Tx.speedUp(stored);
       const sent = yield* Eth.getTransactionByHash(faster.hashes[0]!);
       assert.deepInclude(sent, { nonce: signed.nonce, to: carol.address, value: 1n });

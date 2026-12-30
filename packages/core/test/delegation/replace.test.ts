@@ -57,7 +57,7 @@ describe("a transaction in which its account delegates", () => {
   it.effect("is sped up after a reload too", () =>
     on((node) =>
       Effect.gen(function* () {
-        const pending = Option.getOrThrow(Tx.fromJson(Tx.toJson(yield* delegates)));
+        const pending = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(yield* delegates)));
         yield* Signer.Nonces.reset(alice.address);
         yield* Tx.speedUp(pending, { fees });
         yield* send();

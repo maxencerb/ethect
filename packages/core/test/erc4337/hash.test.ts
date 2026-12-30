@@ -148,7 +148,7 @@ describe("UserOperation", () => {
         const on = { entryPoint, chainId: generated.chainId };
         const pending = yield* UserOperation.pending(operation, on);
         assert.strictEqual(pending.id, yield* UserOperation.hash(operation, on));
-        const stored = Option.getOrThrow(Tx.fromJson(Tx.toJson(pending)));
+        const stored = Option.getOrThrow(yield* Tx.fromJson(Tx.toJson(pending)));
         assert(stored._tag === "Handle");
         const held = Option.getOrThrow(yield* heldIn(stored));
         // and what no hash holds is as it was, an `r` and an `s` without the zeros in front
