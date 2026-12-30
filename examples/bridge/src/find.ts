@@ -6,7 +6,7 @@ import { symbolOn } from "./bridge.ts";
 import { ethereum, l2 } from "./chains.ts";
 import { inWords } from "./errors.ts";
 import { ETH, show, TOKENS } from "./tokens.ts";
-import { all, hashOf, keep, newId, type Transfer } from "./transfers.ts";
+import { all, hashOf, keep, newId, remove } from "./transfers.ts";
 
 class NotFound extends Data.TaggedError("NotFound")<{ readonly message: string }> {}
 const lost = (message: string) => new NotFound({ message });
@@ -42,7 +42,7 @@ const inShort = (moved: Deposit.Moved, from: Chain.Chain) => {
 export const find = (text: string) =>
   Effect.gen(function* () {
     const hash = yield* hashFrom(text);
-    if (all().some((transfer) => hashOf(transfer) === hash)) {
+    if (all().transfers.some((transfer) => hashOf(transfer) === hash)) {
       return yield* lost("This transfer is in the list already");
     }
     const look = (chain: Chain.Chain) =>
@@ -106,14 +106,6 @@ const notFirst = ({ logs }: Receipt.Receipt) => {
   );
 };
 
-/** Gives a transfer that nobody was sure of the hash its owner found in their wallet. */
-export const complete = (transfer: Transfer, text: string) =>
-  Effect.map(hashFrom(text), (hash) => {
-    const { account, direction } = transfer;
-    const chainId = (direction === "deposit" ? ethereum : l2).id;
-    keep({
-      ...transfer,
-      first: { _tag: "Transactions", hashes: [hash], from: account, chainId },
-    });
-    return "";
-  }).pipe(Effect.catch(({ message }) => Effect.succeed(message)));
+/** Finds what an entry of the list stands for, and puts it in its place. */
+export const replace = (id: string, text: string) =>
+  Effect.tap(find(text), (problem) => Effect.sync(() => problem === "" && remove(id)));

@@ -1,4 +1,4 @@
-import { Result } from "effect";
+import { Effect, Result } from "effect";
 import { useState } from "react";
 import { type Address, Amount } from "@ethect/core";
 import { start } from "./activity.ts";
@@ -34,7 +34,7 @@ export function VaultCard({ vault, apy, account, position, busy }: Props) {
   const amount = Result.getOrElse(Amount.parseResult(typed, decimals), () => 0n);
   const most = action === "deposit" ? position?.wallet : position?.deposited;
   const problem =
-    typed === ""
+    typed === "" || busy
       ? undefined
       : amount === 0n
         ? `This is not an amount of ${symbol}`
@@ -45,11 +45,11 @@ export function VaultCard({ vault, apy, account, position, busy }: Props) {
   const submit = () => {
     if (!account || !position || amount === 0n) return;
     start(account, (tell) =>
-      action === "deposit"
+      (action === "deposit"
         ? deposit(vault, amount, account, tell)
-        : withdraw(vault, isMax ? "everything" : amount, position, account, tell),
+        : withdraw(vault, isMax ? "everything" : amount, position, account, tell)
+      ).pipe(Effect.tap(() => Effect.sync(() => setTyped((now) => (now === typed ? "" : now))))),
     );
-    type("");
   };
 
   return (

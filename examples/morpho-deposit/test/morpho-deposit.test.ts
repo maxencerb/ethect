@@ -14,14 +14,27 @@ const STEAKHOUSE = "Steakhouse USDC";
 const STEAKHOUSE_USDT = "Steakhouse USDT";
 
 const card = ({ page }: App, vault: string) => page.getByRole("article", { name: vault });
-const status = ({ page }: App) => page.getByRole("status");
+const status = ({ page }: App) => page.locator("main > [role=status]");
 const deposited = (app: App, vault: string) =>
   card(app, vault).locator("dl div", { hasText: "Your deposit" }).locator("dd");
 
-const connect = async (app: App, wallet: string) => {
-  await app.page.getByRole("button", { name: wallet }).click();
+/** Presses the button of the page, then a wallet in its list. */
+const choose = async (app: App, wallet: string) => {
+  await app.page.getByRole("button", { name: "Connect wallet" }).click();
+  await app.page.getByRole("dialog").getByRole("button", { name: wallet }).click();
   await app.approve();
+  await expect(app.page.getByRole("dialog")).toBeHidden(); // nothing behind it can be typed in
+};
+
+const connect = async (app: App, wallet: string) => {
+  await choose(app, wallet);
   await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
+};
+
+/** The button says the account once somebody is connected. */
+const disconnect = async ({ page }: App) => {
+  await page.getByRole("button", { name: /^0x/ }).click();
+  await page.getByRole("button", { name: "Disconnect" }).click();
 };
 
 const submit = async (app: App, action: "Deposit" | "Withdraw", vault: string, amount: string) => {
@@ -107,9 +120,58 @@ describe.concurrent("morpho-deposit", () => {
       await expect(deposited(app, STEAKHOUSE)).toHaveText(/^(99\.99|100) USDC$/);
     });
   }
+
+  test("says that a transaction is kept that it cannot read, and forgets it when told", async ({
+    app,
+  }) => {
+    await connect(app, "Batching Wallet");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await expect(app.page.locator("dialog[data-wallet]")).toBeVisible();
+    // A text that was cut. That of a later version of the page is not read either.
+    await app.page.evaluate(() => {
+      const [[key, text]] = Object.entries(localStorage) as [[string, string]];
+      localStorage.setItem(key, text.slice(0, -5));
+    });
+    await app.page.reload();
+    await app.reject(); // the window of the wallet is still there, and nobody hears its answer
+    await expect(status(app)).toContainText("kept here that this page cannot read");
+    await card(app, STEAKHOUSE).getByLabel("Amount").fill("100");
+    const button = card(app, STEAKHOUSE).getByRole("button", { name: "Deposit USDC" });
+    await expect(button).toBeDisabled();
+    await app.page.getByRole("button", { name: "It is not: start again" }).click();
+    await expect(button).toBeEnabled();
+    expect(await app.page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+  });
 });
 
 describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () => {
+  test("asks for no signature when the browser keeps nothing", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await app.page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("full", "QuotaExceededError");
+      };
+    });
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await expect(status(app)).toContainText("Your browser keeps nothing for this page");
+    expect(await prompts(app, "batching")).toEqual([]);
+  });
+
+  test("keeps the amount when the user refuses, and clears it once it is deposited", async ({
+    app,
+  }) => {
+    await connect(app, "Batching Wallet");
+    const amount = card(app, STEAKHOUSE).getByLabel("Amount");
+    await submit(app, "Deposit", STEAKHOUSE, "100");
+    await app.reject();
+    await expect(status(app)).toHaveText("You refused in your wallet. Nothing was moved");
+    await expect(amount).toHaveValue("100");
+    await card(app, STEAKHOUSE).getByRole("button", { name: "Deposit USDC" }).click();
+    await app.approve();
+    await expect(status(app)).toHaveText("Deposited 100 USDC in Steakhouse USDC");
+    await expect(amount).toHaveValue("");
+  });
+
   test("lists the vaults with their rate, before any wallet", async ({ app }) => {
     const vault = card(app, STEAKHOUSE);
     await expect(vault).toContainText("Total deposits");
@@ -271,9 +333,9 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
     await app.run(Anvil.setAutomine(false));
     await submit(app, "Deposit", STEAKHOUSE, "100");
     await app.approve();
-    await expect(second.getByRole("status")).toHaveText(/^Depositing 100 USDC/);
+    await expect(second.locator("main > [role=status]")).toHaveText(/^Depositing 100 USDC/);
     await app.run(Anvil.mine());
-    await expect(second.getByRole("status")).toHaveText(/^Deposited 100 USDC/);
+    await expect(second.locator("main > [role=status]")).toHaveText(/^Deposited 100 USDC/);
     await expect(status(app)).toHaveText(/^Deposited 100 USDC/);
   });
 
@@ -352,9 +414,8 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
     // The same account, in the wallet that did not take the batch.
     const [alice] = await app.run(Eth.accounts());
     await app.run(app.wallets.plain.setAccounts([alice!]));
-    await app.page.getByRole("button", { name: "Disconnect" }).click();
-    await app.page.getByRole("button", { name: "Plain Wallet" }).click();
-    await app.approve();
+    await disconnect(app);
+    await choose(app, "Plain Wallet");
     await app.faster(5);
     // A wallet that cannot say is asked for a few blocks.
     const forget = app.page.getByRole("button", { name: "It is not: start again" });
@@ -383,10 +444,10 @@ describe.runIf(process.env["NIGHT"]).concurrent("morpho-deposit, at night", () =
     await connect(app, "Plain Wallet");
     await app.page.reload();
     await expect(deposited(app, STEAKHOUSE)).toHaveText("0 USDC");
-    await app.page.getByRole("button", { name: "Disconnect" }).click();
-    await expect(app.page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await disconnect(app);
+    await expect(app.page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
     await app.page.reload();
-    await expect(app.page.getByRole("button", { name: "Plain Wallet" })).toBeVisible();
+    await expect(app.page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
   });
 
   test("shows the position of another account when the wallet changes", async ({ app }) => {

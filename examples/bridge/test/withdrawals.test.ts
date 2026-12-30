@@ -174,6 +174,36 @@ describe.runIf(process.env["NIGHT"]).concurrent("withdrawals, at night", () => {
     await expect(found).toContainText("GMT+9");
   });
 
+  test("takes no other transaction for a withdrawal that nobody is sure of", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await fill(app, ethereum.name, "ETH", "1");
+    await move(app, ethereum.name);
+    await app.approve(); // the wallet goes to the L2
+    await expect(app.page.locator("dialog[data-wallet]")).toContainText("eth_sendTransaction");
+    await app.page.reload();
+    await app.reject(); // nobody hears it
+    const { transactionHash } = await app.run(
+      as("bob", app, Tx.send({ to: app.world.accounts.bob, value: 1n })).pipe(Transport.on(l2)),
+    );
+    await card(app).getByLabel("Hash").fill(transactionHash);
+    await act(app, "Follow it");
+    await expect(card(app).getByRole("alert")).toContainText("moves nothing over the bridge");
+    await expect(card(app)).toContainText("1 ETH");
+  });
+
+  test("says that a withdrawal goes to somebody else before its fee is paid", async ({ app }) => {
+    const { bob } = app.world.accounts;
+    const { transactionHash } = await app.run(
+      as("bob", app, Tx.send(Withdrawal.ether({ to: bob, value: ETHER }))).pipe(Transport.on(l2)),
+    );
+    await forward(app, HOUR);
+    await app.page.goto(`/#${transactionHash}`);
+    await app.page.reload();
+    await connect(app, "Batching Wallet");
+    await expect(card(app).getByRole("button", { name: "Prove" })).toBeEnabled();
+    await expect(card(app)).toContainText(`It goes to ${Address.checksum(bob)}`);
+  });
+
   test("asks again for a token that did not come out", async ({ app }) => {
     const { alice } = app.world.accounts;
     const { ethereum: token, l2: remoteToken } = CBETH!.at!;
