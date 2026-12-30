@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  A <a href="https://viem.sh">viem</a> alternative built on <a href="https://effect.website">Effect</a>, with a near zero-dependency state of mind.<br>
+  An alternative to <a href="https://viem.sh">viem</a> built on <a href="https://effect.website">Effect</a>.<br>
   Contracts, calls, transactions, events and wallets, with every failure in the type.
 </p>
 
@@ -29,8 +29,8 @@ npm install @ethect/core@alpha effect
 ### Write the program
 
 It names no node and no key. A contract at an address gives its reads as effects and its writes
-as data. Two reads leave as one multicall, at one block. Two writes are one prompt on a wallet
-that batches.
+as data. These two reads can share a multicall at one block. A wallet that supports batching can
+ask once for both writes. Otherwise the approval may succeed even if the deposit fails.
 
 ```ts
 import { Effect } from "effect";
@@ -57,8 +57,7 @@ const depositAll = Effect.gen(function* () {
 
 ### Handle what can fail
 
-Nothing throws. Each failure is in the type and caught by its tag, and a tag that cannot happen
-does not compile.
+The type lists the failures you can catch by tag. `Effect.runPromise` rejects on an unhandled failure.
 
 ```ts
 const deposit = depositAll.pipe(
@@ -128,7 +127,8 @@ mainnet.pipe(Transport.http("https://eth.example"), limited, Transport.measured)
 
 ### Sign with a key
 
-The key is read from the environment as a `Redacted`: it never ends up in a log or an error.
+**Running this approves and deposits real USDC on Ethereum, up to your whole balance.**
+The key comes from the environment as a `Redacted`.
 
 ```ts
 const Key = Signer.privateKeyConfig(Config.Redacted("PRIVATE_KEY"));
@@ -137,8 +137,9 @@ const Script = Layer.merge(Mainnet, Key);
 const outcome = await deposit.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-Two calls from a key are one transaction too, once its account runs a contract you choose
-([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). The program is the same.
+To batch the calls with a key, use `Batching` in place of `Key` above. This lets your account run a
+contract you choose ([EIP-7702](https://eips.ethereum.org/EIPS/eip-7702)). Use `batch: "atomic"` on
+`Tx.send` to require one transaction.
 
 ```ts
 const Batching = Key.pipe(Delegation.batching(Delegation.simple7702));
@@ -230,7 +231,7 @@ Fourteen [apps](examples) to run on a local chain, and to copy to start your own
 - [`keeper`](examples/keeper): a bot that liquidates positions of a Morpho market
 - [`script`](examples/script): a payroll paid from the terminal, in one transaction
 
-`weth`, `pay`, `connect` and `bridge` have the wallet button of [`@ethect/ui`](packages/ui).
+`weth`, `pay`, `morpho-deposit`, `swap`, `connect` and `bridge` have the wallet button of [`@ethect/ui`](packages/ui).
 [connect.ethect.dev](https://connect.ethect.dev) is that button online, with every kind of wallet. Its source is
 in [`apps/app`](apps/app).
 
@@ -256,12 +257,12 @@ This is a [Vite+](https://viteplus.dev) monorepo on bun workspaces. The tests st
 vp install                            # install dependencies
 vp check                              # format, lint and type check
 vp run --filter './packages/*' test   # the packages' tests: anvil and recorded exchanges, never the network
-vp run test:night                     # the core's again, with all the generated cases that run at night
+vp run test:night                     # nightly tests of core and walletconnect
 vp run api                            # write what each package exports, when a change of the API is wanted
 vp run -r build                       # build every package, then the documentation site
-vp run ready                          # all of the above, then the type checkers and the documentation's gates
+vp run ready                          # code and API checks, package tests and documentation checks
 vp run examples                       # the example apps, the wallet button and the live page, in a browser
-vp run examples:night                 # the same with the tests that run at night
+vp run examples:night                 # the example tests with their nightly cases
 vp run dev                            # serve the documentation site
 ```
 
@@ -270,7 +271,7 @@ vp run dev                            # serve the documentation site
 `packages/<name>/api.d.ts` lists what a package exports, with its types. When `vp run check:api` fails, the API changed:
 run `vp run api`, read the diff, and commit it. After a conflict in one of these files, run it too.
 
-Three checks are run apart:
+You can also run these checks individually.
 
 - **Three type checkers.** After a build, `vp run typecheck:checkers` checks the package, its
   tests and the fixtures of `packages/type-tests` under TypeScript 7, `bun check` and tsrs.

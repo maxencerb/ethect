@@ -55,12 +55,12 @@ runtime.runFork(Effect.void); // a runtime starts with its first program: the ta
 In HTML, write the end tag: with `<ethect-wallet />`, the rest of the page is inside the button, and is
 not shown.
 
-It is a custom element, for HTML, React, Vue or anything else that writes tags. It draws in a shadow
-root: your CSS and its own never meet.
+The runtime registers the tag in JavaScript. Its shadow root isolates selectors.
+CSS variables on the tag still reach the button.
 
 ## Use the wallet
 
-`WalletUi.connect` gives the connection. With nobody connected, it opens the list first.
+Call `onSign` from a click. `WalletUi.connect` opens the list if nobody is connected.
 
 ```ts
 import { Signer } from "@ethect/core";
@@ -70,7 +70,7 @@ const hello = Effect.gen(function* () {
   return yield* Signer.signMessage(`Hello from ${accounts[0]}`);
 });
 
-const signature = await runtime.runPromise(hello);
+const onSign = () => runtime.runPromiseExit(hello);
 ```
 
 While the wallet waits for an answer, the button says so. On a phone it gives the link that opens the

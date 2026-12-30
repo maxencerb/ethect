@@ -10,12 +10,12 @@ does not do by itself. Then:
 - [docs/README.md](docs/README.md) lists the guides of this package, and [docs/api.md](docs/api.md) its functions;
 - the comments in `dist/**/*.d.mts` are the reference.
 
-A project id is needed, free on https://dashboard.reown.com. A person makes it: ask for it, and never invent one. It is
-in the page, so it is public, and the dashboard says which sites may use it.
+Load the Reown project id from configuration. Keep it out of source and logs. A browser receives it, so restrict
+its allowed origins at https://dashboard.reown.com. Never log the pairing URI. It contains a key.
 
 ## Show a code, then sign and send
 
-`connect` gives the text of the code at once. `approval` waits for the phone and gives a session, and
+`connect` gives the pairing URI. `approval` waits for the phone and gives a session, and
 `session.signer` is the layer that signs with it. This package draws no code: use a library such as `qrcode`.
 
 ```ts
@@ -43,7 +43,7 @@ const Phone = WalletConnect.layer({
   },
   chains: [mainnet],
 }).pipe(
-  Layer.provide(Wallets.storage), // the session is there on the next visit
+  Layer.provide(Wallets.storage), // memory only if localStorage is unavailable
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
 );
 
@@ -54,7 +54,7 @@ export const runtime = ManagedRuntime.make(
   ),
 );
 
-/** The phone of the last visit, or the one that scans the code. */
+/** After a reload, sessions can wait up to five seconds for a pending approval. */
 export const connect = (showCode: (text: string | undefined) => void) =>
   Effect.gen(function* () {
     const [last] = yield* WalletConnect.sessions;
@@ -126,13 +126,13 @@ export const AnyWallet = Connection.page({
 | `KeyValueStore` in a type error | `Layer.provide(Wallets.storage)` in a page, `KeyValueStore.layerMemory` in a test |
 | a session that stops at once | its layer was closed: keep one `ManagedRuntime` for the page |
 | `RelayError`, reason `ProjectId` | the id is wrong, or the site is not allowed on it: a person fixes it on the dashboard |
-| `NoAnswer` after five minutes | nobody scanned the code: show a new one from a click |
+| `NoAnswer` after five minutes | no approval arrived in time. Show a new code on a click |
 
 **Give up with `timeout`.** It is an option of `Tx.send` and of `Siwe.signIn`, and the phone is told of it. With
 `Effect.timeout`, the page gives up and the phone does not: the person may pay twice.
 
-**In a wallet, show what is signed.** `request.ask` is what an app asks, read and checked. Never answer a request that
-no person saw: `Wallet.unattended` is for a test.
+**In a wallet, show what is signed.** Read `request.ask` and require approval for interactive requests.
+Keep `Wallet.unattended` for tests.
 
 ## The map
 

@@ -27,19 +27,19 @@ a write is data, and a program is a description. Its type says what it returns, 
 fail, and what it needs: a node and its reader, and someone who signs. Which node and which
 signer is decided where the program runs.
 
-- **Errors are values.** No effect throws. The custom error of a contract is a typed failure
+- **Errors are values.** A contract can report a custom error as a typed failure
   caught by its tag, and the compiler knows which failures you have not handled.
 - **Tokens and vaults, with no ABI to write.** `Erc20`, `Erc721`, `Erc1155`, `Erc6909` and
   `Erc4626` are built in, and `Erc20` reads the symbol MKR answers in 32 bytes as it reads USDC's string. Any
   other contract comes from its signatures, or from the ABI you already have.
-- **Reads merge by themselves.** Reads issued together leave as one multicall, at one block.
+- **Reads merge by themselves.** Compatible reads issued together can share a multicall at one block.
 - **One line sends, with a key or with a wallet.** `Tx.send` signs, sends and waits. Several
-  calls are one prompt on a wallet that batches, and one transaction from a key that delegates.
+  calls can share a transaction with a wallet that batches or a key with `Delegation.batching`.
 - **Every wallet in one list.** `Wallets.all` puts the extensions of a browser, a phone
   (WalletConnect), a passkey (Coinbase) and the Safe around the page side by side. The user picks one,
   and the program is the same.
-- **A secret is never a string.** A private key is a `Redacted`, and so is a URL with a key in
-  it: neither can end up in a log or in an error.
+- **Keep secrets out of logs.** A private key is a `Redacted`. Use `Config.Redacted` for a node URL
+  that contains a key too.
 - **Two dependencies, both for cryptography.** `@noble/curves` for the secp256k1 signatures
   and `@noble/hashes` for the hashes. `effect` is its one peer dependency. Nothing else is
   installed with it.
@@ -50,12 +50,12 @@ signer is decided where the program runs.
 npm install @ethect/core@alpha effect
 ```
 
-It needs `effect` 4.2.2 or later, and it is ESM only. The library uses no Node API: what
+It needs `effect` 4.x from 4.2.2, and it is ESM only. The library uses no Node API: what
 depends on the platform comes from the layers you provide, such as `FetchHttpClient.layer`.
 
 ## A program
 
-Read a balance of USDC, and send half of it.
+Set `TO` to your recipient. Running this sends half your USDC balance on Ethereum.
 
 ```ts
 import { Config, Effect, Layer } from "effect";
@@ -84,9 +84,9 @@ const Script = Layer.merge(
 const result = await program.pipe(Effect.provide(Script), Effect.runPromise);
 ```
 
-`Effect.gen` is an `async` function, and `yield*` is its `await`. `Script` is a `Layer`: what
-the program needs to run. `Transport.layer` gives the node and the reader that puts the reads
-issued together in one multicall. `Effect.runPromise` runs it and gives a `Promise` of its result.
+`Effect.gen` builds a program from a generator. `yield*` runs each effect when the program runs.
+`Script` provides the signer, node and reader. `Effect.runPromise` resolves with the balance before
+the transfer and the block it landed in, or rejects on failure.
 
 ## What is in the box
 
@@ -103,7 +103,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | `@ethect/core/mnemonic` | `Mnemonic`: seed phrases, and ten word lists, each an import of its own                             |
 | `@ethect/core/erc4337`  | `SmartAccount`, `Bundler`, `Paymaster`, `Passkey`: smart accounts, and who pays for their gas       |
 | `@ethect/core/op-stack` | `Deposit`, `Withdrawal`, `Fee`: Base, OP Mainnet, Unichain and other chains of the OP Stack         |
-| `@ethect/core/rpc`      | 170 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
+| `@ethect/core/rpc`      | 175 JSON-RPC methods and 5 subscription kinds as typed functions, with the types they take and give |
 | `@ethect/core/safe`     | `Safe`: send from a Safe. `SafeQueue`: what waits for its owners. `SafeApp`: an app in Safe{Wallet} |
 | `@ethect/core/siwe`     | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
 | `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, |
@@ -130,8 +130,8 @@ the guides in `docs/`, and a few lines to paste so that it reads them.
 ## Status
 
 Alpha: the versions are published under the `alpha` tag of npm, and the API can still change
-from one to the next. Everything is tested against anvil, and the reads of the JSON-RPC layer
-have also been run against Geth, reth, Erigon and Nethermind.
+from one to the next. Tests use mocks and anvil. Reads of the JSON-RPC layer have also been run
+against Geth, reth, Erigon and Nethermind.
 
 It has no React package. "Why ethect" has the whole list. The wallet of a phone is a package beside
 it, [`@ethect/walletconnect`](https://www.npmjs.com/package/@ethect/walletconnect).

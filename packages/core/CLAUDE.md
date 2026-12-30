@@ -14,8 +14,8 @@ For Effect itself, read `AGENTS.md` in the `effect` package.
 
 ## Four ideas
 
-**A read is an effect.** `Erc20(token).balanceOf(owner)` asks nothing until `yield*` runs it. Reads that start
-together share one request.
+**A read is an effect.** `Erc20(token).balanceOf(owner)` asks nothing until `yield*` runs it. Compatible reads that
+start together on one chain at the same block can share a request.
 
 **A write is data.** `Erc20(token).transfer(to, amount)` is a contract, a function and its arguments. `Tx.send` signs
 it, sends it, waits for the block and gives the receipt.
@@ -23,8 +23,8 @@ it, sends it, waits for the block and gives the receipt.
 **A service is given at the edge.** A program names no node and no key. A layer gives them once, where the program
 runs: at the end of a script, in the `ManagedRuntime` of a page or a server, in a test.
 
-**A failure is a value.** No effect throws. Each failure has a `_tag` and a `message`, and the type of the program
-lists those that are left.
+**A failure is a value.** ethect lists unhandled failures in the type. Each has a `_tag` and a `message`.
+`Effect.runPromise` rejects on failure.
 
 ## Ten programs
 
@@ -96,6 +96,8 @@ export const balances = (
 ```
 
 ### 3. Send, from a script
+
+Running this sends real tokens on Ethereum.
 
 ```ts
 import { Config, Console, Effect, Layer } from "effect";
@@ -252,6 +254,7 @@ class TooMuch extends Data.TaggedError("TooMuch")<{
   readonly message: string;
 }> {}
 
+// This vault holds an asset with 18 decimals.
 export const withdraw = (at: Address.Address, assets: bigint) =>
   Effect.gen(function* () {
     const me = yield* Signer.address;
@@ -313,7 +316,7 @@ One runtime for the process. Each request runs a program on it:
 
 ```ts
 import { createServer } from "node:http";
-import { Config, Effect, Layer, ManagedRuntime } from "effect";
+import { Config, Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Address, Amount, Call, Transport } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
@@ -339,7 +342,10 @@ const balance = (text: string) =>
 
 createServer(async (request, response) => {
   const text = (request.url ?? "").replace("/balance/", "");
-  const { status, body } = await runtime.runPromise(balance(text));
+  const exit = await runtime.runPromiseExit(balance(text));
+  const { status, body } = Exit.isSuccess(exit)
+    ? exit.value
+    : { status: 500, body: { error: "Could not read the balance" } };
   response
     .writeHead(status, { "content-type": "application/json" })
     .end(JSON.stringify(body));
@@ -414,6 +420,7 @@ with a wallet, and for a real node: [testing.md](docs/guides/testing.md).
 | `Tx.send`, then a wait, then a look at `receipt.status` | `Tx.send` alone: it waited, and a revert is the failure `TxReverted` |
 | `Abi.fromJson` of an imported `.json` file | `Abi.parse([…])` with the lines you use: TypeScript widens a JSON import, and the types are lost |
 | `Chain.make` for anvil, mainnet or an L2 | `import { anvil, base } from "@ethect/core/chains"` |
+| `rpcUrls` or `blockExplorers` on a chain | `rpc: { http: [url] }` and `explorers: [{ name, url }]`. Extra fields on a spread can compile and do nothing |
 | `Transport.layer(mainnet)` | `Transport.layer(mainnet.pipe(Transport.http(url)))`: a bare chain has no node |
 | `vi.mock("@ethect/core")` | `Effect.provide(Eip1193.layer(MockProvider.make([…])))` |
 | `useAccount`, `useReadContract` | no hooks: a runtime and a stream, as in [wallet-selection.md](docs/guides/wallet-selection.md) |
@@ -455,11 +462,10 @@ A transaction cannot be taken back. These are the ways a program loses money:
 chain, in a command or in a log. The URL of a node often holds a key too: read it with `Transport.httpConfig`.
 
 **Amounts.** Units are `bigint`. Read `decimals()` from the token: USDC has 6, not 18. Never compute with `number`.
-Check a typed amount with `Amount.parse`, which refuses what the token cannot hold.
+`Amount.parse` checks the sign and precision. Check the balance and the size of the contract field separately.
 
-**Fees.** A key signs the price that its node names. Show `maxFee` of `Tx.estimate`, then hold the send to it. When it
-no longer fits, nothing is signed: `SignerError`, reason `FeeTooHigh`. A wallet shows its own price, and refuses the
-option.
+**Fees.** For a local key, show `maxFee` from `Tx.estimate`, then give it to the send. If the fees no longer fit,
+`SignerError` with reason `FeeTooHigh` stops the signature. A wallet or a Safe refuses this option.
 
 ```ts
 import { Effect } from "effect";
@@ -482,15 +488,14 @@ export const confirmed = (
 `Tx.maxGasPrice` is the most for one unit of gas. On Base and OP Mainnet, what the data costs on Ethereum is in neither:
 `Fee.estimate` of `@ethect/core/op-stack` says it.
 
-**Approvals.** Approve the amount of this call, to the contract that takes it, and not `Amount.maxUint256`. Send
-the two together, `Tx.send([approve, deposit])`: a wallet that batches does both or neither.
+**Approvals.** Approve only the amount the contract needs. Use `Tx.send([approve, deposit], { batch: "atomic" })`
+to require both or neither. Otherwise the approval can stand alone.
 
-**Sending twice.** `TxLost` and `TxPartial` say that something may have been sent. Never put a send in
-`Effect.retry`. For a payment that a crash or a second click could repeat, use `Tx.sendOnce(call, { key })`, where the
-key names the payment: [send-once.md](docs/guides/send-once.md). For a limit of time, give `Tx.send` its `timeout`:
-after an `Effect.timeout` around it, the money may still leave.
+**Sending twice.** `TxLost` and `TxPartial` say that something may have been sent. Retry a plain send only when
+`Tx.isUnsent` says it is safe. For a crash or a second click, use `Tx.sendOnce(call, { key })`, with one key per
+payment. See [send-once.md](docs/guides/send-once.md). Use the `timeout` of `Tx.send` to keep what was sent.
 
-A script keeps those keys in a folder, and a page in `Tx.Once.page`. Do not write a store yourself:
+Use `Tx.Once.page` in a page. For a script, share one runtime over the folder below.
 
 ```ts
 import { NodeServices } from "@effect/platform-node";
@@ -538,15 +543,19 @@ Every page is in [docs/README.md](docs/README.md). The usual ones:
 | translate a program from viem, wagmi or ethers | [coming-from-viem.md](docs/getting-started/coming-from-viem.md) |
 | learn the five ideas of Effect used here | [effect-essentials.md](docs/guides/effect-essentials.md) |
 | choose a node, a second one, a WebSocket | [transports.md](docs/guides/transports.md) |
+| limit requests per second or log which node answered | the variations in [transports.md](docs/guides/transports.md) |
 | read many contracts | [contracts.md](docs/guides/contracts.md) |
 | keep what was read | [caching.md](docs/guides/caching.md) |
 | read what a person typed, show an amount | [amounts.md](docs/guides/amounts.md) |
 | send, in one call or several | [transactions.md](docs/guides/transactions.md) |
 | know what a wallet, a Safe or a smart account cannot do | the table in [transactions.md](docs/guides/transactions.md) |
 | show what a send would do | [simulation.md](docs/guides/simulation.md) |
+| simulate a withdrawal a month after a deposit | `Tx.simulateBlocks` in `dist/tx/simulate/simulateBlocks.d.mts` |
 | say why a send failed | [send-errors.md](docs/guides/send-errors.md) |
+| speed up or cancel a stuck transaction | `Tx.speedUp` in `dist/tx/replace.d.mts` |
 | pay a list from one key | [nonces.md](docs/guides/nonces.md), with [send-once.md](docs/guides/send-once.md) |
 | store a key, or sign with a KMS | [keys.md](docs/guides/keys.md) |
+| sign with a cold wallet offline | `Tx.prepare` in `dist/tx/prepare.d.mts` |
 | deploy a contract | [deploy.md](docs/guides/deploy.md) |
 | read past events, follow new ones | [events.md](docs/guides/events.md) |
 | keep events in a database | [indexer.md](docs/guides/indexer.md) |
@@ -555,6 +564,7 @@ Every page is in [docs/README.md](docs/README.md). The usual ones:
 | read on the server, then in the page | [ssr.md](docs/guides/ssr.md) |
 | pay the gas of users, passkeys | [no-eth.md](docs/guides/no-eth.md), [smart-accounts.md](docs/guides/smart-accounts.md) |
 | use a Safe | [send-from-a-safe.md](docs/guides/send-from-a-safe.md) |
+| add a second passkey to an account | `SmartAccount.coinbasePasskey` in `dist/erc4337/account/coinbase.d.mts` |
 | read an ENS name | [ens-lookup.md](docs/guides/ens-lookup.md) |
 | bridge to an L2 | [bridge.md](docs/guides/bridge.md) |
 | handle errors | [errors.md](docs/guides/errors.md) |

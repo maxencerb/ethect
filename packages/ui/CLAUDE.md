@@ -120,8 +120,8 @@ export const Header = () => (
 **A press must come first.** Run `WalletUi.connect` from a click: a browser stops the window of a wallet that opens by
 itself.
 
-**A no is an answer.** `SignerRejected` says that the person closed the list or refused. Show nothing, or "Not signed",
-and do not ask again by yourself.
+**A no is an answer.** Closing the list before choosing a wallet or refusing a prompt gives `SignerRejected`.
+If the wallet is already asking, closing the list still leaves `WalletUi.connect` waiting for the answer.
 
 ## The map
 
