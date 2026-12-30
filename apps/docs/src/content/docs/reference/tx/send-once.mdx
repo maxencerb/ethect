@@ -77,6 +77,7 @@ Call it again with the same key. What it does depends on how far the last visit 
 | closed while a batch or a Safe was asked | waits for that. What it is was kept before it left |
 | closed while a smart account was asked | waits for the operation, and gives it again when the bundler has it not |
 | stopped while a key of the program signed | sends it, once |
+| of a later version, which wrote what this one cannot read | fails with a `Tx.Lost` `Unreadable`. Nothing is signed, and it stays |
 
 ### A prompt that outlives the call
 

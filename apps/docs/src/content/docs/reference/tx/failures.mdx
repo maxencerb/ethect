@@ -499,8 +499,9 @@ another hash, sped up in the wallet.
   for it again, or cancel it. Without one, the signer had not answered: a wallet may still show its
   prompt.
 - **`UnknownTransaction`, with a `nonce`:** a local key sent it. [Send it again at that nonce](#sent-again-at-its-nonce).
-- **`Unreadable`:** [`Tx.fromJson`](/reference/tx/storing/#txfromjson) was given a text that is no pending. What
-  is wrong is the text, and what it was stored for may have been sent.
+- **`Unreadable`:** [`Tx.fromJson`](/reference/tx/storing/#txfromjson) was given a text that is no pending, or
+  [`Tx.sendOnce`](/reference/tx/send-once/) found one under its key. What is wrong is the text, and what it was
+  stored for may have been sent.
 - **Anything else:** only the person who signed can tell. Ask them to look in their wallet, and
   sign again when they say so.
 
@@ -538,7 +539,7 @@ says nothing of the payment. For a list, some calls may not have left: [What is 
 | `UnknownTransaction` | [nobody has it](/reference/tx/wait/#who-keeps-a-wait-going): the node never heard of the hash, or forgot it, for two minutes and three blocks. When it refuses what a local key sends it again, `cause` is the refusal | `nonce`, when a local key sent it: [send it again there](#sent-again-at-its-nonce) |
 | `NonceTaken` | another transaction took its nonce, and it was not found, or nothing says what one of the two carries. Or a transaction of a batch lost its nonce, and the wallet names no other | `replacedBy`, when what took it was found. `sameCalls: false`, when that one does something else than the batch |
 | `TimedOut` | the `timeout` of a send, a submit, a wait or a replacement was over, and something may have left. There is no `pending` when a wallet was asked for one transaction, or a [signer of your own](/reference/signer/#a-sender-of-your-own) for anything, and had not answered | |
-| `Unreadable` | [`Tx.fromJson`](/reference/tx/storing/#txfromjson) read a text that is there and is no pending: a hash alone, a text that was cut, or one of a later version | `begins`: its first 24 characters |
+| `Unreadable` | [`Tx.fromJson`](/reference/tx/storing/#txfromjson) read a text that is there and is no pending: a hash alone, a text that was cut, or one of a later version. Or [`Tx.sendOnce`](/reference/tx/send-once/) cannot read what is under its key: nothing is signed, and `cause` says what to do | `begins`: its first 24 characters |
 | `UnknownBatch` | the wallet does not know the batch, or has no `wallet_getCallsStatus`: it is not the wallet that took it, it has forgotten it, or it says it gave up on it. Or it says that the calls reverted, and the transactions it names are successes. For a [smart account](/reference/erc4337/smart-account/signer/#behavior): the bundler has not known the operation for two minutes. [Send the same one again](/reference/erc4337/user-operation/prepare/#send) | |
 
 ```text wrap

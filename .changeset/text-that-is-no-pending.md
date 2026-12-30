@@ -10,3 +10,5 @@
 const pending = Tx.fromJson(localStorage.getItem("payment")); // before
 const pending = yield* Tx.fromJson(localStorage.getItem("payment")); // after
 ```
+
+`Tx.sendOnce` gives the same reason, `Unreadable` and no longer `Unanswered`, for what it cannot read under its key. As before, nothing is signed and the key stays.

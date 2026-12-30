@@ -103,9 +103,18 @@ describe("what another release kept", () => {
         const error = yield* Effect.flip(send);
         assert(error._tag === "TxLost");
         assert.isFalse(Tx.isUnsent(error));
+        // the text begins with the id: how it begins is said, and never all of it
+        assert.deepStrictEqual(error.reason, {
+          _tag: "Unreadable",
+          begins: `${text.slice(0, 24)}…`,
+        });
         assert.isUndefined(error.pending);
         assert.instanceOf(error.cause, Signer.Error);
         assert.include(error.cause.message, "newer version");
+        assert.include(
+          error.message,
+          `Tx.forget leaves it there. It begins with "${text.slice(0, 24)}…"`,
+        );
         yield* provide(Tx.forget(key));
         assert.strictEqual(rows.get(key), text);
         assert.strictEqual(signed(), 0);

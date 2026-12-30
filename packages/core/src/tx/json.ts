@@ -16,7 +16,6 @@
  */
 import { Effect, Option, Schema, SchemaTransformation } from "effect";
 import { Count, textOf } from "../internal/json.ts";
-import { quoted } from "../internal/quoted.ts";
 import { absent } from "../internal/schema.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
@@ -24,7 +23,8 @@ import * as Hex from "../primitives/Hex.ts";
 import * as Quantity from "../primitives/Quantity.ts";
 import * as AccessList from "../rpc/shapes/chain/AccessList.ts";
 import * as Authorization from "../rpc/shapes/chain/Authorization.ts";
-import { TxLost } from "./errors.ts";
+import type { TxLost } from "./errors.ts";
+import { unreadable } from "./unreadable.ts";
 import type { Pending } from "./Tx.ts";
 
 /** What one transaction went out with. What its signer did not say is absent. */
@@ -113,12 +113,6 @@ export const id = (pending: Pending): string =>
   pending._tag === "Handle" ? pending.id : (pending.hashes.at(-1) ?? "");
 
 /**
- * How much of a text that cannot be read is said: its `_tag`, or enough of a hash to find it. The text
- * may be a secret under the wrong name, and this is far from the whole of a private key.
- */
-const SAID = 24;
-
-/**
  * Reads the pending that a text holds. Nothing stored is none: `null` or `undefined`.
  *
  * A text that is there and is no pending is a {@link TxLost} `Unreadable`, and never none: it was
@@ -135,7 +129,5 @@ export const fromJson = (
 ): Effect.Effect<Option.Option<Pending>, TxLost> => {
   if (stored === null || stored === undefined) return Effect.succeedNone;
   const pending = text.fromJson(stored);
-  if (Option.isSome(pending)) return Effect.succeed(pending);
-  const reason = { _tag: "Unreadable", begins: quoted(stored, SAID) } as const;
-  return Effect.fail(new TxLost({ reason, receipts: [] }));
+  return Option.isSome(pending) ? Effect.succeed(pending) : Effect.fail(unreadable(stored));
 };
