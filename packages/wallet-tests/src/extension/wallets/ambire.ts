@@ -29,6 +29,11 @@ const ACCOUNT = Address.checksum(accounts[1]);
 
 const REVERTS = "Transaction cannot be sent because it will revert onchain.";
 
+/**
+ * A page of the wallet. One that is followed by a request of the app is left open: when a page of
+ * Ambire closes, what an app asks in the same instant is answered with `undefined`, and its window
+ * opens all the same.
+ */
 const opened = async ({ context, url }: Browser, path: string) => {
   const page = await context.newPage();
   await page.goto(url(`tab.html#/${path}`));
@@ -143,7 +148,6 @@ export const ambire: Extension = {
       await byTestId(page, "dashboard-hamburger-btn").click();
       await byTestId(page, "lock-extension-button").click();
       await byTestId(page, "passphrase-field").waitFor();
-      await page.close();
     },
     pick: async (index) => {
       const page = await opened(browser, "account-select");
@@ -152,7 +156,6 @@ export const ambire: Extension = {
         .first()
         .click();
       await byTestId(page, "account-select-btn").waitFor();
-      await page.close();
     },
     // It opens a window for each request, and leaves the one that shows how a transaction goes.
     answer: async (answer) => {
