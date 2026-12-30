@@ -36,10 +36,11 @@ const sendAll = (calls: ReadonlyArray<Call.Call>, suffix: Hex.Hex) =>
 ### For all an app sends
 
 A code after the calldata says which app a transaction came from (ERC-8021). On Base it is your
-Builder Code. Only a wallet knows where a smart account keeps it, so one that has the capability
-`dataSuffix` is asked to add it. For any other signer that sends an ordinary transaction,
-`Call.suffix` adds it to each call. In a smart account whose wallet
-lacks `dataSuffix`, the code does not count.
+Builder Code. In a smart account it goes after all the calls, and only what makes the operation can
+put it there. So a wallet that has the capability `dataSuffix` is asked to add it, and so is
+[`SmartAccount.signer`](/reference/erc4337/smart-account/signer/#the-code-of-your-app), which has it.
+For any other signer that sends an ordinary transaction, `Call.suffix` adds it to each call. In a
+smart account whose wallet lacks `dataSuffix`, the code does not count.
 
 ```ts
 import { Effect, Schema } from "effect";
@@ -130,10 +131,10 @@ you do not know.
 
 ## Behavior
 
-- **A smart account needs the wallet's capability.** It wraps your calls in its own calldata, and
-  a suffix counts at the end of that alone. Ask the wallet for `dataSuffix` with
-  [`Tx.capabilities`](/reference/tx/options/#capabilities). With one that
-  lacks it, the code does not count.
+- **A smart account needs the capability.** It wraps your calls in its own calldata, and
+  a suffix counts at the end of that alone. Ask for `dataSuffix` with
+  [`Tx.capabilities`](/reference/tx/options/#capabilities). `SmartAccount.signer` has it. With a
+  wallet that lacks it, the code does not count.
 - **Use the suffix or the capability, not both.** With both, the bytes are paid for twice. They
   count once.
 - **A deployment is left as it is.** What follows its code is read by its constructor. With

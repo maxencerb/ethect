@@ -33,23 +33,56 @@ gives it an account.
 | [`Passkey.pick(options?)`](#pick) | function | Asks a person who comes back which passkey is theirs. |
 | [`Passkey.browser`](#browser) | layer | The passkeys of the browser. |
 | [`Passkey.Credential`](#credential) | type, schema | What an app remembers of a passkey. |
-| [`Passkey.CreateOptions`](#create) | type | `name`, `app`, `rpId`. |
+| [`Passkey.Exists`](#a-second-device) | error | The device has one of the passkeys to exclude. |
+| [`Passkey.CreateOptions`](#create) | type | `name`, `app`, `rpId`, `exclude`. |
 | [`Passkey.PickOptions`](#pick) | type | `rpId`. |
 | [`Passkey.Passkey`](#the-service) | service | What makes passkeys and has them sign. |
 | [`Passkey.Assertion`](#the-service) | type | What a passkey gives when it signs. |
 
 ## create
 
-`Passkey.create(options)` gives an `Effect<Credential, Signer.Rejected | Signer.Error, Passkey>`.
+`Passkey.create(options)` gives an
+`Effect<Credential, Passkey.Exists | Signer.Rejected | Signer.Error, Passkey>`.
 
 | Option | Type | Is |
 | --- | --- | --- |
 | `name` | `string` | what the person sees when they pick one of their passkeys: an e-mail, a name |
 | `app` (optional) | `string` | the app, as the dialog calls it. Default: the host of the page |
 | `rpId` (optional) | `string` | the domain it is for. Default: the one of the page |
+| `exclude` (optional) | `ReadonlyArray<string \| Pick<Credential, "id">>` | the passkeys the person has for this account, or their ids. See [a second device](#a-second-device) |
 
 A passkey made with `rpId: "example.com"` signs on `app.example.com` too. It never signs on
 another domain, so choose it before your first user.
+
+### A second device
+
+A person adds a second device so that losing one does not lose the account. Tell `create` which
+passkeys the account has. A device that has one of them makes no other, and `create` fails with
+`Passkey.Exists`:
+
+```ts title="add-device.ts"
+import { Effect } from "effect";
+import { Passkey, type SmartAccount } from "@ethect/core/erc4337";
+
+export const addDevice = (
+  name: string,
+  owners: ReadonlyArray<SmartAccount.CoinbaseOwner>,
+) =>
+  Passkey.create({ name, exclude: owners }).pipe(
+    Effect.map((passkey) => ({ passkey, isNew: true as const })),
+    Effect.catchTag("PasskeyExists", () =>
+      Effect.succeed({ isNew: false as const }),
+    ),
+  );
+```
+
+- **Without it, the device makes a second one.** The person takes it for a backup, and loses both
+  with the device.
+- **A password manager is one device.** It says it has the passkey on each phone and laptop it
+  follows the person to.
+- **Give the owners as they are.** An address among them is no passkey, and changes nothing.
+- **An id that is not in base64 for URLs is a `Signer.Error`**, before the dialog opens. Its device
+  would be left out of the list.
 
 ## pick
 
@@ -159,6 +192,7 @@ An `Assertion` is what WebAuthn gives, ready for a contract:
 | Error | When |
 | --- | --- |
 | `Signer.Rejected` | the person closed the dialog, or took too long |
+| `Passkey.Exists` | the person agreed, and the device has one of the passkeys of `exclude`. Of `create` alone |
 | `Signer.Error` | there are no passkeys here, or the browser failed |
 
 ## Under the hood

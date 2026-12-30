@@ -11,6 +11,9 @@ import * as Quantity from "../../../primitives/Quantity.ts";
 import * as Transaction from "./Transaction.ts";
 import * as Withdrawal from "./Withdrawal.ts";
 
+export { BlockInvalid as Invalid } from "./block/errors.ts";
+export { type Verified, verify } from "./block/verify.ts";
+
 // A pending block has no `hash`, `nonce` or `miner` yet (geth sends `null`),
 // and by older accounts no `number` or `logsBloom` either. Each fork since
 // London added fields that earlier blocks do not have.

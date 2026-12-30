@@ -98,7 +98,7 @@ declare const locked: <A, E, R>(
   count: number,
 ) => Effect.Effect<A, E, R>;
 const shared: Signer.Nonces = {
-  use: (account, chainId, send, count = 1) => locked(`${chainId}:${account}`, send, count),
+  use: (account, chainId, count, send) => locked(`${chainId}:${account}`, send, count),
 };
 Signer.fromSign({ address: treasury, sign: kmsSign }, { nonces: shared });
 

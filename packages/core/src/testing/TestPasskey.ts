@@ -11,6 +11,7 @@ import { Effect, Layer } from "effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Bytes from "../crypto/bytes.ts";
 import type { Credential } from "../erc4337/Passkey.ts";
+import { exists, type PasskeyExists } from "../erc4337/passkey/exists.ts";
 import { Passkey } from "../erc4337/passkey/service.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { SignerError, SignerRejected } from "../signer/errors.ts";
@@ -47,11 +48,11 @@ export const layer = ({
   Layer.sync(Passkey, () => {
     const { hostname } = new URL(origin);
     /** A browser gives a page the passkeys of its domain, and of those above it. */
-    const onPage = <A>(
+    const onPage = <A, E>(
       rpId: string | undefined,
-      asked: () => Effect.Effect<A, SignerRejected>,
-    ): Effect.Effect<A, SignerRejected | SignerError> =>
-      Effect.suspend((): Effect.Effect<A, SignerRejected | SignerError> =>
+      asked: () => Effect.Effect<A, E>,
+    ): Effect.Effect<A, E | SignerError> =>
+      Effect.suspend((): Effect.Effect<A, E | SignerError> =>
         rpId === undefined ||
         rpId === hostname ||
         // a domain with no dot is nobody's own, as `com`
@@ -68,9 +69,14 @@ export const layer = ({
     const keys = new Map<string, { readonly secretKey: Uint8Array; readonly domain: string }>();
     const made: Array<Credential> = [];
     return {
-      create: ({ rpId }) =>
-        onPage(rpId, () => {
+      create: ({ rpId, exclude = [] }) =>
+        onPage(rpId, (): Effect.Effect<Credential, PasskeyExists | SignerRejected> => {
           if (!approve({ kind: "create" })) return rejected("The person of the test said no");
+          const isHere = exclude.some((one) => {
+            const kept = keys.get(typeof one === "string" ? one : one.id);
+            return kept?.domain === (rpId ?? hostname);
+          });
+          if (isHere) return Effect.fail(exists());
           const { secretKey, publicKey } = p256.keygen();
           const point = p256.Point.fromBytes(publicKey).toBytes(false);
           const id = Base64Url.encode(sha256(point).subarray(0, 16));

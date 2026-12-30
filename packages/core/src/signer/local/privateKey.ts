@@ -1,6 +1,7 @@
-import { type Config, Effect, type Layer, Predicate, Redacted, Result } from "effect";
+import { type Config, Effect, type Layer, type Redacted, Result } from "effect";
 import * as Secp256k1 from "../../crypto/Secp256k1.ts";
 import { configured, missed, placed, type Unread } from "../../internal/configured.ts";
+import { revealText } from "../../internal/secret.ts";
 import { SignerError } from "../errors.ts";
 import type { Authorizer, Digests, Sender, Signer } from "../service.ts";
 import { type OfDigests, ofDigests, sending } from "./digests.ts";
@@ -34,11 +35,7 @@ const withKey = <A>(
   key: Redacted.Redacted<string>,
   use: (bytes: Uint8Array) => Result.Result<A, unknown>,
 ): Result.Result<A, SignerError> =>
-  Result.try({ try: () => Redacted.value(key), catch: () => invalid() }).pipe(
-    // What is no text is no key, whatever its type says: reading it as one could throw.
-    Result.flatMap((text): Result.Result<Uint8Array, unknown> =>
-      Predicate.isString(text) ? Secp256k1.privateKey(text) : Result.fail(invalid()),
-    ),
+  Secp256k1.privateKey(revealText(key)).pipe(
     Result.flatMap((bytes) => {
       const used = use(bytes);
       bytes.fill(0);

@@ -232,7 +232,8 @@ describe("Signer.wallet: a status as wallets answer it", () => {
       Effect.gen(function* () {
         const beside = {
           version: other,
-          id: other,
+          // a string is an id: of another batch, it is refused below
+          id: typeof other === "string" ? handle.id : other,
           chainId: other,
           atomic: other,
           capabilities: other,
@@ -278,6 +279,79 @@ describe("Signer.wallet: a status as wallets answer it", () => {
         assert.deepStrictEqual(cause.value, answer);
         // the answer is on the failure, not in its message
         assert.notInclude(cause.message, JSON.stringify(answer));
+      }).pipe(node()),
+    );
+  }
+});
+
+/** An id as MetaMask writes one: 16 bytes in hex, the first of them zero here. */
+const HEX = "0x0afeedbeefcafe00112233445566778f";
+
+describe("Signer.wallet: an answer about another batch", () => {
+  /** Where the batch `asked` stands, for a wallet that answers with `id`. */
+  const about = (asked: string, id: unknown, status = 200, receipts = [receipt(OTHER)]) =>
+    Effect.flatMap(
+      over(wallet({ wallet_getCallsStatus: gives({ id, chainId: "0x1", status, receipts }) })),
+      (signer) => signer.status({ ...handle, id: asked }),
+    );
+
+  for (const [what, status, receipts] of [
+    ["pending", 100, []],
+    ["confirmed", 200, [receipt(OTHER)]],
+    ["confirmed, with no receipt", 200, []],
+    ["given up on", 400, []],
+    ["reverted", 500, [receipt(OTHER, "0x0")]],
+    ["reverted, with no receipt", 500, []],
+    ["at a status that EIP-5792 does not define", 700, []],
+  ] as const) {
+    it.effect(`that is ${what} says nothing of ours`, () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(about(HEX, "0xbad", status, [...receipts]));
+        assert.strictEqual(error._tag, "SignerError");
+        // no word that the batch is unknown: the wait asks again
+        assert.strictEqual(error.reason._tag, "Unknown");
+        assert.strictEqual(
+          error.message,
+          `The wallet was asked about the batch ${HEX}, and it answered about another one`,
+        );
+        assert.notInclude(JSON.stringify(error), OTHER);
+      }).pipe(node()),
+    );
+  }
+
+  for (const [asked, id] of [
+    [HEX, HEX.toUpperCase().replace("X", "x")],
+    [HEX, HEX.toUpperCase()],
+    [HEX.toUpperCase().replace("X", "x"), HEX],
+    [HEX, HEX.replace("0x0", "0x")],
+    ["0x00", "0x0"],
+    ["a-batch/1", "a-batch/1"],
+  ] as const) {
+    it.effect(`${id} is the batch ${asked}`, () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* about(asked, id), { _tag: "Included", hashes: [OTHER] });
+      }).pipe(node()),
+    );
+  }
+
+  for (const [asked, id] of [
+    ["a-batch/1", "A-batch/1"],
+    ["Transaction:0xab", "0xab"],
+    ["0x0a", "0xa0"],
+    ["0x0a", "0a"],
+  ] as const) {
+    it.effect(`${id} is not the batch ${asked}`, () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(about(asked, id));
+        assert.strictEqual(error.reason._tag, "Unknown");
+      }).pipe(node()),
+    );
+  }
+
+  for (const id of [undefined, null, "", { type: "Transaction", identifier: OTHER }]) {
+    it.effect(`${JSON.stringify(id)} names no batch: the answer is believed`, () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* about(HEX, id), { _tag: "Included", hashes: [OTHER] });
       }).pipe(node()),
     );
   }

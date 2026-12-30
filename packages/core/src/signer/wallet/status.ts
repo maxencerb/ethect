@@ -13,10 +13,14 @@
  * | it has no such method     | none: `SignerError` `UnknownBatch`                    |
  * | a handle of no wallet     | none: `SignerError` `UnknownBatch`                    |
  * | an answer not readable    | none: `SignerError` `Unknown`, with the `CodecError`  |
+ * | the id of another batch   | none: `SignerError` `Unknown`                         |
  *
  * EIP-5792 v1's `"PENDING"` and `"CONFIRMED"` are 100 and 200. An answer is
  * read as `CallsStatus.schema` reads it: what it means, whenever that is
  * unambiguous. The `CodecError` of one that is not holds it as it was sent.
+ *
+ * An answer that names another batch says nothing of this one, whatever its status: its hashes are
+ * those of other calls. One that names none is believed, since Ambire's never does as a string.
  *
  * Only the hashes are passed on: the receipts are the node's to give. A wait reads them there
  * before it says that a batch reverted.
@@ -53,6 +57,10 @@ const unknownBatch = (id: string, why: string, cause?: RpcError) =>
     message: `The wallet does not know the batch ${id}: ${why}. The batch may still be mined: only the wallet that took it can say`,
     ...(cause !== undefined && { cause }),
   });
+
+/** An id as it is compared: hex in one spelling, since a wallet may keep the bytes or the number. */
+const spelled = (id: string): string =>
+  /^0x[\da-f]*$/i.test(id) ? id.toLowerCase().replace(/^0x0+/, "0x") : id;
 
 /** The transactions of the receipts, each once: a Safe repeats its one receipt for each call. */
 const hashesOf = (
@@ -118,5 +126,13 @@ export const make =
         )
       : wallet(Wallet.getCallsStatus(handle.id)).pipe(
           Effect.mapError(noStatus(handle.id)),
-          Effect.flatMap(({ receipts, status }) => standing(handle.id, status, hashesOf(receipts))),
+          Effect.flatMap(({ id, receipts, status }) =>
+            id && spelled(id) !== spelled(handle.id)
+              ? Effect.fail(
+                  unknown(
+                    `The wallet was asked about the batch ${handle.id}, and it answered about another one`,
+                  ),
+                )
+              : standing(handle.id, status, hashesOf(receipts)),
+          ),
         );

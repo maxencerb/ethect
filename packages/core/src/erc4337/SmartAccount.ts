@@ -23,6 +23,13 @@ export {
 } from "./account/coinbase.ts";
 export type { Execution } from "../delegation/Delegation.ts";
 export { eip7702, type Eip7702Options } from "./account/eip7702.ts";
+export {
+  hashNestedMessage,
+  hashNestedTypedData,
+  nested,
+  type Nested,
+  type NestedOptions,
+} from "./account/nested.ts";
 export { signer, sponsored } from "./account/signer.ts";
 export { simple7702, simple7702Delegated, type Simple7702Options } from "./account/simple7702.ts";
 

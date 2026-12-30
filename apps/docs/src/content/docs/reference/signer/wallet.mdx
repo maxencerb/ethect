@@ -286,6 +286,7 @@ receipt has the same shape whatever sent the transaction.
 | the error 5730, or -32602: it does not know the id | none: it fails with `SignerError` `UnknownBatch`, a `TxLost` from a wait |
 | -32601, -32004 or 4200: it has no such method | the same |
 | an answer that cannot be read | none: it fails with `SignerError` `Unknown`, the `CodecError` as `cause` |
+| the id of another batch, with any status | none: it fails with `SignerError` `Unknown`. It says nothing of yours, and a wait asks again |
 
 An answer is read as [`CallsStatus`](/rpc/types/calls-status/#behavior) reads it, whenever
 what the wallet means is unambiguous: `"PENDING"` and `"CONFIRMED"` are 100 and 200, an `id`

@@ -5,7 +5,7 @@ import { Anvil, Eth } from "../../src/rpc.ts";
 import { ExceededMaxDeposit, Probe, Token } from "../contract/definitions.ts";
 import * as ProbeCode from "../fixtures/contracts/Probe.ts";
 import { basic, simple7702 } from "../fixtures/delegates.ts";
-import { anvil } from "../harness/anvil.ts";
+import { hurriedAnvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { deploy } from "../harness/deploy.ts";
@@ -38,7 +38,7 @@ const stepOf = (calls: ReadonlyArray<Call.Call<any, any, any>>): Tx.Step<any, an
   chainId: ANVIL,
 });
 
-anvil("a signer that batches", (it) => {
+hurriedAnvil("a signer that batches", (it) => {
   it.effect("sends calls as one transaction, and delegates in the first", () =>
     Effect.gen(function* () {
       const kit = yield* chain;
@@ -237,7 +237,7 @@ anvil("a signer that batches", (it) => {
   );
 });
 
-anvil("one call of the account to itself", (it) => {
+hurriedAnvil("one call of the account to itself", (it) => {
   /** A contract of one's own, with a batch function of its own that nothing here calls. */
   const probing = Effect.fnUntraced(function* () {
     const kit = yield* chain;
@@ -370,7 +370,7 @@ anvil("one call of the account to itself", (it) => {
   );
 });
 
-anvil("a batch that is refused once something was sent", (it) => {
+hurriedAnvil("a batch that is refused once something was sent", (it) => {
   it.effect("its calls go one by one, each with its own fields", () =>
     Effect.gen(function* () {
       const kit = yield* chain;
@@ -396,7 +396,7 @@ anvil("a batch that is refused once something was sent", (it) => {
   );
 });
 
-anvil("a batch that reverts", (it) => {
+hurriedAnvil("a batch that reverts", (it) => {
   const reasonOf = (error: Tx.Reverted<unknown>) => [
     error.call,
     (error.reason as { readonly _tag: string } | undefined)?._tag,
@@ -457,7 +457,7 @@ anvil("a batch that reverts", (it) => {
   );
 });
 
-anvil("what a signer that batches refuses", (it) => {
+hurriedAnvil("what a signer that batches refuses", (it) => {
   /** The refusal of a submit, and whether anything was sent for it. */
   const refusal = (
     calls: ReadonlyArray<Call.Call<any, any, any>>,
@@ -581,7 +581,7 @@ anvil("what a signer that batches refuses", (it) => {
   );
 });
 
-anvil(
+hurriedAnvil(
   "a chain without EIP-7702",
   (it) => {
     it.effect("takes the calls one by one, and no batch: whether the gas is measured or set", () =>
@@ -608,7 +608,7 @@ anvil(
   { args: ["--hardfork", "cancun"] },
 );
 
-anvil("a batch and the nonces of its account", (it) => {
+hurriedAnvil("a batch and the nonces of its account", (it) => {
   it.effect("goes out behind the transactions the account has waiting", () =>
     Effect.gen(function* () {
       const kit = yield* chain;
@@ -670,7 +670,7 @@ anvil("a batch and the nonces of its account", (it) => {
   );
 });
 
-anvil("batching, over other signers", (it) => {
+hurriedAnvil("batching, over other signers", (it) => {
   it.effect("several keys: each account delegates for itself", () =>
     Effect.gen(function* () {
       yield* deployed;
@@ -724,7 +724,7 @@ anvil("batching, over other signers", (it) => {
   );
 });
 
-anvil("a wallet beside a key", (it) => {
+hurriedAnvil("a wallet beside a key", (it) => {
   it.effect("batches as it did: only the account whose key is held runs the delegate", () =>
     Effect.gen(function* () {
       yield* deployed;
@@ -762,7 +762,7 @@ for (const [when, options] of [
   ["", {}],
   [", since Glamsterdam", glamsterdam],
 ] as const) {
-  anvil(
+  hurriedAnvil(
     `a batch behind a delegation that is on its way${when}`,
     (it) => {
       const pay = [
@@ -865,7 +865,7 @@ for (const [when, options] of [
   );
 }
 
-anvil("a contract that would ignore the batch", (it) => {
+hurriedAnvil("a contract that would ignore the batch", (it) => {
   const pay = [
     { to: carol.address, value: 1n },
     { to: carol.address, value: 2n },
@@ -968,7 +968,7 @@ anvil("a contract that would ignore the batch", (it) => {
   );
 });
 
-anvil("what a batch says of the key", (it) => {
+hurriedAnvil("what a batch says of the key", (it) => {
   it.effect("nothing, in what it gives and in its failures", () =>
     Effect.gen(function* () {
       const kit = yield* chain;
