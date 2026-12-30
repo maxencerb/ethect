@@ -33,14 +33,19 @@ const isIdle = (gasUsed: bigint, data: Hex.Hex): boolean => {
   return gasUsed === cost || gasUsed === 12_000n + 32n * BigInt(data.length - 2);
 };
 
-/** Why none of the calls of a batch ran, once it is sure. It never fails. */
+/**
+ * Why none of the calls of a batch ran, once it is sure. It never fails. The batch may be one of several
+ * transactions: a list with a deployment in it is cut in more than one.
+ */
 export const idle = Effect.fnUntraced(function* (
   pending: Transactions,
-  receipt: Receipt.Receipt | undefined,
+  receipt: Receipt.Receipt,
+  index: number,
 ) {
-  const { from, calls: [batch] = [] } = pending;
-  const nonce = nonceAt(pending, 0);
-  if (receipt === undefined || nonce === undefined || batch === undefined) return undefined;
+  const { from, hashes } = pending;
+  const batch = pending.calls?.[index];
+  const nonce = nonceAt(pending, index);
+  if (nonce === undefined || batch === undefined) return undefined;
   if (batch.to?.toLowerCase() !== from.toLowerCase()) return undefined;
   if (!isBatch(batch.data) || !isIdle(receipt.gasUsed, batch.data)) return undefined;
   const [code, next] = yield* Effect.all(
@@ -50,7 +55,8 @@ export const idle = Effect.fnUntraced(function* (
     Effect.timeout("4 seconds"),
     Effect.orElseSucceed(() => []),
   );
+  const which = hashes.length === 1 ? "" : ` of ${hashes[index]}`;
   return code === "0x" && next === nonce + 1
-    ? `None of the calls ran: ${from} had no code to run the batch with when it was mined. Another program or wallet with the same key removed it before, as a revoke does. Send the calls again through \`Delegation.batching\`: it gives the account its code again`
+    ? `None of the calls${which} ran: ${from} had no code to run the batch with when it was mined. Another program or wallet with the same key removed it before, as a revoke does. Send them again through \`Delegation.batching\`: it gives the account its code again`
     : undefined;
 });

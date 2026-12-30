@@ -8,7 +8,8 @@ import { Effect, Layer, Option } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { Address, Delegation, type Hex, RpcError, Signer, Transport, Tx } from "../../src/index.ts";
 import { Anvil, Eth } from "../../src/rpc.ts";
-import { anvil } from "../harness/anvil.ts";
+import * as Smart from "../erc4337/kit.ts";
+import { anvil, hurriedAnvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Counting from "../harness/counting.ts";
 import { glamsterdam } from "../harness/glamsterdam.ts";
@@ -22,11 +23,14 @@ const calls = paid.map((to) => ({ to, value: 1n }));
 const held = Effect.forEach(paid, (account) => Eth.getBalance(account, "latest"));
 
 /** A signer of the same key that does not batch revokes, once the batch has read the code. */
-const revokedMeanwhile = () => {
+const revokedMeanwhile = (isBatch = () => true) => {
   let looks = 0;
   return answering(
     (ask) => (method, params) =>
-      method === "eth_getCode" && params[0].toLowerCase() === alice.address && looks++ === 0
+      method === "eth_getCode" &&
+      params[0].toLowerCase() === alice.address &&
+      isBatch() &&
+      looks++ === 0
         ? Effect.tap(ask(method, params), () =>
             Delegation.revoke.pipe(
               Effect.provide(Alice, { local: true }),
@@ -153,6 +157,50 @@ anvil("what follows from a batch that ran nothing", (it) => {
       );
       assert.deepStrictEqual(looksAt(counting), []);
     }).pipe(Effect.provide(Batching), quickly),
+  );
+});
+
+hurriedAnvil("a list in several transactions, cut once its batch went out", (it) => {
+  it.effect("says that the batch ran nothing, and not that it was paid", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      yield* Delegation.set(Delegation.simple7702.address);
+      const contract = { data: "0x00" } as const;
+      let sent = 0;
+      const cut = yield* Tx.send([contract, ...calls, contract]).pipe(
+        // nobody answers after the second transaction, which has the two payments
+        answering(
+          (ask) => (method, params) =>
+            sent === 2
+              ? Smart.silence
+              : Effect.tap(ask(method as never, params), () =>
+                  Effect.sync(() => method === "eth_sendRawTransaction" && sent++),
+                ),
+        ),
+        revokedMeanwhile(() => sent === 1),
+        Effect.flip,
+      );
+      assert(cut._tag === "TxPartial");
+      assert.deepStrictEqual([cut.sent.hashes.length, cut.failedAt], [2, 3]);
+      const failed = yield* Effect.flip(Tx.wait(cut.sent));
+      assert(failed._tag === "TxReverted");
+      assert.include(failed.message, `None of the calls of ${cut.sent.hashes[1]} ran`);
+      assert.deepStrictEqual(yield* held, [0n, 0n]);
+    }).pipe(Effect.provide(Batching), quickly),
+  );
+});
+
+anvil("a batch written by hand, from an account with no code", (it) => {
+  it.effect("fails: a key that does not batch sent it, and nobody was paid", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const payments = calls.map((call) => ({ ...call, data: "0x" as const }));
+      const data = yield* Delegation.simple7702.encode(payments);
+      const failed = yield* Effect.flip(Tx.send({ to: alice.address, data }));
+      assert(failed._tag === "TxReverted");
+      assert.include(failed.message, "None of the calls ran");
+      assert.deepStrictEqual(yield* held, [0n, 0n]);
+    }).pipe(Effect.provide(Alice), quickly),
   );
 });
 

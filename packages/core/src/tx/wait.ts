@@ -97,17 +97,16 @@ const ofHashes = (
       : undefined;
     const ended = lost === undefined ? found : { ...found, lost };
     // of calls run as one, what the account gave says which reverted
-    return atomic === true
-      ? Effect.tap(
-          judged(ended, source, from, () => ({}), true),
-          (receipts) =>
-            Effect.flatMap(idle(pending, receipts[0]), (undone) =>
-              undone === undefined
-                ? Effect.void
-                : Effect.fail(reverted({ data: "0x", undone }, source, receipts)),
-            ),
-        )
-      : judged(ended, source, from, (call) => ({ call, alone: hashes.length === 1 }));
+    const callOf = (call: number) => (atomic === true ? {} : { call, alone: hashes.length === 1 });
+    return Effect.tap(judged(ended, source, from, callOf, atomic), (receipts) =>
+      Effect.forEach(receipts, (receipt, index) =>
+        Effect.flatMap(idle(pending, receipt, index), (undone) =>
+          undone === undefined
+            ? Effect.void
+            : Effect.fail(reverted({ data: "0x", undone }, source, receipts)),
+        ),
+      ),
+    );
   });
 };
 
