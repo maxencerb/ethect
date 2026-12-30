@@ -1,22 +1,26 @@
 ---
 title: Permissions
-description: The four methods about what the user lets an app do. Read, ask for and give back the permissions on methods (EIP-2255), and ask for a session key to act for the user (ERC-7715, a draft).
+description: The methods about what the user lets an app do. The permissions on methods (EIP-2255), and the permissions for another account to act for the user, such as a session key (ERC-7715, a draft).
 ---
 
-The four methods about what the user lets an app do: read, ask for and give back the
-permissions on methods (EIP-2255), and ask for a session key to act for the user (ERC-7715, a
-draft).
+The methods about what the user lets an app do: call the methods of the wallet (EIP-2255), and
+have another account act for the user, such as a session key (ERC-7715, a draft).
 
 | Method | Returns | Description |
 | --- | --- | --- |
 | [`getPermissions`](#getpermissions) | `Permission[]` | The permissions the user gave the app. |
 | [`requestPermissions`](#requestpermissions) | `Permission[]` | Asks the user for permissions, and returns the ones given. |
 | [`revokePermissions`](#revokepermissions) | `void` | Gives permissions back. |
-| [`grantPermissions`](#grantpermissions) | `PermissionGrant` | Asks the user to let a session key or account act for them. |
+| [`requestExecutionPermissions`](#requestexecutionpermissions) | `ExecutionPermission[]` | Asks the user to let another account act for them. |
+| [`getGrantedExecutionPermissions`](#getgrantedexecutionpermissions) | `ExecutionPermission[]` | The ones the user granted and has not taken back. |
+| [`getSupportedExecutionPermissions`](#getsupportedexecutionpermissions) | by type | The ones the wallet can grant. |
+| [`revokeExecutionPermission`](#revokeexecutionpermission) | `void` | Takes one back. |
+| [`grantPermissions`](#grantpermissions) | `PermissionGrant` | The first form of `requestExecutionPermissions`. |
 
 Each method returns an
 [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method). The first three
-exchange [`Permission`](/rpc/types/permission/) values, and `grantPermissions` a
+exchange [`Permission`](/rpc/types/permission/) values, the next four
+[`ExecutionPermission`](/rpc/types/execution-permission/) values, and `grantPermissions` a
 [`PermissionGrant`](/rpc/types/permission-grant/).
 
 ## getPermissions
@@ -88,9 +92,129 @@ const disconnect = Effect.gen(function* () {
   [`Wallets.revoking`](/reference/wallets/#revoking) sends it when the user disconnects, and
   ignores what comes back.
 
+## requestExecutionPermissions
+
+Asks the user to let another account act for them, within limits (ERC-7715, a draft). The user
+answers one prompt, and that account then acts without one.
+
+```ts
+import { Clock, Effect, Schema } from "effect";
+import type { Address } from "@ethect/core";
+import { ExecutionPermission, Wallet } from "@ethect/core/rpc";
+
+// The account of the app that will act: one whose key it holds.
+declare const session: Address.Address;
+
+const subscribe = Effect.gen(function* () {
+  const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+  const [granted] = yield* Wallet.requestExecutionPermissions([
+    {
+      chainId: 8453,
+      to: session,
+      permission: {
+        type: "native-token-periodic",
+        isAdjustmentAllowed: true,
+        // what MetaMask reads for this type: 0.001 ETH a day
+        data: { periodAmount: "0x38d7ea4c68000", periodDuration: 86_400 },
+      },
+      rules: [{ type: "expiry", data: { timestamp: now + 30 * 86_400 } }],
+    },
+  ]);
+  // The user may have changed the limits: read them from the answer.
+  const until = granted?.rules?.find(
+    Schema.is(ExecutionPermission.expirySchema),
+  );
+  return { granted, until: until?.data.timestamp };
+});
+```
+
+- **JSON-RPC:** `wallet_requestExecutionPermissions`
+- **Parameters:** `requests`
+  ([`ReadonlyArray<ExecutionPermission.Request>`](/rpc/types/execution-permission/)). The list is
+  the `params` of the request.
+- **Returns:** `ReadonlyArray<ExecutionPermission.ExecutionPermission>`, a permission for each one
+  asked. By the ERC, its values may be others than those asked.
+- To act, the account calls `redeemDelegations` of the `delegationManager` with the `context`
+  (ERC-7710). Before that, each of the `dependencies` has to be deployed.
+- A user who refuses is the reason `UserRejectedRequest`. MetaMask answers `MethodNotSupported`
+  for a chain or a type that it has not turned on: ask
+  [`getSupportedExecutionPermissions`](#getsupportedexecutionpermissions) first.
+
+## getGrantedExecutionPermissions
+
+Returns the permissions the user granted and has not taken back (ERC-7715, a draft).
+
+```ts
+import { Effect } from "effect";
+import { Wallet } from "@ethect/core/rpc";
+
+const onBase = Wallet.getGrantedExecutionPermissions().pipe(
+  Effect.map((granted) => granted.filter(({ chainId }) => chainId === 8453)),
+);
+```
+
+- **JSON-RPC:** `wallet_getGrantedExecutionPermissions`
+- **Parameters:** none.
+- **Returns:** `ReadonlyArray<ExecutionPermission.ExecutionPermission>`.
+
+## getSupportedExecutionPermissions
+
+Returns the permissions the wallet can grant, by type (ERC-7715, a draft).
+
+```ts
+import { Effect } from "effect";
+import { Wallet } from "@ethect/core/rpc";
+
+const canStream = Wallet.getSupportedExecutionPermissions().pipe(
+  Effect.map(
+    (types) => types["erc20-token-stream"]?.chainIds.includes(8453) ?? false,
+  ),
+  Effect.catchReason("RpcError", "MethodNotFound", () => Effect.succeed(false)),
+);
+```
+
+- **JSON-RPC:** `wallet_getSupportedExecutionPermissions`
+- **Parameters:** none.
+- **Returns:** [`ExecutionPermission.Supported`](/rpc/types/execution-permission/): by type of
+  permission, the `chainIds` it is granted on and the `ruleTypes` it takes.
+
+## revokeExecutionPermission
+
+Takes back a permission, named by its `context` (ERC-7715, a draft).
+
+```ts
+import { Effect } from "effect";
+import { Wallet } from "@ethect/core/rpc";
+
+const revokeAll = Effect.gen(function* () {
+  const granted = yield* Wallet.getGrantedExecutionPermissions();
+  yield* Effect.forEach(granted, ({ context }) =>
+    Wallet.revokeExecutionPermission({ permissionContext: context }),
+  );
+});
+```
+
+- **JSON-RPC:** `wallet_revokeExecutionPermission`
+- **Parameters:** `{ permissionContext }`, the `context` of the permission. The request carries
+  this object itself, by name.
+- **Returns:** nothing. Whatever the wallet answers is ignored, and the effect succeeds with
+  `void`.
+- MetaMask 13.61.1 does not serve it to a page: its user takes a permission back in the wallet.
+
+## Which wallets serve ERC-7715
+
+Read in the code of each release, on 2026-12-30:
+
+| Wallet | `requestExecutionPermissions`, `getGranted…`, `getSupported…` | `revokeExecutionPermission` |
+| --- | --- | --- |
+| MetaMask 13.61.1 | yes, on the chains and for the types it has turned on | no |
+| Rabby 0.94.22 | no | no |
+| Rainbow 1.6.13 | no | no |
+| Ambire 7.3.2 | no | no |
+
 ## grantPermissions
 
-Asks the user to let a session key or account act for them, within limits (ERC-7715, a draft).
+Asks the user to let a session key or account act for them, in the first form of ERC-7715.
 
 ```ts
 import { Effect } from "effect";
@@ -126,18 +250,19 @@ const session = Effect.gen(function* () {
 - **Returns:** a [`PermissionGrant.PermissionGrant`](/rpc/types/permission-grant/): what
   the wallet granted, which may be less than asked. `permissionsContext` identifies the grant
   when using it.
-- The ERC has since been rewritten around another method,
-  `wallet_requestExecutionPermissions`. This is the earlier shape, the one wallets that serve
-  `wallet_grantPermissions` speak.
+- The ERC now has [`requestExecutionPermissions`](#requestexecutionpermissions) in its place.
+  This is the earlier shape, the one wallets that serve `wallet_grantPermissions` speak.
 
 ## Behavior
 
 - **Two kinds of permission.** An EIP-2255 permission lets the app call a method of the wallet.
-  An ERC-7715 grant lets a signer act for the user. They are separate types and do not mix.
+  An ERC-7715 permission lets another account act for the user. They are separate types and do
+  not mix.
 - **A wallet tells what it wants.** Only `parentCapability` is required in a `Permission`.
   MetaMask sends every field, with the permitted accounts in a `restrictReturnedAccounts`
   caveat. Rabby only names the method.
-- **Open values.** The `value` of a caveat and the `data` of a granted permission, a policy or
-  a signer are typed `unknown`: check them before use.
-- **Not served by a node.** anvil 1.11 answers the four methods with the reason
-  `MethodNotFound`.
+- **Open values.** The `value` of a caveat and what the `data` of a permission, a rule, a policy
+  or a signer holds are typed `unknown`: check them before use.
+- **Compare before you act.** What comes back is what the wallet says it granted. The chain, the
+  account and the amounts may be others than those asked, and nothing here compares them.
+- **Not served by a node.** anvil 1.11 answers these methods with the reason `MethodNotFound`.

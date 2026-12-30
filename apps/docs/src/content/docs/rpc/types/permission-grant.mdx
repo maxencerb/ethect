@@ -88,9 +88,9 @@ const kinds = (grant: PermissionGrant.PermissionGrant) =>
 
 ## Behavior
 
-- **A draft, in its earlier shape.** The ERC has since been rewritten around another method,
-  `wallet_requestExecutionPermissions`. This type is the shape that wallets serving
-  `wallet_grantPermissions` speak.
+- **A draft, in its earlier shape.** The ERC now has other methods, which exchange an
+  [`ExecutionPermission`](/rpc/types/execution-permission/). This type is the shape that wallets
+  serving `wallet_grantPermissions` speak.
 - **Only the envelope is typed.** What a permission, a policy or a signer holds is `unknown`:
   it is sent as you wrote it, and comes back as the wallet sent it.
 - **Less than asked.** `grantedPermissions` is what the wallet granted, which may be less than
