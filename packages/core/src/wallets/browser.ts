@@ -106,11 +106,24 @@ const announcement = Schema.decodeUnknownOption(
 /** As long as the name of a site may be, which an id is, written backwards. A cookie keeps it. */
 const LONGEST_ID = 253;
 
+/** A page puts the name in a sentence. It is as long at most as that of a WalletConnect peer. */
+const LONGEST_NAME = 200;
+
+/** A name, cut between two characters: one of them may be two of a string. */
+const cut = (name: string): string =>
+  Array.from(name.slice(0, 2 * LONGEST_NAME))
+    .slice(0, LONGEST_NAME)
+    .join("");
+
 /** What a wallet announced about itself. */
 const announced = (page: Window, event: Event): Found | undefined => {
   const detail = Option.getOrUndefined(announcement((event as CustomEvent<unknown>).detail));
   return detail && detail.info.rdns.length <= LONGEST_ID
-    ? found(page, detail.provider, { ...detail.info, id: detail.info.rdns })
+    ? found(page, detail.provider, {
+        id: detail.info.rdns,
+        name: cut(detail.info.name),
+        icon: detail.info.icon,
+      })
     : undefined;
 };
 

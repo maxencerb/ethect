@@ -110,6 +110,17 @@ describe("Wallets.browser", () => {
     }),
   );
 
+  it.effect("cuts the name of a wallet at 200 characters, and no character in two", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      window.install(extension("a", "a".repeat(200)));
+      window.install(extension("b", "b".repeat(100_000)));
+      window.install(extension("c", "🦊".repeat(100_000)));
+      const names = (yield* browser(Wallets.get)).map(({ name }) => name);
+      assert.deepStrictEqual(names, ["a".repeat(200), "b".repeat(200), "🦊".repeat(200)]);
+    }),
+  );
+
   it.effect("leaves out a wallet whose id is longer than the name of any site", () =>
     Effect.gen(function* () {
       const window = yield* page;

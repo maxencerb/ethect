@@ -268,6 +268,7 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
 - **The host is in the list at once.** Where the page is open in the browser of a wallet's app,
   that wallet has `host: true` and no `kind`, `"injected"` included. Every other one is an
   `"extension"`. [Its rules](#the-wallet-a-page-runs-in) say how a host is recognized.
+- **A name has 200 characters at most.** A longer one is cut.
 - **The first wallet to announce an id keeps it.** The same provider again may bring another name or
   icon, and the wallet keeps its place in the list. Another provider with that id is left out, so the
   wallet a user picked is the one that is asked. Two builds of one wallet need two ids.
