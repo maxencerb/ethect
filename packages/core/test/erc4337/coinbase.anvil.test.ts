@@ -1,5 +1,5 @@
 import { assert, vi } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
+import { Effect, Fiber, Layer, Struct } from "effect";
 import { createPublicClient, http } from "viem";
 import { toCoinbaseSmartAccount } from "viem/account-abstraction";
 import { anvil as viemAnvil } from "viem/chains";
@@ -87,7 +87,7 @@ anvil("Coinbase Smart Wallet, asked to sign for another chain", (it) => {
         assert.isTrue(yield* Signature.verifyTypedData(claim));
         // the same for the account once it is there, given by its address
         const There = SmartAccount.signer(
-          Effect.map(account, ({ deployment: _, ...there }) => there),
+          Effect.map(account, (whole) => Struct.omit(whole, ["deployment"])),
         ).pipe(Layer.provide(TestBundler.layer()));
         yield* Anvil.setChainId(CHAIN);
         const there = yield* Effect.flip(
