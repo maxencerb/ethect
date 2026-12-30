@@ -65,9 +65,12 @@ export const guard = (
         const isWriting = event.isComposing || event.keyCode === 229;
         if (event.key !== "Escape" || isWriting) return;
         const path = pressed(event);
-        // the browser closes that one by itself
-        const isRequest = path.some(({ localName }) => localName === "dialog");
-        if (path.length === 0 || !(isRequest || panel.isOpen())) return;
+        // The browser closes that one by itself. The page may have its focus: a press on its text gives it
+        // to the page in Safari before 18.2, and a script of the page may take it.
+        const isRequest =
+          path.some(({ localName }) => localName === "dialog") ||
+          (event.target === document.body && element.querySelector("dialog:modal") !== null);
+        if (!isRequest && (path.length === 0 || !panel.isOpen())) return;
         event.stopPropagation();
         if (isRequest) return;
         event.preventDefault();

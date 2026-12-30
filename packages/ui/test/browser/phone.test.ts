@@ -177,6 +177,29 @@ describe("a request in the app", () => {
     await expect.poll(() => isFree(page)).toBe(true);
   });
 
+  test("is what Escape closes, and not the panel under it, with no focus", async ({ open }) => {
+    const visit = await open({ body }, iPhone);
+    const { page } = visit;
+    await connect(visit);
+    await page.getByRole("button", { name: "0x19E7" }).tap();
+    const account = page.getByRole("dialog", { name: "Account" });
+    await expect(account).toBeVisible();
+    await laterSigns(visit);
+    await expect(link(visit)).toBeVisible();
+    await page.evaluate(() => {
+      let at = document.activeElement;
+      while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+      (at as HTMLElement).blur();
+    });
+    expect(await focused(page)).toBe("");
+    await page.keyboard.press("Escape");
+    await expect(link(visit)).toBeHidden();
+    await expect(account).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(account).toBeHidden();
+    await expect.poll(() => isFree(page)).toBe(true);
+  });
+
   test("comes with the connection itself, for a page that signs people in", async ({ open }) => {
     const visit = await open({ body }, iPhone);
     const { hand, opened, page } = visit;
