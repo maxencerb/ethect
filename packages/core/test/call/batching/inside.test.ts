@@ -103,6 +103,9 @@ describe("a value of the chain, asked inside a call", () => {
       assert.isUndefined(answer([reverted, Exit.succeed(word(0n))]));
       assert.isUndefined(answer([Exit.succeed("0x" as const), reverted]));
       assert.isUndefined(answer([undefined, undefined]));
+      // what is no hex is refused where the answer is read, as for any call
+      const noHex = Exit.succeed(`0x${"zz".repeat(32)}` as const);
+      assert.deepStrictEqual(answer([noHex, undefined]), noHex);
     }),
   );
 

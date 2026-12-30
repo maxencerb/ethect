@@ -45,6 +45,9 @@ const numberless = (error: Transport.Error) =>
 /** An address as a request has it: in EIP-55. */
 const wire = Address.checksum;
 
+/** As long as a word, and no hex: what a broken node may answer. */
+const noHex: Hex.Hex = `0x${"zz".repeat(32)}`;
+
 /** Lets the fibers that can run do so, without moving the clock. */
 const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
 
@@ -1198,6 +1201,17 @@ describe("the state of the chain, in a group", () => {
         )?.params,
         [{ to: ARBSYS, data: "0xd127f54a", gas: "0x186a0" }, "latest"],
       );
+    }),
+  );
+
+  it.effect("takes an answer that is no hex for one of another contract, and does not die", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({
+        arbos: "other",
+        contract: ({ to, block }) => (to === ARBSYS ? noHex : FakeNode.word(block)),
+      });
+      const read = Call.all([Call.blockNumber, height]);
+      assert.deepStrictEqual(yield* read.pipe(node.provide), [9n, 9n]);
     }),
   );
 

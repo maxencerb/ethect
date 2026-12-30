@@ -7,7 +7,7 @@ import { getCollection, type CollectionEntry } from "astro:content";
 
 import { parts } from "../../sidebar.mjs";
 import { NPM_URL, PACKAGE_NAME, REPO_URL, SITE_TITLE, SITE_URL } from "../../site.mjs";
-import { markdownPath, pageToMarkdown } from "./page-markdown.ts";
+import { linksTo, markdownPath, pageToMarkdown } from "./page-markdown.ts";
 
 const SUMMARY =
   "A viem alternative built on Effect v4, with a near zero-dependency state of mind: contracts, calls, transactions, events and wallets, on transports that are layers. Underneath, every Ethereum JSON-RPC method is a typed function. Errors are values: no effect throws.";
@@ -110,7 +110,10 @@ function pageOf(pages: Map<string, Page>, slug: string): Page {
 
 function markdownOf(page: Page, origin: string): string {
   const { title, description, hero } = page.data;
-  return pageToMarkdown({ id: page.id, body: page.body, title, description, hero }, origin);
+  return pageToMarkdown(
+    { id: page.id, body: page.body, title, description, hero },
+    linksTo(origin),
+  );
 }
 
 const textResponse = (text: string) =>
@@ -131,6 +134,7 @@ export async function llmsIndex(origin: string): Promise<Response> {
       `# ${SITE_TITLE}`,
       `> ${SUMMARY}`,
       DETAILS,
+      `An installed package has its own copy, for its version: \`node_modules/${PACKAGE_NAME}/AGENTS.md\` has whole programs to start from, the usual mistakes and what is dangerous, and \`node_modules/${PACKAGE_NAME}/docs\` has the guides. Read those first. \`@ethect/ui\` and \`@ethect/walletconnect\` have theirs.`,
       "Every documentation page is also served as plain Markdown: append `.md` to its path without the trailing slash (`/rpc/eth/get-balance/` is `/rpc/eth/get-balance.md`; the landing page is `/index.md`).",
       ...sections,
       "## Documentation sets",

@@ -1,6 +1,6 @@
 import { assert, describe } from "@effect/vitest";
 import { Effect, Fiber, Stream } from "effect";
-import { Ev, RpcError, Transport } from "../../src/index.ts";
+import { Ev, RpcError, Transport, TransportError } from "../../src/index.ts";
 import { Transfer } from "../contract/definitions.ts";
 import { told } from "./kit.ts";
 import * as MockNode from "./mockNode.ts";
@@ -11,7 +11,7 @@ const shown = ({ fromBlock, toBlock, events }: Ev.Page<typeof Transfer>) =>
   [`${fromBlock}..${toBlock}`, ...events.map(told)].join(" ");
 
 /** A mock node that knows which block is final, and how often it was asked. */
-const finalizing = (node: MockNode.MockNode, last: () => bigint | null | RpcError.RpcError) => {
+const finalizing = (node: MockNode.MockNode, last: () => bigint | null | Transport.Error) => {
   const state = { asked: 0 };
   const transport = Transport.Transport.of({
     request: (method, params) => {
@@ -19,7 +19,7 @@ const finalizing = (node: MockNode.MockNode, last: () => bigint | null | RpcErro
       if (tag !== "finalized" && tag !== "safe") return node.transport.request(method, params);
       state.asked++;
       const answer = last();
-      if (answer instanceof RpcError.RpcError) return Effect.fail(answer);
+      if (answer !== null && typeof answer === "object") return Effect.fail(answer);
       return Effect.succeed(
         answer === null ? null : { ...node.chain.wireAt(0), number: `0x${answer.toString(16)}` },
       );
@@ -152,6 +152,27 @@ describe('confirmations: "safe" and "finalized"', () => {
         (error as Error).message,
         `The node gives no "finalized" block${words}: its chain may have none. Give confirmations as a number of blocks`,
       );
+    }),
+  );
+
+  it.effect.each([
+    {
+      why: "is not reached",
+      answer: new TransportError.TransportError({
+        reason: { _tag: "Unreachable" },
+        message: "no node",
+      }),
+    },
+    {
+      why: "is over its rate",
+      answer: RpcError.fromWire({ code: -32005, message: "rate limit exceeded" }),
+    },
+  ])("fails as it did, and says nothing of the chain, when the node $why", ({ answer }) =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      const { run } = finalizing(node, () => answer);
+      const { fiber } = yield* noting(Ev.pages(Transfer, options)).pipe(run);
+      assert.strictEqual(yield* Effect.flip(Fiber.join(fiber)), answer);
     }),
   );
 });

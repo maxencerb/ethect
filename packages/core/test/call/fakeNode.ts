@@ -149,7 +149,7 @@ export const make = (options: Options = {}) => {
 
   /** ArbSys, where there is one. At that address, most other chains have no code. */
   const arbSys = (data: Hex.Hex, block: number): Answer => {
-    if (options.arbos === "other") return reverted;
+    if (options.arbos === "other") return contract?.({ to: ARBSYS, data, block }) ?? reverted;
     if (!options.arbos) return nothing;
     if (data === selectors.arbChainID) return word(id);
     if (data === selectors.arbBlockNumber) return word(block);
