@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { SqliteClient } from "@effect/sql-sqlite-node";
 import { Clock, Context, Duration, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
@@ -7,6 +7,9 @@ import { Siwe } from "@ethect/core/siwe";
 
 /** How long a session lasts. */
 export const DAY = Duration.days(1);
+
+/** What the database has of an id. Who reads the file finds no id in it, and opens no session. */
+const hashOf = (id: string) => createHash("sha256").update(id).digest("hex");
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -25,7 +28,7 @@ const make = Effect.gen(function* () {
         const id = randomUUID();
         yield* sql`DELETE FROM sessions WHERE until <= ${now}`;
         yield* sql`INSERT INTO sessions ${sql.insert({
-          id,
+          id: hashOf(id),
           address,
           until: now + Duration.toMillis(DAY),
         })}`;
@@ -35,10 +38,10 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const [session] = yield* sql<{ address: Address.Address }>`
-          SELECT address FROM sessions WHERE id = ${id} AND until > ${now}`;
+          SELECT address FROM sessions WHERE id = ${hashOf(id)} AND until > ${now}`;
         return session?.address;
       }),
-    close: (id: string) => sql`DELETE FROM sessions WHERE id = ${id}`,
+    close: (id: string) => sql`DELETE FROM sessions WHERE id = ${hashOf(id)}`,
 
     following: (account: Address.Address) =>
       sql<{ followed: Address.Address }>`
