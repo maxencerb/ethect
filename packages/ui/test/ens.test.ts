@@ -47,9 +47,8 @@ describe("the profile of an account", () => {
 
   it.effect("is the name alone when the picture cannot be read, and fails when nothing can", () =>
     Effect.gen(function* () {
-      const named = MockProvider.read(reverse, () =>
-        Effect.succeed(["alice.eth", Address.zero, Address.zero]),
-      );
+      const answer = Effect.succeed(["alice.eth", Address.zero, Address.zero] as const);
+      const named = MockProvider.read(reverse, () => answer, { at: "any" });
       assert.deepStrictEqual(yield* atNode(named), { name: "alice.eth" });
       assert.strictEqual((yield* Effect.flip(atNode()))._tag, "RpcError");
     }),
