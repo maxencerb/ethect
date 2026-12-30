@@ -228,6 +228,7 @@ const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
 | `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
 | `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |
 | `RecapError` | [`Recap`](/reference/siwe/recap/#failures) | What a sign-in grants cannot be read, or its statement does not say it |
+| `PasskeyExists` | [`Passkey.create`](/reference/erc4337/passkey/#a-second-device) | The device has a passkey for this account already |
 | `NotDeployed` | [`Deploy.deployed`, `Deploy.find`](/reference/deploy/#notdeployed) | There is no contract to give the address of |
 | `ProofInvalid` | [`Proof.verify`](/rpc/types/proof/#verify) | The proof does not hold, or is of another block. `part` says where |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |

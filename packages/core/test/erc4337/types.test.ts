@@ -53,6 +53,16 @@ describe("types of smart accounts", () => {
     expectTypeOf(SmartAccount.coinbasePasskey(credential)).toEqualTypeOf<
       Effect.Effect<SmartAccount.SmartAccount, Signer.Error, Passkey.Passkey>
     >();
+    // the owners of an account are the passkeys to leave out, as they are
+    expectTypeOf(
+      Passkey.create({ name: "Ada", exclude: [credential, Address.zero, "id"] }),
+    ).toEqualTypeOf<
+      Effect.Effect<
+        Passkey.Credential,
+        Passkey.Exists | Signer.Rejected | Signer.Error,
+        Passkey.Passkey
+      >
+    >();
     // one that may have to delegate signs an authorization, and one that is delegated does not
     expectTypeOf(SmartAccount.simple7702()).toEqualTypeOf<
       Effect.Effect<SmartAccount.SmartAccount, Signer.Error, Signer.Signer | Signer.Authorizer>
