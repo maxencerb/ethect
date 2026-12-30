@@ -9,7 +9,8 @@
  * it left from here, or is waited for        TxLost TimedOut, with the pending, and the receipts of
  *                                            what is in a block already
  * a part of a list left, and no more         TxPartial: what left, and the first call that did not. A
- *                                            wait for what left would say nothing of the others
+ *                                            wait for what left would say nothing of the others.
+ *                                            Of a handle, a TxLost whose `failedAt` is that call
  * a signer of a program was asked            TxLost TimedOut, whatever it did since: only a signer of
  *                                            this library can say that nothing left, or which calls
  * ```

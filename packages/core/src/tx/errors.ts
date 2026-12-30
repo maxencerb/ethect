@@ -340,6 +340,11 @@ export class TxLost extends Data.TaggedError("TxLost")<{
   readonly transaction?: Hash.Hash;
   /** The receipts of the others, for a list: all that is in a block. */
   readonly receipts: ReadonlyArray<Receipt.Receipt>;
+  /**
+   * Of a list: the first call that was never signed. A wait for `pending` says nothing of that one,
+   * and of those after it. Absent for one call, and for a list that left whole.
+   */
+  readonly failedAt?: number;
   /** What was answered instead: by the node, or by the signer. */
   readonly cause?: RpcError | TransportError | SignerError;
 }> {
@@ -599,6 +604,7 @@ export const changed = <E extends TxReverted | TxDropped | TxLost>(
   fields: {
     readonly receipts?: ReadonlyArray<Receipt.Receipt>;
     readonly call?: number;
+    readonly failedAt?: number;
     readonly pending?: Pending | undefined;
     readonly reason?: E["reason"];
   },

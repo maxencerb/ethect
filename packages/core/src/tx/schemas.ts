@@ -104,6 +104,7 @@ export const txLost = once<typeof TxLost>(() =>
     pending: Schema.optionalKey(pendingSchema),
     transaction: Schema.optionalKey(Hash.schema),
     receipts: Schema.Array(Receipt.schema),
+    failedAt: Schema.optionalKey(Schema.Number),
     cause: Schema.optionalKey(Schema.Union([rpcError(), transportError(), Known.signerError()])),
   }),
 );

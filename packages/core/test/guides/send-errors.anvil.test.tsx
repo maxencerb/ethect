@@ -215,6 +215,18 @@ anvil("guides/send-errors", (it) => {
       [lost("Unanswered", false), lost("TimedOut", false), lost("UnknownBatch", false)],
       ["Look", "Look", "Look"],
     );
+    // a part of a list, from a Safe or a smart account: the others never left
+    const part = { reason: { _tag: "TimedOut" }, pending, receipts: [], failedAt: 1 } as const;
+    assert.deepStrictEqual(failed(new Tx.Lost(part)), {
+      _tag: "Look",
+      say: "A part of this was sent. Look in your wallet",
+    });
+    // the prompt of its first call is still open: a yes to it later is a payment
+    const { pending: _, ...open } = part;
+    assert.include(
+      (failed(new Tx.Lost(open)) as { say: string }).say,
+      "Refuse the request still open in your wallet",
+    );
     const partial = new Tx.Partial({ sent: pending, receipts: [], failedAt: 1, cause });
     assert.strictEqual(failed(partial)._tag, "Look");
     assert.strictEqual(failed(cause)._tag, "Send");

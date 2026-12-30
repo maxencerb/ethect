@@ -675,6 +675,11 @@ describe("Tx.timeout, with a wallet", () => {
         assert.deepStrictEqual([second.sent.hashes, second.failedAt], [[HASH, later], 2]);
         assert.strictEqual(second.receipts.length, 1);
         stopped(second, "1 call went out, the second may have, and the third did not");
+
+        // the prompt of the first is still open: nobody knows of that one, and the others never left
+        const open = lostOf(yield* after(Tx.send(calls, { timeout })));
+        assert.deepStrictEqual([open.pending, open.failedAt], [undefined, 1]);
+        assert.notProperty(lostOf(yield* after(Tx.send(call, { timeout }))), "failedAt");
       }),
     ),
   );

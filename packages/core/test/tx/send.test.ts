@@ -222,6 +222,57 @@ describe("Tx.send: a list that is stopped half way", () => {
     }),
   );
 
+  for (const [name, at, failedAt] of [
+    ["the first", 0, 1],
+    ["the second", 1, 2],
+    ["the last", 2, undefined],
+  ] as const) {
+    it.effect(
+      `by a wallet that did not say of ${name}: the first call it was never asked for`,
+      () =>
+        Effect.gen(function* () {
+          const lost = new Tx.Lost({ reason: { _tag: "Unanswered" }, receipts: [] });
+          const { error, signed } = yield* failing({ refuses: { at, with: lost } });
+          assert.instanceOf(error, Tx.Lost);
+          assert.deepStrictEqual([error.failedAt, error.receipts.length], [failedAt, at]);
+          assert.strictEqual("failedAt" in error, failedAt !== undefined);
+          assert.strictEqual(signed.length, at + 1);
+        }),
+    );
+  }
+
+  it.effect("by a signer that lost a part of its own: counted from the first of the list", () =>
+    Effect.gen(function* () {
+      const node = MockPool.make();
+      const reason = { _tag: "Unanswered" } as const;
+      let hasSent = false;
+      const signer = scripted({
+        account: alice,
+        capabilities: () => Effect.succeed({ ...plain, atomic: "supported" }),
+        submit: ({ from, chainId }) =>
+          Effect.suspend(() => {
+            if (hasSent) return Effect.fail(new Tx.Lost({ reason, receipts: [], failedAt: 1 }));
+            hasSent = true;
+            node.include(hashOf(0));
+            return Effect.succeed({ _tag: "Transactions", hashes: [hashOf(0)], from, chainId });
+          }),
+      });
+      // a deployment goes alone, and the others together
+      const list = [{ data: "0x00" } as const, ...calls];
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(Tx.send(list)).pipe(signer.provide, node.provide),
+      );
+      yield* node.until(fiber);
+      const error = yield* Fiber.join(fiber);
+      assert.deepStrictEqual(
+        signer.asked.submits.map(({ calls }) => calls.length),
+        [1, 3],
+      );
+      assert.instanceOf(error, Tx.Lost);
+      assert.strictEqual(error.failedAt, 2);
+    }),
+  );
+
   // An app and a library may each have their own version of this package.
   it.effect(
     "by a wallet of a second copy of the package that did not say: lost, all the same",
@@ -308,6 +359,7 @@ describe("Tx.send: a list that is stopped half way", () => {
       assert.instanceOf(error, Tx.Lost);
       assert.deepStrictEqual([error.reason._tag, error.cause], ["Unanswered", cause]);
       assert.deepStrictEqual(error.pending, handle);
+      assert.notProperty(error, "failedAt");
     }),
   );
 

@@ -8,7 +8,8 @@
  *   receipts = Tx.wait(pending, { confirmations, calls: step.calls })
  *              without its check of the chain: the step was submitted on this transport
  *              nobody answers → TxLost Unanswered, with the pending. With steps after it, TxPartial:
- *              who waits for that pending would take it for the whole list
+ *              who waits for that pending would take it for the whole list. A handle is in no
+ *              TxPartial: with steps after it, its TxLost has `failedAt`
  *   a failure that says nothing was sent, after other steps were mined → TxPartial
  * with a `timeout`, all of it within that: limited.ts
  *
@@ -103,7 +104,8 @@ const known = (sent: ReadonlyArray<Pending>, count: number) =>
  * first call sent, and the receipts of the signatures before it come first. Three failures say
  * what became of what was sent. Any other says that nothing was, which is no longer true once a
  * signature before it went out: it is the cause of a `TxPartial`. A revert names the call at its
- * place in the `step`, also where a signer of your own made the failure.
+ * place in the `step`, also where a signer of your own made the failure. What is lost names the first
+ * call after it that was never signed.
  */
 const placed =
   (
@@ -115,9 +117,11 @@ const placed =
     // by their tags: a signer of a second copy of this package has classes of its own
     if (error._tag === "TxReverted" || error._tag === "TxDropped" || error._tag === "TxLost") {
       const call = error._tag === "TxReverted" ? error.call : undefined;
+      const failedAt = error._tag === "TxLost" ? first + (error.failedAt ?? calls.length) : of;
       const failure = changed<TxReverted | TxDropped | TxLost>(error, {
         receipts: [...before, ...error.receipts],
         ...(call !== undefined && { call: first + call }),
+        ...(failedAt < of && { failedAt }),
       });
       return failure._tag === "TxReverted"
         ? about(lone(failure, of === 1), calls[call ?? -1])

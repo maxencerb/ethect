@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Clock, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { keccak256 } from "viem";
 import { type Call, type Hash, Signer, Tx } from "../../src/index.ts";
@@ -7,6 +7,7 @@ import { programs } from "../harness/page.ts";
 import * as MockPool from "../harness/mockPool.ts";
 import { Alice, alice, bob, pay } from "../signer/local/kit.ts";
 import { gives, on as wallet } from "../signer/wallet/scripted.ts";
+import { scripted } from "../tx/kit.ts";
 import { sendAll, settled } from "./failures.ts";
 
 // `sendAll`, the program of the page `reference/tx/failures`, on a node that goes away after the
@@ -15,13 +16,12 @@ import { sendAll, settled } from "./failures.ts";
 const calls = [1000n, 1001n, 1002n, 1003n].map((value) => pay(bob.address, value));
 
 type Node = ReturnType<typeof MockPool.make>;
-/** A wallet that offers to batch. One receipt could then cover several payments. */
+/** A wallet that sends one call at a time. */
 const inWallet = (node: Node, then: (asked: number) => void) => {
   const hashes: Array<Hash.Hash> = [];
   const { provider } = wallet(31337, {
     eth_accounts: gives([alice.address]),
-    wallet_getCapabilities: gives({ "0x7a69": { atomic: { status: "supported" } } }),
-    wallet_sendCalls: () => Effect.fail({ code: 4001, message: "Expected separate payments" }),
+    wallet_getCapabilities: gives({}),
     eth_sendTransaction: () =>
       Effect.sync(() => {
         const hash = `0x${String(hashes.length + 1).padStart(64, "0")}` as const;
@@ -31,6 +31,28 @@ const inWallet = (node: Node, then: (asked: number) => void) => {
       }),
   });
   return { hashes, layer: Signer.wallet(provider) };
+};
+
+/** A signer that gives a handle for each signature, and says nothing of one for three minutes. */
+const givesHandles = (node: Node, atomic: "supported" | "unsupported") => {
+  const hash: Hash.Hash = `0x${"0a".repeat(32)}`;
+  let since: number | undefined;
+  const cause = new Signer.Error({ reason: { _tag: "Disconnected" }, message: "It is locked" });
+  return scripted({
+    account: alice.address,
+    capabilities: () => Effect.succeed({ atomic, unattended: false, all: {} }),
+    submit: ({ from, chainId }) =>
+      Effect.sync(() => {
+        node.include(hash);
+        return { _tag: "Handle", kind: "test", id: "1", from, chainId };
+      }),
+    status: () =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        now - (since ??= now) < 180_000
+          ? Effect.fail(cause)
+          : Effect.succeed({ _tag: "Included", hashes: [hash] }),
+      ),
+  });
 };
 
 /** How many receipts it ends with, and what is left. */
@@ -72,6 +94,29 @@ describe("page: what is left of a list", () => {
       assert.strictEqual(hashes.length, 3);
     }).pipe(Effect.provide(layer), node.provide);
   });
+
+  for (const [name, atomic, paid] of [
+    ["runs them as one: its one receipt is for all of them", "supported", 4],
+    ["gives a handle for each: the others were never signed", "unsupported", 1],
+  ] as const) {
+    it.effect(`a signer that is locked for three minutes, and that ${name}`, () => {
+      const node = MockPool.make();
+      const signer = givesHandles(node, atomic);
+      return Effect.gen(function* () {
+        const page = yield* programs<{ readonly sendAll: typeof sendAll }>(
+          "reference/tx/failures",
+          ["settled.ts", "sendAll.ts"],
+        );
+        const sending = yield* Effect.forkChild(page.sendAll(calls));
+        yield* node.until(sending);
+        assert.deepStrictEqual(yield* ends(sending), [1, calls.slice(paid)]);
+        assert.deepStrictEqual(
+          signer.asked.submits.map(({ calls }) => calls.length),
+          [paid],
+        );
+      }).pipe(signer.provide, node.provide);
+    });
+  }
 
   it.effect("a key, and a node that says nothing for 130 seconds after the third call", () => {
     const node = MockPool.make();
