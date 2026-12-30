@@ -120,8 +120,8 @@ export const share = Wallet.requestPermissions({ eth_accounts: {} }).pipe(
 );
 ```
 
-**What the wallet answered.** Its requests are not in the network tab of the browser. Pipe this to a program to log
-each one, with the answer as it came:
+**What the wallet was asked.** Its requests are not in the network tab of the browser. Pipe this to a program to log
+each one, with the time it took and how it ended:
 
 ```ts
 import { Effect, References } from "effect";

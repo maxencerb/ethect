@@ -115,7 +115,7 @@ export const coinTypeOf = (chainId: number): Effect.Effect<bigint, EnsError> =>
  * A coin type as SLIP-44 numbers them: a whole number below 2^31. An EVM chain is asked for by its
  * id and by nothing else, so its coin type is refused, with the id to ask for.
  */
-const coin = (coinType: bigint): Effect.Effect<bigint, EnsError> => {
+export const coin = (coinType: bigint): Effect.Effect<bigint, EnsError> => {
   const evm = coinType === BigInt(ETH) ? 1n : coinType - BigInt(EVM);
   if (coinType >= 0n && evm < 0n) return Effect.succeed(coinType);
   return Effect.fail(

@@ -27,6 +27,14 @@ describe("messages", () => {
     });
   });
 
+  it("is handed over in one way when nobody knows its method, whatever that is", () => {
+    const posting = { tag: 0, ttl: 86_400, prompt: false };
+    for (const method of ["wc_unknown", "", "constructor", "toString", "__proto__"]) {
+      assert.deepStrictEqual(Messages.asking(method), posting, method);
+      assert.deepStrictEqual(Messages.answering(method), posting, method);
+    }
+  });
+
   it("reads a refusal with no code and no words: a wallet answers `{}`", () => {
     assert.deepStrictEqual(refusal({}), { code: undefined, data: undefined, said: "" });
     assert.deepStrictEqual(refusal("no"), { code: undefined, data: undefined, said: "" });

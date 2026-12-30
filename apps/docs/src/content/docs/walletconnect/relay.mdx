@@ -81,7 +81,9 @@ both yours.
   asked before.
 - **A message you no longer wait for is not sent later.** Interrupt `publish` while the relay is away, and it stays
   unsent. One that is at the relay already stays there.
-- **An identity is made once**, and kept in the `KeyValueStore`. The relay knows your app by it.
+- **An identity is made once for each relay**, and kept in the `KeyValueStore`. The relay knows your app by it.
+- **A session is of the relay it was made on.** After a move to another host, it fails with `Ended` and says to connect
+  again. Another path, or another key in the URL, is the same relay.
 
 ## memory
 

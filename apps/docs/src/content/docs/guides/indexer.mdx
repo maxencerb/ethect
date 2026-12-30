@@ -166,6 +166,8 @@ const both = (vault: Address.Address, fromBlock: bigint) =>
   Ev.pages([Deposit, Withdraw], { address: vault, fromBlock });
 ```
 
+An event added to a database that is already filled has no past there: start again with an empty one.
+
 **Has it caught up?** `page.head` is the last block of the chain when the page was read. The table is up to date when
 `page.toBlock` is the same.
 

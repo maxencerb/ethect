@@ -1,11 +1,12 @@
 import { NodeServices } from "@effect/platform-node";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, FileSystem, Layer, Schema, Stream } from "effect";
+import { Effect, FileSystem, Layer, PlatformError, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { FetchHttpClient } from "effect/http";
 import { Transport } from "../../src/index.ts";
 import { Eth } from "../../src/rpc.ts";
 import { AnvilNode } from "../../src/testing.ts";
+import { assertSealed, marker, observed } from "../harness/leaks.ts";
 import { alone } from "../harness/transports.ts";
 
 const Platform = NodeServices.layer;
@@ -79,6 +80,62 @@ describe("AnvilNode", () => {
       assert.include(error.message, "exited with code");
       assert.include(error.output, "--no-such-flag");
     }).pipe(Effect.scoped, Effect.provide(Platform)),
+  );
+
+  // `echo` stands for an anvil that repeats what it was started with, and stops
+  it.live.each([
+    { what: "the URL of a fork", args: ["--fork-url", `https://rpc.example.com/v2/${marker}`] },
+    { what: "one from a block", args: ["-f", `https://rpc.example.com/v2/${marker}@19000000`] },
+    { what: "a password", args: ["--rpc-url", `https://me:${marker}@rpc.example.com`] },
+    { what: "a URL that is none", args: ["--fork-url", `https//rpc.example.com/v2/${marker}`] },
+    { what: "a header", args: ["--fork-header", `X-Api-Key: ${marker}`] },
+    { what: "a seed phrase", args: ["--mnemonic", `${marker} and other words`] },
+    { what: "a URL after an equals sign", args: [`--fork-url=https://rpc.example.com/${marker}`] },
+    {
+      what: "a second URL",
+      args: ["-f", "https://a.example.com", "-f", `https://b.example.com/${marker}`],
+    },
+  ])("a failure does not repeat $what", ({ args }) =>
+    Effect.gen(function* () {
+      const seen = yield* observed(
+        Effect.scoped(AnvilNode.make({ binary: "echo", args: ["--block-time", "7", ...args] })),
+      );
+      assertSealed(seen);
+      assert.include(seen.error.message, "exited with code 0");
+      assert.include(seen.error.output, `<redacted:${args[0]!.split("=")[0]}>`);
+      // the rest is as it was printed
+      assert.include(seen.error.output, "--block-time 7");
+    }).pipe(Effect.provide(Platform)),
+  );
+
+  it.effect("nor does the one of a shell that is not there", () =>
+    Effect.gen(function* () {
+      const seen = yield* observed(
+        Effect.scoped(
+          AnvilNode.make({ args: ["--fork-url", `https://rpc.example.com/${marker}`] }),
+        ),
+      ).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make((command) =>
+            Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "ChildProcess",
+                method: "spawn",
+                pathOrDescriptor: JSON.stringify(command),
+                cause: new Error("spawn sh ENOENT"),
+              }),
+            ),
+          ),
+        ),
+      );
+      assertSealed(seen);
+      assert.strictEqual(
+        seen.error.message,
+        "Could not start a shell to run anvil: spawn sh ENOENT",
+      );
+    }).pipe(Effect.provide(Platform)),
   );
 
   // The case no finalizer can cover: the process that started anvil is killed

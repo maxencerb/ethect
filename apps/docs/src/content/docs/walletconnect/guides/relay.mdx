@@ -248,6 +248,7 @@ will do.
 | `Unreachable` | the relay is not started, or is on another port |
 | `Refused` | one side connects to an address that is not the `url` of the relay |
 | the two sides do not hear each other | they are in one program and share a store: [give each its own](/walletconnect/wallet/#onrelay) |
+| a session fails with `Ended` once the relay has another host | a session is of the relay it was made on: connect again |
 | a request is lost after a restart | the relay forgot what waited. The sessions go on |
 
 ## Next

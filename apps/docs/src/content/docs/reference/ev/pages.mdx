@@ -108,6 +108,9 @@ const index = (address: Address.Address) =>
   `toBlock` as text.
 - **Give the `fromBlock` of the first run at each run.** When the chain is another one, the pages
   start again there, and the first one replaces all that was saved.
+- **`ends` is of the events, the addresses and the `args` it was read with.** Add one, and only its new
+  events come: the ends say that the past was read. Read that past first with pages of its own, up to
+  the block you had saved.
 - **`after` is read when the stream is made.** `Stream.unwrap` makes it again at each retry, from
   what is saved by then.
 

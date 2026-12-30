@@ -1,10 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
+import { Effect, Option } from "effect";
 import { relative, resolve } from "node:path";
+import { vi } from "vite-plus/test";
+import { Address } from "../../src/index.ts";
 import { importsOf, reachedFrom, src } from "../harness/modules.ts";
 
 // A bundler cannot ship what no import leads to: this holds whatever it shakes off.
 describe("the entry points", () => {
-  it.each(["index.ts", "mnemonic.ts", "op-stack.ts", "rpc.ts", "siwe.ts", "testing.ts"])(
+  it.each(["index.ts", "mnemonic.ts", "op-stack.ts", "rpc.ts", "siwe.ts"])(
     "%s reaches nothing of the names: neither the tables nor the lookups",
     (entry) => {
       const reached = [...reachedFrom(entry)];
@@ -15,6 +18,15 @@ describe("the entry points", () => {
       );
     },
   );
+
+  it("testing.ts reaches the names through TestEns alone, which a test imports or not", () => {
+    const readers = [...reachedFrom("testing.ts")].filter(
+      (file) =>
+        !file.startsWith("ens") &&
+        importsOf(resolve(src, file)).some((to) => relative(src, to).startsWith("ens")),
+    );
+    assert.deepStrictEqual(readers, ["testing/TestEns.ts"]);
+  });
 
   it.each(["index.ts", "chains.ts", "ens.ts", "rpc.ts", "testing.ts"])(
     "%s reaches nothing of the bridges: an application that crosses none ships none of them",
@@ -41,6 +53,15 @@ describe("the entry points", () => {
     const imported = importsOf(resolve(src, "ens/Ens.ts")).map((file) => relative(src, file));
     assert.include(imported, "transport/Transport.ts");
     assert.include(imported, "primitives/Address.ts");
+  });
+
+  it("a second copy of the modules reads the service that the first one made", async () => {
+    const one = await import("../../src/testing.ts");
+    vi.resetModules();
+    const two = await import("../../src/ens.ts");
+    const Names = one.TestEns.layer({ "alice.eth": { address: Address.zero, text: { url: "a" } } });
+    const url = two.Ens.text("alice.eth", "url").pipe(Effect.provide(Names));
+    assert.deepStrictEqual(await Effect.runPromise(url), Option.some("a"));
   });
 
   it("the tables are read by the modules that normalise, and by no other", () => {

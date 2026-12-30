@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import { gzipSync } from "node:zlib";
-import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Redacted } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -423,6 +423,22 @@ describe("an answer that is none", () => {
       yield* failed(() => new Response(body, { status: 502 }));
       // more than a second and a half, when the title is looked for in all of it
       assert.isBelow((process.threadCpuUsage().user - before) / 1000, 500);
+    }),
+  );
+
+  it.effect("nor when it is an error of many texts, which the URL is looked for in", () =>
+    Effect.gen(function* () {
+      const url = Redacted.make("https://node.test/v2/a-key-that-is-long?token=another-long-key");
+      const data = Array.from({ length: 200_000 }, (_, index) => `${index}`);
+      const layer = MockHttp.make((body) =>
+        Effect.succeed(MockHttp.json(MockHttp.error(body, -32000, "No", data))),
+      ).layer;
+      const before = process.threadCpuUsage().user;
+      yield* Effect.flip(Eth.chainId()).pipe(
+        Effect.provide(alone(Transport.http(url)).pipe(Layer.provide(layer))),
+      );
+      // two seconds, when what is looked for is written again for each of them
+      assert.isBelow((process.threadCpuUsage().user - before) / 1000, 700);
     }),
   );
 });
