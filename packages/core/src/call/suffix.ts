@@ -16,7 +16,7 @@ import type { Call } from "./Call.ts";
 const MARKER = "80218021802180218021802180218021";
 
 /** The bytes after these. The same codes twice in a row are written once. */
-const after = (data: Hex.Hex, bytes: Hex.Hex): Hex.Hex => {
+export const after = (data: Hex.Hex, bytes: Hex.Hex): Hex.Hex => {
   const more = bytes.slice(2);
   return more.endsWith(MARKER) && data.endsWith(more) ? data : `${data}${more}`;
 };
