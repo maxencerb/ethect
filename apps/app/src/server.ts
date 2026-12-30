@@ -7,7 +7,6 @@ import { WalletUi } from "@ethect/ui";
 import { App } from "./App.ts";
 import { Look, plain } from "./look.ts";
 import { networks, Nodes } from "./networks.ts";
-import { verify } from "./programs/verify.ts";
 
 const DEV = import.meta.env.DEV;
 
@@ -71,14 +70,7 @@ const Drawn = WalletUi.layer().pipe(
 );
 
 // Built for each request: in a Worker, one request cannot use what another one opened.
-export default Layer.mergeAll(
-  HttpRouter.add("GET", "/", page.pipe(Effect.provide(Drawn))),
-  HttpRouter.add(
-    "POST",
-    "/verify",
-    verify.pipe(Effect.provide(Nodes), Effect.provide(FetchHttpClient.layer)),
-  ),
-);
+export default HttpRouter.add("GET", "/", page.pipe(Effect.provide(Drawn)));
 
 /** Nothing is drawn at the build: each page is of its visitor. */
 export const prerender: ReadonlyArray<string> = [];

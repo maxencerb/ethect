@@ -159,7 +159,12 @@ offered when it is asked to add the chain, and the first one is what
 For an application, give the chain your own node:
 [`base.pipe(Transport.http(url))`](/reference/transport/http/).
 
-These nodes limit how many requests you send, and some keep little history:
+**A server needs a node of your own.** These nodes count what each address asks: the one of Base takes 25
+requests a second. Most of them are behind Cloudflare, where
+[all Cloudflare Workers have one address](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests).
+So a Worker gets HTTP 429 for what others asked, even when it tries again.
+
+Some keep little history:
 
 | Chain | What its first URL refuses |
 | --- | --- |
