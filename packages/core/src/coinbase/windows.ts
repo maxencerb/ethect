@@ -181,7 +181,8 @@ const cutting = Effect.fnUntraced(
     const here = globalThis.location as Location | undefined;
     if (here === undefined) return undefined;
     const { headers } = yield* ask(HttpClientRequest.head(`${here.origin}${here.pathname}`));
-    const policy = (headers["cross-origin-opener-policy"] ?? "").split(";")[0]!.trim();
+    const [said = ""] = (headers["cross-origin-opener-policy"] ?? "").split(";");
+    const policy = said.trim();
     return sharing.includes(policy) ? undefined : policy;
   },
   Effect.timeoutOption(HEADERS),
@@ -255,10 +256,10 @@ export const make = Effect.fnUntraced(function* (options: {
       }
       const answer = Protocol.answer(message);
       const asked = answer && answers.get(answer.to);
-      if (asked === undefined) return;
+      if (answer === undefined || asked === undefined) return;
       Deferred.doneUnsafe(
         asked,
-        Option.match(answer!.answer, {
+        Option.match(answer.answer, {
           onSome: Effect.succeed,
           onNone: () => Effect.fail(internal("The wallet answered what is not of its protocol")),
         }),
