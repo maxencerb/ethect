@@ -26,25 +26,38 @@ const names = [
   "avalanche",
   "avalancheFuji",
   "gnosis",
+  "gnosisChiado",
   "linea",
   "lineaSepolia",
   "scroll",
   "mantle",
+  "mantleSepoliaTestnet",
   "celo",
   "celoSepolia",
   "worldchain",
+  "worldchainSepolia",
   "ink",
+  "inkSepolia",
   "soneium",
+  "soneiumMinato",
   "zora",
+  "zoraSepolia",
   "katana",
   "berachain",
+  "berachainBepolia",
   "sonic",
+  "sonicTestnet",
   "monad",
+  "monadTestnet",
   "hyperEvm",
   "plasma",
+  "plasmaTestnet",
   "robinhood",
+  "robinhoodTestnet",
   "arc",
+  "arcTestnet",
   "stable",
+  "stableTestnet",
   "anvil",
 ] as const;
 
@@ -83,7 +96,10 @@ const ported = (chain: viem.Chain) => {
       http: [...chain.rpcUrls.default.http],
       ...(webSocket ? { webSocket: [...webSocket] } : {}),
     },
-    ...(explorer ? { explorers: [{ name: explorer.name, url: explorer.url }] } : {}),
+    // viem ends some with a slash. Here a path follows the URL
+    ...(explorer
+      ? { explorers: [{ name: explorer.name, url: explorer.url.replace(/\/$/, "") }] }
+      : {}),
     ...(chain.blockTime === undefined ? {} : { blockTime: Duration.millis(chain.blockTime) }),
     ...(Object.keys(contracts).length === 0 ? {} : { contracts }),
     ...(chain.testnet === true ? { testnet: true } : {}),
@@ -248,6 +264,95 @@ const beside: Partial<Record<(typeof names)[number], Partial<Chain.Fields>>> = {
       webSocket: ["wss://stable-evm-rpc.publicnode.com"],
     },
   },
+  arcTestnet: {
+    // the other nodes viem names are those of providers
+    rpc: { http: ["https://rpc.testnet.arc.io"], webSocket: ["wss://rpc.testnet.arc.io"] },
+    blockTime: Duration.millis(500),
+  },
+  monadTestnet: {
+    rpc: {
+      http: ["https://testnet-rpc.monad.xyz"],
+      webSocket: ["wss://testnet-rpc.monad.xyz"],
+    },
+    explorers: [{ name: "Monadscan", url: "https://testnet.monadscan.com" }],
+    // the block of the receipt. viem names a later one
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 6083n } },
+  },
+  berachainBepolia: {
+    rpc: {
+      http: ["https://bepolia.rpc.berachain.com"],
+      webSocket: ["wss://bepolia.rpc.berachain.com"],
+    },
+  },
+  inkSepolia: {
+    rpc: {
+      http: ["https://rpc-gel-sepolia.inkonchain.com", "https://rpc-qnd-sepolia.inkonchain.com"],
+      webSocket: ["wss://rpc-qnd-sepolia.inkonchain.com"],
+    },
+    blockTime: Duration.seconds(1),
+  },
+  worldchainSepolia: {
+    explorers: [{ name: "Worldscan", url: "https://sepolia.worldscan.org" }],
+  },
+  soneiumMinato: {
+    rpc: {
+      http: ["https://rpc.minato.soneium.org"],
+      webSocket: ["wss://soneium-minato-rpc.publicnode.com"],
+    },
+  },
+  zoraSepolia: {
+    // viem gives the currency the name of the chain
+    nativeCurrency: { name: "Sepolia Ether", symbol: "ETH", decimals: 18 },
+    // the WebSocket viem names does not open
+    rpc: { http: ["https://sepolia.rpc.zora.energy"] },
+    explorers: [{ name: "Explorer", url: "https://sepolia.explorer.zora.energy" }],
+  },
+  plasmaTestnet: {
+    rpc: {
+      http: ["https://testnet-rpc.plasma.to"],
+      webSocket: ["wss://testnet-rpc.plasma.to"],
+    },
+    explorers: [{ name: "PlasmaScan", url: "https://testnet.plasmascan.to" }],
+    blockTime: Duration.seconds(1),
+  },
+  stableTestnet: {
+    // the WebSocket viem names refuses a page
+    rpc: {
+      http: ["https://rpc.testnet.stable.xyz"],
+      webSocket: ["wss://stable-testnet-evm-rpc.publicnode.com"],
+    },
+  },
+  robinhoodTestnet: {
+    rpc: {
+      http: ["https://rpc.testnet.chain.robinhood.com"],
+      webSocket: ["wss://robinhood-sepolia-rpc.publicnode.com"],
+    },
+    blockTime: Duration.millis(250),
+    // viem names no block, and no parent chain
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 2_065_766n } },
+    sourceId: 11_155_111,
+  },
+  mantleSepoliaTestnet: {
+    nativeCurrency: { name: "Sepolia Mantle", symbol: "MNT", decimals: 18 },
+    explorers: [{ name: "Mantlescan", url: "https://sepolia.mantlescan.xyz" }],
+    blockTime: Duration.seconds(2),
+    sourceId: 11_155_111,
+  },
+  gnosisChiado: {
+    nativeCurrency: { name: "Chiado xDAI", symbol: "XDAI", decimals: 18 },
+    explorers: [{ name: "Blockscout", url: "https://gnosis-chiado.blockscout.com" }],
+  },
+  sonicTestnet: {
+    // viem has the id of an earlier testnet. This node, which it names too, is on this one
+    id: 14_601,
+    rpc: {
+      http: ["https://rpc.testnet.soniclabs.com"],
+      webSocket: ["wss://rpc.testnet.soniclabs.com"],
+    },
+    explorers: [{ name: "SonicScan", url: "https://testnet.sonicscan.org" }],
+    blockTime: Duration.millis(4500),
+    contracts: { multicall3: { address: MULTICALL3, blockCreated: 12_810n } },
+  },
   // every anvil is chain 31337, and starts from nothing: its answers are kept per transport
   anvil: { local: true },
 };
@@ -265,6 +370,12 @@ const fromTheStart: ReadonlyArray<Chain.Chain> = [
   chains.plasma,
   chains.robinhood,
   chains.arc,
+  chains.arcTestnet,
+  chains.berachainBepolia,
+  chains.inkSepolia,
+  chains.worldchainSepolia,
+  chains.soneiumMinato,
+  chains.plasmaTestnet,
 ];
 
 describe("the chains of @ethect/core/chains", () => {
@@ -354,8 +465,9 @@ describe("the chains of @ethect/core/chains", () => {
         .map((chain) => chain.id)
         .sort((a, b) => a - b),
       [
-        97, 1301, 43_113, 59_141, 80_002, 84_532, 421_614, 560_048, 11_142_220, 11_155_111,
-        11_155_420,
+        97, 1301, 1946, 2201, 4801, 5003, 9746, 10_143, 10_200, 14_601, 43_113, 46_630, 59_141,
+        80_002, 80_069, 84_532, 421_614, 560_048, 763_373, 5_042_002, 11_142_220, 11_155_111,
+        11_155_420, 999_999_999,
       ],
     );
   });
