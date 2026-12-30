@@ -165,7 +165,10 @@ const untraced = <E>(asked: Effect.Effect<Answer, E>): Effect.Effect<Answer, E> 
 
 /** Thrown to stop a request that a client sends by itself, elsewhere than where it was told to. */
 class Moved {
-  constructor(readonly to: string) {}
+  readonly to: string;
+  constructor(to: string) {
+    this.to = to;
+  }
 }
 
 /**
