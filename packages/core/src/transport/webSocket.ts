@@ -7,7 +7,8 @@ import { goingTo } from "./nodes.ts";
 import { Subscriptions, Transport } from "./service.ts";
 import * as SocketTransport from "./socket.ts";
 import { remade, remaking, type Through } from "./through.ts";
-import { asked, cleaning, named, reveal, sealing, type Url } from "./url.ts";
+import { cleaning, sealing } from "./cleaning.ts";
+import { asked, named, reveal, type Url } from "./url.ts";
 
 /**
  * The same transport, whose failures do not hold its URL: those of a call and

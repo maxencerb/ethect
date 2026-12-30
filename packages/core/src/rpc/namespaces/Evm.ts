@@ -12,7 +12,8 @@ import * as Method from "../Method.ts";
 import * as MineOptions from "../shapes/node/MineOptions.ts";
 
 // A method under another name on the wire: the same params under the same
-// names, the same result.
+// names, the same result. The cast: `make` checks the order of params that
+// may be left out, and those of a method that is made already hold.
 const alias = <
   const Name extends string,
   Params extends ReadonlyArray<Codec>,

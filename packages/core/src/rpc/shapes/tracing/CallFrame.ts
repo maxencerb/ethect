@@ -97,6 +97,7 @@ const later = SchemaGetter.transformEffect<any, any>((calls: ReadonlyArray<unkno
   calls.length === 0 ? Effect.succeed(calls) : Effect.suspend(() => Effect.succeed(calls)),
 );
 
+// `frame` and `schema` are cast: on the wire, TypeScript sees their `calls` as `unknown`.
 const frame: Schema.Codec<CallFrame, Encoded> = Schema.Struct({
   ...own.fields,
   calls: optional(
