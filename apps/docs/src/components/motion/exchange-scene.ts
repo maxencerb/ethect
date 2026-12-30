@@ -1,11 +1,5 @@
 import type { Exchange } from "./trace";
-
-const ease = (value: number) => value * value * (3 - 2 * value);
-const arc = (value: number) => Math.sin(Math.PI * value);
-
-function text(element: Element, value: string) {
-  if (element.textContent !== value) element.textContent = value;
-}
+import { arc, ease, write } from "./timeline";
 
 // Positions are percentages of the stage. Carry the payload between the two
 // workspaces, leaving the data on screen long enough to read at either end.
@@ -39,7 +33,7 @@ export function exchangeScene(scene: HTMLElement) {
         }
         cells.forEach((cell, i) => {
           cell.hidden = i >= story.slots.length;
-          if (!cell.hidden) text(cell.firstElementChild!, story.slots[i][0]);
+          if (!cell.hidden) write(cell.firstElementChild!, story.slots[i][0]);
         });
       }
     }
@@ -68,10 +62,10 @@ export function exchangeScene(scene: HTMLElement) {
     if (move !== previous) {
       previous = move;
       scene.dataset.action = action;
-      text(tag, label);
+      write(tag, label);
       if (action === "encode") {
         const pairs = value.replace(/^0x/, "").replace("…", "").match(/../g)!;
-        bytes.forEach((unit, i) => text(unit, pairs[i]));
+        bytes.forEach((unit, i) => write(unit, pairs[i]));
       }
     }
     // Tuck the byte pairs under the stamp one by one. The ellipsis stands
@@ -90,9 +84,9 @@ export function exchangeScene(scene: HTMLElement) {
       const count = Math.floor(phase(0.46, 0.68) * 4);
       const prefix = value.startsWith("0x") ? 2 : 0;
       const omitted = value.includes("…") && count > 2 ? 1 : 0;
-      text(data, value.slice(0, prefix + count * 2 + omitted));
+      write(data, value.slice(0, prefix + count * 2 + omitted));
     } else {
-      text(
+      write(
         data,
         action === "decode" ? value.slice(0, Math.ceil(phase(0.08, 0.68) * value.length)) : value,
       );
@@ -137,7 +131,7 @@ export function exchangeScene(scene: HTMLElement) {
     slots.forEach(([, ...updates], i) => {
       const update = updates.findLast(([at]) => time >= at);
       const cell = cells[i].lastElementChild! as HTMLElement;
-      text(cell, update?.[1] ?? "—");
+      write(cell, update?.[1] ?? "—");
       const land = update && update[0] > 0 ? arc(Math.min(1, (time - update[0]) / 0.52)) : 0;
       cell.style.transform = `translateY(${-18 * land}%) scale(${1 + 0.08 * land})`;
     });
