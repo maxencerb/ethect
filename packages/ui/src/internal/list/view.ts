@@ -59,7 +59,7 @@ const walletRow = Def.fragment((h, parts: Parts, wallet: ShownWallet, loading?: 
 
 /** The top of a screen. A `title` is in it where the screen has none of its own. */
 const top = Def.fragment((h, parts: Parts, title?: string, hasArt?: boolean) => {
-  const name = title === undefined ? undefined : Title(h, h.props, [title], parts.title);
+  const name = title === undefined ? undefined : Title(h, h.props, parts.title, [title]);
   return Head(h, textsOf(h.props.language), {
     back: parts.back,
     close: h.props.canClose === true && parts.close,
@@ -144,7 +144,7 @@ const noWallet = Def.fragment((h, parts: Parts, screen: Screen) => {
         .class("ethect-center")
         .children(
           h.props.mascot !== false && Art(h),
-          Title(h, h.props, title, parts.title),
+          Title(h, h.props, parts.title, title),
           h.p.class("ethect-description").children(text),
           ToDo(h, parts.action, screen),
           offers.length > 0 &&
@@ -217,7 +217,7 @@ const walletScreen = Def.fragment((h, parts: Parts, screen: Screen) => {
           ? h.props.mascot !== false && Art(h)
           : wallet && Asked(h, wallet, _tag === "Confirm" || isApp),
         Said(h, [
-          Title(h, h.props, said(h, title), parts.title),
+          Title(h, h.props, parts.title, said(h, title)),
           text !== undefined && h.p.class("ethect-description").children(said(h, text)),
           hint !== undefined && h.p.class("ethect-hint").children(said(h, hint)),
         ]),

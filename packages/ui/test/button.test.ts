@@ -3,14 +3,16 @@ import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { Story } from "effect/ui/testing";
-import { WalletButtonMessage as Message } from "../src/internal/button/def.ts";
+import { WalletButtonMessage as Message } from "../src/headless/button.def.ts";
 import { Pick, Tell } from "../src/internal/commands.ts";
 import type { Panel, State } from "../src/internal/data.ts";
 import { heldOf } from "../src/internal/reading.ts";
 import { en } from "../src/locales.ts";
-import { WalletButton, WalletButtonEvents as Events } from "../src/WalletButton.ts";
+import { WalletButton, WalletButtonEvents as Events } from "../src/headless/WalletButton.ts";
 import { alice, bob } from "./app.ts";
 import {
+  aPhone,
+  app,
   asked,
   connected,
   disconnected,
@@ -197,16 +199,21 @@ describe("what waits in the wallet", () => {
     }),
   );
 
-  it.effect("opens its window, when nothing else on the page can", () =>
+  it.effect("opens its window, or its app on this phone: nothing else on the page may do it", () =>
     Effect.gen(function* () {
-      const blocked = { connection: connected(), ...waits(7, "Send", refusedWindow) };
-      const s = yield* withAccount({ requests: false });
-      s.send(says(blocked)).send(Message.ClickedButton());
-      s.expectExact(Tell.make({ what: "openWallet" })).resolve(Tell, done);
-      assert.isNull(s.model.panel);
-      const shows = yield* withAccount();
-      shows.send(says(blocked)).send(Message.ClickedButton()).expectNone();
-      assert.strictEqual(shows.model.panel, "account");
+      const press = (state: Partial<State>, device?: typeof aPhone) =>
+        Effect.map(withAccount(), (s) => {
+          if (device !== undefined) s.send(Message.ChangedDevice({ device }));
+          return s.send(says({ connection: connected(), ...state })).send(Message.ClickedButton());
+        });
+      const openWallet = Tell.make({ what: "openWallet" });
+      const window = yield* press(waits(7, "Send", refusedWindow));
+      window.expectExact(openWallet).resolve(Tell, done);
+      assert.isNull(window.model.panel);
+      const link = yield* press(waits(7, "Send", app()), aPhone);
+      link.expectExact(openWallet).resolve(Tell, done);
+      const elsewhere = yield* press(waits(7, "Send", app()));
+      assert.strictEqual(elsewhere.expectNone().model.panel, "account");
     }),
   );
 });
@@ -321,9 +328,9 @@ it.effect("the balance is read while the button shows it", () =>
   Effect.gen(function* () {
     const reads = ({ queryInfo }: Effect.Success<typeof back>) => queryInfo.map(({ args }) => args);
     assert.deepStrictEqual(reads(yield* withAccount()), [undefined]);
-    const s = yield* withAccount({ show: ["balance"] });
+    const s = yield* withAccount({ balance: true });
     assert.deepStrictEqual(reads(s.loaded("balance", 1n)), [{ address: alice, chainId: 1 }]);
-    assert.deepStrictEqual(reads(yield* button({ show: ["balance"] })), [undefined]);
+    assert.deepStrictEqual(reads(yield* button({ balance: true })), [undefined]);
   }),
 );
 

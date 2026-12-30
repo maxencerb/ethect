@@ -30,13 +30,13 @@ const Def = Html.component({
 type Parts = Component.Headless.Parts<typeof Headless>;
 
 /** The picture, the name and the address, which is copied by a press on it, once the wallet gave it. */
-const user = Def.fragment((h, parts: Parts, { isUnsure, name, short }: ShownAccount) => {
+const user = Def.fragment((h, parts: Parts, { address, isUnsure, name, short }: ShownAccount) => {
   const texts = textsOf(h.props.language);
   const { isCopied } = parts;
   return h.div
     .class("ethect-user")
     .children(
-      parts.avatar(h.img.class("ethect-avatar")),
+      parts.avatar(h.img.key(address).class("ethect-avatar")),
       h.div(
         name !== undefined && h.strong(h.bdi(name)),
         parts
@@ -118,7 +118,7 @@ export const walletAccountOver = (Does: typeof Headless) =>
               Head(h, texts, {
                 back: parts.back,
                 close: h.props.canClose === true && parts.close,
-                children: [Title(h, h.props, texts["account.title"], parts.title)],
+                children: [Title(h, h.props, parts.title, texts["account.title"])],
               }),
               h.div
                 .class("ethect-scroll")

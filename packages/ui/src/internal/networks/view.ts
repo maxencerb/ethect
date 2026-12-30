@@ -50,7 +50,7 @@ const allNetworks = Def.fragment((h, parts: Parts) => {
       Head(h, textsOf(h.props.language), {
         back: parts.back,
         close: h.props.canClose === true && parts.close,
-        children: [Title(h, h.props, title, parts.title)],
+        children: [Title(h, h.props, parts.title, title)],
       }),
       h.div.class("ethect-scroll").children(
         text !== undefined && h.p.class("ethect-netnote").children(text),
@@ -76,7 +76,7 @@ const oneNetwork = Def.fragment((h, parts: Parts) => {
         .class("ethect-center")
         .children(
           Said(h, [
-            Title(h, h.props, network ? Chain(h, network) : said(h, title), parts.title),
+            Title(h, h.props, parts.title, network ? Chain(h, network) : said(h, title)),
             text !== undefined && h.p.class("ethect-description").children(said(h, text)),
             hint !== undefined && h.p.class("ethect-hint").children(said(h, hint)),
           ]),

@@ -66,7 +66,7 @@ const prompt = Def.fragment((h, parts: Parts, request: RequestScreen) => {
     })
     .onMount(AfterPanel())
     .children(
-      Head(h, textsOf(h.props.language), { back: false, close: parts.close, children: [] }),
+      Head(h, textsOf(h.props.language), { close: parts.close, children: [] }),
       h.div.class("ethect-center").children(
         Asked(h, wallet, false),
         h.h2

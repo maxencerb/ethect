@@ -9,8 +9,9 @@ import { WalletAccountDef, type WalletAccountModel } from "../src/headless/accou
 import { walletAccountParts } from "../src/headless/account.parts.ts";
 import { walletAccountOver } from "../src/internal/account/view.ts";
 import { GetBalance } from "../src/internal/balances.ts";
-import { WalletButtonDef, type WalletButtonModel } from "../src/internal/button/def.ts";
-import { walletButtonView } from "../src/internal/button/view.ts";
+import { WalletButtonDef, type WalletButtonModel } from "../src/headless/button.def.ts";
+import { walletButtonParts } from "../src/headless/button.parts.ts";
+import { walletButtonOver } from "../src/internal/button/view.ts";
 import { GetCapabilities } from "../src/internal/capabilities.ts";
 import type { Device } from "../src/internal/data.ts";
 import { Step, WalletListDef, type WalletListModel } from "../src/headless/list.def.ts";
@@ -452,37 +453,38 @@ const read = <A>(value: A | null | undefined): AsyncResult.AsyncResult<A, Unavai
       ? AsyncResult.fail(offline)
       : AsyncResult.success(value);
 
-/** Layer: what a frame says is read. */
-export const reads = ({ balance, can }: Reads = {}) =>
-  Layer.merge(
-    GetBalance.toLayer(() =>
-      balance === undefined
-        ? Effect.never
-        : balance === null
-          ? Effect.fail(offline)
-          : Effect.succeed(balance),
-    ),
-    GetCapabilities.toLayer(() => (can === undefined ? Effect.never : Effect.succeed(can))),
-  );
+/** Layer: nothing is read. What a frame says of it is there already. */
+export const unread = Layer.merge(
+  GetBalance.toLayer(() => Effect.never),
+  GetCapabilities.toLayer(() => Effect.never),
+);
 
 // --- as components ------------------------------------------------------------------------------------------
 
 /** A button that stays as it is, whatever is pressed. The others are the same. */
-export const button = ({ model }: Button, device: Device = data.computer) =>
-  WalletButtonDef.make({
-    init: () => ({
-      state: data.here,
-      device,
-      panel: null,
-      before: null,
-      from: null,
-      opened: 0,
-      status: "",
-      ...model,
+export const button = (
+  { model, reads: { balance } = {} }: Button,
+  device: Device = data.computer,
+) => {
+  const queries = { balance: read(balance) };
+  return walletButtonOver(
+    WalletButtonDef.make({
+      init: () => ({
+        state: data.here,
+        device,
+        panel: null,
+        before: null,
+        from: null,
+        isByNetwork: false,
+        opened: 0,
+        status: "",
+        ...model,
+      }),
+      update: ($) => $.model,
+      parts: (p, model) => walletButtonParts({ ...p, queries }, model),
     }),
-    update: ($) => $.model,
-    view: walletButtonView,
-  });
+  );
+};
 
 export const list = ({ model }: List, device: Device = data.computer) => {
   const { state = data.away } = model;

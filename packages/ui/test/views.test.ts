@@ -53,12 +53,9 @@ const states = (
       scene(frame, frame.on === "phone" ? data.iPhone : data.computer).root,
     ]);
   return Object.fromEntries([
-    ...all(buttons, (frame, device) => {
-      const props = Object.assign({}, look, frame.props);
-      const scene = HtmlScene.start(frames.button(frame, device), props);
-      const { balance } = frame.reads ?? {};
-      return balance == null ? scene : scene.loaded("balance", balance);
-    }),
+    ...all(buttons, (frame, device) =>
+      HtmlScene.start(frames.button(frame, device), Object.assign({}, look, frame.props)),
+    ),
     ...all(lists, (frame, device) => {
       const scene = HtmlScene.start(frames.list(frame, device), { ...panel, ...frame.props });
       return frame.model.state?.waiting?.shows?._tag === "Code"

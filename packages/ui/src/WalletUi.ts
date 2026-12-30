@@ -23,7 +23,7 @@ import {
 } from "@ethect/core";
 import { Ens } from "@ethect/core/ens";
 import type { GetBalance } from "./internal/balances.ts";
-import type { WalletButtonProps } from "./internal/button/def.ts";
+import type { WalletButtonProps } from "./internal/button/view.ts";
 import type { GetCapabilities } from "./internal/capabilities.ts";
 import type { CopyCode, Move, Pick, Tell } from "./internal/commands.ts";
 import type { Panel, State } from "./internal/data.ts";

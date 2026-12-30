@@ -202,7 +202,7 @@ describe("what has to be pressed", () => {
         assert.deepStrictEqual(one.did, []);
         yield* app.press("0xf39F");
         assert.include(app.text(), "Open one");
-        assert.isNull(app.model().panel);
+        assert.isNull(app.panel());
       }),
     ),
   );
@@ -466,7 +466,7 @@ describe("the list of a button in a menu", () => {
       menu.element.addEventListener("click", () => void (menu.element.style.display = "none"));
       yield* app.press("Connect wallet");
       yield* after("200 millis");
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       assert.include(textOf(added()), "oneInstalled");
       yield* press(added(), "one");
       yield* person.yes;
@@ -542,7 +542,7 @@ describe("a press on Escape", () => {
       const app = yield* draw(WalletButton, {});
       yield* app.press("Connect wallet");
       yield* escape(app.find('[role="dialog"]')!);
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       assert.deepStrictEqual(heard, []);
       // with nothing open it is for the page
       yield* escape(app.find("button")!);

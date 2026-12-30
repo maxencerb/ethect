@@ -14,6 +14,7 @@ import {
 import { walletButtonParts } from "./button.parts.ts";
 
 export { WalletButtonEvents, WalletButtonProps } from "./button.def.ts";
+export type { PanelViews } from "./button.parts.ts";
 
 // --- the panels ------------------------------------------------------------------------------
 
@@ -21,7 +22,7 @@ export { WalletButtonEvents, WalletButtonProps } from "./button.def.ts";
  * Shows a panel in place of the one that is there, or none. `from` is the one that its arrow goes back
  * to. Leaving the list gives up a code, and leaving the networks forgets why the wallet did not go.
  */
-const show = (panel: Panel | null, from: Panel | null = null) =>
+const show = (panel: Panel | null, from: Panel | null = null, isByNetwork = false) =>
   WalletButtonDef.update(($) => {
     const { panel: before } = $.model;
     if (panel === before) return $.model;
@@ -29,7 +30,13 @@ const show = (panel: Panel | null, from: Panel | null = null) =>
       panel === null
         ? // the one that closes is drawn until it is gone, as it is
           $.evolve({ panel, before })
-        : $.evolve({ panel, before, from, opened: (opened) => opened + 1 });
+        : $.evolve({
+            panel,
+            before,
+            from,
+            opened: (opened) => opened + 1,
+            ...(before === null && { isByNetwork }),
+          });
     if (before === "wallets") return $next.run(Tell.make({ what: "leave" }));
     return before === "networks" ? $next.run(Tell.make({ what: "settle" })) : $next;
   });
@@ -99,6 +106,7 @@ export const WalletButton = WalletButtonDef.make({
     panel: null,
     before: null,
     from: null,
+    isByNetwork: false,
     opened: 0,
     status: "",
   }),
@@ -123,7 +131,8 @@ export const WalletButton = WalletButtonDef.make({
       if (host === undefined) return $.combine(show("wallets"));
       return askedOf(state) === undefined ? $.run(Pick.make({ wallet: host.id })) : $.model;
     },
-    ClickedNetwork: ($) => ($.model.panel === null ? $.combine(show("networks")) : $.model),
+    ClickedNetwork: ($) =>
+      $.model.panel === null ? $.combine(show("networks", null, true)) : $.model,
     RequestedOpen: ($, { panel }) => $.combine(show(panel)),
     RequestedClose: ($) => $.combine(show(null)),
     RequestedPanel: ($, { panel }) => $.combine(show(panel, $.model.panel)),

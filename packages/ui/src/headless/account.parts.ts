@@ -57,7 +57,10 @@ export const walletAccountParts = (
           ),
         ),
     ),
-    /** The picture of the account, or the landscape that is drawn from its address. */
+    /**
+     * The picture of the account, or the landscape that is drawn from its address. With its address as its
+     * key, that of one account is never shown for another: `h.img.key(account.address)`.
+     */
     avatar: avatarPart(p, account),
     /** Copies the address, once the wallet has said that it is still the one of the person. */
     copy: press(

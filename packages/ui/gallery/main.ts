@@ -1,5 +1,5 @@
 /** Draws the frames, each as a component of its own whose Model never changes. */
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Stream } from "effect";
 import { BrowserHost } from "effect/ui/html";
 import { commands } from "../src/internal/commands.ts";
 import type { Device } from "../src/internal/data.ts";
@@ -106,21 +106,11 @@ const all = <F extends { readonly about: string; readonly on?: "computer" | "pho
   record: Record<string, F>,
 ) => Object.entries(record).filter(isHere);
 
-/** Whether a frame shows what was read in it: that is drawn a moment after the rest. */
-const isRead = (place: Element, { balance, can }: frames.Reads = {}) =>
-  (balance === undefined || place.querySelector(".ethect-coming") === null) &&
-  (can === undefined || place.querySelector(".ethect-can") !== null);
-
 const program = Effect.gen(function* () {
-  const reading: Array<() => boolean> = [];
   for (const [id, frame] of all<Parameters<typeof frames.button>[0]>(frames.buttons)) {
     const props = Object.assign({}, look, frame.props);
     const place = stage(id, frame.about, false);
-    const reads = yield* Layer.build(frames.reads(frame.reads));
-    yield* BrowserHost.mountEffect(frames.button(frame, device), props, place).pipe(
-      Effect.provideContext(reads),
-    );
-    reading.push(() => !isRead(place, frame.reads));
+    yield* BrowserHost.mountEffect(frames.button(frame, device), props, place);
   }
   for (const [id, frame] of all<Parameters<typeof frames.list>[0]>(frames.lists)) {
     const props = { ...panel, ...frame.props };
@@ -128,12 +118,7 @@ const program = Effect.gen(function* () {
   }
   for (const [id, frame] of all<Parameters<typeof frames.account>[0]>(frames.accounts)) {
     const props = { ...panel, ...frame.props };
-    const place = stage(id, frame.about, true);
-    const reads = yield* Layer.build(frames.reads(frame.reads));
-    yield* BrowserHost.mountEffect(frames.account(frame), props, place).pipe(
-      Effect.provideContext(reads),
-    );
-    reading.push(() => !isRead(place, frame.reads));
+    yield* BrowserHost.mountEffect(frames.account(frame), props, stage(id, frame.about, true));
   }
   for (const [id, frame] of all<Parameters<typeof frames.network>[0]>(frames.networks)) {
     const props = { ...panel, ...frame.props };
@@ -157,11 +142,14 @@ const program = Effect.gen(function* () {
     page.src = `?${its}`;
     place.append(page);
   }
-  while (reading.some((isReading) => isReading())) yield* Effect.sleep("10 millis");
   yield* Effect.promise(() => document.fonts.ready);
   document.documentElement.dataset["ready"] = "";
   yield* Effect.never;
 });
 Effect.runFork(
-  program.pipe(Effect.scoped, Effect.provide(commands), Effect.provideService(WalletUi, still)),
+  program.pipe(
+    Effect.scoped,
+    Effect.provide([commands, frames.unread]),
+    Effect.provideService(WalletUi, still),
+  ),
 );

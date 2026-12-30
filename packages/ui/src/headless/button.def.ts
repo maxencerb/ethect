@@ -69,6 +69,8 @@ export const WalletButtonModel = Schema.Struct({
   before: Schema.NullOr(Panel),
   /** The panel that opened this one: its arrow goes back there. */
   from: Schema.NullOr(Panel),
+  /** The button of the network opened it: the focus goes back there. */
+  isByNetwork: Schema.Boolean,
   /** Goes up each time a panel opens: a part of its key, so that it starts anew. */
   opened: Schema.Number,
   /** What a screen reader is told, once it happened. */

@@ -119,7 +119,7 @@ describe("a wallet that is asked", () => {
       yield* app.press("Close");
       yield* one.yes;
       assert.include(app.text(), "0xf39F…2266");
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       assert.deepStrictEqual(app.events, [
         { _tag: "Connected", wallet: "one", accounts: [alice], chainId: 1 },
       ]);
@@ -168,7 +168,7 @@ describe("a wallet that is asked", () => {
       yield* one.yes;
       yield* after("1 second");
       assert.notInclude(app.text(), "Confirm in one");
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
     }).pipe(page({ wallets: [one.wallet] }));
   });
 
@@ -260,7 +260,7 @@ describe("a program that waits for the connection", () => {
     return Effect.gen(function* () {
       const app = yield* button();
       const first = yield* waiting;
-      assert.strictEqual(app.model().panel, "wallets");
+      assert.strictEqual(app.panel(), "wallets");
       yield* app.press("Close");
       assert.strictEqual(told(first), "SignerRejected");
       const second = yield* waiting;
@@ -274,7 +274,7 @@ describe("a program that waits for the connection", () => {
       yield* app.press("one");
       yield* one.yes;
       assert.strictEqual(told(third), "one");
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
     }).pipe(page({ wallets: [one.wallet] }));
   });
 
@@ -285,12 +285,12 @@ describe("a program that waits for the connection", () => {
       const first = yield* waiting;
       yield* Fiber.interrupt(first);
       yield* turn;
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       yield* app.press("Connect wallet");
       const second = yield* waiting;
       yield* Fiber.interrupt(second);
       yield* turn;
-      assert.strictEqual(app.model().panel, "wallets");
+      assert.strictEqual(app.panel(), "wallets");
     }).pipe(page({ wallets: [one.wallet] }));
   });
 
@@ -312,7 +312,7 @@ describe("a program that waits for the connection", () => {
     return Effect.gen(function* () {
       const [first, second] = [yield* button(), yield* button()];
       const program = yield* waiting;
-      assert.deepStrictEqual([first.model().panel, second.model().panel], [null, "wallets"]);
+      assert.deepStrictEqual([first.panel(), second.panel()], [null, "wallets"]);
       yield* second.press("one");
       yield* one.yes;
       assert.strictEqual(told(program), "one");
@@ -360,9 +360,9 @@ describe("an account", () => {
       const app = yield* connected(one);
       for (const panel of ["0xf39F", "Switch network"]) {
         yield* app.press(panel);
-        assert.isNotNull(app.model().panel);
+        assert.isNotNull(app.panel());
         yield* one.locks;
-        assert.isNull(app.model().panel);
+        assert.isNull(app.panel());
         assert.strictEqual(app.text(), "Connect walletDisconnected");
         yield* one.has([alice]);
         assert.include(app.text(), "0xf39F…2266");
@@ -412,7 +412,7 @@ describe("an account", () => {
       yield* app.press("Base");
       assert.include(app.text(), "Confirm the network change in one");
       yield* one.yes;
-      assert.strictEqual(app.model().panel, "account");
+      assert.strictEqual(app.panel(), "account");
       yield* app.press("Close");
       yield* app.press("Switch network");
       yield* app.press("Ethereum");
@@ -420,7 +420,7 @@ describe("an account", () => {
       assert.include(app.text(), "The network change wasn’t approved in one.");
       yield* app.press("Try again");
       yield* one.yes;
-      assert.isNull(app.model().panel);
+      assert.isNull(app.panel());
       assert.deepStrictEqual(
         app.events.flatMap((event) => (event._tag === "SwitchedNetwork" ? event.chainId : [])),
         [8453, 1],
@@ -520,7 +520,7 @@ describe("a page with no button", () => {
       assert.strictEqual(told(first), "SignerRejected");
       const app = yield* button();
       yield* waiting;
-      assert.strictEqual(app.model().panel, "wallets");
+      assert.strictEqual(app.panel(), "wallets");
     }).pipe(page({ wallets: [one.wallet] }));
   });
 });

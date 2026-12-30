@@ -69,7 +69,7 @@ type P = Component.PartsHelper<Message, WalletButtonProps, Html.Elements> & {
 /** The parts of `WalletButton`, and what it shows. */
 export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) => {
   const texts = textsOf(p.props.language);
-  const { before, device, from, opened, panel, state, status } = model;
+  const { before, device, from, isByNetwork, opened, panel, state, status } = model;
   const account = shownOf(texts, state);
   const waitsFor = waitedFor(state);
   // the one that goes away is drawn until it is gone
@@ -104,8 +104,6 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
       Snapped: () => undefined,
     },
     parts: ({ backdrop, finalFocus, popup, portal, viewport }) => {
-      // the focus goes back to the button that opened the panel
-      const isFromNetwork = shown === "networks" && from === null;
       const named = p.part("div", (b) =>
         b.forward((node) =>
           node.elementAttrs["aria-labelledby"] !== undefined || shown === null
@@ -124,15 +122,21 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
         root: p.part(ROOTS, (b) =>
           b.onMount(Place({ what: "Button", open: panel }).pipe(Mount.map(told))),
         ),
-        /** Connects a wallet, or opens the account, whose name it says. */
+        /**
+         * Connects a wallet, or opens the account, whose name it says. The focus goes back to it as a panel
+         * closes, but for one that the button of the network opened.
+         */
         button: View.wrapPart(button, <B extends View.PartTarget<"button">>(element: B) =>
-          isFromNetwork ? button(element) : finalFocus(button(element)),
+          isByNetwork ? button(element) : finalFocus(button(element)),
         ),
-        /** The picture of the account, or the landscape that is drawn from its address. */
+        /**
+         * The picture of the account, or the landscape that is drawn from its address. With its address as
+         * its key, that of one account is never shown for another: `h.img.key(account.address)`.
+         */
         avatar: avatarPart(p, account),
         /** Opens the networks. */
         network: View.wrapPart(network, <B extends View.PartTarget<"button">>(element: B) =>
-          isFromNetwork ? finalFocus(network(element)) : network(element),
+          isByNetwork ? finalFocus(network(element)) : network(element),
         ),
         /** What a screen reader is told, once it happened: "Connected to MetaMask". */
         status: p.part(["span", "div", "p"], (b) => b.attr("role", "status").children(status)),
