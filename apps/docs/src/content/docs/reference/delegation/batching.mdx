@@ -114,11 +114,74 @@ do nothing, and the transaction would succeed.
 
 Check two things before you name a contract, since its code can move everything the account holds:
 
-- **It refuses a batch that does not come from the account itself.** Otherwise anyone can send one.
+- **It refuses a batch that does not come from the account itself**, or that has no signature it checks
+  in [`opData`](#opdata). Otherwise anyone can send one.
 - **The function that names an owner checks that the account itself calls it**, when the contract has
   one. Anybody who has the signature by which the account delegates can send it alone: a bundler, or
   everybody once another transaction took the nonce of the first batch. If a stranger can call that
   function first, the account is theirs.
+
+### opData
+
+A batch may have bytes beside its calls. With a signature there, somebody else can send the batch and pay
+its gas:
+
+```ts
+import { Effect } from "effect";
+import {
+  type Address,
+  type Call,
+  Delegation,
+  type Hex,
+  Tx,
+} from "@ethect/core";
+
+/** What an account signed for your server to send. */
+interface Signed {
+  readonly account: Address.Address;
+  readonly calls: ReadonlyArray<Call.Encoded>;
+  readonly opData: Hex.Hex;
+}
+
+const relay = (contract: Address.Address, signed: Signed) =>
+  Effect.gen(function* () {
+    const { encode } = Delegation.erc7821(contract);
+    const data = yield* encode(signed.calls, { opData: signed.opData });
+    // the signer of the server pays
+    return yield* Tx.send({ to: signed.account, data });
+  });
+```
+
+**The contract of the account reads `opData`, and nobody else does.** [ERC-7821](https://eips.ethereum.org/EIPS/eip-7821),
+which is a draft, does not say what it holds: the source of the contract does. The library writes the bytes as they are.
+
+- **Many contracts read none.** Solady's `ERC7821` refuses a batch with `opData` until you write the function that
+  checks it, and OpenZeppelin's has only the mode without.
+- **What is signed names the chain, the account and a number used once**, with the calls. Without them, anyone
+  sends the batch again.
+- **`"0x"` is no `opData`**, as ERC-7821 says: the batch is then written without.
+- **`Delegation.batching` gives none.** The account sends those batches itself.
+
+### encodeBatches
+
+```ts
+import { Effect } from "effect";
+import { type Address, type Call, Delegation, type Hex } from "@ethect/core";
+
+interface Batch {
+  readonly calls: ReadonlyArray<Call.Encoded>;
+  readonly opData?: Hex.Hex;
+}
+
+const inOneCall = (contract: Address.Address, batches: ReadonlyArray<Batch>) =>
+  Effect.gen(function* () {
+    return yield* Delegation.erc7821(contract).encodeBatches(batches);
+  });
+```
+
+Several batches of one account in one call, each with its own `opData`. All of them succeed, or none does.
+ERC-7821 leaves this mode to each contract: Solady's has it, OpenZeppelin's
+does not. A contract without it reverts.
 
 ### Delegate
 
@@ -188,7 +251,8 @@ always has a `to`: an account deploys nothing. Fewer than 4 bytes from `encode` 
 send fails with `Signer.Error`.
 
 The contracts of the library are of the type `Delegation.Known`: their `encode` takes what `Call.encode`
-gives. It fails with [`AbiError`](/reference/abi/error/) for a call the account would not run
+gives. `Delegation.Erc7821`, what `erc7821` gives, is a `Known` that takes [`opData`](#opdata) too. `encode` fails with
+[`AbiError`](/reference/abi/error/) for an `opData` that is not whole bytes, and for a call the account would not run
 as it is written:
 
 - **A deployment**, a call with no `to`: an account that runs a batch creates no contract.
