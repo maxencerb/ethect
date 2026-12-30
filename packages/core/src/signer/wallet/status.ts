@@ -58,6 +58,7 @@ const unknownBatch = (id: string, why: string, cause?: RpcError) =>
 const hashesOf = (
   receipts: ReadonlyArray<{ readonly transactionHash: Hash.Hash }>,
 ): ReadonlyArray<Hash.Hash> => [...new Set(receipts.map((receipt) => receipt.transactionHash))];
+
 /** The wallet gave up on a batch, which is its word and no proof. */
 const gaveUp = (id: string, status: number) =>
   new SignerError({

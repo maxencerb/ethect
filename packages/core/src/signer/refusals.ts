@@ -231,8 +231,8 @@ export const elsewhere: ReadonlyArray<string> = [
  * What a wallet writes, in lowercase, when its user said no and its code says something else.
  */
 export const rejected: ReadonlyArray<string> = [
-  "user rejected the request",
-  "user denied transaction signature",
+  "user rejected the request", // Rainbow, of a chain, with -32003. Rabby's words too
+  "user denied transaction signature", // MetaMask, behind a library that gives its own code
 ];
 
 /** Any of the texts, as whole words: "known transaction" is not in "unknown transaction type". */
