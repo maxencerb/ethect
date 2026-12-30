@@ -89,6 +89,34 @@ describe("a call that no account would run as it is written", () => {
   });
 });
 
+describe("a call whose words would say something else", () => {
+  const to = Delegation.metaMask.address;
+  const pay = { to, value: 1n, data: "0x" as Hex.Hex };
+  const known = [
+    ["simple7702", Delegation.simple7702],
+    ["erc7821", Delegation.erc7821(to)],
+  ] as const;
+  const wrong = [
+    [{ value: 2n ** 256n + 1n }, /^calls\[1\] sends 1157\d+ wei, which is no uint256$/],
+    [{ value: -1n }, /^calls\[1\] sends -1 wei, which is no uint256$/],
+    [{ to: `${to}00` }, /^calls\[1\] is to a text of 44 characters, which is no address$/],
+    [{ to: to.slice(0, -2) }, /^calls\[1\] is to 0x\w{38}, which is no address$/],
+    [{ data: "0x123" }, /^calls\[1\] has data that is not whole bytes of hex$/],
+    [{ data: "0xzz" }, /^calls\[1\] has data that is not whole bytes of hex$/],
+  ] as const;
+
+  it.each(known)("is refused, and never written as another amount: %s", (_, delegate) => {
+    for (const [fields, message] of wrong) {
+      const calls = [pay, { ...pay, ...fields } as typeof pay];
+      const error = Effect.runSync(Effect.flip(delegate.encode(calls)));
+      assert.strictEqual(error._tag, "AbiError");
+      assert.match(error.message, message);
+    }
+    // the most there is
+    Effect.runSync(delegate.encode([{ ...pay, value: 2n ** 256n - 1n }]));
+  });
+});
+
 describe("what the account gives when a call reverts", () => {
   const to = Delegation.metaMask.address;
   const calls = [{ to, value: 0n, data: "0x" as Hex.Hex }];
