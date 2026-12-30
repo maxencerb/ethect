@@ -1,0 +1,5 @@
+# Every page is written at the build, and nobody else shows one in a frame.
+/*
+  Content-Security-Policy: base-uri 'none'; frame-ancestors 'none'; object-src 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
