@@ -76,19 +76,19 @@ export const placed = (receipt: Receipt.Receipt): Effect.Effect<void, Error, Tra
 
 /**
  * The transactions whose receipts are of blocks that the chain has. The others are on their way: their
- * receipt is forgotten, and read again at the next head. The block of a receipt that `isKnown` is not
+ * receipt is forgotten, and read again at the next head. The block of a receipt that `isPlaced` is not
  * asked for.
  */
 export const inBlocks: (
   txs: ReadonlyArray<Followed>,
   waited: number,
-  isKnown?: (receipt: Receipt.Receipt) => boolean,
+  isPlaced?: (receipt: Receipt.Receipt) => boolean,
 ) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(function* (
   txs,
   waited,
-  isKnown = () => false,
+  isPlaced = () => false,
 ) {
-  const asked = txs.flatMap(({ receipt }) => (receipt && !isKnown(receipt) ? receipt : []));
+  const asked = txs.flatMap(({ receipt }) => (receipt && !isPlaced(receipt) ? receipt : []));
   const numbers = new Set(asked.map(({ blockNumber }) => blockNumber));
   const hashes = new Map<bigint, Hash.Hash | undefined>();
   yield* Effect.forEach(
@@ -98,7 +98,7 @@ export const inBlocks: (
   );
   const holds = ({ receipt }: Followed) =>
     receipt === undefined ||
-    isKnown(receipt) ||
+    isPlaced(receipt) ||
     hashes.get(receipt.blockNumber) === receipt.blockHash;
   if (txs.every(holds)) return txs;
   return yield* Effect.forEach(txs, (tx) =>
