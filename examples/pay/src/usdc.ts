@@ -1,5 +1,6 @@
 import { Effect, Schedule, Schema } from "effect";
 import { Address, Amount, Erc20, type Transport, Tx } from "@ethect/core";
+import type { NotKept } from "./kept.ts";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const DECIMALS = 6;
@@ -42,7 +43,7 @@ export const settle = (pending: Tx.Pending) =>
   );
 
 /** What went wrong, for the person in front of the page. */
-export const inWords = (error: Tx.Failure<never, Transport.UnknownChain>): string => {
+export const inWords = (error: Tx.Failure<never, Transport.UnknownChain | NotKept>): string => {
   switch (error._tag) {
     case "SignerRejected":
       return "You refused in your wallet. Nothing was paid";

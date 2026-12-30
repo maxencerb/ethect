@@ -7,6 +7,8 @@ import { Address, type Tx } from "@ethect/core";
 import { WalletButton, WalletButtonEvents, WalletUi } from "@ethect/ui";
 import {
   CheckPayment,
+  FindPayment,
+  ForgetPayment,
   GetBalance,
   PayMessage,
   PayNoDeps,
@@ -42,17 +44,23 @@ const pending: Tx.Pending = {
 const accountsAre = (...accounts: [Address.Address, ...Array<Address.Address>]) =>
   WalletButtonEvents.Connected({ wallet: "plain", accounts, chainId: 1 });
 
-/** The page of Alice, who has 100 USDC. */
-const connected = Effect.gen(function* () {
-  const page = yield* HtmlScene.make(PayNoDeps, {});
-  return page.childEmit(WalletButton, accountsAre(alice)).loaded("balance", 100_000_000n);
-});
+/** The page of Alice, who has 100 USDC, and what the last visit left. */
+const pageAfter = (found: typeof PayMessage.Type) =>
+  Effect.gen(function* () {
+    const page = yield* HtmlScene.make(PayNoDeps, {});
+    return page
+      .resolve(FindPayment, found)
+      .childEmit(WalletButton, accountsAre(alice))
+      .loaded("balance", 100_000_000n);
+  });
+const connected = pageAfter(PayMessage.FoundNoPayment());
 
 describe("pay", () => {
   it.effect("asks nobody who they pay until a wallet is connected, nor once it is gone", () =>
     Effect.gen(function* () {
       const page = yield* HtmlScene.make(PayNoDeps, {});
       page
+        .resolve(FindPayment, PayMessage.FoundNoPayment())
         .expect(Locator.text("Connect a wallet to pay somebody."))
         .toExist()
         .childEmit(WalletButton, accountsAre(alice))
@@ -81,8 +89,8 @@ describe("pay", () => {
         .expectExact(SignPayment.make(payment))
         .expect(status)
         .toHaveText("")
-        .resolve(SignPayment, PayMessage.SucceededSign({ pending }))
-        .expectExact(SettlePayment.make({ pending }))
+        .resolve(SignPayment, PayMessage.SucceededSign({ payment, pending }))
+        .expectExact(SettlePayment.make({ payment, pending }))
         .keepPending(SettlePayment)
         .childEmit(Form, submitted)
         .expectExact(SettlePayment)
@@ -94,8 +102,42 @@ describe("pay", () => {
     }),
   );
 
+  it.effect("goes on with the payment that the last visit left", () =>
+    Effect.gen(function* () {
+      const page = yield* HtmlScene.make(PayNoDeps, {});
+      page
+        .resolve(FindPayment, PayMessage.SucceededSign({ payment, pending }))
+        .expectExact(SettlePayment.make({ payment, pending }))
+        .expect(status)
+        .toHaveText("Sent. Waiting for its block…")
+        .resolve(SettlePayment, PayMessage.SucceededSettle())
+        .expect(status)
+        .toHaveText("Paid 12.5 USDC to 0x7099…79C8");
+    }),
+  );
+
+  it.effect("takes no other payment while one is lost, until the person has looked", () =>
+    Effect.gen(function* () {
+      const page = yield* pageAfter(PayMessage.LostPayment({ reason: "Look at your wallet" }));
+      page
+        .type(to, bob)
+        .type(amount, "12.50")
+        .childEmit(Form, submitted)
+        .expectNone()
+        .expect(status)
+        .toHaveText("Look at your wallet")
+        .click(HtmlLocator.role("button", { name: "I have looked" }))
+        .resolve(ForgetPayment, PayMessage.FoundNoPayment())
+        .expect(status)
+        .toHaveText("")
+        .childEmit(Form, submitted)
+        .expectExact(CheckPayment.make(payment))
+        .resolve(CheckPayment, PayMessage.FailedPayment({ reason: "USDC refused the payment" }));
+    }),
+  );
+
   it("reads what is left once a payment is over: the USDC, and the ether of the fee", () => {
-    const { invalidates } = SettlePayment.make({ pending });
+    const { invalidates } = SettlePayment.make({ payment, pending });
     assert.deepStrictEqual(invalidates, [GetBalance, WalletUi.GetBalance]);
   });
 

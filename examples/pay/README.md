@@ -19,6 +19,7 @@ that hold 10,000 USDC each. Nothing you do there leaves your machine.
 | ---------------------------- | ----------------------------------------------------------------------------------------- |
 | [`src/main.ts`](src/main.ts) | the page is a layer: the chain, the wallets and the signer are provided to it as services |
 | [`src/usdc.ts`](src/usdc.ts) | a payment in three effects, a balance, each failure in words                              |
+| [`src/kept.ts`](src/kept.ts) | a payment kept from before the wallet is asked until its outcome, for a reload            |
 | [`src/Pay.ts`](src/Pay.ts)   | the page: what happened, what it changes, and what is shown                               |
 
 Nothing stands between the page and the chain: no runtime, no hook, no copy to keep up to date.
@@ -44,8 +45,8 @@ button has its own, `@ethect/ui/styles.css`, and a `theme` that gives it the col
 
 ## What it leaves out
 
-- A payment is forgotten when the page is loaded again: look at your wallet's activity then.
-  [`morpho-deposit`](../morpho-deposit) finds it again.
+- One payment at a time for a browser, in all its tabs. When a page is closed before the wallet
+  answers, the next visit asks the person to look at the activity of their wallet.
 - Only the first account of a wallet is used.
 
 ## On mainnet
