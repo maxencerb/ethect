@@ -3,6 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "effect/ui/kit";
 import { Connection } from "@ethect/core";
+import { WalletUi } from "@ethect/ui";
 import { actions, Answer, Name, networkOf } from "./actions.ts";
 import { Code } from "./Code.ts";
 import { networks } from "./networks.ts";
@@ -17,11 +18,13 @@ const Message = UiSchema.TaggedEnum({
 });
 
 /** Runs the program of an action, and says what it says. */
-class Run extends Command.Service<Run>()("app/Run", {
+export class Run extends Command.Service<Run>()("app/Run", {
   args: { name: Name, choice: Schema.Number },
   success: Message,
   stream: true,
   mode: "switch", // another network is another wish
+  // the button shows what the fee has left
+  invalidates: ({ name }) => (name === "send" ? [WalletUi.GetBalance] : []),
 }) {
   static readonly layer = this.toLayer(
     Effect.contextWith((services: Context.Context<Layer.Success<typeof Wallet>>) =>
