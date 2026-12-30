@@ -162,7 +162,10 @@ export const status: (
   if (read.finalized) return yield* finalized(withdrawal, readAt);
   const { registry, factory, maturity, finality, proofs } = read;
   const said = Option.all({ registry, factory, maturity, finality, proofs });
-  if (Option.isNone(said)) return yield* new WithdrawalUnsupported({ portal: address });
+  if (Option.isNone(said))
+    return yield* new WithdrawalUnsupported({
+      reason: { _tag: "OldPortal", portal: address },
+    });
   if (read.paused) return { _tag: "Paused", readAt };
 
   const submitter = options?.submitter;

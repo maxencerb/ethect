@@ -98,6 +98,9 @@ describe("malformed data", () => {
       assert.include(yield* refused(Abi.int8, words("80")), "is not int8");
       assert.include(yield* refused(Abi.int8, words("ff7f")), "is not int8");
       assert.include(yield* refused(Abi.int128, words(`1${"0".repeat(32)}`)), "is not int128");
+      // the first of the 32 bytes alone is another sign than the others
+      assert.include(yield* refused(Abi.int8, words(`00${"ff".repeat(30)}80`)), "is not int8");
+      assert.include(yield* refused(Abi.int8, words(`ff${"00".repeat(30)}7f`)), "is not int8");
       assert.strictEqual(yield* Abi.decode(Abi.int8, words(`${"ff".repeat(31)}80`)), -128);
       assert.strictEqual(yield* Abi.decode(Abi.int8, words("7f")), 127);
       assert.strictEqual(yield* Abi.decode(Abi.int256, words(ff)), -1n);

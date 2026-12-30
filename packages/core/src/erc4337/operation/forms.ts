@@ -4,7 +4,8 @@
  * ones take `PackedUserOperation`, where the gas limits and the fees are packed two by two too.
  */
 import { Result } from "effect";
-import { AbiError } from "../../errors/AbiError.ts";
+import type { AbiError } from "../../errors/AbiError.ts";
+import { failed } from "../../internal/abiError.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { DELEGATED, DELEGATED_BYTES, type V06 } from "../../rpc/shapes/bundler/UserOperation.ts";
@@ -12,8 +13,6 @@ import type { Version } from "../EntryPoint.ts";
 import type { Packed, Unsigned, UserOperation } from "../UserOperation.ts";
 
 type Written<A> = Result.Result<A, AbiError>;
-
-export const fail = (message: string) => Result.fail(new AbiError({ message }));
 
 /** The bytes of hex from one to another. */
 const slice = (hex: Hex.Hex, from: number, to?: number): Hex.Hex =>
@@ -23,7 +22,7 @@ const slice = (hex: Hex.Hex, from: number, to?: number): Hex.Hex =>
 const uint128 = (name: keyof Unsigned, value: bigint): Written<Hex.Hex> =>
   value >= 0n && value < 1n << 128n
     ? Result.succeed<Hex.Hex>(`0x${value.toString(16).padStart(32, "0")}`)
-    : fail(`Cannot pack ${name}: ${value} is no uint128`);
+    : failed("OutOfRange", `Cannot pack ${name}: ${value} is no uint128`);
 
 /** Whether a factory is the flag of a delegation, on its two bytes or filled up to an address. */
 export const isDelegated = (factory: Unsigned["factory"]): boolean =>
@@ -61,7 +60,10 @@ export const paymasterOf = (
 
 /** The flag of a delegation, in an operation for an entry point that does not know it. */
 export const undelegated = (version: Version) =>
-  fail(`Entry point ${version} has no factory ${DELEGATED}: leave it out of the operation`);
+  failed(
+    "InvalidValue",
+    `Entry point ${version} has no factory ${DELEGATED}: leave it out of the operation`,
+  );
 
 /** The form of entry point 0.6. */
 export const toV06 = ({
@@ -130,13 +132,20 @@ export const toPacked = (operation: UserOperation): Written<Packed> =>
 export const fromPacked = (packed: Packed): Written<UserOperation> => {
   const { accountGasLimits, gasFees, initCode, paymasterAndData, ...operation } = packed;
   for (const name of ["accountGasLimits", "gasFees"] as const) {
-    if (Hex.size(packed[name]) !== 32) return fail(`Cannot unpack ${name}: it is not 32 bytes`);
+    if (Hex.size(packed[name]) !== 32)
+      return failed("InvalidData", `Cannot unpack ${name}: it is not 32 bytes`);
   }
   if (initCode !== "0x" && Hex.size(initCode) < 20) {
-    return fail("Cannot unpack initCode: it is shorter than the address of a factory");
+    return failed(
+      "InvalidData",
+      "Cannot unpack initCode: it is shorter than the address of a factory",
+    );
   }
   if (paymasterAndData !== "0x" && Hex.size(paymasterAndData) < 52) {
-    return fail("Cannot unpack paymasterAndData: it is shorter than a paymaster and its limits");
+    return failed(
+      "InvalidData",
+      "Cannot unpack paymasterAndData: it is shorter than a paymaster and its limits",
+    );
   }
   const at = (hex: Hex.Hex, from: number) => BigInt(slice(hex, from, from + 16));
   return Result.succeed({

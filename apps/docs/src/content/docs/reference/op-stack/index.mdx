@@ -59,9 +59,9 @@ messenger. A deposit sent on the L2, or a withdrawal sent on Ethereum, fails the
 ## The chains it takes
 
 A [`Chain.OpStack`](/reference/chain/#opstack) is a chain with the addresses of its portal and
-its bridge. Ten chains of [`@ethect/core/chains`](/reference/chains/#the-op-stack) are one:
-`base`, `optimism`, `unichain` and their test networks, `worldchain`, `ink`, `soneium` and
-`zora`. Any other chain is refused when the program is compiled.
+its bridge. These chains of [`@ethect/core/chains`](/reference/chains/#the-op-stack) are one:
+`base`, `optimism`, `unichain`, `worldchain`, `ink`, `soneium`, `zora` and their test networks, `rise`
+and `megaeth`. Any other chain is refused when the program is compiled.
 
 ```ts
 import { Address, Chain } from "@ethect/core";
@@ -71,21 +71,19 @@ import { Deposit } from "@ethect/core/op-stack";
 const TO = Address.makeUnsafe("0x…"); // your account there
 
 // a chain that is not in the registry
-const lisk = Chain.make({
-  id: 1135,
+const rollup = Chain.make({
+  id: 99_999,
   sourceId: mainnet.id,
-  name: "Lisk",
+  name: "My rollup",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpc: { http: ["https://rpc.api.lisk.com"] },
+  rpc: { http: ["https://rollup.example"] },
   // both contracts are on Ethereum
   opStack: {
-    portal: Address.makeUnsafe("0x26dB93F8b8b4f7016240af62F7730979d353f9A7"),
-    l1StandardBridge: Address.makeUnsafe(
-      "0x2658723Bf70c7667De6B25F99fcce13A16D25d08",
-    ),
+    portal: Address.makeUnsafe("0x…"),
+    l1StandardBridge: Address.makeUnsafe("0x…"),
   },
 });
-const deposit = Deposit.ether(lisk, { to: TO, value: 1n });
+const deposit = Deposit.ether(rollup, { to: TO, value: 1n });
 
 // @ts-expect-error Ethereum is no chain of the OP Stack
 Deposit.ether(mainnet, { to: TO, value: 1n });

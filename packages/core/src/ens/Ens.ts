@@ -6,7 +6,7 @@ import { Context, Effect, Layer, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
-import { only, servers } from "../internal/http.ts";
+import { servers } from "../internal/http.ts";
 import * as Quoted from "../internal/quoted.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -282,9 +282,8 @@ export const layer = (
      * and for the metadata of an NFT avatar, where a redirect is then not followed. Default: any
      * host with a public domain name.
      *
-     * They hold for a `Call.ccipRead` below this layer too: it asks a server only when both name it.
-     * It follows the lookups first, and one with no answer is then a `TransportError`: give the names
-     * a reader without it.
+     * A `Call.ccipRead` below this layer leaves the lookups of names to it, and its `hosts` do not
+     * hold for them.
      */
     readonly hosts?: ReadonlyArray<string>;
   } = {},
@@ -298,11 +297,10 @@ export const layer = (
       const reader = yield* Call.Reader;
       const reading = read(following(reader, asked));
       const attempting = attempt(reader);
-      const onlyHosts = only(options.hosts);
       const resolving: Resolving = {
         resolver: options.resolver ?? mainnet,
-        read: (call) => onTransport(onlyHosts(reading(call))),
-        attempt: (call, account) => onTransport(onlyHosts(attempting(call, account))),
+        read: (call) => onTransport(reading(call)),
+        attempt: (call, account) => onTransport(attempting(call, account)),
         chainId: onTransport(chainId),
         servers: asked,
         gateways: options.gateways ?? {},

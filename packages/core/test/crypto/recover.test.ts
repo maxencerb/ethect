@@ -7,6 +7,7 @@ import { Effect, Result, Schema } from "effect";
 import {
   recoverAddress,
   recoverMessageAddress,
+  recoverPublicKey,
   recoverTypedDataAddress,
   serializeCompactSignature,
   signatureToCompactSignature,
@@ -212,6 +213,29 @@ describe("Signature.recover", () => {
     }),
   );
 
+  it.effect.prop(
+    "gives the public key that signed, as viem does",
+    [Key, Digest],
+    ([key, digest]) =>
+      Effect.gen(function* () {
+        const account = accountOf(key);
+        if (account === undefined) return;
+        const signature = yield* Effect.promise(() => account.sign({ hash: digest }));
+        const publicKey = yield* Signature.recoverPublicKey(digest, signature);
+        assert.strictEqual(publicKey, account.publicKey);
+        assert.strictEqual(
+          publicKey,
+          yield* Effect.promise(() => recoverPublicKey({ hash: digest, signature })),
+        );
+        // the account is the end of its hash, whichever way the signature is written
+        assert.strictEqual(ok(Secp256k1.address(publicKey)), lower(account.address));
+        const parts = yield* Signature.fromHex(signature);
+        assert.strictEqual(yield* Signature.recoverPublicKey(digest, parts), publicKey);
+        assert.strictEqual(yield* Signature.recoverPublicKey(digest, mirrored(parts)), publicKey);
+      }),
+    few,
+  );
+
   it("as a Result, gives what the effect gives", () => {
     const signature = Signature.toHex(ok(Secp256k1.sign(digest, alice!.key)));
     assert.strictEqual(ok(Signature.recoverResult(digest, signature)), alice!.address);
@@ -257,6 +281,17 @@ describe("Signature.recover", () => {
       const short = yield* Effect.flip(Signature.recover("0x1234", signature));
       assert.strictEqual(short._tag, "SignatureError");
       assert.include(short.message, "32 bytes");
+
+      assert.deepStrictEqual(
+        yield* Effect.flip(Signature.recoverPublicKey("0x1234", signature)),
+        short,
+      );
+      assert.deepStrictEqual(
+        yield* Effect.flip(Signature.recoverPublicKey(digest, { r: 0n, s: 1n, yParity: 0 })),
+        yield* Effect.flip(Signature.recover(digest, { r: 0n, s: 1n, yParity: 0 })),
+      );
+      const half = yield* Effect.flip(Signature.recoverPublicKey(digest, `0x${"11".repeat(64)}`));
+      assert.include(half.message, "64 bytes");
 
       const raw = yield* Effect.flip(Signature.recoverMessage({ raw: "0xzz" }, signature));
       assert.strictEqual(raw._tag, "SignatureError");

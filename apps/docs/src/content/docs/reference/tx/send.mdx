@@ -514,8 +514,8 @@ requests are those of [`Tx.plan`](/reference/tx/plan/#under-the-hood),
 [`Tx.submit`](/reference/tx/submit/#under-the-hood) and
 [`Tx.wait`](/reference/tx/wait/#under-the-hood), in that order.
 
-One call, with a local key. Eight requests when it is mined at once, as on a development
-node, and five when every field is set:
+One call, with a local key. Nine requests when it is mined at once, as on a development
+node, and six when every field is set:
 
 <Requests>
   <Request to="node" method="eth_chainId">once per transport</Request>
@@ -525,7 +525,8 @@ node, and five when every field is set:
   <Request to="node" method="eth_estimateGas">the gas. A revert here fails the send: nothing is sent</Request>
   <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, and whether an earlier one is missing. Every field set: once per account</Request>
   <Request to="node" method="eth_sendRawTransaction">through `Tx.Broadcast`</Request>
-  <Request to="node" method="eth_getTransactionReceipt">asked first: in a block already, the send is over</Request>
+  <Request to="node" method="eth_getTransactionReceipt">asked first: in a block already?</Request>
+  <Request to="node" method="eth_getBlockByNumber(blockNumber)">does the chain have that block? The send is over</Request>
 </Requests>
 
 On a chain with a block time, the receipt is not there yet. The wait goes on at the heads:
@@ -556,13 +557,13 @@ Several calls:
     <Request to="node" method="eth_simulateV1">in place of `eth_estimateGas`</Request>
     <Request to="node" method="eth_simulateV1">again with these limits, on a chain that runs the Glamsterdam fork. Once for most calls, and [more](/reference/tx/simulate/#under-the-hood) for one that needs far more than it uses</Request>
     <Request to="node" method="eth_sendRawTransaction" repeat="one per call">then</Request>
-    <Request to="node" method="eth_getTransactionReceipt" repeat="one per call" />
+    <Request to="node" method="eth_getTransactionReceipt" repeat="one per call">then `eth_getBlockByNumber`, one per block they are in</Request>
   </Phase>
   <Phase when="a wallet that batches">
     <Request to="wallet" method="wallet_getCapabilities" />
     <Request to="wallet" method="wallet_sendCalls" />
     <Request to="wallet" method="wallet_getCallsStatus" repeat="then at each head while the batch is pending">then, once</Request>
-    <Request to="node" method="eth_getTransactionReceipt">one, for the receipt</Request>
+    <Request to="node" method="eth_getTransactionReceipt">one, for the receipt, then its block</Request>
   </Phase>
   <Phase when="a wallet that does not">
     <Request to="wallet" method="wallet_getCapabilities" />

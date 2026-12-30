@@ -3,7 +3,7 @@
  *
  * ```text
  * function name(type [location] [name], …) [visibility] [view|pure|payable|nonpayable] [returns (type [name], …)]
- * event Name(type [indexed] [name], …)
+ * event Name(type [indexed] [name], …) [anonymous]
  * error Name(type [name], …)
  * struct Name { type name; … }
  * ```
@@ -51,6 +51,7 @@ export type Item =
       readonly type: "event" | "error";
       readonly name: string;
       readonly inputs: ReadonlyArray<Parameter>;
+      readonly anonymous?: true;
     };
 
 /** Why a signature does not parse, with what could be read of it. */
@@ -296,8 +297,15 @@ export const constructorOf = (
 /** An event or an error, from after the word that says which. */
 const fieldsOf = (reader: Reader, structs: Structs, kind: "event" | "error") => {
   const { name, inputs } = named(reader, structs, kind, kind === "event" ? ["indexed"] : NONE);
-  end(reader, `Nothing follows the parameters of an ${kind}`);
-  return { name, item: { type: kind, name: name ?? "", inputs } as const };
+  const anonymous = kind === "event" && keyword(reader, ["anonymous"]) !== undefined;
+  end(
+    reader,
+    kind === "event"
+      ? "Only anonymous follows the parameters of an event"
+      : "Nothing follows the parameters of an error",
+  );
+  const item = { type: kind, name: name ?? "", inputs } as const;
+  return { name, item: anonymous ? ({ ...item, anonymous } as const) : item };
 };
 
 /**

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Option, Redacted } from "effect";
+import { Effect, Fiber, Layer, Option, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import {
   decodeAbiParameters,
@@ -43,6 +43,9 @@ const lookup = (urls: ReadonlyArray<string>, callData: Hex.Hex = "0x1234") =>
 const responseOf = (request: Call.Request): Hex.Hex =>
   decodeAbiParameters([{ type: "bytes" }, { type: "bytes" }], `0x${request.data.slice(10)}`)[0];
 
+/** The transport of a read that a scripted reader answers. */
+const nobody = Transport.Transport.of({ request: () => Effect.die("only the reader is asked") });
+
 /** Names whose first read asks for a lookup, and whose callback returns what the gateway answered. */
 const names = (
   first: ReturnType<typeof lookup>,
@@ -66,6 +69,7 @@ describe("an offchain lookup", () => {
         data: `${CALLBACK}${encodeAbiParameters([{ type: "bytes" }, { type: "bytes" }], [text("ok"), EXTRA]).slice(2)}`,
         block: "latest",
         batch: true,
+        follow: false,
       });
       assert.deepStrictEqual(
         http.requests.map(({ url }) => url),
@@ -345,25 +349,62 @@ describe("the hosts of Ens.layer", () => {
     }),
   );
 
-  // the reader below follows the lookups first, and asks servers by itself
+  // the names have the hosts of `Ens.layer`, and the reads of the program those of `Call.ccipRead`
   it.effect.each([
-    ["any host", undefined, 0],
-    ["this host", ["names.example.com"], 0],
-    ["this host, where Ens names it too", ["names.example.com"], 1],
-  ] as const)("they hold for a Call.ccipRead below that asks %s", ([, inner, times]) =>
+    { at: "neither", asked: "any.test", own: "any.test" },
+    { at: "Ens.layer", ens: ["NAMES.test"], asked: "names.test", own: "any.test" },
+    { at: "Call.ccipRead", reads: ["reads.test"], asked: "any.test", own: "reads.test" },
+    {
+      at: "both",
+      ens: ["names.test"],
+      reads: ["reads.test"],
+      asked: "names.test",
+      own: "reads.test",
+    },
+  ])("over a Call.ccipRead, with hosts at $at: $asked is asked for a name", (pair) =>
     Effect.gen(function* () {
       const http = FakeHttp.make(() => record("found"));
-      const reads = Call.ccipRead({ hosts: inner }).pipe(Layer.provide(http.layer));
+      const hosts = () => http.requests.map(({ url }) => new URL(url).host);
+      const servers = lookup(["any.test", "reads.test", "names.test"].map((h) => `https://${h}/`));
+      const answer = (request: Call.Request) =>
+        request.data.startsWith(CALLBACK) ? Names.resolved(responseOf(request)) : servers;
+      const follows = Call.ccipRead({ hosts: pair.reads }).pipe(Layer.provide(http.layer));
       const names = Names.make({
         http,
-        hosts: times === 0 ? [] : ["NAMES.example.com"],
-        over: (reader) => Layer.provide(reads, reader),
-        answer: (request, index) =>
-          index === 0 ? lookup(urls) : Names.resolved(responseOf(request)),
+        answer,
+        ...(pair.ens && { hosts: pair.ens }),
+        over: (reader) => Layer.provide(follows, reader),
       });
-      const exit = yield* Effect.exit(Effect.provide(Ens.text("a.eth", "url"), names.layer));
-      assert.strictEqual(http.requests.length, times);
-      assert.strictEqual(Exit.isSuccess(exit), times > 0);
+      const found = yield* Effect.provide(Ens.text("a.eth", "url"), names.layer);
+      assert.deepStrictEqual(found, Option.some("found"));
+      assert.deepStrictEqual(hosts(), [pair.asked]);
+
+      const node = Call.reader({
+        call: (request) => {
+          const answered = answer(request);
+          return typeof answered === "string" ? Effect.succeed(answered) : answered;
+        },
+      });
+      yield* Call.raw({ to: Names.UNIVERSAL, data: "0x01" }).pipe(
+        Effect.provide(Layer.provide(follows, node)),
+        Effect.provideService(Transport.Transport, nobody),
+      );
+      assert.deepStrictEqual(hosts(), [pair.asked, pair.own]);
+    }),
+  );
+
+  it.effect("over a Call.ccipRead, a gateway with no answer is still an EnsError", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => FakeHttp.json({}, 503));
+      const follows = Call.ccipRead().pipe(Layer.provide(http.layer));
+      const names = Names.make({
+        http,
+        answer: () => lookup(["https://names.test/"]),
+        over: (reader) => Layer.provide(follows, reader),
+      });
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), names.layer));
+      assert.strictEqual((error as Ens.Error).reason?._tag, "Gateway");
+      assert.lengthOf(http.requests, 1);
     }),
   );
 });

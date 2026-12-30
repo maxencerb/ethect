@@ -260,7 +260,8 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  * service   Sender (a signer), Transport
  * RPC       what the signer sends (eth_sendRawTransaction, or wallet_sendCalls), then
  *           eth_getTransactionReceipt until each is in a block. With `Tx.sync`, the last one goes
- *           with eth_sendRawTransactionSync, and its receipt is in the answer
+ *           with eth_sendRawTransactionSync, and its receipt is in the answer. Then
+ *           eth_getBlockByNumber: does the chain have their blocks?
  * ```
  */
 export const send: <

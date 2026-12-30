@@ -7,6 +7,8 @@
  * first, with no head
  *   the receipts, together               eth_getTransactionReceipt, one per transaction. None for
  *                                        one whose receipt came as `Tx.send` submitted it
+ *   does the chain have their blocks?    eth_getBlockByNumber(number), one per block. Some nodes give
+ *                                        a receipt while its block is being built: it is none yet
  *   all there: how deep are they?        1: nothing to ask.  n: eth_blockNumber.
  *                                        "safe", "finalized": eth_getBlockByNumber(tag)
  *   all there, and deep enough           → the receipts. No block was watched
@@ -28,6 +30,8 @@
  * ```
  */
 import { Effect, Stream } from "effect";
+import { saidOf } from "../../internal/inChain.ts";
+import { AT_ONCE } from "../../internal/atOnce.ts";
 import { mined } from "../../internal/limit.ts";
 import * as Lookout from "../../internal/lookout.ts";
 import * as Now from "../../internal/now.ts";
@@ -37,8 +41,7 @@ import type { Error, Transport } from "../../transport/service.ts";
 import { TxDropped, TxLost } from "../errors.ts";
 import { type Confirmations, deepEnough, type Depth, isDeep, reachOf } from "./depth.ts";
 import type { Sent } from "./known.ts";
-import { proven } from "./proof.ts";
-import * as Receipts from "./receipts.ts";
+import { inBlocks, proven } from "./proof.ts";
 import { shared } from "./shared.ts";
 import { advance, type Followed } from "./standing.ts";
 import { first, type Tick, ticks } from "./ticks.ts";
@@ -136,9 +139,7 @@ const atHead = Effect.fnUntraced(function* (
 ) {
   const waited = (yield* Now.now) - began;
   const look = { head, moved: now !== breaks, waited };
-  const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), {
-    concurrency: "unbounded",
-  });
+  const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), AT_ONCE);
   yield* seen(next);
   if (!isOver(next)) return [{ txs: next, breaks: now }, []] as const;
   const over = yield* proven(next, waited);
@@ -186,24 +187,27 @@ const followed = Effect.fnUntraced(function* (
     transactions,
     (tx) =>
       handed(tx.hash).pipe(
-        Effect.flatMap((receipt) => (receipt ? Effect.succeed(receipt) : Receipts.of(tx.hash))),
+        Effect.flatMap((receipt) => (receipt ? Effect.succeed(receipt) : saidOf(tx.hash))),
         Effect.map((receipt): Followed => ({ ...tx, receipt, fresh: true })),
       ),
     // one alone needs no fiber of its own
-    { concurrency: transactions.length === 1 ? 1 : "unbounded" },
+    transactions.length === 1 ? undefined : AT_ONCE,
   );
-  yield* seen(asked);
-  const receipts = asked.flatMap((tx) => tx.receipt ?? []);
+  const isThere = asked.every((tx) => tx.receipt !== undefined);
+  const [txs, reach] = yield* Effect.all(
+    [Effect.tap(inBlocks(asked, 0), seen), isThere ? reachOf(confirmations) : Effect.undefined],
+    { concurrency: "unbounded" },
+  );
+  const receipts = txs.flatMap((tx) => tx.receipt ?? []);
   // One is in no block yet: the heads say when. What was read stands at the first of them.
-  if (receipts.length < asked.length) return yield* watched(asked, confirmations);
-  const reach = yield* reachOf(confirmations);
-  const isOver = receipts.every((receipt) => isDeep(confirmations, receipt, reach));
-  const over = isOver ? yield* proven(asked, 0) : asked;
-  if (isOver && over === asked) return asked.map((tx) => ({ ...tx, settled: true }));
+  if (receipts.length < txs.length) return yield* watched(txs, confirmations);
+  if (receipts.every((receipt) => isDeep(confirmations, receipt, reach))) {
+    return txs.map((tx) => ({ ...tx, settled: true }));
+  }
   // Not deep enough: the heads say when. The receipts are held as any that was read at an
   // earlier head, and each is asked for once more at the head that makes it deep enough.
   return yield* watched(
-    over.map((tx) => ({ ...tx, fresh: false })),
+    txs.map((tx) => ({ ...tx, fresh: false })),
     confirmations,
   );
 });
@@ -213,7 +217,8 @@ const followed = Effect.fnUntraced(function* (
  * deep as asked, dropped, or lost.
  *
  * The receipts are asked for first, together. When all are there and deep enough, that is the
- * whole wait: no block is watched, so a transaction mined long ago costs its one request.
+ * whole wait: no block is watched, so a transaction mined long ago costs two requests, its receipt and
+ * the block of it.
  */
 export const follow = (
   transactions: ReadonlyArray<Followed>,

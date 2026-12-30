@@ -453,7 +453,7 @@ recorded(
     yield* Anvil.setCode(portal, code).pipe(Transport.on(mainnet));
     const error = yield* Effect.flip(statusOf({ ...withdrawal, portal }));
     assert(error._tag === "WithdrawalUnsupported");
-    assert.strictEqual(error.portal, portal);
+    assert.deepStrictEqual(error.reason, { _tag: "OldPortal", portal });
     assert.include(error.message, portal);
     const old = { ...base, opStack: { ...base.opStack, portal } };
     const unsaid = yield* Withdrawal.delays(old).pipe(Transport.on(mainnet), Effect.flip);

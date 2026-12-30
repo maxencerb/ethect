@@ -119,6 +119,10 @@ const deployedAt = (hash: Hash.Hash) =>
 
 A [`Receipt`](/rpc/types/receipt/), or `null` when the transaction is not mined.
 
+It is what the node answered. On some chains that is the receipt of a block that is still
+[being built](/reference/tx/receipt/#a-block-that-is-being-built), with a `blockHash` of no block.
+[`Tx.receipt`](/reference/tx/receipt/) gives one once the chain has its block.
+
 ## Parameters
 
 ### hash
