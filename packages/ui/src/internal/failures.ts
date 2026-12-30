@@ -51,7 +51,12 @@ export const failureOf = (error: Signer.Rejected | Signer.Error): Failure => {
 /** Why a wallet did not go to another network. */
 export const movingFailure = (error: Signer.Rejected | Signer.Error): MovingFailure => {
   if (error._tag === "SignerRejected") return { reason: "refused" };
-  switch (error.reason._tag) {
+  const { cause, reason } = error;
+  // A session has the networks that its phone approved: for another one, it says so each time.
+  if (cause?._tag === "RpcError" && cause.reason._tag === "ChainDisconnected") {
+    return { reason: "cannot" };
+  }
+  switch (reason._tag) {
     case "RequestPending":
       return { reason: "pending" };
     case "UnknownChain":

@@ -95,6 +95,35 @@ describe("a wallet that is an app of the phone", () => {
   );
 });
 
+describe("a page whose storage is full", () => {
+  test("connects it all the same, until it is loaded again", async ({ open }) => {
+    const visit = await open({ body }, iPhone);
+    const { hand, logged, page } = visit;
+    await page.evaluate(() => {
+      // other scripts of the site filled it, to the last character
+      for (let size = 2 ** 23; size >= 1; size /= 2) {
+        try {
+          localStorage.setItem(`cache ${size}`, "x".repeat(size));
+        } catch {
+          // half of it may fit
+        }
+      }
+    });
+    await connect(visit);
+    await expect(page.getByRole("button", { name: "0x19E7" })).toBeVisible();
+    await hand((hand) => hand.sign());
+    await expect.poll(() => hand(({ phone }) => phone.asked)).toHaveLength(1);
+    await hand(({ phone }) => phone.yes());
+    await signed(visit).toBe("sign: 0x1883");
+    expect(
+      logged.filter((line) => line.includes("localStorage of this page is full")),
+    ).toHaveLength(1);
+    // the phone has the session still, and the page nothing of it: it asks for another one
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible();
+  });
+});
+
 describe("a request in the app", () => {
   test("opens it with the tap that asks, and has its link at once", async ({ open }) => {
     const visit = await open({ body }, iPhone);

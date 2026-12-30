@@ -15,7 +15,7 @@
  * | `wallet_getCapabilities`               | `Sender.capabilities`, on the chains of the session  |
  * | any other                              | refused, 4200                                        |
  *
- * What signs a transaction is given the limit that is said around the wallet: see `limit.ts`.
+ * What signs a transaction is given the maxima that are said around the wallet: see `maxima.ts`.
  */
 import { Effect } from "effect";
 import * as Address from "@ethect/core/Address";

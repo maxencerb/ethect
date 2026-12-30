@@ -107,7 +107,8 @@ export const MovingFailure = Schema.Struct({
    * ```text
    * "refused"   they said no
    * "pending"   the wallet still shows an older request, to answer first
-   * "cannot"    the wallet does not know the network, and does not take it
+   * "cannot"    the wallet does not know the network, and does not take it. Or it is a phone that
+   *             approved others as it connected: it has to connect again to have this one
    * "unknown"   anything else
    * ```
    */
