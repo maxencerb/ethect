@@ -72,7 +72,7 @@ export const checked = Effect.fnUntraced(function* (
     return cannotSay(said.failure) ? undefined : said.failure;
   };
 
-  const asked = shared(
+  const { asked } = shared(
     ask(ethChainId()).pipe(
       Effect.provideService(Transport, { request }),
       Effect.provideService(Apart, true),
