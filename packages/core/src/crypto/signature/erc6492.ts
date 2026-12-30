@@ -9,7 +9,8 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { tail, word } from "./account.ts";
 
-const END = "6492".repeat(16);
+/** The last 32 bytes of such a signature: `6492` sixteen times. */
+export const END = "6492".repeat(16);
 
 export const saysHowToDeploy = (signature: Hex.Hex): boolean => signature.endsWith(END);
 
