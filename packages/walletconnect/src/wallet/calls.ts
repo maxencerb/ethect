@@ -122,12 +122,17 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
  */
 const SETTLED = { blocks: 10n, seconds: 15n };
 
+/** The receipt that the node has of a transaction. Some answer with that of another one: it says nothing. */
+const saidOf = (hash: Receipt.Receipt["transactionHash"]) =>
+  Effect.map(Eth.getTransactionReceipt(hash), (receipt) =>
+    receipt?.transactionHash === hash.toLowerCase() ? receipt : null,
+  );
+
 /** Whether the transaction that took the place of calls is there to stay. */
 const isSettled = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactionHash"]) {
-  const [head, receipt] = yield* Effect.all(
-    [Eth.getBlockByNumber("latest", false), Eth.getTransactionReceipt(hash)],
-    { concurrency: "unbounded" },
-  );
+  const [head, receipt] = yield* Effect.all([Eth.getBlockByNumber("latest", false), saidOf(hash)], {
+    concurrency: "unbounded",
+  });
   if (!head?.number || receipt === null) return false;
   if (head.number - receipt.blockNumber < SETTLED.blocks) return false;
   const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
@@ -140,7 +145,7 @@ const isSettled = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactio
  * being built, and that block may never be: the app would hear that it is paid.
  */
 const receiptOf = Effect.fnUntraced(function* (hash: Receipt.Receipt["transactionHash"]) {
-  const receipt = yield* Eth.getTransactionReceipt(hash);
+  const receipt = yield* saidOf(hash);
   if (receipt === null) return null;
   const block = yield* Eth.getBlockByNumber(receipt.blockNumber, false);
   return block?.hash === receipt.blockHash ? receipt : null;

@@ -186,4 +186,18 @@ describe("Tx.preconfirmed of a handle", { concurrent: true }, () => {
       );
     }),
   );
+
+  it.effect("a receipt of another transaction is none: it is asked for again", () =>
+    Effect.gen(function* () {
+      const { receipts, asked, provide } = node();
+      receipts.set(A, receipt(B));
+      const looking = yield* Effect.forkChild(Tx.preconfirmed(A).pipe(provide));
+      yield* settle;
+      yield* later("200 millis");
+      assert.deepStrictEqual(asked, [A, A]);
+      receipts.set(A, receipt(A));
+      yield* later("200 millis");
+      assert.strictEqual((yield* Fiber.join(looking)).transactionHash, A);
+    }),
+  );
 });

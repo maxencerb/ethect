@@ -614,6 +614,30 @@ describe("several calls", () => {
     }),
   );
 
+  it.effect("are pending while the node answers with the receipt of another transaction", () =>
+    Effect.gen(function* () {
+      const mined = node({ [hash("8")]: "0x1" });
+      const answers = (state: Tx.Handle.Status) =>
+        Effect.gen(function* () {
+          const { ask } = yield* answering({
+            atomic: "ready",
+            submit: () => Effect.succeed(handle),
+            status: () => Effect.succeed(state),
+            node: (method, params) =>
+              method === "eth_getBlockByNumber" && params[0] === "latest"
+                ? { ...block, number: "0x40", timestamp: "0xffff" }
+                : mined(method, method === "eth_getTransactionReceipt" ? [hash("8")] : params),
+          });
+          yield* ask("wallet_sendCalls", [{ id: "mine", atomicRequired: true, calls }]);
+          return ((yield* ask("wallet_getCallsStatus", ["mine"])) as any).status;
+        });
+      assert.strictEqual(yield* answers({ _tag: "Included", hashes: [hash("7")] }), 100);
+      // the same deep receipt is good for its own transaction
+      assert.strictEqual(yield* answers({ _tag: "Dropped", replacedBy: hash("8") }), 400);
+      assert.strictEqual(yield* answers({ _tag: "Dropped", replacedBy: hash("9") }), 100);
+    }),
+  );
+
   it.effect("and for 15 seconds: ten blocks may be less than that", () =>
     Effect.gen(function* () {
       const { mined, chain, status } = yield* replaced();
