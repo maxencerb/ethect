@@ -433,9 +433,9 @@ export type Fails<Calls> = (Calls extends ReadonlyArray<infer C> ? C : Calls) ex
   : never;
 
 /**
- * One thing to sign, as `plan` decided it. An open union: other kinds of step can join it.
- * `E` is the errors its calls declare, `F` what a type of your own in them fails with
- * (`Abi.mapOrFail`).
+ * Calls to sign as one, as `plan` decided it. No other kind of step comes unasked: a program may read
+ * `calls` with no look at `_tag`. `E` is the errors its calls declare, `F` what a type of your own in
+ * them fails with (`Abi.mapOrFail`).
  */
 export type Step<E = unknown, F = never> = Step.Calls<E, F>;
 export declare namespace Step {
