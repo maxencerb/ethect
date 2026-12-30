@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Logger, Option, PubSub, References, Stream } from "effect";
-import { type Address, Eip1193, Erc20, type Hex, Transport } from "../../src/index.ts";
+import { inspect } from "node:util";
+import { Address, Eip1193, Erc20, type Hex, Transport } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { encodeFunctionResult, multicall3Abi } from "viem";
 import { MockProvider } from "../../src/testing.ts";
@@ -449,29 +450,24 @@ const debug = Effect.provideService(References.MinimumLogLevel, "Debug");
 
 describe("Eip1193.layer: what it logs", () => {
   // Requests to a wallet never show in the Network tab of a browser: the log is where they do.
-  it.effect(
-    "each request at the Debug level: its method, time, params, and the answer as it is",
-    () =>
-      Effect.gen(function* () {
-        const answer = { status: 100, receipts: undefined };
-        const provider = MockProvider.make([
-          { method: "wallet_getCallsStatus", respond: () => Effect.succeed(answer) },
-        ]);
-        const { logs, provide } = logged();
-        yield* Effect.ignore(Wallet.getCallsStatus("0xfeed")).pipe(
-          Effect.provide(Eip1193.layer(provider)),
-          debug,
-          provide,
-        );
-        assert.strictEqual(logs.length, 1);
-        const [log] = logs;
-        assert.deepInclude(log, { level: "Debug", message: "wallet_getCallsStatus" });
-        assert.deepStrictEqual(Object.keys(log!.annotations), ["ms", "params", "answer"]);
-        assert.isAtLeast(log!.annotations["ms"] as number, 0);
-        assert.deepStrictEqual(log!.annotations["params"], ["0xfeed"]);
-        // the very object the wallet gave: an `undefined` it holds is still there
-        assert.strictEqual(log!.annotations["answer"], answer);
-      }),
+  it.effect("each request at the Debug level: its method, its time, and that it was answered", () =>
+    Effect.gen(function* () {
+      const provider = MockProvider.make([
+        { method: "wallet_getCallsStatus", respond: () => Effect.succeed({ status: 100 }) },
+      ]);
+      const { logs, provide } = logged();
+      yield* Effect.ignore(Wallet.getCallsStatus("0xfeed")).pipe(
+        Effect.provide(Eip1193.layer(provider)),
+        debug,
+        provide,
+      );
+      assert.strictEqual(logs.length, 1);
+      const [log] = logs;
+      assert.deepInclude(log, { level: "Debug", message: "wallet_getCallsStatus" });
+      const { ms, ...said } = log!.annotations;
+      assert.isAtLeast(ms as number, 0);
+      assert.deepStrictEqual(said, { outcome: "answered" });
+    }),
   );
 
   it.effect("the time that went by, when the date is set back meanwhile", () =>
@@ -494,11 +490,11 @@ describe("Eip1193.layer: what it logs", () => {
     }),
   );
 
-  it.effect("a refusal, as the wallet rejected with it", () =>
+  it.effect("a refusal, by its reason and its code", () =>
     Effect.gen(function* () {
-      const refusal = { code: 4100, message: "Unauthorized", data: { why: "locked" } };
       const provider: Eip1193.Provider = {
-        request: () => Promise.reject(refusal),
+        request: () =>
+          Promise.reject({ code: 4100, message: "Unauthorized", data: { why: "locked" } }),
         on: () => {},
         removeListener: () => {},
       };
@@ -510,9 +506,38 @@ describe("Eip1193.layer: what it logs", () => {
       );
       assert.strictEqual(error._tag, "RpcError");
       assert.deepInclude(logs[0], { level: "Debug", message: "eth_accounts" });
-      assert.deepStrictEqual(logs[0]!.annotations["params"], []);
-      assert.strictEqual(logs[0]!.annotations["error"], refusal);
-      assert.notProperty(logs[0]!.annotations, "answer");
+      const { ms: _ms, ...said } = logs[0]!.annotations;
+      assert.deepStrictEqual(said, { outcome: "refused", reason: "Unauthorized", code: 4100 });
+    }),
+  );
+
+  it.effect("nothing of what was sent, nor of what came: a URL, a message, a signature", () =>
+    Effect.gen(function* () {
+      const mark = "a-key-of-a-provider";
+      const message: Hex.Hex = `0x${Buffer.from(mark).toString("hex")}`;
+      const { logs, provide } = logged();
+      for (const respond of [
+        () => Promise.resolve(message),
+        () => Promise.reject({ code: -32603, message: mark, data: { url: mark } }),
+        () => Promise.reject(new Error(mark)),
+      ]) {
+        const provider = { request: respond, on: () => {}, removeListener: () => {} };
+        yield* Effect.all([
+          Effect.exit(
+            Wallet.addEthereumChain({
+              chainId: 7,
+              chainName: "Seven",
+              nativeCurrency: { name: "Seven", symbol: "SVN", decimals: 18 },
+              rpcUrls: [`https://node.test/v2/${mark}`],
+            }),
+          ),
+          Effect.exit(Wallet.personalSign(message, Address.makeUnsafe(account))),
+        ]).pipe(Effect.provide(Eip1193.layer(provider)), debug, provide);
+      }
+      assert.lengthOf(logs, 6);
+      const written = inspect(logs, { depth: Infinity, showHidden: true });
+      assert.notInclude(written, mark);
+      assert.notInclude(written, message.slice(2));
     }),
   );
 
@@ -532,7 +557,7 @@ describe("Eip1193.layer: what it logs", () => {
         yield* Fiber.interrupt(request);
       }).pipe(Effect.provide(Eip1193.layer(provider)), debug, provide);
       assert.deepInclude(logs[0], { level: "Debug", message: "eth_accounts" });
-      assert.isTrue(logs[0]!.annotations["interrupted"]);
+      assert.strictEqual(logs[0]!.annotations["outcome"], "interrupted");
     }),
   );
 
