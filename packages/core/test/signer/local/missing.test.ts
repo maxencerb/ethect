@@ -427,6 +427,26 @@ describe("a payment that is over", () => {
     }).pipe(node.provide, Effect.provide(Alice));
   });
 
+  it.effect("nor when a look was asking for it again as its cancellation left", () => {
+    const node = pool();
+    const payments = () => node.sends.filter((raw) => valueOf(raw) === 1000n).length;
+    return Effect.gen(function* () {
+      yield* send(set, 1000n);
+      yield* node.forget(0);
+      node.state.refuses = () => "words that nobody knows";
+      const looking = yield* Effect.forkChild(send(open, 1n));
+      yield* TestClock.adjust(1);
+      const asked = payments();
+      assert.strictEqual(asked, 2);
+      Object.assign(node.state, { refuses: () => undefined, answersIn: 60_000 });
+      const cancelling = yield* Effect.forkChild(send(instead(0), 0n));
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual(payments(), asked);
+      yield* Fiber.interrupt(looking);
+      yield* Fiber.interrupt(cancelling);
+    }).pipe(node.provide, Effect.provide(Alice));
+  });
+
   it.effect("one whose replacement was refused is still the one that is wanted", () => {
     const node = pool();
     return Effect.gen(function* () {

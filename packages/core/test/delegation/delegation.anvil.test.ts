@@ -839,6 +839,19 @@ anvil("what an authorization cannot be sent with", (it) => {
       );
     }).pipe(Effect.provide(Alice), quickly),
   );
+
+  it.effect("one's own by hand, and Tx.delegate: that one is signed for the nonce after", () =>
+    Effect.gen(function* () {
+      yield* deployed;
+      const nonce = yield* nonceOf(alice.address);
+      const own = yield* Signer.signAuthorization(simple7702.address, { nonce: nonce + 1 });
+      const fields = { authorizationList: [own], nonce };
+      yield* Tx.send(pay, { fields }).pipe(Tx.delegate(basic.address));
+      // the last one counts, and the chain takes it at its nonce alone
+      assert.strictEqual(yield* delegateOf(alice.address), basic.address);
+      assert.strictEqual(yield* nonceOf(alice.address), nonce + 3);
+    }).pipe(Effect.provide(Alice), quickly),
+  );
 });
 
 /** A node that takes the field of a call it does not know, and says nothing of it. */
