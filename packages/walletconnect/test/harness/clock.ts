@@ -23,6 +23,18 @@ export const drowsy = <A, E, R>(
     );
   });
 
+/**
+ * Runs a program on a clock of whole milliseconds, as that of a computer. The clock of a test stops at the
+ * end of each sleep, which is a part of one when a pause was drawn at random.
+ */
+export const whole = <A, E, R>(program: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Clock.clockWith((clock) => {
+    const now = () => Math.floor(clock.currentTimeMillisUnsafe());
+    const changed = { currentTimeMillisUnsafe: now, currentTimeMillis: Effect.sync(now) };
+    const own: Clock.Clock = Object.assign(Object.create(clock) as Clock.Clock, changed);
+    return Effect.provideService(program, Clock.Clock, own);
+  });
+
 /** How many turns of the event loop what was sent takes to arrive, be read, and be written down. */
 const TURNS = 50;
 
