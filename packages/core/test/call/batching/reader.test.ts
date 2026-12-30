@@ -45,6 +45,9 @@ const numberless = (error: Transport.Error) =>
 /** An address as a request has it: in EIP-55. */
 const wire = Address.checksum;
 
+/** As long as a word, and no hex: what a broken node may answer. */
+const noHex: Hex.Hex = `0x${"zz".repeat(32)}`;
+
 /** Lets the fibers that can run do so, without moving the clock. */
 const settle = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true });
 
@@ -787,6 +790,25 @@ describe("a group too large, or that fails", () => {
   const toMulticall3 = (method: string, params: ReadonlyArray<unknown>) =>
     method === "eth_call" && (params[0] as { to: string }).to.toLowerCase() === MULTICALL3;
 
+  it.effect(
+    "two refusals are compared in the time it takes to read them, however long they are",
+    () =>
+      Effect.gen(function* () {
+        // not a digit in them, and not a space
+        const refusal = RpcError.fromWire({ code: -32000, message: "x".repeat(60_000) });
+        const node = FakeNode.make({
+          before: (method) => (method === "eth_call" ? Effect.fail(refusal) : Effect.void),
+        });
+        const started = performance.now();
+        const outcomes = yield* Effect.forEach(reads(4), (read) => Effect.exit(read), {
+          concurrency: "unbounded",
+        }).pipe(node.provide);
+        assert.isTrue(outcomes.every(Exit.isFailure));
+        // a few milliseconds, where trying each character anew takes many seconds
+        assert.isBelow(performance.now() - started, 2000);
+      }),
+  );
+
   it.effect("is halved for a key that may read the contracts and not Multicall3", () =>
     Effect.gen(function* () {
       const error = { code: -32002, message: "rejected due to project ID settings" };
@@ -1173,6 +1195,30 @@ describe("the state of the chain, in a group", () => {
     }),
   );
 
+  it.effect("a chain whose code there answers with what is no number is not ArbOS", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({ arbos: "other" });
+      const { request } = node.transport;
+      const transport = Transport.Transport.of({
+        request: (method, params) =>
+          method === "eth_call" && (params as readonly [{ readonly to?: string }])[0].to === ARBSYS
+            ? Effect.succeed(`0x${"zz".repeat(32)}`)
+            : request(method, params),
+      });
+      const both = Call.all([Call.blockNumber, height]);
+      const read = yield* both.pipe(
+        Effect.zip(both),
+        Effect.provide(
+          Call.batching().pipe(Layer.provideMerge(Layer.succeed(Transport.Transport)(transport))),
+        ),
+      );
+      assert.deepStrictEqual(read, [
+        [9n, 9n],
+        [9n, 9n],
+      ]);
+    }),
+  );
+
   it.effect("asks the code at that address who it is, with a call that has a gas limit", () =>
     Effect.gen(function* () {
       // a chain that is not ArbOS, and has a contract of its own where ArbSys would be
@@ -1198,6 +1244,17 @@ describe("the state of the chain, in a group", () => {
         )?.params,
         [{ to: ARBSYS, data: "0xd127f54a", gas: "0x186a0" }, "latest"],
       );
+    }),
+  );
+
+  it.effect("takes an answer that is no hex for one of another contract, and does not die", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make({
+        arbos: "other",
+        contract: ({ to, block }) => (to === ARBSYS ? noHex : FakeNode.word(block)),
+      });
+      const read = Call.all([Call.blockNumber, height]);
+      assert.deepStrictEqual(yield* read.pipe(node.provide), [9n, 9n]);
     }),
   );
 

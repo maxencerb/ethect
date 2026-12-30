@@ -10,8 +10,10 @@ import { indexed } from "../abi/types/indexed.ts";
 import type * as Call from "../call/Call.ts";
 import * as Ev from "../contract/Ev.ts";
 import * as Fn from "../contract/Fn.ts";
+import * as Bytes from "../crypto/bytes.ts";
 import type { _ } from "../internal/names.ts";
 import type * as Address from "../primitives/Address.ts";
+import * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
 import { TRANSACTION } from "../signer/local/gasMargin.ts";
 
@@ -39,6 +41,18 @@ export const failedMessages = Fn.view<[messageHash: _]>()("failedMessages", {
 
 /** A message failed, and is kept. The transaction it is in succeeds. */
 export const FailedRelayedMessage = Ev.make("FailedRelayedMessage", { msgHash: indexed(bytes32) });
+
+/** How a call of `relayMessage(uint256,address,address,uint256,uint256,bytes)` starts. */
+const RELAY = "0xd764ad0b";
+
+/**
+ * Whether `data` runs the message that a messenger knows by `messageHash`, which is the hash of that
+ * very call. A person signs it, and a node said it: any other call would be one that the node chose.
+ */
+export const runs = (data: Hex.Hex, messageHash: Hash.Hash): boolean => {
+  const bytes = data.startsWith(RELAY) ? Bytes.whole(data) : undefined;
+  return bytes !== undefined && Hash.keccak256(bytes) === messageHash;
+};
 
 /**
  * Runs a message again, with twice the gas it had the first time, or the most a transaction may

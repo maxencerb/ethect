@@ -14,7 +14,10 @@
     "directory": "packages/core"
   },
   "files": [
-    "dist"
+    "dist",
+    "docs",
+    "AGENTS.md",
+    "CLAUDE.md"
   ],
   "type": "module",
   "sideEffects": false,
@@ -46,7 +49,9 @@
     "./Erc20": "./dist/standards/Erc20.mjs",
     "./Erc721": "./dist/standards/Erc721.mjs",
     "./Erc1155": "./dist/standards/Erc1155.mjs",
+    "./Erc6909": "./dist/standards/Erc6909.mjs",
     "./Erc4626": "./dist/standards/Erc4626.mjs",
+    "./Erc165": "./dist/standards/Erc165.mjs",
     "./Call": "./dist/call/Call.mjs",
     "./Tx": "./dist/tx/Tx.mjs",
     "./Signer": "./dist/signer/Signer.mjs",
@@ -164,7 +169,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp pack --no-report",
+    "build": "vp pack --no-report && node ../../apps/docs/scripts/package-docs.ts core",
     "dev": "vp pack --watch",
     "test": "vp test",
     "test:night": "NIGHT=1 vp test run",

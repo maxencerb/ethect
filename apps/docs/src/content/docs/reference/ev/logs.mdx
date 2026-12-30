@@ -216,6 +216,8 @@ A node that reads fewer still says so, and is asked for fewer.
   no event, and so does `address: []`. A node reads an empty list as "any".
 - **A value its field does not take fails before anything is sent**, with an `AbiError`: an
   address that is no address, a number for a `bytes32`.
+- **A log that was not asked for is left out**: one of another contract, with other `args`, or of a
+  block outside of the range, whatever the node sends.
 - **Only logs that are in a block.** A log of a pending transaction is left out.
 
 ## Errors

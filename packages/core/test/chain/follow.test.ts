@@ -92,6 +92,84 @@ describe("bringing the blocks seen up to a new head", () => {
     }),
   );
 
+  it.effect(
+    "a block at another height than the one asked for, or than its child has, is none",
+    () =>
+      Effect.gen(function* () {
+        const node = MockChain.make({ length: 3 });
+        const chain = seen(node, 0, 0);
+        const lying = Transport.Transport.of({
+          request: (method, params) =>
+            Effect.map(node.transport.request(method, params), (block) =>
+              // the block between says that it is where the last one is
+              block === null ? null : { ...(block as MockChain.WireBlock), number: "0x2" },
+            ),
+        });
+        const step = yield* Effect.forkChild(
+          advance(chain, node.at(2)).pipe(Effect.provideService(Transport.Transport, lying)),
+        );
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(yield* Fiber.join(step), [chain, []]);
+        // nor does a tip follow a block that was seen at a height of its own or above
+        const before = seen(node, 0, 1);
+        const tip = { ...node.at(2), number: 1n };
+        const same = yield* Effect.forkChild(
+          advance(before, tip).pipe(Effect.provideService(Transport.Transport, node.transport)),
+        );
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(yield* Fiber.join(same), [before, []]);
+      }),
+  );
+
+  it.effect("blocks that each follow the one above them are not walked without end", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 6 });
+      const round = Transport.Transport.of({
+        request: (method, params) =>
+          Effect.map(node.transport.request(method, params), (block) =>
+            // the lowest of the blocks between says that it follows the highest
+            (block as MockChain.WireBlock | null)?.number === "0x3"
+              ? { ...(block as MockChain.WireBlock), parentHash: node.at(4).hash }
+              : block,
+          ),
+      });
+      const before = seen(node, 0, 2);
+      const step = yield* Effect.forkChild(
+        advance(before, node.at(5)).pipe(Effect.provideService(Transport.Transport, round)),
+      );
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* Fiber.join(step), [before, []]);
+    }),
+  );
+
+  it.effect("parents that get no lower are not read without end", () =>
+    Effect.gen(function* () {
+      const node = MockChain.make({ length: 60 });
+      let asked = 0;
+      const endless = Transport.Transport.of({
+        request: (method, params) => {
+          if (method !== "eth_getBlockByHash") return Effect.succeed(null);
+          if (++asked > 1000) return Effect.die("parents are read without end");
+          // the parent of any block is a block at the same height, which has another parent
+          const [hash] = params as readonly [string];
+          const parentHash = MockChain.hashOf(Number.parseInt(hash.slice(4), 16) + 1, 7);
+          return Effect.succeed({ ...node.wireAt(59), hash, parentHash });
+        },
+      });
+      const tip = { ...node.at(59), parentHash: MockChain.hashOf(1000, 7) };
+      for (const chain of [seen(node, 40, 50), seen(node, 59, 59)]) {
+        const step = yield* Effect.forkChild(
+          advance(chain, { ...tip, number: chain.length === 1 ? 50n : tip.number }).pipe(
+            Effect.provideService(Transport.Transport, endless),
+          ),
+        );
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(yield* Fiber.join(step), [chain, []]);
+      }
+      assert.isBelow(asked, 20);
+    }),
+  );
+
   it.effect("after a reorg, the new blocks come from the common ancestor", () =>
     Effect.gen(function* () {
       const node = MockChain.make({ length: 13 });

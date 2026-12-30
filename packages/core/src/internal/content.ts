@@ -45,8 +45,9 @@ export const contentOf = ({
     address,
     written(nonce),
     yParity,
-    // some nodes write them with their leading zeros, and others without
-    ...[r, s].map((half) => BigInt(half).toString(16)),
+    // some nodes write them with their leading zeros, and others without. The digits are the node's
+    // own: none are read as a number
+    ...[r, s].map((half) => half.toLowerCase().replace(/^0x0*(?=.)/, "")),
   ]);
   return Hash.keccak256Utf8(
     JSON.stringify([

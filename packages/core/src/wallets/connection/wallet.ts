@@ -18,6 +18,7 @@
 import { Array as Arr, type Duration, Effect, Option, Schema, type Scope } from "effect";
 import type * as Chain from "../../chain/Chain.ts";
 import type * as Address from "../../primitives/Address.ts";
+import * as Hex from "../../primitives/Hex.ts";
 import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerRejected, SignerError } from "../../signer/errors.ts";
@@ -91,6 +92,8 @@ export const answer = (
   Effect.gen(function* () {
     const ask = over(provider);
     let last: ReadonlyArray<Address.Address> = yield* ask(accounts).pipe(
+      // a page shows them, and puts one in the link to an explorer: every digit is read
+      Hex.withCheck("strict"),
       Effect.mapError(refusal("connect")),
       Effect.flatMap(some),
     );

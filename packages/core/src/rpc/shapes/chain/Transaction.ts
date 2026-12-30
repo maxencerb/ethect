@@ -219,21 +219,13 @@ export const unknownSchema: unknownSchema = Schema.Struct(unknownFields);
 /** A transaction of a type this library does not know, such as an L2's deposit transaction. */
 export interface Unknown extends Schema.Struct.Type<typeof unknownFields> {}
 
-/** `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way. */
-const exactly = <const Wire extends string, const Name extends string>(wire: Wire, name: Name) =>
-  Schema.Literal(wire).pipe(
-    Schema.decodeTo(Schema.Literal(name), {
-      decode: SchemaGetter.transform(() => name),
-      encode: SchemaGetter.transform(() => wire),
-    }),
-  );
-
+// `type` as it is written for one type, `"0x2"` for `eip1559`, and no other way.
 const members = [
-  legacySchema.mapFields(Struct.assign({ type: exactly("0x0", "legacy") })),
-  eip2930Schema.mapFields(Struct.assign({ type: exactly("0x1", "eip2930") })),
-  eip1559Schema.mapFields(Struct.assign({ type: exactly("0x2", "eip1559") })),
-  eip4844Schema.mapFields(Struct.assign({ type: exactly("0x3", "eip4844") })),
-  eip7702Schema.mapFields(Struct.assign({ type: exactly("0x4", "eip7702") })),
+  legacySchema.mapFields(Struct.assign({ type: Schema.Literal("0x0").transform("legacy") })),
+  eip2930Schema.mapFields(Struct.assign({ type: Schema.Literal("0x1").transform("eip2930") })),
+  eip1559Schema.mapFields(Struct.assign({ type: Schema.Literal("0x2").transform("eip1559") })),
+  eip4844Schema.mapFields(Struct.assign({ type: Schema.Literal("0x3").transform("eip4844") })),
+  eip7702Schema.mapFields(Struct.assign({ type: Schema.Literal("0x4").transform("eip7702") })),
   legacySchema,
   eip2930Schema,
   eip1559Schema,

@@ -245,6 +245,24 @@ anvil("Deploy: a deployment that reverted in its block", (it) => {
     }).pipe(Effect.provide(Alice), quickly),
   );
 
+  it.effect("twice in one list, the salt and the bytecode in another case", () =>
+    Effect.gen(function* () {
+      const upper = (hex: string) => `0x${hex.slice(2).toUpperCase()}`;
+      const lower = saltOf(0xabcdef);
+      const loud = Deploy.fromJson(TreasuryCode.abi, upper(TreasuryCode.creation));
+      const same = [
+        deployTreasury("Main", other, 5n, Address.zero).pipe(Deploy.deterministic(lower)),
+        loud("Main", other, 5n, Address.zero).pipe(Deploy.deterministic(upper(lower) as Hex.Hex)),
+      ] as const;
+      assert.strictEqual(yield* Deploy.address(same[0]), yield* Deploy.address(same[1]));
+      // simulated first: once the list is sent, the node has code there and says it alone
+      const simulated = yield* Tx.simulate(same).pipe(Effect.flip);
+      assert.propertyVal(reasonOf(simulated), "_tag", "AlreadyDeployed");
+      const error = yield* Tx.send(same, gas).pipe(Effect.flip);
+      assert.propertyVal(reasonOf(error), "_tag", "AlreadyDeployed");
+    }).pipe(Effect.provide(Alice), quickly),
+  );
+
   it.effect("for what its block changed before it, and no contract there: likely", () =>
     Effect.gen(function* () {
       const probe = yield* probing;

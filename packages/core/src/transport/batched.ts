@@ -64,22 +64,23 @@ export const batched: Batching = (
     }
     // Answers come back in any order, and a node may leave some out. One
     // that is not JSON-RPC only fails the call it names.
-    const byId = new Map<string, JsonRpc.Outcome>();
-    const note = (id: unknown, outcome: JsonRpc.Outcome) => {
-      const key = JsonRpc.keyOf(id);
-      const known = byId.get(key);
-      // Of two answers to a call, the one that says it was done: a payment that a node took, and
-      // refuses the second time, is on its way.
-      if (known === undefined || Exit.isFailure(known)) byId.set(key, outcome);
-    };
+    const byId = new Map<string, readonly [JsonRpc.Message, element: unknown]>();
     for (const element of json) {
       const message = read(element);
-      if (message._tag === "Answer") note(message.id, Exit.mapError(message.outcome, seal));
-      if (message._tag === "Unreadable") {
-        note(message.id, Exit.fail(seal(JsonRpc.malformed(element))));
-      }
+      if (message._tag === "Notification") continue;
+      const key = JsonRpc.keyOf(message.id);
+      const known = byId.get(key)?.[0];
+      // Of two answers to a call, the one that says it was done: a payment that a node took, and
+      // refuses the second time, is on its way.
+      const done = known?._tag === "Answer" && Exit.isSuccess(known.outcome);
+      if (!done) byId.set(key, [message, element]);
     }
-    return (id: string): JsonRpc.Outcome => byId.get(id) ?? Exit.fail(unanswered());
+    // a failure is made for a call of the batch alone: an answer can hold a million elements
+    return (id: string): JsonRpc.Outcome => {
+      const [message, element] = byId.get(id) ?? [];
+      if (message?._tag === "Answer") return Exit.mapError(message.outcome, seal);
+      return Exit.fail(message === undefined ? unanswered() : seal(JsonRpc.malformed(element)));
+    };
   };
 
   const wait = window === undefined ? Effect.yieldNow : Effect.sleep(window);
