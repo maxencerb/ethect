@@ -2,7 +2,7 @@
 "@ethect/core": minor
 ---
 
-**The cookie of the connection is `Secure` on a page of `https:`.** `Connection.page`, `Connection.remembered` and `Connection.toCookie` write it so by default. It is sent and written over HTTPS alone.
+**Breaking:** the cookie of the connection is `Secure` on a page of `https:`. `Connection.page`, `Connection.remembered` and `Connection.toCookie` write it so by default. It is sent and written over HTTPS alone.
 
 ```ts
 // before, on https://app.example.com
