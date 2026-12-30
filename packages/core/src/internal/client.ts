@@ -130,7 +130,7 @@ export type Ask = <E = never>(
 /** What `fetch` is told beside a request, from what the program has it told. */
 export type Told = (given: globalThis.RequestInit) => globalThis.RequestInit;
 
-/** For the server that was chosen, and for no other: whatever the program says of redirects. */
+/** For the server that was chosen, and for no other: whatever the `RequestInit` of the program says. */
 export const neverElsewhere: Told = (given) => ({ ...given, redirect: "manual" });
 
 /**
@@ -159,20 +159,63 @@ const counting = (client: HttpClient.HttpClient, sent: Sent | undefined) =>
         }),
       );
 
-const isTraced = () => true;
+/** With the span of the client off, since it holds the URL, and so are the trace headers with it. */
+const untraced = <E>(asked: Effect.Effect<Answer, E>): Effect.Effect<Answer, E> =>
+  Effect.provideService(asked, HttpClient.TracerDisabledWhen, () => true);
+
+/** Thrown to stop a request that a client sends by itself, elsewhere than where it was told to. */
+class Moved {
+  constructor(readonly to: string) {}
+}
+
+/**
+ * The same, for what is sent to one server and to no other. `HttpClient.followRedirects` follows a
+ * redirect inside the client of the program: nothing here sees it, and nobody has checked where it
+ * leads. But a client asks of every request, as it leaves, whether it is traced. One that goes
+ * elsewhere than the first is stopped there, and the answer is the redirect. A client asks only
+ * where tracing is on: it is, for requests that never are traced.
+ */
+const unmoved = <E>(asked: Effect.Effect<Answer, E>): Effect.Effect<Answer, E> =>
+  Effect.suspend(() => {
+    let from: string | undefined;
+    const isUntraced = ({ url }: Request) => {
+      from ??= url;
+      if (url !== from) throw new Moved(url);
+      return true;
+    };
+    return asked.pipe(
+      Effect.provideService(HttpClient.TracerDisabledWhen, isUntraced),
+      Effect.provideService(References.TracerEnabled, true),
+      Effect.provideService(Tracer.DisablePropagation, false),
+      Effect.catchDefect((defect) => {
+        if (!(defect instanceof Moved)) return Effect.die(defect);
+        // which redirect it was, the client does not say
+        const status = 302;
+        const elsewhere = leadsTo(status, defect.to, from!);
+        return Effect.succeed<Answer>({
+          status,
+          headers: { location: defect.to },
+          elsewhere,
+          text: "",
+        });
+      }),
+    );
+  });
 
 /** Lets go of an answer whose body nobody reads. Giving up what reads it aborts its request. */
 const letGo = (response: HttpClientResponse) =>
   Effect.flatMap(Effect.forkChild(response.text, { startImmediately: true }), Fiber.interrupt);
 
 /**
- * The way to ask of what is built here, with the client of the program. The span of the client is
- * off, since it holds the URL, and so are the trace headers that go with it.
+ * The way to ask of what is built here, with the client of the program: `untraced`, or `unmoved`.
  *
  * `told` is for a client that is the `fetch` of the platform. Any other gives a redirect as it
  * came, and has no `RequestInit` to read.
  */
-export const asking = (told: Told): Effect.Effect<Ask, never, HttpClient.HttpClient> =>
+export const asking = (
+  told: Told,
+  sending: typeof untraced = untraced,
+): Effect.Effect<Ask, never, HttpClient.HttpClient> =>
   Effect.contextWith((built: Context.Context<HttpClient.HttpClient>) => {
     const client = HttpClient.mapRequestEffect(
       answering(Context.get(built, HttpClient.HttpClient)),
@@ -200,14 +243,14 @@ export const asking = (told: Told): Effect.Effect<Ask, never, HttpClient.HttpCli
               ? Effect.map(read(response), answer)
               : Effect.as(letGo(response), answer(""));
           }),
-          Effect.provideService(HttpClient.TracerDisabledWhen, isTraced),
+          sending,
         );
     return Effect.succeed(ask);
   });
 
 /**
- * The same, in a span that says of the request what `attributes` say. What the client failed with
- * is not in the span: it holds the URL.
+ * The same, for one server and no other, in a span that says of the request what `attributes` say.
+ * What the client failed with is not in the span: it holds the URL.
  */
 export const askingInSpan = (
   told: Told,
@@ -217,7 +260,7 @@ export const askingInSpan = (
   HttpClient.HttpClient
 > =>
   Effect.map(
-    asking(told),
+    asking(told, unmoved),
     (ask) =>
       (attributes): Ask =>
       (request, read, sent) =>

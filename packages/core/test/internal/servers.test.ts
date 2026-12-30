@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Fiber, Layer } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Effect, Fiber, Layer, References, Tracer } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { send, servers, within } from "../../src/internal/http.ts";
 import { type Answer, json, serve } from "../call/ccip/gateway.ts";
@@ -78,6 +78,31 @@ describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
       assert.strictEqual(why, "it is not an https URL");
       assert.lengthOf(other.requests, 0);
       const { body } = yield* asking(server.url, follow, [other.host]).pipe(Effect.provide(client));
+      assert.strictEqual(body, '{"data":"0x"}');
+      assert.lengthOf(other.requests, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("is not followed by a client that the program made to follow", () =>
+    Effect.gen(function* () {
+      const { other, server } = yield* moved;
+      const follows = Layer.effect(HttpClient.HttpClient)(
+        Effect.map(HttpClient.HttpClient, HttpClient.followRedirects()),
+      ).pipe(Layer.provide(client));
+      const asked = Effect.flip(asking(server.url)).pipe(Effect.provide(follows));
+      for (const why of [
+        yield* asked,
+        yield* Effect.provideService(asked, References.TracerEnabled, false),
+        yield* Effect.provideService(asked, Tracer.DisablePropagation, true),
+      ]) {
+        assert.strictEqual(why, `it redirects to ${other.host}, and is not followed`);
+      }
+      assert.lengthOf(other.requests, 0);
+      // it is followed here, to a host that was checked
+      const follow = { redirect: "follow" } as const;
+      const { body } = yield* asking(server.url, follow, [other.host]).pipe(
+        Effect.provide(follows),
+      );
       assert.strictEqual(body, '{"data":"0x"}');
       assert.lengthOf(other.requests, 1);
     }).pipe(Effect.scoped),

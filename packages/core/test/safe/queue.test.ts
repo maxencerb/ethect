@@ -588,6 +588,30 @@ describe("The queue of a service", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("goes nowhere else with a client that the program made to follow", () =>
+    Effect.gen(function* () {
+      const elsewhere: Array<string> = [];
+      const other = yield* serving((request, response) => {
+        elsewhere.push(`${request.method} ${request.url}`);
+        response.writeHead(200).end("{}");
+      });
+      const moved = yield* serving((request, response) => {
+        request.resume();
+        response.writeHead(307, { location: `http://${other}${request.url}` }).end();
+      });
+      const follows = Layer.effect(HttpClient.HttpClient)(
+        Effect.map(HttpClient.HttpClient, HttpClient.followRedirects()),
+      ).pipe(Layer.provide(FetchHttpClient.layer));
+      const refused = yield* Safe.propose(yield* signedBy([alice])).pipe(
+        Effect.flip,
+        Effect.provide(SafeQueue.at(`http://${moved}`).pipe(Layer.provide(follows))),
+      );
+      expect(refused).toMatchObject({ reason: { _tag: "Refused" } });
+      expect(refused.message).toContain(`to ${other}`);
+      expect(elsewhere).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("says so in a page, which is not told where the service points", () =>
     Effect.gen(function* () {
       const moved = Service.make(owners, {
