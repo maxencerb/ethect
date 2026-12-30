@@ -1,29 +1,26 @@
-import type { Told } from "../internal/service.ts";
-import { Component, Mount, View } from "effect/ui";
+import { Component, Mount, type Query, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Drawer } from "effect/ui/kit";
-import { type Panel } from "../internal/data.ts";
+import type { GetBalance } from "../internal/balances.ts";
+import type { Panel, State } from "../internal/data.ts";
 import { Place } from "../internal/following.ts";
 import { balanceOf, shownOf } from "../internal/look/shown.ts";
 import { nameOf, walletOf } from "../internal/look/wallets.ts";
 import { avatarPart, orSays, press, ROOTS } from "../internal/parts.ts";
-import { isKnown } from "../internal/reading.ts";
+import { isKnown, isRequest } from "../internal/reading.ts";
+import type { Told } from "../internal/service.ts";
 import type { Texts } from "../internal/text/language.ts";
 import { nameText, textsOf } from "../internal/text/say.ts";
-import { WalletButtonMessage as Message, type WalletButtonModel } from "./button.def.ts";
-import type { WalletButtonProps } from "./button.def.ts";
-import type { Query } from "effect/ui";
-import type { GetBalance } from "../internal/balances.ts";
+import {
+  WalletButtonMessage as Message,
+  type WalletButtonModel,
+  type WalletButtonProps,
+} from "./button.def.ts";
 
 /** The name of the wallet that was asked for something, and did not answer. */
-const waitedFor = ({
-  connection,
-  waiting,
-  wallets,
-}: (typeof WalletButtonModel.Type)["state"]): string | undefined => {
-  const isFirst = connection._tag === "Connecting";
-  if (!isFirst && (waiting === null || waiting.for === "Connect")) return undefined;
-  return nameOf(walletOf(wallets, isFirst ? connection.wallet : waiting!.wallet));
+const waitedFor = ({ connection, waiting, wallets }: State): string | undefined => {
+  if (connection._tag === "Connecting") return nameOf(walletOf(wallets, connection.wallet));
+  return isRequest(waiting) ? nameOf(walletOf(wallets, waiting.wallet)) : undefined;
 };
 
 const titles = {
