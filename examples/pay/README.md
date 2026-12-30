@@ -18,19 +18,19 @@ that hold 10,000 USDC each. Nothing you do there leaves your machine.
 | File                         | Shows                                                                                     |
 | ---------------------------- | ----------------------------------------------------------------------------------------- |
 | [`src/main.ts`](src/main.ts) | the page is a layer: the chain, the wallets and the signer are provided to it as services |
-| [`src/usdc.ts`](src/usdc.ts) | a payment in three effects, a balance at each block, each failure in words                |
+| [`src/usdc.ts`](src/usdc.ts) | a payment in three effects, a balance, each failure in words                              |
 | [`src/Pay.ts`](src/Pay.ts)   | the page: what happened, what it changes, and what is shown                               |
 
-Nothing stands between the page and the chain: no runtime, no hook, no store.
+Nothing stands between the page and the chain: no runtime, no hook, no copy to keep up to date.
 
-| On the chain or in the wallet   | In the page                                        |
-| ------------------------------- | -------------------------------------------------- |
-| a wallet connects, or leaves    | an event of `WalletButton`, which gives a message  |
-| a stream, such as `Block.watch` | a subscription, which runs while an account is set |
-| an effect, such as `Tx.submit`  | a command, which ends with a message               |
-| a failure, such as `TxReverted` | a message like the others, with its words          |
-| a service, such as `Transport`  | a layer under the page                             |
-| data, such as a pending payment | a schema: `Tx.Pending`                             |
+| On the chain or in the wallet   | In the page                                       |
+| ------------------------------- | ------------------------------------------------- |
+| a wallet connects, or leaves    | an event of `WalletButton`, which gives a message |
+| what changes, such as a balance | a query, read every 5 seconds and after a payment |
+| an effect, such as `Tx.submit`  | a command, which ends with a message              |
+| a failure, such as `TxReverted` | a message like the others, with its words         |
+| a service, such as `Transport`  | a layer under the page                            |
+| data, such as a pending payment | a schema: `Tx.Pending`                            |
 
 Four parts of `effect/ui/kit` do what a page often forgets:
 

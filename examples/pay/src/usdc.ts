@@ -1,5 +1,5 @@
-import { Effect, Schedule, Schema, Stream } from "effect";
-import { Address, Amount, Block, Erc20, type Transport, Tx } from "@ethect/core";
+import { Effect, Schedule, Schema } from "effect";
+import { Address, Amount, Erc20, type Transport, Tx } from "@ethect/core";
 
 const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const DECIMALS = 6;
@@ -22,13 +22,7 @@ export const Typed = Schema.Struct({
 const short = new Intl.NumberFormat("en", { maximumFractionDigits: 20 });
 export const dollars = (units: bigint) => `${short.format(Amount.format(units, DECIMALS))} USDC`;
 
-/** What an account holds, at each block. */
-export const balances = (account: Address.Address) =>
-  Block.watch.pipe(
-    // A page that slept finds every block it missed: the last one is enough.
-    Stream.buffer({ capacity: 1, strategy: "sliding" }),
-    Stream.mapEffect(() => Erc20(USDC).balanceOf(account)),
-  );
+export const balanceOf = (account: Address.Address) => Erc20(USDC).balanceOf(account);
 
 const transfer = ({ to, amount }: Payment) => Erc20(USDC).transfer(to, amount);
 
