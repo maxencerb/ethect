@@ -33,6 +33,7 @@ import * as Namespaces from "../protocol/namespaces.ts";
 import * as Params from "../protocol/params.ts";
 import { seconds } from "../protocol/seconds.ts";
 import * as Sessions from "../protocol/sessions.ts";
+import type { RelayError } from "../relay/errors.ts";
 import { Relay } from "../relay/service.ts";
 import * as Batches from "./batches.ts";
 import * as Pairings from "./pairings.ts";
@@ -157,12 +158,9 @@ export const make = ({
       });
     });
 
-    const unwritable = <A, E>(work: Effect.Effect<A, E | Messages.Refusal>) =>
-      Effect.catchIf(
-        work,
-        (error): error is Messages.Refusal => error instanceof Messages.Refusal,
-        ({ message }) => Effect.fail(unsupported(message)),
-      ) as Effect.Effect<A, Exclude<E, Messages.Refusal> | WalletConnectError>;
+    const unwritable = <A>(
+      work: Effect.Effect<A, WalletConnectError | RelayError | Messages.Refusal>,
+    ) => Effect.catchTag(work, "Refusal", ({ message }) => Effect.fail(unsupported(message)));
 
     /** The sessions as a wallet sees them: the same object each time it asks. */
     const lives = new WeakMap<Kept, Session>();
