@@ -77,8 +77,8 @@ export type Failure = SiweMalformed | SignerRejected | SignerError;
 
 /**
  * What a server expects of a sign-in. A rule that is left out is not checked, but for the scheme.
- * One that is there is, whatever it holds: `undefined`, from a setting that is missing or a session that is over,
- * refuses every message.
+ * One that is there is, whatever it holds: `undefined`, from a setting that is missing or a session
+ * that is over, refuses every message.
  */
 export interface Expected {
   /**

@@ -30,9 +30,8 @@ export interface PlaceSafeOptions {
   readonly version?: "1.4.1" | "1.5.0";
 }
 
-/** The factory Safe publishes its contracts with, which has the code of anvil's own. */
+/** The factory Safe publishes its contracts with, at the salt zero. It has the code of anvil's own. */
 const PUBLISHER = "0x914d7fec6aac8cd542e72bca78b30650d45643d7" as Address.Address;
-const SALT = `0x${"00".repeat(32)}` as Hex.Hex;
 
 /** The contracts of a version: where Safe published each, and where its package has it. */
 const contractsOf = (version: "1.4.1" | "1.5.0") => {
@@ -80,7 +79,7 @@ export const placeSafe = Effect.fnUntraced(function* (
         : yield* Effect.orDie(
             Address.fromCreate2({
               from: PUBLISHER,
-              salt: SALT,
+              salt: Hash.zero,
               initCodeHash: Hash.keccak256(bytes.success),
             }),
           );
@@ -95,7 +94,7 @@ export const placeSafe = Effect.fnUntraced(function* (
   yield* ask(setCode(PUBLISHER, yield* ask(getCode(DEPLOYER, "latest"))));
   for (const { at, contract, code } of creations) {
     if ((yield* ask(getCode(at, "latest"))) !== "0x") continue;
-    const data = Hex.concat([SALT, code]);
+    const data = Hex.concat([Hash.zero, code]);
     const { status } = yield* ask(sendTransactionSync({ from, to: PUBLISHER, data }));
     if (status === "reverted") {
       return yield* wrong(
