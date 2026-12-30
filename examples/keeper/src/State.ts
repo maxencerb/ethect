@@ -29,6 +29,9 @@ export const Note = Schema.Struct({
   maxPriorityFeePerGas: Integer,
   /** The signed transaction, to send the same one again. */
   raw: Hex.schema,
+  /** Who signed it, and for which chain. A note of an earlier version does not say. */
+  from: Schema.optionalKey(Address.schema),
+  chainId: Schema.optionalKey(Schema.Number),
   /** All that was ever signed at this nonce, the last one last: any of them can be mined. */
   hashes: Schema.Array(Hash.schema),
   /** The most any of them can cost, in wei. */

@@ -3,7 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { assert, describe, layer } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Amount, type Hex, Transport, TransportError } from "@ethect/core";
+import { Address, Amount, type Hex, Transport, TransportError } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 import { Anvil, Eth } from "@ethect/core/rpc";
 import { AnvilNode } from "@ethect/core/testing";
@@ -102,6 +102,23 @@ layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (
 
 describe.runIf(process.env["NIGHT"])("at night", () => {
   layer(local(), { buildPerTest: true, excludeTestServices: true })("the money", (it) => {
+    it.effect("does not start with the notes of another key", () =>
+      Effect.gen(function* () {
+        const world = yield* setUp();
+        yield* atRisk(world, ALICE);
+        yield* Effect.gen(function* () {
+          yield* holdBlocks;
+          yield* mineAtPrice(world, 2_800);
+          yield* pooledBecome(1);
+        }).pipe(Effect.provide(keeping(world, { patience: "1 minute", stopWithin: "0 millis" })));
+
+        const before = yield* saved(world);
+        const error = yield* Effect.flip(keep(world, { account: 8, patience: "2 seconds" }));
+        assert.include(error.message, Address.checksum(KEEPER));
+        assert.deepStrictEqual(yield* saved(world), before);
+      }),
+    );
+
     it.effect("sends nothing that it could not note down", () =>
       Effect.gen(function* () {
         const world = yield* setUp();

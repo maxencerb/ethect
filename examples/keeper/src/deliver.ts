@@ -1,5 +1,5 @@
-import { type Duration, Effect, FiberSet, Option, Schedule, Semaphore } from "effect";
-import { Call, Signer, type Transport, Tx } from "@ethect/core";
+import { Data, type Duration, Effect, FiberSet, Option, Schedule, Semaphore } from "effect";
+import { Address, Call, Signer, type Transport, Tx } from "@ethect/core";
 import { Eth, type Receipt } from "@ethect/core/rpc";
 import { Alerts } from "./Alerts.ts";
 import { type FeePolicy, type Fees, feesFor, raise } from "./fees.ts";
@@ -11,6 +11,9 @@ export interface DeliveryPolicy extends FeePolicy {
   /** How long a stop waits for what is on its way. */
   readonly stopWithin: Duration.Input;
 }
+
+/** The notes are of another key, or of another chain: sent from here, they would be paid again. */
+export class OtherNotes extends Data.TaggedError("OtherNotes")<{ readonly message: string }> {}
 
 /** How a nonce was used. */
 type Outcome =
@@ -72,7 +75,7 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
   /** Signs a note with its fees, and saves it. Nothing is sent. */
   const sign = Effect.fnUntraced(function* (note: Omit<Note, "raw">) {
     const { nonce, to, data, gas, maxFeePerGas, maxPriorityFeePerGas } = note;
-    const { raw, hash } = yield* Signer.signTransaction(
+    const { raw, hash, from, chainId } = yield* Signer.signTransaction(
       { to, data },
       { fields: { nonce, gas, maxFeePerGas, maxPriorityFeePerGas } },
     );
@@ -80,6 +83,8 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
     const signed: Note = {
       ...note,
       raw,
+      from,
+      chainId,
       hashes: [...note.hashes, hash],
       costs: cost > note.costs ? cost : note.costs,
     };
@@ -245,6 +250,14 @@ export const makeDelivery = Effect.fn("makeDelivery")(function* (policy: Deliver
     /** Sends again what a run before this one left, and waits for the end of each. */
     resume: Effect.gen(function* () {
       const left = yield* state.notes;
+      const other = left.find(
+        (note) => (note.from ?? me) !== me || (note.chainId ?? chainId) !== chainId,
+      );
+      if (other !== undefined) {
+        return yield* new OtherNotes({
+          message: `The state file has transactions of ${Address.checksum(other.from ?? me)} on chain ${other.chainId}, and this is ${Address.checksum(me)} on chain ${chainId}. Start with that key and that chain until they are over, or with another STATE_FILE`,
+        });
+      }
       // refused when the node has it, or when it is mined: what follows tells
       for (const note of left) yield* Effect.ignore(send(note));
       yield* Effect.forEach(left, finish, { concurrency: "unbounded", discard: true });

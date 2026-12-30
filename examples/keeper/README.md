@@ -61,18 +61,18 @@ node --env-file=.env src/main.ts
 It ends by itself only when something is wrong that it cannot try again, with a code that is not 0.
 Let a supervisor start it again (systemd, a container, pm2).
 
-| Variable                  |                                                                             |
-| ------------------------- | --------------------------------------------------------------------------- |
-| `RPC_URL`                 | the node                                                                    |
-| `PRIVATE_KEY`             | of the wallet that pays                                                     |
-| `MARKET_ID`, `FROM_BLOCK` | the market, and the block it was created in                                 |
-| `MORPHO`                  | the contract, Morpho on mainnet by default                                  |
-| `MAX_FEE_GWEI`            | the most it pays for a unit of gas, tip included                            |
-| `TIP_GWEI`                | the tip it starts with, 1 by default                                        |
-| `GAS_ETHER_PER_DAY`       | what it may spend on gas in a day, UTC                                      |
-| `MIN_PROFIT`              | in the smallest unit of the loan token: `20000000` is 20 USDC               |
-| `WEBHOOK_URL`             | where alerts are posted, as `{ "text": … }`. Without it they are in the log |
-| `STATE_FILE`              | the notes and what was spent, `data/state.json` by default. Keep it         |
+| Variable                  |                                                                                                     |
+| ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `RPC_URL`                 | the node                                                                                            |
+| `PRIVATE_KEY`             | of the wallet that pays                                                                             |
+| `MARKET_ID`, `FROM_BLOCK` | the market, and the block it was created in                                                         |
+| `MORPHO`                  | the contract, Morpho on mainnet by default                                                          |
+| `MAX_FEE_GWEI`            | the most it pays for a unit of gas, tip included                                                    |
+| `TIP_GWEI`                | the tip it starts with, 1 by default                                                                |
+| `GAS_ETHER_PER_DAY`       | what it may spend on gas in a day, UTC                                                              |
+| `MIN_PROFIT`              | in the smallest unit of the loan token: `20000000` is 20 USDC                                       |
+| `WEBHOOK_URL`             | where alerts are posted, as `{ "text": … }`. Without it they are in the log                         |
+| `STATE_FILE`              | the notes and what was spent, `data/state.json` by default. Keep it: it is of one key and one chain |
 
 ## Tests
 
