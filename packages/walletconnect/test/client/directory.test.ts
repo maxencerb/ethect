@@ -95,12 +95,13 @@ const site = (
   { layer }: ReturnType<typeof server>,
   relay: Relay.Relay["Service"],
   kept: KeyValueStore.KeyValueStore,
+  project = "abc",
 ) =>
   Layer.provideMerge(
     WalletConnect.onRelay({ metadata, chains }),
     Layer.mergeAll(
       layer,
-      Layer.succeed(WalletConnect.Project)({ id: Redacted.make("abc") }),
+      Layer.succeed(WalletConnect.Project)({ id: Redacted.make(project) }),
       Layer.succeed(Relay.Relay)(relay),
       Layer.succeed(KeyValueStore.KeyValueStore)(kept),
     ),
@@ -112,12 +113,13 @@ const page = (
   relay: Relay.Relay["Service"],
   kept: KeyValueStore.KeyValueStore,
   initial: Connection.State = { _tag: "Disconnected" },
+  project?: string,
 ) =>
   Connection.layer({ initial }).pipe(
     Layer.provideMerge(
       Wallets.all([WalletConnect.apps([registry.rainbow]), WalletConnect.directory()]),
     ),
-    Layer.provideMerge(site(http, relay, kept)),
+    Layer.provideMerge(site(http, relay, kept, project)),
   );
 
 /** The same, on a relay and a store that nobody else has. */
@@ -601,6 +603,34 @@ describe("a wallet of the directory", () => {
         yield* Connection.disconnect;
         assert.deepStrictEqual(yield* WalletConnect.sessions, []);
       }).pipe(Effect.provide(page(http, relay, kept, { _tag: "Disconnected", asked: one })));
+    }),
+  );
+
+  it.effect("is kept without the project, and its picture is asked for with the one of now", () =>
+    Effect.gen(function* () {
+      const relay = yield* memory;
+      const kept = yield* store;
+      const written = Effect.gen(function* () {
+        const all = yield* Effect.forEach(yield* kept.keys, (key) => kept.get(key));
+        return all.join();
+      });
+      const first = page(having(three), relay, kept, undefined, "the-first-project");
+      yield* Effect.gen(function* () {
+        yield* Wallets.more;
+        const connecting = yield* Effect.forkChild(Effect.flatMap(entry(one), Connection.connect));
+        const phone = yield* scan(relay, (yield* code(one)).uri);
+        // its code is kept too
+        assert.include(yield* written, "/logo/md/");
+        assert.notInclude(yield* written, "the-first-project");
+        yield* Effect.orDie((yield* phone.approve(as("Wallet 1"))).settled);
+        yield* Fiber.join(connecting);
+        assert.include(yield* written, "/logo/md/");
+        assert.notInclude(yield* written, "the-first-project");
+      }).pipe(Effect.provide(first));
+
+      const next = page(having([]), relay, kept, undefined, "another-project");
+      const { icon } = yield* entry(one).pipe(Effect.provide(next));
+      assert.strictEqual(icon, listed.icon!.replace("abc", "another-project"));
     }),
   );
 
