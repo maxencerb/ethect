@@ -186,9 +186,11 @@ export const close = (request: Request) => {
   return cookie("", 0);
 };
 
-/** Opens a session in the place of the one before, and gives its cookie. */
+/** Opens a session, forgets those that are over, and gives its cookie. */
 export const open = (request: Request, address: Address.Address) => {
   close(request);
+  for (const [old, { until }] of sessions)
+    if (until < Date.now()) sessions.delete(old);
   const id = crypto.randomUUID();
   sessions.set(id, { address, until: Date.now() + DAY * 1000 });
   return cookie(id, DAY);
