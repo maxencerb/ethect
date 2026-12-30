@@ -133,8 +133,10 @@ address, a name with no dot, or one of a private network, is asked only when it 
 a private network by its end: `.internal`, `.local`, `.localhost`, `.lan`, `.home`, `.corp`,
 `.intranet`, `.private`, `.localdomain` and `.arpa`.
 
-Of two layers that follow lookups, one over the other, a server is asked only when both allow it. An
-[`Ens.layer`](/reference/ens/layer/) with `hosts` is one of them.
+They are those of the reads of your program. The lookups of names have the `hosts` of
+[`Ens.layer`](/reference/ens/layer/#optionshosts-optional), also when it is built over this layer:
+name them there too. Of two `Call.ccipRead`, one over the other, the one above follows the lookups,
+with its own `hosts`.
 
 ## Behavior
 
