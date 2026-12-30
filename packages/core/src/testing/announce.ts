@@ -3,22 +3,20 @@
  * itself, and again each time the page asks.
  */
 import { Effect, type Scope } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { Announcement, TestWallet } from "./TestWallet.ts";
 
 const uuids = new WeakMap<TestWallet, string>();
+const random = SecureRandom.make(SecureRandom.randomBytesUnsafe);
 
 /**
  * One id for the session of a wallet, however often it is announced, as EIP-6963 wants it. A page
  * over HTTP has no `crypto.randomUUID`.
  */
 const uuidOf = (wallet: TestWallet) => {
-  const uuid =
-    uuids.get(wallet) ??
-    "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replaceAll("x", () =>
-      Math.floor(Math.random() * 16).toString(16),
-    );
-  uuids.set(wallet, uuid);
-  return uuid;
+  const known = uuids.get(wallet);
+  if (known !== undefined) return Effect.succeed(known);
+  return Effect.tap(random.uuidV4(), (uuid) => Effect.sync(() => uuids.set(wallet, uuid)));
 };
 
 const ICON = `data:image/svg+xml,${encodeURIComponent(
@@ -34,14 +32,14 @@ export const announce = (
   wallet: TestWallet,
   { id = wallet.wallet.id, name = wallet.wallet.name, icon = ICON }: Announcement = {},
 ): Effect.Effect<void, never, Scope.Scope> =>
-  Effect.suspend(() => {
-    if (typeof window === "undefined") return Effect.void;
+  Effect.gen(function* () {
+    if (typeof window === "undefined") return;
     const page = window;
-    const info = Object.freeze({ uuid: uuidOf(wallet), name, icon, rdns: id });
+    const info = Object.freeze({ uuid: yield* uuidOf(wallet), name, icon, rdns: id });
     const detail = Object.freeze({ info, provider: wallet.provider });
     const say = () =>
       void page.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail }));
-    return Effect.acquireRelease(
+    yield* Effect.acquireRelease(
       Effect.sync(() => {
         page.addEventListener("eip6963:requestProvider", say);
         say();

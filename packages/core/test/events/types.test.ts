@@ -113,6 +113,34 @@ describe("types of the events of a chain", () => {
     expectTypeOf(refused).toBeFunction();
   });
 
+  it("a key it does not know is refused, in options kept in a variable too", () => {
+    const range = { address: alice, fromBlock: 1n, toBlock: 5n };
+    const ofBlock = { address: alice, blockHash: hash };
+    const polled = { address: alice, pollingInterval: 1_000 };
+    void (() => [
+      // @ts-expect-error the latest block was read
+      Ev.logs(Transfer, ofBlock),
+      // @ts-expect-error a watch has no last block: it did not end
+      Ev.watch(Transfer, range),
+      // @ts-expect-error the key is `interval`
+      Ev.watch(Transfer, polled),
+      // @ts-expect-error nor do the pages know it
+      Ev.pages(Transfer, ofBlock),
+    ]);
+    expectTypeOf(Ev.logs(Transfer, range)).toEqualTypeOf(Ev.logs(Transfer));
+    expectTypeOf(Ev.pages(Transfer, range)).toEqualTypeOf(Ev.pages(Transfer));
+    const deep = { address: [alice], confirmations: 5 };
+    expectTypeOf(Ev.watch(Transfer, deep)).toEqualTypeOf(Ev.watch(Transfer));
+    // a function of the program over any events hands its options on
+    const logs = <const E extends Ev.Events>(events: E, filter?: Ev.Filter<E>) =>
+      Ev.logs(events, filter);
+    const watch = <const E extends Ev.Events>(events: E, options: Ev.WatchOptions<E>) =>
+      Ev.watch(events, { ...options, confirmations: 2 });
+    const pages = <const E extends Ev.Events>(events: E, options?: Ev.PagesOptions<E>) =>
+      Ev.pages(events, options);
+    void [logs, watch, pages];
+  });
+
   it("how logs arrive is a reference, replaced for what is inside", () => {
     expectTypeOf(Ev.Source).toEqualTypeOf<Context.Reference<Ev.Source>>();
     expectTypeOf(Ev.subscription).toEqualTypeOf<Ev.Source>();

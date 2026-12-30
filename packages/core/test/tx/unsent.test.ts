@@ -89,7 +89,7 @@ const others: ReadonlyArray<readonly [what: string, failure: unknown, isUnsent: 
   ["it reverted in a block", new Tx.Reverted({ reason, receipts: [receipt] }), false],
   ["no contract", new Tx.NoContract({ to: sent.from, chainId: 1, message }), true],
   ["a part went out", new Tx.Partial({ sent, receipts: [], failedAt: 1, cause: refused }), false],
-  ["no such argument", new Abi.Error({ message }), true],
+  ["no such argument", new Abi.Error({ reason: { _tag: "InvalidValue" }, message }), true],
   ["the node was not reached", gone, true],
   [
     "the node refused",

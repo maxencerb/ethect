@@ -1,25 +1,19 @@
 import { assert } from "@effect/vitest";
 import { Deferred, Effect, Fiber, Layer, Queue } from "effect";
-import { encodeFunctionData } from "viem";
-import { Address, Connection, Eip1193, type Hash, type Hex, Wallets } from "../../src/index.ts";
+import { Address, Connection, type Hash, type Hex, Wallets } from "../../src/index.ts";
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
+import { fail, set, through, users } from "./kit.ts";
 
 // Each profile, at the wire: what the wallet answers as it sends it, read by no schema, then
 // what ethect reads of it. The `Tx` suite over each profile is in `test/tx/profiles.anvil.test.ts`.
 
 const ANVIL = 31337;
 const { ambire, metamask, rainbow, rabby, safe } = TestWallet.profiles;
-
-/** The first two accounts of the node. */
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
-
-/** Runs a program as an app does: every request goes to the wallet. */
-const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(wallet.provider));
 
 /** What the wallet answers a request, as it sends it. */
 const ask = (wallet: TestWallet.TestWallet, method: string, params: ReadonlyArray<unknown>) =>
@@ -32,10 +26,6 @@ const ask = (wallet: TestWallet.TestWallet, method: string, params: ReadonlyArra
 /** The error a wallet rejects a request with, as it sends it. */
 const refusal = (wallet: TestWallet.TestWallet, method: string, params: ReadonlyArray<unknown>) =>
   Effect.flip(ask(wallet, method, params));
-
-const set = (value: bigint) =>
-  encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] });
-const fail = encodeFunctionData({ abi: Probe.abi, functionName: "fail" });
 
 /** A `wallet_sendCalls` request as an app writes it, on anvil's chain. */
 const sendCalls = (calls: ReadonlyArray<{ to: Address.Address; data: Hex.Hex }>, more = {}) => ({

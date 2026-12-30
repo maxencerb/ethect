@@ -24,7 +24,6 @@ const sealed =
     const sealedOver = (subscriptions: Subscriptions["Service"]): Subscriptions["Service"] =>
       remaking(
         {
-          subscribe: (params) => Stream.mapError(subscriptions.subscribe(params), seal),
           opened: (params) =>
             subscriptions.opened(params).pipe(
               Stream.map(({ id, items }) => ({ id, items: Stream.mapError(items, seal) })),

@@ -19,14 +19,37 @@ export class InvalidKeyError extends Data.TaggedError("InvalidKeyError") {
 /**
  * What recovering a signer fails with: bytes that are no signature, a
  * signature that no key gave for the digest, or a message or typed data that
- * cannot be hashed. `message` says which.
+ * cannot be hashed.
  */
 export class SignatureError extends Data.TaggedError("SignatureError")<{
+  /**
+   * - `InvalidSignature`: bytes that are no signature, or whose numbers no chain takes
+   * - `MissingParity`: `r` and `s` alone, 64 bytes, which two accounts can have signed
+   * - `NoSigner`: a signature that no key gave for the digest, or not the key that was asked for
+   * - `InvalidMessage`: a message, typed data or a digest that cannot be hashed or read
+   */
+  readonly reason:
+    | { readonly _tag: "InvalidSignature" }
+    | { readonly _tag: "MissingParity" }
+    | { readonly _tag: "NoSigner" }
+    | { readonly _tag: "InvalidMessage" };
+  /** What is wrong with it. */
   readonly message: string;
 }> {}
 
-/** Bytes that are not the RLP of one item. `message` says at which byte, and why. */
+/** What RLP does not write, or bytes that are not the RLP of one item. */
 export class RlpError extends Data.TaggedError("RlpError")<{
+  /**
+   * - `InvalidItem`: of encoding. What is neither a list nor hex of whole bytes
+   * - `InvalidBytes`: of decoding. Bytes that are cut, that go on after the item, or that write it
+   *   in another way than the one RLP has
+   * - `TooDeep`: lists in lists, more than 64 deep
+   */
+  readonly reason:
+    | { readonly _tag: "InvalidItem" }
+    | { readonly _tag: "InvalidBytes" }
+    | { readonly _tag: "TooDeep" };
+  /** At which byte or which item, and why. */
   readonly message: string;
 }> {}
 
@@ -45,7 +68,18 @@ export class TransactionError extends Data.TaggedError("TransactionError")<{
   readonly message: string;
 }> {}
 
-/** Typed data that cannot be hashed. `message` names the type or the field. */
+/** Typed data that cannot be hashed. */
 export class TypedDataError extends Data.TaggedError("TypedDataError")<{
+  /**
+   * - `InvalidDefinition`: a struct that cannot be written, or that has a field of a type nothing
+   *   declares
+   * - `InvalidDomain`: a domain with a field that no domain has: it would not be signed
+   * - `InvalidValue`: a value that is missing, or is none of its type
+   */
+  readonly reason:
+    | { readonly _tag: "InvalidDefinition" }
+    | { readonly _tag: "InvalidDomain" }
+    | { readonly _tag: "InvalidValue" };
+  /** Names the type or the field. */
   readonly message: string;
 }> {}

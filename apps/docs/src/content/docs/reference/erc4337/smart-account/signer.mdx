@@ -253,5 +253,6 @@ A wait fails with [the errors of `Tx.wait`](/reference/tx/failures/). Only
       <Case when="it does not, at three looks in a row, and for two minutes" fails="`TxLost`">nobody can say whether it will run</Case>
     </Case>
     <Request to="node" method="eth_getTransactionReceipt">whether it ran, what it reverted with, and which logs are its own</Request>
+    <Request to="node" method="eth_getBlockByNumber">does the chain have its block?</Request>
   </Phase>
 </Requests>

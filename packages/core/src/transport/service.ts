@@ -22,22 +22,18 @@ export class Subscriptions extends Context.Service<
   Subscriptions,
   {
     /**
-     * Subscribes with the given `eth_subscribe` params and streams the items
-     * the node pushes. The subscription is cancelled when the stream ends.
+     * Subscribes with the given `eth_subscribe` params, and says each time the
+     * node takes the subscription: when it answers `eth_subscribe` on the
+     * connection that is open, then on each one that replaces it. The items
+     * the node pushes are in each: whoever wants them alone switches to them,
+     * `Stream.switchMap(opened(params), ({ items }) => items)`.
      *
-     * It is `opened` for whoever does not need to know when the node took the
-     * subscription: the items of each one, one connection after the other.
-     */
-    readonly subscribe: (params: ReadonlyArray<unknown>) => Stream.Stream<unknown, Error>;
-    /**
-     * The same subscription, said each time the node takes it: when it answers
-     * `eth_subscribe` on the connection that is open, then on each one that
-     * replaces it. From that answer on the node pushes, so what is read when
-     * one comes, together with its `items`, misses nothing: neither what
-     * happened while there was no connection, nor what happens while the
-     * subscription is being made. The subscription is cancelled when the
-     * stream ends. It fails as `eth_subscribe` does when the node refuses it,
-     * and as the transport does when no connection will be made again.
+     * From that answer on the node pushes, so what is read when one comes,
+     * together with its `items`, misses nothing: neither what happened while
+     * there was no connection, nor what happens while the subscription is
+     * being made. The subscription is cancelled when the stream ends. It
+     * fails as `eth_subscribe` does when the node refuses it, and as the
+     * transport does when no connection will be made again.
      */
     readonly opened: (params: ReadonlyArray<unknown>) => Stream.Stream<Opened, Error>;
   }

@@ -17,7 +17,7 @@ layer(Layer.provideMerge(Layer.effect(Installed)(load), NodeServices.layer), {
   excludeTestServices: true,
   // Installs the packages, the first time.
   timeout: "3 minutes",
-})((it) => {
+})("the code of the wallets", (it) => {
   for (const [wallet, make] of Object.entries({ MetaMask: metamask, Rainbow: rainbow }))
     for (const name of names)
       it.effect(

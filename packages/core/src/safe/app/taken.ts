@@ -31,15 +31,10 @@ import type * as Hash from "../../primitives/Hash.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import type { Error, Transport } from "../../transport/service.ts";
 import { SETTLED } from "../../tx/wait/signs.ts";
+import { type Execution, executions, RAN } from "../executions.ts";
 
 /** `nonce()` */
 const NONCE = "0xaffed0e0";
-/** `ExecutionSuccess(bytes32 txHash, uint256 payment)`: the topic of the event, hashed. */
-export const SUCCESS =
-  "0x442e715f626346e8c54381002da614f62bee8d27386535b2521ec8540898556e" as Hash.Hash;
-/** `ExecutionFailure(bytes32 txHash, uint256 payment)`: the calls failed, and the nonce is used. */
-export const FAILURE =
-  "0x23428b18acfb3ea64b08dc0c1d296ea9c09702c09083ca5272e64d115b687d23" as Hash.Hash;
 
 /** A transaction of a Safe, by what its owners sign and the nonce it is for. */
 interface Of {
@@ -48,38 +43,20 @@ interface Of {
   readonly nonce: number;
 }
 
-/** What became of a transaction that ran, and the transaction that ran it. */
-interface Ran {
-  readonly _tag: "Executed" | "Failed";
-  readonly hash: Hash.Hash;
-}
-
 /** What took the nonce: the transaction itself, or it seems another one, which is one of these. */
-export type Taken = Ran | { readonly _tag: "Other"; readonly by: ReadonlyArray<string> };
-
-/** An execution of the Safe: of which of its transactions, and what became of that one. */
-interface Execution {
-  readonly of: string;
-  readonly became: Ran;
-}
+export type Taken =
+  | Execution["outcome"]
+  | { readonly _tag: "Other"; readonly by: ReadonlyArray<string> };
 
 /** The executions of a Safe in these blocks, in order. */
-const executions = (safe: Address.Address, fromBlock: bigint, toBlock: bigint) =>
-  Effect.map(
-    logsIn({ address: safe, topics: [[SUCCESS, FAILURE]] }, { fromBlock, toBlock }),
-    (logs) =>
-      logs.flatMap(({ address, data, topics, transactionHash: hash }): ReadonlyArray<Execution> => {
-        const _tag = topics[0] === SUCCESS ? "Executed" : "Failed";
-        // the hash is in a topic from 1.4.1 on, and first in the data before
-        return address === safe && hash !== null
-          ? [{ of: topics[1] ?? data.slice(0, 66), became: { _tag, hash } }]
-          : [];
-      }),
+const between = (safe: Address.Address, fromBlock: bigint, toBlock: bigint) =>
+  Effect.map(logsIn({ address: safe, topics: RAN }, { fromBlock, toBlock }), (logs) =>
+    executions(safe, logs),
   );
 
 /** What became of a transaction, when it is among these. */
 const own = (found: ReadonlyArray<Execution>, safeTxHash: Hash.Hash) =>
-  found.find(({ of }) => of === safeTxHash)?.became;
+  found.find(({ of }) => of === safeTxHash)?.outcome;
 
 /**
  * The transaction itself, or what ran with the execution that is so many from the end of those before a
@@ -92,14 +69,14 @@ const back = (
   width: bigint,
 ): Effect.Effect<Taken | undefined, Error, Transport> => {
   const from = toBlock >= width ? toBlock - width + 1n : 0n;
-  return Effect.flatMap(executions(of.safe, from, toBlock), (found) => {
+  return Effect.flatMap(between(of.safe, from, toBlock), (found) => {
     const itself = own(found, of.safeTxHash);
     if (itself !== undefined) return Effect.succeed(itself);
     if (found.length < count && from > 0n) {
       return back(of, count - found.length, from - 1n, width * 8n);
     }
-    const hash = found.at(-count)?.became.hash;
-    const by = found.filter(({ became }) => became.hash === hash).map((one) => one.of);
+    const hash = found.at(-count)?.outcome.hash;
+    const by = found.filter(({ outcome }) => outcome.hash === hash).map((one) => one.of);
     return Effect.succeed(by.length === 0 ? undefined : { _tag: "Other", by });
   });
 };
@@ -117,7 +94,7 @@ export const taken: (of: Of) => Effect.Effect<Taken | undefined, never, Transpor
           ? 0
           : Number(yield* execute({ to: safe, data: NONCE, block: settled, batch: false }));
       if (used > nonce) return yield* back(of, used - nonce, settled, 1_000n);
-      return own(yield* executions(safe, settled < 0n ? 0n : settled + 1n, latest), safeTxHash);
+      return own(yield* between(safe, settled < 0n ? 0n : settled + 1n, latest), safeTxHash);
     },
     Effect.orElseSucceed(() => undefined),
   );

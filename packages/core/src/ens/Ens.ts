@@ -6,7 +6,7 @@ import { Context, Effect, Layer, Option, Result } from "effect";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Call from "../call/Call.ts";
 import { chainId } from "../internal/chainId.ts";
-import { only, servers } from "../internal/http.ts";
+import { servers } from "../internal/http.ts";
 import * as Quoted from "../internal/quoted.ts";
 import * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -22,37 +22,21 @@ import { namehash as nodeOf } from "./name.ts";
 import { attempt, read } from "./read.ts";
 import { type Records, recordsOf, type Resolver, resolverOf, writableBy } from "./records.ts";
 import { mainnet } from "./resolver.ts";
-import type { Resolving } from "./resolving.ts";
+import { type Made, type Resolving, RESOLVING } from "./resolving.ts";
 
 export { EnsError as Error };
 export { EACUnauthorizedAccountRoles } from "./records.ts";
 export type { Changes, Records, Resolver } from "./records.ts";
 
-type Lookup<A> = Effect.Effect<Option.Option<A>, EnsError | Transport.Error>;
+/**
+ * ENS, as the lookups here ask it. It is opaque: `Ens.layer` makes one, and `TestEns.layer` of
+ * `@ethect/core/testing` makes one of the names a test writes.
+ */
+export class Ens extends Context.Service<Ens, Made>()("@ethect/core/Ens") {}
 
-/** A naming system. */
-export class Ens extends Context.Service<
-  Ens,
-  {
-    readonly address: (
-      name: string,
-      options?: { readonly chainId?: number },
-    ) => Lookup<Address.Address>;
-    /** The address on a chain that is no EVM chain, by its coin type (SLIP-44): its bytes. */
-    readonly addressBytes: (name: string, coinType: bigint) => Lookup<Hex.Hex>;
-    readonly name: (
-      address: Address.Address,
-      options?: { readonly chainId?: number },
-    ) => Lookup<string>;
-    readonly text: (name: string, key: string) => Lookup<string>;
-    readonly avatar: (name: string) => Lookup<string>;
-    readonly resolver: (name: string) => Lookup<Resolver>;
-    readonly canWrite: (
-      name: string,
-      account: Address.Address,
-    ) => Effect.Effect<boolean, EnsError | Transport.Error>;
-  }
->()("@ethect/core/Ens") {}
+/** Does this with what the layer was made with. */
+const using = <A, E>(ask: (ens: Resolving) => Effect.Effect<A, E>): Effect.Effect<A, E, Ens> =>
+  Ens.use((made) => ask(made[RESOLVING]));
 
 /** An account a person named: its address, and a name that points to it. */
 export interface Account {
@@ -90,7 +74,7 @@ export const lookup = (
   typed: string,
   options?: { readonly chainId?: number },
 ): Effect.Effect<Option.Option<Account>, EnsError | Transport.Error, Ens> =>
-  Ens.use(
+  using(
     Effect.fnUntraced(function* (ens) {
       const text = typed.trim();
       const read = Address.makeResult(text);
@@ -99,7 +83,7 @@ export const lookup = (
         yield* Lookups.coinTypeOf(options?.chainId ?? 1);
         // the owner of an address chose its resolver and its gateway: theirs to break, not ours
         const primary = Effect.catchTag(
-          ens.name(address, options),
+          Lookups.name(ens)(address, options),
           "EnsError",
           () => Effect.succeedNone,
         );
@@ -118,7 +102,7 @@ export const lookup = (
         );
       }
       // as it was typed: a refusal repeats it
-      return Option.map(yield* ens.address(text, options), (address): Account => ({
+      return Option.map(yield* Lookups.address(ens)(text, options), (address): Account => ({
         address,
         name,
       }));
@@ -156,10 +140,10 @@ export const address: {
   ): Effect.Effect<Option.Option<Address.Address>, EnsError | Transport.Error, Ens>;
 } = (name: string, options?: { readonly chainId?: number; readonly coinType?: bigint }) =>
   // `any`: which of the two answers it is follows from the options, as the signatures say
-  Ens.use((ens): Lookup<any> =>
+  using((ens): Effect.Effect<Option.Option<any>, EnsError | Transport.Error> =>
     options?.coinType === undefined
-      ? ens.address(name, options)
-      : ens.addressBytes(name, options.coinType),
+      ? Lookups.address(ens)(name, options)
+      : Lookups.addressBytes(ens)(name, options.coinType),
   );
 
 /**
@@ -170,20 +154,20 @@ export const name = (
   address: Address.Address,
   options?: { readonly chainId?: number },
 ): Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> =>
-  Ens.use((ens) => ens.name(address, options));
+  using((ens) => Lookups.name(ens)(address, options));
 
 /** A text record of a name. */
 export const text = (
   name: string,
   key: string,
 ): Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> =>
-  Ens.use((ens) => ens.text(name, key));
+  using((ens) => Lookups.text(ens)(name, key));
 
 /** The avatar of a name, as a URL an image can be loaded from. */
 export const avatar = (
   name: string,
 ): Effect.Effect<Option.Option<string>, EnsError | Transport.Error, Ens> =>
-  Ens.use((ens) => ens.avatar(name));
+  using((ens) => Avatar.avatar(ens)(name));
 
 /**
  * The resolver of a name: the contract that answers for it, and how it takes a record. A name
@@ -193,7 +177,7 @@ export const avatar = (
 export const resolver = (
   name: string,
 ): Effect.Effect<Option.Option<Resolver>, EnsError | Transport.Error, Ens> =>
-  Ens.use((ens) => ens.resolver(name));
+  using((ens) => resolverOf(ens)(name));
 
 /**
  * The calls that write the records of a name, for `Tx.send`. Its resolver is found first, and
@@ -238,7 +222,7 @@ export const canWrite = (
   name: string,
   account: Address.Address,
 ): Effect.Effect<boolean, EnsError | Transport.Error, Ens> =>
-  Ens.use((ens) => ens.canWrite(name, account));
+  using((ens) => writableBy(ens)(name, account));
 
 /**
  * The one spelling of a name (ENSIP-15): `Vitalik.ETH` is `vitalik.eth`. A name made to look
@@ -298,9 +282,8 @@ export const layer = (
      * and for the metadata of an NFT avatar, where a redirect is then not followed. Default: any
      * host with a public domain name.
      *
-     * They hold for a `Call.ccipRead` below this layer too: it asks a server only when both name it.
-     * It follows the lookups first, and one with no answer is then a `TransportError`: give the names
-     * a reader without it.
+     * A `Call.ccipRead` below this layer leaves the lookups of names to it, and its `hosts` do not
+     * hold for them.
      */
     readonly hosts?: ReadonlyArray<string>;
   } = {},
@@ -314,23 +297,14 @@ export const layer = (
       const reader = yield* Call.Reader;
       const reading = read(following(reader, asked));
       const attempting = attempt(reader);
-      const onlyHosts = only(options.hosts);
       const resolving: Resolving = {
         resolver: options.resolver ?? mainnet,
-        read: (call) => onTransport(onlyHosts(reading(call))),
-        attempt: (call, account) => onTransport(onlyHosts(attempting(call, account))),
+        read: (call) => onTransport(reading(call)),
+        attempt: (call, account) => onTransport(attempting(call, account)),
         chainId: onTransport(chainId),
         servers: asked,
         gateways: options.gateways ?? {},
       };
-      return {
-        address: Lookups.address(resolving),
-        addressBytes: Lookups.addressBytes(resolving),
-        name: Lookups.name(resolving),
-        text: Lookups.text(resolving),
-        avatar: Avatar.avatar(resolving),
-        resolver: resolverOf(resolving),
-        canWrite: writableBy(resolving),
-      };
+      return { [RESOLVING]: resolving };
     }),
   );

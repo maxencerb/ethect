@@ -9,6 +9,7 @@ import {
 } from "@ethect/core";
 import { mainnet } from "@ethect/core/chains";
 import { Ens } from "@ethect/core/ens";
+import { TestEns } from "@ethect/core/testing";
 import { Effect, Layer, Option } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { expectType, type Same } from "./assert.js";
@@ -103,14 +104,10 @@ expectType<
   >
 >();
 
-// The service is what a test or another naming system provides.
-export const fixed = Layer.succeed(Ens.Ens)({
-  address: () => Effect.succeed(Option.some(user)),
-  addressBytes: () => Effect.succeedNone,
-  name: () => Effect.succeed(Option.some("vitalik.eth")),
-  text: () => Effect.succeedNone,
-  avatar: () => Effect.succeedNone,
-  resolver: () => Effect.succeedNone,
-  canWrite: () => Effect.succeed(false),
+// A test writes the names it needs, and another naming system is a contract: `resolver`, above.
+export const fixed = TestEns.layer({
+  "alice.eth": { address: user, chainId: { 8453: user }, text: { url: "https://alice.example" } },
 });
-expectType<Same<typeof fixed, Layer.Layer<Ens.Ens>>>();
+expectType<Same<typeof fixed, Layer.Layer<Ens.Ens, Ens.Error>>>();
+// @ts-expect-error the service is opaque: a layer of the library makes it
+Layer.succeed(Ens.Ens)({ address: () => Effect.succeedNone });

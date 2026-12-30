@@ -8,6 +8,7 @@ import { eventually } from "../../../core/test/guides/ethect.ts";
 import { programs } from "../../../core/test/harness/page.ts";
 import type { WalletConnect } from "../../src/index.ts";
 import { account, phone } from "../harness/person.ts";
+import { nodeUrl } from "../harness/node.ts";
 import { reown } from "../harness/reown.ts";
 import { code, drawn, shown } from "./drawn.ts";
 
@@ -29,6 +30,7 @@ interface Files {
 }
 
 const visit = Effect.gen(function* () {
+  const url = yield* nodeUrl(1);
   const files = yield* programs<Files>(
     "walletconnect/guides/sessions",
     [
@@ -40,7 +42,10 @@ const visit = Effect.gen(function* () {
       "walletconnect/guides/connect/page.ts",
       "walletconnect/guides/connect/ShowCode.tsx",
     ],
-    undefined,
+    `import { Chain } from "../../../src/index.ts";
+    import * as chains from "../../../src/chains.ts";
+    export const { base } = chains;
+    export const mainnet = Chain.make({ ...chains.mainnet, rpc: { http: ["${url}"] } });`,
     undefined,
     drawn,
   );

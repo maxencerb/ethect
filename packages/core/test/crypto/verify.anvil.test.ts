@@ -255,6 +255,21 @@ oneAnvil("Signature.verify on a node", (it) => {
     }),
   );
 
+  it.effect("taken apart, deploys the account, which then takes the signature inside", () =>
+    Effect.gen(function* () {
+      const { factory, notDeployed, wrapped, ofAlice } = yield* world;
+      const signed = wrapped(ofAlice);
+      const parts = Signature.unwrap(signed);
+      if (parts.factory === undefined) return assert.fail("it says how to deploy the account");
+      assert.strictEqual(parts.factory, factory);
+      yield* send(parts.factory, parts.factoryData);
+      assert.notStrictEqual(yield* Eth.getCode(notDeployed, "latest"), "0x");
+      // as a contract asks it, by ERC-1271
+      assert.isTrue(yield* Account1271.ask(notDeployed, digest, parts.signature));
+      assert.isFalse(yield* Account1271.ask(notDeployed, digest, signed));
+    }),
+  );
+
   it.effect("looks for the account at the block piped with Call.block", () =>
     Effect.gen(function* () {
       const { factory, notDeployed, wrapped, ofAlice, ofBob } = yield* world;

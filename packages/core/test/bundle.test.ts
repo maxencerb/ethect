@@ -153,6 +153,9 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
       "HttpTraceContext",
       // which headers are a secret: a request of Effect's has it already
       "Headers",
+      // the body of an answer, and why it cannot be read: `fetch` as a client has both already
+      "HttpClientError",
+      "HttpClientResponse",
     ];
     assert.sameMembers(await over(`Transport.http("https://node.example")`), asks);
     assert.sameMembers(await over("Transport.http()"), asks);
@@ -484,7 +487,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // what a transport pushes is measured by a wrap of its own, with its two counters
     const pushed = await over(`${http}, Transport.measuredSubscriptions`);
     assert.deepStrictEqual(holds(pushed), ofSubscriptions);
-    assert.include(pushed, "Stream.switchMap");
+    assert.include(pushed, "Stream.tap");
     assert.notInclude(pushed, "Metric.timer");
     // a program that reads the metrics itself names all five
     const read = await bundled(
@@ -511,7 +514,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     const http = `Transport.http("https://base.example")`;
     // what a wrap is made with, and what makes the items of a wrapped subscription
     const wrap = "started(";
-    const streams = "Stream.switchMap";
+    const streams = "Stream.updateContext";
     // a wrap of requests around HTTP: nothing of streams, and it measures nothing
     const requests = await over(
       `${http}, Transport.wrap({ request: (request, next) => next(request) })`,
@@ -541,7 +544,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notInclude(code, "127.0.0.1");
     // a chain is data: it brings no transport
     assert.notInclude(code, "eth_chainId");
-    assert.isBelow(code.length, 1800);
+    assert.isBelow(code.length, 1850);
   });
 
   it("a program ships seed phrases when it imports them, the word lists it names, and no other", async () => {

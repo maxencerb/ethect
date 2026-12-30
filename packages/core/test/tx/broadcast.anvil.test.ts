@@ -64,7 +64,8 @@ anvil("Tx.Broadcast: the receipt in the same request", (it) => {
       const requests = Counting.make();
       const receipt = yield* send.pipe(requests.provide);
       assert.strictEqual(receipt.status, "success");
-      assert.deepStrictEqual(sinceSent(requests), [SYNC]);
+      // its block is asked for: some nodes give a receipt while the block is still being built
+      assert.deepStrictEqual(sinceSent(requests), [SYNC, "eth_getBlockByNumber"]);
       assert.strictEqual(yield* mined(alice.address), 1);
     }).pipe(Effect.provide(Alice), quickly),
   );

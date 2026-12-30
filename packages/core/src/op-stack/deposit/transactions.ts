@@ -31,6 +31,11 @@ export interface Transaction {
   readonly value: bigint;
   /** The gas that was bought for it on the L1. */
   readonly gas: bigint;
+  /**
+   * Whether the chain itself made it, and it takes no gas of its block. Always `false` since the
+   * upgrade Regolith, in 2023.
+   */
+  readonly isSystemTx: boolean;
   readonly input: Hex.Hex;
   /** The bytes the hash is of. An L2 takes them from its own derivation, and from nobody else. */
   readonly serialized: Hex.Hex;
@@ -84,6 +89,7 @@ export const transactionOf = ({
     mint,
     value,
     gas,
+    isSystemTx: false,
     input: Hex.fromBytes(input),
     serialized: Hex.fromBytes(bytes),
   };
