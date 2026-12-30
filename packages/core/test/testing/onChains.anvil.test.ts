@@ -6,7 +6,6 @@ import {
   type Address,
   Call,
   Connection,
-  Eip1193,
   type Hash,
   Signer,
   Transport,
@@ -17,6 +16,8 @@ import { Anvil, Eth, Wallet } from "../../src/rpc.ts";
 import { TestWallet } from "../../src/testing.ts";
 import * as Chain from "../harness/chain.ts";
 import * as Leased from "../harness/leased.ts";
+import * as Kit from "./kit.ts";
+import { through } from "./kit.ts";
 
 /** Two anvils: one says it is mainnet, the other that it is Base. */
 class Urls extends Context.Service<Urls>()("test/Urls", {
@@ -38,10 +39,7 @@ const Chains = Layer.unwrap(
   ),
 ).pipe(Layer.provide(Layer.effect(Urls, Urls.make)), Layer.provide(FetchHttpClient.layer));
 
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! })).pipe(
-  Transport.on(mainnet),
-);
-const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(wallet.provider));
+const users = Kit.users.pipe(Transport.on(mainnet));
 
 /** What an account holds on each chain, over what anvil gave it. */
 const received = (account: Address.Address) =>

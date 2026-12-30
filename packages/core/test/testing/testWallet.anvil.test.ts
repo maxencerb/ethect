@@ -1,6 +1,5 @@
 import { assert } from "@effect/vitest";
 import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
-import { decodeFunctionResult, encodeFunctionData } from "viem";
 import {
   Address,
   Connection,
@@ -17,14 +16,9 @@ import * as Probe from "../fixtures/contracts/Probe.ts";
 import { anvil } from "../harness/anvil.ts";
 import * as Chain from "../harness/chain.ts";
 import { deploy } from "../harness/deploy.ts";
+import { fail, pay, set, through, users, valueOf } from "./kit.ts";
 
 const ANVIL = 31337;
-
-/** The first two accounts of the node. */
-const users = Effect.map(Eth.accounts(), ([alice, bob]) => ({ alice: alice!, bob: bob! }));
-
-/** Runs a program as an app does: every request goes to the wallet. */
-const through = (wallet: TestWallet.TestWallet) => Effect.provide(Eip1193.layer(wallet.provider));
 
 /** The code a wallet refuses a request with. */
 const refusal = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
@@ -42,18 +36,6 @@ const user = (...refused: ReadonlyArray<string>) => {
       }),
   };
 };
-
-const set = (value: bigint) =>
-  encodeFunctionData({ abi: Probe.abi, functionName: "set", args: [value] });
-const fail = encodeFunctionData({ abi: Probe.abi, functionName: "fail" });
-const pay = encodeFunctionData({ abi: Probe.abi, functionName: "pay" });
-
-/** The value the probe holds. */
-const valueOf = (probe: Address.Address) =>
-  Effect.map(
-    Eth.call({ to: probe, data: encodeFunctionData({ abi: Probe.abi, functionName: "value" }) }),
-    (data) => decodeFunctionResult({ abi: Probe.abi, functionName: "value", data }),
-  );
 
 /** A batch for the wallet to send as one: version 2.0.0, on anvil's chain, all or nothing. */
 const batch = (
