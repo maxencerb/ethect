@@ -53,23 +53,6 @@ A function with the call signatures of every variant, plus two properties:
 
 The definitions to group. They normally share a kind and differ by a literal in their params.
 
-```ts
-import { Schema } from "effect";
-import { Hash } from "@ethect/core";
-import { Block, Subscription } from "@ethect/core/rpc";
-
-const full = Schema.Literal("full");
-
-const heads = Subscription.overload(
-  Subscription.make<[detail: unknown]>()(
-    "acme_heads",
-    [full],
-    Block.headerSchema,
-  ),
-  Subscription.make()("acme_heads", [], Hash.schema),
-);
-```
-
 ## Behavior
 
 - **First match wins.** The arguments are tested against each variant's params in order: put

@@ -36,8 +36,7 @@ const account = await program.pipe(
 // }
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### Nonce and balance together
 
@@ -121,44 +120,14 @@ An [`Account`](/rpc/types/account/): the four fields an account has in the state
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The account. A plain string is not accepted: build it with
-[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
-comes from outside.
-
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
-
-const account = Eth.getAccount(ADDRESS, "latest");
-```
+The account.
 
 ### block
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
-The block to read at: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
-`"finalized"`), or an object that names the block by hash. Unlike the other state methods, it
-is required.
-
-```ts
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
-
-const accounts = Effect.all([
-  Eth.getAccount(ADDRESS, "finalized"),
-  Eth.getAccount(ADDRESS, 19_000_000n),
-  Eth.getAccount(ADDRESS, { blockHash: `0x${"ab".repeat(32)}` }),
-]);
-```
+The block to read at: a number, a tag, or an object that names the block by hash. Unlike the
+other state methods, it is required.
 
 ## Behavior
 
@@ -171,8 +140,8 @@ const accounts = Effect.all([
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

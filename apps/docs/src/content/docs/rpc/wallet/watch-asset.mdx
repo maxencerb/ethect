@@ -130,21 +130,6 @@ The token to watch, as one object.
 | `options.image` | `string` (optional) | the URL of the token's logo |
 | `options.tokenId` | `string` (optional) | the id of an NFT |
 
-```ts
-import { Address } from "@ethect/core";
-import { Wallet } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-);
-
-const watch = Wallet.watchAsset({
-  // the standard, then what the wallet needs to show the token
-  type: "ERC20",
-  options: { address: ADDRESS, symbol: "USDC", decimals: 6 },
-});
-```
-
 ## Behavior
 
 - **Params by name.** The method is defined with
@@ -173,9 +158,8 @@ The request of the first example, as the provider receives it:
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, checked with a [`MockProvider`](/reference/testing/mock-provider/) and against
-anvil 1.11:
+The three [errors](/reference/errors/) of every method, and what gives them here, checked with
+a [`MockProvider`](/reference/testing/mock-provider/) and against anvil 1.11:
 
 | Error | Reason | When |
 | --- | --- | --- |

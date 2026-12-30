@@ -95,19 +95,6 @@ const changed = Effect.gen(function* () {
 How many of the latest blocks to replace. It is at least `1` and at most the height of the
 chain.
 
-```ts
-import { Effect } from "effect";
-import { Anvil, Eth } from "@ethect/core/rpc";
-
-const replaced = Effect.gen(function* () {
-  const [from, to] = yield* Eth.accounts();
-  yield* Anvil.mine(5);
-  // blocks 3, 4 and 5 are replaced
-  yield* Anvil.reorg(3, [[{ from, to, value: 1n }, 0]]);
-  return yield* Eth.blockNumber(); // 5n
-});
-```
-
 ### transactions
 
 - **Type:** `ReadonlyArray<readonly [TransactionRequest | Hex, number]>`
@@ -120,20 +107,6 @@ new block to put it in, `0` for the first.
 | transaction | [`TransactionRequest`](/rpc/types/transaction-request/) | a request, sent from its `from` |
 | transaction | [`Hex.Hex`](/reference/primitives/hex/) | or a signed, encoded transaction |
 | position | `number` | the new block it goes in, from `0` to `depth - 1` |
-
-```ts
-import { Effect } from "effect";
-import { Anvil, Eth } from "@ethect/core/rpc";
-
-const reordered = Effect.gen(function* () {
-  const [first, second] = yield* Eth.accounts();
-  yield* Anvil.mine(2);
-  yield* Anvil.reorg(2, [
-    [{ from: first, to: second, value: 1n }, 1],
-    [{ from: second, to: first, value: 2n }, 1],
-  ]);
-});
-```
 
 Several transactions can name the same block. An empty array gives empty blocks.
 
@@ -158,8 +131,8 @@ Several transactions can name the same block. An empty array gives empty blocks.
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, as anvil 1.11
+reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

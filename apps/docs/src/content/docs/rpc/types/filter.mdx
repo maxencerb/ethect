@@ -61,23 +61,20 @@ position constrains the topic of the log at that position.
 | `null` | any topic |
 
 ```ts
-import { Effect } from "effect";
 import { Address, Hash } from "@ethect/core";
 import { type Filter } from "@ethect/core/rpc";
 
 const ALICE = Address.makeUnsafe("0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266");
 const BOB = Address.makeUnsafe("0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
 
-const topics = Effect.gen(function* () {
-  const pad = (address: Address.Address): Hash.Hash =>
-    `0x${address.slice(2).padStart(64, "0")}`;
-  const topics: Filter.Topics = [
-    Hash.keccak256Utf8("Transfer(address,address,uint256)"),
-    null, // from: anyone
-    [pad(ALICE), pad(BOB)], // to: one or the other
-  ];
-  return topics;
-});
+const pad = (address: Address.Address): Hash.Hash =>
+  `0x${address.slice(2).padStart(64, "0")}`;
+
+const topics: Filter.Topics = [
+  Hash.keccak256Utf8("Transfer(address,address,uint256)"),
+  null, // from: anyone
+  [pad(ALICE), pad(BOB)], // to: one or the other
+];
 ```
 
 The first topic of an event is the Keccak-256 hash of its signature. Each indexed argument is a

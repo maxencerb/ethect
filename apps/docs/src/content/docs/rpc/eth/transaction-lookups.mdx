@@ -172,8 +172,6 @@ const waiting = Eth.pendingTransactions().pipe(
 
 - **The same transaction, whatever the lookup.** The three lookups that return a `Transaction`
   give the object [`Eth.getTransactionByHash`](/rpc/eth/get-transaction-by-hash/) gives.
-- **Positions and nonces are `number`.** An `index` and a `nonce` are not `bigint`. See
-  [values on the wire](/rpc/guides/values/).
 - **The raw form is not decoded.** [`Transaction.parse`](/reference/transaction/parse/) reads it.
 - **A development node mines at once.** On anvil the pool is empty unless automine is off:
   see [`Anvil.setAutomine`](/rpc/anvil/mining/#setautomine).

@@ -103,10 +103,6 @@ const topWithLogs = (hash: Hash.Hash) =>
 - **A failed call is still a frame.** It has an `error`. A revert has `"execution reverted"`
   there and the revert data in `output`. `revertReason` is set only when the call reverted
   with a message: a revert with other data leaves it out.
-- **A creation is a frame of type `"CREATE"`.** Its `to` is the new contract and its `output`
-  is the code of that contract.
 - **Gas split in two.** Since the Glamsterdam fork a node counts the gas of state apart. geth
   gives `regularGasUsed`, `stateGasUsed` and `stateGasReservoir` on every frame, reth 2.12 only
   `stateGasUsed` and `gasRefund` on the first one, and anvil 1.11 none of them.
-- **Quantities are `bigint`.** `gas`, `gasUsed` and `value` arrive as hex quantities, unlike
-  the gas figures of a [`StructLog`](/rpc/types/struct-log/).

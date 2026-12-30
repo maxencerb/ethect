@@ -99,7 +99,5 @@ const blobFee = Eth.blobBaseFee().pipe(
 
 - **A suggestion, not a quote.** `gasPrice` and `maxPriorityFeePerGas` are the node's own
   estimates. Two providers can answer differently for the same block.
-- **`bigint` throughout.** Fees are wei and never lose precision. See
-  [values on the wire](/rpc/guides/values/).
 - **Together in one request.** With [batching](/rpc/guides/batching/) on, the four calls made with
   `Effect.all` and `concurrency: "unbounded"` leave as one HTTP request.

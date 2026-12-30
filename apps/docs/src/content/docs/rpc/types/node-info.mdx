@@ -104,14 +104,9 @@ What anvil 1.11 answers when started without options:
 
 ## Behavior
 
-- **Block numbers and timestamps are `bigint`s.** anvil sends `currentBlockTimestamp` and
-  `forkBlockNumber` as JSON numbers and the head's number as a hex quantity: all three decode
-  to `bigint`. The chain id, the retry backoff and the blob counts stay `number`.
 - **`null` means not a fork.** The three fields of `forkConfig` are always present, and `null`
   unless the node is a fork.
 - **On a fork**, anvil 1.11 reports `forkUrl` as the URL it was given with a trailing slash
   added, and a `forkRetryBackoff` of `1000`.
-- **Optional means absent.** `network` and `blobParams` are left out of the object when the
-  node does not send them.
 - **A snapshot of the moment.** The head and the fees are those at the time of the call. The
   same node is described by [`NodeMetadata`](/rpc/types/node-metadata/) too.

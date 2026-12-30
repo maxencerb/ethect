@@ -208,7 +208,5 @@ const touched = Effect.gen(function* () {
 - **A block anvil 1.11 does not have.** The headers and the transaction counts give `null`.
   The uncle counts and `getUncleByBlockHashAndIndex` fail with the reason `ResourceNotFound`,
   `getUncleByBlockNumberAndIndex` and `getBlockAccessList` with `InvalidParams`.
-- **Counts and positions are `number`.** A transaction count, an uncle count and an `index` are
-  small: they are not `bigint`. See [values on the wire](/rpc/guides/values/).
 - **Hashes are checked before sending.** A `blockHash` that is not 32 bytes of hex fails with a
   `CodecError` on the params, and nothing is sent.

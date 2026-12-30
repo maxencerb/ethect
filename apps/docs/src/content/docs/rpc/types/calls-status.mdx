@@ -49,9 +49,6 @@ const hashes = (id: string) =>
 | `500` | reverted |
 | `600` | partly reverted |
 
-EIP-5792 v1 said it in words: `"PENDING"` is read as `100` and `"CONFIRMED"` as `200`, as
-viem reads them.
-
 ## Receipt fields
 
 `CallsStatus.Receipt`, a subset of a [`Receipt`](/rpc/types/receipt/).
@@ -69,10 +66,6 @@ viem reads them.
 
 - **Codes come in hundreds.** A more specific code stays in the hundred of its kind. Test the
   range, such as `status >= 200 && status < 300`, not one value.
-- **`status` twice.** The `status` of the batch is a number. The `status` of a receipt is a
-  name, decoded from `"0x1"` and `"0x0"`.
-- **No receipts is an empty list.** A wallet that leaves `receipts` out, as most do while the
-  batch is pending, answers `[]`.
 - **Only `status` is needed.** A wallet that leaves out `version`, `atomic` or `capabilities`, or
   sends one in another shape, still says where its batch stands: that key is absent.
 - **What a wallet means is read.** Wallets do not all answer as EIP-5792 writes it, and an
@@ -92,8 +85,4 @@ viem reads them.
   fields, fails the call with a
   [`CodecError`](/reference/errors/codec-error/) on the result. Its `value` is the answer as
   the wallet sent it.
-- **Encoded as EIP-5792 writes it.** A status encodes to a number, the numbers of a receipt
-  to hex, and `id` and `chainId` when they are there. A key is never written as `undefined`.
 - **One receipt or several.** When `atomic` is `true`, all the calls may be in one receipt.
-- **A log has three fields.** `address`, `data` and `topics`. The other fields of a
-  [`Log`](/rpc/types/log/) are dropped when a wallet sends them.

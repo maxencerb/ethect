@@ -76,34 +76,11 @@ Without it, `Method.makeByName()(…)`, the argument is named `params`.
 
 The name on the wire.
 
-```ts
-import { Schema } from "effect";
-import { Method } from "@ethect/core/rpc";
-
-const ping = Method.makeByName()(
-  "acme_ping",
-  Schema.Struct({ echo: Schema.String }),
-  Schema.String,
-);
-```
-
 ### params
 
 - **Type:** `Schema`
 
 The schema of the whole `params` object, usually a `Schema.Struct`.
-
-```ts
-import { Schema } from "effect";
-import { Address, Quantity } from "@ethect/core";
-import { Method } from "@ethect/core/rpc";
-
-const getAllowance = Method.makeByName()(
-  "acme_getAllowance",
-  Schema.Struct({ owner: Address.wireSchema, spender: Address.wireSchema }),
-  Quantity.schema,
-);
-```
 
 ### result
 
@@ -111,23 +88,8 @@ const getAllowance = Method.makeByName()(
 
 The schema of the response's `result`.
 
-```ts
-import { Schema } from "effect";
-import { Address, Quantity } from "@ethect/core";
-import { Method } from "@ethect/core/rpc";
-
-const getAllowance = Method.makeByName()(
-  "acme_getAllowance",
-  Schema.Struct({ owner: Address.wireSchema, spender: Address.wireSchema }),
-  Quantity.schema,
-);
-
-// (params: { owner: Address; spender: Address }) => Effect<bigint, …>
-```
-
 ## Behavior
 
-- **One argument.** The function takes the object, whatever the number of fields.
 - **Sent as given.** The object is encoded through the schema and sent as `params`. No field is
   added or reordered.
 - **Same checks as `make`.** Params that do not fit fail with a

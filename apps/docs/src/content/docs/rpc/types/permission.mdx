@@ -62,7 +62,6 @@ const asked = Wallet.requestPermissions(request);
   the method.
 - **Caveat values are open.** `value` is typed `unknown`: decode it with a schema of your own
   before use.
-- **Unknown fields are dropped.** A field the schema does not know is not in the result.
 - **Not a grant.** The permissions a session key gets through `wallet_grantPermissions` are
   another type: see [`PermissionGrant`](/rpc/types/permission-grant/).
 

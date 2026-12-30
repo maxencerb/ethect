@@ -64,8 +64,6 @@ const capabilities: WalletCapabilities.Asked = {
 
 - **`optional` decides.** A wallet that lacks a capability asked for rejects the request,
   unless that capability is marked `optional: true`.
-- **Chain ids are numbers.** In `ByChain`, the key `"0x2105"` decodes to `8453`. Uppercase hex
-  digits decode too: `"0x14A34"` is `84532`.
 - **Chain `0` means every chain.** A capability the wallet has on all its chains is listed
   once, under `0`.
 - **A capability is an object.** In `ByChain`, a value that is not one, such as `true`, fails
