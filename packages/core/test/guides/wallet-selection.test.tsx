@@ -63,7 +63,6 @@ describe("guides/wallet-selection", () => {
     Effect.gen(function* () {
       let approves = false;
       const wallet = yield* walletOf({
-        permitted: false,
         // long enough to see that the page waits
         approve: () =>
           Effect.delay(
@@ -111,7 +110,7 @@ describe("guides/wallet-selection", () => {
 
   it.live("a click on another wallet takes over from the one that was asked", () =>
     Effect.gen(function* () {
-      const silent = yield* walletOf({ permitted: false, approve: () => Effect.never });
+      const silent = yield* walletOf({ approve: () => Effect.never });
       const wallet = yield* walletOf();
       const other = { ...silent, wallet: { ...silent.wallet, id: "silent", name: "Silent" } };
       const page = yield* browser({ wallets: [other, wallet] });

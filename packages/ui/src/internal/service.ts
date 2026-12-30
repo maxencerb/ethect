@@ -55,8 +55,11 @@ export class WalletUi extends Context.Service<
      * for each request, whichever component asks.
      */
     readonly openApp: Effect.Effect<void>;
-    /** Opens the window that the browser refused. To run in a click. */
-    readonly openWindow: Effect.Effect<void>;
+    /**
+     * Opens the wallet that waits: the window that the browser refused, or the app of a phone. To run in a
+     * press, each time there is one.
+     */
+    readonly openWallet: Effect.Effect<void>;
     /**
      * The person closed what says that the wallet waits. It still does: the button has its mark. On a page
      * with no button, a request whose window the browser refused is given up.

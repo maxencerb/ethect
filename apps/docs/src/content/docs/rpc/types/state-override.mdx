@@ -70,7 +70,7 @@ const owner = Eth.call(
 );
 ```
 
-For a contract that keeps its owner in its first storage slot, the call answers as if `me` were
+For a contract that keeps its owner in its first storage slot, the call answers as if `ME` were
 the owner. The slot `"0x0"` and the 20-byte address go out as two 32-byte words.
 
 A key that is not a slot, or a slot or value longer than 32 bytes, fails with a `CodecError`

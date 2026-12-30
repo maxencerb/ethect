@@ -191,7 +191,11 @@ anvil("guides/errors", (it) => {
     Effect.gen(function* () {
       const { alice, bob, nft } = yield* minted;
       const { give } = yield* guide(nft);
-      const wallet = yield* TestWallet.make({ accounts: [alice], approve: () => false });
+      const wallet = yield* TestWallet.make({
+        accounts: [alice],
+        permitted: true,
+        approve: () => false,
+      });
       const text = yield* give(bob, 1n).pipe(Effect.provide(Signer.wallet(wallet.provider)));
       assert.strictEqual(text, "You refused to sign");
     }).pipe(quickly),

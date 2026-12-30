@@ -48,10 +48,5 @@ body and `transactions` in full. Each transaction is a
 - **`output` of a transfer is `"0x"`.** A transaction that ran no code returned nothing.
 - **A revert has both.** For a transaction that reverted with the data `0xdeadbeef`, anvil 1.11
   sends `output: "0xdeadbeef"` and `revertReason: "custom error 0xdeadbeef"`.
-- **No `revertReason` on success.** The key is absent, not `null`: test it with
-  `transaction.revertReason !== undefined`.
-- **Still a union.** `transaction.type` tells the transaction types apart as in
-  [`Transaction`](/rpc/types/transaction/), and narrows the fees and the other fields a
-  type has.
 - **The status is in the receipt.** A `MinedBlock` does not say `"success"` or `"reverted"`:
   read [`Eth.getTransactionReceipt`](/rpc/eth/get-transaction-receipt/) for that.

@@ -3,13 +3,12 @@
 import { afterEach, assert, describe, it } from "@effect/vitest";
 import { Effect, Fiber, Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { TestClock } from "effect/testing";
 import { Command, Query, UiSchema } from "effect/ui";
 import { Html, HtmlServer } from "effect/ui/html";
 import { WalletAccount } from "../src/WalletAccount.ts";
 import { WalletButton } from "../src/WalletButton.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, faults, nodes, page, turn, wallet } from "./app.ts";
+import { after, alice, faults, nodes, page, turn, wallet } from "./app.ts";
 import { draw } from "./drawn.ts";
 
 afterEach(() => {
@@ -17,8 +16,6 @@ afterEach(() => {
 });
 
 const ether = 10n ** 18n;
-const after = (time: Parameters<typeof TestClock.adjust>[0]) =>
-  Effect.andThen(TestClock.adjust(time), turn);
 /** The person connects a wallet with the button. */
 const connect = Effect.fnUntraced(function* (
   app: { readonly press: (name: string) => Effect.Effect<void> },

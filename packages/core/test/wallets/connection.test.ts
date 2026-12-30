@@ -80,7 +80,6 @@ describe("Connection.connect", () => {
       const asking = user();
       const wallet = yield* testWallet({
         accounts: [alice, bob],
-        permitted: false,
         approve: asking.approve,
       });
       const states = yield* watched;
@@ -143,7 +142,6 @@ describe("Connection.connect", () => {
   it.effect("is SignerRejected when the user refuses, and the state is as before", () =>
     Effect.gen(function* () {
       const wallet = yield* testWallet({
-        permitted: false,
         approve: user("eth_requestAccounts").approve,
       });
       const states = yield* watched;
@@ -166,7 +164,6 @@ describe("Connection.connect", () => {
       const first = yield* testWallet();
       const second = yield* testWallet({
         accounts: [bob],
-        permitted: false,
         approve: user("eth_requestAccounts").approve,
       });
       const before = yield* Connection.connect(first.wallet);
@@ -348,7 +345,11 @@ describe("Connection: a user who changes account before the wallet said its chai
 
   it.effect.each(["connect", "reconnect"] as const)("is followed, by %s", (name) =>
     Effect.gen(function* () {
-      const wallet = yield* testWallet({ accounts: [alice, bob], silent: ["eth_chainId"] });
+      const wallet = yield* testWallet({
+        accounts: [alice, bob],
+        permitted: name === "reconnect",
+        silent: ["eth_chainId"],
+      });
       yield* Effect.gen(function* () {
         const states = yield* watched;
         const connecting = yield* Effect.forkChild(attempts[name](wallet.wallet));
@@ -374,7 +375,7 @@ describe("Connection: a user who changes account before the wallet said its chai
   it.effect("has no connection when they take every account away", () =>
     Effect.gen(function* () {
       for (const name of ["connect", "reconnect"] as const) {
-        const wallet = yield* testWallet({ silent: ["eth_chainId"] });
+        const wallet = yield* testWallet({ permitted: true, silent: ["eth_chainId"] });
         yield* Effect.gen(function* () {
           const connecting = yield* Effect.forkChild(Effect.result(attempts[name](wallet.wallet)));
           yield* turn;
@@ -690,6 +691,7 @@ describe("Connection.reconnect", () => {
       // not what storage held: the user changed account and chain since
       const wallet = yield* testWallet({
         accounts: [bob, alice],
+        permitted: true,
         chains: [10, 1],
         approve: asking.approve,
       });
@@ -760,7 +762,7 @@ describe("Connection.reconnect", () => {
       ],
     ])("waits for its end, which %s", ([, end, ends, requested]) =>
       Effect.gen(function* () {
-        const wallet = yield* testWallet();
+        const wallet = yield* testWallet({ permitted: true });
         yield* Effect.gen(function* () {
           const { answer, wallet: clicked } = yield* picked;
           const click = yield* Effect.forkChild(Effect.exit(Connection.connect(clicked)));
@@ -784,7 +786,7 @@ describe("Connection.reconnect", () => {
 
   it.effect("waits for a wallet that announces itself after 500 ms", () =>
     Effect.gen(function* () {
-      const wallet = yield* testWallet();
+      const wallet = yield* testWallet({ permitted: true });
       const source = yield* announcing;
       yield* Effect.gen(function* () {
         const reconnecting = yield* Effect.forkChild(Connection.reconnect);
@@ -972,7 +974,7 @@ describe("Connection.reconnect", () => {
 
   it.effect("is one reconnection for all who ask at once", () =>
     Effect.gen(function* () {
-      const wallet = yield* testWallet();
+      const wallet = yield* testWallet({ permitted: true });
       const source = yield* announcing;
       yield* Effect.gen(function* () {
         const first = yield* Effect.forkChild(Connection.reconnect);
@@ -993,7 +995,7 @@ describe("Connection.reconnect", () => {
 
   it.effect("goes on when whoever asked gives up, as a component mounted twice does", () =>
     Effect.gen(function* () {
-      const wallet = yield* testWallet();
+      const wallet = yield* testWallet({ permitted: true });
       const source = yield* announcing;
       yield* Effect.gen(function* () {
         const mounted = yield* Effect.forkChild(Connection.reconnect);
@@ -1049,7 +1051,7 @@ describe("Connection.reconnect", () => {
 
   it.effect("does not take the place of a wallet that is being asked", () =>
     Effect.gen(function* () {
-      const remembered = yield* testWallet();
+      const remembered = yield* testWallet({ permitted: true });
       const source = yield* announcing;
       // a wallet whose user answers when the test says so
       const answer = yield* Deferred.make<boolean>();
@@ -1087,7 +1089,7 @@ describe("Connection.reconnect", () => {
 
   it.effect("is what a refused wallet leaves the app with", () =>
     Effect.gen(function* () {
-      const remembered = yield* testWallet();
+      const remembered = yield* testWallet({ permitted: true });
       const source = yield* announcing;
       const refuse = yield* Deferred.make<void>();
       const picked = listed(
@@ -1149,7 +1151,7 @@ describe("Connection.reconnect: a remembered wallet that is late", () => {
   it.effect("is connected when it shows up, with no prompt", () =>
     Effect.gen(function* () {
       const source = yield* announcing;
-      const wallet = yield* testWallet();
+      const wallet = yield* testWallet({ permitted: true });
       yield* Effect.gen(function* () {
         const states = yield* watched;
         yield* opened;
@@ -1225,7 +1227,7 @@ describe("Connection.reconnect: a remembered wallet that is late", () => {
   it.effect("keeps its place when the wallet around the page shows up after it", () =>
     Effect.gen(function* () {
       const source = yield* announcing;
-      const wallet = yield* testWallet();
+      const wallet = yield* testWallet({ permitted: true });
       const host = scripted({ eth_accounts: gives([bob]), eth_chainId: gives("0x1") });
       yield* Effect.gen(function* () {
         yield* opened;
@@ -1371,7 +1373,7 @@ describe("Connection.switchChain", () => {
   it.effect("asks the wallet to change to a chain it knows", () =>
     Effect.gen(function* () {
       const asking = user();
-      const wallet = yield* testWallet({ approve: asking.approve });
+      const wallet = yield* testWallet({ permitted: true, approve: asking.approve });
       yield* Connection.connect(wallet.wallet);
       yield* Connection.switchChain(10);
       assert.deepStrictEqual(yield* Connection.get, connectedTo("test.wallet", [alice], 10));
@@ -1818,7 +1820,7 @@ describe("Connection.watchAsset", () => {
   it.effect("asks the connected wallet to show a token, and gives nothing", () =>
     Effect.gen(function* () {
       const asking = user();
-      const wallet = yield* testWallet({ approve: asking.approve, permitted: false });
+      const wallet = yield* testWallet({ approve: asking.approve });
       const state = yield* Connection.connect(wallet.wallet);
       assert.isUndefined(yield* Connection.watchAsset(usdc));
       // the params go by name, with the address in EIP-55

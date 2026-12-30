@@ -82,6 +82,5 @@ const addresses = Effect.gen(function* () {
 - **`activationTime` is a `number`.** The node sends it as a JSON number, not as a hex
   quantity. The three values of `blobSchedule` are JSON numbers too. `chainId` is a quantity on
   the wire and a `number` once decoded.
-- **Lowercase addresses.** The addresses of both records are decoded to their lowercase form.
 - **A lookup by name can miss.** A record has the names the node sent and no other: index it
   and check for `undefined`.

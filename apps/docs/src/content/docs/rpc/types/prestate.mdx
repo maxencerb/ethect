@@ -94,7 +94,5 @@ const nonces = (hash: Hash.Hash, sender: Address.Address) =>
 - **Storage holds what was touched, not everything.** In a `Prestate`, a slot the execution
   read or wrote is there with the value it had before. The other slots of the contract are
   not.
-- **`diffMode` selects the type.** `diffMode: true` gives a `Diff`. Left out or `false`, the
-  result is a `Prestate`: see [Tracers](/rpc/debug/tracers/#prestatetracer).
 - **More than the two parties.** The fee recipient of the block is among the accounts touched,
   with the sender and the account called.

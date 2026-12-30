@@ -1,23 +1,21 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Device, State } from "../data.ts";
-import { type Look, look, type Placed, placed } from "../props.ts";
+import { Device, State } from "../internal/data.ts";
+import { type Inside, inside } from "../internal/props.ts";
+import { inButton } from "../internal/panels.ts";
 
 /** What `WalletNetworks` is given. All of it can be left out. */
-export interface WalletNetworksProps extends Look, Placed {}
-export const WalletNetworksProps: Schema.Codec<WalletNetworksProps> = Schema.Struct({
-  ...look,
-  ...placed,
-});
+export interface WalletNetworksProps extends Inside {}
+export const WalletNetworksProps: Schema.Codec<WalletNetworksProps> = Schema.Struct(inside);
 
 /** What `WalletNetworks` reports. */
 export const WalletNetworksEvents = UiSchema.TaggedEnum({
   /** The wallet is on the network that was picked. */
   Switched: { chainId: Schema.Number },
-  /** The person asks to close it: `canClose` draws the button. */
+  /** The person asks to close it: a press on `close`. */
   RequestedClose: {},
-  /** The person asks for what was there before it: `canGoBack` draws the arrow. */
+  /** The person asks for what was there before it: a press on `back`. */
   RequestedBack: {},
 });
 export type WalletNetworksEvents = typeof WalletNetworksEvents.Type;
@@ -31,10 +29,8 @@ export const WalletNetworksMessage = UiSchema.TaggedEnum({
   /** The arrow, or "Choose another network": to the networks, and from them to what was before. */
   ClickedBack: {},
   ClickedClose: {},
-  /** The link that opens the app of the wallet was followed. */
-  FollowedLink: {},
-  /** The window that the browser refused: this click opens it. */
-  ClickedOpenWindow: {},
+  /** The window that the browser refused, or the app of the wallet: this press opens it. */
+  ClickedOpenWallet: {},
 });
 export type WalletNetworksMessage = typeof WalletNetworksMessage.Type;
 
@@ -53,6 +49,7 @@ export const WalletNetworksDef = Html.component({
   model: WalletNetworksModel,
   message: WalletNetworksMessage,
   events: WalletNetworksEvents,
+  reads: inButton,
   // after a way back in the history it starts again: what it showed is over
   restore: false,
 });

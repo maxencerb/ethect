@@ -85,5 +85,3 @@ const send = Effect.gen(function* () {
   nonce, no fees. The wallet decides how the calls reach the chain.
 - **The id is a `string`.** It is not a transaction hash. Pass it to
   [`Wallet.getCallsStatus`](/rpc/wallet/calls-status/#getcallsstatus) to follow the batch.
-- **Quantities are encoded.** `chainId: 1` is sent as `"0x1"` and `value` as a hex quantity.
-  See [values on the wire](/rpc/guides/values/).

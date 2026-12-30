@@ -37,8 +37,7 @@ const proof = await program.pipe(
 // proof.storageProof[0].value: 7n
 ```
 
-The call works over every [transport](/guides/transports/). The examples below leave the
-transport out.
+The examples below leave the transport out.
 
 ### The account alone
 
@@ -100,20 +99,7 @@ root, the trie nodes that prove them, and one storage proof per slot asked.
 
 - **Type:** [`Address.Address`](/reference/primitives/address/)
 
-The account to prove. A plain string is not accepted: build it with
-[`Address.makeUnsafe`](/reference/primitives/address/#makeunsafe), or with `Address.make` when it
-comes from outside.
-
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
-
-const proof = Eth.getProof(ADDRESS, [], "latest");
-```
+The account to prove.
 
 ### slots
 
@@ -122,44 +108,15 @@ const proof = Eth.getProof(ADDRESS, [], "latest");
 The storage slots to prove, as [`Hex`](/reference/primitives/hex/). A slot may be written
 short: `"0x1"` is sent as the 32-byte word of slot 1.
 
-```ts
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-);
-
-const proof = Eth.getProof(ADDRESS, ["0x0", "0x1"], "latest");
-```
-
 ### block (optional)
 
 - **Type:** [`BlockId.BlockId`](/rpc/types/block-id/)
 
-The block to prove against: a number, a tag (`"latest"`, `"earliest"`, `"pending"`, `"safe"`,
-`"finalized"`), or an object that names the block by hash.
-
-```ts
-import { Effect } from "effect";
-import { Address } from "@ethect/core";
-import { Eth } from "@ethect/core/rpc";
-
-const ADDRESS = Address.makeUnsafe(
-  "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
-);
-
-const proofs = Effect.all([
-  Eth.getProof(ADDRESS, [], "finalized"),
-  Eth.getProof(ADDRESS, [], 19_000_000n),
-  Eth.getProof(ADDRESS, [], { blockHash: `0x${"ab".repeat(32)}` }),
-]);
-```
+The block to prove against: a number, a tag, or an object that names the block by hash. Left
+out, [the node chooses](/rpc/guides/calling-methods/#naming-a-block).
 
 ## Behavior
 
-- **No default block.** Left out, the param is not sent and the node chooses the block:
-  see [Naming a block](/rpc/guides/calling-methods/#naming-a-block).
 - **One storage proof per slot, in the order asked.** Each has the slot as `key`, in 32 bytes,
   its `value` as a `bigint`, and the trie nodes that prove it. Besu up to 26.10.0 sorts the
   slots, and leaves out one that is asked twice: they are put back in your order.
@@ -171,8 +128,8 @@ const proofs = Effect.all([
 
 ## Errors
 
-The three [errors](/reference/errors/) every method can fail with. The cases specific to this
-method, the first two as anvil 1.11 reports them:
+The three [errors](/reference/errors/) of every method, and what gives them here, the first two
+as anvil 1.11 reports them:
 
 | Error | Reason | When |
 | --- | --- | --- |

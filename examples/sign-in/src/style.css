@@ -40,6 +40,9 @@ input {
   flex: 1;
   min-width: 0;
 }
+[role="alert"] {
+  color: light-dark(#b42318, #ff9d92);
+}
 .wallets {
   display: grid;
   gap: 0.5rem;

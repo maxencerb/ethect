@@ -150,6 +150,7 @@ it.live("the button: one question to a wallet that batches, and none to one that
       const prompts: Array<string> = [];
       const { provider } = yield* TestWallet.make({
         accounts: [me],
+        permitted: true,
         atomic,
         approve: ({ method }) => {
           prompts.push(method);

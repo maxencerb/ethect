@@ -52,7 +52,7 @@ const connect = Effect.gen(function* () {
 | [`CoinbaseWallet.id`](#wallets) | constant | `"com.coinbase.keys"`, the `id` of this wallet in a list. |
 | [`CoinbaseWallet.blocked`](#blocked) | stream | The request whose popup the browser refused. |
 | [`CoinbaseWallet.provider`](#provider) | effect | The EIP-1193 provider, for a program without `Connection`. |
-| [`CoinbaseWallet.CoinbaseWallet`](#the-service) | service | What the four above are read from. |
+| [`CoinbaseWallet.CoinbaseWallet`](#the-service) | service | What `wallets`, `blocked` and `provider` read. |
 | [`CoinbaseWallet.Options`](#layer) | type | What `layer` and `onPopup` take. |
 | [`CoinbaseWallet.Blocked`](#blocked) | type | A request that waits for a click: `method`, `message`, `open`, `cancel`. |
 
@@ -318,8 +318,8 @@ named with their nodes, and what the wallet can do.
 - **Its key signs nothing.** It seals what the page and the wallet say to each other. Whoever reads
   the store can read that, the account and the node URLs. They cannot sign: that takes the user, the
   passkey and the popup.
-- **It says the version of its form, as `v`.** One that another version of the package wrote is as nothing: the user
-  connects again.
+- **It says the version of its form, as `v`.** A form that this release does not know is as nothing: the user
+  connects again. What the releases before it wrote still reads.
 - **A key that is damaged is dropped.** The request fails, and connecting again makes a new one.
 - **It is in no failure, log or span**, and neither is the URL of a node the wallet named.
 - **A store that fails once is left alone.** The log says so, and the session lives in memory until the

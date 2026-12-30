@@ -107,6 +107,7 @@ const invite = Effect.gen(function* () {
   return yield* HttpServerResponse.json({});
 });
 
+/** What each answer has, the page too: a failure in words, and no other site around it. */
 const InWords = HttpRouter.middleware<{ handles: Refused | Schema.SchemaError }>()(
   (route) =>
     route.pipe(
@@ -116,6 +117,8 @@ const InWords = HttpRouter.middleware<{ handles: Refused | Schema.SchemaError }>
       Effect.catchTag("SchemaError", () =>
         HttpServerResponse.json({ message: "This is not what the page sends" }, { status: 400 }),
       ),
+      // Another site could show the page under its own, and have the person click through.
+      Effect.map(HttpServerResponse.setHeader("content-security-policy", "frame-ancestors 'none'")),
       // The longest body: an operation, with its calls and its signature.
       Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kilobytes(100)),
     ),

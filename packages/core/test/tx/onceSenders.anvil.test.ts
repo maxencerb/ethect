@@ -83,7 +83,12 @@ const Person = Context.Reference<Effect.Effect<boolean>>("test/Person", {
 const extension = Effect.fnUntraced(function* (atomic: "supported" | "unsupported") {
   const person = yield* Person;
   const accounts = [alice.address];
-  const { provider } = yield* TestWallet.make({ accounts, atomic, approve: () => person });
+  const { provider } = yield* TestWallet.make({
+    accounts,
+    permitted: true,
+    atomic,
+    approve: () => person,
+  });
   return { signer: (gate: Gate) => walletOf(provider, gate) };
 });
 
