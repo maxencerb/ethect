@@ -16,7 +16,7 @@
  *                                               key: chainChanged forgets nothing
  * ```
  */
-import { Deferred, Effect, Exit, Option, type Duration, type Scope } from "effect";
+import { Cache, Duration, Effect, Exit, Fiber, Option, Record, type Scope } from "effect";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
@@ -51,12 +51,9 @@ const none: Capabilities = capabilitiesOf({});
 const byChainOf = (
   answer: WalletCapabilities.ByChain,
   asked: number,
-): ReadonlyMap<number, Capabilities> => {
-  const chains = new Set([asked, ...Object.keys(answer).map(Number)]);
-  chains.delete(0);
-  return new Map(
-    [...chains].map((chain) => [chain, capabilitiesOf({ ...answer[0], ...answer[chain] })]),
-  );
+): Readonly<Record<number, Capabilities>> => {
+  const { 0: everywhere, ...chains } = { [asked]: {}, ...answer };
+  return Record.map(chains, (capabilities) => capabilitiesOf({ ...everywhere, ...capabilities }));
 };
 
 /**
@@ -66,6 +63,9 @@ const byChainOf = (
 const isOut = (error: SignerError) =>
   error.reason._tag === "Unauthorized" || error.reason._tag === "Disconnected";
 
+/** An account on a chain, and how many times the wallet had changed account by then. */
+type Key = readonly [era: number, account: Address.Address, chainId: number];
+
 export const make = (
   provider: Eip1193.Provider,
   wallet: Link,
@@ -74,90 +74,69 @@ export const make = (
   Effect.gen(function* () {
     // The signer's own: an ask outlives whoever is no longer waiting for it.
     const scope = yield* Effect.scope;
-    /** The answers kept, by account and chain. */
-    let kept = new Map<string, Capabilities>();
-    /** The asks that are out, by account and chain. */
-    let out = new Map<string, Deferred.Deferred<Capabilities, SignerError>>();
-    // New maps, not emptied ones: an answer on its way then lands in a map nobody reads.
-    const forget = () => {
-      kept = new Map();
-      out = new Map();
-    };
-    // The chain is in the key: what is kept for one chain holds while the wallet is on another.
-    const listening = yield* listen(provider, { accountsChanged: forget });
+    // In the key, so that an answer on its way when the accounts change is one nobody reads.
+    let era = 0;
+    const listening = yield* listen(provider, {
+      accountsChanged: () => {
+        era += 1;
+      },
+    });
 
-    /** What the wallet says, as `capabilities` gives it. Every chain of its answer is kept. */
-    const ask = (account: Address.Address, chainId: number, answers: Map<string, Capabilities>) =>
+    /** What the wallet says for a chain. Every other chain of its answer is kept too. */
+    const ask = ([era, account, chainId]: Key): Effect.Effect<Capabilities, SignerError> =>
       wallet(Wallet.getCapabilities(account, [chainId])).pipe(
         // a wallet without EIP-5792 has no capability
         Effect.catchIf(unserved, () => Effect.succeed({})),
-        Effect.map((answer) => {
-          const byChain = byChainOf(answer, chainId);
-          if (listening) {
-            for (const [chain, capabilities] of byChain)
-              answers.set(`${account}:${chain}`, capabilities);
-          }
-          return byChain.get(chainId)!;
-        }),
         Effect.mapError(failure(`say what it can do on chain ${chainId}`)),
-        Effect.catchIf(
-          (error) => !isOut(error),
-          (error) =>
-            Effect.as(
-              Effect.logDebug(
+        Effect.flatMap((answer) => {
+          const { [chainId]: asked, ...others } = byChainOf(answer, chainId);
+          return Effect.as(
+            Effect.forEach(
+              listening ? Object.entries(others) : [],
+              ([chain, capabilities]) =>
+                Cache.set(answers, [era, account, Number(chain)], capabilities),
+              { discard: true },
+            ),
+            asked!,
+          );
+        }),
+        Effect.tapError((error) =>
+          isOut(error)
+            ? Effect.void
+            : Effect.logDebug(
                 `${error.message}. Planned with no capability`,
                 ...(error.cause === undefined ? [] : [error.cause]),
               ),
-              none,
-            ),
         ),
       );
-
-    /** The ask that is out for an account and chain, started when there is none. */
-    const answerOf = (account: Address.Address, chainId: number, key: string) =>
-      // Started and noted as one step: a caller interrupted in between leaves no ask that never ends.
-      Effect.uninterruptible(
-        Effect.suspend(() => {
-          const asking = out.get(key);
-          if (asking !== undefined) return Effect.succeed(asking);
-          const answer = Deferred.makeUnsafe<Capabilities, SignerError>();
-          const asks = out;
-          asks.set(key, answer);
-          const settle = (exit: Exit.Exit<Capabilities, SignerError>) =>
-            Effect.suspend(() => {
-              if (asks.get(key) === answer) asks.delete(key);
-              // the signer is gone: nobody can say, as when it does not answer in time
-              return Deferred.done(answer, Exit.hasInterrupts(exit) ? Exit.succeed(none) : exit);
-            });
-          return Effect.as(
-            Effect.forkIn(
-              Effect.interruptible(Effect.onExit(ask(account, chainId, kept), settle)),
-              scope,
-            ),
-            answer,
-          );
-        }),
-      );
+    const answers: Cache.Cache<Key, Capabilities, SignerError> = yield* Cache.makeWith(ask, {
+      capacity: 1000,
+      timeToLive: (exit) => (listening && Exit.isSuccess(exit) ? Duration.infinity : 0),
+    });
 
     return (account, chainId) =>
-      Effect.suspend(() => {
-        const key = `${account}:${chainId}`;
-        const known = kept.get(key);
-        if (known !== undefined) return Effect.succeed(known);
-        return answerOf(account, chainId, key).pipe(
-          Effect.flatMap((answer) => Effect.timeoutOption(Deferred.await(answer), patience)),
-          Effect.flatMap(
-            Option.match({
-              onSome: Effect.succeed,
-              onNone: () =>
-                Effect.as(
-                  Effect.logDebug(
-                    `The wallet did not say in time what it can do on chain ${chainId}. Planned with no capability: the ask goes on, and its answer is kept`,
-                  ),
-                  none,
+      Effect.suspend(() =>
+        Effect.forkIn(Cache.get(answers, [era, account, chainId]), scope, {
+          startImmediately: true,
+        }),
+      ).pipe(
+        Effect.flatMap((asking) => Effect.timeoutOption(Fiber.await(asking), patience)),
+        Effect.flatMap(
+          Option.match({
+            // interrupted, the signer is gone: nobody can say, as when it does not answer in time
+            onSome: (exit) => (Exit.hasInterrupts(exit) ? Effect.succeed(none) : exit),
+            onNone: () =>
+              Effect.as(
+                Effect.logDebug(
+                  `The wallet did not say in time what it can do on chain ${chainId}. Planned with no capability: the ask goes on, and its answer is kept`,
                 ),
-            }),
-          ),
-        );
-      });
+                none,
+              ),
+          }),
+        ),
+        Effect.catchIf(
+          (error) => !isOut(error),
+          () => Effect.succeed(none),
+        ),
+      );
   });
