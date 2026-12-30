@@ -379,7 +379,8 @@ const changed = () => {
             : getComputedStyle(element, part).content !== "none"),
       );
       return [
-        [name, "size", `${width.toFixed(1)} by ${height.toFixed(1)}`],
+        [name, "width", width],
+        [name, "height", height],
         [name, "parts", parts.join(" ")],
         ...parts.flatMap((part) => {
           const style = getComputedStyle(element, part);
@@ -394,11 +395,17 @@ const changed = () => {
   hostile!.disabled = true;
   const calm = look();
   hostile!.disabled = false;
-  return look().flatMap(([name, property, value], at) =>
-    value === calm[at]![2]
+  return look().flatMap(([name, property, value], at) => {
+    const before = calm[at]![2];
+    // these styles move all of the page, and a size has other last digits at another place
+    const isSame =
+      typeof value === "number" && typeof before === "number"
+        ? Math.abs(value - before) < 0.05
+        : value === before;
+    return isSame
       ? []
-      : [`the styles of a page change ${property} of ${name}: ${value}, not ${calm[at]![2]}`],
-  );
+      : [`the styles of a page change ${property} of ${name}: ${value}, not ${before}`];
+  });
 };
 
 const moves = () =>
