@@ -4,33 +4,27 @@ import type { AbiError } from "../errors/AbiError.ts";
 import { TransportError } from "../errors/TransportError.ts";
 import { stayingHere } from "../internal/onChain.ts";
 import type * as Hash from "../primitives/Hash.ts";
+import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type * as Transport from "../transport/service.ts";
-import { bound } from "./blocks.ts";
-import { type Criteria, criteriaFor, logsIn } from "./criteria.ts";
+import { bound, heightOf } from "./blocks.ts";
+import { criteriaFor, logsIn } from "./criteria.ts";
 import * as Pace from "./range.ts";
 
-/** The hash of the block a filter is about, when both of its ends name that one by its hash. */
-const hashOf = ({ fromBlock, toBlock }: Ev.Filter<Ev.Events>): Hash.Hash | undefined =>
-  typeof fromBlock === "object" &&
-  typeof toBlock === "object" &&
-  "blockHash" in fromBlock &&
-  "blockHash" in toBlock &&
-  fromBlock.blockHash === toBlock.blockHash &&
-  // the ends of a range are on the chain
-  !(fromBlock.requireCanonical || toBlock.requireCanonical)
-    ? (fromBlock.blockHash.toLowerCase() as Hash.Hash)
+/** A range end named by hash. Hashes on the wire decode to lowercase. */
+const named = (end: BlockId.BlockId | undefined) =>
+  typeof end === "object" && "blockHash" in end
+    ? {
+        blockHash: end.blockHash.toLowerCase() as Hash.Hash,
+        requireCanonical: end.requireCanonical,
+      }
     : undefined;
 
-/** The logs of one block, whether the chain still has it or replaced it. */
-const logsOf = (criteria: Criteria, blockHash: Hash.Hash) =>
-  Effect.filterOrFail(
-    logsIn(criteria, { blockHash }),
-    (logs) => logs.every((log) => (log.blockHash ?? blockHash) === blockHash),
-    () =>
-      new TransportError({
-        reason: { _tag: "MalformedResponse", body: null },
-        message: `The node was asked for the logs of block ${blockHash}, and gave those of another one`,
-      }),
+const otherBlock = (blockHash: Hash.Hash) =>
+  Effect.fail(
+    new TransportError({
+      reason: { _tag: "MalformedResponse", body: null },
+      message: `The node was asked for the logs of block ${blockHash}, and gave those of another one`,
+    }),
   );
 
 /**
@@ -52,11 +46,25 @@ export const logs: <
 > = Effect.fnUntraced(function* <const E extends Ev.Events>(events: E, filter: Ev.Filter<E> = {}) {
   const criteria = yield* criteriaFor(events, filter);
   if (criteria === undefined) return [];
-  const hash = hashOf(filter);
-  if (hash !== undefined) return Ev.decode(events, yield* logsOf(criteria, hash));
+  const first = named(filter.fromBlock);
+  const last = named(filter.toBlock);
+  const from = first?.blockHash;
+  const to = last?.blockHash;
+  if (from !== undefined && from === to) {
+    // A reorg can replace the block between checking it and asking for the logs.
+    if (first?.requireCanonical || last?.requireCanonical) yield* heightOf({ blockHash: from });
+    const logs = yield* logsIn(criteria, { blockHash: from });
+    if (logs.some((log) => (log.blockHash ?? from) !== from)) return yield* otherBlock(from);
+    return Ev.decode(events, logs);
+  }
   const [fromBlock, toBlock] = yield* Effect.all([bound(filter.fromBlock), bound(filter.toBlock)]);
   const logs = yield* Pace.between(criteria, fromBlock, toBlock).pipe(
     Effect.provideService(Pace.Most, Pace.mostOf(filter.maxRange)),
   );
+  // A range goes by number. Its logs can still tell us that an end has changed.
+  if (from && logs.some((log) => log.blockNumber === fromBlock && log.blockHash !== from))
+    return yield* otherBlock(from);
+  if (to && logs.some((log) => log.blockNumber === toBlock && log.blockHash !== to))
+    return yield* otherBlock(to);
   return Ev.decode(events, logs);
 }, stayingHere);
