@@ -91,6 +91,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
 | [`Tx.Preconfirmed`](/reference/tx/preconfirmed/#txpreconfirmed) | type | What it gives: a status, the gas and the logs, with no block hash. It is no receipt. |
 | [`Tx.PreconfirmedOptions`](/reference/tx/preconfirmed/#parameters) | type | `every`: how often it asks. |
+| [`Tx.Maxima`](/reference/tx/options/#maxfee) | type | The most that a send pays: `maxFee` for all of it, `maxGasPrice` for a unit of gas. The options of the verbs have both. |
 | [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `maxFee`, the `maxGasPrice` and the `fees` of `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
 | [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key` and `onSent`, for `sendOnce`. |
