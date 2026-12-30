@@ -274,12 +274,12 @@ type Read<Signature, Structs> = Signature extends `function${Space}${infer Rest}
  * or an error, `undefined` for what declares none of them, and a message for
  * a signature that does not parse.
  */
-export type ItemOf<Signature, Structs> = Read<Trim<Signature>, Structs>;
+type ItemOf<Signature, Structs> = Read<Trim<Signature>, Structs>;
 
 /**
  * The structs signatures declare: the members of each as they are written, read when one is used.
  */
-export type StructsOf<Signatures> = {
+type StructsOf<Signatures> = {
   readonly [
     Signature in Signatures as Trim<Signature> extends `struct${Space}${infer Name}{${string}`
       ? Trim<Name>

@@ -4,7 +4,7 @@ import { invalid } from "../codec/layout.ts";
 import { type Layout, make, Refusal, type Type } from "../Type.ts";
 
 /** The `fromPlain` of a type whose plain value is its value. */
-export const SAME = (plain: Value): any => plain;
+const SAME = (plain: Value): any => plain;
 
 /** An elementary type of `Abi`: its layout, how a value is checked, and how a plain value is read. */
 export const elementary = <T>(
