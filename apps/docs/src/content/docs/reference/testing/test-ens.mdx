@@ -1,0 +1,146 @@
+---
+title: TestEns
+description: ENS names for tests. The test writes the names, and no node and no server is asked.
+---
+
+[ENS names](/reference/ens/) for tests. The test writes the names, and no node and no server is
+asked. Every lookup answers as it does on Ethereum: a name is normalised first, and what is no name
+is refused.
+
+```ts
+import { TestEns } from "@ethect/core/testing";
+```
+
+| Export | Kind | Description |
+| --- | --- | --- |
+| [`TestEns.layer(names)`](#returns) | layer | `Ens` with the names of a table. |
+| [`TestEns.Entry`](#parameters) | type | What a name says: `address`, `chainId`, `coinType`, `text` and `manager`, all optional. |
+
+## Usage
+
+A program that shows who a person typed:
+
+```ts title="who.test.ts"
+import { assert, it } from "@effect/vitest";
+import { Effect, Option } from "effect";
+import { Ens } from "@ethect/core/ens";
+import { TestEns, TestSigner } from "@ethect/core/testing";
+
+const [alice] = TestSigner.accounts;
+
+const who = (typed: string) =>
+  Effect.map(
+    Ens.lookup(typed),
+    Option.match({
+      onNone: () => "This name has no address",
+      onSome: ({ address, name }) => name ?? address,
+    }),
+  );
+
+const Names = TestEns.layer({ "alice.eth": { address: alice } });
+
+it.effect("says the name of an account", () =>
+  Effect.gen(function* () {
+    assert.strictEqual(yield* who(alice), "alice.eth");
+    assert.strictEqual(yield* who("bob.eth"), "This name has no address");
+  }).pipe(Effect.provide(Names)),
+);
+```
+
+### A lookup that fails
+
+Write an `Ens.Error` in place of the entry. Every lookup of that name fails with it:
+
+```ts
+import { Ens } from "@ethect/core/ens";
+import { TestEns } from "@ethect/core/testing";
+
+const Names = TestEns.layer({
+  "slow.eth": new Ens.Error({
+    reason: { _tag: "Gateway" },
+    message: "The server of this name gave no answer",
+  }),
+});
+```
+
+### A page that changes a name
+
+`manager` is the account that may. The calls of [`Ens.records`](/reference/ens/records/) are sent to a
+[`MockProvider`](/reference/testing/mock-provider/#node), which needs no contract:
+
+```ts title="update.test.ts"
+import { assert, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Eip1193, Signer, Tx } from "@ethect/core";
+import { Ens } from "@ethect/core/ens";
+import { MockProvider, TestEns, TestSigner } from "@ethect/core/testing";
+
+const [alice, bob] = TestSigner.accounts;
+
+const setUrl = (name: string, url: string) =>
+  Effect.gen(function* () {
+    if (!(yield* Ens.canWrite(name, yield* Signer.address))) return "Not yours";
+    const records = yield* Ens.records(name);
+    yield* Tx.send(records.setText("url", url));
+    return "Saved";
+  });
+
+const Names = TestEns.layer({
+  "alice.eth": { manager: alice },
+  "bob.eth": { manager: bob },
+});
+
+it.effect("only the manager of a name changes it", () => {
+  const node = MockProvider.make(MockProvider.node());
+  return Effect.gen(function* () {
+    assert.strictEqual(
+      yield* setUrl("alice.eth", "https://a.example"),
+      "Saved",
+    );
+    assert.strictEqual(
+      yield* setUrl("bob.eth", "https://a.example"),
+      "Not yours",
+    );
+  }).pipe(
+    // the signer is alice, the first of the accounts
+    Effect.provide([Names, TestSigner.layer(), Eip1193.layer(node)]),
+  );
+});
+```
+
+The table stays as the test wrote it: a record that is sent is not read back. For that, run the
+contracts of ENS on [a fork](/guides/ens-update/#run-it).
+
+## Returns
+
+`Layer<Ens.Ens, Ens.Error>`
+
+It needs nothing. What cannot be in the table fails when the layer is built, with a message that says at
+which name:
+
+| In the table | `reason` |
+| --- | --- |
+| a name that does not normalise, or one that is there twice | `InvalidName` |
+| a chain id or a coin type that is none | `Resolver` |
+| an avatar that is an NFT: a contract and a server would be asked. Write the `https` URL of its picture | `Resolver` |
+
+## Parameters
+
+### names
+
+- **Type:** `{ [name: string]: TestEns.Entry | Ens.Error }`
+
+A name that is not here has no address, no record and no resolver.
+
+| Field of an entry | Type | Is read by |
+| --- | --- | --- |
+| `address` | `Address.Address` | `Ens.address(name)` and `Ens.lookup`. `Ens.name` gives the first name of the table with the address |
+| `chainId` | `{ [chainId: number]: Address.Address }` | `Ens.address(name, { chainId })`, and `Ens.name` with that chain |
+| `coinType` | `{ [coinType: number]: Hex.Hex }` | `Ens.address(name, { coinType })` |
+| `text` | `{ [key: string]: string }` | `Ens.text(name, key)`. `Ens.avatar` reads the key `avatar` |
+| `manager` | `Address.Address` | `Ens.canWrite(name, account)`: `true` for this account, `false` for any other |
+
+## Unlike Ethereum
+
+- **Each name has a resolver of its own**, of ENSv1. On Ethereum many names share one.
+- **A name says nothing for the names under it.** Write `pay.alice.eth` too when the program asks for it.
