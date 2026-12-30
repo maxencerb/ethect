@@ -63,16 +63,9 @@ const keepsAll = ({ body }: Answer, added: ReadonlyArray<Safe.Confirmation>): bo
   return added.every(({ owner }) => owners.has(owner));
 };
 
-/** What a failure of the queue holds. */
-const plainOf = ({ reason, message, cause }: SafeQueueError) => ({
-  reason,
-  message,
-  ...(cause !== undefined && { cause }),
-});
-
 /** It took a transaction, and cannot be asked whether it has it. */
-const unsaid = (error: SafeQueueError) =>
-  new SafeQueueError({ ...plainOf(error), mayHaveIt: true });
+const unsaid = ({ reason, message, cause }: SafeQueueError) =>
+  new SafeQueueError({ reason, message, mayHaveIt: true, ...(cause !== undefined && { cause }) });
 
 /** How many times the signatures it lacks are added, when other owners sign meanwhile. */
 const ROUNDS = 3;

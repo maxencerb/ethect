@@ -13,7 +13,7 @@ import {
   hex,
   type Quirks,
   refusal,
-  sendCallsOf,
+  requestOf,
   type Wallet,
 } from "./shared.ts";
 
@@ -50,7 +50,7 @@ const handlers = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
       method: "eth_sendTransaction",
       respond: (params) =>
         Effect.gen(function* () {
-          const { to, data, value } = sendCallsOf(params);
+          const { to, data, value } = requestOf(params);
           // Its owners decide the rest: a nonce, or fees, are not read.
           const from = wallet.accounts()[0]!;
           const sent = yield* wallet.standard("eth_sendTransaction", [{ from, to, data, value }]);
@@ -63,7 +63,7 @@ const handlers = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
       method: "wallet_sendCalls",
       respond: (params) =>
         Effect.gen(function* () {
-          const { id: _, ...request } = sendCallsOf(params);
+          const { id: _, ...request } = requestOf(params);
           const chainId = yield* wallet.chain;
           if (request["chainId"] !== hex(chainId)) {
             return yield* failed(`Safe is not on chain ${chainId}`);

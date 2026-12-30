@@ -54,8 +54,6 @@ export interface NodeOptions {
 /** Where Arbitrum has a contract, which `Call.blockNumber` asks for: there is none here. */
 const ARBSYS = "0x0000000000000000000000000000000000000064";
 
-/** The fields of a block that no send reads: a real node fills them. */
-const zeros = `0x${"00".repeat(32)}` as Hash.Hash;
 const GWEI = 10n ** 9n;
 const BASE_FEE = GWEI;
 const TIP = GWEI;
@@ -239,12 +237,13 @@ export const node = ({
     const logsBloom = bloomOf(emitted);
     const header = {
       hash,
-      parentHash: parent?.hash ?? zeros,
-      sha3Uncles: zeros,
+      parentHash: parent?.hash ?? Hash.zero,
+      // no send reads these: a real node fills them
+      sha3Uncles: Hash.zero,
       miner: Address.zero,
-      stateRoot: zeros,
-      transactionsRoot: zeros,
-      receiptsRoot: zeros,
+      stateRoot: Hash.zero,
+      transactionsRoot: Hash.zero,
+      receiptsRoot: Hash.zero,
       logsBloom,
       number,
       gasLimit: GAS_LIMIT,

@@ -13,7 +13,7 @@ import {
   type Quirks,
   refusal,
   refusedUpgrade,
-  sendCallsOf,
+  requestOf,
   signing,
   type Wallet,
 } from "./shared.ts";
@@ -72,7 +72,7 @@ const handlers = (
       method: "wallet_sendCalls",
       respond: (params) =>
         Effect.gen(function* () {
-          const { calls, chainId: asked } = sendCallsOf(params);
+          const { calls, chainId: asked } = requestOf(params);
           const chainId = yield* wallet.chain;
           if (typeof asked === "string" && Number(asked) !== chainId) {
             return yield* refusal(
