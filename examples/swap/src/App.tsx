@@ -45,7 +45,7 @@ function Form({ account }: { readonly account: Address.Address | undefined }) {
 
   const amount = Result.getOrElse(Amount.parseResult(typed, from.decimals), () => 0n);
   const price = usePrice(from, to, amount);
-  const balance = useBalance(from, account);
+  const { value: balance, offline } = useBalance(from, account);
   const activity = useActivity(account);
   const busy = isBusy(activity);
 
@@ -111,7 +111,7 @@ function Form({ account }: { readonly account: Address.Address | undefined }) {
         </label>
         <TokenSelect label="Token to receive" value={to} onChange={pick(setTo, from, setFrom)} />
         <p className="hint" aria-live="polite">
-          {price.status === "offline" && "The network does not answer. Trying again…"}
+          {(offline || price.status === "offline") && "The network does not answer. Trying again…"}
           {least !== undefined && `At least ${show(least, to)} ${to.symbol}`}
         </p>
         <fieldset>

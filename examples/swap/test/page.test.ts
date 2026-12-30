@@ -19,6 +19,7 @@ const choose = async (app: App, wallet: string) => {
   await button(app, "Connect wallet").click();
   await app.page.getByRole("dialog").getByRole("button", { name: wallet }).click();
   await app.approve();
+  await expect(app.page.getByRole("dialog")).toBeHidden(); // nothing behind it can be typed in
 };
 
 const connect = async (app: App, wallet: string) => {
@@ -168,6 +169,10 @@ describe.runIf(process.env["NIGHT"]).concurrent("swap, at night", () => {
     app.node("down");
     await expect(app.page.getByText("The network does not answer")).toBeVisible();
     await expect(button(app, "Looking for a price…")).toBeDisabled();
+    await app.page.getByLabel("You pay").fill(""); // the balance is not read either
+    await expect(button(app, "Enter an amount")).toBeDisabled();
+    await expect(app.page.getByText("The network does not answer")).toBeVisible();
+    await app.page.getByLabel("You pay").fill("1");
     app.node("up");
     await expect(button(app, "Swap")).toBeEnabled();
   });
