@@ -105,7 +105,7 @@ export const walletListParts = (p: P, model: typeof WalletListModel.Type) => {
     ),
     /** The picture of a wallet, which it chose itself, or one that takes its place. */
     icon: p.part("img", (b, { icon = noLogo }: Pick<ShownWallet, "icon">) =>
-      b.attrs({ ...PICTURE, src: icon }).onMount(OrElse({ instead: noLogo })),
+      b.attrs({ ...PICTURE, src: icon }).onMount(OrElse({ src: icon, instead: noLogo })),
     ),
     /** The page of a wallet to get. */
     store: only(

@@ -75,7 +75,7 @@ const End = Def.fragment((h, isWaiting: boolean, isElsewhere: boolean) =>
 /** The account, as `show` says. */
 const shownOf = Def.fragment((h, { avatar, balance }: Parts, account: ShownAccount) => {
   const { show = ["avatar", "name"] } = h.props;
-  const { address, name, network, short } = account;
+  const { name, network, short } = account;
   const amounts =
     balance !== undefined &&
     (balance._tag === "Reading"
@@ -88,7 +88,7 @@ const shownOf = Def.fragment((h, { avatar, balance }: Parts, account: ShownAccou
     show.includes("network") && amounts !== false && Divider,
     amounts,
     (show.includes("network") || amounts !== false) && isNamed && Divider,
-    show.includes("avatar") && avatar(h.img.key(address).class("ethect-avatar")),
+    show.includes("avatar") && avatar(h.img.class("ethect-avatar")),
     show.includes("name") &&
       (name === undefined
         ? h.bdi.class("ethect-name").attr("dir", "ltr").children(short)

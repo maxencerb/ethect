@@ -49,8 +49,10 @@ export const walletNetworksParts = (
         .on("click", Message.ClickedNetwork({ chainId: id })),
     ),
     /** The icon of a network, or the first letter of its name. */
-    icon: p.part("img", (b, { icon, instead }: Pick<ShownNetwork, "icon" | "instead">) =>
-      b.attrs({ ...PICTURE, src: icon ?? instead }).onMount(OrElse({ instead })),
+    icon: p.part(
+      "img",
+      (b, { instead, icon: src = instead }: Pick<ShownNetwork, "icon" | "instead">) =>
+        b.attrs({ ...PICTURE, src }).onMount(OrElse({ src, instead })),
     ),
     /** To what was there before. On the first screen, to the panel that opened this one. */
     back: only(picked !== null || canGoBack(p), press(p, Message.ClickedBack(), texts["nav.back"])),

@@ -129,10 +129,7 @@ export const walletButtonParts = (p: P, model: typeof WalletButtonModel.Type) =>
         button: View.wrapPart(button, <B extends View.PartTarget<"button">>(element: B) =>
           isByNetwork ? button(element) : finalFocus(button(element)),
         ),
-        /**
-         * The picture of the account, or the landscape that is drawn from its address. With its address as
-         * its key, that of one account is never shown for another: `h.img.key(account.address)`.
-         */
+        /** The picture of the account, or the landscape that is drawn from its address. */
         avatar: avatarPart(p, account),
         /** Opens the networks. */
         network: View.wrapPart(network, <B extends View.PartTarget<"button">>(element: B) =>

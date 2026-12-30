@@ -6,9 +6,11 @@ import { Html } from "effect/ui/html";
 import { type Connection, Signer, type Wallets } from "@ethect/core";
 import { MockProvider } from "@ethect/core/testing";
 import * as Headless from "../src/Headless.ts";
+import { addressOf } from "../src/internal/look/icons.ts";
+import { landscape } from "../src/internal/look/landscape.ts";
 import { fr } from "../src/locales.ts";
 import * as WalletUi from "../src/WalletUi.ts";
-import { after, alice, app, listed, showing, told, turn, waiting, wallet } from "./app.ts";
+import { after, alice, app, bob, listed, showing, told, turn, waiting, wallet } from "./app.ts";
 import { draw } from "./drawn.ts";
 import { asked, code, connected, known, reconnecting, refusedWindow, waits } from "./states.ts";
 
@@ -26,7 +28,7 @@ const logged = () => {
 
 interface Visit {
   readonly initial?: Connection.State;
-  readonly profile?: () => Effect.Effect<{ readonly picture: string }>;
+  readonly profile?: (address: string) => Effect.Effect<{ readonly picture: string }>;
 }
 
 /** The app of somebody who draws the components by themselves. */
@@ -154,6 +156,16 @@ const Request = (h: Html.H<never>) =>
 const signing = Effect.andThen(Effect.forkScoped(Signer.signMessage("Hello")), turn);
 
 describe("a wallet of one's own", () => {
+  it.effect("has a place for the focus after each panel, with no button for the networks", () =>
+    Effect.gen(function* () {
+      const page = yield* show((h) => Button(h));
+      yield* Effect.forkScoped(WalletUi.open("networks"));
+      yield* turn;
+      assert.include(page.text(), "Base");
+      assert.strictEqual(page.find("[data-final-focus]"), page.find(".main"));
+    }).pipe(own([wallet("one").wallet], { initial: connected() })),
+  );
+
   it.effect("connects, shows the account, changes the network and leaves", () => {
     const one = wallet("one");
     return Effect.gen(function* () {
@@ -331,6 +343,36 @@ describe("what a stranger gave", () => {
       assert.isTrue(pictures.some(({ src }) => src === picture));
       assert.isTrue(pictures.every((img) => img.getAttribute("referrerpolicy") === "no-referrer"));
     }).pipe(own([one.wallet], { profile: () => Effect.succeed({ picture }) }));
+  });
+
+  it.effect("is the picture of an account, which is never shown for another one", () => {
+    const one = wallet("one", { accounts: [alice, bob] });
+    const profile = (address: string) =>
+      Effect.succeed({ picture: `https://pictures.example/${address}.png` });
+    return Effect.gen(function* () {
+      const page = yield* show((h) => Account(h));
+      const ui = yield* WalletUi.WalletUi;
+      yield* ui.pick("one");
+      yield* turn;
+      yield* one.yes;
+      yield* turn;
+      const img = page.find("img") as HTMLImageElement;
+      const before: Array<string | null> = [];
+      new MutationObserver((all) => before.push(...all.map(({ oldValue }) => oldValue))).observe(
+        img,
+        { attributeFilter: ["src"], attributeOldValue: true },
+      );
+      assert.include(img.src, alice);
+      yield* one.has([bob, alice]);
+      yield* turn;
+      assert.include(before, null, "that of the first is gone before the other has come");
+      assert.include(img.src, bob);
+      img.dispatchEvent(new Event("error"));
+      assert.strictEqual(img.src, addressOf(landscape(bob)));
+      yield* one.has([alice, bob]);
+      yield* turn;
+      assert.include(img.src, alice);
+    }).pipe(own([one.wallet], { profile }));
   });
 
   it.effect("is two wallets of one name, which say who they are", () => {

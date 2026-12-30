@@ -83,5 +83,5 @@ export const textPart = <M>(
 export const avatarPart = <M>(p: Parts<M>, account: ShownAccount | undefined) =>
   p.part("img", (b) => {
     const { landscape: instead = noLogo, picture: src = instead } = account ?? {};
-    return b.attrs({ ...PICTURE, src }).onMount(OrElse({ instead }));
+    return b.attrs({ ...PICTURE, src }).onMount(OrElse({ src, instead }));
   });
