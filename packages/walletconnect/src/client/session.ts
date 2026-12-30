@@ -250,7 +250,7 @@ export const make = Effect.fnUntraced(function* (
   );
 
   const switchTo = Effect.fnUntraced(function* (params: unknown) {
-    const [asked] = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
+    const [asked] = Read.items(params);
     const chainId = Namespaces.chainOf(Read.fields(asked)["chainId"]);
     if (chainId === undefined) {
       return yield* Effect.fail({
@@ -272,8 +272,8 @@ export const make = Effect.fnUntraced(function* (
 
   const capabilities = Effect.fnUntraced(function* (params: unknown) {
     const record = yield* current;
-    const [address, chains] = Array.isArray(params) ? (params as ReadonlyArray<unknown>) : [];
-    const asked = Array.isArray(chains) ? chains.flatMap((it) => Namespaces.chainOf(it) ?? []) : [];
+    const [address, chains] = Read.items(params);
+    const asked = Read.items(chains).flatMap((it) => Namespaces.chainOf(it) ?? []);
     const chainIds = asked.length === 0 ? Namespaces.chainsOf(record.grants) : asked;
     const known = chainIds.flatMap((chainId) => {
       const said = Record.capabilitiesOf(record, Read.text(address), chainId);

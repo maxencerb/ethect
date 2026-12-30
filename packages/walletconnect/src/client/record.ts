@@ -11,7 +11,7 @@
  * The relay gives a message twice, or late: one that is older than the last one of its kind is
  * passed over.
  */
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import * as Address from "@ethect/core/Address";
 import { orderOf, type Request } from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
@@ -95,9 +95,7 @@ export const heard =
       return chainId === undefined ? record : movedTo(chainId)(applying(record, name, order));
     }
     if (name === "accountsChanged") {
-      const selected = (Array.isArray(data) ? data : []).flatMap(
-        (account) => Namespaces.addressOf(account) ?? [],
-      );
+      const selected = Read.items(data).flatMap((account) => Namespaces.addressOf(account) ?? []);
       // none is a wallet that is locked: the session is still there, and so are its accounts
       return selected.length === 0 ? record : { ...applying(record, name, order), selected };
     }
@@ -143,7 +141,7 @@ const capabilitiesIn = (properties: unknown): { readonly [name: string]: unknown
   Object.fromEntries(
     NAMES.flatMap((name) => {
       const read = capability(Read.fields(properties)[name]);
-      return typeof read === "object" && read !== null ? [[name, read]] : [];
+      return Predicate.isObjectOrArray(read) ? [[name, read]] : [];
     }),
   );
 
