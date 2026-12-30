@@ -84,6 +84,10 @@ export class SignerError extends Data.TaggedError("SignerError")<{
   readonly cause?: RpcError | CodecError | SafeQueueError | Cause.UnknownError;
 }> {}
 
+/** A failure of a signer that only its message tells apart. */
+export const unknown = (message: string): SignerError =>
+  new SignerError({ reason: { _tag: "Unknown" }, message });
+
 /**
  * Error: the user refused what the wallet asked: to connect, to sign, to change chain. Exported as
  * `Signer.Rejected`. `Err.schema(Signer.Rejected)` is its Schema.

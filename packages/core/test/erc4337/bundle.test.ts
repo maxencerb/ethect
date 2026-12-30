@@ -8,7 +8,7 @@ describe("bundle: erc4337", bundling, () => {
     const marks = {
       coinbase: "0xba5ed110efdba3d005bfc882d75358acbbb85842",
       simple7702: "0xa46cc63ebf4bd77888aa327837d20b23a63a56b5",
-      passkey: "navigator.credentials",
+      passkey: "There are no passkeys here",
       paymaster: "pm_getPaymasterStubData",
       contract: `"AccountDeployed"`,
     };
