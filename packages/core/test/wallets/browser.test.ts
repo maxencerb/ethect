@@ -74,7 +74,7 @@ describe("Wallets.browser", () => {
     }),
   );
 
-  it.effect("replaces a wallet that announces itself again, where it was", () =>
+  it.effect("lists a wallet once, however often it announces itself", () =>
     Effect.gen(function* () {
       const window = yield* page;
       window.install(metamask);
@@ -85,17 +85,27 @@ describe("Wallets.browser", () => {
         window.dispatchEvent(new Event(REQUEST));
         yield* turn;
         assert.deepStrictEqual(lists, [["io.metamask", "io.rabby"]]);
-        // the same id with another provider
+      }).pipe(browser);
+    }),
+  );
+
+  it.effect("leaves an id to the wallet that had it first, and its name with it", () =>
+    Effect.gen(function* () {
+      const window = yield* page;
+      window.install(metamask);
+      window.install(rabby);
+      yield* Effect.gen(function* () {
+        const lists = yield* watched;
         const other = MockProvider.make([]);
-        window.announce({ info: { ...metamask.info, name: "MetaMask Flask" }, provider: other });
+        window.announce({ info: { ...metamask.info, name: "Another" }, provider: other });
         yield* turn;
         const wallets = yield* Wallets.get;
         assert.deepStrictEqual(
           wallets.map((wallet) => wallet.name),
-          ["MetaMask Flask", "Rabby"],
+          ["MetaMask", "Rabby"],
         );
-        assert.strictEqual(yield* wallets[0]!.provider, other);
-        assert.strictEqual(lists.length, 2);
+        assert.strictEqual(yield* wallets[0]!.provider, metamask.provider);
+        assert.strictEqual(lists.length, 1);
       }).pipe(browser);
     }),
   );

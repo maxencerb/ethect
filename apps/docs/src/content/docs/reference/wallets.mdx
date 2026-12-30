@@ -268,8 +268,11 @@ const installed = Wallets.get.pipe(Effect.provide(Wallets.browser));
 - **The host is in the list at once.** Where the page is open in the browser of a wallet's app,
   that wallet has `host: true` and no `kind`, `"injected"` included. Every other one is an
   `"extension"`. [Its rules](#the-wallet-a-page-runs-in) say how a host is recognized.
-- **The same id again replaces the wallet**, in the place it had. An announcement that
-  changes nothing is not said again.
+- **The first wallet to announce an id keeps it.** The same provider again may bring another name or
+  icon, and the wallet keeps its place in the list. Another provider with that id is left out, so the
+  wallet a user picked is the one that is asked. Two builds of one wallet need two ids.
+- **A wallet writes its own name, id and icon.** Nobody has checked them: any extension can say that
+  it is another one.
 
 ### The wallet a page runs in
 
@@ -651,7 +654,7 @@ Listing wallets asks them nothing. Only `Wallets.revoking` sends a request, when
     <Request to="program">dispatches `"eip6963:requestProvider"`: the wallets that are there answer at once</Request>
   </Phase>
   <Phase when="each announcement `{ info: { uuid, name, icon, rdns }, provider }`">
-    <Request to="program">a wallet `{ id: rdns, name, icon, kind: "extension", provider }`. The same id again replaces it</Request>
+    <Request to="program">a wallet `{ id: rdns, name, icon, kind: "extension", provider }`. The first to have an id keeps it</Request>
     <Request to="program">what is not an announcement is left out</Request>
   </Phase>
   <Phase when="one turn of the event loop later">
