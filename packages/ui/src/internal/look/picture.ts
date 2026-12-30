@@ -3,7 +3,7 @@ import { Component, Mount } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { pictureOf } from "./icons.ts";
 
-const OrElse = Mount.make(
+export const OrElse = Mount.make(
   "OrElse",
   { args: { instead: Schema.String } },
   (picture: HTMLImageElement, { instead }) =>
@@ -45,7 +45,7 @@ export const Picture = <M>(
     .attrs({ loading, referrerpolicy, src, alt: "", decoding: "async" })
     .onMount(OrElse({ instead }));
 
-const noLogo = pictureOf("wallet");
+export const noLogo = pictureOf("wallet");
 
 /** View: the logo of a wallet. A `"lazy"` one is asked for when it is about to be seen. */
 export const Logo = <M>(

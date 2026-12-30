@@ -29,7 +29,7 @@ export class Tell extends Command.Service<Tell>()("@ethect/ui/Tell", {
       "leave",
       "loadMore",
       "openApp",
-      "openWindow",
+      "openWallet",
       "remind",
       "settle",
     ]),
@@ -74,7 +74,10 @@ export class CopyCode extends Command.Service<CopyCode>()("@ethect/ui/CopyCode",
   success: Schema.Boolean,
 }) {}
 
-/** Layer: what the Commands of the components need. */
+/**
+ * Layer: the Commands of the components, over a `WalletUi`. The other layers have it: this one is for a
+ * test that gives a `WalletUi` of its own to a headless component.
+ */
 export const commands = Layer.mergeAll(
   Pick.toLayer(
     WalletUi.useSync(

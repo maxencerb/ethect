@@ -134,12 +134,13 @@ describe.each(Object.values(locales))("in $locale", (language) => {
     }
   });
 
-  it("a name stands apart from the words around it, which may go the other way", () => {
+  it("a name that goes the other way stands apart from the words around it", () => {
     // "WalletConnect" is also what a wallet works with, in a sentence.
     const names = [...data.some, ...data.strange]
       .filter(({ id }) => id !== data.anyWallet.id)
       .map(({ name }) => name.replace(" (passkey)", ""))
-      .concat(data.alice.name!, data.treasury.name!);
+      .concat(data.alice.name!, data.treasury.name!)
+      .filter((name) => language === locales.ar || /\p{Script=Arabic}/u.test(name));
     const isIn = (text: string) => names.some((name) => text.includes(name));
     const loose = (node: Locator.Node): ReadonlyArray<string> =>
       node.text !== undefined
@@ -707,7 +708,7 @@ describe("beside what the gallery shows", () => {
             model: {
               picked: 8453,
               state: data.changed(data.waits("Sign", data.refused), {
-                moving: { chainId: 8453, failure: "refused" },
+                moving: { chainId: 8453, failure: { reason: "refused" } },
               }),
             },
           },

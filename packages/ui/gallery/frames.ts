@@ -378,11 +378,11 @@ export const accounts = {
 
 type Networks = Frame<typeof WalletNetworksModel.Type>;
 const moving = (
-  failure: "refused" | "pending" | "cannot" | "unknown" | null,
+  reason: "refused" | "pending" | "cannot" | "unknown" | null,
   state = data.here,
 ) => ({
   picked: 8453,
-  state: data.changed(state, { moving: { chainId: 8453, failure } }),
+  state: data.changed(state, { moving: { chainId: 8453, failure: reason && { reason } } }),
 });
 
 export const networks = {

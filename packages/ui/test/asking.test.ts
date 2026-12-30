@@ -41,7 +41,7 @@ const brief = ({ connection, moving, picked }: State) =>
   [
     connection._tag,
     picked && `${picked.wallet}: ${picked.failure?.reason ?? "asked"}`,
-    moving && `${moving.chainId}: ${moving.failure ?? "asked"}`,
+    moving && `${moving.chainId}: ${moving.failure?.reason ?? "asked"}`,
   ].filter((part) => part !== null);
 
 describe("a press on a wallet", () => {
@@ -349,10 +349,10 @@ describe("a list that is closed", () => {
         assert.deepStrictEqual(seen.at(-1)!.waiting?.shows, { _tag: "Window" });
         yield* leave;
         assert.deepStrictEqual(brief(seen.at(-1)!), ["Connecting", "popup: asked"]);
-        yield* ui.openWindow;
+        yield* ui.openWallet;
         assert.deepStrictEqual(popup.did, ["open"]);
         yield* popup.hides;
-        yield* ui.openWindow;
+        yield* ui.openWallet;
         assert.deepStrictEqual(popup.did, ["open"]);
         yield* popup.yes;
         assert.deepStrictEqual(brief(seen.at(-1)!), ["Connected"]);

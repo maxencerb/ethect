@@ -171,8 +171,12 @@ describe("the key", () => {
     asked((phone) =>
       Effect.gen(function* () {
         yield* phone.code(link, uri);
-        // a language that is not whole: the view throws as it draws the link
-        const language = { ...en, "screen.open": undefined } as unknown as typeof en;
+        // the view throws as it draws the link
+        const language = Object.defineProperty({ ...en }, "screen.open", {
+          get: () => {
+            throw new Error("Broken");
+          },
+        });
         yield* draw(WalletCode, { ...props, language, as: "link", request: yield* request });
         assert.isNotEmpty(said);
         assert.isFalse(hasKey(said));

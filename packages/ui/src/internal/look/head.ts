@@ -1,7 +1,7 @@
 import type { View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import type { Placed } from "../props.ts";
-import type { Language } from "../text/language.ts";
+import type { Texts } from "../text/language.ts";
 import { Icon } from "./icons.ts";
 
 /** The title of what a panel shows. It takes the focus each time that changes. */
@@ -32,7 +32,7 @@ export const Title = <M, C extends View.Input<M, any>>(
  */
 export const Head = <M, C extends View.Input<M, any>>(
   h: Html.H<M>,
-  language: Language,
+  language: Texts,
   { back, children, close }: { readonly back: M | false; readonly close: M | false; children: C },
 ) =>
   h.div.class("ethect-head").children(

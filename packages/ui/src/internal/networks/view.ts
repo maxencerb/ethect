@@ -6,8 +6,7 @@ import { Icon } from "../look/icons.ts";
 import { Action, LinkAction, Panel, Quiet, Said, Step } from "../look/panel.ts";
 import { nameOf, walletOf } from "../look/wallets.ts";
 import { isRequest } from "../reading.ts";
-import { en } from "../text/en.ts";
-import { say } from "../text/say.ts";
+import { say, textsOf } from "../text/say.ts";
 import {
   WalletNetworksDef,
   WalletNetworksMessage as Message,
@@ -17,7 +16,7 @@ import {
 type Model = typeof WalletNetworksModel.Type;
 
 const networkRow = WalletNetworksDef.fragment((h, network: Network, isCurrent: boolean) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   return h.button
     .key(String(network.id))
     .class("ethect-row")
@@ -35,7 +34,7 @@ const networkRow = WalletNetworksDef.fragment((h, network: Network, isCurrent: b
 });
 
 const allNetworks = WalletNetworksDef.fragment((h, model: Model) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const { networks } = model.state;
   const account = accountOf(model.state);
   return Step(h, "Networks", model.isBack ? "back" : undefined)
@@ -57,9 +56,9 @@ const allNetworks = WalletNetworksDef.fragment((h, model: Model) => {
 
 /** The wallet is asked to go to a network, or it said why it does not. */
 const oneNetwork = WalletNetworksDef.fragment((h, model: Model, chainId: number) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const { moving, networks, waiting, wallets } = model.state;
-  const failure = moving?.chainId === chainId ? moving.failure : null;
+  const failure = moving?.chainId === chainId ? (moving.failure?.reason ?? null) : null;
   const wallet = accountOf(model.state)?.wallet ?? walletOf(wallets, waiting?.wallet ?? "");
   const names = { wallet: nameOf(wallet) };
   // The change waits in the wallet, or the payment that has to be answered before it. What waits may be of

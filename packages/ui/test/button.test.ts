@@ -202,7 +202,7 @@ describe("what waits in the wallet", () => {
       const blocked = { connection: connected(), ...waits(7, "Send", refusedWindow) };
       const s = yield* withAccount({ requests: false });
       s.send(says(blocked)).send(Message.ClickedButton());
-      s.expectExact(Tell.make({ what: "openWindow" })).resolve(Tell, done);
+      s.expectExact(Tell.make({ what: "openWallet" })).resolve(Tell, done);
       assert.isNull(s.model.panel);
       const shows = yield* withAccount();
       shows.send(says(blocked)).send(Message.ClickedButton()).expectNone();

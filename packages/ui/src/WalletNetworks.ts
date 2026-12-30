@@ -76,7 +76,7 @@ export const WalletNetworks = WalletNetworksDef.make({
         : $.evolve({ picked: null, isBack: true }).run(Tell.make({ what: "settle" }), focusTitle),
     ClickedClose: ($) => $.emit(Events.RequestedClose()),
     FollowedLink: ($) => $.model,
-    ClickedOpenWindow: ($) => $.run(Tell.make({ what: "openWindow" }), focusTitle),
+    ClickedOpenWindow: ($) => $.run(Tell.make({ what: "openWallet" }), focusTitle),
   },
   subscriptions: () => [
     onDevice((device) => Message.ChangedDevice({ device })),

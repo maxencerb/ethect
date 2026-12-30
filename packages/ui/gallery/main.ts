@@ -54,7 +54,7 @@ const still = WalletUi.of({
   leave: Effect.void,
   handOver: Effect.void,
   openApp: Effect.void,
-  openWindow: Effect.void,
+  openWallet: Effect.void,
   dismiss: Effect.void,
   remind: Effect.void,
   move: () => Effect.void,

@@ -16,9 +16,8 @@ import { part } from "../look/part.ts";
 import { nameOf, walletOf } from "../look/wallets.ts";
 import { isKnown } from "../reading.ts";
 import type { Told } from "../service.ts";
-import { en } from "../text/en.ts";
 import { amount, inShort } from "../text/numbers.ts";
-import { tell } from "../text/say.ts";
+import { tell, textsOf } from "../text/say.ts";
 import { WalletButtonDef, WalletButtonMessage as Message, type WalletButtonModel } from "./def.ts";
 
 type Model = typeof WalletButtonModel.Type;
@@ -33,7 +32,7 @@ const End = WalletButtonDef.fragment((h, isWaiting: boolean, isElsewhere: boolea
   isWaiting
     ? h.span.class("ethect-waits").children()
     : isElsewhere
-      ? Unsupported(h, (h.props.language ?? en)["network.unsupported"])
+      ? Unsupported(h, textsOf(h.props.language)["network.unsupported"])
       : Icon(h, "down"),
 );
 
@@ -50,7 +49,8 @@ const isUnsure = ({ connection }: Model["state"]) =>
 
 /** The account, as `show` says. */
 const shownOf = WalletButtonDef.fragment((h, { state }: Model, account: Account) => {
-  const { language = en, show = ["avatar", "name"] } = h.props;
+  const { show = ["avatar", "name"] } = h.props;
+  const language = textsOf(h.props.language);
   const { address, chainId, profile } = account;
   const network = state.networks.find((network) => network.id === chainId);
   const wei = weiOf(h.queries.balance);
@@ -76,7 +76,8 @@ const shownOf = WalletButtonDef.fragment((h, { state }: Model, account: Account)
 });
 
 const accountButton = WalletButtonDef.fragment((h, model: Model, hasNetworkButton: boolean) => {
-  const { language = en, show = ["avatar", "name"] } = h.props;
+  const { show = ["avatar", "name"] } = h.props;
+  const language = textsOf(h.props.language);
   const { state } = model;
   const account = accountOf(state);
   const asked = waitedFor(state);
@@ -117,7 +118,8 @@ const accountButton = WalletButtonDef.fragment((h, model: Model, hasNetworkButto
 });
 
 const networkButton = WalletButtonDef.fragment((h, { panel, state }: Model, chainId: number) => {
-  const { language = en, networkButton = "icon" } = h.props;
+  const { networkButton = "icon" } = h.props;
+  const language = textsOf(h.props.language);
   const network = labelled(language, state.networks, chainId);
   const isAlone = networkButton === "icon";
   return h.button

@@ -16,7 +16,7 @@ import { Code as Picture } from "../look/code.ts";
 import { Icon } from "../look/icons.ts";
 import { Link, LinkAction } from "../look/panel.ts";
 import { Language } from "../props.ts";
-import { say } from "../text/say.ts";
+import { say, textsOf } from "../text/say.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedCode: { code: Schema.NullOr(Code) },
@@ -53,7 +53,8 @@ export const WalletCode = Html.component({
   },
   subscriptions: () => [onCode((code) => Message.ChangedCode({ code }))],
   view: (h, model) => {
-    const { as, icon, language, request, wallet } = h.props;
+    const { as, icon, request, wallet } = h.props;
+    const language = textsOf(h.props.language);
     const code = model.code?.id === request ? model.code : undefined;
     if (as === "link") {
       const open = say(h, language, "screen.open", { wallet });

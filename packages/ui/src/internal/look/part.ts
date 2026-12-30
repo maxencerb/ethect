@@ -1,7 +1,6 @@
 import type { Look, Theme } from "../props.ts";
 import { en } from "../text/en.ts";
-
-const RIGHT_TO_LEFT = /^(ar|arc|ckb|dv|fa|he|nqo|ps|sd|syr|ug|ur|yi)\b|-(Arab|Hebr|Syrc|Thaa)\b/i;
+import { directionOf } from "../text/say.ts";
 
 /** `onAccent` as `--ethect-on-accent`. */
 const variable = (name: string) =>
@@ -24,6 +23,6 @@ const styles = ({ colorScheme, ...variables }: Theme) =>
  */
 export const part = ({ language = en, theme }: Look) => ({
   lang: language.locale,
-  dir: RIGHT_TO_LEFT.test(language.locale) ? "rtl" : "ltr",
+  dir: directionOf(language),
   style: theme && (styles(theme) || undefined),
 });

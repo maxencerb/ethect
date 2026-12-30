@@ -5,7 +5,7 @@ import { Component } from "effect/ui";
 import { HtmlCommand } from "effect/ui/html";
 import { Story } from "effect/ui/testing";
 import { Move, Tell } from "../src/internal/commands.ts";
-import type { State } from "../src/internal/data.ts";
+import type { MovingFailure, State } from "../src/internal/data.ts";
 import { WalletNetworksMessage as Message } from "../src/internal/networks/def.ts";
 import { WalletNetworks, WalletNetworksEvents as Events } from "../src/WalletNetworks.ts";
 import { aPhone, app, connected, disconnected, known, reconnecting, waits } from "./states.ts";
@@ -16,8 +16,8 @@ const done = Component.noop;
 const base = 8453;
 const says = (state: Partial<State> = {}) =>
   Message.ChangedState({ state: known({ connection: connected(), ...state }) });
-const moving = (failure: NonNullable<State["moving"]>["failure"] = null) => ({
-  moving: { chainId: base, failure },
+const moving = (reason?: MovingFailure["reason"]) => ({
+  moving: { chainId: base, failure: reason === undefined ? null : { reason } },
 });
 const onBase = { connection: connected("one", { chainId: base }) };
 const settle = Tell.make({ what: "settle" });
@@ -200,7 +200,7 @@ it.effect("a press opens the window that the browser refused", () =>
   Effect.gen(function* () {
     const s = yield* picked();
     s.send(Message.ClickedOpenWindow())
-      .expectExact(Tell.make({ what: "openWindow" }), Focus)
+      .expectExact(Tell.make({ what: "openWallet" }), Focus)
       .resolve(Tell, done)
       .resolve(Focus, focused);
   }),

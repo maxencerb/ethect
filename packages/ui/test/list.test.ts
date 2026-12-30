@@ -266,7 +266,7 @@ describe("the screen of a wallet", () => {
       const s = yield* onScreen("key");
       s.send(says(asked("key", { shows: refusedWindow }))).expectNone();
       s.send(Message.ClickedOpenWindow())
-        .expectExact(Tell.make({ what: "openWindow" }), Focus)
+        .expectExact(Tell.make({ what: "openWallet" }), Focus)
         .resolve(Tell, done)
         .resolve(Focus, focused);
     }),

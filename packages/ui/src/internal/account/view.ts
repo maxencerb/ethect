@@ -7,9 +7,8 @@ import { Icon } from "../look/icons.ts";
 import { Copied, CopyText, Link, Panel } from "../look/panel.ts";
 import { Logo } from "../look/picture.ts";
 import { nameOf } from "../look/wallets.ts";
-import { en } from "../text/en.ts";
 import { amount, inShort } from "../text/numbers.ts";
-import { say, tell } from "../text/say.ts";
+import { say, tell, textsOf } from "../text/say.ts";
 import {
   WalletAccountDef,
   WalletAccountMessage as Message,
@@ -20,7 +19,7 @@ type Model = typeof WalletAccountModel.Type;
 
 /** The picture, the name and the address, which is copied by a press on it, once the wallet gave it. */
 const user = WalletAccountDef.fragment((h, account: Account, isCopied: boolean) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const { address, isUnsure, profile } = account;
   return h.div.class("ethect-user").children(
     Avatar(h, account),
@@ -44,7 +43,7 @@ const user = WalletAccountDef.fragment((h, account: Account, isCopied: boolean) 
 
 /** The balance has a place of one height, whatever is known of it. It is never a zero that nobody read. */
 const balanceLine = WalletAccountDef.fragment((h, { state }: Model, account: Account) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const network = state.networks.find((network) => network.id === account.chainId);
   const wei = weiOf(h.queries.balance);
   return (
@@ -64,7 +63,7 @@ const balanceLine = WalletAccountDef.fragment((h, { state }: Model, account: Acc
 
 /** What the wallet can do for the account where it is, under its name. */
 const abilities = WalletAccountDef.fragment((h, account: Account) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const can = canOf(h.queries.capabilities);
   return (
     can.length > 0 &&
@@ -84,7 +83,7 @@ const abilities = WalletAccountDef.fragment((h, account: Account) => {
 });
 
 const details = WalletAccountDef.fragment((h, model: Model, account: Account) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const { networks } = model.state;
   const isElsewhere = hasLeft(networks, account.chainId);
   const network = [
@@ -120,7 +119,7 @@ const details = WalletAccountDef.fragment((h, model: Model, account: Account) =>
 });
 
 export const walletAccountView = WalletAccountDef.view((h, now) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const model = now.left === null ? now : { ...now, state: now.left };
   const account = accountOf(model.state);
   const explorer = model.state.networks.find(({ id }) => id === account?.chainId)?.explorer;

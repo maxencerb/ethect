@@ -29,9 +29,8 @@ import {
 } from "../look/wallets.ts";
 import { isKnown } from "../reading.ts";
 import type { Told } from "../service.ts";
-import { en } from "../text/en.ts";
-import type { Language } from "../text/language.ts";
-import { type Key, say } from "../text/say.ts";
+import type { Texts } from "../text/language.ts";
+import { type Key, say, textsOf } from "../text/say.ts";
 import { WalletCode } from "./code.ts";
 import { WalletListDef, WalletListMessage as Message, type WalletListModel } from "./def.ts";
 
@@ -49,7 +48,7 @@ const tagIcons = { passkey: "key", scan: "qr", app: "mobile" } as const;
 const walletRow = WalletListDef.fragment(
   (
     h,
-    language: Language,
+    language: Texts,
     wallet: Wallets.Info,
     tag: Tag | undefined,
     hasTwin: boolean,
@@ -98,7 +97,7 @@ const walletRows = WalletListDef.fragment(
     return rows.map(({ looks, tag, wallet }) =>
       h.lazy(
         walletRow,
-        h.props.language ?? en,
+        textsOf(h.props.language),
         wallet,
         tag,
         count.get(looks)! > 1,
@@ -111,7 +110,8 @@ const walletRows = WalletListDef.fragment(
 );
 
 const firstWallets = WalletListDef.fragment((h, model: Model) => {
-  const { language = en, mascot = true } = h.props;
+  const { mascot = true } = h.props;
+  const language = textsOf(h.props.language);
   const { device, order, state } = model;
   const known = new Map(state.wallets.map((wallet) => [wallet.id, wallet]));
   const wallets = order.flatMap((id) => known.get(id) ?? []);
@@ -164,7 +164,7 @@ const firstWallets = WalletListDef.fragment((h, model: Model) => {
 });
 
 const allWallets = WalletListDef.fragment((h, model: Model) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const { search, state } = model;
   const { compare } = new Intl.Collator(language.locale);
   const looked = plain(search.trim());
@@ -216,7 +216,8 @@ const allWallets = WalletListDef.fragment((h, model: Model) => {
 // --- no wallet yet -------------------------------------------------------------------
 
 const noWallet = WalletListDef.fragment((h, model: Model) => {
-  const { language = en, mascot = true } = h.props;
+  const { mascot = true } = h.props;
+  const language = textsOf(h.props.language);
   const { device, state } = model;
   const passkey = state.wallets.find((wallet) => wallet.kind === "passkey");
   const offered = state.wallets
@@ -288,14 +289,14 @@ const CopyLink = WalletListDef.fragment(
       .on("click", Message.ClickedCopyLink())
       .children(
         look === "ethect-action"
-          ? CopyText(h, h.props.language ?? en, "qr", isCopied)
-          : h.span((h.props.language ?? en)[isCopied ? "qr.copied" : "qr.copy"]),
+          ? CopyText(h, textsOf(h.props.language), "qr", isCopied)
+          : h.span(textsOf(h.props.language)[isCopied ? "qr.copied" : "qr.copy"]),
       ),
 );
 
 /** An extension, or the wallet that has a passkey: its window is open, or comes. */
 const askedScreen = WalletListDef.fragment((h, model: Model, wallet: Wallets.Info) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const names = { wallet: nameOf(wallet) };
   return [
     Asked(h, wallet),
@@ -316,7 +317,7 @@ const askedScreen = WalletListDef.fragment((h, model: Model, wallet: Wallets.Inf
 
 /** The browser refused the window of the wallet. A press opens it, if it comes soon. */
 const windowScreen = WalletListDef.fragment((h, wallet: Wallets.Info) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const names = { wallet: nameOf(wallet) };
   return [
     Asked(h, wallet, false),
@@ -335,7 +336,8 @@ const withCode = (asked: Waiting | null) => (asked?.shows?._tag === "Code" ? ask
 /** A code to scan. Its place is there before it is. */
 const codeScreen = WalletListDef.fragment(
   (h, model: Model, wallet: Wallets.Info, asked: Waiting | null) => {
-    const { language = en, mascot = true } = h.props;
+    const { mascot = true } = h.props;
+    const language = textsOf(h.props.language);
     const { device, isCopied } = model;
     const names = { wallet: nameOf(wallet) };
     const isAny = wallet.kind === "any";
@@ -370,7 +372,7 @@ const codeScreen = WalletListDef.fragment(
 /** The app of a wallet, on the phone that shows this page: a link opens it. */
 const appScreen = WalletListDef.fragment(
   (h, model: Model, wallet: Wallets.Info, asked: Waiting | null) => {
-    const { language = en } = h.props;
+    const language = textsOf(h.props.language);
     const names = { wallet: nameOf(wallet) };
     const store = storeOf(wallet, model.device);
     const shows = asked?.shows;
@@ -404,7 +406,7 @@ const appScreen = WalletListDef.fragment(
 /** What went wrong, then what to do first. */
 const failureScreen = WalletListDef.fragment(
   (h, wallet: Wallets.Info, { reason, words }: Failure, isPhone: boolean) => {
-    const { language = en } = h.props;
+    const language = textsOf(h.props.language);
     const names = { wallet: nameOf(wallet) };
     // A link opened its app on this phone: nobody saw the code that is over.
     const isUnseen = reason === "expired" && isPhone && wallet.kind === "phone";
@@ -433,7 +435,7 @@ const failureScreen = WalletListDef.fragment(
 );
 
 const walletScreen = WalletListDef.fragment((h, model: Model, id: string) => {
-  const { language = en } = h.props;
+  const language = textsOf(h.props.language);
   const { picked, waiting, wallets } = model.state;
   const wallet = walletOf(wallets, id);
   const failure = picked?.wallet === id ? picked.failure : null;

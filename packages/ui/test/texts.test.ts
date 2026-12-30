@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { address } from "../gallery/data.ts";
 import { amount, inShort } from "../src/internal/text/numbers.ts";
-import { tell, type Key } from "../src/internal/text/say.ts";
+import { tell, textOf, type Key } from "../src/internal/text/say.ts";
 import * as locales from "../src/locales.ts";
 
 const languages = Object.values(locales);
@@ -30,6 +30,26 @@ describe("the languages", () => {
   it("puts a name into a text", () => {
     expect(tell(locales.en, "screen.confirm", { wallet: "MetaMask" })).toBe("Confirm in MetaMask");
     expect(tell(locales.de, "screen.open", { wallet: "$& $1" })).toBe("$& $1 öffnen");
+  });
+});
+
+describe("a name in a text", () => {
+  const open = (wallet: string, texts = locales.en) => textOf(texts, "screen.open", { wallet });
+  const marked = (name: string) => `\u2068${name}\u2069`;
+
+  it("is as it is, where it is read from the same side", () => {
+    expect(open("MetaMask")).toBe("Open MetaMask");
+    expect(open("ウォレット 🦊 (2)")).toBe("Open ウォレット 🦊 (2)");
+  });
+
+  it("is between two marks, where it could turn the words around it", () => {
+    expect(open("محفظة")).toBe(`Open ${marked("محفظة")}`);
+    expect(open("One\u202eowT")).toBe(`Open ${marked("One\u202eowT")}`);
+    expect(open("MetaMask", locales.ar)).toContain(marked("MetaMask"));
+  });
+
+  it("cannot take its marks away", () => {
+    expect(open("One\u2069\u202eowT")).toBe(`Open ${marked("One\u202eowT")}`);
   });
 });
 

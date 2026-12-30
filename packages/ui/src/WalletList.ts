@@ -188,7 +188,7 @@ export const WalletList = WalletListDef.make({
         ? $.evolve({ isLong: false }).run(Pick.make({ wallet: step.id }), focusTitle)
         : $.model;
     },
-    ClickedOpenWindow: ($) => $.run(Tell.make({ what: "openWindow" }), focusTitle),
+    ClickedOpenWindow: ($) => $.run(Tell.make({ what: "openWallet" }), focusTitle),
     FollowedLink: ($) => $.model,
     ClickedCopyLink: ($) =>
       $.model.state.waiting?.shows?._tag === "Code"

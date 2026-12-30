@@ -10,6 +10,7 @@
  * handOver        the code has left the page, by its link or a copy
  * openApp         on a phone, follows the link of the app that is asked, if the browser lets it. Once
  *                 for each request
+ * openWallet      in a press: the window that the browser refused, or the link to the app
  * leave           a failure is forgotten
  *                 a code that nobody has                  given up
  *                 one that is on its way                  given up: nobody would see it
@@ -28,7 +29,7 @@ import type { Connection, Signer, Transport, Wallets } from "@ethect/core";
 import { type Code, type Moving, type Picked, Shown, type State, type Waiting } from "./data.ts";
 import { failureOf, movingFailure } from "./failures.ts";
 import type { Kept } from "./kept.ts";
-import { follow } from "./phone.ts";
+import { follow, isPressed } from "./phone.ts";
 import { heldOf } from "./reading.ts";
 
 const shownOf = (shown: Wallets.Shown): Shown => {
@@ -117,7 +118,7 @@ export const make = Effect.fnUntraced(function* (page: {
   let asked: Pick<Waiting, "id" | "wallet"> | undefined;
   /** The request whose code an app may have. */
   let given: number | undefined;
-  /** The request whose app was opened by itself: it is, once. */
+  /** The request whose app was opened: it is by itself, once. */
   let opened: number | undefined;
   /** Whether something waited in the wallet as the last network was picked. */
   let isBehind = false;
@@ -131,7 +132,7 @@ export const make = Effect.fnUntraced(function* (page: {
     const wasCode = before?.shows?._tag === "Code" && before.id === next?.id;
     if (wasCode && next?.shows === null) given = before.id;
     if (next?.id === before?.id) return { waiting: next };
-    if (next === null && isBehind && moving?.failure === "pending") {
+    if (next === null && isBehind && moving?.failure?.reason === "pending") {
       return { waiting: null, quiet: null, moving: null };
     }
     const isPicked = next?.for === "Switch" && moving !== null && moving.failure === null;
@@ -178,6 +179,15 @@ export const make = Effect.fnUntraced(function* (page: {
     if (waiting?.shows?._tag === "Code") given = waiting.id;
   });
 
+  /** Follows the link that opens the app, when there is one. */
+  const openLink = Effect.suspend(() => {
+    const { shown, state } = now();
+    const link = shown?._tag === "Window" ? undefined : shown?.link;
+    if (link === undefined || !follow(link)) return Effect.void;
+    opened = state.waiting?.id;
+    return handOver;
+  });
+
   const move = (chainId: number) =>
     Effect.suspend(() => {
       const { connection: state, waiting } = now().state;
@@ -192,7 +202,7 @@ export const make = Effect.fnUntraced(function* (page: {
         Effect.suspend(() => {
           if (going.get(chainId)?.moving === mine) going.delete(chainId);
           if (now().state.moving !== mine) return Effect.void;
-          const failure = failureIn(exit, movingFailure, "unknown");
+          const failure = failureIn(exit, movingFailure, { reason: "unknown" as const });
           return set({ moving: failure && { ...mine, failure } });
         });
       const attempt = connection
@@ -218,14 +228,12 @@ export const make = Effect.fnUntraced(function* (page: {
     handOver,
     openApp: Effect.suspend(() => {
       const { shown, state } = now();
-      const link = shown?._tag === "Window" ? undefined : shown?.link;
-      if (link === undefined || state.waiting?.id === opened || !follow(link)) return Effect.void;
-      opened = state.waiting?.id;
-      return handOver;
+      const isNew = state.waiting !== null && state.waiting.id !== opened;
+      return isNew && shown?._tag !== "Window" && isPressed() ? openLink : Effect.void;
     }),
-    openWindow: Effect.suspend(() => {
+    openWallet: Effect.suspend(() => {
       const { shown } = now();
-      return shown?._tag === "Window" ? shown.open : Effect.void;
+      return shown?._tag === "Window" ? shown.open : openLink;
     }),
     settle: Effect.suspend(() => {
       const { moving } = now().state;

@@ -2,7 +2,7 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { schemeOf } from "../phone.ts";
 import type { Look, Placed } from "../props.ts";
-import type { Language } from "../text/language.ts";
+import type { Texts } from "../text/language.ts";
 import { Icon, type IconName } from "./icons.ts";
 import { part } from "./part.ts";
 
@@ -92,7 +92,7 @@ export const Said = <M, C extends View.Input<M, any>>(h: Html.H<M>, children: C)
 /** View: what a button that copies does, and that it did, for a moment. */
 export const CopyText = <M>(
   h: Html.H<M>,
-  language: Language,
+  language: Texts,
   about: "account" | "qr",
   isCopied: boolean,
 ) => [
@@ -103,7 +103,7 @@ export const CopyText = <M>(
 /** View: the same, told to a screen reader. */
 export const Copied = <M>(
   h: Html.H<M>,
-  language: Language,
+  language: Texts,
   about: "account" | "qr",
   isCopied: boolean,
 ) =>

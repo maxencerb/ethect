@@ -37,7 +37,7 @@ export const WalletRequest = WalletRequestDef.make({
     PassedAtOnce: ($, { id }) => $.evolve({ late: id }),
     PassedLong: ($, { id }) => $.evolve({ long: id }),
     FollowedLink: ($) => $.model,
-    ClickedOpenWindow: ($) => $.run(Tell.make({ what: "openWindow" })),
+    ClickedOpenWindow: ($) => $.run(Tell.make({ what: "openWallet" })),
     ClickedClose: ($) =>
       requestOf($.model.state) === undefined
         ? $.model

@@ -9,8 +9,7 @@ import { Asked } from "../look/picture.ts";
 import { hasMenu, nameOf, walletOf } from "../look/wallets.ts";
 import { opensHere, type Request, requestOf } from "../reading.ts";
 import type { Told } from "../service.ts";
-import { en } from "../text/en.ts";
-import { type Key, say } from "../text/say.ts";
+import { type Key, say, textsOf } from "../text/say.ts";
 import {
   WalletRequestDef,
   WalletRequestMessage as Message,
@@ -29,7 +28,7 @@ const sentences: Record<Request["for"], Key> = {
 /** A small reminder, in a corner of the page, which goes on: the wallet is asked, and is elsewhere. */
 const reminder = WalletRequestDef.fragment(
   (h, { device, long, state }: Model, { for: what, id, shows, wallet: walletId }: Request) => {
-    const { language = en } = h.props;
+    const language = textsOf(h.props.language);
     const wallet = walletOf(state.wallets, walletId);
     const names = { wallet: nameOf(wallet) };
     return h.div
@@ -71,7 +70,7 @@ const AfterPanel = Mount.make("AfterPanel", { beforeCommit: true }, (dialog: Ele
 /** The wallet opens in a press here, and nowhere else: the page waits for it. It is there at once. */
 const prompt = WalletRequestDef.fragment(
   (h, { device, state }: Model, { for: what, shows, wallet: walletId }: Request) => {
-    const { language = en } = h.props;
+    const language = textsOf(h.props.language);
     const wallet = walletOf(state.wallets, walletId);
     const names = { wallet: nameOf(wallet) };
     const open = say(h, language, "screen.open", names);

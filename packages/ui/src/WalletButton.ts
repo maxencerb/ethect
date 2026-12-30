@@ -12,8 +12,7 @@ import { onDevice, onState } from "./internal/following.ts";
 import { labelled } from "./internal/look/chain.ts";
 import { nameOf, walletOf } from "./internal/look/wallets.ts";
 import { askedOf, heldOf, hostOf, isRequest } from "./internal/reading.ts";
-import { en } from "./internal/text/en.ts";
-import { tell } from "./internal/text/say.ts";
+import { tell, textsOf } from "./internal/text/say.ts";
 
 export { WalletButtonEvents, WalletButtonProps } from "./internal/button/def.ts";
 
@@ -43,7 +42,7 @@ type Held = Connection.Connected | Connection.Reconnecting | undefined;
 /** Tells the page, and a screen reader, what became of the account. */
 const report = (before: Held, now: Held) =>
   WalletButtonDef.update(($) => {
-    const { language = en } = $.props;
+    const language = textsOf($.props.language);
     const { networks, wallets } = $.model.state;
     if (now === undefined) {
       return before === undefined
@@ -117,7 +116,7 @@ export const WalletButton = WalletButtonDef.make({
         if (waiting.id === quiet) return $.run(Tell.make({ what: "remind" }));
         // nothing else on the page may have the button that opens it
         if (!requests && waiting.shows?._tag === "Window") {
-          return $.run(Tell.make({ what: "openWindow" }));
+          return $.run(Tell.make({ what: "openWallet" }));
         }
       }
       if (heldOf(connection) !== undefined) return $.combine(show("account"));

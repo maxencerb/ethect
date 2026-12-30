@@ -23,6 +23,7 @@
   ],
   "exports": {
     ".": "./dist/index.mjs",
+    "./Headless": "./dist/Headless.mjs",
     "./locales": "./dist/locales.mjs",
     "./react": "./dist/react.mjs",
     "./styles.css": {
