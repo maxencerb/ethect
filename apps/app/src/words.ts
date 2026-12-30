@@ -42,9 +42,6 @@ export const inWords = (error: Failure, isConnected: boolean): string => {
       return "The network does not answer. Try again in a moment.";
     case "TransportUnknownChain":
       return "Your wallet is on a network that this page does not have. Switch network first.";
-    case "HttpClientError":
-    case "SchemaError":
-      return "The server did not say whether it is good. Try again in a moment.";
     case "TxUnsupported":
       return "Your wallet cannot send this. Nothing was sent.";
     case "TxReverted":

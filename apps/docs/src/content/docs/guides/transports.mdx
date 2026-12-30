@@ -30,7 +30,7 @@ node main.ts
 ```
 
 `Transport.http()` asks the node that the chain names: for `mainnet`, `https://ethereum.reth.rs/rpc`. Somebody else
-runs it. They see what you ask, and may refuse when you ask a lot.
+runs it. They see what you ask, and may refuse when you ask a lot. [A server soon does](/reference/chains/#what-is-public).
 
 `FetchHttpClient.layer` is the HTTP client, over `fetch`. You choose it: [undici, a proxy or one of
 yours](/reference/transport/http/#another-client) goes in its place.

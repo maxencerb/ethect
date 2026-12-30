@@ -18,10 +18,10 @@ someone to play each wallet. No account, no phone and no project id is needed.
 | ------------------------------------ | ------------------------------------------------------------------------------------------ |
 | [`src/wallets.ts`](src/wallets.ts)   | the setup: every kind of wallet in one list, names of ENS, a connection that is remembered |
 | [`src/App.ts`](src/App.ts)           | the page: the button in its header, and what it tells the page of the wallet               |
-| [`src/networks.ts`](src/networks.ts) | four networks, said once: for the button, the actions, the server and its policy           |
+| [`src/networks.ts`](src/networks.ts) | four networks, said once: for the button, the actions and the policy of the page           |
 | [`src/programs`](src/programs)       | what the page does with a wallet. Each file is the code that the page shows                |
 | [`src/actions.ts`](src/actions.ts)   | what the page says before and after. [`src/words.ts`](src/words.ts) has what can go wrong  |
-| [`src/server.ts`](src/server.ts)     | a page drawn from two cookies, a strict Content-Security-Policy, and who signed            |
+| [`src/server.ts`](src/server.ts)     | a page drawn from two cookies, and a strict Content-Security-Policy                        |
 | [`src/client.ts`](src/client.ts)     | the browser, which takes over what the server drew                                         |
 | [`index.html`](index.html)           | how a press is kept that comes before the script has run                                   |
 | [`src/look.ts`](src/look.ts)         | "Make it yours": a look, its CSS, and the code that gives it                               |
@@ -34,12 +34,12 @@ The server keeps nothing, and logs nothing. The account of the last visit is in 
 
 |                               | Minified | Gzipped |
 | ----------------------------- | -------- | ------- |
-| The script, with every wallet | 985 kB   | 355 kB  |
+| The script, with every wallet | 1,014 kB | 365 kB  |
 | The styles                    | 44 kB    | 11 kB   |
 | The landscape                 | 21 kB    | 5 kB    |
 | Three fonts                   | 65 kB    | 64 kB   |
 
-`effect` is 46 % of the script, `@ethect/core` 29 %, and `@ethect/ui`, which is the button, 10 %.
+`effect` is 45 % of the script, `@ethect/core` 29 %, and `@ethect/ui`, which is the button, 9 %.
 
 ## What it leaves out
 
@@ -48,7 +48,9 @@ The server keeps nothing, and logs nothing. The account of the last visit is in 
   "What it shows" that are changed before, the page takes the last in the row.
 - **Names that a server gives**, as those of `base.eth`. The page asks no server that a name chooses, so
   it shows the address.
-- **Signing in.** The server says who signed, and has no session. See [`sign-in`](../../examples/sign-in).
+- **Signing in.** The page checks a signature for its visitor. A server cannot believe a page, so it does
+  the same check itself, as in [`src/programs/server.ts`](src/programs/server.ts), which this page only
+  shows. The example [`sign-in`](../../examples/sign-in) has the session too.
 
 ## Online
 
@@ -69,7 +71,7 @@ reads.
 ## Tests
 
 ```sh
-vp test                                  # each wallet, the server, and the built Worker, in Chromium
+vp test                                  # each wallet, who signed, and the built Worker, in Chromium
 ```
 
 Chromium is installed once: `bunx playwright install chromium`.

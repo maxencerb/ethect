@@ -1,7 +1,7 @@
 /** The page with every kind of wallet. The extension is in `page.test.ts`. */
 import { describe } from "vite-plus/test";
 import { expect } from "@ethect/examples-devnet/browser";
-import { pick, press, said, SEND, SIGN, SIGNED, test, verifyHere, type Shown } from "./app.ts";
+import { pick, press, said, SEND, SIGN, SIGNED, test, type Shown } from "./app.ts";
 
 /** Signs, and sends. */
 const use = async (page: Shown) => {
@@ -25,7 +25,6 @@ describe.concurrent("every kind of wallet signs, and sends", () => {
 
   test("a passkey, in its popup", async ({ app }) => {
     const { page } = app;
-    await verifyHere(app);
     await press(page, "Connect wallet");
     await pick(page, "Coinbase Wallet");
     await expect(page.getByRole("dialog")).toBeHidden();
@@ -33,7 +32,6 @@ describe.concurrent("every kind of wallet signs, and sends", () => {
   });
 
   test("the Safe around the page, with no click", async ({ app }) => {
-    await verifyHere(app);
     await app.page.goto("/stand-ins/safe.html");
     await use(app.page.frameLocator("iframe"));
   });

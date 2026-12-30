@@ -13,9 +13,9 @@ import { move } from "./programs/move.ts";
 import moveSource from "./programs/move.ts?raw";
 import { send } from "./programs/send.ts";
 import sendSource from "./programs/send.ts?raw";
+import serverSource from "./programs/server.ts?raw";
 import { sign, TEXT } from "./programs/sign.ts";
 import signSource from "./programs/sign.ts?raw";
-import verifySource from "./programs/verify.ts?raw";
 import type { Wallet } from "./wallets.ts";
 import type { Failure } from "./words.ts";
 
@@ -92,20 +92,22 @@ export const actions: Record<typeof Name.Type, Action> = {
   sign: {
     title: "Sign a message",
     about: () =>
-      "Your wallet shows this text and asks you to sign it. Then the server checks who signed.",
+      "Your wallet shows this text and asks you to sign it. Then the page checks who signed.",
     quote: TEXT,
     buttons: ["Sign it"],
     waiting: IN_THE_WALLET,
     files: [
       { name: "sign.ts", text: signSource },
       { name: "check.ts", text: checkSource },
-      { name: "verify.ts", text: verifySource },
+      { name: "server.ts", text: serverSource },
     ],
     run: Effect.fnUntraced(function* (say) {
       const signed = yield* sign;
-      yield* say("Signed. The server checks it…");
+      yield* say("Signed. The page checks it…");
       const isGood = yield* check(signed);
-      const words = `The server checked it: this account ${isGood ? "signed" : "did not sign"} the text.`;
+      const words = isGood
+        ? "The signature is good: this account signed the text."
+        : "The signature is not good: this account did not sign the text.";
       return { words, isGood };
     }),
   },

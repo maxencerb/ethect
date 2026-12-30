@@ -8,14 +8,14 @@ import { Effect } from "effect";
 import { createBuilder, preview } from "vite-plus";
 import { beforeAll, describe, vi } from "vite-plus/test";
 import { Abi, Address, Fn, Signer, SignOnly } from "@ethect/core";
-import { mainnet } from "@ethect/core/chains";
+import { base, mainnet } from "@ethect/core/chains";
 import { TestSigner } from "@ethect/core/testing";
 import { type App, expect, newContext, pageTest } from "@ethect/examples-devnet/browser";
 import { TEXT } from "../src/programs/sign.ts";
 import { action, ASK, press, reloadWithoutScript, said, SIGN, SIGNED, still } from "./app.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const [ALICE] = TestSigner.accounts;
+const [ALICE, BOB] = TestSigner.accounts;
 
 let url = "";
 beforeAll(async () => {
@@ -33,7 +33,15 @@ beforeAll(async () => {
 type Page = App["page"];
 
 /** Runs in the page: an extension that knows the page, on Base. */
-const extension = ({ address, signature }: { address: string; signature: string }) => {
+const extension = ({
+  address,
+  signature,
+  name = "Test wallet",
+}: {
+  address: string;
+  signature: string;
+  name?: string;
+}) => {
   const answers: Record<string, unknown> = {
     eth_accounts: [address],
     eth_requestAccounts: [address],
@@ -45,7 +53,7 @@ const extension = ({ address, signature }: { address: string; signature: string 
     },
   };
   const detail = {
-    info: { uuid: "0", name: "Test wallet", icon: "data:,", rdns: "test.wallet" },
+    info: { uuid: name, name, icon: "data:,", rdns: name },
     provider: {
       request: async ({ method }: { method: string }) => answers[method],
       on: () => {},
@@ -187,6 +195,22 @@ describe("the Worker", () => {
     await page.goto("/");
     await press(page, "Sign it");
     await page.getByRole("dialog").getByRole("button", { name: "Test wallet" }).click();
+    await expect(said(page, SIGN)).toHaveText(SIGNED);
+  });
+
+  test("asks the network of a smart account who signed", async ({ built: page }) => {
+    // A passkey signs so for an account that is not on its chain yet (ERC-6492).
+    const signature = `0x${"00".repeat(32)}${"6492".repeat(16)}`;
+    await page.addInitScript(extension, { address: BOB, signature, name: "Smart wallet" });
+    const answers = { eth_chainId: "0x2105", eth_getCode: "0x", eth_call: "0x01" };
+    await page.route(base.rpc.http[0]!, (route) => {
+      const { id, method } = route.request().postDataJSON();
+      const result = answers[method as keyof typeof answers];
+      return route.fulfill({ json: { jsonrpc: "2.0", id, result } });
+    });
+    await page.goto("/");
+    await press(page, "Sign it");
+    await page.getByRole("dialog").getByRole("button", { name: "Smart wallet" }).click();
     await expect(said(page, SIGN)).toHaveText(SIGNED);
   });
 

@@ -6,7 +6,7 @@ import { action, ASK, connect, MOVE, pick, press, said, SEND, SIGN, SIGNED, test
 const BOB = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 describe.concurrent("what the page does with a wallet", () => {
-  test("connects first, then signs, and the server says who signed", async ({ app }) => {
+  test("connects first, then signs, and says who signed", async ({ app }) => {
     const { page } = app;
     await press(page, "Sign it");
     await expect(said(page, SIGN)).toHaveText("Connect a wallet first.");
