@@ -66,6 +66,7 @@ import * as Chains from "../../signer/wallet/chain.ts";
 import { listen, over } from "../../signer/wallet/link.ts";
 import { nextId, noted } from "../../signer/wallet/waiting.ts";
 import { type Wallet as Listed, Wallets } from "../service.ts";
+import * as Endings from "./endings.ts";
 import { type Asking, type Kept, leaving, type Open, settle, shown } from "./kept.ts";
 import { make as reconnecting } from "./reconnect.ts";
 import { beingAsked, Connection, noWallet } from "./service.ts";
@@ -151,6 +152,8 @@ export const sharing = (
         }
         return found;
       };
+
+      const { cancel, end, ended } = Endings.make(scope);
 
       // --- the connected wallet -------------------------------------------------
 
@@ -321,55 +324,6 @@ export const sharing = (
       /** The last attempt at each wallet, by id, until it is over. */
       const latest = yield* FiberMap.make<string>();
 
-      /**
-       * What a wallet is ending, by id: what it shows, or what it keeps open, since another one
-       * took its place or since its user left.
-       */
-      type Ending = "cancelled" | "replaced" | "left";
-      const endings = new Map<
-        string,
-        { readonly what: Ending; readonly fiber: Fiber.Fiber<void> }
-      >();
-
-      /**
-       * Has a wallet end something, once it is done with what it was ending. It is the layer's to
-       * do: whoever asked may give up waiting, as a component that goes.
-       */
-      const ending = (
-        id: string,
-        what: Ending,
-        work: Effect.Effect<void>,
-      ): Effect.Effect<Fiber.Fiber<void>> =>
-        Effect.suspend(() => {
-          const message =
-            what === "cancelled"
-              ? `The wallet ${id} did not give up its prompt`
-              : `The wallet ${id} did not end its connection`;
-          return ended(id).pipe(
-            Effect.andThen(work),
-            Effect.ignoreCause({ log: "Warn", message }),
-            Effect.forkIn(scope),
-            Effect.tap((fiber) =>
-              Effect.sync(() => {
-                endings.set(id, { what, fiber });
-                fiber.addObserver(() => {
-                  if (endings.get(id)?.fiber === fiber) endings.delete(id);
-                });
-              }),
-            ),
-          );
-        });
-
-      /** Waits for what a wallet is ending when this is called, and for nothing it ends later. */
-      const ended = (id: string): Effect.Effect<unknown> => {
-        const known = endings.get(id);
-        return known === undefined ? Effect.void : Fiber.await(known.fiber);
-      };
-
-      /** Has a wallet take away what it shows. */
-      const cancel = (wallet: Listed) =>
-        wallet.cancel === undefined ? Effect.void : ending(wallet.id, "cancelled", wallet.cancel);
-
       /** Runs what a wallet is asked, in place of what one was asked before. */
       const attempting = <A, E, R>(wallet: Listed, attempt: Effect.Effect<A, E, R>) =>
         Effect.tap(FiberHandle.run(attempts, attempt), (fiber) =>
@@ -449,38 +403,6 @@ export const sharing = (
         ask,
         names: storage.names,
       });
-
-      /**
-       * Has a wallet end what it keeps open for the app, and forget the page once its user left. It
-       * does both at the same time, and one that dies takes nothing from the other.
-       */
-      const end = (
-        what: "replaced" | "left",
-        id: string,
-        found: Effect.Effect<Listed | undefined>,
-      ) =>
-        Effect.suspend(() => {
-          // Nothing was opened since: a wallet is asked again once its ending is over.
-          const known = endings.get(id);
-          if (known?.what === "left" || known?.what === what) return Effect.succeed(known.fiber);
-          const wasEnded = known?.what === "replaced";
-          return ending(
-            id,
-            what,
-            Effect.flatMap(found, (wallet) => {
-              // `forget` first: the wallet can still be asked something.
-              const both = [
-                what === "left" ? wallet?.forget : undefined,
-                wasEnded ? undefined : wallet?.disconnect,
-              ];
-              const run = (work: Effect.Effect<void> = Effect.void) => Effect.exit(work);
-              return Effect.flatMap(
-                Effect.forEach(both, run, { concurrency: "unbounded" }),
-                Exit.asVoidAll,
-              );
-            }),
-          );
-        });
 
       const connect = (wallet: Listed, accounts: Asks = Wallet.requestAccounts()) =>
         reconnection.stop.pipe(
