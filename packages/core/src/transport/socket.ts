@@ -14,7 +14,7 @@ import { type Error, Subscriptions, Transport } from "./service.ts";
 import * as SubscriptionsOver from "./subscriptions.ts";
 import { limited } from "./timeout.ts";
 import type { SocketOptions as Options } from "./Transport.ts";
-import { whyOf } from "./url.ts";
+import { whyOf } from "./why.ts";
 
 // Declared in the file of its module, `Transport`.
 export type { SocketOptions as Options } from "./Transport.ts";

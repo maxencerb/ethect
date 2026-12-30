@@ -204,7 +204,7 @@ layer(Layer.provideMerge(sides, chains), { excludeTestServices: true })(
         const anvil = yield* Anvil;
         const limit = 2_000_000_000n;
         yield* Wallet.unattended({ chains: [anvil] }).pipe(
-          Tx.limit(limit),
+          Tx.maxGasPrice(limit),
           Effect.provide(Signer.privateKey(KEY)),
           Effect.forkScoped,
         );

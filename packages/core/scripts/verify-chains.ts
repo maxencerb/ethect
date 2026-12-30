@@ -40,9 +40,22 @@
 import { Duration } from "effect";
 import type { Chain, Deployment, OpStackContracts } from "../src/chain/Chain.ts";
 import * as chains from "../src/chains.ts";
-import { type Answer, ask, hex, hostOf, nodesOf } from "./nodes.ts";
+import {
+  type Answer,
+  ask,
+  firstOf,
+  hex,
+  hostOf,
+  type Line,
+  nodesOf,
+  report,
+  twice,
+} from "./nodes.ts";
 
-/** The chains whose pace follows the traffic: a day of blocks is half, or twice, as long as another. */
+/**
+ * The chains whose pace is not steady: a day of blocks is half, or twice, as long as another. It follows
+ * the traffic, or the validators of a testnet miss the time of a block, which is 12 s on Sepolia.
+ */
 const MOVING: ReadonlySet<number> = new Set(
   [
     chains.apeChain,
@@ -55,26 +68,11 @@ const MOVING: ReadonlySet<number> = new Set(
     chains.lineaSepolia,
     chains.robinhood,
     chains.robinhoodTestnet,
+    chains.sepolia,
     chains.sonic,
     chains.sonicTestnet,
   ].map((chain) => chain.id),
 );
-
-/** One line of the report: `failed` says that the check does not pass. */
-interface Line {
-  readonly text: string;
-  readonly failed: boolean;
-}
-
-const pause = (millis: number) => new Promise<void>((resolve) => setTimeout(resolve, millis));
-
-/** A check, made once more when it fails: a public node refuses a request now and then. */
-const twice = async (check: () => Promise<Line>): Promise<Line> => {
-  const line = await check();
-  if (!line.failed) return line;
-  await pause(5000);
-  return check();
-};
 
 /** Whether there is code at an address in a block, as one node says it. */
 const codeAt = async (
@@ -202,14 +200,17 @@ const deployment = async (
   nodes: ReadonlyArray<string>,
 ): Promise<Line> => {
   const label = `${name.padEnd(22)}created in ${String(given.blockCreated).padEnd(10)}`;
-  const unanswered: Array<string> = [];
-  for (const url of nodes) {
+  const line = await firstOf(nodes, async (url): Promise<Answer<Line>> => {
     const proof = await proofOf(url, given);
-    if (!proof.ok) unanswered.push(`${hostOf(url)}: ${proof.why}`);
-    else if (proof.value === false)
-      return { text: `${label}WRONG: not in that block, says ${hostOf(url)}`, failed: true };
-    else return { text: `${label}verified ${proof.value}, ${hostOf(url)}`, failed: false };
-  }
+    if (!proof.ok) return proof;
+    const value =
+      proof.value === false
+        ? { text: `${label}WRONG: not in that block, says ${hostOf(url)}`, failed: true }
+        : { text: `${label}verified ${proof.value}, ${hostOf(url)}`, failed: false };
+    return { ok: true, value };
+  });
+  if (line.ok) return line.value;
+  const unanswered = [line.why];
   const hash = name === "multicall3" ? CREATED_BY[chain.id] : undefined;
   if (hash !== undefined) {
     const said = await explored(chain, hash, given.blockCreated);
@@ -253,42 +254,36 @@ const bridge = async (
   const label = "portal and bridge".padEnd(22);
   const settling = Object.values(chains).find(({ id }) => id === chain.sourceId);
   if (settling === undefined) return { text: `${label}WRONG: settles on no chain`, failed: true };
-  const unanswered: Array<string> = [];
-  for (const url of nodesOf(settling)) {
+  const wrong = (what: string): Answer<Line> => ({
+    ok: true,
+    value: { text: `${label}WRONG: ${what}`, failed: true },
+  });
+  const line = await firstOf(nodesOf(settling), async (url): Promise<Answer<Line>> => {
     const config = await wordOf(url, given.portal, SYSTEM_CONFIG);
-    if (!config.ok) {
-      unanswered.push(`${hostOf(url)}: ${config.why}`);
-      continue;
-    }
+    if (!config.ok) return config;
     const at = addressIn(config.value);
     const [portal, l1Bridge, id] = await Promise.all([
       wordOf(url, at, OPTIMISM_PORTAL),
       wordOf(url, at, L1_STANDARD_BRIDGE),
       wordOf(url, at, L2_CHAIN_ID),
     ]);
-    if (!portal.ok || !l1Bridge.ok) {
-      unanswered.push(`${hostOf(url)}: the SystemConfig did not answer`);
-      continue;
-    }
+    if (!portal.ok || !l1Bridge.ok) return { ok: false, why: "the SystemConfig did not answer" };
     if (id.ok) {
-      if (Number(`0x${id.value}`) !== chain.id)
-        return { text: `${label}WRONG: of chain ${Number(`0x${id.value}`)}`, failed: true };
+      if (Number(`0x${id.value}`) !== chain.id) return wrong(`of chain ${Number(`0x${id.value}`)}`);
     } else {
       const other = await wordOf(nodes[0]!, L2_BRIDGE, OTHER_BRIDGE);
-      if (!other.ok) {
-        unanswered.push(`${hostOf(nodes[0]!)}: the bridge there did not answer`);
-        continue;
-      }
+      if (!other.ok) return { ok: false, why: `the bridge did not answer at ${hostOf(nodes[0]!)}` };
       if (addressIn(other.value) !== given.l1StandardBridge.toLowerCase())
-        return { text: `${label}WRONG: its bridge names ${addressIn(other.value)}`, failed: true };
+        return wrong(`its bridge names ${addressIn(other.value)}`);
     }
     if (addressIn(portal.value) !== given.portal.toLowerCase())
-      return { text: `${label}WRONG: the portal is ${addressIn(portal.value)}`, failed: true };
+      return wrong(`the portal is ${addressIn(portal.value)}`);
     if (addressIn(l1Bridge.value) !== given.l1StandardBridge.toLowerCase())
-      return { text: `${label}WRONG: the bridge is ${addressIn(l1Bridge.value)}`, failed: true };
-    return { text: `${label}verified on ${settling.name}, at ${hostOf(url)}`, failed: false };
-  }
-  return { text: `${label}NOT VERIFIED (${unanswered.join("; ")})`, failed: true };
+      return wrong(`the bridge is ${addressIn(l1Bridge.value)}`);
+    const text = `${label}verified on ${settling.name}, at ${hostOf(url)}`;
+    return { ok: true, value: { text, failed: false } };
+  });
+  return line.ok ? line.value : { text: `${label}NOT VERIFIED (${line.why})`, failed: true };
 };
 
 const DAY = 86_400;
@@ -321,23 +316,16 @@ const pace = async (url: string): Promise<Answer<number>> => {
 
 const blocks = async (chain: Chain, nodes: ReadonlyArray<string>): Promise<Line> => {
   const label = "blocks".padEnd(22);
-  const unanswered: Array<string> = [];
-  for (const url of nodes) {
-    const measured = await pace(url);
-    if (!measured.ok) {
-      unanswered.push(`${hostOf(url)}: ${measured.why}`);
-      continue;
-    }
-    const every = `one every ${measured.value.toFixed(3)} s`;
-    if (chain.blockTime === undefined)
-      return { text: `${label}${every}, and the chain says nothing`, failed: true };
-    const said = Duration.toMillis(chain.blockTime) / 1000;
-    const margin = said * (MOVING.has(chain.id) ? 0.5 : 0.15);
-    return Math.abs(measured.value - said) <= margin
-      ? { text: `${label}${every}, the chain says ${said} s`, failed: false }
-      : { text: `${label}WRONG: ${every}, the chain says ${said} s`, failed: true };
-  }
-  return { text: `${label}NOT MEASURED (${unanswered.join("; ")})`, failed: true };
+  const measured = await firstOf(nodes, pace);
+  if (!measured.ok) return { text: `${label}NOT MEASURED (${measured.why})`, failed: true };
+  const every = `one every ${measured.value.toFixed(3)} s`;
+  if (chain.blockTime === undefined)
+    return { text: `${label}${every}, and the chain says nothing`, failed: true };
+  const said = Duration.toMillis(chain.blockTime) / 1000;
+  const margin = said * (MOVING.has(chain.id) ? 0.5 : 0.15);
+  return Math.abs(measured.value - said) <= margin
+    ? { text: `${label}${every}, the chain says ${said} s`, failed: false }
+    : { text: `${label}WRONG: ${every}, the chain says ${said} s`, failed: true };
 };
 
 /** How long a WebSocket is watched, in seconds: some nodes close it after 30. */
@@ -423,7 +411,6 @@ const verify = async (chain: Chain): Promise<ReadonlyArray<Line>> => {
   return [...lines, ...(await Promise.all([...contracts, twice(() => blocks(chain, nodes))]))];
 };
 
-let failures = 0;
 // a local node has nothing that was deployed in a block known beforehand
 const known: Readonly<Record<string, Chain>> = chains;
 const asked = process.argv.slice(2);
@@ -432,18 +419,4 @@ if (unknown.length > 0) throw new Error(`No chain is named ${unknown.join(", ")}
 const all = (asked.length > 0 ? asked.map((name) => known[name]!) : Object.values(chains)).filter(
   (chain) => chain.id !== chains.anvil.id,
 );
-// each chain has nodes of its own: they are asked at once, and reported in order
-const reports = all.map((chain) => ({ chain, lines: verify(chain) }));
-for (const { chain, lines: pending } of reports) {
-  const lines = await pending;
-  console.log(`${chain.name} (${chain.id})`);
-  for (const line of lines) {
-    console.log(`  ${line.text}`);
-    if (line.failed) failures++;
-  }
-}
-
-if (failures > 0) {
-  console.log(`\n${failures} of the facts above could not be confirmed.`);
-  process.exitCode = 1;
-} else console.log("\nEvery fact above was confirmed.");
+await report(all, verify, "Every fact above was confirmed.");

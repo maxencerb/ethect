@@ -49,11 +49,16 @@ import { noted } from "../protocol/noted.ts";
 import * as Params from "../protocol/params.ts";
 import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
-import { closed, type Session as KeptSession, type Sessions } from "../protocol/sessions.ts";
-import type { Kept as Record } from "../protocol/sessions.ts";
+import {
+  approvedOf,
+  closed,
+  type Record,
+  type Session as KeptSession,
+  type Sessions,
+} from "../protocol/sessions.ts";
 import * as Store from "../protocol/store.ts";
 import * as Uri from "../protocol/uri.ts";
-import { RelayError } from "../relay/errors.ts";
+import { isUnreachable, RelayError } from "../relay/errors.ts";
 import { alone } from "../relay/locks.ts";
 import { pauses } from "../relay/pauses.ts";
 import type { Relay } from "../relay/service.ts";
@@ -134,10 +139,6 @@ const agreed = (asked: Namespaces.Asked, offer: Offer) =>
     accounts: offer.accounts,
     methods: offer.methods ?? methods,
   });
-
-/** Whether nothing was sent, for a relay that is away. */
-const isUnreachable = (error: Failure | Messages.Refusal) =>
-  error._tag === "RelayError" && error.reason._tag === "Unreachable";
 
 export interface Pairings {
   readonly pair: Wallet["Service"]["pair"];
@@ -389,9 +390,7 @@ export const make = ({
           const grant = agreed(asked.success, offer);
           unfit = Option.getOrUndefined(Result.getFailure(grant));
           if (Result.isFailure(grant)) return yield* unsupported(grant.failure.message);
-          const expiresAt = DateTime.makeUnsafe((now + Messages.SESSION_TTL) * 1000);
-          const { accounts, events, methods } = grant.success;
-          return { accounts, methods, events, expiresAt };
+          return approvedOf({ grants: [grant.success], expiry: now + Messages.SESSION_TTL });
         }),
         approve: (offer) =>
           once(approving(code, kept, request, app, asked.success, offer), Effect.fail(ended)),

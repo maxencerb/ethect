@@ -77,16 +77,16 @@ const joined = (built: ReadonlyArray<Both>): Both => {
         senders.ask(account, (sender) => sender.capabilities(account, chainId)),
       signsHere: (account) =>
         senders.ask(account, (sender) => sender.signsHere?.(account) ?? Effect.succeed(false)),
-      picksFees: (account) =>
-        senders.ask(account, (sender) => sender.picksFees?.(account) ?? Effect.succeed(false)),
+      capsFees: (account) =>
+        senders.ask(account, (sender) => sender.capsFees?.(account) ?? Effect.succeed(false)),
       delegates: (account) => senders.ask(account, (sender) => delegates(sender, account)),
       submit: own((request) =>
         senders.ask(request.from, (sender) => asking(sender, "submit", request)),
       ),
       replace: (request) => senders.ask(request.from, (sender) => sender.replace(request)),
       status: (handle) => senders.ask(handle.from, (sender) => sender.status(handle)),
-      signTransaction: (account, call, fields, limit) =>
-        senders.ask(account, (sender) => sender.signTransaction(account, call, fields, limit)),
+      signTransaction: (account, call, fields, maxima) =>
+        senders.ask(account, (sender) => sender.signTransaction(account, call, fields, maxima)),
     },
   };
 };

@@ -83,7 +83,11 @@ export const signerError = once<typeof SignerError>(() =>
     reason: Schema.Union([
       Schema.TaggedStruct("MissingNonce", { nonce: Schema.Number }),
       Schema.TaggedStruct("MissingKey", { variable: Schema.String }),
-      Schema.TaggedStruct("FeeTooHigh", { fee: Schema.BigInt, limit: Schema.BigInt }),
+      Schema.TaggedStruct("GasPriceTooHigh", {
+        gasPrice: Schema.BigInt,
+        maxGasPrice: Schema.BigInt,
+      }),
+      Schema.TaggedStruct("FeeTooHigh", { fee: Schema.BigInt, maxFee: Schema.BigInt }),
       bare<SignerError["reason"]["_tag"]>([
         "Unauthorized",
         "ChainMismatch",

@@ -1,5 +1,5 @@
 ---
-"@ethect/core": patch
+"@ethect/core": minor
 ---
 
 A `SignatureError` and an `RlpError` have a `reason`: `Effect.catchReason("SignatureError", "MissingParity", …)` handles the 64 bytes that do not say which account signed, and nothing else. The pages list the reasons [of a signature](https://ethect.dev/reference/signature/#failures) and [of RLP](https://ethect.dev/reference/primitives/rlp/#errors). The messages are the same.

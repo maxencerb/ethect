@@ -23,7 +23,7 @@ const insist = <A, E>(call: Call.Call<A, E>, patience: Duration.Input) =>
     for (let raises = 0; raises < 5; raises++) {
       const receipts = yield* settled(pending, [call]).pipe(Effect.timeoutOption(patience));
       if (Option.isSome(receipts)) return receipts.value;
-      pending = yield* Tx.speedUp(pending, { limit: 200n * gwei }).pipe(orAsBefore);
+      pending = yield* Tx.speedUp(pending, { maxGasPrice: 200n * gwei }).pipe(orAsBefore);
     }
     // no limit: it has to win
     return yield* settled(yield* Tx.cancel(pending).pipe(orAsBefore), [call]);
@@ -41,11 +41,11 @@ const outcome = (pending: Tx.Pending) =>
     ),
   );
 
-const raise = (pending: Tx.Pending, limit: bigint) =>
-  Tx.speedUp(pending, { limit }).pipe(
+const raise = (pending: Tx.Pending, maxGasPrice: bigint) =>
+  Tx.speedUp(pending, { maxGasPrice }).pipe(
     Effect.catchTag("SignerError", (error) =>
       error.reason._tag === "ReplacementUnderpriced"
-        ? Effect.as(Effect.logWarning(`Still waiting, at ${limit} wei`), pending)
+        ? Effect.as(Effect.logWarning(`Still waiting, at ${maxGasPrice} wei`), pending)
         : Effect.fail(error),
     ),
   );

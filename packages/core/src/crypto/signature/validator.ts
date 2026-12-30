@@ -37,7 +37,7 @@ import { call } from "../../rpc/namespaces/eth/execution.ts";
 import { getCode } from "../../rpc/namespaces/eth/state.ts";
 import type * as Transport from "../../transport/Transport.ts";
 import * as Account from "./account.ts";
-import { tail, word } from "./account.ts";
+import { padded, tail } from "./account.ts";
 import { saysHowToDeploy, takenApart, wrapped } from "./erc6492.ts";
 import { type Delegating, delegating } from "./erc8010.ts";
 import { recoverable } from "./recoverable.ts";
@@ -54,7 +54,7 @@ export const deployment = (
   digest: Hash.Hash,
   signature: Hex.Hex,
 ): Hex.Hex =>
-  `${creation}${word(address.slice(2))}${digest.slice(2)}${word("60")}${tail(signature)}`;
+  `${creation}${padded(address.slice(2))}${digest.slice(2)}${padded("60")}${tail(signature)}`;
 
 /** The bytes the validator reads at the end of a signature before anything else. */
 const SUFFIX = 32;

@@ -127,8 +127,14 @@ failure<Signer.Error>(
     FeeTooLow: bare,
     FeeTooHigh: [
       [
-        { fee: 31n, limit: 30n },
-        { fee: "31", limit: "30" },
+        { fee: 2n, maxFee: 1n },
+        { fee: "2", maxFee: "1" },
+      ],
+    ],
+    GasPriceTooHigh: [
+      [
+        { gasPrice: 31n, maxGasPrice: 30n },
+        { gasPrice: "31", maxGasPrice: "30" },
       ],
     ],
     GasTooLow: bare,

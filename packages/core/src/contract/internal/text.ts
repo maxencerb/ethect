@@ -1,4 +1,5 @@
 import { coded } from "../../internal/quoted.ts";
+import * as Hex from "../../primitives/Hex.ts";
 
 /** Items between brackets, until there is more text than `room`: the rest is not written. */
 const listed = <A>(
@@ -45,8 +46,6 @@ export const written = (
   return listed("{}", fields, field, room);
 };
 
-const hex = /^0x[\da-f]*$/i;
-
 /** What ends a line, commands a terminal, or turns the text around it. */
 const commands = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
 
@@ -65,7 +64,7 @@ const escapes = /\\(?:["\\]|[bfnrt]|u[\da-f]{4})/g;
  * value the message shows.
  */
 export const shown = (value: unknown, room = Number.POSITIVE_INFINITY): string => {
-  if (typeof value === "string" && hex.test(value.slice(0, room + 1))) {
+  if (typeof value === "string" && Hex.isHex(value.slice(0, room + 1))) {
     return value.slice(0, room + 1);
   }
   return typeof value === "string" || (typeof value === "object" && value !== null)

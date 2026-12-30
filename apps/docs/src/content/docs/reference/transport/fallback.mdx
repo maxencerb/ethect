@@ -396,6 +396,7 @@ default. [Widen `while`](#choose-what-moves-on) for the first.
 | --- | --- |
 | the last failure, a `Transport.Error` | every member failed: the last one that has the method. Or `while` said that the failure is the answer |
 | `TransportError`, reason `Timeout` | every member failed, and one of them said nothing |
+| `TransportError`, reason `Unreachable` | the list is empty: there is no transport to ask |
 | `TransportError`, reason `WrongChain` | the member a request or a subscription went to is on another chain. The message names the member: `The transport backup.example given for Base (chain 8453) is on chain 1` |
 
 ## Under the hood

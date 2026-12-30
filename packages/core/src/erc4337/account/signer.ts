@@ -18,7 +18,7 @@
  * Signer.sign…       the account's own signature, wrapped while it is not deployed (ERC-6492)
  * ```
  */
-import { BigInt as BigInts, Effect, type Layer, Option, Predicate } from "effect";
+import { Effect, type Layer, Option, Predicate } from "effect";
 import { after } from "../../call/suffix.ts";
 import * as Delegation from "../../delegation/Delegation.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
@@ -26,7 +26,6 @@ import * as Bounded from "../../internal/bounded.ts";
 import { required } from "../../internal/capability.ts";
 import { set, setIn } from "../../internal/fields.ts";
 import { leaves, own } from "../../internal/limit.ts";
-import { Marking } from "../../internal/mark.ts";
 import { quoted } from "../../internal/quoted.ts";
 import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
@@ -35,7 +34,6 @@ import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
 import { SignerError, type SignerRejected } from "../../signer/errors.ts";
 import { irreplaceable } from "../../signer/irreplaceable.ts";
 import type { Reverted } from "../../signer/Estimate.ts";
-import { market, within } from "../../signer/local/fees.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
 import { type Both, both, type Capabilities, Sender, type Signer } from "../../signer/service.ts";
 import { signsOn } from "../../signer/signsOn.ts";
@@ -56,7 +54,7 @@ import { given as givenAgain, isSpent, sent } from "../operation/send.ts";
 import { sign } from "../operation/sign.ts";
 import { Paymaster } from "../Paymaster.ts";
 import type { Execution, Options, SmartAccount } from "../SmartAccount.ts";
-import type { Fees, UserOperation } from "../UserOperation.ts";
+import type { UserOperation } from "../UserOperation.ts";
 import { wrapped } from "./erc6492.ts";
 import * as First from "./first.ts";
 import * as Lanes from "./lanes.ts";
@@ -167,33 +165,6 @@ const fieldsOf = (fields: Submission["fields"] = {}): Effect.Effect<Given, TxUns
       );
 };
 
-/** The base fee of the node: the bundler says none. */
-const baseFee = Effect.flatMap(market, ({ base }) => base);
-
-/** The fees that were set, and those of the bundler for what was not. */
-const suggested = ({
-  maxFeePerGas: cap,
-  maxPriorityFeePerGas: tip,
-}: Given): Effect.Effect<Fees, Transport.Error, Bundler | Transport.Transport> =>
-  cap !== undefined && tip !== undefined
-    ? Effect.succeed({ maxFeePerGas: cap, maxPriorityFeePerGas: tip })
-    : Effect.flatMap(Bundler, ({ fees }) =>
-        Effect.map(fees, (asked) => {
-          const maxFeePerGas =
-            cap ?? (tip === undefined || tip < asked.maxFeePerGas ? asked.maxFeePerGas : tip);
-          return {
-            maxFeePerGas,
-            maxPriorityFeePerGas: BigInts.min(tip ?? asked.maxPriorityFeePerGas, maxFeePerGas),
-          };
-        }),
-      );
-
-/** The fees of an operation, under the `limit` of its send. */
-const feesOf = (given: Given, limit: bigint | undefined) =>
-  Effect.gen(function* () {
-    return yield* within(yield* suggested(given), given, baseFee, limit, yield* Marking);
-  });
-
 /** The failures of an operation, as those of a signer. */
 const asSigner = <A, E, R>(
   effect: Effect.Effect<A, E | UserOperationRefused | AbiError, R>,
@@ -301,7 +272,7 @@ const make = Effect.fnUntraced(function* (
     ending: SmartAccount,
     calls: ReadonlyArray<Execution>,
     given: Given,
-    limit: bigint | undefined,
+    maxima: Tx.Maxima,
     passing?: Lanes.Lane,
   ): Effect.Effect<Tx.Handle, Failure, Bundler | Transport.Transport> => {
     let tried: Lanes.Lane | undefined;
@@ -319,7 +290,8 @@ const make = Effect.fnUntraced(function* (
                   calls,
                   nonce: lanes.nonce(lane),
                   arrival,
-                  fees: feesOf(given, limit),
+                  fees: given,
+                  maxima,
                   gas: given.gas === undefined ? {} : { callGasLimit: given.gas },
                   paymaster,
                 }),
@@ -374,7 +346,7 @@ const make = Effect.fnUntraced(function* (
         // The chain says that an operation of another program used the nonce, or deployed the
         // account: this one can never run, and is prepared again, once, where that one is not.
         return passing === undefined
-          ? Effect.andThen(leaves("nothing"), operate(ending, calls, given, limit, tried))
+          ? Effect.andThen(leaves("nothing"), operate(ending, calls, given, maxima, tried))
           : Effect.fail(refusal);
       }),
     );
@@ -428,7 +400,7 @@ const make = Effect.fnUntraced(function* (
   const sender: Sender["Service"] = {
     accounts: Effect.succeed([address]),
     capabilities: (from) => Effect.as(held(from), capabilities),
-    picksFees: (from) => Effect.as(held(from), true),
+    capsFees: (from) => Effect.as(held(from), true),
     delegates: (from) =>
       Effect.andThen(
         held(from),
@@ -445,7 +417,7 @@ const make = Effect.fnUntraced(function* (
         capabilities: asked,
         delegate,
         fields,
-        limit,
+        ...maxima
       }) {
         yield* held(from);
         if (delegate !== undefined) return yield* undelegated(delegate.address);
@@ -453,7 +425,7 @@ const make = Effect.fnUntraced(function* (
         const runs = yield* executions(calls);
         const given = yield* fieldsOf(fields);
         yield* callsOnChain(bundler, chainId);
-        return yield* operate(ending, runs, given, limit).pipe(
+        return yield* operate(ending, runs, given, maxima).pipe(
           asSigner,
           Effect.provideService(Bundler, bundler),
         );

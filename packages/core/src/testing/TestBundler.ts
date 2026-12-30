@@ -19,7 +19,7 @@
  * It is no bundler for a real chain: it checks none of the rules of ERC-7562 on what an account
  * may read, and it estimates with a wide margin.
  */
-import { Effect, Layer, Result, Semaphore } from "effect";
+import { Array as Arr, Effect, Layer, Result, Semaphore } from "effect";
 import { bytesOf } from "../abi/codec/hex.ts";
 import { decodeParameters } from "../abi/codec/parameters.ts";
 import { string } from "../abi/types/elementary.ts";
@@ -28,6 +28,7 @@ import { address as addressType } from "../abi/types/hex.ts";
 import { uint256 } from "../abi/types/integers.ts";
 import { encode } from "../call/Call.ts";
 import * as Fn from "../contract/Fn.ts";
+import { factory as DEPLOYER } from "../deploy/explain.ts";
 import { nodeFees } from "../erc4337/bundler/fees.ts";
 import { ask as askBundler, Bundler } from "../erc4337/bundler/service.ts";
 import { type EntryPoint, handleOps, type Version } from "../erc4337/EntryPoint.ts";
@@ -42,6 +43,7 @@ import { chainOf, register } from "../internal/chain.ts";
 import { chainId as nodeChainId } from "../internal/chainId.ts";
 import * as Bytes from "../crypto/bytes.ts";
 import type { _ } from "../internal/names.ts";
+import { passedOn } from "../internal/rejection.ts";
 import * as Address from "../primitives/Address.ts";
 import * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
@@ -84,20 +86,11 @@ interface Known extends Kept {
   transaction?: Hash.Hash;
 }
 
-const isSome = <A>(all: ReadonlyArray<A>): all is readonly [A, ...ReadonlyArray<A>] =>
-  all.length > 0;
-
 const refusal = (code: number, message: string, data?: Hex.Hex): MockProvider.Failure => ({
   code,
   message,
   ...(data !== undefined && { data }),
 });
-
-/** What the node or the encoding of an operation failed with, as the bundler's own failure. */
-const passedOn = (error: Transport.Error | AbiError): MockProvider.Failure =>
-  error._tag === "RpcError"
-    ? { code: error.code, message: error.message, data: error.data }
-    : refusal(-32603, error.message);
 
 /** The two forms of an operation: 0.6 has one of its own. */
 const isV06 = (wire: Wire.Any): wire is Wire.V06 => "initCode" in wire;
@@ -359,7 +352,7 @@ const make = Effect.fnUntraced(function* ({ manual = false }: Options) {
     const from = yield* bundler;
     let bundled = waiting;
     waiting = [];
-    while (isSome(bundled)) {
+    while (Arr.isReadonlyArrayNonEmpty(bundled)) {
       const refused = yield* refusedOf(bundled, from);
       if (refused?.index === undefined) break;
       bundled = bundled.filter((_, index) => index !== refused.index);
@@ -485,21 +478,19 @@ export const bundle: Effect.Effect<Hash.Hash, Transport.Error, Bundler> = Effect
   askBundler(ask(sendBundleNow())),
 );
 
-/** The contract that deploys others at the same address on every chain. Anvil starts with it. */
-const DEPLOYER = "0x4e59b44847b379578588920ca78fbf26c0b4956c" as Address.Address;
-
 /** What the authors of each entry point deployed it with. */
 const SALT: Record<Version, Hash.Hash> = {
-  "0.6": `0x${"00".repeat(32)}`,
+  "0.6": Hash.zero,
   "0.7": "0x90d8084deab30c2a37c45e8d47f49f2f7965183cb6990a98943ef94940681de3",
   "0.8": "0x0a59dbff790c23c976a548690c27297883cc66b4c67024f9117b0238995e35e9",
-  "0.9": `0x${"00".repeat(32)}`,
-} as Record<Version, Hash.Hash>;
+  "0.9": Hash.zero,
+};
 
 /**
  * Puts an entry point on a chain that has none, as a new anvil, and gives it where it came out:
- * at its usual address, with the init code its authors published. That code is not in this
- * package: it is in `@account-abstraction/contracts`, whose license is another one.
+ * at its usual address, with the init code its authors published, through the factory that anvil
+ * starts with. That code is not in this package: it is in `@account-abstraction/contracts`, whose
+ * license is another one.
  *
  * ```text
  * service   Transport

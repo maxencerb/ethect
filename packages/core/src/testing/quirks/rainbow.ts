@@ -16,7 +16,7 @@ import {
   refusal,
   refusedUpgrade,
   refusedWith,
-  sendCallsOf,
+  requestOf,
   unknownChain,
   type Wallet,
   without,
@@ -68,7 +68,7 @@ const handlers = (wallet: Wallet): ReadonlyArray<MockProvider.Handler> => {
     {
       method: "wallet_sendCalls",
       respond: (params) => {
-        const request = sendCallsOf(params);
+        const request = requestOf(params);
         const required = ["version", "chainId", "calls", "from"] as const;
         if (required.some((key) => !request[key]) || request["atomicRequired"] == null) {
           return refusal(-32602, "Invalid params");

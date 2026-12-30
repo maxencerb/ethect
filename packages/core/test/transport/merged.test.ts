@@ -389,6 +389,24 @@ describe("the cooldown of a member that failed", () => {
     }),
   );
 
+  it.effect.each([
+    ["a word", "soon" as "1 second"],
+    ["a number that is none", Number.NaN],
+  ] as const)("is the 30 seconds when it cannot be read: %s", ([, cooldown]) =>
+    Effect.gen(function* () {
+      const [a, b] = [node(1), node(2)];
+      yield* Effect.gen(function* () {
+        a.fails = down;
+        yield* Eth.blockNumber();
+        a.fails = undefined;
+        yield* TestClock.adjust("29 seconds");
+        assert.strictEqual(yield* Eth.blockNumber(), 2n);
+        yield* TestClock.adjust("1 seconds");
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(over(Transport.fallback([a.connector, b.connector], { cooldown })));
+    }),
+  );
+
   it.effect("is as long as `cooldown` says", () =>
     Effect.gen(function* () {
       const [a, b] = [node(1), node(2)];
@@ -1040,6 +1058,31 @@ describe("Transport.routed", () => {
       assert.notInclude(JSON.stringify(error), key);
     }),
   );
+});
+
+describe("a list with no member, as one read from a configuration may be", () => {
+  // `[]` as it is written does not compile here. What a program computes does.
+  const none: ReadonlyArray<Transport.Connector> = [];
+  const empty = [
+    ["fallback", Transport.fallback(none)],
+    ["weighted", Transport.weighted(none.map((connector) => [connector, 1] as const))],
+  ] as const;
+
+  for (const [kind, connector] of empty) {
+    it.effect(`${kind}: each request says so, and nothing was sent`, () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(Eth.blockNumber());
+        assert.deepStrictEqual(reasonOf(error), { _tag: "Unreachable", unsent: true });
+        assert.include(error.message, "no transport to ask");
+      }).pipe(askedOnce, Effect.provide(Transport.layer(chain(1).pipe(connector)))),
+    );
+
+    it.effect(`${kind}: as a member of another one, the next is asked`, () =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* Eth.blockNumber(), 1n);
+      }).pipe(over(Transport.fallback([connector, node(1).connector]))),
+    );
+  }
 });
 
 describe("a merged transport in another", () => {

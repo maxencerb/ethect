@@ -17,7 +17,7 @@ import * as Bytes from "../crypto/bytes.ts";
 import * as Message from "../crypto/Message.ts";
 import * as Signature from "../crypto/Signature.ts";
 import * as Account from "../crypto/signature/account.ts";
-import { word } from "../crypto/signature/account.ts";
+import { padded } from "../crypto/signature/account.ts";
 import { SafeError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hex from "../primitives/Hex.ts";
@@ -91,8 +91,8 @@ const YES = LEGACY.padEnd(66, "0");
 /** `isValidSignature(bytes, signature)` as the ABI encodes the call. */
 const question = (bytes: Hex.Hex, signature: Hex.Hex): Hex.Hex => {
   const shown = Account.tail(bytes);
-  const after = word((64 + shown.length / 2).toString(16));
-  return `${LEGACY}${word("40")}${after}${shown}${Account.tail(signature)}`;
+  const after = padded((64 + shown.length / 2).toString(16));
+  return `${LEGACY}${padded("40")}${after}${shown}${Account.tail(signature)}`;
 };
 
 /** Whether a contract says that a signature is its own, asked as the Safe that it owns asks it. */
@@ -141,13 +141,13 @@ export type Approval =
  * `offset`.
  */
 const placed = (approval: Approval, offset: number): readonly [fixed: string, end: string] => {
-  const owner = word(approval.owner.slice(2));
-  if ("approved" in approval) return [`${owner}${word("")}01`, ""];
+  const owner = padded(approval.owner.slice(2));
+  if ("approved" in approval) return [`${owner}${padded("")}01`, ""];
   const signature = approval.signature.slice(2);
   if (approval.contract !== true) return [signature, ""];
   return [
-    `${owner}${word(offset.toString(16))}00`,
-    `${word((signature.length / 2).toString(16))}${signature}`,
+    `${owner}${padded(offset.toString(16))}00`,
+    `${padded((signature.length / 2).toString(16))}${signature}`,
   ];
 };
 
@@ -220,7 +220,7 @@ export const unpack = (bytes: Hex.Hex, packed: Hex.Hex): ReadonlyArray<Safe.Conf
  * the chain says it.
  */
 export const read = (owner: Address.Address, signature: Hex.Hex): Safe.Confirmation | undefined => {
-  if (signature.slice(2, 66).toLowerCase() !== word(owner.slice(2))) {
+  if (signature.slice(2, 66).toLowerCase() !== padded(owner.slice(2))) {
     return signature.length === 132 ? { owner, signature } : { owner, signature, contract: true };
   }
   // it starts with the owner: `v` says whether its bytes follow, or an approval

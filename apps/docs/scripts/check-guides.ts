@@ -29,10 +29,10 @@
 
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { parts } from "../sidebar.mjs";
+import { contentDir, contentFiles, repoRoot, slugOf } from "./pages.ts";
 
 /** What a guide may have, at most. */
 const LIMITS = {
@@ -68,8 +68,6 @@ const LOOKUP = new Set([
   "rpc/guides/values",
 ]);
 
-const contentDir = fileURLToPath(new URL("../src/content/docs", import.meta.url));
-const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const args = process.argv.slice(2);
 const filters = args.filter((arg) => !arg.startsWith("--"));
 
@@ -316,13 +314,10 @@ function namesBroken(titles: ReadonlyMap<string, string>): string[] {
 
 // ── running it ───────────────────────────────────────────────────────────────
 
-const files = (await readdir(contentDir, { recursive: true }))
-  .filter((file) => file.endsWith(".mdx"))
-  .map((file) => relative(contentDir, join(contentDir, file)))
-  .sort();
 const pages = new Map<string, string>();
-for (const file of files)
-  pages.set(file.replace(/(\/index)?\.mdx$/, ""), await readFile(join(contentDir, file), "utf8"));
+for (const file of await contentFiles())
+  // the home page has no path, and what is wrong in it is said of its file
+  pages.set(slugOf(file) || "index", await readFile(join(contentDir, file), "utf8"));
 
 /** The READMEs of the repository, of its packages and of its examples, and what an agent reads. */
 const readmes = async () => {

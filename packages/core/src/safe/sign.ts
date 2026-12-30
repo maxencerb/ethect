@@ -14,7 +14,7 @@
  */
 import { Effect } from "effect";
 import { saysHowToDeploy } from "../crypto/signature/erc6492.ts";
-import { isDelegated } from "../delegation/code.ts";
+import { isContract } from "../delegation/code.ts";
 import { ask } from "../internal/ask.ts";
 import { SafeError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
@@ -69,7 +69,7 @@ export const signedBy: (
   Transport.Transport
 > = Effect.fnUntraced(function* (signer, owner, version, { data, bytes }) {
   const code = yield* ask(getCode(owner, "latest"));
-  const contract = code !== "0x" && !isDelegated(code);
+  const contract = isContract(code);
   const because = (message: string) => new SafeError({ reason: { _tag: "Contract" }, message });
   const onChain = () =>
     because(

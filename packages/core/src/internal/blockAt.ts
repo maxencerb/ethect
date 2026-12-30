@@ -2,12 +2,11 @@
 import { Effect, Schema } from "effect";
 import * as Hash from "../primitives/Hash.ts";
 import * as Quantity from "../primitives/Quantity.ts";
-import * as Method from "../rpc/Method.ts";
 import { blockNumber } from "../rpc/namespaces/eth/client.ts";
-import * as BlockId from "../rpc/shapes/BlockId.ts";
+import type * as BlockId from "../rpc/shapes/BlockId.ts";
 import type { Error, Transport } from "../transport/service.ts";
 import { ask } from "./ask.ts";
-import type { _ } from "./names.ts";
+import { headerByHash, headerByNumber } from "./headers.ts";
 import { noBlock } from "./noBlock.ts";
 import { nullish } from "./schema.ts";
 
@@ -17,26 +16,16 @@ import { nullish } from "./schema.ts";
  * runs Glamsterdam. The fields are those of `Block.headerSchema`; the rest of the block is left
  * unread.
  */
-const header = Schema.NullOr(
-  Schema.Struct({
-    hash: Schema.NullOr(Hash.schema),
-    number: Schema.NullOr(Quantity.schema),
-    gasLimit: Quantity.schema,
-    timestamp: Quantity.schema,
-    baseFeePerGas: nullish(Quantity.schema),
-    blockAccessListHash: nullish(Hash.schema),
-  }),
-);
-const headerByHash = Method.make<[blockHash: _, full: _]>()(
-  "eth_getBlockByHash",
-  [Hash.schema, Schema.Literal(false)],
-  header,
-);
-export const headerByNumber = Method.make<[block: _, full: _]>()(
-  "eth_getBlockByNumber",
-  [BlockId.numberOrTagSchema, Schema.Literal(false)],
-  header,
-);
+const header = Schema.Struct({
+  hash: Schema.NullOr(Hash.schema),
+  number: Schema.NullOr(Quantity.schema),
+  gasLimit: Quantity.schema,
+  timestamp: Quantity.schema,
+  baseFeePerGas: nullish(Quantity.schema),
+  blockAccessListHash: nullish(Hash.schema),
+});
+const byHash = headerByHash(header);
+export const byNumber = headerByNumber(header);
 
 /**
  * The block a read is at: `eth_getBlockByNumber`, or `eth_getBlockByHash` for one named by its
@@ -45,10 +34,10 @@ export const headerByNumber = Method.make<[block: _, full: _]>()(
 export const blockAt = (block: BlockId.BlockId) =>
   ask(
     typeof block !== "object"
-      ? headerByNumber(block, false)
+      ? byNumber(block, false)
       : "blockHash" in block
-        ? headerByHash(block.blockHash, false)
-        : headerByNumber(block.blockNumber, false),
+        ? byHash(block.blockHash, false)
+        : byNumber(block.blockNumber, false),
   ).pipe(
     Effect.flatMap((found) =>
       found === null ? Effect.fail(noBlock(block)) : Effect.succeed(found),

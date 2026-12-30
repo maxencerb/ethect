@@ -1108,7 +1108,8 @@ export interface Unsigned extends Fees, Gas {
 export interface UserOperation extends Unsigned {
   readonly signature: Hex;
 }
-export interface PrepareOptions {
+export interface PrepareOptions extends Maxima {
+  readonly limit?: "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send" | undefined;
   readonly nonceKey?: bigint;
   readonly fees?: Fees;
   readonly gas?: Partial<Gas>;
@@ -7784,10 +7785,14 @@ export interface Fields {
   readonly maxFeePerBlobGas?: bigint | undefined;
   readonly type?: "legacy" | "eip2930" | "eip1559" | "eip4844" | "eip7702" | (string & {}) | undefined;
 }
-export interface EstimateOptions {
+export interface Maxima {
+  readonly maxGasPrice?: bigint;
+  readonly maxFee?: bigint;
+}
+export interface EstimateOptions extends Maxima {
   readonly from?: Address | undefined;
   readonly fields?: Fields | ReadonlyArray<Fields>;
-  readonly limit?: bigint;
+  readonly limit?: "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send" | undefined;
 }
 export interface EstimatedFields extends Fields {
   readonly gas: bigint;
@@ -7812,12 +7817,12 @@ export interface OnSigned<E = never, R = never> {
     readonly kind: "send" | "raise" | "cancel";
   }) => Effect.Effect<unknown, E, R>;
 }
-export interface SubmitOptions {
+export interface SubmitOptions extends Maxima {
   readonly from?: Address;
   readonly id?: string;
   readonly capabilities?: Asked;
   readonly fields?: Fields | ReadonlyArray<Fields>;
-  readonly limit?: bigint;
+  readonly limit?: "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send" | undefined;
   readonly timeout?: Duration.Input;
 }
 export interface SubmitCallsOptions extends SubmitOptions, Pick<PlanOptions, "batch"> {}
@@ -7827,8 +7832,8 @@ export interface WaitOptions<Errors extends Constructors = readonly [], Calls ex
   readonly errors?: Errors;
   readonly timeout?: Duration.Input;
 }
-export interface ReplaceOptions {
-  readonly limit?: bigint;
+export interface ReplaceOptions extends Maxima {
+  readonly limit?: "It is `maxGasPrice`, for a unit of gas. `maxFee` is for the whole send" | undefined;
   readonly fees?: Pick<Fields, "maxFeePerGas" | "maxPriorityFeePerGas" | "gasPrice">;
   readonly timeout?: Duration.Input;
 }
@@ -7875,7 +7880,9 @@ export interface Misplaced {
   readonly batch?: "Give it in the options: { batch }" | undefined;
   readonly confirmations?: "Give it in the options: { confirmations }" | undefined;
   readonly timeout?: "Give it in the options: { timeout }" | undefined;
-  readonly limit?: "Give it in the options: { limit }" | undefined;
+  readonly maxGasPrice?: "Give it in the options: { maxGasPrice }" | undefined;
+  readonly maxFee?: "Give it in the options: { maxFee }" | undefined;
+  readonly limit?: "Give `maxGasPrice` in the options: { maxGasPrice }" | undefined;
   readonly sync?: "Give it in the options: { sync }" | undefined;
   readonly capabilities?: "Give it in the options: { capabilities }" | undefined;
   readonly onSigned?: "Give it in the options: { onSigned }" | undefined;
@@ -8152,7 +8159,7 @@ export interface Preview<C extends ReadonlyArray<unknown>, Metadata extends bool
   readonly approvals: ReadonlyArray<Metadata extends true ? Approval.Described : Approval>;
   readonly unread: ReadonlyArray<Unread>;
 }
-export { TxDropped as Dropped, TxLost as Lost, TxNoContract as NoContract, Once, TxOnceError as OnceError, Options, TxPartial as Partial, type Receipt, TxUnexplained as Unexplained, TxUnsupported as Unsupported, batch, cancel, capabilities, confirmations, delegate, estimate, fields, forget, from, fromJson, fromSigned, id, isOutcome, isUnsent, limit, plan, preconfirmed, prepare, preview, receipt, send, sendOnce, simulate, simulateBlocks, speedUp, submit, sync, timeout, toJson, value, wait };
+export { TxDropped as Dropped, TxLost as Lost, TxNoContract as NoContract, Once, TxOnceError as OnceError, Options, TxPartial as Partial, type Receipt, TxUnexplained as Unexplained, TxUnsupported as Unsupported, batch, cancel, capabilities, confirmations, delegate, estimate, fields, forget, from, fromJson, fromSigned, id, isOutcome, isUnsent, maxFee, maxGasPrice, plan, preconfirmed, prepare, preview, receipt, send, sendOnce, simulate, simulateBlocks, speedUp, submit, sync, timeout, toJson, value, wait };
 
 // @ethect/core/Connection
 export type State = Disconnected | Connecting | Reconnecting | Connected;
@@ -10802,9 +10809,13 @@ export declare class SignerError extends SignerError_base<{
   } | {
     readonly _tag: "FeeTooLow";
   } | {
+    readonly _tag: "GasPriceTooHigh";
+    readonly gasPrice: bigint;
+    readonly maxGasPrice: bigint;
+  } | {
     readonly _tag: "FeeTooHigh";
     readonly fee: bigint;
-    readonly limit: bigint;
+    readonly maxFee: bigint;
   } | {
     readonly _tag: "GasTooLow";
   } | {
@@ -10912,7 +10923,7 @@ declare const Sender_base: Context.ServiceClass<Sender, "@ethect/core/Signer/Sen
   readonly accounts: Effect.Effect<ReadonlyArray<Address>, SignerError>;
   readonly capabilities: (account: Address, chainId: number) => Effect.Effect<Capabilities, SignerError>;
   readonly signsHere?: (account: Address) => Effect.Effect<boolean, SignerError>;
-  readonly picksFees?: (account: Address) => Effect.Effect<boolean, SignerError>;
+  readonly capsFees?: (account: Address) => Effect.Effect<boolean, SignerError>;
   readonly delegates?: (account: Address) => Effect.Effect<boolean, SignerError>;
   readonly submit: (request: {
     readonly calls: ReadonlyArray<Encoded>;
@@ -10922,7 +10933,8 @@ declare const Sender_base: Context.ServiceClass<Sender, "@ethect/core/Signer/Sen
     readonly id?: string;
     readonly capabilities?: Request;
     readonly fields?: Fields | ReadonlyArray<Fields>;
-    readonly limit?: bigint;
+    readonly maxGasPrice?: bigint;
+    readonly maxFee?: bigint;
     readonly delegate?: {
       readonly address: Address;
       readonly authorize: (nonce: number) => Effect.Effect<Authorization, SignerRejected | SignerError>;
@@ -10942,7 +10954,7 @@ declare const Sender_base: Context.ServiceClass<Sender, "@ethect/core/Signer/Sen
   }) => Effect.Effect<Hash | undefined, SignerRejected | TxUnsupported | SignerError | Error, Transport>;
   readonly status: (handle: Handle) => Effect.Effect<Handle.Status, SignerError, Transport>;
   readonly signTransaction: (account: Address, call: Encoded, fields: Fields,
-  limit?: bigint) => Effect.Effect<Signed, SignerRejected | TxUnsupported | SignerError | Error, Transport>;
+  maxima?: Maxima) => Effect.Effect<Signed, SignerRejected | TxUnsupported | SignerError | Error, Transport>;
 }>;
 export declare class Sender extends Sender_base {}
 declare const Authorizer_base: Context.ServiceClass<Authorizer, "@ethect/core/Signer/Authorizer", {
@@ -11438,7 +11450,8 @@ export declare const Options: Context.Reference<SendOptions>;
 export declare const confirmations: (depth: number | "safe" | "finalized") => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 export declare const sync: (within?: Duration.Input) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 export declare const timeout: (limit: Duration.Input) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-export declare const limit: (wei: bigint) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+export declare const maxFee: (wei: bigint) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+export declare const maxGasPrice: (wei: bigint) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 export declare const batch: (mode: "auto" | "atomic" | "never") => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 export declare const from: (account: Address) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 export declare const capabilities: (asked: Asked) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;

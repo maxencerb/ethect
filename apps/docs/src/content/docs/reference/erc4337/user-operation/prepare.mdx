@@ -193,6 +193,22 @@ with one key need two nonces: prepare the second once the first is in a block.
 
 The limits you give are used as they are. With every limit given, the bundler is not asked.
 
+### options.maxFee (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** that of [`Tx.maxFee`](/reference/tx/options/#maxfee) piped around it, else none
+
+The most that the operation takes in fees: all of its gas, that of a paymaster included, at its `maxFeePerGas`. The fee
+is lowered to it. When the base fee does not fit, the preparation fails, before the paymaster is asked if that can be
+known.
+
+### options.maxGasPrice (optional)
+
+- **Type:** `bigint`, in wei
+- **Default:** that of [`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice) piped around it, else none
+
+The most for a unit of gas: no `maxFeePerGas` is above it.
+
 ## Behavior
 
 - **Nobody signs here.** An operation that upgrades the account of a key has a stand-in for its
@@ -213,6 +229,7 @@ The limits you give are used as they are. With every limit given, the bundler is
 | [`Tx.Reverted`](/reference/tx/failures/) | `prepare` | a call reverts. `reason` is one of the errors your calls declare |
 | `Tx.Unsupported` | `prepare` | reason `Creation`: a call without a `to` |
 | `Signer.Error` | `prepare`, `send` | reason `ChainMismatch`: the node, the bundler or the operation is of another chain |
+| `Signer.Error` | `prepare` | reason `FeeTooHigh`, `GasPriceTooHigh`: the operation takes more than the `maxFee`, or gas costs more than the `maxGasPrice` |
 | `Signer.Rejected`, `Signer.Error` | `sign` | the owner did not sign |
 | `AbiError` | all | a call, or a value of the operation, does not encode. From `send`: `pending` holds no operation |
 | `RpcError`, `TransportError` | `prepare` | the node, the bundler or the paymaster did not answer |

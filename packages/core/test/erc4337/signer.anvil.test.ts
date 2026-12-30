@@ -59,21 +59,24 @@ const GET_NONCE = "0x35567e1a";
 const laneOf = ({ nonce }: { readonly nonce: string }) => BigInt(nonce) >> 64n;
 
 anvil("A smart account: what a program is given", (it) => {
-  it.effect("its receipt, which the node is asked for once: the signer reads it for the wait", () =>
+  it.effect("its receipt, asked for once with its block: the signer reads both for the wait", () =>
     Effect.gen(function* () {
       const { token } = yield* setup;
-      let reads = 0;
+      const asked: Array<string> = [];
       const counting = betweenNode((request) => (method, params) => {
-        if (method === "eth_getTransactionReceipt") reads++;
+        asked.push(method);
         return request(method, params);
       });
       yield* Effect.gen(function* () {
         const pending = yield* Tx.submit(giving(token, yield* funded));
         yield* mined(yield* TestBundler.bundle);
-        const before = reads;
+        const before = asked.length;
         const [receipt] = yield* Tx.wait(pending);
         assert.strictEqual(receipt!.status, "success");
-        assert.strictEqual(reads - before, 1);
+        assert.deepStrictEqual(asked.slice(before), [
+          "eth_getTransactionReceipt",
+          "eth_getBlockByNumber",
+        ]);
       }).pipe(Effect.provide(Mine()), counting);
     }).pipe(Effect.provide(Manual)),
   );
@@ -125,15 +128,15 @@ anvil("A smart account: what a program is given", (it) => {
           yield* Anvil.setNextBlockBaseFeePerGas(10n * gwei);
           yield* Anvil.mine(1);
           const send = Tx.send({ to: bob, data: "0x", value: 1n });
-          const error = yield* Effect.flip(send.pipe(Tx.limit(9n * gwei)));
+          const error = yield* Effect.flip(send.pipe(Tx.maxGasPrice(9n * gwei)));
           assert(error._tag === "SignerError");
           assert.deepStrictEqual(error.reason, {
-            _tag: "FeeTooHigh",
-            fee: 10n * gwei,
-            limit: 9n * gwei,
+            _tag: "GasPriceTooHigh",
+            gasPrice: 10n * gwei,
+            maxGasPrice: 9n * gwei,
           });
           assert.deepStrictEqual(operations, []);
-          yield* send.pipe(Tx.limit(12n * gwei));
+          yield* send.pipe(Tx.maxGasPrice(12n * gwei));
           assert.deepStrictEqual(
             operations.map(({ maxFeePerGas }) => BigInt(maxFeePerGas!)),
             [12n * gwei],

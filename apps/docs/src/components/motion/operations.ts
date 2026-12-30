@@ -1491,7 +1491,11 @@ export const operations = {
         },
         names: ["Mined", "Receipt"],
         steps: [
-          ["Node", "Return a receipt with a successful status.", "Successful receipt"],
+          [
+            "Node",
+            "Return a successful receipt. The chain has the block of the receipt.",
+            "Successful receipt",
+          ],
           [
             "Program",
             "Return `Option.some(receipt)` without watching new blocks.",

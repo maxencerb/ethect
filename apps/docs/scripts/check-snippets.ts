@@ -56,10 +56,9 @@ import { fileURLToPath } from "node:url";
 
 import { transfers } from "../src/components/landing/content.ts";
 import { runs } from "../src/components/landing/examples.ts";
+import { agents, contentDir, contentFiles, repoRoot } from "./pages.ts";
 
 const docsRoot = fileURLToPath(new URL("..", import.meta.url));
-const contentDir = join(docsRoot, "src/content/docs");
-const repoRoot = join(docsRoot, "../..");
 const filters = process.argv.slice(2);
 // The full gate owns `.snippets/` itself; a filtered run gets a private subdirectory, removed
 // again when it passes.
@@ -74,16 +73,6 @@ interface Snippet {
   checked: boolean;
   /** The extension of the module the fence is written as: `tsx` for a fence with JSX. */
   extension: "ts" | "tsx";
-}
-
-async function collectPages(dir: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await collectPages(full)));
-    else if (/\.mdx?$/.test(entry.name)) out.push(full);
-  }
-  return out.sort();
 }
 
 function extractSnippets(page: string, source: string): Snippet[] {
@@ -212,16 +201,13 @@ async function readmes(): Promise<Array<{ readme: string; file: string; code: st
   return out;
 }
 
-/** The `AGENTS.md` of each published package: read as a page, so each of its fences stands alone. */
-const agents = ["core", "ui", "walletconnect"].map((name) =>
-  join(repoRoot, "packages", name, "AGENTS.md"),
-);
-
 /** `guides/errors.mdx` for a page of the site, `packages/core/AGENTS.md` for a file of a package. */
 const nameOf = (page: string) =>
   relative(page.startsWith(contentDir) ? contentDir : repoRoot, page);
 
-const pages = [...(await collectPages(contentDir)), ...agents].filter(
+// an `AGENTS.md` is read as a page, so each of its fences stands alone
+const files = [...(await contentFiles()).map((file) => join(contentDir, file)), ...agents];
+const pages = files.filter(
   (page) => filters.length === 0 || filters.some((f) => nameOf(page).includes(f)),
 );
 if (pages.length === 0) {

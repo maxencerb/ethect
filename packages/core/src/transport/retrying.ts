@@ -35,13 +35,15 @@
  * given is in the pool: nobody else is asked.
  */
 import { Duration, Effect, Option } from "effect";
+import { TransportError } from "../errors/TransportError.ts";
 import { isTaken, isUntaken } from "./failures.ts";
 import { isOfFilter, madeBy, notFound } from "./filters.ts";
 import { hereOf } from "./here.ts";
 import type { Strategy } from "./merged.ts";
-import { isForAny, isOfNoChain } from "./methods.ts";
+import { isForAny, isOfNoChain, isSigned } from "./methods.ts";
 import { isAway, isMismatch } from "./mismatch.ts";
 import { isNodeFailure } from "./nodeFailure.ts";
+import { asDuration } from "../internal/duration.ts";
 import * as Now from "../internal/now.ts";
 import { unserved } from "../internal/unserved.ts";
 import { isRefusal, isUnknown } from "../signer/refusals.ts";
@@ -51,14 +53,15 @@ import type { Member, Request, Retrying } from "./Transport.ts";
 // Declared in the file of their module, `Transport`.
 export type { Retrying } from "./Transport.ts";
 
-/** The methods that hand over something signed, which is paid for once it is taken. */
-const sends: ReadonlySet<string> = new Set([
-  "eth_sendRawTransaction",
-  "eth_sendRawTransactionSync",
-  "eth_sendUserOperation",
-]);
-
 const defaultCooldown = Duration.seconds(30);
+
+/** What each request over a list with no member fails with, as one read from a configuration may be. */
+const nobody = () =>
+  new TransportError({
+    reason: { _tag: "Unreachable", unsent: true },
+    message:
+      "There is no transport to ask: Transport.fallback or Transport.weighted was given an empty list",
+  });
 
 /**
  * A strategy that asks `first(ready)` first, `ready` being the members that are not cooling
@@ -69,10 +72,7 @@ export const retrying = (
   first: (ready: ReadonlyArray<Member>) => Effect.Effect<Member>,
 ): Strategy => {
   const cooldown = Duration.toMillis(
-    Option.getOrElse(
-      Duration.fromInput(options?.cooldown ?? defaultCooldown),
-      () => defaultCooldown,
-    ),
+    Option.getOrElse(asDuration(options?.cooldown ?? defaultCooldown), () => defaultCooldown),
   );
   /**
    * Whether the next member is asked. A node on another chain is a mistake in the list, and no
@@ -84,6 +84,7 @@ export const retrying = (
       : (options?.while?.(error) ?? (isLost || isNodeFailure(error)));
 
   return (members) => {
+    if (members.length === 0) return () => Effect.fail(nobody());
     /** Until when each member that failed cools down, on a clock that nobody sets. */
     const until = new Map<number, number>();
     const cools = (member: Member, now: number) => {
@@ -108,7 +109,7 @@ export const retrying = (
         given: boolean,
       ): Effect.Effect<unknown, Error> => {
         // It may have what was signed. Words that nobody knows may be a refusal: they say less.
-        const isSend = sends.has(request.method);
+        const isSend = isSigned(request.method);
         const isLost = given && isSend && !isMismatch(error) && !isRefusal(error, request.method);
         const silent = isLost || (!isSend && error.reason._tag === "Timeout") ? error : undefined;
         const last = isLost && !isUnknown(error) ? error : (kept ?? silent);

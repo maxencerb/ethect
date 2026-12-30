@@ -160,7 +160,7 @@ anvil("Tx.prepare: a transaction that another process signs", (it) => {
         const ruled = yield* rule(Tx.prepare(pay)).pipe(Effect.provide(Alice));
         assert.strictEqual(ruled.maxFeePerGas, 3n * base);
         const held = yield* Tx.prepare(pay, { from }).pipe(
-          Tx.limit(base + 5n),
+          Tx.maxGasPrice(base + 5n),
           Tx.fields({ gas: 40_000n }),
         );
         assert.deepInclude(held, { maxFeePerGas: base + 5n, gas: 40_000n });

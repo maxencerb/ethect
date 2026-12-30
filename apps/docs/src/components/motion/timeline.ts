@@ -1,4 +1,6 @@
 // What the scenes draw with. They are here because each page with a scene has this file already.
+/** A part of a move, from 0 before it starts to 1 once it has ended. */
+export const clamp = (part: number) => Math.max(0, Math.min(1, part));
 export const ease = (step: number) => step * step * (3 - 2 * step);
 export const arc = (step: number) => Math.sin(Math.PI * step);
 

@@ -36,7 +36,7 @@ import type * as Receipt from "@ethect/core/rpc/Receipt";
 import * as Namespaces from "../protocol/namespaces.ts";
 import { quantity } from "../protocol/quantity.ts";
 import { codes, internal, refusal } from "./codes.ts";
-import { limitOf } from "./limit.ts";
+import { maximaOf } from "./maxima.ts";
 import { refusing } from "./refusals.ts";
 import { type Ask, type Batch, type Request, Wallet } from "./service.ts";
 import { inTurn } from "./turns.ts";
@@ -72,14 +72,14 @@ export const send = Effect.fnUntraced(function* (request: Request, ask: Calls) {
   const sender = yield* Sender;
   const { atomicRequired, calls, capabilities, from, id = `0x${randomHexUnsafe(32)}` } = ask;
   const { chainId, session } = request;
-  const limit = yield* limitOf(from);
+  const maxima = yield* maximaOf(from);
   const able = yield* Effect.catch(sender.capabilities(from, chainId), refusing);
   if ((yield* batchOf(request, id)) !== undefined) {
     return yield* refusal(codes.duplicateId, "The wallet has a batch of this id already");
   }
   const atomic = atomicRequired || calls.length === 1 || able.atomic !== "unsupported";
-  const asked = { calls, atomic, from, chainId, capabilities };
-  const sending = sender.submit(limit === undefined ? asked : { ...asked, limit }).pipe(
+  const asked = { calls, atomic, from, chainId, capabilities, ...maxima };
+  const sending = sender.submit(asked).pipe(
     Effect.map((pending): Batch => ({ id, chainId, atomic, whole: true, pending })),
     Effect.catchTag("TxPartial", ({ sent }) =>
       Effect.succeed<Batch>({ id, chainId, atomic: false, whole: false, pending: sent }),

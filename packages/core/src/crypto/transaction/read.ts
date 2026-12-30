@@ -39,7 +39,7 @@ export const uint64 = unsigned(8);
 const uint8 = unsigned(1);
 
 /** What is held as a `number`: the nonce and the chain id of the transaction. */
-export const count: Reader<number> = (name, item) =>
+const count: Reader<number> = (name, item) =>
   Result.flatMap(uint(name, item), (value) =>
     value > BigInt(Number.MAX_SAFE_INTEGER)
       ? unreadable(`${name} is ${value}, more than a number holds exactly`)
@@ -75,7 +75,7 @@ const scalar: Reader<Hex.Hex> = (name, item) =>
   Result.map(uint(name, item), (value): Hex.Hex => `0x${value.toString(16)}`);
 
 /** A list, each of its entries read by `read`. It stops at the first failure. */
-export const list =
+const list =
   <A>(read: Reader<A>): Reader<ReadonlyArray<A>> =>
   (name, item) => {
     if (item instanceof Uint8Array) return unreadable(`${name} is not a list`);

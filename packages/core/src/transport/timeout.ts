@@ -6,6 +6,7 @@
  */
 import { Context, Duration, Effect, Option } from "effect";
 import { TransportError } from "../errors/TransportError.ts";
+import { asDuration } from "../internal/duration.ts";
 import * as Now from "../internal/now.ts";
 import type { Error } from "./service.ts";
 import type { Through } from "./through.ts";
@@ -59,7 +60,7 @@ export const within = <A>(
   Effect.contextWith((context: Context.Context<never>) => {
     // without the default of the reference: only what a program said comes before the node's own
     const input = Context.getOrUndefined(context, Timeout) ?? timeout;
-    const allowed = Option.getOrElse(Duration.fromInput(input), () => standard);
+    const allowed = Option.getOrElse(asDuration(input), () => standard);
     if (!Duration.isFinite(allowed)) return answer;
     const inTime = (duration: Duration.Duration) =>
       Effect.timeoutOrElse(answer, {

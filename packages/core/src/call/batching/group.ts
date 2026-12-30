@@ -15,7 +15,6 @@
 import { Effect } from "effect";
 import type * as Address from "../../primitives/Address.ts";
 import type * as BlockId from "../../rpc/shapes/BlockId.ts";
-import type * as Transport from "../../transport/service.ts";
 import type { Request } from "../Reader.ts";
 import type { Node } from "../stateReads.ts";
 import { aggregateOf, refusalAt } from "./aggregate.ts";
@@ -24,10 +23,8 @@ import type { Id } from "./known.ts";
 import type { Memory } from "./memory.ts";
 import * as Multicall3 from "./multicall3.ts";
 import { onceOf } from "./once.ts";
-import type { Outcome } from "./outcome.ts";
+import type { Outcomes } from "./outcome.ts";
 import { pieceOf, pinned } from "./piece.ts";
-
-type Outcomes = Effect.Effect<ReadonlyArray<Outcome>, never, Transport.Transport>;
 
 /** Answers requests that are all at one block: an outcome for each, in order. */
 export type Group = (requests: ReadonlyArray<Request>) => Outcomes;

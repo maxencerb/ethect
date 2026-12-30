@@ -3,12 +3,13 @@ import { Effect, Fiber, Layer, Struct } from "effect";
 import { TestClock } from "effect/testing";
 import { parseTransaction } from "viem";
 import * as Mark from "../../src/internal/mark.ts";
-import { type Hex, Signer, Transport, Tx } from "../../src/index.ts";
+import { type Hex, Signer, Tx } from "../../src/index.ts";
 import { TestSigner } from "../../src/testing.ts";
 import { simple7702 } from "../fixtures/delegates.ts";
 import * as Ledger from "../signer/local/ledger.ts";
 import { Alice, alice, bob, carol, keyOf, pay } from "../signer/local/kit.ts";
 import { scripted } from "./kit.ts";
+import { market, unlocked } from "./market.ts";
 import { table } from "./table.ts";
 
 // The most that is paid for a unit of gas. Everything here is read in what the node was sent.
@@ -16,37 +17,20 @@ import { table } from "./table.ts";
 const gwei = 10n ** 9n;
 const payment = pay(bob.address, 7n);
 
-/** A node whose base fee is 10 gwei, and which suggests a tip. */
-const market = (tip = gwei) => {
-  const node = Ledger.make();
-  node.state.base = 10n * gwei;
-  const asked: Array<string> = [];
-  const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
-      Effect.updateService(Transport.Transport, (transport) => ({
-        ...transport,
-        request: (method, params) => {
-          asked.push(method);
-          return method === "eth_maxPriorityFeePerGas"
-            ? Effect.succeed(`0x${tip.toString(16)}`)
-            : transport.request(method, params);
-        },
-      })),
-      node.provide,
-    );
-  return { ...node, asked, provide };
-};
-
-/** Fails when it is no `FeeTooHigh`, with both numbers in what it says. */
-const tooHigh = (error: unknown, fee: bigint, limit: bigint) => {
+/** Fails when it is no `GasPriceTooHigh`, with both numbers in what it says. */
+const tooHigh = (error: unknown, gasPrice: bigint, maxGasPrice: bigint) => {
   assert.instanceOf(error, Signer.Error);
-  assert.deepStrictEqual(error.reason, { _tag: "FeeTooHigh", fee, limit });
-  assert.include(error.message, `${Number(fee) / 1e9} gwei`);
-  assert.include(error.message, `${Number(limit) / 1e9} gwei`);
+  assert.deepStrictEqual(error.reason, {
+    _tag: "GasPriceTooHigh",
+    gasPrice,
+    maxGasPrice,
+  });
+  assert.include(error.message, `${Number(gasPrice) / 1e9} gwei`);
+  assert.include(error.message, `${Number(maxGasPrice) / 1e9} gwei`);
   assert.isTrue(Tx.isUnsent(error));
 };
 
-describe("Tx.send with a limit on the fee", { concurrent: true }, () => {
+describe("Tx.send with a `maxGasPrice`", { concurrent: true }, () => {
   it.effect.each([
     ["none", undefined, {}, [21n, 1n]],
     ["one that is not reached", 21n, {}, [21n, 1n]],
@@ -58,7 +42,7 @@ describe("Tx.send with a limit on the fee", { concurrent: true }, () => {
   ] as const)("%s: the fees are those", ([, limit, fields, [cap, tip]]) => {
     const node = market();
     return Effect.gen(function* () {
-      yield* Tx.submit(payment, { fields, ...(limit && { limit: limit * gwei }) });
+      yield* Tx.submit(payment, { fields, ...(limit && { maxGasPrice: limit * gwei }) });
       const [sent] = node.taken;
       assert.deepStrictEqual([sent!.cap, sent!.tip], [cap * gwei, tip * gwei]);
     }).pipe(Effect.provide(Alice), node.provide);
@@ -67,7 +51,7 @@ describe("Tx.send with a limit on the fee", { concurrent: true }, () => {
   it.effect("a suggested tip above it: the tip is no more than the cap", () => {
     const node = market(30n * gwei);
     return Effect.gen(function* () {
-      yield* Tx.submit(payment, { limit: 15n * gwei });
+      yield* Tx.submit(payment, { maxGasPrice: 15n * gwei });
       assert.deepStrictEqual([node.taken[0]!.cap, node.taken[0]!.tip], [15n * gwei, 15n * gwei]);
     }).pipe(Effect.provide(Alice), node.provide);
   });
@@ -84,7 +68,7 @@ describe("Tx.send with a limit on the fee", { concurrent: true }, () => {
     return Effect.gen(function* () {
       const saved: Array<Signer.Signed> = [];
       const onSigned = (signed: Signer.Signed) => Effect.sync(() => saved.push(signed));
-      const error = yield* Effect.flip(Tx.send(payment, { fields, limit, onSigned }));
+      const error = yield* Effect.flip(Tx.send(payment, { fields, maxGasPrice: limit, onSigned }));
       tooHigh(error, fee, limit);
       assert.deepStrictEqual([saved.length, node.sent.length], [0, 0]);
       // no nonce is lost
@@ -98,7 +82,7 @@ describe("Tx.send with a limit on the fee", { concurrent: true }, () => {
     return Effect.gen(function* () {
       const fields = [{}, { maxFeePerGas: 16n * gwei }];
       const calls = [payment, payment];
-      const error = yield* Effect.flip(Tx.send(calls, { fields, limit: 15n * gwei }));
+      const error = yield* Effect.flip(Tx.send(calls, { fields, maxGasPrice: 15n * gwei }));
       tooHigh(error, 16n * gwei, 15n * gwei);
       assert.notInclude(node.asked, "eth_getBlockByNumber");
       assert.deepStrictEqual(node.sent, []);
@@ -112,7 +96,7 @@ describe("Tx.send with a limit on the fee", { concurrent: true }, () => {
     return Effect.gen(function* () {
       const refused = yield* Tx.submit(payment).pipe(
         Effect.provideService(Ledger.OwnFate, fate),
-        Tx.limit(15n * gwei),
+        Tx.maxGasPrice(15n * gwei),
         Effect.exit,
         Effect.forkChild,
       );
@@ -127,7 +111,7 @@ describe("Tx.send with a limit on the fee", { concurrent: true }, () => {
   });
 });
 
-describe("Tx.limit", { concurrent: true }, () => {
+describe("Tx.maxGasPrice", { concurrent: true }, () => {
   it.effect("holds for every send, speed-up, estimate and signature inside", () => {
     const node = market();
     const limit = 15n * gwei;
@@ -140,7 +124,7 @@ describe("Tx.limit", { concurrent: true }, () => {
       const both = yield* delegates.pipe(Tx.delegate(simple7702.address));
       assert.strictEqual(parseTransaction(both.raw).maxFeePerGas, limit);
 
-      const first = yield* Tx.submit(payment, { limit: 13n * gwei });
+      const first = yield* Tx.submit(payment, { maxGasPrice: 13n * gwei });
       assert.strictEqual(node.taken[0]!.cap, 13n * gwei);
       const second = yield* Tx.speedUp(first);
       assert.strictEqual(node.taken[1]!.cap, limit);
@@ -148,9 +132,9 @@ describe("Tx.limit", { concurrent: true }, () => {
       const error = yield* Effect.flip(Tx.cancel(second));
       assert(error._tag === "SignerError");
       assert.strictEqual(error.reason._tag, "ReplacementUnderpriced");
-      yield* Tx.cancel(second, { limit: 100n * gwei });
+      yield* Tx.cancel(second, { maxGasPrice: 100n * gwei });
       assert.strictEqual(node.taken.length, 3);
-    }).pipe(Tx.limit(limit), Effect.provide(Alice), node.provide);
+    }).pipe(Tx.maxGasPrice(limit), Effect.provide(Alice), node.provide);
   });
 
   it.effect.each([
@@ -166,12 +150,16 @@ describe("Tx.limit", { concurrent: true }, () => {
     return Effect.gen(function* () {
       const first = yield* Tx.submit(payment);
       const refusals = yield* Effect.all([
-        Effect.flip(Tx[verb](first, { fees, limit, onSigned })),
-        Effect.flip(Tx[verb](first, { fees, onSigned }).pipe(Tx.limit(limit))),
+        Effect.flip(Tx[verb](first, { fees, maxGasPrice: limit, onSigned })),
+        Effect.flip(Tx[verb](first, { fees, onSigned }).pipe(Tx.maxGasPrice(limit))),
       ]);
       for (const refusal of refusals) {
         assert.instanceOf(refusal, Signer.Error);
-        assert.deepStrictEqual(refusal.reason, { _tag: "FeeTooHigh", fee: 30n * gwei, limit });
+        assert.deepStrictEqual(refusal.reason, {
+          _tag: "GasPriceTooHigh",
+          gasPrice: 30n * gwei,
+          maxGasPrice: limit,
+        });
         assert.include(refusal.message, "Lower the fee");
         // the payment is still out
         assert.isFalse(Tx.isUnsent(refusal));
@@ -179,7 +167,7 @@ describe("Tx.limit", { concurrent: true }, () => {
       assert.deepStrictEqual([signed.length, node.taken.length], [0, 1]);
       // at the limit they are paid, as they are
       const own = { maxFeePerGas: limit, maxPriorityFeePerGas: 2n * gwei };
-      yield* Tx[verb](first, { fees: own, limit });
+      yield* Tx[verb](first, { fees: own, maxGasPrice: limit });
       assert.deepInclude(node.taken[1], { cap: limit, tip: 2n * gwei });
     }).pipe(Effect.provide(Alice), node.provide);
   });
@@ -194,7 +182,7 @@ describe("Tx.limit", { concurrent: true }, () => {
         Effect.flip(delegates.pipe(Tx.delegate(simple7702.address))),
       ]);
       for (const refusal of refusals) tooHigh(refusal, 10n * gwei, gwei);
-    }).pipe(Tx.limit(gwei), Effect.provide(Alice), node.provide);
+    }).pipe(Tx.maxGasPrice(gwei), Effect.provide(Alice), node.provide);
   });
 });
 
@@ -204,7 +192,7 @@ describe("a signer that does not pick its fees", { concurrent: true }, () => {
     Layer.merge(
       Layer.effect(Signer.Signer)(Signer.Signer),
       Layer.effect(Signer.Sender)(
-        Effect.map(Signer.Sender, (inner) => Struct.omit(inner, ["picksFees"])),
+        Effect.map(Signer.Sender, (inner) => Struct.omit(inner, ["capsFees"])),
       ),
     ).pipe(Layer.provide(signer));
 
@@ -223,11 +211,11 @@ describe("a signer that does not pick its fees", { concurrent: true }, () => {
       for (const error of refusals) {
         assert(error._tag === "TxUnsupported");
         assert.strictEqual(error.reason._tag, "Signing");
-        assert.include(error.message, "`limit`");
+        assert.include(error.message, "`maxGasPrice`");
       }
       assert.deepStrictEqual(wallet.asked, { capabilities: [], submits: [] });
       assert.strictEqual(rows.size, 0);
-    }).pipe(Tx.limit(15n * gwei), wallet.provide, Effect.provide(Table), node.provide);
+    }).pipe(Tx.maxGasPrice(15n * gwei), wallet.provide, Effect.provide(Table), node.provide);
   });
 
   it.effect("beside one that does: each account is asked for itself", () => {
@@ -235,19 +223,21 @@ describe("a signer that does not pick its fees", { concurrent: true }, () => {
     const other = silent(TestSigner.layer({ accounts: [carol.address] }));
     return Effect.gen(function* () {
       const limit = 15n * gwei;
-      yield* Tx.submit(payment, { limit, from: alice.address });
+      yield* Tx.submit(payment, { maxGasPrice: limit, from: alice.address });
       assert.strictEqual(node.taken[0]!.cap, limit);
-      const signed = yield* Signer.signTransaction(payment).pipe(Tx.limit(limit));
+      const signed = yield* Signer.signTransaction(payment).pipe(Tx.maxGasPrice(limit));
       assert.strictEqual(parseTransaction(signed.raw).maxFeePerGas, limit);
-      const error = yield* Effect.flip(Tx.submit(payment, { limit, from: carol.address }));
+      const error = yield* Effect.flip(
+        Tx.submit(payment, { maxGasPrice: limit, from: carol.address }),
+      );
       assert.strictEqual(error._tag, "TxUnsupported");
     }).pipe(Effect.provide(Signer.all([Alice, other])), node.provide);
   });
 
-  it.effect("made of one that does, and that leaves `picksFees` out", () => {
+  it.effect("made of one that does, and that leaves `capsFees` out", () => {
     const node = market();
     return Effect.gen(function* () {
-      const error = yield* Effect.flip(Tx.submit(payment, { limit: 15n * gwei }));
+      const error = yield* Effect.flip(Tx.submit(payment, { maxGasPrice: 15n * gwei }));
       assert.strictEqual(error._tag, "TxUnsupported");
       assert.deepStrictEqual(node.sent, []);
     }).pipe(Effect.provide(silent(Alice)), node.provide);
@@ -255,9 +245,11 @@ describe("a signer that does not pick its fees", { concurrent: true }, () => {
 });
 
 describe("Tx.sendOnce with a limit on the fee", { concurrent: true }, () => {
-  const once = (key: string, limit: bigint) =>
+  const once = (key: string, maxGasPrice: bigint) =>
     Effect.flatMap(
-      Effect.forkChild(Effect.result(Tx.sendOnce(payment, { key, limit, timeout: "1 minute" }))),
+      Effect.forkChild(
+        Effect.result(Tx.sendOnce(payment, { key, maxGasPrice, timeout: "1 minute" })),
+      ),
       (sending) => Effect.andThen(TestClock.adjust("1 minute"), Fiber.join(sending)),
     );
 
@@ -268,7 +260,7 @@ describe("Tx.sendOnce with a limit on the fee", { concurrent: true }, () => {
       const limit = 5n * gwei;
       const refused = yield* once("invoice-7", limit);
       assert(refused._tag === "Failure" && refused.failure._tag === "SignerError");
-      assert.strictEqual(refused.failure.reason._tag, "FeeTooHigh");
+      assert.strictEqual(refused.failure.reason._tag, "GasPriceTooHigh");
       assert.deepStrictEqual([rows.size, node.sent.length], [0, 0]);
       node.state.base = gwei;
       yield* once("invoice-7", limit);
@@ -305,12 +297,14 @@ describe("Tx.sendOnce with a limit on the fee", { concurrent: true }, () => {
       const refused = yield* once("invoice-7", 10n * gwei);
       assert(refused._tag === "Failure" && refused.failure._tag === "SignerError");
       const { reason } = refused.failure;
-      assert(reason._tag === "FeeTooHigh");
-      assert.isTrue(reason.fee > 10n * gwei && reason.fee < 10n * gwei + 2n ** 24n + 2n ** 16n);
+      assert(reason._tag === "GasPriceTooHigh");
+      assert.isTrue(
+        reason.gasPrice > 10n * gwei && reason.gasPrice < 10n * gwei + 2n ** 24n + 2n ** 16n,
+      );
       assert.deepStrictEqual([rows.size, node.sent.length], [0, 0]);
       // what it says is enough
-      yield* once("invoice-7", reason.fee);
-      assert.strictEqual(node.taken[0]!.cap, reason.fee);
+      yield* once("invoice-7", reason.gasPrice);
+      assert.strictEqual(node.taken[0]!.cap, reason.gasPrice);
     }).pipe(Effect.provide([Alice, Table]), node.provide);
   });
 });
@@ -320,26 +314,6 @@ describe("TestSigner, under a limit", { concurrent: true }, () => {
   // as a key: it says that it asks nobody, and takes several calls in one go
   const One = TestSigner.layer({ accounts: [alice.address], unattended: true });
   const Whole = TestSigner.layer({ accounts: [alice.address], atomic: "supported" });
-  /** A node that signs for the account, and what it was asked to send. */
-  const unlocked = () => {
-    const node = market();
-    const sent: Array<Record<string, unknown>> = [];
-    const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.updateService(Transport.Transport, (transport) => ({
-          ...transport,
-          request: (method, params) => {
-            if (method === "anvil_setCode") return Effect.succeed(null);
-            if (method === "eth_getCode") return Effect.succeed("0x");
-            if (method !== "eth_sendTransaction") return transport.request(method, params);
-            sent.push((params as [Record<string, unknown>])[0]);
-            return Effect.succeed(`0x${"11".repeat(32)}`);
-          },
-        })),
-        node.provide,
-      );
-    return { ...node, sent, provide };
-  };
   const quantity = (wei: bigint) => `0x${wei.toString(16)}`;
 
   it.effect.each([
@@ -354,7 +328,7 @@ describe("TestSigner, under a limit", { concurrent: true }, () => {
         [Whole, [payment, payment]],
       ] as const) {
         const node = unlocked();
-        yield* Tx.submit(calls, { fields, ...(limit && { limit }) }).pipe(
+        yield* Tx.submit(calls, { fields, ...(limit && { maxGasPrice: limit }) }).pipe(
           Effect.provide(Layer),
           node.provide,
         );
@@ -373,9 +347,9 @@ describe("TestSigner, under a limit", { concurrent: true }, () => {
     return Effect.gen(function* () {
       const own = [{}, { maxFeePerGas: 16n * gwei }];
       const refusals = [
-        [yield* Effect.flip(Tx.submit(payment, { limit: 5n * gwei })), 10n, 5n],
+        [yield* Effect.flip(Tx.submit(payment, { maxGasPrice: 5n * gwei })), 10n, 5n],
         [
-          yield* Effect.flip(Tx.send([payment, payment], { fields: own, limit: 15n * gwei })),
+          yield* Effect.flip(Tx.send([payment, payment], { fields: own, maxGasPrice: 15n * gwei })),
           16n,
           15n,
         ],
@@ -386,8 +360,8 @@ describe("TestSigner, under a limit", { concurrent: true }, () => {
   });
 });
 
-describe("what `FeeTooHigh` says", { concurrent: true }, () => {
-  const said = (base: bigint, limit: bigint, options: Partial<Tx.SendOnceOptions>) => {
+describe("what `GasPriceTooHigh` says", { concurrent: true }, () => {
+  const said = (base: bigint, maxGasPrice: bigint, options: Partial<Tx.SendOnceOptions>) => {
     const node = market(0n);
     node.state.base = base;
     const { Table } = table();
@@ -395,7 +369,7 @@ describe("what `FeeTooHigh` says", { concurrent: true }, () => {
     const sending =
       key === undefined ? Tx.send(payment, rest) : Tx.sendOnce(payment, { ...rest, key });
     return sending.pipe(
-      Tx.limit(limit),
+      Tx.maxGasPrice(maxGasPrice),
       Effect.flip,
       Effect.map(({ message }) => message),
       Effect.provide([Alice, Table]),
@@ -411,42 +385,42 @@ describe("what `FeeTooHigh` says", { concurrent: true }, () => {
       10n * gwei,
       5n * gwei,
       {},
-      "A unit of gas takes 10 gwei, and the limit is 5 gwei: nothing was signed. Send it later, or raise the limit",
+      "A unit of gas takes 10 gwei, and `maxGasPrice` is 5 gwei: nothing was signed. Send it later, or raise it",
     ],
     [
       "the program gave the fee",
       gwei,
       5n * gwei,
       { fields: { maxFeePerGas: 6n * gwei } },
-      "A unit of gas takes 6 gwei, and the limit is 5 gwei: nothing was signed. Lower the fee, or raise the limit",
+      "A unit of gas takes 6 gwei, and `maxGasPrice` is 5 gwei: nothing was signed. Lower the fee, or raise it",
     ],
     [
       "the digits of the key have no room, and later is no help",
       gwei / 1_000n,
       gwei / 100n,
       { key },
-      "A payment under a key takes a limit of 0.010425256 gwei or more now, and it is 0.01 gwei: nothing was signed. Raise the limit",
+      "A payment under a key takes a `maxGasPrice` of 0.010425256 gwei or more now, and it is 0.01 gwei: nothing was signed. Raise it",
     ],
     [
       "nor is it with a base fee above a limit that never has that room",
       gwei / 50n,
       gwei / 100n,
       { key },
-      "A payment under a key takes a limit of 0.027202472 gwei or more now, and it is 0.01 gwei: nothing was signed. Raise the limit",
+      "A payment under a key takes a `maxGasPrice` of 0.027202472 gwei or more now, and it is 0.01 gwei: nothing was signed. Raise it",
     ],
     [
       "a payment under a key, and the base fee alone is in the way",
       10n * gwei,
       5n * gwei,
       { key },
-      "A unit of gas takes 10.009645992 gwei, and the limit is 5 gwei: nothing was signed. Send it later, or raise the limit",
+      "A unit of gas takes 10.009645992 gwei, and `maxGasPrice` is 5 gwei: nothing was signed. Send it later, or raise it",
     ],
     [
       "tiny amounts are in wei",
       999_999n,
       7n,
       {},
-      "A unit of gas takes 999999 wei, and the limit is 7 wei: nothing was signed. Send it later, or raise the limit",
+      "A unit of gas takes 999999 wei, and `maxGasPrice` is 7 wei: nothing was signed. Send it later, or raise it",
     ],
   ] as const)("%s", ([, base, limit, options, message]) =>
     Effect.map(said(base, limit, options), (text) => assert.strictEqual(text, message)),
@@ -460,7 +434,7 @@ it.effect("a limit that is not reached changes no byte of what is sent", () =>
       const node = market();
       const raws: Array<Hex.Hex> = [];
       const onSigned = ({ raw }: Signer.Signed) => Effect.sync(() => raws.push(raw));
-      return Tx.submit(payment, { onSigned, ...(limit && { limit }) }).pipe(
+      return Tx.submit(payment, { onSigned, ...(limit && { maxGasPrice: limit }) }).pipe(
         Effect.provide(Alice),
         node.provide,
         Effect.as(raws),

@@ -14,6 +14,7 @@
 import * as Bytes from "../crypto/bytes.ts";
 import * as Hash from "../primitives/Hash.ts";
 import type * as Hex from "../primitives/Hex.ts";
+import { hashOf } from "./hash.ts";
 import type * as Safe from "./Safe.ts";
 
 /** Hashes values of up to 32 bytes, each as a word: a type's hash, then its fields. */
@@ -35,10 +36,9 @@ export const bytesOf = ({ address, chainId, version = "" }: Of, digest: Hash.Has
         `0x${chainId.toString(16)}`,
         address,
       );
-  const message = hashed("SafeMessage(bytes message)", Hash.keccak256(Bytes.fromDigits(digest, 2)));
+  const message = hashed("SafeMessage(bytes message)", hashOf(digest));
   return `0x1901${domain.slice(2)}${message.slice(2)}`;
 };
 
 /** The hash Safe{Wallet} knows a message by, and which its owners sign. */
-export const hash = (of: Of, digest: Hash.Hash): Hash.Hash =>
-  Hash.keccak256(Bytes.fromDigits(bytesOf(of, digest), 2));
+export const hash = (of: Of, digest: Hash.Hash): Hash.Hash => hashOf(bytesOf(of, digest));

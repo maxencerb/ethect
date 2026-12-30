@@ -23,8 +23,11 @@ import { Effect } from "effect";
 import * as Call from "../call/Call.ts";
 import { about } from "../contract/internal/error.ts";
 import { type Input, isCalls } from "../internal/calls.ts";
+import { Empties, type Taken } from "../internal/empties.ts";
 import { shared, miscounted } from "../internal/fields.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
+import { SignerError } from "../signer/errors.ts";
+import { ether } from "../signer/local/fees.ts";
 import { sender } from "../signer/local/sender.ts";
 import { Sender } from "../signer/service.ts";
 import type * as Transport from "../transport/service.ts";
@@ -122,6 +125,38 @@ const placed =
     });
   };
 
+/**
+ * What was paid for a signature that is in a block. Of an operation the entry point says it, in the
+ * event that has its hash: the receipt is that of the bundle, which others may share. Whoever writes
+ * another event with that hash can only make it more.
+ */
+const paidFor = (pending: Pending, receipts: ReadonlyArray<Receipt.Receipt>): bigint => {
+  if (pending._tag === "Handle") {
+    const said = receipts
+      .flatMap(({ logs }) => logs)
+      .filter(({ topics, data }) => topics[1] === pending.id && data.length === 258)
+      // the nonce, whether it succeeded, what it cost, and its gas
+      .map(({ data }) => BigInt(`0x${data.slice(130, 194)}`));
+    if (said.length > 0) return said.reduce((most, cost) => (cost > most ? cost : most));
+  }
+  return receipts.reduce(
+    (sum, { gasUsed, effectiveGasPrice, blobGasUsed, blobGasPrice }) =>
+      sum + gasUsed * (effectiveGasPrice ?? 0n) + (blobGasUsed ?? 0n) * (blobGasPrice ?? 0n),
+    0n,
+  );
+};
+
+/** The `FeeTooHigh` of what is left, as that of the whole send: with what was paid before it. */
+const altogether = (error: Failure<unknown>, paid: bigint, maxFee: bigint | undefined) => {
+  if (paid === 0n || maxFee === undefined) return error;
+  if (error._tag !== "SignerError" || error.reason._tag !== "FeeTooHigh") return error;
+  const fee = error.reason.fee + paid;
+  return new SignerError({
+    reason: { _tag: "FeeTooHigh", fee, maxFee },
+    message: `The fees take ${ether(fee)} or more, ${ether(paid)} of it for what was sent already, and \`maxFee\` is ${ether(maxFee)}: nothing more was signed. Send what is left later, or raise it`,
+  });
+};
+
 /** Has the wait of a send take the receipts that came as it was submitted. */
 const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions) =>
   Effect.suspend(() => {
@@ -129,27 +164,37 @@ const handing = <A, E, R>(sending: Effect.Effect<A, E, R>, { sync }: SendOptions
     return Effect.provideService(sending, Synced, { receipts: new Map(), first });
   });
 
-/** One signature, and its receipts. */
+/** One signature, and its receipts. What it paid is added to `paid`, which the next one has less. */
 const sign = Effect.fnUntraced(function* (
-  { confirmations, fields: set, onSigned, ...options }: Asked,
+  { confirmations, fields: set, onSigned, maxFee, ...options }: Asked,
   step: Step<unknown, unknown>,
   first: number,
+  at: At,
 ): Effect.fn.Return<ReadonlyArray<Receipt.Receipt>, Failure<unknown>, Needs> {
+  // an empty one of the signature before that came later would take what this one has
+  at.empties.isOver = true;
+  at.paid += at.empties.taken;
+  const empties: Taken = { taken: 0n, isOver: false };
+  at.empties = empties;
   const fields = fieldsOf(set, first, step);
   const submitted = submitting(step, {
     ...options,
     ...(fields && { fields }),
+    ...(maxFee !== undefined && { maxFee: maxFee - at.paid }),
     ...(onSigned && {
       onSigned: (signed, { call, kind }) => onSigned(signed, { call: first + call, kind }),
     }),
-  }) as Effect.Effect<Pending, Failure<unknown>, Needs>;
+  }).pipe(
+    Effect.provideService(Empties, empties),
+    Effect.mapError((error) => altogether(error as Failure<unknown>, at.paid, maxFee)),
+  ) as Effect.Effect<Pending, Failure<unknown>, Needs>;
   // the account delegates once: in the first transaction
   const pending = yield* first === 0
     ? submitted
     : Effect.provideService(submitted, Delegating, undefined);
   const depth = confirmations === undefined ? {} : { confirmations };
   // on the transport it was just submitted on: the chain is not compared again
-  return yield* settled(pending, { calls: step.calls }, depth).pipe(
+  const receipts = yield* settled(pending, { calls: step.calls }, depth).pipe(
     // it was sent, and nobody answers any more: not a failure that says nothing was
     Effect.mapError((error) =>
       error._tag === "RpcError" || error._tag === "TransportError" || error._tag === "SignerError"
@@ -157,6 +202,8 @@ const sign = Effect.fnUntraced(function* (
         : error,
     ),
   );
+  if (maxFee !== undefined) at.paid += paidFor(pending, receipts);
+  return receipts;
 }, handing);
 
 /** The reasons that mean "not together": each call may still go alone. */
@@ -180,6 +227,10 @@ const oneByOne = (step: Step<unknown, unknown>): ReadonlyArray<Step<unknown, unk
 interface At {
   step: Step<unknown, unknown> | undefined;
   first: number;
+  /** What was paid in fees for them, counted under a `maxFee` alone. */
+  paid: bigint;
+  /** What the empty transactions of the signature that goes now took. */
+  empties: Taken;
   readonly receipts: Array<Receipt.Receipt>;
 }
 
@@ -204,7 +255,7 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
     at.step = step;
     // The one rule: calls that cannot go together go one by one.
     const splits = (options.batch ?? "auto") === "auto" && step.calls.length > 1;
-    const signed = yield* sign(options, step, first).pipe(
+    const signed = yield* sign(options, step, first, at).pipe(
       Effect.catchIf(
         (error) => splits && error._tag === "TxUnsupported" && APART.has(error.reason._tag),
         (error) => Effect.succeed(error as TxUnsupported),
@@ -249,8 +300,8 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  *
  * It is `plan`, then `submit` and `wait` for each signature. Its options are its second argument, or
  * piped after it: `Tx.confirmations`, `Tx.batch`, `Tx.from`, `Tx.capabilities`, `Tx.fields`,
- * `Tx.limit`, `Tx.sync`, `Tx.timeout`. The argument wins. `onSigned` has each signed transaction before it
- * leaves, to save it: it is an argument alone.
+ * `Tx.maxFee`, `Tx.maxGasPrice`, `Tx.sync`, `Tx.timeout`. The argument wins. `onSigned` has each
+ * signed transaction before it leaves, to save it: it is an argument alone.
  *
  * A transaction the node or the wallet refuses is a `Signer.Error`, and its `reason` says why:
  * `InsufficientFunds`, `FeeTooLow`, `RequestPending`, … It is never the `RpcError` reason of
@@ -291,7 +342,13 @@ export const send: <
 ): Effect.fn.Return<any, unknown, Needs> {
   const options: Asked = merge(yield* Options, given);
   yield* checkedDepth(options.confirmations);
-  const at: At = { step: undefined, first: 0, receipts: [] };
+  const at: At = {
+    step: undefined,
+    first: 0,
+    paid: 0n,
+    empties: { taken: 0n, isOver: false },
+    receipts: [],
+  };
   const sending = limited(run(options, input, at), options.timeout, (reached) => {
     const { step, first, receipts } = at;
     const of = isCalls(input) ? input.length : 1;

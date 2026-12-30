@@ -16,24 +16,17 @@
  * and whoever posted it has to know, whatever is answered later: `onLost` is told each time.
  *
  * The API key goes to the service of Safe{Wallet} alone. It is in no failure, and neither is a header, a
- * secret URL, or a user and a password in a URL: `fetch` refuses those, and they are a header. No trace header is added: it would tell the service about the program, and a browser
- * refuses a request that has one.
+ * secret URL, or a user and a password in a URL: `fetch` refuses those, and they are a header. No trace
+ * header is added: it would tell the service about the program, and a browser refuses a request that has
+ * one.
  */
 import { DateTime, Duration, Effect, Option, Predicate, Record, Redacted, Schedule } from "effect";
 import type { CodecError } from "../../../errors/CodecError.ts";
 import { type Ask, requestOf, type Sent } from "../../../internal/client.ts";
 import { plainly } from "../../../internal/quoted.ts";
 import { SafeQueueError } from "../../../internal/safeError.ts";
-import {
-  asked,
-  attributesOf,
-  named,
-  reveal,
-  throughout,
-  without,
-  withoutCarried,
-  wrongWith,
-} from "../../../transport/url.ts";
+import { throughout, without, withoutCarried } from "../../../transport/cleaning.ts";
+import { asked, attributesOf, named, reveal, wrongWith } from "../../../transport/url.ts";
 import type { AtOptions } from "../../SafeQueue.ts";
 
 /** How long one request has, its body included. */

@@ -76,28 +76,35 @@ export const placed = (receipt: Receipt.Receipt): Effect.Effect<void, Error, Tra
 
 /**
  * The transactions whose receipts are of blocks that the chain has. The others are on their way: their
- * receipt is forgotten, and read again at the next head.
+ * receipt is forgotten, and read again at the next head. The block of a receipt that `isPlaced` is not
+ * asked for.
  */
 export const inBlocks: (
   txs: ReadonlyArray<Followed>,
   waited: number,
-) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(
-  function* (txs, waited) {
-    const numbers = new Set(txs.flatMap(({ receipt }) => receipt?.blockNumber ?? []));
-    const hashes = new Map<bigint, Hash.Hash | undefined>();
-    yield* Effect.forEach(
-      numbers,
-      (number) => Effect.map(hashAt(number), (hash) => hashes.set(number, hash)),
-      { ...AT_ONCE, discard: true },
-    );
-    const holds = ({ receipt }: Followed) =>
-      receipt === undefined || hashes.get(receipt.blockNumber) === receipt.blockHash;
-    if (txs.every(holds)) return txs;
-    return yield* Effect.forEach(txs, (tx) =>
-      holds(tx) ? Effect.succeed(tx) : misplaced(tx, tx.receipt!, waited),
-    );
-  },
-);
+  isPlaced?: (receipt: Receipt.Receipt) => boolean,
+) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(function* (
+  txs,
+  waited,
+  isPlaced = () => false,
+) {
+  const asked = txs.flatMap(({ receipt }) => (receipt && !isPlaced(receipt) ? receipt : []));
+  const numbers = new Set(asked.map(({ blockNumber }) => blockNumber));
+  const hashes = new Map<bigint, Hash.Hash | undefined>();
+  yield* Effect.forEach(
+    numbers,
+    (number) => Effect.map(hashAt(number), (hash) => hashes.set(number, hash)),
+    { ...AT_ONCE, discard: true },
+  );
+  const holds = ({ receipt }: Followed) =>
+    receipt === undefined ||
+    isPlaced(receipt) ||
+    hashes.get(receipt.blockNumber) === receipt.blockHash;
+  if (txs.every(holds)) return txs;
+  return yield* Effect.forEach(txs, (tx) =>
+    holds(tx) ? Effect.succeed(tx) : misplaced(tx, tx.receipt!, waited),
+  );
+});
 
 /**
  * One whose receipt is of another block than the one the chain has there: on its way again. When that
@@ -173,18 +180,15 @@ export const isFinal: (
     if (receipt === undefined) return false;
     // what is final is "safe" too
     const depth = typeof confirmations === "string" ? "finalized" : confirmations;
-    const [block, final, reach] = yield* Effect.all(
-      [
-        hashAt(receipt.blockNumber),
-        reachOf("finalized"),
-        depth === "finalized" ? Effect.undefined : reachOf(depth),
-      ],
+    const [final, reach] = yield* Effect.all(
+      [reachOf("finalized"), depth === "finalized" ? Effect.undefined : reachOf(depth)],
       { concurrency: "unbounded" },
     );
     return (
-      block === receipt.blockHash &&
       isDeep("finalized", receipt, final) &&
-      (depth === "finalized" || isDeep(depth, receipt, reach))
+      (depth === "finalized" || isDeep(depth, receipt, reach)) &&
+      // the last thing asked: the chain that is that far has its block
+      (yield* hashAt(receipt.blockNumber)) === receipt.blockHash
     );
   },
   Effect.orElseSucceed(() => false),

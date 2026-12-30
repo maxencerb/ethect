@@ -23,12 +23,14 @@ import type * as Fn from "../../contract/Fn.ts";
 import type { AbiError } from "../../errors/AbiError.ts";
 import { ask } from "../../internal/ask.ts";
 import type { Calls } from "../../internal/calls.ts";
+import { merge } from "../../internal/merge.ts";
 import { estimateUserOperationGas } from "../../rpc/namespaces/BundlerRpc.ts";
 import { getCode, getTransactionCount } from "../../rpc/namespaces/eth/state.ts";
 import type { StateOverride } from "../../rpc/shapes/execution/StateOverride.ts";
 import type { SignerError } from "../../signer/errors.ts";
 import { Reverted } from "../../signer/Estimate.ts";
-import { TxUnsupported, unsendable } from "../../tx/errors.ts";
+import { renamed, TxUnsupported, unsendable } from "../../tx/errors.ts";
+import { Options } from "../../tx/options.ts";
 import { measured } from "../../tx/why.ts";
 import * as Address from "../../primitives/Address.ts";
 import type * as Transport from "../../transport/service.ts";
@@ -36,11 +38,13 @@ import { nodeOnChain } from "../bundler/onChain.ts";
 import { ask as toBundler, Bundler } from "../bundler/service.ts";
 import { Paymaster, type Sponsorship } from "../Paymaster.ts";
 import type { Execution, SmartAccount } from "../SmartAccount.ts";
-import type { Fees, Gas, On, PrepareOptions, Unsigned } from "../UserOperation.ts";
+import type { Gas, On, PrepareOptions, Unsigned } from "../UserOperation.ts";
 import { asked } from "./asked.ts";
+import { feesOf, fitting, type Set } from "./fees.ts";
 import { heldBy, isDeployed, nonceOf } from "./reads.ts";
 import { UserOperationRefused } from "./refused.ts";
 import { signed } from "./wire.ts";
+import type * as Tx from "../../tx/Tx.ts";
 import type { Reverted as TxReverted, Sendable } from "../../tx/Tx.ts";
 
 /** What preparing fails with. A node and a bundler that are on two chains are a `SignerError`. */
@@ -147,8 +151,10 @@ export interface Parts<E, R> {
   readonly calls: ReadonlyArray<Execution>;
   readonly nonce: Effect.Effect<bigint, Failure, R>;
   readonly arrival: Effect.Effect<Arrival, Failure | E, R>;
-  /** Left out, those of the bundler. */
-  readonly fees?: Effect.Effect<Fees, Failure, R> | undefined;
+  /** Those that were set. The bundler says the others. */
+  readonly fees?: Set | undefined;
+  /** The most that it takes in fees, and for a unit of gas. */
+  readonly maxima?: Tx.Maxima | undefined;
   readonly gas?: Partial<Gas> | undefined;
   readonly paymaster?: Paymaster["Service"] | undefined;
 }
@@ -207,15 +213,25 @@ export const prepared: <E = never, R = never>(
   parts: Parts<E, R>,
 ) => Effect.Effect<Unsigned, Failure | E, R | Bundler | Transport.Transport> = Effect.fnUntraced(
   function* (parts) {
-    const { account, calls, paymaster, gas: given = {} } = parts;
+    const { account, calls, paymaster, fees: set = {}, gas: given = {}, maxima = {} } = parts;
     const { entryPoint, address: sender } = account;
-    const { chainId, fees } = yield* Bundler;
+    const { chainId } = yield* Bundler;
     const on: On = { entryPoint, chainId };
     const [nonce, arrival, price, callData] = yield* Effect.all(
-      [parts.nonce, parts.arrival, parts.fees ?? fees, account.encodeCalls(calls)],
+      [parts.nonce, parts.arrival, feesOf(set, maxima.maxGasPrice), account.encodeCalls(calls)],
       { concurrency: "unbounded" },
     );
-    const { maxFeePerGas, maxPriorityFeePerGas } = price;
+    /** The operation under the `maxFee`: its cap is lowered, unless a paymaster signed over it. */
+    const fits = (operation: Unsigned, isSigned?: boolean) =>
+      fitting(operation, set, maxima.maxFee, entryPoint, isSigned);
+    const { maxFeePerGas, maxPriorityFeePerGas } = yield* fits({
+      sender,
+      nonce,
+      callData,
+      ...price,
+      ...none,
+      ...given,
+    });
     const start = {
       sender,
       nonce,
@@ -235,13 +251,11 @@ export const prepared: <E = never, R = never>(
     const estimated = isWhole(limits, paymaster !== undefined, entryPoint)
       ? {}
       : yield* estimate(account, { ...start, ...sponsorship }, draft, on);
-    const operation: Unsigned = { ...draft, ...estimated, ...limits };
-    return paymaster === undefined || isFinal
-      ? operation
-      : {
-          ...operation,
-          ...(yield* Effect.flatMap(paymaster.data({ operation, ...on }), paid)),
-        };
+    const measured: Unsigned = { ...draft, ...estimated, ...limits };
+    const operation = yield* fits(measured, paymaster !== undefined && isFinal);
+    if (paymaster === undefined || isFinal) return operation;
+    const signs = yield* Effect.flatMap(paymaster.data({ operation, ...on }), paid);
+    return yield* fits({ ...operation, ...signs }, true);
   },
 );
 
@@ -273,9 +287,14 @@ const paymasterGas = ({
 const ofCalls = Effect.fnUntraced(function* (
   account: SmartAccount,
   calls: Calls,
-  { nonceKey, fees, gas }: PrepareOptions,
+  given: PrepareOptions,
   paymaster?: Paymaster["Service"],
 ) {
+  const old = renamed(given);
+  if (old !== undefined) return yield* old;
+  const { maxGasPrice, maxFee } = yield* Options;
+  const maxima = merge<PrepareOptions>({ maxGasPrice, maxFee }, given);
+  const { nonceKey, fees, gas } = maxima;
   const refused = unsendable(calls);
   if (refused !== undefined) return yield* refused;
   const { address, entryPoint } = account;
@@ -288,7 +307,8 @@ const ofCalls = Effect.fnUntraced(function* (
     calls: yield* executions(encoded),
     nonce: nonceOf(entryPoint, address, key),
     arrival: arrivalOf(account, bundler.chainId),
-    fees: fees && Effect.succeed(fees),
+    fees,
+    maxima,
     gas,
     paymaster,
   }).pipe(Effect.catchTag("EstimateReverted", (found) => measured(found, calls, encoded, address)));
@@ -299,6 +319,9 @@ const ofCalls = Effect.fnUntraced(function* (
  * the entry point. Nobody has signed anything yet, and nothing is sent. An operation that delegates
  * its account (EIP-7702) has an authorization that only looks like one: `sign` puts the real one
  * in.
+ *
+ * With a `maxFee` or a `maxGasPrice`, in the options or piped around it, the cap of the bundler is lowered to
+ * what fits. When it does not fit it fails with a `Signer.Error`, `FeeTooHigh` or `GasPriceTooHigh`.
  *
  * It fails with `UserOperation.Refused` for an operation the entry point would not run. When its
  * calls revert, it fails with `Tx.Reverted`, as `Tx.send` does, with the error the contract declares.
@@ -343,7 +366,8 @@ export const prepare: <const C extends ReadonlyArray<Sendable>>(
 /**
  * An operation somebody else pays for: `prepare`, with the paymaster asked twice, before the gas
  * is estimated and once it is known. Its fields are signed by the paymaster: an operation that
- * is changed after is refused.
+ * is changed after is refused. A `maxFee` holds whoever pays, and counts the gas of the paymaster: what
+ * does not fit fails before the paymaster signs, unless it asks for more gas as it signs.
  *
  * ```text
  * service   Bundler, Paymaster, Transport

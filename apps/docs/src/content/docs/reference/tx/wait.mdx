@@ -496,9 +496,8 @@ For transaction hashes, only the `Transport` is asked.
   </Phase>
   <Phase when="first, before any head">
     <Request to="node" method="eth_getTransactionReceipt(hash)">one per transaction, together</Request>
-    <Case when="each has a receipt">
-      <Request to="node" method="eth_getBlockByNumber(blockNumber)">one per block, together: does the chain have it? When not, the transaction is in no block yet</Request>
-      <Case when="1, the default">no request more</Case>
+    <Case when="each has a receipt: how far is the chain?">
+      <Case when="1, the default">nothing to ask</Case>
       <Case when="a number">
         <Request to="node" method="eth_blockNumber" />
       </Case>
@@ -506,13 +505,17 @@ For transaction hashes, only the `Transport` is asked.
         <Request to="node" method="eth_getBlockByNumber(tag)" />
       </Case>
     </Case>
+    <Case when="one has a receipt: does that chain have its block?">
+      <Request to="node" method="eth_getBlockByNumber(blockNumber)">one per block, together, and after the request above. When not, the transaction is in no block yet</Request>
+    </Case>
     <Case when="all are deep enough">judged, as below. No head was read</Case>
   </Phase>
   <Phase when="one is in no block, or not deep enough">
     <Request to="program" method="Block.watch">one stream of heads per transport, shared</Request>
   </Phase>
   <Phase when="at the first head, when one had no receipt: what was read a moment ago stands">
-    <Case when="a receipt that is deep enough">no request</Case>
+    <Case when="a receipt, and one confirmation">no request</Case>
+    <Case when="a receipt, and more of them">held as below, and asked for once more when it is deep enough</Case>
     <Case when="no receipt: not asked for again, unless">
       <Request to="node" method="eth_getTransactionByHash(hash)">says it is in a block</Request>
       <Request to="node" method='eth_getTransactionCount(sender, "latest")'>is past its nonce</Request>
@@ -609,7 +612,7 @@ For a handle, the `Signer` is asked. With `hashes`, your node follows them at th
       <Request to="signer" method="status(handle)" repeat="at each head, the first one too, or after 4 s without one">as above</Request>
       <Case when="Pending">the wait goes on</Case>
       <Case when="dropped, the first time it names what took their place" fails="`TxDropped`">
-        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then its block and the final one, `eth_getBlockByNumber`: at or below the final block, and as deep as asked. If not, the signer is asked again</Request>
+        <Request to="node" method="eth_getTransactionReceipt(replacedBy)">then the final block and, after it, its own, `eth_getBlockByNumber`: at or below the final block, and as deep as asked. If not, the signer is asked again</Request>
       </Case>
       <Case when="dropped, two times in a row, and for 15 s" fails="`TxDropped`">
         <Request to="node" method="eth_getTransactionReceipt(replacedBy)">when the signer names what took their place. No receipt, or the node refuses: as when it could not say</Request>

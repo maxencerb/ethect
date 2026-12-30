@@ -15,6 +15,7 @@
  * remembered: the cookie of the wallet before it would stay.
  */
 import { Array as Arr, Duration, Option } from "effect";
+import { asDuration } from "../../internal/duration.ts";
 import type { CookieOptions, Disconnected, Reconnecting, State } from "../Connection.ts";
 import { fromJson, toJson } from "./json.ts";
 import { disconnected, restored } from "./state.ts";
@@ -98,10 +99,9 @@ const writable = (value: string | undefined): Option.Option<string> =>
 
 /** A whole number of seconds. What is no finite duration is a year. */
 const seconds = (maxAge: Duration.Input | undefined): number => {
-  const lifetime = Option.liftThrowable(Duration.fromInput)(maxAge ?? YEAR).pipe(
+  const lifetime = Option.liftThrowable(asDuration)(maxAge ?? YEAR).pipe(
     Option.flatten,
-    // `Duration` reads a number that is none as no time at all, which would delete the cookie.
-    Option.filter((duration) => Duration.isFinite(duration) && !Number.isNaN(maxAge)),
+    Option.filter(Duration.isFinite),
     Option.getOrElse(() => YEAR),
   );
   return Math.floor(Duration.toSeconds(lifetime));

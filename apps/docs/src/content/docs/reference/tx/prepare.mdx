@@ -199,11 +199,17 @@ What is set is kept as it is. In a list, the nonces go on from the last one that
 A `sidecar` gives the transaction the names of its blobs. Once it is signed,
 [`Blob.attach`](/reference/blob/attach/) puts the blobs beside it.
 
-### options.limit (optional)
+### options.maxGasPrice (optional)
 
 - **Type:** `bigint`, in wei
 
-The most to pay for a unit of gas: see [`Tx.limit`](/reference/tx/options/#limit).
+The most to pay for a unit of gas: see [`Tx.maxGasPrice`](/reference/tx/options/#maxgasprice).
+
+### options.maxFee (optional)
+
+- **Type:** `bigint`, in wei
+
+The most that all of the calls take in fees, together: see [`Tx.maxFee`](/reference/tx/options/#maxfee).
 
 ## Behavior
 
@@ -224,7 +230,7 @@ The most to pay for a unit of gas: see [`Tx.limit`](/reference/tx/options/#limit
 | [`Tx.NoContract`](/reference/tx/failures/#txnocontract) | | there is no contract at the address of the first call |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | | a call would revert. `reason` is typed |
 | [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | `Signing` | the fields do not go together, or `Tx.delegate` is piped around it. Or an authorization is signed for another chain, or the call after one that carries authorizations has no `nonce` |
-| [`Signer.Error`](/reference/signer/#failures) | `FeeTooHigh` | gas costs more than the `limit` |
+| [`Signer.Error`](/reference/signer/#failures) | `GasPriceTooHigh`, `FeeTooHigh` | gas costs more than the `maxGasPrice`, or the calls more than the `maxFee` |
 | [`AbiError`](/reference/abi/error/) | | an argument is not a value its type takes |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | | the node refused a request, or could not be reached |
 

@@ -175,13 +175,13 @@ export const relaying =
   (named: (left: "unnamed" | Tx.Pending) => Left) =>
   <A, E, R>(sending: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
     Effect.updateService(sending, Limit, (limit): Listener | undefined => {
-      const own = (left: Left) => (left === "nothing" ? left : named(left));
+      const renamed = (left: Left) => (left === "nothing" ? left : named(left));
       const keeps = limit?.keeps;
       return (
         limit && {
           ...limit,
-          leaves: (left) => limit.leaves(own(left)),
-          keeps: keeps && ((left) => keeps(own(left))),
+          leaves: (left) => limit.leaves(renamed(left)),
+          keeps: keeps && ((left) => keeps(renamed(left))),
           hears: undefined,
         }
       );

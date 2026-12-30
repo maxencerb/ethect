@@ -47,6 +47,10 @@ type Since = Safe.Transaction["since"];
 /** How many blocks are looked through first. Four times as many each time after. */
 const FIRST = 2_000n;
 
+/** How many of these executions the nonce of the Safe counts: one may be newer than it. */
+const counted = (all: ReadonlyArray<Execution>, now: Standing): number =>
+  all.filter(({ block }) => block <= now.block).length;
+
 /**
  * The executions of a Safe, from the last one back to the one of a hash. When none has it, all of
  * those from the nonce `least` on.
@@ -67,16 +71,12 @@ const back: (
       const isDone =
         from === 0n ||
         all.some((one) => one.of === safeTxHash) ||
-        all.filter(({ block }) => block <= now.block).length >= now.nonce - least;
+        counted(all, now) >= now.nonce - least;
       if (isDone) return all;
       end = from - 1n;
       to = end;
     }
   });
-
-/** How many of these executions the nonce of the Safe counts: one may be newer than it. */
-const counted = (all: ReadonlyArray<Execution>, now: Standing): number =>
-  all.filter(({ block }) => block <= now.block).length;
 
 /**
  * The Safe before the block of an execution, when these are all that come after it, and the nonces

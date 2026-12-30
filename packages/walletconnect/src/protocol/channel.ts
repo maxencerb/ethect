@@ -249,10 +249,7 @@ export const make = (relay: Relay["Service"]): Effect.Effect<Channel> =>
         const until = end ?? (yield* Clock.currentTimeMillis) + posting.ttl * 1000;
         yield* publish(room, text, posting).pipe(
           // It went out, and may have come: only the other side can say.
-          Effect.catchIf(
-            (error) => error._tag === "RelayError" && error.reason._tag === "Unconfirmed",
-            () => Effect.void,
-          ),
+          Effect.catchReason("RelayError", "Unconfirmed", () => Effect.void),
           // The answer may come before the relay says that it has the question, or in its place.
           Effect.raceFirst(Effect.exit(answer)),
           Effect.onError(() => forget),

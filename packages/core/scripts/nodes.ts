@@ -1,5 +1,6 @@
 /**
- * The public nodes the `verify-*` scripts ask, and how they are asked. They only read.
+ * The public nodes the `verify-*` scripts ask, how they are asked, and how what they said is
+ * reported. The scripts only read.
  *
  * `ETHECT_RPC_<id>` gives other nodes for a chain, separated by commas, and they are asked
  * first. Only the host of a node is printed: a URL may hold a key.
@@ -7,10 +8,17 @@
 import type { Chain } from "../src/chain/Chain.ts";
 import * as chains from "../src/chains.ts";
 
-/** What a node answered, or why there is no answer. `data` is what a call reverted with. */
+/** What a node answered, or why there is no answer. */
 export type Answer<A> =
   | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly why: string; readonly data?: unknown };
+  | {
+      readonly ok: false;
+      readonly why: string;
+      /** Whether the node read the request and answered with an error, as it does to a revert. */
+      readonly refused?: boolean;
+      /** What a call reverted with. */
+      readonly data?: unknown;
+    };
 
 let requests = 0;
 
@@ -26,15 +34,25 @@ export const ask = async (
       body: JSON.stringify({ jsonrpc: "2.0", id: ++requests, method, params }),
       signal: AbortSignal.timeout(20_000),
     });
-    if (!response.ok) return { ok: false, why: `HTTP ${response.status}` };
-    const body = (await response.json()) as {
-      readonly result?: unknown;
-      readonly error?: { readonly code: number; readonly message: string; readonly data?: unknown };
-    };
-    if (body.error !== undefined) {
+    const status = `HTTP ${response.status}`;
+    // asked too much: whatever it writes is not about the request
+    if (response.status === 429) return { ok: false, why: status };
+    // some nodes refuse a request with a status of HTTP, and say why in the body
+    const body = (await response.json().catch(() => undefined)) as
+      | {
+          readonly result?: unknown;
+          readonly error?: {
+            readonly code: number;
+            readonly message: string;
+            readonly data?: unknown;
+          };
+        }
+      | undefined;
+    if (typeof body?.error?.code === "number") {
       const { code, message, data } = body.error;
-      return { ok: false, why: `${code} ${message}`.slice(0, 120), data };
+      return { ok: false, why: `${code} ${message}`.slice(0, 120), refused: true, data };
     }
+    if (!response.ok || body?.result === undefined) return { ok: false, why: status };
     return { ok: true, value: body.result };
   } catch (cause) {
     return { ok: false, why: cause instanceof Error ? cause.message : String(cause) };
@@ -52,10 +70,12 @@ export const hostOf = (url: string): string => {
 };
 
 /**
- * Public nodes that keep old state, for the chains whose own public URLs prove nothing. On
- * Arbitrum One, Multicall3 was deployed before Nitro: a Nitro node alone has no state there.
+ * Public nodes to ask after the ones a chain names. Most keep old state, where those of the chain
+ * prove nothing: on Arbitrum One, Multicall3 was deployed before Nitro, and a Nitro node alone has no
+ * state there. Sepolia has one because every test network that settles there is checked on it at once,
+ * which is too much for one node.
  */
-const ARCHIVES: Readonly<Record<number, ReadonlyArray<string>>> = {
+const OTHERS: Readonly<Record<number, ReadonlyArray<string>>> = {
   [chains.arbitrum.id]: ["https://arbitrum-one.public.blastapi.io"],
   [chains.arbitrumSepolia.id]: ["https://arbitrum-sepolia.drpc.org"],
   [chains.arcTestnet.id]: ["https://rpc.drpc.testnet.arc.io"],
@@ -64,26 +84,66 @@ const ARCHIVES: Readonly<Record<number, ReadonlyArray<string>>> = {
   [chains.coreDao.id]: ["https://rpcar.coredao.org"],
   [chains.kava.id]: ["https://kava.drpc.org"],
   [chains.robinhood.id]: ["https://robinhood.drpc.org"],
+  [chains.sepolia.id]: ["https://ethereum-sepolia-rpc.publicnode.com"],
   [chains.stable.id]: ["https://stable-mainnet.rpc.sentio.xyz"],
 };
 
-/** The nodes asked for a chain: the ones of the environment, its public URLs, the archives. */
+/** The nodes asked for a chain: the ones of the environment, its public URLs, the others. */
 export const nodesOf = (chain: Chain): ReadonlyArray<string> => [
   ...(process.env[`ETHECT_RPC_${chain.id}`]?.split(",").filter((url) => url !== "") ?? []),
   ...chain.rpc.http,
-  ...(ARCHIVES[chain.id] ?? []),
+  ...(OTHERS[chain.id] ?? []),
 ];
 
-/** The first node of a chain that says it is on it. */
-export const nodeOf = async (
-  chain: Chain,
+/** What the first node that can say it says. When none can, why each of them could not. */
+export const firstOf = async <A>(
   nodes: ReadonlyArray<string>,
-): Promise<Answer<string>> => {
+  say: (url: string) => Promise<Answer<A>>,
+): Promise<Answer<A>> => {
   const why: Array<string> = [];
   for (const url of nodes) {
-    const answer = await ask(url, "eth_chainId", []);
-    if (answer.ok && Number(answer.value) === chain.id) return { ok: true, value: url };
-    why.push(`${hostOf(url)}: ${answer.ok ? `on chain ${Number(answer.value)}` : answer.why}`);
+    const answer = await say(url);
+    if (answer.ok) return answer;
+    why.push(`${hostOf(url)}: ${answer.why}`);
   }
   return { ok: false, why: why.join("; ") };
+};
+
+/** One line of the report: `failed` says that the check does not pass. */
+export interface Line {
+  readonly text: string;
+  readonly failed: boolean;
+}
+
+/** A check, made once more when it fails: a public node refuses a request now and then. */
+export const twice = async (check: () => Promise<Line>): Promise<Line> => {
+  const line = await check();
+  if (!line.failed) return line;
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+  return check();
+};
+
+/**
+ * Checks the chains, prints what was found in their order, and fails the run when a line did. Each
+ * chain has nodes of its own, so all of them are checked at once.
+ */
+export const report = async (
+  checked: ReadonlyArray<Chain>,
+  verify: (chain: Chain) => Promise<ReadonlyArray<Line>>,
+  confirmed: string,
+): Promise<void> => {
+  let failures = 0;
+  const reports = checked.map((chain) => ({ chain, found: verify(chain) }));
+  for (const { chain, found } of reports) {
+    const lines = await found;
+    console.log(`${chain.name} (${chain.id})`);
+    for (const { text, failed } of lines) {
+      console.log(`  ${text}`);
+      if (failed) failures++;
+    }
+  }
+  if (failures > 0) {
+    console.log(`\n${failures} of the facts above could not be confirmed.`);
+    process.exitCode = 1;
+  } else console.log(`\n${confirmed}`);
 };

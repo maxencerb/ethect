@@ -1,5 +1,5 @@
 import { balances, block } from "./portfolio";
-import { arc, ease, write } from "./timeline";
+import { arc, clamp, ease, write } from "./timeline";
 
 const spring = (progress: number) =>
   progress === 1 ? 1 : 1 - Math.exp(-6 * progress) * Math.cos(10 * progress);
@@ -57,8 +57,7 @@ export function portfolioScene(scene: HTMLElement) {
   }
 
   return (time: number, tokens: number) => {
-    const progress = (start: number, end: number) =>
-      Math.max(0, Math.min(1, (time - start) / (end - start)));
+    const progress = (start: number, end: number) => clamp((time - start) / (end - start));
     const glide = (start: number, end: number) => ease(progress(start, end));
     const bounce = (start: number, end: number) => arc(progress(start, end));
     const total = tokens + 1;

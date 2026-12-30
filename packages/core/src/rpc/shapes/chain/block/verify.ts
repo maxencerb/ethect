@@ -134,5 +134,6 @@ export const verify = (header: Header, trusted: Hash.Hash): Effect.Effect<Verifi
       const why = `its fields give ${found}. One was changed, it is another block, or its chain hashes a field that this version of ethect does not know`;
       return invalid({ _tag: "OtherHash", hash: found }, why);
     }
+    // `always` and `added` name the fields of `Verified`, which the loop above went through
     return Effect.succeed({ ...verified, hash: found } as unknown as Verified);
   });
