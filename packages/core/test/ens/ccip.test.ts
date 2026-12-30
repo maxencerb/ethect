@@ -200,7 +200,7 @@ describe("an offchain lookup", () => {
       assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
       assert.strictEqual(
         error.message,
-        "The gateway https://three.test/{data} gave no answer: the lookup has read its 10 MiB of answers",
+        "The gateway https://three.test/{data} gave no answer: the lookup has sent and read its 10 MiB",
       );
     }),
   );
@@ -216,6 +216,42 @@ describe("an offchain lookup", () => {
         error.message,
         "The gateway https://gateway299.test/{data} gave no answer: the lookup has made its 256 requests",
       );
+    }),
+  );
+
+  it.effect(
+    "a URL is asked up to 64 kB, once it is filled, and is not made when it is longer",
+    () =>
+      Effect.gen(function* () {
+        const http = FakeHttp.make(() => record("ok"));
+        const start = "https://gateway.test/";
+        const data: Hex.Hex = `0x${"ab".repeat(20_000)}`;
+        const asked = (url: string) =>
+          Effect.provide(Ens.text("a.eth", "url"), names(lookup([url], data), http).layer);
+        yield* asked(`${start}{data}`);
+        assert.strictEqual(http.requests[0]!.url, `${start}${data}`);
+        // the third would be 600 MB: more than a text can hold
+        for (const url of [
+          `${start}{data}{data}`,
+          start + "a".repeat(70_000),
+          start + "{data}".repeat(15_000),
+        ]) {
+          const error = yield* Effect.flip(asked(url));
+          assert.strictEqual((error as Ens.Error).reason._tag, "Gateway");
+          assert.isTrue(error.message.endsWith("gave no answer: its URL is longer than 64 kB"));
+        }
+        assert.lengthOf(http.requests, 1);
+      }),
+  );
+
+  it.effect("what a lookup sends to gateways is in its 10 MiB, with what it reads", () =>
+    Effect.gen(function* () {
+      const http = FakeHttp.make(() => new Response("down", { status: 500 }));
+      const urls = Array.from({ length: 30 }, (_, index) => `https://gateway${index}.test/`);
+      const ens = names(lookup(urls, `0x${"ab".repeat(512 * 1024)}`), http);
+      const error = yield* Effect.flip(Effect.provide(Ens.text("a.eth", "url"), ens.layer));
+      assert.include(error.message, "the lookup has sent and read its 10 MiB");
+      assert.lengthOf(http.requests, 9);
     }),
   );
 

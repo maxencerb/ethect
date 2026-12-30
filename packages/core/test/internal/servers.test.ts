@@ -123,7 +123,7 @@ describe.each(clients)("a server of a lookup, asked with %s", (_, client) => {
         more();
       });
       const why = yield* Effect.flip(asking(endless.url)).pipe(Effect.provide(client));
-      assert.strictEqual(why, "the lookup has read its 10 MiB of answers");
+      assert.strictEqual(why, "the lookup has sent and read its 10 MiB");
       yield* until(() => isClosed);
       // what was on its way is more than what was read, and is not without end
       assert.isBelow(sent, 40 * chunk.length);

@@ -18,8 +18,15 @@ const MAX_TIME = 30;
 
 const OVER = `the lookup has taken its ${MAX_TIME} seconds`;
 
-/** How many bytes a lookup reads from servers, all their answers together: 10 MiB. */
+/** How many bytes a lookup sends to servers and reads from them, all of them together: 10 MiB. */
 const MAX_BYTES = 10 * 1024 * 1024;
+
+const SPENT = "the lookup has sent and read its 10 MiB";
+
+/** The longest URL that is asked. Servers take 8 to 32 kB, and refuse one that is longer. */
+export const MAX_URL = 64 * 1024;
+
+export const TOO_LONG = "its URL is longer than 64 kB";
 
 /** How many requests a lookup makes, whatever it is told to ask. */
 const MAX_REQUESTS = 256;
@@ -33,7 +40,7 @@ const MAX_AT_ONCE = 16;
 /** What a lookup may still ask of servers. */
 interface Budget {
   readonly requests: Ref.Ref<number>;
-  /** How many bytes it may still read. */
+  /** How many bytes it may still send and read. */
   readonly bytes: { left: number };
   /** When its time is over, in milliseconds: set as its first request leaves. */
   readonly end: Deferred.Deferred<number>;
@@ -132,6 +139,10 @@ const spend = (left: Ref.Ref<number>): Effect.Effect<void, string> =>
       enough ? Effect.void : Effect.fail(`the lookup has made its ${MAX_REQUESTS} requests`),
   );
 
+/** Takes bytes of those that are left, or fails when there are not as many. */
+const weigh = (bytes: Budget["bytes"], length: number): Effect.Effect<void, string> =>
+  Effect.suspend(() => ((bytes.left -= length) < 0 ? Effect.fail(SPENT) : Effect.void));
+
 /**
  * A body as text, for as long as the lookup may read: what is over is not waited for, and closes
  * the connection. What it fails with is the reason.
@@ -150,12 +161,11 @@ const textOf = (
         () => Stream.empty,
       ),
       Stream.mapError(() => "its answer cannot be read"),
-      Stream.runForEach((chunk) => {
-        bytes.left -= chunk.length;
-        if (bytes.left < 0) return Effect.fail("the lookup has read its 10 MiB of answers");
-        text += decoder.decode(chunk, { stream: true });
-        return Effect.void;
-      }),
+      Stream.runForEach((chunk) =>
+        Effect.map(weigh(bytes, chunk.length), () => {
+          text += decoder.decode(chunk, { stream: true });
+        }),
+      ),
       Effect.map(() => text + decoder.decode()),
     );
   });
@@ -209,6 +219,7 @@ const PRIVATE =
  * checked. A gateway on the program's own machine is asked over `http` too, once it is named.
  */
 const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
+  if (url.length > MAX_URL) return TOO_LONG;
   const parsed = Result.getOrUndefined(Result.try(() => new URL(url)));
   if (parsed === undefined) return "it is not an https URL";
   const { protocol, host, hostname } = parsed;
@@ -228,7 +239,9 @@ const refused = (url: string, hosts: Servers["hosts"]): string | undefined => {
 /** Takes a request for a URL, or fails with why it is not asked. */
 const allowed = ({ budget, hosts }: Http, url: string): Effect.Effect<void, string> => {
   const reason = refused(url, hosts);
-  return reason === undefined ? spend(budget.requests) : Effect.fail(reason);
+  return reason === undefined
+    ? Effect.andThen(spend(budget.requests), weigh(budget.bytes, url.length))
+    : Effect.fail(reason);
 };
 
 /**
@@ -238,13 +251,12 @@ const allowed = ({ budget, hosts }: Http, url: string): Effect.Effect<void, stri
 const exchange = (
   http: Http,
   url: string,
-  body: unknown,
+  body: string | undefined,
   redirects: number,
   ask = http.ask,
 ): Effect.Effect<Answer, string> =>
-  ask(attributesOf(url))(
-    requestOf(url, {}, body === undefined ? undefined : JSON.stringify(body)),
-    (response) => textOf(response, http.budget.bytes),
+  ask(attributesOf(url))(requestOf(url, {}, body), (response) =>
+    textOf(response, http.budget.bytes),
   ).pipe(
     Effect.mapError((why) => (typeof why === "string" ? why : "it cannot be reached")),
     Effect.flatMap(({ elsewhere, headers, status, text }) => {
@@ -291,8 +303,10 @@ export const send: (
   url: string,
   options?: { readonly body?: unknown; readonly redirect?: "follow" },
 ) => Effect.Effect<Answer, string> = Effect.fnUntraced(function* (http, url, options) {
-  const { body, redirect } = options ?? {};
+  const { redirect } = options ?? {};
   yield* allowed(http, url);
+  const body = options?.body === undefined ? undefined : JSON.stringify(options.body);
+  yield* weigh(http.budget.bytes, body?.length ?? 0);
   const asked = exchange(http, url, body, redirect === "follow" ? MAX_REDIRECTS : 0).pipe(
     Effect.timeoutOrElse({
       duration: TIMEOUT * 1_000,

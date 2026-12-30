@@ -221,7 +221,8 @@ And it is bounded:
 | lookups a read follows one after the other | 4 |
 | requests one lookup makes, whatever it is told to ask | 256 |
 | time a gateway has to answer, its body included | 10 seconds |
-| bytes read from gateways, all their answers of one lookup together | 10 MiB |
+| a gateway's URL, with the values in it | 64 kB |
+| bytes one lookup sends to gateways and reads from them, all together | 10 MiB |
 | time a lookup takes, from its first request | 30 seconds |
 
 - **The Universal Resolver batches the lookups of the resolvers it asks.** The batch is not sent
