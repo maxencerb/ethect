@@ -97,6 +97,7 @@ Set its [`fields`](/reference/tx/submit/#txfields): what is set is used as it is
 | What | The fees |
 | --- | --- |
 | `Tx.send`, `Tx.submit`, `Tx.sendOnce`, a deployment, `Signer.signTransaction`, from a key | those of the rule |
+| a [Safe](/reference/safe/) that a key executes | the same |
 | [`Tx.estimate`](/reference/tx/estimate/) | the same |
 | [`Tx.speedUp`, `Tx.cancel`](/reference/tx/speed-up/#the-fees) | without explicit fees, the higher of the rule and the old fee plus an eighth and 1 wei |
 | a send that sets `maxPriorityFeePerGas` | the cap of the rule for that tip, and that tip |

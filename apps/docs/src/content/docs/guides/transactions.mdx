@@ -123,8 +123,8 @@ const deposit = (vault: Address.Address, amount: bigint) =>
   });
 ```
 
-**A call that an API made**, for a swap or a bridge. A Schema takes the three fields of a call. What else is in the
-answer, such as `from` or `gas`, [has no place on one](/reference/tx/send/#txsendable).
+**A call that an API made**, for a swap or a bridge. A Schema takes its three fields. What else is in the answer, such
+as `gas`, [has no place on a call](/reference/tx/send/#txsendable).
 
 ```ts title="swap.ts"
 import { Effect, Schema } from "effect";
@@ -146,7 +146,7 @@ export const swap = (url: string) =>
   });
 ```
 
-Somebody else wrote this call. [Simulate it](/guides/simulation/), and show what leaves the account before you send it.
+Somebody else wrote this call: [simulate it](/guides/simulation/), and show what leaves the account.
 
 **What it did.** The events of the transaction are in its receipt:
 
@@ -185,8 +185,8 @@ export const agreed = (
   });
 ```
 
-**One step at a time.** `Tx.send` is three functions in a row. Call them yourself to show the steps, to store what
-was sent, or to limit how long you wait:
+**One step at a time.** `Tx.send` is three functions in a row. Call them yourself to show the steps, or to store what
+was sent:
 
 ```ts title="submit.ts"
 import { Effect } from "effect";
@@ -216,7 +216,6 @@ A "no" is a [`TxUnsupported`](/reference/tx/failures/#txunsupported) with this r
 | --- | --- | --- | --- | --- |
 | Several calls in one transaction | yes, with [batching](/guides/batch-from-a-key/). Without it no: `Atomic` | asks the wallet. `Atomic` when it cannot | yes | yes |
 | [`maxFee`](/reference/tx/options/#maxfee) and [`maxGasPrice`](/reference/tx/options/#maxgasprice) | yes | no: `Signing` | no: `Signing` | yes |
-| [`Tx.Fees`](/reference/tx/fees/), your rule for the fees | used | not used: the wallet picks | used by a key that executes | not used: the bundler says |
 | The fees in [`fields`](/reference/tx/options/#fields) | win over the rule | given to the wallet, which decides | no: `Signing` | win over the bundler |
 | [`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/) | yes. With batching, the first batch has no cancel | no: `Replacement` | no: `Replacement` | no: `Replacement` |
 | [`Tx.sendOnce`](/guides/send-once/), after a crash | sends the same bytes again | asks the wallet about a batch. For one call, `TxLost`: its person looks | waits for the one it signed | gives the bundler the same operation again |
