@@ -5,7 +5,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Layer, Redacted } from "effect";
 import { Eip1193, Transport } from "../../src/index.ts";
-import { Eth } from "../../src/rpc.ts";
+import { Debug, Eth } from "../../src/rpc.ts";
 import * as MockHttp from "../harness/mockHttp.ts";
 import { alone } from "../harness/transports.ts";
 
@@ -21,6 +21,21 @@ const answered = (result: unknown) =>
       MockHttp.make((body) => Effect.succeed(MockHttp.json(MockHttp.result(body, result)))).layer,
     ),
   );
+
+/** `inside`, in as many lists as `depth`, each in the next. */
+const nested = (depth: number, inside: unknown): unknown =>
+  Array.from({ length: depth }).reduce<unknown>((under) => [under], inside);
+
+/** Whether a text is in an answer, however deep: `JSON.stringify` has no stack for some. */
+const holds = (answer: unknown, text: string): boolean => {
+  const left = [answer];
+  while (left.length > 0) {
+    const one = left.pop();
+    if (typeof one === "string" && one.includes(text)) return true;
+    if (typeof one === "object" && one !== null) left.push(...Object.values(one));
+  }
+  return false;
+};
 
 describe("an answer that a method cannot read", () => {
   it.effect.each([{ code: 7, by: ["a node", null, true] }, "0xzz", null, [1.5]])(
@@ -43,6 +58,42 @@ describe("an answer that a method cannot read", () => {
         "<redacted>": ["a node", null],
       });
       assert.strictEqual(error.cause.name, "SchemaError");
+    }),
+  );
+
+  it.effect("is kept without the key, however deep it is", () =>
+    Effect.gen(function* () {
+      const error = yield* answered(nested(300, `/v2/${key}`));
+      if (error._tag !== "CodecError") return assert.fail(String(error));
+      assert.isFalse(holds(error.value, key));
+      // one that repeats nothing is whole at any depth
+      const deep = nested(300, "nothing of it");
+      const whole = yield* answered(deep);
+      if (whole._tag !== "CodecError") return assert.fail(String(whole));
+      assert.deepStrictEqual(whole.value, deep);
+    }),
+  );
+
+  it.effect("is kept without the key when it nests deeper than can be read", () =>
+    Effect.gen(function* () {
+      // as text: `JSON.stringify` has no stack for it either
+      const call = `{"type":"CALL","from":"0x${"11".repeat(20)}","gas":"0x1","gasUsed":"0x1","input":"0x","calls":[`;
+      const depth = 5000;
+      const trace = `${call.repeat(depth)}"/v2/${key}"${"]}".repeat(depth)}`;
+      const error = yield* Debug.traceTransaction(`0x${"ab".repeat(32)}`, {
+        tracer: "callTracer",
+      }).pipe(
+        Effect.provide(alone(http)),
+        Effect.provide(
+          MockHttp.make(({ id }) =>
+            Effect.succeed(new Response(`{"jsonrpc":"2.0","id":${id},"result":${trace}}`)),
+          ).layer,
+        ),
+        Effect.flip,
+      );
+      if (error._tag !== "CodecError") return assert.fail(String(error));
+      assert.include(error.message, "It nests deeper than can be read");
+      assert.isFalse(holds(error.value, key));
     }),
   );
 

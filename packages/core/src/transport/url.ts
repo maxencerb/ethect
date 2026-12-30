@@ -411,23 +411,35 @@ const inAnswer = (write: (text: string) => string) => (text: string) => {
   return bytes.test(text) && !hidden.test(written) ? text : written;
 };
 
+/** Whether `write` changes a text of an answer, however deep it is: a node may nest one below any stack. */
+const isRepeating = (write: (text: string) => string, answer: unknown): boolean => {
+  const left = [answer];
+  // what a wallet gives may hold itself
+  const seen = new Set<unknown>();
+  while (left.length > 0) {
+    const one = left.pop();
+    if (typeof one === "string") {
+      if (write(one) !== one) return true;
+    } else if (typeof one === "object" && one !== null && !seen.has(one)) {
+      seen.add(one);
+      if (!Array.isArray(one)) for (const key of Object.keys(one)) left.push(key);
+      for (const value of Object.values(one)) left.push(value);
+    }
+  }
+  return false;
+};
+
 /**
  * Writes an answer without the URL, nor what a request to it carries: the answer itself where it
- * repeats nothing of them. So is one that throws while it is read, which is no node's: a wallet gives
- * objects of its own.
+ * repeats nothing of them, and `throughout` where it does. So is one that throws while it is read,
+ * which is no node's: a wallet gives objects of its own.
  */
 export const cleaning =
   (url: Url | URL, headers?: Headers) =>
   (answer: unknown): unknown => {
     const write = inAnswer(without(url, headers));
-    let isRepeating = false;
     try {
-      const cleaned = throughout((text) => {
-        const written = write(text);
-        isRepeating ||= written !== text;
-        return written;
-      })(answer);
-      return isRepeating ? cleaned : answer;
+      return isRepeating(write, answer) ? throughout(write)(answer) : answer;
     } catch {
       return answer;
     }
