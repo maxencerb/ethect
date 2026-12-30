@@ -3,10 +3,11 @@ import { Record, Schema } from "effect";
 import { en } from "./text/en.ts";
 import type { Language as Texts } from "./text/language.ts";
 
-/** Schema: a language, whole. A text that is missing does not compile, and does not decode. */
-export const Language: Schema.Codec<Texts> = Schema.Struct(
-  Record.map(en, () => Schema.String),
-) as never;
+/** Schema: a language, by its tag. A text that is missing is in English. */
+export const Language: Schema.Codec<Texts> = Schema.Struct({
+  ...Record.map(en, () => Schema.optionalKey(Schema.String)),
+  locale: Schema.String,
+}) as never;
 
 const text = Schema.optionalKey(Schema.String);
 
@@ -83,16 +84,21 @@ export const Theme: Schema.Codec<Theme> = Schema.Struct({
   ease: text,
 });
 
-/** What every component takes. */
-export interface Look {
+/** What every component takes, those with no look too. */
+export interface Speaks {
   /** The texts, from `@ethect/ui/locales` or your own. Default: English. */
   readonly language?: Texts;
+}
+export const speaks = { language: Schema.optionalKey(Language) };
+
+/** What a component that is drawn takes. */
+export interface Look extends Speaks {
   readonly theme?: Theme;
   /** The little mountain over the list of wallets. Default: `true`. */
   readonly mascot?: boolean;
 }
 export const look = {
-  language: Schema.optionalKey(Language),
+  ...speaks,
   theme: Schema.optionalKey(Theme),
   mascot: Schema.optionalKey(Schema.Boolean),
 };
@@ -112,5 +118,24 @@ export interface Placed {
 export const placed = {
   titleId: text,
   canClose: Schema.optionalKey(Schema.Boolean),
+  canGoBack: Schema.optionalKey(Schema.Boolean),
+};
+
+/** What a panel with no look takes. */
+export interface Inside extends Speaks {
+  /**
+   * It is in a dialog of yours: its title takes the focus as that opens, and what it shows stays while
+   * that closes. Default: whether it is in a `Headless.WalletButton`.
+   */
+  readonly inDialog?: boolean;
+  /**
+   * Whether there is something before what it shows first: `back` is there then, and a press on it emits
+   * `RequestedBack`. Default: what the `Headless.WalletButton` around it says, else `false`.
+   */
+  readonly canGoBack?: boolean;
+}
+export const inside = {
+  ...speaks,
+  inDialog: Schema.optionalKey(Schema.Boolean),
   canGoBack: Schema.optionalKey(Schema.Boolean),
 };

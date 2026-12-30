@@ -3,20 +3,26 @@
  * them, and the tests of the views read them.
  */
 import { Effect, Layer } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import type { Capability, Failure } from "../src/internal/data.ts";
-import { WalletAccountDef, type WalletAccountModel } from "../src/internal/account/def.ts";
-import { walletAccountView } from "../src/internal/account/view.ts";
+import { WalletAccountDef, type WalletAccountModel } from "../src/headless/account.def.ts";
+import { walletAccountParts } from "../src/headless/account.parts.ts";
+import { walletAccountOver } from "../src/internal/account/view.ts";
 import { GetBalance } from "../src/internal/balances.ts";
-import { WalletButtonDef, type WalletButtonModel } from "../src/internal/button/def.ts";
-import { walletButtonView } from "../src/internal/button/view.ts";
+import { WalletButtonDef, type WalletButtonModel } from "../src/headless/button.def.ts";
+import { walletButtonParts } from "../src/headless/button.parts.ts";
+import { walletButtonOver } from "../src/internal/button/view.ts";
 import { GetCapabilities } from "../src/internal/capabilities.ts";
 import type { Device } from "../src/internal/data.ts";
-import { Step, WalletListDef, type WalletListModel } from "../src/internal/list/def.ts";
-import { walletListView } from "../src/internal/list/view.ts";
-import { WalletNetworksDef, type WalletNetworksModel } from "../src/internal/networks/def.ts";
-import { walletNetworksView } from "../src/internal/networks/view.ts";
-import { WalletRequestDef, type WalletRequestModel } from "../src/internal/request/def.ts";
-import { walletRequestView } from "../src/internal/request/view.ts";
+import { Step, WalletListDef, type WalletListModel } from "../src/headless/list.def.ts";
+import { walletListParts } from "../src/headless/list.parts.ts";
+import { walletListOver } from "../src/internal/list/view.ts";
+import { WalletNetworksDef, type WalletNetworksModel } from "../src/headless/networks.def.ts";
+import { walletNetworksParts } from "../src/headless/networks.parts.ts";
+import { walletNetworksOver } from "../src/internal/networks/view.ts";
+import { WalletRequestDef, type WalletRequestModel } from "../src/headless/request.def.ts";
+import { walletRequestParts } from "../src/headless/request.parts.ts";
+import { walletRequestOver } from "../src/internal/request/view.ts";
 import { Unavailable } from "../src/internal/unavailable.ts";
 import type { WalletButtonProps } from "../src/WalletButton.ts";
 import type { Placed } from "../src/internal/props.ts";
@@ -378,11 +384,11 @@ export const accounts = {
 
 type Networks = Frame<typeof WalletNetworksModel.Type>;
 const moving = (
-  failure: "refused" | "pending" | "cannot" | "unknown" | null,
+  reason: "refused" | "pending" | "cannot" | "unknown" | null,
   state = data.here,
 ) => ({
   picked: 8453,
-  state: data.changed(state, { moving: { chainId: 8453, failure } }),
+  state: data.changed(state, { moving: { chainId: 8453, failure: reason && { reason } } }),
 });
 
 export const networks = {
@@ -437,79 +443,97 @@ export const requests = {
   },
 } satisfies Record<string, Request>;
 
-/** Why the balance of a frame cannot be read. */
-export const offline = new Unavailable({ message: "The node is offline" });
+const offline = new Unavailable({ message: "The node is offline" });
 
-/** Layer: what a frame says is read. */
-export const reads = ({ balance, can }: Reads = {}) =>
-  Layer.merge(
-    GetBalance.toLayer(() =>
-      balance === undefined
-        ? Effect.never
-        : balance === null
-          ? Effect.fail(offline)
-          : Effect.succeed(balance),
-    ),
-    GetCapabilities.toLayer(() => (can === undefined ? Effect.never : Effect.succeed(can))),
-  );
+/** What a frame says is read: nothing asks a node for it. */
+const read = <A>(value: A | null | undefined): AsyncResult.AsyncResult<A, Unavailable> =>
+  value === undefined
+    ? AsyncResult.initial(true)
+    : value === null
+      ? AsyncResult.fail(offline)
+      : AsyncResult.success(value);
+
+/** Layer: nothing is read. What a frame says of it is there already. */
+export const unread = Layer.merge(
+  GetBalance.toLayer(() => Effect.never),
+  GetCapabilities.toLayer(() => Effect.never),
+);
 
 // --- as components ------------------------------------------------------------------------------------------
 
 /** A button that stays as it is, whatever is pressed. The others are the same. */
-export const button = ({ model }: Button, device: Device = data.computer) =>
-  WalletButtonDef.make({
-    init: () => ({
-      state: data.here,
-      device,
-      panel: null,
-      before: null,
-      from: null,
-      opened: 0,
-      status: "",
-      ...model,
+export const button = (
+  { model, reads: { balance } = {} }: Button,
+  device: Device = data.computer,
+) => {
+  const queries = { balance: read(balance) };
+  return walletButtonOver(
+    WalletButtonDef.make({
+      init: () => ({
+        state: data.here,
+        device,
+        panel: null,
+        before: null,
+        from: null,
+        isByNetwork: false,
+        opened: 0,
+        status: "",
+        ...model,
+      }),
+      update: ($) => $.model,
+      parts: (p, model) => walletButtonParts({ ...p, queries }, model),
     }),
-    update: ($) => $.model,
-    view: walletButtonView,
-  });
+  );
+};
 
 export const list = ({ model }: List, device: Device = data.computer) => {
   const { state = data.away } = model;
-  return WalletListDef.make({
-    init: () => ({
-      state,
-      device,
-      step: Step.Wallets(),
-      from: "Wallets",
-      isBack: false,
-      search: "",
-      order: state.wallets.map(({ id }) => id),
-      pressed: null,
-      isLong: false,
-      isCopied: false,
-      ...model,
+  return walletListOver(
+    WalletListDef.make({
+      init: () => ({
+        state,
+        device,
+        step: Step.Wallets(),
+        from: "Wallets",
+        isBack: false,
+        search: "",
+        order: state.wallets.map(({ id }) => id),
+        pressed: null,
+        isLong: false,
+        isCopied: false,
+        ...model,
+      }),
+      update: ($) => $.model,
+      parts: walletListParts,
     }),
-    update: ($) => $.model,
-    view: walletListView,
-  });
+  );
 };
 
-export const account = ({ model }: Account) =>
-  WalletAccountDef.make({
-    init: () => ({ state: data.here, left: null, isCopied: false, ...model }),
-    update: ($) => $.model,
-    view: walletAccountView,
-  });
+export const account = ({ model, reads: { balance, can } = {} }: Account) => {
+  const queries = { balance: read(balance), capabilities: read(can) };
+  return walletAccountOver(
+    WalletAccountDef.make({
+      init: () => ({ state: data.here, left: null, isCopied: false, ...model }),
+      update: ($) => $.model,
+      parts: (p, model) => walletAccountParts({ ...p, queries }, model),
+    }),
+  );
+};
 
 export const network = ({ model }: Networks, device: Device = data.computer) =>
-  WalletNetworksDef.make({
-    init: () => ({ state: data.here, device, picked: null, isBack: false, ...model }),
-    update: ($) => $.model,
-    view: walletNetworksView,
-  });
+  walletNetworksOver(
+    WalletNetworksDef.make({
+      init: () => ({ state: data.here, device, picked: null, isBack: false, ...model }),
+      update: ($) => $.model,
+      parts: walletNetworksParts,
+    }),
+  );
 
 export const request = ({ model }: Request, device: Device = data.computer) =>
-  WalletRequestDef.make({
-    init: () => ({ state: data.here, device, leads: true, late: null, long: null, ...model }),
-    update: ($) => $.model,
-    view: walletRequestView,
-  });
+  walletRequestOver(
+    WalletRequestDef.make({
+      init: () => ({ state: data.here, device, leads: true, late: null, long: null, ...model }),
+      update: ($) => $.model,
+      parts: walletRequestParts,
+    }),
+  );

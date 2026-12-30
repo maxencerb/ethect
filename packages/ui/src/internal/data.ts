@@ -101,9 +101,8 @@ export const Picked = Schema.Struct({
 });
 export type Picked = typeof Picked.Type;
 
-/** The network that was picked. The wallet is asked to go there for as long as it has no failure. */
-export const Moving = Schema.Struct({
-  chainId: Schema.Number,
+/** Why a wallet is not on the network that was picked. */
+export const MovingFailure = Schema.Struct({
   /**
    * ```text
    * "refused"   they said no
@@ -112,7 +111,14 @@ export const Moving = Schema.Struct({
    * "unknown"   anything else
    * ```
    */
-  failure: Schema.NullOr(Schema.Literals(["refused", "pending", "cannot", "unknown"])),
+  reason: Schema.Literals(["refused", "pending", "cannot", "unknown"]),
+});
+export type MovingFailure = typeof MovingFailure.Type;
+
+/** The network that was picked. The wallet is asked to go there for as long as it has no failure. */
+export const Moving = Schema.Struct({
+  chainId: Schema.Number,
+  failure: Schema.NullOr(MovingFailure),
 });
 export type Moving = typeof Moving.Type;
 

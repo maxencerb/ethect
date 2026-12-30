@@ -163,6 +163,9 @@ The most to pay for a unit of gas: see [`Tx.limit`](/reference/tx/options/#limit
 - **It has the gas and the fees that a key would sign.** They are those of
   [`Tx.estimate`](/reference/tx/estimate/), the [margin](/reference/tx/gas-margin/) included. So it works for an
   account that cannot pay yet.
+- **It is for an account that has a key.** A contract signs no transaction. A Safe has
+  [`Safe.prepare`](/reference/safe/prepare/), and a smart account
+  [`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/).
 - **It takes no `Tx.delegate`**, which signs an authorization. Give one that is signed, in
   `fields: { authorizationList }`. One that the account signs for itself takes a nonce too, the one after its
   transaction's. So set the `nonce` of the call that comes next in a list.

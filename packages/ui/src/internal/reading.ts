@@ -49,7 +49,7 @@ export const requestOf = ({ quiet, waiting }: State): Request | undefined =>
   isRequest(waiting) && waiting.id !== quiet ? waiting : undefined;
 
 /** Whether the wallet opens by a press on the page, and by nothing else that the person can do. */
-export const opensHere = ({ shows }: Waiting, system: Device["system"]): boolean =>
+export const opensHere = ({ shows }: Pick<Waiting, "shows">, system: Device["system"]): boolean =>
   shows?._tag === "Window" || (shows?._tag === "App" && system !== "other");
 
 /** Whether a link opens the app of the wallet that is asked. */
