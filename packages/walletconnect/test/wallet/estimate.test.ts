@@ -96,6 +96,14 @@ describe("the estimate of a request", () => {
     }),
   );
 
+  it.effect("with no base fee keeps the price when the wallet only signs", () =>
+    Effect.gen(function* () {
+      const { fields, maxFee } = yield* heldBy(paying({ gas: 50_000n }, false), false);
+      assert.deepStrictEqual(fields, { gas: 50_000n, gasPrice: 7n });
+      assert.strictEqual(maxFee, 350_000n);
+    }),
+  );
+
   it.effect("runs several calls from the account that would send them", () =>
     Effect.gen(function* () {
       const several = { atomicRequired: false, capabilities: {}, calls: [call, call] };

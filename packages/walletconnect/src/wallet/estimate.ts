@@ -3,7 +3,7 @@
  *
  * ```text
  * a transaction       Tx.estimate of its call, from its account. The gas and the cap of the fee are
- *                     set in the request that comes back: the signer goes no higher. The tip is left
+ *                     set in the request that comes back: a local key goes no higher. The tip is left
  *                     to the signer: one with nothing to ask the node does not ask which nonce is
  *                     next either, and signs what another tab of this wallet sent, byte for byte.
  *                     The node takes the two for one, and a payment is lost
@@ -22,10 +22,14 @@ import * as Tx from "@ethect/core/Tx";
 import type { Request } from "./service.ts";
 
 /**
- * What a request costs beside the ether it sends, in wei: `fee` now, and `maxFee` at most. Show it,
- * then answer the `request` that comes with it, and not the one that was asked. In a transaction,
- * the gas and the highest fee are set, and the signer goes no higher than `maxFee`. When the wallet
+ * What the calls cost in gas, in wei: `fee` now, and `maxFee` at their gas limit and highest price.
+ * Show it, then answer the `request` that comes with it. For a transaction signed by a local key,
+ * the gas and the highest fee are set, and the key goes no higher than `maxFee`. When the wallet
  * sends on a chain with no base fee, only the gas is set: it asks the price again, and may pass it.
+ *
+ * A smart account pays for more than its calls, and another wallet may set its own fees. To hold
+ * the signer to a limit, put `Tx.maxFee` around `Wallet.answer`. A signer that cannot keep it is
+ * refused.
  *
  * The fees of several calls are set when each is sent: their `maxFee` is that of now, and may be
  * passed. What signs a message, or only reads, costs nothing.
@@ -36,7 +40,7 @@ import type { Request } from "./service.ts";
  * ```text
  * service   Transport.Chains, for the chain of the request
  * RPC       those of Tx.estimate: eth_estimateGas for one call, eth_simulateV1 for several,
- *           eth_getBlockByNumber("latest") and eth_maxPriorityFeePerGas
+ *           eth_getBlockByNumber("latest"), eth_maxPriorityFeePerGas or eth_gasPrice as needed
  * ```
  */
 export const estimate = (
