@@ -101,7 +101,7 @@ export const ifValid = <S extends Schema.Top>(schema: S) =>
  * A block number or a timestamp that a node writes as a JSON number rather
  * than in hex: a `bigint` all the same, as everywhere else.
  */
-export const bigintFromNumber = Schema.Number.pipe(
+export const bigintFromNumber = Schema.Int.pipe(
   Schema.decodeTo(
     Schema.BigInt.check(
       Schema.isBetweenBigInt({ minimum: 0n, maximum: BigInt(Number.MAX_SAFE_INTEGER) }),
