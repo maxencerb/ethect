@@ -21,6 +21,10 @@
  *   "Sent"                        nothing is signed: it is waited for. Its bytes, when they are there and
  *                                 the node has them not, are sent again. The operation of a smart
  *                                 account too, "Asked" or "Sent", when no bundler has it
+ *       before they leave         what is there takes the id of this run. The one that signed may still
+ *                                 be sending its own copy: refused, it would free a key whose payment
+ *                                 is on its way. Freed already: nothing leaves, and the key is asked
+ *                                 for again
  *     of other calls              → TxUnsupported OtherCalls
  *   "Reverted"                    a Safe is asked first: its owner signed, and that can still run
  *     somebody executed it        it is waited for, as what was sent
@@ -64,6 +68,7 @@ import {
   Exit,
   identity,
   Option,
+  Result,
   type Scope,
 } from "effect";
 import { about } from "../contract/internal/error.ts";
@@ -102,7 +107,7 @@ import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
 import type { Failure, Handle, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
 import { unreadable } from "./unreadable.ts";
-import { besideSend, isUnsent } from "./unsent.ts";
+import { besideSend, isUnsent, saysLittle } from "./unsent.ts";
 import { settled } from "./wait.ts";
 import { checkedDepth } from "./wait/depth.ts";
 import { knownOf } from "./wait/known.ts";
@@ -127,6 +132,8 @@ interface Sent {
   readonly raw?: Hex.Hex | undefined;
   /** The transactions its receipts were of, when it is a handle that gave some. */
   readonly mined?: ReadonlyArray<Hash.Hash> | undefined;
+  /** The same, once this run sends it again. */
+  readonly mine?: string;
   /** Its signer was asked for it, and did not say that it sent it. */
   readonly isAsked?: boolean;
   /** It reverted, and could still run then. */
@@ -196,13 +203,14 @@ const otherCalls = (key: string, sent: Pending) =>
     message: `Other calls were sent under the key "${key}", and these were not. One key is one payment: another payment takes another key. Calls that hold a date, such as a deadline, are other calls each time they are made: make them once, and keep them`,
   });
 
-/** Somebody else signed under the key first. What was signed here did not leave. */
+/** Something else is under the key by now. What was signed here, or found there, did not leave. */
 class Overtaken extends Data.TaggedError("Overtaken")<{}> {}
 
 /** What was under a key, of these calls. `undefined`: nothing was sent, and they may be signed. */
 const read = (
   { key, contents }: Asked,
   text: string,
+  id: Hash.Hash,
 ): Effect.Effect<Sent | undefined, TxLost | TxUnsupported> => {
   const kept = Option.getOrUndefined(Kept.fromJson(text));
   if (kept === undefined) return Effect.fail(unread(key, text));
@@ -212,7 +220,7 @@ const read = (
   const { _tag, sent: pending } = kept;
   if (_tag === "Reverted") return Effect.succeed({ text, pending, isReverted: true });
   const more = _tag === "Sent" ? { raw: kept.raw, mined: kept.mined } : { isAsked: true };
-  return Effect.succeed({ text, pending, ...more });
+  return Effect.succeed({ text, pending, mine: Kept.toJson({ ...kept, id }), ...more });
 };
 
 /** It was sent, and nobody answers: not a failure that says nothing was. */
@@ -289,7 +297,7 @@ const asking = Effect.fnUntraced(function* (
   // a store that writes twice what it did not hear of finds its own
   let options = given;
   if (found !== undefined && found !== mark) {
-    const sent = yield* read(asked, found);
+    const sent = yield* read(asked, found, id);
     if (sent !== undefined && !sent.isReverted) return sent;
     there = [found];
     if (sent !== undefined) {
@@ -391,7 +399,13 @@ const asking = Effect.fnUntraced(function* (
   const refused = (error: { readonly _tag: string }) =>
     // a wallet that answers late says of a revert what it says to `Tx.submit`, which explains it
     isUnsent(error) || error._tag === "TxOnceError" || error._tag === "EstimateReverted"
-      ? later(key, Effect.as(put(rest), true))
+      ? later(
+          key,
+          Effect.flatMap(put(rest), (done) =>
+            // another one sends the same bytes: that they were refused here says little
+            done ? Effect.succeed(true) : Effect.as(saysLittle(error), true),
+          ),
+        )
       : Effect.void;
   const late = Deferred.await(answer).pipe(Effect.tap(write), Effect.tapError(refused));
   const timeout = yield* left;
@@ -429,7 +443,7 @@ const under = Effect.fnUntraced(function* (
   once: Service,
   options: Asked,
   input: Input,
-): Effect.fn.Return<Sent, Refusal, Needs> {
+): Effect.fn.Return<Sent, Refusal | Overtaken, Needs> {
   const signer = yield* Sender;
   // a signer that cannot say it says why once it is asked to sign
   const signsHere =
@@ -439,17 +453,13 @@ const under = Effect.fnUntraced(function* (
     ));
   return yield* Effect.uninterruptibleMask((restore) =>
     Effect.scoped(asking(once, options, input, signsHere, restore)),
-  ).pipe(Effect.retry({ while: (error) => error._tag === "Overtaken" })) as Effect.Effect<
-    Sent,
-    Refusal,
-    Needs
-  >;
+  );
 });
 
 /** The one that asks for a key. */
 interface Asking {
   /** How it ended. Nothing when it gave up: whoever waits looks itself. */
-  readonly answer: Deferred.Deferred<Exit.Exit<Sent, Refusal> | undefined>;
+  readonly answer: Deferred.Deferred<Exit.Exit<Sent, Refusal | Overtaken> | undefined>;
   /** Who it is, once it began: it may be stopped with the request of a server that it was in. */
   who?: Alive;
 }
@@ -468,7 +478,11 @@ const gaveUp = (cause: Cause.Cause<Refusal | Overtaken>): boolean =>
 const going = new WeakMap<Service, Map<string, Asking>>();
 
 /** The same for whoever asks for a key while another fiber does: one of them looks and signs. */
-const alone = (once: Service, options: Asked, input: Input): Effect.Effect<Sent, Refusal, Needs> =>
+const alone = (
+  once: Service,
+  options: Asked,
+  input: Input,
+): Effect.Effect<Sent, Refusal | Overtaken, Needs> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.suspend(() => {
       const all = going.get(once) ?? new Map<string, Asking>();
@@ -515,18 +529,26 @@ const alone = (once: Service, options: Asked, input: Input): Effect.Effect<Sent,
  * Sends the bytes that were kept, when the node has no such transaction: the program may have stopped
  * before they left. They can be mined once. What refuses them says less than the wait that follows.
  */
-const again = ({ pending, raw }: Sent): Effect.Effect<void, never, Transport.Transport> => {
+const again = (
+  { pending, raw }: Sent,
+  takes: Effect.Effect<boolean | undefined>,
+): Effect.Effect<void, Overtaken, Transport.Transport> => {
   if (raw === undefined || pending._tag !== "Transactions") return Effect.void;
   const [hash] = pending.hashes;
-  return Effect.ignore(
-    Effect.flatMap(knownOf(hash!), (known) =>
-      known === undefined
-        ? Broadcast.use(({ send }): Effect.Effect<unknown, unknown, Transport.Transport> =>
-            send(raw),
-          )
-        : Effect.void,
-    ),
-  );
+  return Effect.gen(function* () {
+    // of a node that does not say, the wait asks again
+    const known = yield* Effect.result(knownOf(hash!));
+    if (Result.isFailure(known) || known.success !== undefined) return;
+    const isMine = yield* takes;
+    if (isMine === false) return yield* new Overtaken();
+    if (isMine) {
+      yield* Effect.ignore(
+        Broadcast.use(({ send }): Effect.Effect<unknown, unknown, Transport.Transport> =>
+          send(raw),
+        ),
+      );
+    }
+  });
 };
 
 /**
@@ -565,12 +587,98 @@ const ownOf = Effect.fnUntraced(function* (
  * that run as one, the transaction may be a success: a smart account or a Safe reverts inside it, that
  * of a wallet too, and an account that lost its code runs none of its batch.
  */
-const isUndone = (error: Failure<unknown> | TransportUnknownChain, pending: Pending): boolean =>
+const isUndone = (error: Refusal | Overtaken, pending: Pending): boolean =>
   isOutcome(error) &&
   (error.receipts.every(({ status }) => status === "reverted") ||
     ((pending._tag === "Handle" || pending.atomic === true || pending.hashes.length === 1) &&
       error instanceof TxReverted &&
       error.receipts.length === 1));
+
+/** Gives the receipts of what was sent under the key, or is now. */
+const made = Effect.fnUntraced(function* (
+  once: Service,
+  asked: Asked,
+  input: Input,
+  onSent: SendOnceOptions<any>["onSent"],
+): Effect.fn.Return<any, Refusal | Overtaken, any> {
+  const calls = isCalls(input) ? input : [input];
+  const { key, left, contents, ...options } = asked;
+  const sent = yield* alone(once, asked, input);
+  const { isAsked = false, mine, mined, pending } = sent;
+  let { text } = sent;
+  const { from, chainId } = pending;
+  /** Whether what reverted can still run, as its signer said last. */
+  let runs: Runs = "never";
+  /**
+   * Makes what is there of this run, before what it found is sent again. What it signed is already.
+   * `undefined` of a store that does not say: nothing is sent again then.
+   */
+  const takes = Effect.gen(function* () {
+    if (mine === undefined) return true;
+    const done = yield* patiently(once.swap(key, text, mine));
+    if (done) text = mine;
+    return done;
+  }).pipe(Effect.orElseSucceed(() => undefined));
+  const waiting = onChain(chainId, `What was sent for "${key}"`, "wait for it").pipe(
+    Effect.andThen(again(sent, takes)),
+    Effect.andThen(
+      onSent === undefined || isAsked ? Effect.void : Effect.suspend(() => onSent(pending)),
+    ),
+    // a smart account gives its operation to a bundler that has it not
+    Effect.andThen(
+      Effect.provideService(
+        settled(pending, { calls }, options),
+        Resends,
+        Effect.map(takes, (done) => done === true),
+      ),
+    ),
+    Effect.provideService(Runs, (id, now) => {
+      if (pending._tag === "Handle" && id === pending.id) runs = now;
+    }),
+    Effect.tap((receipts) => ownOf(key, pending, receipts)),
+    Effect.catchTag("TxLost", (lost) =>
+      mined === undefined || lost.reason._tag !== "UnknownBatch"
+        ? Effect.fail(lost)
+        : // its signer knows nothing of it any more, and it gave receipts before: the node has them
+          Effect.mapError(
+            settled({ _tag: "Transactions", hashes: mined, from, chainId }, { calls }, options),
+            () => lost,
+          ),
+    ),
+  );
+  const receipts: ReadonlyArray<Receipt.Receipt> = yield* limited(
+    waiting,
+    yield* left,
+    ({ receipts }) => Effect.fail(timedOut({ left: pending, receipts })),
+  ).pipe(
+    Effect.mapError((error) => {
+      if (
+        error._tag === "RpcError" ||
+        error._tag === "TransportError" ||
+        error._tag === "SignerError"
+      ) {
+        return unanswered(pending, error);
+      }
+      return error instanceof TxReverted
+        ? about(lone(error, calls.length === 1), calls[error.call ?? -1])
+        : error;
+    }),
+    // another one may have freed it, and paid again: that is not touched
+    Effect.tapError((error) => {
+      if (!isUndone(error, pending)) return Effect.void;
+      const reverted = Kept.toJson({ _tag: "Reverted", calls: contents, sent: pending });
+      const now = runs === "never" ? undefined : reverted;
+      return later(key, Effect.as(once.swap(key, text, now), true));
+    }),
+  );
+  if (pending._tag === "Handle") {
+    // the receipt of an operation is a part of one of its bundler: its signer alone tells which
+    const hashes = pending.signed ? undefined : receipts.map((one) => one.transactionHash);
+    const known = Kept.toJson({ _tag: "Sent", calls: contents, sent: pending, mined: hashes });
+    if (known !== text) yield* later(key, Effect.as(once.swap(key, text, known), true));
+  }
+  return isCalls(input) ? receipts : receipts[0];
+});
 
 /**
  * Sends calls once under a key, through a double click, a reload or a crash. What was sent under the
@@ -624,69 +732,13 @@ export const sendOnce: <
   if (calls.length === 0) return [];
   const once = yield* Once;
   const { timeout, onSent, ...options } = merge<SendOnceOptions<any>>(yield* Options, given);
-  const { key } = options;
   // an option that is none says nothing of what was sent under the key before
   yield* besideSend(checkedDepth(options.confirmations));
   const left = yield* besideSend(leftOf(timeout));
   const contents = yield* Kept.contentsOf(calls);
-  const sent = yield* alone(once, { ...options, left, contents }, input);
-  const { isAsked = false, mined, pending, text } = sent;
-  const { from, chainId } = pending;
-  /** Whether what reverted can still run, as its signer said last. */
-  let runs: Runs = "never";
-  const waiting = onChain(chainId, `What was sent for "${key}"`, "wait for it").pipe(
-    Effect.andThen(again(sent)),
-    Effect.andThen(
-      onSent === undefined || isAsked ? Effect.void : Effect.suspend(() => onSent(pending)),
-    ),
-    // a smart account gives its operation to a bundler that has it not
-    Effect.andThen(Effect.provideService(settled(pending, { calls }, options), Resends, true)),
-    Effect.provideService(Runs, (id, now) => {
-      if (pending._tag === "Handle" && id === pending.id) runs = now;
-    }),
-    Effect.tap((receipts) => ownOf(key, pending, receipts)),
-    Effect.catchTag("TxLost", (lost) =>
-      mined === undefined || lost.reason._tag !== "UnknownBatch"
-        ? Effect.fail(lost)
-        : // its signer knows nothing of it any more, and it gave receipts before: the node has them
-          Effect.mapError(
-            settled({ _tag: "Transactions", hashes: mined, from, chainId }, { calls }, options),
-            () => lost,
-          ),
-    ),
-  );
-  const receipts: ReadonlyArray<Receipt.Receipt> = yield* limited(
-    waiting,
-    yield* left,
-    ({ receipts }) => Effect.fail(timedOut({ left: pending, receipts })),
-  ).pipe(
-    Effect.mapError((error) => {
-      if (
-        error._tag === "RpcError" ||
-        error._tag === "TransportError" ||
-        error._tag === "SignerError"
-      ) {
-        return unanswered(pending, error);
-      }
-      return error instanceof TxReverted
-        ? about(lone(error, calls.length === 1), calls[error.call ?? -1])
-        : error;
-    }),
-    // another one may have freed it, and paid again: that is not touched
-    Effect.tapError((error) => {
-      if (!isUndone(error, pending)) return Effect.void;
-      const reverted = Kept.toJson({ _tag: "Reverted", calls: contents, sent: pending });
-      const now = runs === "never" ? undefined : reverted;
-      return later(key, Effect.as(once.swap(key, text, now), true));
-    }),
-  );
-  if (pending._tag === "Handle") {
-    // the receipt of an operation is a part of one of its bundler: its signer alone tells which
-    const hashes = pending.signed ? undefined : receipts.map((one) => one.transactionHash);
-    const known = Kept.toJson({ _tag: "Sent", calls: contents, sent: pending, mined: hashes });
-    if (known !== text) yield* later(key, Effect.as(once.swap(key, text, known), true));
-  }
-  return isCalls(input) ? receipts : receipts[0];
+  return yield* Effect.retry(made(once, { ...options, left, contents }, input, onSent), {
+    while: (error) => error._tag === "Overtaken",
+  });
 }) as never;
 
 /**
