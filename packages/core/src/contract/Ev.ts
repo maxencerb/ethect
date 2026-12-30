@@ -155,7 +155,10 @@ export interface WatchOptions<E extends Events> extends Omit<Filter<E>, "toBlock
    * `"finalized"`. Default `0`: at once, and a reorg may take one back (`log.removed`).
    */
   readonly confirmations?: number | "safe" | "finalized";
-  /** How often to ask a transport that cannot push. Default: the block time. */
+  /**
+   * How often to ask a transport that cannot push. Default: what `Block.Interval` says, which is
+   * half the block time.
+   */
   readonly interval?: Duration.Input;
   /**
    * When to ask again after a node that failed. The stream then goes on after the last thing it

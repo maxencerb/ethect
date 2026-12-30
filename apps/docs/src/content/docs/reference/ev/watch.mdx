@@ -205,7 +205,7 @@ whole number, from 1. Anything else is no limit. See
 ### options.interval (optional)
 
 - **Type:** `Duration.Input`
-- **Default:** the pace of the blocks
+- **Default:** half the block time, between 250 ms and 4 s
 
 How often a transport that cannot push is asked. It sets
 [`Block.Interval`](/reference/block/#interval) for this stream.
