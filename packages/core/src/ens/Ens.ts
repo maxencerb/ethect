@@ -38,6 +38,8 @@ export class Ens extends Context.Service<
       name: string,
       options?: { readonly chainId?: number },
     ) => Lookup<Address.Address>;
+    /** The address on a chain that is no EVM chain, by its coin type (SLIP-44): its bytes. */
+    readonly addressBytes: (name: string, coinType: bigint) => Lookup<Hex.Hex>;
     readonly name: (
       address: Address.Address,
       options?: { readonly chainId?: number },
@@ -126,14 +128,39 @@ export const lookup = (
 /**
  * The address a name points to. `chainId` asks for its address on another EVM chain (ENSIP-11).
  *
+ * `coinType` asks for its address on any other chain, by the number SLIP-44 gives the coin: `0n`
+ * for Bitcoin, `501n` for Solana. The answer is the bytes the name holds (ENSIP-9), unchecked.
+ *
+ * ```ts
+ * const account = yield* Ens.address("alice.eth", { chainId: 8453 }); // an Address, on Base
+ * const script = yield* Ens.address("alice.eth", { coinType: 0n }); // Hex, on Bitcoin
+ * ```
+ *
  * A name written with an address, `0xd8da…6045.eth`, is an `InvalidName` unless it leads to that
  * very address: strangers hold such names, and who typed one meant the address.
+ *
+ * ```text
+ * service   Ens
+ * RPC       one eth_call to the Universal Resolver, which asks addr(node) or addr(node, coinType)
+ * ```
  */
-export const address = (
-  name: string,
-  options?: { readonly chainId?: number },
-): Effect.Effect<Option.Option<Address.Address>, EnsError | Transport.Error, Ens> =>
-  Ens.use((ens) => ens.address(name, options));
+export const address: {
+  (
+    name: string,
+    options: { readonly coinType: bigint; readonly chainId?: never },
+  ): Effect.Effect<Option.Option<Hex.Hex>, EnsError | Transport.Error, Ens>;
+  // last: where the function is passed as it is, its type is read from here
+  (
+    name: string,
+    options?: { readonly chainId?: number; readonly coinType?: never },
+  ): Effect.Effect<Option.Option<Address.Address>, EnsError | Transport.Error, Ens>;
+} = (name: string, options?: { readonly chainId?: number; readonly coinType?: bigint }) =>
+  // `any`: which of the two answers it is follows from the options, as the signatures say
+  Ens.use((ens): Lookup<any> =>
+    options?.coinType === undefined
+      ? ens.address(name, options)
+      : ens.addressBytes(name, options.coinType),
+  );
 
 /**
  * The primary name of an address, checked to point back to it. `chainId` asks for its name on
@@ -298,6 +325,7 @@ export const layer = (
       };
       return {
         address: Lookups.address(resolving),
+        addressBytes: Lookups.addressBytes(resolving),
         name: Lookups.name(resolving),
         text: Lookups.text(resolving),
         avatar: Avatar.avatar(resolving),
