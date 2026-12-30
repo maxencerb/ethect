@@ -50,7 +50,7 @@ const messageOf = (error: unknown): string =>
 const reasonOf = (stop: Refusal | Failure<unknown>): string =>
   isFailure(stop) ? messageOf(stop.error) : stop.message;
 
-/** A whole number within bounds: Schema's arbitraries and JSON Schemas read the bounds. */
+/** A whole number within bounds, which Schema's arbitraries read. */
 const fits = <N extends bigint | number>(
   name: string,
   order: Order.Order<N>,
@@ -65,7 +65,8 @@ const fits = <N extends bigint | number>(
 /**
  * `0x`, then hex digits: `digits` says how many. The digits are lowercase when `lower`, and
  * of either case otherwise; the prefix is lowercase either way. What the Schema generates is
- * lowercase, as what it decodes is.
+ * lowercase, as what it decodes is. Schema writes a pattern into a JSON Schema only when it has
+ * the flag `u`.
  */
 const matching = (
   at: Schema.Annotations.Annotations,
@@ -75,7 +76,7 @@ const matching = (
 ) =>
   // annotated before its check: an annotation given after a check is the check's
   Schema.String.annotate(at).check(
-    Schema.isPattern(new RegExp(`^0x${digits(lower ? "[0-9a-f]" : "[0-9a-fA-F]")}$`), {
+    Schema.isPattern(new RegExp(`^0x${digits(lower ? "[0-9a-f]" : "[0-9a-fA-F]")}$`, "u"), {
       expected,
       arbitraryConstraint: { patterns: [{ source: `^0x${digits("[0-9a-f]")}$`, flags: "" }] },
     }),
@@ -83,7 +84,8 @@ const matching = (
 
 /**
  * The Schema of an elementary type, with the checks of its codec written as Schema's own:
- * bounds and patterns, which `Arbitrary` and `JSONSchema` read. Annotated at its encoded end.
+ * bounds and patterns, which `Arbitrary` reads, and a JSON Schema the patterns. Annotated at its
+ * encoded end.
  */
 const elementary = (type: Type<any, any>, layout: Layout): Schema.Top => {
   const at = { [annotation]: type };

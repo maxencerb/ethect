@@ -108,6 +108,15 @@ describe("the Schema of a type", () => {
     assert.strictEqual(Schema.decodeUnknownSync(Abi.schema(Abi.uint256))(7n), 7n);
   });
 
+  // A server that describes its input with a JSON Schema refuses there what `Abi` refuses.
+  it("a JSON Schema has the pattern of an address and of bytes", () => {
+    const documentOf = (type: Abi.Type<any>) =>
+      Schema.toJsonSchemaDocument(Abi.schema(type)).schema;
+    assert.deepInclude(documentOf(Abi.address), { pattern: "^0x[0-9a-f]{40}$" });
+    assert.deepInclude(documentOf(Abi.bytes4), { pattern: "^0x[0-9a-fA-F]{8}$" });
+    assert.deepInclude(documentOf(Abi.bytes), { pattern: "^0x(?:[0-9a-fA-F]{2})*$" });
+  });
+
   it("is the same Schema each time it is asked for", () => {
     assert.strictEqual(Abi.schema(Abi.uint8), Abi.schema(Abi.uint8));
   });
