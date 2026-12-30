@@ -7,9 +7,15 @@ import type { Key } from "../text/say.ts";
 export type Tag = "recent" | "extension" | "scan" | "app" | "passkey" | "waiting";
 export const textOf = (tag: Tag): Key => `selector.${tag}`;
 
-/** A wallet by its `id`, which is its name too until it announces itself. */
+/**
+ * A wallet by its `id`, which is its name too until it announces itself. `"injected"` names none: it
+ * leaves the list once another wallet announces itself, and may be the one that is connected.
+ */
 export const walletOf = (wallets: State["wallets"], id: string): Wallets.Info =>
-  wallets.find((wallet) => wallet.id === id) ?? { id, name: id };
+  wallets.find((wallet) => wallet.id === id) ?? {
+    id,
+    name: id === "injected" ? "Browser wallet" : id,
+  };
 
 /** The wallet they used last, by its `id`: it is the first of the list. */
 export const lastUsed = (connection: Connection.State): string | undefined => {

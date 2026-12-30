@@ -78,7 +78,8 @@ export const SavingsLive = (address: Address.Address) =>
   );
 ```
 
-`message` is a sentence for a person, in every failure of ethect. To act on a failure, give it
+`deposit` assumes the signer already approved the vault to take the asset. A failed send may still settle.
+To handle `TxLost` or `TxPartial`, give each
 [a tag of yours](/guides/errors/) before `method` sees it.
 
 ## 3. Wire it

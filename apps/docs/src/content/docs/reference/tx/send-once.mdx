@@ -1,12 +1,12 @@
 ---
 title: Tx.sendOnce
-description: Sends calls once under a key. A double click, a reload, a second tab or a crash asks for no second signature. What was sent under the key is waited for.
+description: Keep one payment under a key and resume it after a double click, reload or crash.
 ---
 
 import { Phase, Request, Requests, Trace } from '~/components/docs';
 
-Sends calls once under a key, and waits for them as [`Tx.send`](/reference/tx/send/) does. When something
-was sent under the key already, nothing is signed: that is waited for.
+Keep one payment under a key. A second call with that key waits for what was already sent.
+[Several payments](#several-payments) take a key each.
 
 The key names the payment, an invoice or an order. [`Tx.Once`](#txonce) says where it is kept. When you give
 no fees, their last digits [come from the key](#two-payments-alike).
@@ -45,7 +45,7 @@ export const runtime = ManagedRuntime.make(App);
 
 ### Show the hash
 
-`onSent` has what was sent before it is in a block. It is under the key by then.
+`onSent` gets what was sent before the wait begins. It is under the key by then.
 
 ```ts title="payout.ts"
 import { Effect } from "effect";
@@ -64,6 +64,34 @@ export const payout = (
 ```
 
 A program that starts again and finds the payment under the key runs `onSent` again.
+
+### Several payments
+
+Give each its own key. Run it again after a crash: those that were made are waited for, and the others are sent.
+
+```ts title="payouts.ts"
+import { Effect } from "effect";
+import { type Address, Erc20, Tx } from "@ethect/core";
+
+interface Payout {
+  readonly id: string;
+  readonly to: Address.Address;
+  readonly amount: bigint;
+}
+
+export const payouts = (usdc: Address.Address, all: ReadonlyArray<Payout>) =>
+  Effect.forEach(
+    all,
+    ({ id, to, amount }) =>
+      Tx.sendOnce(Erc20(usdc).transfer(to, amount), { key: `payout-${id}` }),
+    { concurrency: 20 },
+  );
+```
+
+A list under one key is one transaction, such as an approval and the deposit after it: both are made, or none. It
+takes a wallet that batches, a smart account, a Safe, or a key with
+[`Delegation.batching`](/reference/delegation/batching/). Any other signer would make a transaction of each call: that
+fails with a [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Atomic`, and nothing is signed.
 
 ### After a reload
 
@@ -136,7 +164,7 @@ The service that keeps what was sent, and says who may write it. Give one of its
 | Layer | Use | A second one that comes at the same time |
 | --- | --- | --- |
 | [`Tx.Once.page`](#txoncepage) | a page | waits, in every tab of the site |
-| [`Tx.Once.stored`](#txoncestored) | one process, over a `KeyValueStore` | waits, in this process |
+| [`Tx.Once.stored`](#txoncestored) | one runtime, over a `KeyValueStore` | waits in that runtime |
 | [`Tx.Once.make(steps)`](#txoncemake) | several servers, over a table | takes what the other one sent |
 
 What is under a key is only written over, or removed, by whoever wrote or read it. A wait that ends
@@ -167,7 +195,7 @@ const Payments = Tx.Once.stored.pipe(
 );
 ```
 
-It is for one process. A `KeyValueStore` reads and writes in two steps, so two processes over one store
+Share one runtime. A `KeyValueStore` reads and writes in two steps, so two runtimes over one store
 could both pay.
 
 ### Tx.Once.make
@@ -267,14 +295,13 @@ the wallet forgot its batch, or when another one is connected.
 | a batch of an account that [lost its code](/reference/tx/failures/#txreverted) before it was mined: it ran nothing | free |
 | it reverted, from a [Safe that another account pays for](#from-a-safe-that-another-account-pays-for) | stays: the next call asks the Safe first |
 | a receipt | stays: the same call gives the same receipt |
-| a list of calls, where one was made and one reverted | stays |
 | refused here, while another server sends the same signed bytes | stays: the next call waits for them |
 | `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
 
 **A signer of your own is asked from the moment it is called.** When it asks one of these first, and pays in
 another way once that one refused, the key stays if it is interrupted there: it may have paid.
 
-A key that stays is a few hundred bytes. Remove it from your store when your own data says that the
+The size of a stored payment depends on the signed data. Remove it from your store when your own data says that the
 invoice is paid.
 
 ### From a Safe that another account pays for
@@ -330,8 +357,8 @@ A [smart account](/reference/erc4337/smart-account/) does the same: its signed o
 given to the bundler again when that does not know it, at once after a start, or after two minutes of a
 wait. It is one operation, and runs once.
 
-A wallet and a Safe sign and send in one step. A program that stops there finds the key asked for, and
-somebody has to look.
+If the program stopped during a single wallet prompt, check the wallet before freeing the key.
+For a batch or a Safe, the next call can look up the stored id.
 
 ### Two payments alike
 
@@ -354,17 +381,16 @@ A [`maxGasPrice`](/reference/tx/options/#maxgasprice) and a [`maxFee`](/referenc
 for them: 0.017 gwei above the base fee, for each unit of gas. With less, the call may fail with `Signer.Error`
 `GasPriceTooHigh` or `FeeTooHigh`, which says the least that works. Its key is free.
 
-**The maxima are for what a call signs: bytes under the key already leave at the fee they have.** That fee is in
-the `fields` of what `onSent` is given. To stop them, run
-[`Tx.cancel`](/reference/tx/speed-up/#txcancel) without a maximum: it pays a tenth more, at the least.
+**The caps apply to new signatures.** Stored transactions keep their original fees. That fee is in
+the `fields` of what `onSent` is given. To try to stop a pending payment from a key, use
+[`Tx.cancel`](/reference/tx/speed-up/#txcancel) with room for at least a tenth more. The original payment can still win.
 
-**Without them, two payments alike may be one: both keys give one receipt, and one is never paid.** It is so:
+**Without those digits, two payments can share a receipt even though only one was paid.** This can happen
+when you set your own fees, on a chain without a base fee, or when you sent the other payment with `Tx.send`.
 
-- with fees of your own in `fields`, and on a chain that has a gas price and no base fee;
-- in a [Safe](/reference/safe/signer/): the same calls at the same nonce are one transaction of the Safe;
-- when the other one was sent with no key, by `Tx.send`.
+In a [Safe](/reference/safe/signer/), identical calls at the same nonce are one transaction.
 
-**There, ask first for what was begun, and wait for it, before you send anything new.** What was signed has
+**Wait for earlier payments before starting another.** What was signed has
 `"Sent"` in its text under the key. In a Safe it has `"Asked"`: look in the Safe, then
 [free the key](#txforget) if it is not there.
 
@@ -379,8 +405,7 @@ It needs a `Tx.Once`, a [`Signer`](/reference/signer/) and a [`Transport`](/refe
 
 ### calls
 
-One [call](/reference/call/), or several that the signer takes as one. Several that it does not are a
-[`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `Atomic`, and nothing is asked.
+One [call](/reference/call/), or several that run as [one transaction](#several-payments).
 
 ### options.key
 
@@ -465,13 +490,13 @@ silent for ten seconds, fails nothing: the log has a warning, and the receipt is
     <Request to="other" label="the bundler" method="eth_sendUserOperation">after the same `swap`, the same bytes, at the first look of a program that did not send it, and each time it was unknown for two minutes. Refused: `Tx.Lost`, and the key stays</Request>
   </Phase>
   <Phase when="then, each time">
-    <Request to="program">`onSent`, with what was sent</Request>
-    <Request to="node">what [`Tx.wait`](/reference/tx/wait/#under-the-hood) asks. Mined already: one receipt</Request>
+    <Request to="program">`onSent`, once the signer has confirmed submission</Request>
+    <Request to="node">what [`Tx.wait`](/reference/tx/wait/#under-the-hood) asks. Mined already: the receipt and its block</Request>
   </Phase>
   <Phase when="another transaction took the nonce, and does the same">
     <Request to="node">`eth_getTransactionByHash`: [its fees](#two-payments-alike) say whether it is this payment, sped up</Request>
   </Phase>
 </Requests>
 
-To [speed it up](/reference/tx/speed-up/) or to cancel it, give `Tx.speedUp` the `pending` of a `Tx.Lost`.
+To [speed it up](/reference/tx/speed-up/) or to cancel it, give `Tx.speedUp` or `Tx.cancel` the `pending` of a `Tx.Lost`.
 Write nothing back: the next call finds what took the place of the first one.

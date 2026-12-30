@@ -132,12 +132,11 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
   }
 
   override get message(): string {
+    const { cause, reason } = this;
+    const isEmpty =
+      Predicate.isTagged(reason, "RevertUnknown") && (reason as Revert.Unknown).data === "0x";
     if (this.undone !== undefined) {
-      const { reason } = this;
-      const isEmpty = Predicate.isTagged(reason, "RevertUnknown") && "data" in reason;
-      return isEmpty && reason.data === "0x"
-        ? this.undone
-        : `${this.undone}. It reverted${named(reason)}`;
+      return isEmpty ? this.undone : `${this.undone}. It reverted${named(reason)}`;
     }
     const call = callOf(this);
     const which =
@@ -149,14 +148,11 @@ export class TxReverted<out E = unknown> extends Data.TaggedError("TxReverted")<
     if (this.outOfGas) {
       return `${which} reverted: it ran out of gas. Send it with more: its \`gas\`, or \`Tx.GasMargin\``;
     }
-    const who = this.cause?._tag === "TransportError" ? "no answer" : "the node said";
-    const { cause, reason } = this;
-    const isEmpty =
-      Predicate.isTagged(reason, "RevertUnknown") && (reason as Revert.Unknown).data === "0x";
+    const who = cause?._tag === "TransportError" ? "no answer" : "the node said";
     // what the node says of it comes first: it ran out of gas, or met an opcode it does not have
     const said =
       cause !== undefined ? ` (${who}: ${words(cause.message)})` : isEmpty ? hint(this) : "";
-    return `${which} reverted${named(this.reason)}${said}`;
+    return `${which} reverted${named(reason)}${said}`;
   }
 }
 
@@ -416,8 +412,8 @@ export const isOutcome = <E>(
  * - `Replacement`: what was sent cannot be sped up or cancelled here: a batch, or a transaction that
  *   a wallet sent.
  * - `Read`: a call that only reads was given to be sent. Nobody was asked.
- * - `InvalidOption`: a `timeout` that is no duration, or `confirmations` that are no depth. The message
- *   says which option, and what it is. Nobody was asked.
+ * - `InvalidOption`: a `timeout` that is no duration, `confirmations` that are no depth, or a maximum
+ *   that is no bigint. The message says which option, and what it is. Nobody was asked.
  * - `OtherCalls`: other calls were sent under the key of a `Tx.sendOnce`. They are `sent`.
  *
  * `Atomic`, `UpgradeRejected` and `Gas` say "not together": each call may still go alone,
@@ -466,9 +462,9 @@ const hasCode = (data: Any["data"]): boolean =>
     : data !== undefined && data !== null && data !== "0x";
 
 /**
- * A call that goes nowhere, among those given: no address, and no code to deploy. A chain takes it, makes
- * a contract with no code, and leaves the ether there for good. The types refuse one too, but not
- * what JavaScript gives, nor an address that a wider type says is there.
+ * A call that goes nowhere, among those given: no address, and no code to deploy. A chain takes it,
+ * makes a contract with no code, and leaves the ether there for good. The types refuse one too, but
+ * not what JavaScript gives, nor an address that a wider type says is there.
  */
 export const nowhereAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
   const index = calls.findIndex(({ to = null, data }) => to === null && !hasCode(data));
@@ -492,17 +488,23 @@ export const invalidOption = (option: string, is: string, given: unknown): TxUns
   });
 
 /**
- * Why options with a `limit` are refused: the name of `maxGasPrice` before. Passed over, a send would
- * have no maximum at all. The compiler says it first.
+ * Why the maxima of a send are refused: one that is no bigint, or one under `limit`, the name of
+ * `maxGasPrice` before. Passed over, a send would have no maximum at all. The compiler says it first.
  */
-export const renamed = (options: object | undefined): TxUnsupported | undefined =>
-  (options as { readonly limit?: unknown } | undefined)?.limit === undefined
-    ? undefined
-    : new TxUnsupported({
-        reason: { _tag: "InvalidOption" },
-        message:
-          "`limit` is `maxGasPrice` now, the most for a unit of gas, and `maxFee` is the most for the whole send: nothing was asked of anybody",
-      });
+export const wrongMaxima = (options: object | undefined): TxUnsupported | undefined => {
+  const given: Record<string, unknown> = { ...options };
+  if (given["limit"] !== undefined) {
+    return new TxUnsupported({
+      reason: { _tag: "InvalidOption" },
+      message:
+        "`limit` is `maxGasPrice` now, the most for a unit of gas, and `maxFee` is the most for the whole send: nothing was asked of anybody",
+    });
+  }
+  const wrong = ["maxFee", "maxGasPrice"].find(
+    (option) => given[option] !== undefined && typeof given[option] !== "bigint",
+  );
+  return wrong === undefined ? undefined : invalidOption(wrong, "a bigint of wei", given[wrong]);
+};
 
 /** What a signer says of a deployment it cannot take with other calls, or with a capability. */
 export const creation = (): TxUnsupported =>

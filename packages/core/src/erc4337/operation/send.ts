@@ -252,9 +252,9 @@ export const given = (
  * can be sent as often as you like, after a reload or a `Tx.Lost`: it runs once.
  *
  * It fails with `UserOperation.Refused` when the bundler does not take it, with `AbiError` when
- * `pending` holds no operation, and with `Signer.Error` when it is of another chain. A failure says that this did not send it. With no answer, the same
- * bytes are sent again for two minutes. When nobody can say in the end whether the bundler took it,
- * it succeeds, with a warning in the log.
+ * `pending` holds no operation, and with `Signer.Error` when it is of another chain. A failure says
+ * that this did not send it. With no answer, the same bytes are sent again for two minutes. When
+ * nobody can say in the end whether the bundler took it, it succeeds, with a warning in the log.
  *
  * ```text
  * service   Bundler, Transport

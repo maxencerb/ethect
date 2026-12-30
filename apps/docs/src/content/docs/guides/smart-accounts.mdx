@@ -176,7 +176,7 @@ Send USDC on Base to 0x15db3ffa5ef9a6b3c7879f8c4152b268a7541e91
 Paid: 0xce6ddacd49fb83525666dd3360637af77ff85d40fa98a8f675df709cbdbc9cc3
 ```
 
-The first payment creates the account too, and you pay for that gas as well.
+This spends real USDC on Base. The first payment deploys the account too. Your service pays for that gas.
 
 ### With no service
 
@@ -201,8 +201,8 @@ Somebody who reloads while a payment is on its way may click again. Give each pa
 | Failure | What happened | What to do |
 | --- | --- | --- |
 | `SignerRejected` | the person closed the dialog. Nothing was sent | let them click again |
-| `TxReverted` | the token refuses the transfer, such as one that is too large. Nobody signed | show `message` |
-| `SignerError` | the service refused, or does not pay. Nothing was sent | show `message`: [each reason](/reference/erc4337/user-operation/reason-of/) |
+| `TxReverted` | simulation or execution failed. Check `receipts` for a mined transaction | show `message` |
+| `SignerError` | the signer or service reported a problem. Check the reason before retrying | show `message`: [each reason](/reference/erc4337/user-operation/reason-of/) |
 | `TransportError`, `RpcError` | the node, your route or the service did not answer. Nothing was sent | let them click again |
 | `TxLost` | nobody can say what became of it | [know what was sent](/guides/send-errors/#when-it-fails) before they pay again |
 

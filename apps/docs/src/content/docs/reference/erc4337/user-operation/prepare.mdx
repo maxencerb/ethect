@@ -1,6 +1,6 @@
 ---
 title: UserOperation.prepare
-description: Makes a user operation from calls. Its nonce, its gas and its fees, with nothing signed and nothing sent. Then sign, store and send, the steps after it.
+description: Makes a user operation from calls. Find its nonce, gas and fees before the owner signs. Then sign, store and send, the steps after it.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -191,16 +191,15 @@ with one key need two nonces: prepare the second once the first is in a block.
 - **Type:** `Partial<UserOperation.Gas>`
 - **Default:** what the bundler estimates
 
-The limits you give are used as they are. With every limit given, the bundler is not asked.
+The limits you give are used as they are. Giving every limit skips the gas estimate. The bundler can still be asked for fees.
 
 ### options.maxFee (optional)
 
 - **Type:** `bigint`, in wei
 - **Default:** that of [`Tx.maxFee`](/reference/tx/options/#maxfee) piped around it, else none
 
-The most that the operation takes in fees: all of its gas, that of a paymaster included, at its `maxFeePerGas`. The fee
-is lowered to it. When the base fee does not fit, the preparation fails, before the paymaster is asked if that can be
-known.
+The cap covers all gas, including the paymaster’s, at `maxFeePerGas`. Preparation can lower suggested fees.
+It fails if the base fee, fees you set or fees the paymaster signed cannot fit.
 
 ### options.maxGasPrice (optional)
 
@@ -211,7 +210,7 @@ The most for a unit of gas: no `maxFeePerGas` is above it.
 
 ## Behavior
 
-- **Nobody signs here.** An operation that upgrades the account of a key has a stand-in for its
+- **The owner signs later.** A paymaster may already have signed. An operation that upgrades the account of a key has a stand-in for its
   authorization, which [`sign`](#sign) replaces. The hash is the same with both.
 - **The estimate runs the calls.** One that reverts is a [`Tx.Reverted`](/reference/tx/failures/), as
   with `Tx.send`: `reason` is the error the contract declares, and `call` the index of the call when
@@ -249,13 +248,13 @@ The most for a unit of gas: no `maxFeePerGas` is above it.
       <Request to="other" label="the bundler" method="pimlico_getUserOperationGasPrice">or the fees [another way](/reference/erc4337/bundler/#fees)</Request>
     </Case>
     <Request to="other" label="the paymaster" method="pm_getPaymasterStubData">`prepareSponsored`</Request>
-    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`Tx.Reverted`" />
+    <Request to="other" label="the bundler" method="eth_estimateUserOperationGas" fails="`Tx.Reverted`">unless all gas limits are known</Request>
     <Case when="the account cannot pay" fails="`UserOperation.Refused`">
       <Request to="node" method="eth_getBalance">what it holds, for the message</Request>
       <Request to="node" method="eth_call">what it left in the entry point</Request>
       <Request to="other" label="the bundler" method="eth_estimateUserOperationGas">once more, as if the account had ETH: how much is missing</Request>
     </Case>
-    <Request to="other" label="the paymaster" method="pm_getPaymasterData">`prepareSponsored`</Request>
+    <Request to="other" label="the paymaster" method="pm_getPaymasterData">`prepareSponsored`, unless the stub was final</Request>
   </Phase>
   <Phase when="`sign`">
     <Request to="signer" label="the owner">signs the hash, or the typed data</Request>

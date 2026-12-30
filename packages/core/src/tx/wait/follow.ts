@@ -65,7 +65,7 @@ export interface Ended {
 const receiptOf = ({ receipt, instead }: Followed) => (instead === undefined ? receipt : undefined);
 
 /** Says to a time limit what is in a block, whether or not it is as deep as asked. */
-const seen = (txs: ReadonlyArray<Followed>) =>
+const shown = (txs: ReadonlyArray<Followed>) =>
   mined(() => txs.flatMap((tx) => receiptOf(tx) ?? []));
 
 /** What a wait ends with. `nonces` are those of the transactions a signer of this program sent. */
@@ -142,7 +142,7 @@ const atHead = Effect.fnUntraced(function* (
   const waited = (yield* Now.now) - began;
   const look = { head, moved: now !== breaks, waited };
   const next = yield* Effect.forEach(txs, (tx) => advance(tx, look, deep), AT_ONCE);
-  yield* seen(next);
+  yield* shown(next);
   if (!isOver(next)) return [{ txs: next, breaks: now }, []] as const;
   const over = yield* proven(next, waited);
   return [{ txs: over, breaks: now }, over === next ? [next] : []] as const;
@@ -201,7 +201,7 @@ const followed = Effect.fnUntraced(function* (
   // it.
   const reach = isThere ? yield* reachOf(confirmations) : undefined;
   const placed = inBlocks(asked, 0, isCounted ? undefined : isReadWithBlock);
-  const txs = yield* Effect.tap(placed, seen);
+  const txs = yield* Effect.tap(placed, shown);
   const receipts = txs.flatMap((tx) => tx.receipt ?? []);
   if (
     receipts.length === txs.length &&

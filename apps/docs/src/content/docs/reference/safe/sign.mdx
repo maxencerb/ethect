@@ -28,7 +28,7 @@ const approve = (transaction: Safe.Transaction) =>
 `Effect<Safe.Transaction, Safe.Error | Signer.Rejected | Signer.Error | Transport.UnknownChain | Transport.Error, Signer | Call.Reader | Transport>`
 
 The same transaction, with one [`Safe.Confirmation`](/reference/safe/#safeconfirmation) more. When this
-owner has signed already, the transaction comes back unchanged, and nobody is asked.
+owner has a valid signature already, the library still checks the Safe and signer. It requests no new signature.
 
 ## Parameters
 
@@ -49,7 +49,7 @@ Of `Safe.prepare`, `Safe.waiting` or `Safe.fromJson`.
 
 - **Type:** `(transaction: Pick<Safe.Transaction, "safe" | "chainId" | "fields">) => Effect<Hash.Hash, Safe.Error>`
 
-The hash the owners sign, of the fields alone. The library compares it with the one a transaction
+The hash covers the fields, the Safe address and the chain id. The library compares it with the one a transaction
 carries each time it is given one, so you rarely need it.
 
 ## typedData
@@ -121,6 +121,7 @@ const signedBy = (transaction: Safe.Transaction, owner: Address.Address) =>
       <Request to="node" method="eth_getCode">of the contract that runs them. Asked once per transport</Request>
     </Case>
     <Request to="node" method="eth_call">the owners and the nonce of the Safe, now</Request>
+    <Request to="signer" method="accounts">choose an owner. Stop if that owner has a valid signature already</Request>
     <Request to="node" method="eth_getCode">of the owner: a key, or a contract?</Request>
     <Request to="signer" label="the owner" method="Signer.signTypedData">`SafeTx`, with its ten fields: what a wallet shows</Request>
     <Case when="the owner is a key">

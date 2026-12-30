@@ -5,8 +5,9 @@
  * a node takes it for a tenth more on the fee cap and on the tip, rounded up: geth, reth, Erigon,
  * Nethermind. Besu asks for a tenth on what is paid, base fee included: `raiseMore`
  *
- * the fees given       as they are. One that is not is an eighth higher than it was
- * none given           each an eighth higher and 1 wei, or what `Tx.Fees` gives now if that is more
+ * the fees given                  as they are. One that is not is an eighth higher than it was
+ * none given                      each an eighth higher and 1 wei, or what `Tx.Fees` gives now if
+ *                                 that is more
  * one given is over `maxGasPrice` `GasPriceTooHigh`: what was given is never changed
  * one picked here is over it      `maxGasPrice`. When it is no tenth more, nothing is sent
  * all of them are over `maxFee`   the caps picked here are lowered to what fits: `under`
@@ -144,32 +145,37 @@ export const raiseMore = Effect.fnUntraced(function* (
 
 /**
  * The raises of several transactions, under a `maxFee`. One transaction is mined at each nonce, so what
- * was sent before is not in the sum. A cap that was picked here is lowered to what fits, down to what
- * a node takes in the place of the old one. When there is no room for that, nothing is sent.
+ * was sent before is not in the sum. What is `mined` of the same pending is. A cap that was picked here
+ * is lowered to what fits, down to what a node takes in the place of the old one. When there is no room
+ * for that, nothing is sent.
  */
 export const under: (
   sent: ReadonlyArray<Fields & { readonly gas: bigint }>,
   raised: ReadonlyArray<Market.Fees>,
   options: ReplaceOptions,
   market: Market.Market,
+  mined?: bigint,
 ) => Effect.Effect<ReadonlyArray<Market.Fees>, SignerError | Error, Transport> = Effect.fnUntraced(
-  function* (sent, raised, options, market) {
+  function* (sent, raised, options, market, mined = 0n) {
     const { fees, maxFee, maxGasPrice } = options;
     const all = sent.map(({ gas }, index) => ({ gas, ...raised[index] }));
-    if (maxFee === undefined || Market.mostOfAll(all) <= maxFee) return raised;
+    if (maxFee === undefined || Market.mostOfAll(all) + mined <= maxFee) return raised;
     const own = fees?.maxFeePerGas ?? fees?.gasPrice;
-    const { fee, caps } = Market.divided(
+    const { fee: least, caps } = Market.divided(
       sent.map(({ gas, maxFeePerGas, gasPrice }) => {
         const least = lowest(maxFeePerGas ?? gasPrice ?? 0n);
         const tip = fees?.maxPriorityFeePerGas ?? 0n;
         return { gas, least: own ?? BigInts.max(least, tip), isOpen: own === undefined };
       }),
-      maxFee,
+      maxFee - mined,
     );
     if (caps === undefined) {
+      const fee = least + mined;
+      const already =
+        mined === 0n ? "" : `, ${Market.ether(mined)} of it for what is mined already`;
       return yield* new SignerError({
         reason: { _tag: "FeeTooHigh", fee, maxFee },
-        message: `The fees of the replacement take ${Market.ether(fee)} or more, and \`maxFee\` is ${Market.ether(maxFee)}: nothing was signed, and what was sent before still stands. ${fees === undefined ? "Raise it" : "Lower the fee, or raise it"}`,
+        message: `The fees of the replacement take ${Market.ether(fee)} or more${already}, and \`maxFee\` is ${Market.ether(maxFee)}: nothing was signed, and what was sent before still stands. ${fees === undefined ? "Raise it" : "Lower the fee, or raise it"}`,
       });
     }
     return yield* Effect.forEach(sent, (fields, index) =>

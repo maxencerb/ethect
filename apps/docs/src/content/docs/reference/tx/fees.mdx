@@ -8,7 +8,7 @@ import { Case, Request, Requests, Trace } from '~/components/docs';
 The rule for the fees of every transaction of a program. Twice the base fee and the tip by
 default, and one function changes it.
 
-The default holds while the base fee rises for five full blocks in a row. What is above the base fee and the
+On Ethereum, the default leaves room for five full blocks in a row at the usual 12.5% increase. What is above the base fee and the
 tip is never paid, but the account has to hold it.
 
 ## Usage
@@ -98,7 +98,7 @@ Set its [`fields`](/reference/tx/submit/#txfields): what is set is used as it is
 | --- | --- |
 | `Tx.send`, `Tx.submit`, `Tx.sendOnce`, a deployment, `Signer.signTransaction`, from a key | those of the rule |
 | [`Tx.estimate`](/reference/tx/estimate/) | the same |
-| [`Tx.speedUp`, `Tx.cancel`](/reference/tx/speed-up/#the-fees) | those of the rule, or an eighth more than before when that is more |
+| [`Tx.speedUp`, `Tx.cancel`](/reference/tx/speed-up/#the-fees) | without explicit fees, the higher of the rule and the old fee plus an eighth and 1 wei |
 | a send that sets `maxPriorityFeePerGas` | the cap of the rule for that tip, and that tip |
 | a send that sets `maxFeePerGas` | that cap, and the tip of the rule, never above it |
 | a send that sets both, or a `gasPrice` | those: the rule is not asked |
@@ -122,7 +122,7 @@ To wait for a lower base fee, use [`Tx.maxGasPrice`](/reference/tx/options/#maxg
 
 <Trace />
 
-The rule asks nothing, and adds no request. What it is given is asked once for all the calls of a send:
+The rule asks nothing, and adds no request. A key asks once per step for the values it needs. With no fees set on Ethereum it asks for both.
 
 <Requests>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, and the gas limit of a block</Request>

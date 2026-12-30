@@ -285,6 +285,8 @@ describe("UserOperation.prepare, under the maxima", { concurrent: true }, () => 
       tooHigh(dear, GAS * 16n * gwei, maxFee);
       const old = yield* Effect.flip(prepare(account, [call], { limit: gwei } as never));
       assert.isTrue(old._tag === "TxUnsupported" && old.reason._tag === "InvalidOption");
+      const text = yield* Effect.flip(prepare(account, [call], { maxFee: "0.0004" } as never));
+      assert.isTrue(text._tag === "TxUnsupported" && text.reason._tag === "InvalidOption");
     }).pipe(Effect.provide(layer));
   });
 });

@@ -8,8 +8,8 @@
  * It declares no error. The standard has none: a token reverts with its own,
  * and `Contract.extend(Erc20, …)` adds them.
  *
- * `name`, `symbol` and `decimals` are asked once per token and chain, and kept for as long as the
- * program runs. A read past what is kept: `Erc20(token).symbol().pipe(Call.uncached)`.
+ * `decimals` is asked once per token and chain, for as long as the program runs, and `name` and
+ * `symbol` once a day. A read past what is kept: `Erc20(token).symbol().pipe(Call.uncached)`.
  *
  * `name` and `symbol` read both shapes tokens answer: a `string`, and text in 32
  * bytes, as MKR and SAI answer. A program reads any token one way. `Tx.simulate` gives

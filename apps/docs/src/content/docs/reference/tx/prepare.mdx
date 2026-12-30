@@ -163,8 +163,8 @@ counted.
 - **It says nothing to the signers of this program.** A key that sends from the same account takes the
   same nonce.
 
-**The fees and the gas are those of that moment too.** The cap holds while the base fee rises for five full blocks
-in a row. For somebody who signs an hour later, set a higher `maxFeePerGas` in `fields`, or a rule in
+**The gas and fees are estimates for the current block.** On Ethereum, the default cap allows for five full
+blocks at the usual 12.5% increase. For somebody who signs an hour later, set a higher `maxFeePerGas` in `fields`, or a rule in
 [`Tx.Fees`](/reference/tx/fees/).
 
 ## Returns
@@ -246,7 +246,7 @@ The most that all of the calls take in fees, together: see [`Tx.maxFee`](/refere
   <Phase when="the rest, together">
     <Request to="node" method="eth_estimateGas">the gas. Several calls: `eth_simulateV1`. See [`Tx.estimate`](/reference/tx/estimate/#under-the-hood)</Request>
     <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
-    <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
     <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, unless the first one is set</Request>
+    <Request to="node" method="eth_maxPriorityFeePerGas">the tip</Request>
   </Phase>
 </Requests>

@@ -109,16 +109,17 @@ const wallet = Wallet.run({ onProposal, onRequest });
 
 ## What it does
 
-- **A session is a wallet like any other.** It is an EIP-1193 provider, and its `signer` works with
-  every function of ethect. `WalletConnect.wallets` puts it in a wallet picker, under the name of the
+- **A session is an EIP-1193 provider.** Its `signer` provides `Signer` and `Sender` for the methods the
+  wallet supports. `WalletConnect.wallets` puts the session in a wallet picker, under the name of the
   wallet on the phone. `WalletConnect.apps` lists Rainbow, Zerion and the others by their names, each with a
   code of its own. `WalletConnect.directory` adds hundreds more, when the user asks for all wallets.
 - **It is there on the next visit.** The session is in the `KeyValueStore` you provide. So is a code
   whose page was closed while the user approved.
 - **It never says to pay again when the wallet may have paid.** "Nothing was sent" is only said when it is
   certain. Else the message says to look in the wallet first.
-- **The tabs of a site share one socket.** A request in one tab is answered in that tab.
-- **The relay is a service.** Reown's, which every wallet is on, or any other.
+- **The tabs of a site share one socket** when they share storage and the browser has Web Locks and
+  `BroadcastChannel`. Modern browsers provide both over HTTPS.
+- **The relay is a service.** Reown's, which every wallet is on, or your own, for a wallet of yours.
   [`RelayServer`](https://ethect.dev/walletconnect/server/) is one to run yourself, for tests with no
   network, or for an app and a wallet that are both yours.
 - **Every failure is typed**, with a message that says what to do. The keys are `Redacted` in memory,

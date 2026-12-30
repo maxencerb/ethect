@@ -113,13 +113,14 @@ The account: [`coinbase`](/reference/erc4337/smart-account/coinbase/),
 - **Type:** `bigint`
 - **Default:** `0n`
 
-For two programs that send from one account at the same time. Give each a range of its own,
-`0n` and `1_000n`, and neither takes a nonce of the other. With one range for both, the same calls
-sent by both can be the same operation, which runs once.
+Give two programs that share an account separate starting keys, such as `0n` and `1_000n`.
+Each increases its key for each new series. Leave room between them. With overlapping ranges,
+identical calls can become one operation and run only once.
 
 ## Behavior
 
-**One send is one operation**, whatever the number of calls: all of them run, or none.
+**A batch is one operation.** All its calls run or none do. `batch: "never"` or separate `fields`
+can split a send into several operations. Use `batch: "atomic"` to require one.
 
 ### The first operation
 
@@ -181,7 +182,7 @@ of the operation. [`Tx.wait`](/reference/tx/wait/) ends in one of these ways:
 - **A signer built again says the same**, after a reload too: the handle holds the operation. So does
   the signer of another account. The logs are read 10,000 blocks back.
 - **Give the wait a limit.** A bundler can say for ever that it has an operation, though it dropped it:
-  `Tx.wait(pending).pipe(Effect.timeout("10 minutes"))`. Then wait again, or send the same one again.
+  `Tx.wait(pending, { timeout: "10 minutes" })`. Then wait again, or send the same one again.
 
 ### Signatures and fields
 
@@ -200,7 +201,8 @@ of the operation. [`Tx.wait`](/reference/tx/wait/) ends in one of these ways:
 
 ## Errors
 
-Nothing was sent when `submit` fails, whatever the error. You can send again.
+Before retrying a failed `Tx.submit`, check [`Tx.isUnsent`](/reference/tx/failures/#txisunsent).
+A timeout can leave an operation with the bundler.
 
 | Error | Reason | When |
 | --- | --- | --- |

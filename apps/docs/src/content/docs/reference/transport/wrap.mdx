@@ -48,7 +48,8 @@ const block = await Eth.blockNumber().pipe(
   Effect.provide(Base),
   Effect.runPromise,
 );
-// Base base.example eth_chainId       which chain is it on: asked once
+// Both lines appear. The chain check and the read can finish in either order.
+// Base base.example eth_chainId
 // Base base.example eth_blockNumber
 ```
 
@@ -88,7 +89,7 @@ const member = Transport.fallback([
 const both = base.pipe(Transport.http(main), limited, logged);
 ```
 
-Each result is a chain with its transport, for [`Transport.layer`](/reference/transport/layer/)
+Use `base.pipe(member)` for the fallback. The connected chains go to [`Transport.layer`](/reference/transport/layer/)
 or [`Transport.chains`](/reference/transport/chains/).
 
 ### Keep a model
@@ -131,15 +132,15 @@ node has 8 permits of its own.
 
 ### A number of requests a second
 
-Eight at once is no number a second: a fast node answers eight many times over. `RateLimiter` of
-`effect/persistence` spaces them. Here, for a plan of ten a second:
+A fast node can answer many groups of eight in a second. For a plan of ten requests a second,
+use `RateLimiter` from `effect/persistence` to space them out.
 
 ```ts
 import { Effect } from "effect";
 import { RateLimiter } from "effect/persistence";
 import { Transport } from "@ethect/core";
 
-/** One request every 110 ms to each node: never more than ten in a second. */
+/** Schedule requests to each node 110 ms apart. */
 const paced = Transport.wrap({
   init: () =>
     RateLimiter.make.pipe(Effect.provide(RateLimiter.layerStoreMemory)),
@@ -155,8 +156,8 @@ const paced = Transport.wrap({
 });
 ```
 
-**`limit: 10, window: "1 second"` lets twenty go within one second**: ten at the end of a window, and
-ten at the start of the next. A node that counts differently refuses some of them.
+`limit: 10, window: "1 second"` allows bursts near a window boundary. A node that counts over
+the last second can refuse some of them.
 
 For several servers on one plan, `RateLimiter.layerStoreRedis` counts for all of them. Give each node
 a `key` of its own there.
@@ -205,7 +206,7 @@ The model is typed by what `init` gives, however the effect is written:
 import { Effect, Ref } from "effect";
 import { Transport } from "@ethect/core";
 
-/** Asks each node its chain once, and answers from memory after that. */
+/** Reuse the last successful chain id of a fixed node. */
 const cachedChainId = Transport.wrap({
   init: () => Ref.make<unknown>(undefined),
   request: (request, next, { model: id }) =>
@@ -396,7 +397,7 @@ What `request` is told, as its third argument. The `subscribe` of a
 | Field | Type | Holds |
 | --- | --- | --- |
 | `chain` | [`Chain.Chain`](/reference/chain/) | the chain the transport is for |
-| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted:RPC_URL>` for a secret one that this variable says, `ipc`, `eip1193`, `custom` for a transport you wrote, `fallback(a.example, b.example)` for a merged one |
+| `transport` | `string` | the name of the transport that is wrapped, and never its URL: the host of the URL, `<redacted:RPC_URL>` for a secret URL labelled `RPC_URL`, `ipc`, `eip1193`, `custom` for a transport you wrote, `fallback(a.example, b.example)` for a merged one |
 | `model` | `Model` | what `init` made for this transport. `undefined` without an `init` |
 
 ## Behavior
@@ -425,14 +426,14 @@ What `request` is told, as its third argument. The `subscribe` of a
   [`Transport.wrapSubscriptions`](/reference/transport/wrap-subscriptions/) is around it.
 - **What a transport pushes goes by.** The layer provides `Subscriptions` when the transport
   that is wrapped does, and the items are those of that transport.
-- **A secret URL stays secret.** `transport` is `<redacted>`, with the name of the variable that
-  says the URL, and the failures `request` sees are already
+- **A secret URL stays secret.** `transport` is `<redacted>` or `<redacted:label>` for a labelled URL.
+  The failures `request` sees are already
   [written without the URL](/reference/transport/http/#url).
 - **As a member, it comes with its transport.** `flow(Transport.http(url), logged)` is a
   member. A wrap alone in the list of a merged transport does not compile: it is no
   `Transport.Connector`, and the error is on that entry of the list.
 - **A program that names no wrap ships none.** One wrap around `Transport.http` adds 0.9 kB
-  to a minified bundle, 0.4 kB gzipped, and nothing of streams. Around a `Transport.fallback`
+  to a minified bundle, 0.3 kB gzipped, and nothing of streams. Around a `Transport.fallback`
   it adds 0.7 kB.
 
 ## Errors

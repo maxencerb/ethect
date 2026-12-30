@@ -5,6 +5,8 @@
  * ```text
  * there is, under the key         then
  *   nothing                       it is claimed, then the signer is asked: once/kept.ts
+ *     calls that would be a       → TxUnsupported Atomic: one could be made, and the next one revert
+ *     transaction each
  *     a wallet                    "Asked" is there until it answers, and what it gives is written in
  *                                 its place, before the wait. What has a name before it leaves, a
  *                                 batch, an operation or a transaction of a Safe, is there by then
@@ -90,7 +92,7 @@ import type * as Hash from "../primitives/Hash.ts";
 import * as Hex from "../primitives/Hex.ts";
 import { getTransactionByHash } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Receipt from "../rpc/shapes/chain/Receipt.ts";
-import { SignerError } from "../signer/errors.ts";
+import { SignerError, unknown } from "../signer/errors.ts";
 import { Broadcast } from "../signer/local/broadcast.ts";
 import { sender } from "../signer/local/sender.ts";
 import { Sender, type Signed } from "../signer/service.ts";
@@ -105,7 +107,15 @@ import { Options } from "./options.ts";
 import type { send } from "./send.ts";
 import { fromSigned } from "./signed.ts";
 import { submit, together } from "./submit.ts";
-import type { Failure, Handle, Pending, Sendable, SendOnceOptions, Step } from "./Tx.ts";
+import type {
+  Failure,
+  Handle,
+  Pending,
+  Sendable,
+  SendOnceOptions,
+  Step,
+  SubmitCallsOptions,
+} from "./Tx.ts";
 import { unreadable } from "./unreadable.ts";
 import { besideSend, isUnsent, saysLittle } from "./unsent.ts";
 import { settled } from "./wait.ts";
@@ -179,11 +189,8 @@ const later = (key: string, write: Effect.Effect<boolean, TxOnceError>): Effect.
       ),
   });
 
-/** Somebody has to look: nothing says whether it was sent. */
-const unsure = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
-
 const unheard = (key: string) => {
-  const cause = unsure(
+  const cause = unknown(
     `The wallet was asked for "${key}" already, and no answer of it is there: its prompt may still be open, or the program stopped before it answered. Once somebody looked and it was not sent, Tx.forget frees that key`,
   );
   return new TxLost({ reason: { _tag: "Unanswered" }, receipts: [], cause });
@@ -192,7 +199,7 @@ const unheard = (key: string) => {
 const unread = (key: string, text: string) =>
   unreadable(
     text,
-    unsure(
+    unknown(
       `What is under "${key}" cannot be read here, so nothing was signed: a newer version of ethect may have written it, or another program. Run the version that wrote it. Tx.forget leaves it there`,
     ),
   );
@@ -202,6 +209,27 @@ const otherCalls = (key: string, sent: Pending) =>
     reason: { _tag: "OtherCalls", sent },
     message: `Other calls were sent under the key "${key}", and these were not. One key is one payment: another payment takes another key. Calls that hold a date, such as a deadline, are other calls each time they are made: make them once, and keep them`,
   });
+
+const notAsOne = (key: string) =>
+  new TxUnsupported({
+    reason: { _tag: "Atomic" },
+    message: `These calls would be a transaction each, and "${key}" is one payment: nothing was sent. Give each call a key of its own. A signer with a key of the program runs them as one with Delegation.batching`,
+  });
+
+/**
+ * The one transaction that the calls are. Of two, the first can be made and the second revert: a key
+ * that is free again then would have the first one paid twice, and one that stays, the second one never.
+ */
+const asOne = (key: string, input: Input, options: SubmitCallsOptions) =>
+  together(input, options).pipe(
+    Effect.mapError((error) =>
+      error._tag === "TxUnsupported" && error.reason._tag === "Atomic" ? notAsOne(key) : error,
+    ),
+    Effect.filterOrFail(
+      ({ atomic }) => atomic,
+      () => notAsOne(key),
+    ),
+  );
 
 /** Something else is under the key by now. What was signed here, or found there, did not leave. */
 class Overtaken extends Data.TaggedError("Overtaken")<{}> {}
@@ -324,7 +352,7 @@ const asking = Effect.fnUntraced(function* (
   const planned: Effect.Effect<Step<unknown, unknown>, Failure<unknown>, Needs> = Effect.andThen(
     // a wallet that keeps no limit is asked nothing, not even what it can do
     Sender.use((signer) => checked(signer, options, sender(signer, options.from), "sent")),
-    together(input, options),
+    asOne(key, input, options),
   );
   const step = yield* limited(planned, yield* left, (reached) =>
     Effect.fail(timedOut(reached)),
@@ -701,9 +729,9 @@ const made = Effect.fnUntraced(function* (
  *
  * `onSent` has what was sent before the wait, to show its hash. It fails nothing, and costs no payment.
  *
- * The calls take one signature. Several that the signer does not take as one are
- * `Tx.Unsupported` `Atomic`. A `timeout` is one limit for all of it, and a second call under the key
- * waits for what the first one sent.
+ * Several calls are one transaction, or are not sent: `Tx.Unsupported` `Atomic` with a signer that does
+ * not run them as one. Give each a key of its own then. A `timeout` is one limit for all of it, and a
+ * second call under the key waits for what the first one sent.
  *
  * ```text
  * service   Tx.Once, Sender (a signer), Transport

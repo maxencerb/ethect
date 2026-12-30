@@ -10,11 +10,11 @@ minute too, and asks for a balance each time. You need [`@ethect/core` and `effe
 
 ## 1. Define
 
-A few functions come with a rule. The others have none:
+For reads at the latest block, a few functions come with a rule. Entries can leave when the cache fills.
 
 | Function | Its answer is kept |
 | --- | --- |
-| `decimals` of a token, `asset` of a vault | for good |
+| `decimals` of a token, `asset` of a vault | until evicted |
 | `symbol` and `name` of a token | a day |
 | everything else, such as `balanceOf`, and the functions you write | not at all: the node is asked at each read |
 
@@ -96,7 +96,7 @@ node main.ts
 99983000n
 ```
 
-The answers are the same, and the node was asked for less each time. The price has 8 decimals: it is $0.99983.
+The balance and price can change between reads. Here the price has 8 decimals, so `99983000n` means $0.99983.
 
 ## Variations
 
@@ -137,8 +137,8 @@ export const App = Layer.merge(
 **Turn it off.** `Call.caching(false)` for the program, `Call.rule(Erc20.symbol, false)` for a function,
 `.pipe(Call.uncached)` for one read.
 
-**On Cloudflare Workers.** Provide `Transport.layer` in each request. The Worker keeps what was cached for the
-next one.
+**On Cloudflare Workers.** Provide `Transport.layer` in each request. Requests in the same Worker isolate
+share its cache.
 
 **A store that your servers share.** It is asked before the node, when the memory has no answer. Here, a table of
 your database:

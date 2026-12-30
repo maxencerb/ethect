@@ -123,11 +123,11 @@ export const raise = (lost: Tx.Lost) => {
 ## One key, one sender
 
 A bot and a payout script on one key are at risk. Each process counts nonces on its own, and so does each transport.
-Two that send at once take the same nonce, and **only one payment is made**.
+If two take the same nonce, **only one payment can be made**.
 
 | The payments | What each program is told |
 | --- | --- |
-| the same person and amount | **both succeed**, with the same hash |
+| the same person and amount | both can succeed with the same hash if they sign the same bytes |
 | different | one is not made: `SignerError`, reason `ReplacementUnderpriced`, or `TxDropped` |
 
 Give each process a key, and build [one transport](/guides/transports/#provide-it-once). With two in one process:
@@ -149,7 +149,8 @@ export const oneCount: Signer.Nonces = {
         Effect.catchTag("CodecError", Effect.die), // no number: a broken node
       );
       const nonce = Math.max(nextNonces.get(key) ?? 0, onNode);
-      const sent = yield* send(nonce); // when it fails, the nonce is still free
+      // on failure, ask the node again on the next turn
+      const sent = yield* send(nonce);
       nextNonces.set(key, nonce + count);
       return sent;
     }).pipe(Semaphore.withPermit(lock)),
@@ -197,7 +198,7 @@ payments with a higher nonce wait for it. The next payment takes it. When there 
 | `SignerError`, reason `InsufficientFunds` | this one was not sent. The next one takes its nonce | add ether, and pay this one again |
 | `SignerError`, reason `MissingNonce` | not sent. The nonce before this one was never used, so the chain would not take it. Often another program sends with this key | [send something there](/reference/signer/nonces/#a-missing-nonce) |
 | `TxReverted` | this one was not paid: a contract refused the ether | look at who you pay |
-| `TxLost`: "The time limit was over" | in no block after five minutes, and **it may still be paid** | do not run the list again. [Raise it](#a-payment-that-hangs), or [send it at the nonce](/reference/tx/failures/#sent-again-at-its-nonce) of the hash in its line |
+| `TxLost`: "The time limit was over" | no answer in five minutes. **It may still be paid** | Do not run the list again. [Raise it](#a-payment-that-hangs) if you kept the pending transaction, or [send it at the nonce](/reference/tx/failures/#sent-again-at-its-nonce) of the hash in its line if you know that nonce |
 | any other `TxLost` | **it may still be paid** | do not pay it anew: [its reason](/reference/tx/failures/#txlost) says what to do |
 
 ## Under the hood

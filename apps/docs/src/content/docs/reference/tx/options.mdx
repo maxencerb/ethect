@@ -124,7 +124,7 @@ const within = (call: Call.Call<unknown, unknown>) =>
 ## maxFee
 
 `Tx.maxFee(wei)`, the key `maxFee`. The most that a send takes in fees, all of its calls together, in wei. No maximum
-by default. Also a key of `Tx.submit`, [`Tx.estimate`](/reference/tx/estimate/#optionsmaxfee-optional),
+by default. Also a key of `Tx.submit`, `Tx.sendOnce`, `Tx.prepare`, [`Tx.estimate`](/reference/tx/estimate/#optionsmaxfee-optional),
 [`Tx.speedUp` and `Tx.cancel`](/reference/tx/speed-up/#txreplaceoptions), and
 [`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/).
 
@@ -158,7 +158,7 @@ const confirmed = (
 | what `fields` set does not fit | the same: a fee of yours is never lowered |
 | several calls, in transactions that leave together | adds them up before the first signature |
 | several calls, one after the other | gives the next one what the receipts of the others leave. When that is too little, it stops, and the message says what was sent |
-| `Tx.speedUp` or `Tx.cancel` | counts all that the pending takes, with the new fees. When a tenth more does not fit, nothing is signed |
+| `Tx.speedUp` or `Tx.cancel` | counts all that the pending takes: what is mined already for what it paid, and the rest with the new fees. When a tenth more does not fit, nothing is signed |
 | a smart account | counts all the gas of the operation, that of a paymaster included, before anybody signs |
 | a wallet or a [Safe](/reference/safe/signer/) sends | fails with `Tx.Unsupported` `Signing`, and nobody is asked |
 
@@ -166,6 +166,8 @@ const confirmed = (
   [batch of a key](/reference/tx/estimate/#a-batch-from-a-key) and the operation of a
   [smart account](/reference/erc4337/user-operation/prepare/) cost something else: take the number from there.
 - **It counts the gas limit at the cap**, and blobs at theirs. What is paid in the end is less most of the time.
+- **The default fee cap leaves room for the base fee to double** if gas use stays the same. On Ethereum that covers
+  about five full blocks. For blobs or a chain without a base fee, pass both `fields` and `maxFee` to keep the quoted prices.
 - **It does not count what an L2 of the OP Stack charges for the data on Ethereum.**
   [`Fee.estimate`](/reference/op-stack/fee/#estimate) says how much that is.
 - **It does not count the `value` of the calls**, nor a token that a paymaster takes.
@@ -177,7 +179,7 @@ const confirmed = (
 ## maxGasPrice
 
 `Tx.maxGasPrice(wei)`, the key `maxGasPrice`. The most a send pays for a unit of gas, tip included, in wei. No maximum
-by default. It is a key of the same verbs. With a `maxFee` too, both hold.
+by default. It is a key of the same functions as `maxFee`. With a `maxFee` too, both hold.
 
 ```ts
 import { Effect } from "effect";
@@ -198,10 +200,11 @@ const whenCheap = (call: Call.Call<unknown, unknown>) =>
 | the base fee of the latest block is above it | fails with [`Signer.Error`](/reference/signer/#failures) `GasPriceTooHigh`, and nothing is signed |
 | a fee in `fields` is above it, or in the `fees` of `Tx.speedUp` and `Tx.cancel` | the same |
 | a transaction with a `gasPrice`, on a chain with no base fee or with `type: "legacy"` | the same when the suggested price is above it: all of a `gasPrice` is paid |
-| `Tx.speedUp` or `Tx.cancel` raises above it by itself | pays the maximum, and may wait there |
+| `Tx.speedUp` or `Tx.cancel` raises above it by itself | uses the maximum if it allows a tenth more. Otherwise it fails with `ReplacementUnderpriced` |
 | a wallet or a [Safe](/reference/safe/signer/) sends | fails with `Tx.Unsupported` `Signing`, and nobody is asked |
 
-A send with one of the two asks for the latest block, also when `fields` has every fee and the gas.
+With `maxGasPrice`, a key checks the latest base fee even with gas and fees set. With `maxFee` alone,
+it can skip that request when the fields already fit.
 
 - **Without one, the node names the price.** A key of your program signs the fee that its node suggests, and a
   smart account the one of its bundler. Give a maximum to a server that signs with nobody there to look.
