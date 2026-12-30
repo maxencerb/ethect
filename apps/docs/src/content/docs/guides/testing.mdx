@@ -23,7 +23,9 @@ import {
   type Wallets,
 } from "@ethect/core";
 
-const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
+export const USDC = Address.makeUnsafe(
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+);
 
 /** What somebody holds, as the page shows it: "1.5". */
 export const balance = (owner: Address.Address) =>
@@ -43,20 +45,22 @@ export const visit = (wallet: Wallets.Wallet, to: Address.Address) =>
 
 ## 2. Test it with no node
 
-**A read.** You say what the contract answers:
+**A read.** You say which contract answers, and what. A read of any other one fails:
 
 ```ts title="balance.test.ts"
 import { assert, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Eip1193, Erc20 } from "@ethect/core";
 import { MockProvider, TestSigner } from "@ethect/core/testing";
-import { balance } from "./app";
+import { balance, USDC } from "./app";
 
 const [alice] = TestSigner.accounts;
 
 it.effect("a balance is shown with its decimals", () => {
   const node = MockProvider.make([
-    MockProvider.read(Erc20.balanceOf, () => Effect.succeed(1_500_000n)),
+    MockProvider.read(Erc20.balanceOf, () => Effect.succeed(1_500_000n), {
+      at: USDC,
+    }),
   ]);
   return Effect.gen(function* () {
     assert.strictEqual(yield* balance(alice), "1.5");

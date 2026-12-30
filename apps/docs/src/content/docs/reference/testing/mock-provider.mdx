@@ -39,7 +39,7 @@ const sent = Eth.sendTransaction({ to: Address.zero, value: 1n }).pipe(
 | --- | --- | --- |
 | [`MockProvider.make(handlers)`](#make) | `MockProvider` | Makes a provider that answers from the handlers. |
 | [`MockProvider.handler(method, respond)`](#handler) | `Handler` | A handler typed by a method definition. |
-| [`MockProvider.read(fn, respond, options?)`](#read) | `Handler` | Answers the reads of a function of a contract. |
+| [`MockProvider.read(fn, respond, options)`](#read) | `Handler` | Answers the reads of a function of a contract. |
 | [`MockProvider.node(options?)`](#node) | `ReadonlyArray<Handler>` | The handlers of a node that takes a transaction. |
 
 ## make
@@ -211,7 +211,7 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const usdc = Erc20(USDC);
 
 const provider = MockProvider.make([
-  MockProvider.read(Erc20.symbol, () => Effect.succeed("USDC")),
+  MockProvider.read(Erc20.symbol, () => Effect.succeed("USDC"), { at: USDC }),
   MockProvider.read(Erc20.decimals, () => Effect.succeed(6), { at: USDC }),
 ]);
 
@@ -222,8 +222,9 @@ const token = await Call.all({
 // { symbol: "USDC", decimals: 6 }
 ```
 
-- **Parameters:** `fn` (a [function](/reference/fn/)), `respond`, and `options`. With `at`, only the
-  contract at that address is answered for. Left out, any contract is.
+- **Parameters:** `fn` (a [function](/reference/fn/)), `respond`, and `at`, the address of the contract.
+  A read of another contract has no answer: a program that asks the wrong one does not pass. `at: "any"`
+  answers for every contract.
 - **Returns:** `Handler`.
 - **Reads made together** reach the mock as one call to Multicall3. Each of them is answered on its own.
 - **An error of the contract** that `respond` fails with is what the call reverts with:
@@ -248,7 +249,7 @@ const USDC = Address.makeUnsafe("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48");
 const [, bob] = TestSigner.accounts;
 
 const provider = MockProvider.make([
-  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)),
+  MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n), { at: USDC }),
   ...MockProvider.node(),
 ]);
 const Key = Signer.privateKey(TestSigner.keys[0]);

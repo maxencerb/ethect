@@ -14,8 +14,11 @@ import type { Failure, Handler } from "./handlers.ts";
 
 /** Which calls of a function a handler answers. */
 export interface ReadOptions {
-  /** The contract that is read. Default: any that is asked this function. */
-  readonly at?: Address.Address;
+  /**
+   * The contract that is read. A read of another one fails, as one that nothing answers: a program
+   * that asks the wrong contract does not pass. `"any"` answers for every contract.
+   */
+  readonly at: Address.Address | "any";
 }
 
 /** What `eth_call` is asked, as it is on the wire. */
@@ -51,15 +54,17 @@ const revertedWith = (error: Parameters<typeof Err.encode>[0]) =>
  * sender and the overrides of the read are not looked at: use `handler(Eth.call, …)` for those.
  *
  * ```ts
- * MockProvider.read(Erc20.balanceOf, (owner) => Effect.succeed(owner === alice ? 7n : 0n));
+ * MockProvider.read(Erc20.balanceOf, (owner) => Effect.succeed(owner === alice ? 7n : 0n), {
+ *   at: USDC,
+ * });
  * ```
  */
 export const read = <Args extends ReadonlyArray<unknown>, A, E, F>(
   fn: Fn.Fn<string, Args, A, E, Fn.Mutability, F>,
   respond: (...args: Args) => Effect.Effect<NoInfer<A>, NoInfer<E> | Failure>,
-  { at }: ReadOptions = {},
+  { at }: ReadOptions,
 ): Handler => {
-  const to = at?.toLowerCase();
+  const to = at === "any" ? undefined : at.toLowerCase();
   const accepts = (params: unknown) => {
     const asked = askedOf(params);
     return (
@@ -113,17 +118,20 @@ export const answered = (handlers: ReadonlyArray<Handler>) => {
   };
 
   /** Each call of a merged one, asked alone. One that nothing answers fails the whole of it. */
-  const aggregated = read(aggregate3, (calls) =>
-    Effect.forEach(calls, ([to, mayFail, data]) =>
-      answer("eth_call", [{ to, data }]).pipe(
-        Effect.map((returned) => [true, returned as Hex.Hex] as const),
-        Effect.catchIf(
-          (failure) => mayFail && (failure as Failure).code === 3,
-          (failure) =>
-            Effect.succeed([false, ((failure as Failure).data ?? "0x") as Hex.Hex] as const),
+  const aggregated = read(
+    aggregate3,
+    (calls) =>
+      Effect.forEach(calls, ([to, mayFail, data]) =>
+        answer("eth_call", [{ to, data }]).pipe(
+          Effect.map((returned) => [true, returned as Hex.Hex] as const),
+          Effect.catchIf(
+            (failure) => mayFail && (failure as Failure).code === 3,
+            (failure) =>
+              Effect.succeed([false, ((failure as Failure).data ?? "0x") as Hex.Hex] as const),
+          ),
         ),
-      ),
-    ).pipe(Effect.mapError((failure) => failure as Failure)),
+      ).pipe(Effect.mapError((failure) => failure as Failure)),
+    { at: "any" },
   );
   return answer;
 };

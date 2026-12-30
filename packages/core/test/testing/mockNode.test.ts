@@ -59,7 +59,9 @@ describe("MockProvider.node", () => {
 
   it.live("takes a write to a contract, whose events a test says", () => {
     const run = on(
-      MockProvider.read(Erc20.balanceOf, (owner) => Effect.succeed(owner === alice ? 7n : 0n)),
+      MockProvider.read(Erc20.balanceOf, (owner) => Effect.succeed(owner === alice ? 7n : 0n), {
+        at: USDC,
+      }),
       ...MockProvider.node({
         outcome: () =>
           Effect.map(
@@ -334,7 +336,7 @@ describe("MockProvider.node", () => {
 
   it.live("reads the chain and contracts in one call, as they were merged", () => {
     const run = on(
-      MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n)),
+      MockProvider.read(Erc20.balanceOf, () => Effect.succeed(7n), { at: USDC }),
       ...MockProvider.node({ balances: { [stranger]: 5n } }),
     );
     return Effect.gen(function* () {
@@ -459,8 +461,8 @@ describe("MockProvider.read", () => {
       assert.strictEqual(decimals, 6);
     }).pipe(
       on(
-        MockProvider.read(rate, () => Effect.fail(new Paused({ since: 5n }))),
-        MockProvider.read(Erc20.decimals, () => Effect.succeed(6)),
+        MockProvider.read(rate, () => Effect.fail(new Paused({ since: 5n })), { at: bob }),
+        MockProvider.read(Erc20.decimals, () => Effect.succeed(6), { at: USDC }),
       ),
     ),
   );
@@ -468,7 +470,7 @@ describe("MockProvider.read", () => {
   it.effect("leaves the merged call to a handler of eth_call", () => {
     const seen: Array<string> = [];
     const run = on(
-      MockProvider.read(Erc20.decimals, () => Effect.succeed(6)),
+      MockProvider.read(Erc20.decimals, () => Effect.succeed(6), { at: USDC }),
       MockProvider.handler(Eth.call, ({ data = "0x" }) =>
         Effect.sync(() => {
           seen.push(data.slice(0, 10));

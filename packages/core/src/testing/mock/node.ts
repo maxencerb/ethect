@@ -551,6 +551,8 @@ export const node = ({
           (blockAt(id)?.[as] ?? null) as { block: Block.Block; full: Block.Full }[K] | null,
         );
 
+  // where the calls of the state go, Multicall3 and a contract of Arbitrum, is the library's to pick
+  const state = { at: "any" } as const;
   const handlers = [
     handler(Eth.chainId, () => Effect.succeed(chainId)),
     handler(Eth.accounts, () => Effect.succeed(accounts)),
@@ -589,13 +591,15 @@ export const node = ({
       Effect.sync(() => included.get(hash)?.receipt ?? null),
     ),
     // the state of the chain, when it is read in the same call as contracts
-    read(Call.chainId.data.fn, () => Effect.succeed(chainId)),
-    read(Call.blockNumber.data.fn, () => Effect.sync(() => head().number!)),
-    read(Call.timestamp.data.fn, () => Effect.sync(() => head().timestamp)),
-    read(Call.baseFee.data.fn, () => Effect.succeed(BASE_FEE)),
-    read(Call.gasLimit.data.fn, () => Effect.succeed(GAS_LIMIT)),
-    read(Call.balance(Address.zero).data.fn, (account: Address.Address) =>
-      Effect.sync(() => balanceOf(account)),
+    read(Call.chainId.data.fn, () => Effect.succeed(chainId), state),
+    read(Call.blockNumber.data.fn, () => Effect.sync(() => head().number!), state),
+    read(Call.timestamp.data.fn, () => Effect.sync(() => head().timestamp), state),
+    read(Call.baseFee.data.fn, () => Effect.succeed(BASE_FEE), state),
+    read(Call.gasLimit.data.fn, () => Effect.succeed(GAS_LIMIT), state),
+    read(
+      Call.balance(Address.zero).data.fn,
+      (account: Address.Address) => Effect.sync(() => balanceOf(account)),
+      state,
     ),
   ];
   return handlers.map(({ respond, ...rest }) => ({
