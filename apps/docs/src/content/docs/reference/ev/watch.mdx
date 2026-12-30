@@ -183,6 +183,9 @@ Values to match, by field, as for [`Ev.logs`](/reference/ev/logs/#filterargs-opt
 
 The first block whose events are given. In the past, its events and those since come first.
 
+A block named by its hash has to be on the chain: the stream fails with a `TransportError` when a reorg
+replaced it.
+
 ### options.confirmations (optional)
 
 - **Type:** `number`, `"safe"` or `"finalized"`

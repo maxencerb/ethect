@@ -221,6 +221,10 @@ A node that reads fewer still says so, and is asked for fewer.
   block outside of the range, whatever the node sends.
 - **A key it does not know does not compile**, in a filter kept in a variable too. `blockHash` is
   none: `fromBlock` and `toBlock` take `{ blockHash }`.
+- **One block, named by its hash at both ends, is that block**, and it still is after a reorg replaced
+  it. It is one `eth_getLogs({ blockHash })`. A node that has forgotten the block refuses.
+- **The end of a longer range has to be on the chain** when it is named by its hash. The logs at the height
+  of a block that was replaced are those of another one: the read fails.
 - **Only logs that are in a block.** A log of a pending transaction is left out.
 
 ## Errors
@@ -233,6 +237,7 @@ A node that reads fewer still says so, and is asked for fewer.
 | `RpcError` | the node has no logs for these blocks, such as history it pruned |
 | [`TransportError`](/reference/errors/transport-error/) | the node could not be reached, or did not answer. The range is not halved for that. After a `Timeout`, HTTP 504 or 524, the message names `maxRange` |
 | `TransportError` | a block named by a tag or by its hash is one the node does not have |
+| `TransportError` | an end of the range is named by its hash, and a reorg replaced that block. The message names the one in its place |
 
 ## Under the hood
 
@@ -243,6 +248,10 @@ One service is asked: the `Transport`.
 <Requests>
   <Phase when="`Ev.logs(events, { address, args, fromBlock, toBlock })`">
     <Request to="program" label="the filter">topics from the events and `args`. No request</Request>
+    <Case when="an end is `{ blockHash }`">
+      <Request to="node" method="eth_getBlockByHash(hash, false)">its number</Request>
+      <Request to="node" method="eth_getBlockByNumber(number, false)">whether it is still on the chain</Request>
+    </Case>
     <Request to="node" label="the range" method="eth_getLogs({ address, topics, fromBlock, toBlock })" />
     <Case when="the node reads it">done</Case>
     <Case when="refused">
@@ -264,4 +273,5 @@ One service is asked: the `Transport`.
 The words that say a limit are those of Geth, reth, Erigon, Besu and Nitro, and of twelve gateways
 whose answers were recorded. A node with other words is halved like any other.
 
-A block named by its hash costs one `eth_getBlockByHash` before the first request.
+An end of a range named by its hash costs an `eth_getBlockByHash` and an `eth_getBlockByNumber` before the
+first request. The same hash at both ends costs nothing: the logs are asked for by it.
