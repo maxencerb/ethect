@@ -91,9 +91,7 @@ describe("types of blocks and chains", () => {
       readonly items: Stream.Stream<unknown, Transport.Error>;
     }>();
     // a service written by hand gives two members, and nothing else
-    expectTypeOf<keyof Transport.Subscriptions["Service"]>().toEqualTypeOf<
-      "subscribe" | "opened"
-    >();
+    expectTypeOf<keyof Transport.Subscriptions["Service"]>().toEqualTypeOf<"opened">();
   });
 
   it("a chain is plain data that pipes", () => {

@@ -209,8 +209,7 @@ fail. Write it [before `subscribe`](/reference/transport/wrap/#init-optional).
 
 - **Type:** `(params: ReadonlyArray<unknown>, next: (params: ReadonlyArray<unknown>) => Stream<Transport.Opened, Transport.Error>, self: Transport.Self<Model>) => Stream<Transport.Opened, Transport.Error, R>`
 
-Called for each subscription of a transport that pushes, whether the program reads
-`subscribe` or `opened`. `params` are those of `eth_subscribe`: the kind first, `newHeads` or
+Called for each subscription of a transport that pushes. `params` are those of `eth_subscribe`: the kind first, `newHeads` or
 `logs`, then its filter. `next` opens the subscription on the transport that is wrapped, and
 `self` is [`{ chain, transport, model }`](/reference/transport/wrap/#self).
 
@@ -219,9 +218,9 @@ type does not compile.
 
 ## Behavior
 
-- **Both members are made of what you give back.** The `opened` of
-  [`Subscriptions`](/reference/transport/#subscriptions) is that stream, and `subscribe` is
-  its items: `Block.watch`, `Ev.watch` and `Eth.subscribe` all go through the wrap.
+- **What you give back is what the program reads.** It is the `opened` of
+  [`Subscriptions`](/reference/transport/#subscriptions): `Block.watch`, `Ev.watch` and
+  `Eth.subscribe` all go through the wrap.
 - **Nothing runs on a transport that does not push.** Neither `init` nor `subscribe`, and the
   layer still does not provide `Subscriptions`.
 - **It is called once for each subscription.** A connection that is replaced does not call

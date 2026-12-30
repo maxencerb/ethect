@@ -67,7 +67,7 @@ export const measured: Wrap = wrap({
     }
     const { about } = series;
     const ended = (started: bigint) => (exit: Exit.Exit<unknown, { readonly _tag: string }>) =>
-      Effect.flatMap(Clock.currentTimeNanos, (now) => {
+      Effect.flatMap(Clock.monotonicTimeNanos, (now) => {
         const counted = (outcome: Outcome) =>
           Effect.andThen(
             Metric.update(series[outcome].requests, 1),
@@ -94,7 +94,7 @@ export const measured: Wrap = wrap({
     return Effect.suspend(() => {
       // Kept beside the span, which holds what it ends with: a node may repeat its URL in an answer.
       let answer: unknown;
-      return Effect.flatMap(Clock.currentTimeNanos, (started) =>
+      return Effect.flatMap(Clock.monotonicTimeNanos, (started) =>
         Effect.onExit(next(request), ended(started)),
       ).pipe(
         Effect.map((given) => {

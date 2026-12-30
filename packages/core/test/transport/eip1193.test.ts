@@ -5,6 +5,7 @@ import { Address, Eip1193, Erc20, type Hex, Transport } from "../../src/index.ts
 import { Eth, Wallet } from "../../src/rpc.ts";
 import { encodeFunctionResult, multicall3Abi } from "viem";
 import { MockProvider } from "../../src/testing.ts";
+import { dateSet } from "../harness/dateSet.ts";
 import { chain } from "../harness/chains.ts";
 
 const account = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
@@ -466,6 +467,26 @@ describe("Eip1193.layer: what it logs", () => {
       const { ms, ...said } = log!.annotations;
       assert.isAtLeast(ms as number, 0);
       assert.deepStrictEqual(said, { outcome: "answered" });
+    }),
+  );
+
+  it.effect("the time that went by, when the date is set back meanwhile", () =>
+    Effect.gen(function* () {
+      const date = yield* dateSet;
+      const provider = MockProvider.make([
+        {
+          method: "wallet_getCallsStatus",
+          respond: () => Effect.as(date.by(-3_600_000), { status: 100 }),
+        },
+      ]);
+      const { logs, provide } = logged();
+      yield* Effect.ignore(Wallet.getCallsStatus("0xfeed")).pipe(
+        Effect.provide(Eip1193.layer(provider)),
+        debug,
+        provide,
+        date.provide,
+      );
+      assert.strictEqual(logs[0]!.annotations["ms"], 0);
     }),
   );
 

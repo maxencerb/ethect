@@ -28,7 +28,6 @@ export const gated = (pusher: Subscriptions["Service"], here: Here): Subscriptio
     remaking(
       {
         opened: (params) => onceHere(here)(pusher.opened(params)),
-        subscribe: (params) => onceHere(here)(pusher.subscribe(params)),
       },
       (through) => gated(remade(pusher, through), here),
     ),
@@ -83,7 +82,6 @@ export const heldBy = (
   return remaking(
     {
       opened,
-      subscribe: (params) => opened(params).pipe(Stream.switchMap(({ items }) => items)),
     },
     // The calls of a subscription are those of the member that holds it.
     (through) => heldBy(pushers.map((pusher) => remade(pusher, through))),

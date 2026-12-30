@@ -269,7 +269,6 @@ describe("Ev.watch over nodes a few blocks apart behind one URL", () => {
                 Stream.never,
               )
             : Stream.fail(RpcError.fromWire({ code: -32601, message: "Method not found" })),
-        subscribe: () => Stream.never,
       });
       return yield* Effect.gen(function* () {
         const { seen, has, fiber } = yield* noting(

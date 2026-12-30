@@ -18,6 +18,9 @@ logs, block hashes or pending transaction hashes between two polls.
 The three `new…` methods return the id of the filter, and the three others take it. Each
 returns an [`Effect<…, Method.Error, Transport>`](/rpc/method/#calling-a-method).
 
+A filter is on one node. Over [several of them](/reference/transport/fallback/#filters), it is asked
+of the one that made it.
+
 Filters work by polling, so they work over HTTP. Over a transport that can push, a
 [subscription](/rpc/eth/subscribe/) gives the same items as a stream.
 
