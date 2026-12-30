@@ -148,6 +148,7 @@ These failures have one:
 | [`AddressError`](/reference/primitives/address/#error) | `Length`, `Characters`, `Checksum` | |
 | [`HexError`](/reference/primitives/hex/#error) | `Characters`, `Length`, `NotText`, `OutOfRange` | |
 | [`AmountError`](/reference/primitives/amount/#error) | `Empty`, `NotANumber`, `TooManyDecimals` | |
+| [`BlockNotFound`](/reference/block/#notfound) | `BeforeFirst`, `NotYet`, `Unavailable` | `first`, `latest` and `oldest`, a block each |
 | [`WalletsError`](/reference/wallets/#more) | `Unreachable`, `Unexpected` | |
 | [`SiweRefused`](/reference/siwe/verify/#refused) | `Domain`, `Expired`, `Nonce` | |
 | [`SafeError`](/reference/safe/#failures) | `NotAnOwner`, `NotEnough`, `Nonce` | |
@@ -228,6 +229,7 @@ const orLater = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) =>
 | `SiweRefused` | [`Siwe.verify`](/reference/siwe/verify/#refused) | The sign-in breaks a rule: another site, a late one, a nonce used twice. `reason` says which |
 | `SiweNoncesError` | [`Siwe.nonce`](/reference/siwe/nonces/#nonceserror), `Siwe.verify` | The store of the nonces did not answer |
 | `RecapError` | [`Recap`](/reference/siwe/recap/#failures) | What a sign-in grants cannot be read, or its statement does not say it |
+| `BlockNotFound` | [`Block.at`](/reference/block/#notfound) | There is no block for a time: the chain had not started, is not past it yet, or the node dropped the block. `reason` says which |
 | `NotDeployed` | [`Deploy.deployed`, `Deploy.find`](/reference/deploy/#notdeployed) | There is no contract to give the address of |
 | `ProofInvalid` | [`Proof.verify`](/rpc/types/proof/#verify) | The proof does not hold, or is of another block. `part` says where |
 | `AnvilError` | [`AnvilNode`](/reference/testing/anvil-node/) | anvil could not be started |
@@ -282,7 +284,7 @@ writes no failure ships no Schema for them.
 they are what reading a person's input fails with, and a program that only does that ships
 nothing of Schema. Nor are `TransactionError`, for the same reason, and `MnemonicError` and
 `KeystoreError`: a phrase and a password stay where they are typed. Nor are the four of a sign-in: a server answers with their `message`.
-Nor are `NotDeployed` and `ProofInvalid`. `AnvilError` and `TestSafeError` stay in the test
+Nor are `BlockNotFound`, `NotDeployed` and `ProofInvalid`. `AnvilError` and `TestSafeError` stay in the test
 that has them.
 
 ### What is no failure, and what to repeat

@@ -1,4 +1,6 @@
-/** New blocks, as one stream per transport that everyone who watches shares. */
+/**
+ * New blocks, as one stream per transport that everyone who watches shares, and the block of a time.
+ */
 import {
   type Cause,
   Context,
@@ -26,6 +28,8 @@ import { advance, type Chain } from "./follow.ts";
 import { byHash, fromBlock, latest } from "./heads.ts";
 import { again, Retry } from "./retry.ts";
 
+export { at } from "./at.ts";
+export { BlockNotFound as NotFound } from "./errors.ts";
 export { Retry } from "./retry.ts";
 
 /** What a watcher needs of a block: where it is, what it follows, and what its gas costs. */
