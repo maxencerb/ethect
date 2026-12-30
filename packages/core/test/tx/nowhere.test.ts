@@ -10,7 +10,9 @@ import {
   Tx,
 } from "../../src/index.ts";
 import { Fee } from "../../src/op-stack.ts";
+import { Paymaster, type SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import { executions } from "../../src/erc4337/operation/prepare.ts";
+import { Safe } from "../../src/safe.ts";
 import * as SafeTransaction from "../../src/safe/transaction.ts";
 import { TestSigner } from "../../src/testing.ts";
 import * as MockPool from "../harness/mockPool.ts";
@@ -25,6 +27,11 @@ import { table } from "./table.ts";
 const from = alice.address;
 const payment = pay(bob.address, 7n);
 const token = Erc20(`0x${"70".repeat(20)}` as Address.Address);
+
+const asksNobody = {
+  stub: () => Effect.die("The paymaster was asked"),
+  data: () => Effect.die("The paymaster was asked"),
+} as Paymaster.Paymaster["Service"];
 
 /** What a program without types may give. */
 const lost = {
@@ -100,10 +107,24 @@ describe("a call that goes nowhere, where no plan is made", { concurrent: true }
     return Effect.gen(function* () {
       refused(yield* Effect.flip(Tx.submit(step([payment, call]))), "Call 2 of 2");
       const signature = yield* Effect.flip(Signer.signTransaction(call as Call.Call));
-      assert.instanceOf(signature, Tx.Unsupported);
-      assert.strictEqual(signature.reason._tag, "Creation");
+      refused(signature, "The call has no `to`");
       assert.deepStrictEqual(node.sends, []);
     }).pipe(Effect.provide(Alice), node.provide);
+  });
+
+  it.effect.each(Object.entries(lost))("a Safe, and an operation: %s", ([, call]) => {
+    const calls = [payment, call] as ReadonlyArray<Call.Call>;
+    const doors: ReadonlyArray<Effect.Effect<unknown, unknown, unknown>> = [
+      Safe.prepare(from, calls),
+      UserOperation.prepare({} as SmartAccount.SmartAccount, calls),
+      UserOperation.prepareSponsored({} as SmartAccount.SmartAccount, calls),
+    ];
+    // no service is given but the paymaster, which dies when it is asked: they refuse before a request
+    return Effect.forEach(doors, (door) =>
+      Effect.gen(function* () {
+        refused(yield* Effect.flip(door as Effect.Effect<unknown, unknown>), "Call 2 of 2");
+      }),
+    ).pipe(Effect.provideService(Paymaster.Paymaster, asksNobody));
   });
 
   it.effect("a signer that a program asks itself", () => {

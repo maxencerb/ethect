@@ -376,7 +376,9 @@ const wrong = (from: Address.Address, to: Address.Address, value: bigint) =>
   Tx.send({ from, to, value });
 ```
 
-These names are `Tx.Misplaced`. Any other name on a call is let through, and is not read: a row of your own, with its
+These names are `Tx.Misplaced`. [`Safe.prepare`](/reference/safe/prepare/),
+[`UserOperation.prepare`](/reference/erc4337/user-operation/prepare/) and
+[`Signer.signTransaction`](/reference/signer/sign-transaction/) refuse them too. Any other name on a call is let through, and is not read: a row of your own, with its
 `id` or its `name`, can be sent as it is.
 
 ### options.batch (optional)

@@ -230,7 +230,8 @@ const early = (call: Call.Call<unknown>, nonce: number) =>
 
 - **Type:** [`Call.Call`](/reference/call/#what-a-call-is)
 
-The call to sign: of a function, a raw one, or a deployment.
+The call to sign: of a function, a raw one, or a deployment. A `from` or a `gas` on it
+[does not compile](/reference/tx/send/#txsendable): they go in the options.
 
 ### options.from (optional)
 

@@ -10,13 +10,15 @@ import {
   type Hash,
   type Revert,
   type RpcError,
-  type Signer,
+  Signer,
   Transport,
   type TransportError,
   Tx,
   type _,
 } from "@ethect/core";
+import { type SmartAccount, UserOperation } from "@ethect/core/erc4337";
 import type { Receipt } from "@ethect/core/rpc";
+import { Safe } from "@ethect/core/safe";
 import { Effect, type Option } from "effect";
 import { expectType, type Same } from "./assert.js";
 
@@ -24,6 +26,7 @@ declare const USDC: Address.Address;
 declare const VAULT: Address.Address;
 declare const me: Address.Address;
 declare const hash: Hash.Hash;
+declare const account: SmartAccount.SmartAccount;
 
 class ExceededMaxDeposit extends Err.make("ERC4626ExceededMaxDeposit", {
   receiver: Abi.address,
@@ -418,4 +421,25 @@ export const misplaced = [
   // @ts-expect-error The transport says the chain: Transport.on(chain)
   Tx.send({ to: me, value: 1n, chainId: 1 }),
   Tx.send({ to: me, value: 1n }, { from: me, fields: { gas: 21_000n } }),
+];
+
+/** The same of a call that is prepared or signed elsewhere, in the same words. */
+export const elsewhere = [
+  // @ts-expect-error Give it in the second argument: { from }
+  Safe.prepare(me, [{ from: me, to: me, value: 1n }]),
+  // @ts-expect-error no `to`: the ether would be lost
+  Safe.prepare(me, [{ value: 1n }]),
+  // @ts-expect-error Give it in the second argument: { from }
+  UserOperation.prepare(account, [{ from: me, to: me, value: 1n }]),
+  // @ts-expect-error no `to`: the ether would be lost
+  UserOperation.prepare(account, [{ value: 1n }]),
+  // @ts-expect-error Give it in the second argument: { from }
+  UserOperation.prepareSponsored(account, [{ from: me, to: me, value: 1n }]),
+  // @ts-expect-error Give it in the second argument: { from }
+  Signer.signTransaction({ from: me, to: me, value: 1n }),
+  // @ts-expect-error no `to`: the ether would be lost
+  Signer.signTransaction({ value: 1n }),
+  Safe.prepare(me, [{ to: me, value: 1n }, deposit]),
+  UserOperation.prepare(account, [{ to: me, value: 1n }, deposit]),
+  Signer.signTransaction({ to: me, value: 1n }, { from: me }),
 ];

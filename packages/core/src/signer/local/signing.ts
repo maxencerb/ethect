@@ -165,7 +165,7 @@ const delegating = Effect.fnUntraced(function* (
  *           nor with `deployedLater`
  * ```
  */
-export const signTransaction: <const C extends Call.Call<any, any, any>>(
+export const signTransaction: <const C extends Call.Call<any, any, any> & Tx.Misplaced>(
   call: C,
   options?: {
     readonly from?: Address.Address;

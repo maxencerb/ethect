@@ -169,6 +169,10 @@ const again = (lost: Tx.Lost) =>
 
 What it runs, all or nothing.
 
+A call has `to`, `data` and `value`. One with a `from` or a `gas` [does not compile](/reference/tx/send/#txsendable): the
+account pays, and the gas is of the whole operation. Ether with no `to` does not compile either, and without
+types it is a `Tx.Unsupported`, reason `Creation`.
+
 ### options.nonceKey (optional)
 
 - **Type:** `bigint`

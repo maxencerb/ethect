@@ -60,6 +60,10 @@ The Safe, on the chain of the `Transport`.
 What it does, in order. Several calls are one transaction, all or nothing. An empty list is an empty
 call of the Safe to itself, which only uses the nonce.
 
+A call has `to`, `data` and `value`. One with a `from` or a `gas` [does not compile](/reference/tx/send/#txsendable): the
+Safe pays, and whoever executes it says the gas. Ether with no `to` does not compile either, and without types
+it is a `Tx.Unsupported`, reason `Creation`.
+
 ### options (optional)
 
 - `nonce`: its place in the queue. The default is the next one the Safe executes, which asks no queue.

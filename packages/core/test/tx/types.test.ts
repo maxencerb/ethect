@@ -12,15 +12,16 @@ import {
   type Hex,
   type Revert,
   type RpcError,
-  type Signer,
+  Signer,
   type Transaction,
   type Transport,
   type TransportError,
   Tx,
 } from "../../src/index.ts";
-import type { UserOperation } from "../../src/erc4337.ts";
+import { type SmartAccount, UserOperation } from "../../src/erc4337.ts";
 import type { Fee } from "../../src/op-stack.ts";
 import type { Receipt } from "../../src/rpc.ts";
+import { Safe } from "../../src/safe.ts";
 import {
   type ExceededMaxDeposit,
   type ExceededMaxWithdraw,
@@ -38,6 +39,7 @@ import {
 const TOKEN = `0x${"70".repeat(20)}` as Address.Address;
 const VAULT = `0x${"7a".repeat(20)}` as Address.Address;
 const me = `0x${"a1".repeat(20)}` as Address.Address;
+const account = {} as SmartAccount.SmartAccount;
 const hash: Hash.Hash = `0x${"11".repeat(32)}`;
 const transactions: Tx.Transactions = { _tag: "Transactions", hashes: [], from: me, chainId: 1 };
 const handle: Tx.Handle = { _tag: "Handle", kind: "eip5792", id: "0x01", from: me, chainId: 1 };
@@ -239,6 +241,18 @@ describe("types of Tx.send", () => {
     void Tx.sendOnce(wrong, { key: "salary" });
     // @ts-expect-error nor what `Tx.prepare` gave: its nonce and its fees would be read again
     void Effect.flatMap(Tx.prepare(pay), (prepared) => Tx.send(prepared));
+    // @ts-expect-error nor to a Safe
+    void Safe.prepare(me, [wrong]);
+    // @ts-expect-error nor to the operation of a smart account
+    void UserOperation.prepare(account, [wrong]);
+    // @ts-expect-error nor to one that somebody else pays for
+    void UserOperation.prepareSponsored(account, [wrong]);
+    // @ts-expect-error nor to a signature
+    void Signer.signTransaction(wrong);
+    // @ts-expect-error a Safe pays nobody either
+    void Safe.prepare(me, [{ value: 1n }]);
+    // @ts-expect-error nor does a smart account
+    void UserOperation.prepare(account, [{ value: 1n }]);
     // what else a value of yours has does no harm
     void Tx.send({ id: 7, name: "Ada", to: me, value: 1n } as const);
   });

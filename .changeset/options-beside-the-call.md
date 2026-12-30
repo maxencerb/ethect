@@ -2,7 +2,7 @@
 "@ethect/core": patch
 ---
 
-What says how a call is sent no longer compiles on the call. `from`, `gas`, `chainId` or `amount` beside `to` was dropped in silence, and the payment left from the first account of the signer. The message of the compiler names the key and says where it goes. It is the same for every verb that takes calls.
+What says how a call is sent no longer compiles on the call. `from`, `gas`, `chainId` or `amount` beside `to` was dropped in silence, and the payment left from the first account of the signer. The message of the compiler names the key and says where it goes. It is the same for every verb that takes calls, and for `Safe.prepare`, `UserOperation.prepare`, `UserOperation.prepareSponsored` and `Signer.signTransaction`.
 
 **Breaking:** a call has none of the names of `Tx.Misplaced`: the options of a send, the fields of a transaction, `account`, `address`, `amount`, `chain`, `chainId` and `key`.
 
