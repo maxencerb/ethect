@@ -392,16 +392,13 @@ export const sender = (
     const ready = <E = never, R = never>(
       standing: Standing | undefined,
       besides?: Effect.Effect<void, E, R>,
-      { maxGasPrice, maxFee }: Tx.Maxima = maxima,
+      under: Tx.Maxima = maxima,
     ) =>
       prepare(
         chainId,
         calls,
         drafts,
-        {
-          ...(maxGasPrice !== undefined && { maxGasPrice }),
-          ...(maxFee !== undefined && { maxFee }),
-        },
+        under,
         (blockGas) => Gas.of(from, calls, drafts, blockGas, standing && { [from]: standing }),
         besides,
       );
