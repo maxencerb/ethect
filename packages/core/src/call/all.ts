@@ -200,16 +200,17 @@ const gather = (entry: unknown, flat: Array<Internal.Any>): Filled | string => {
  * batches, `Transport.layer`'s or `Call.batching`'s, it leaves with the other reads of the
  * wave, after the `window` when there is one, in one `eth_call` to Multicall3 `aggregate3` or,
  * past the limits of a multicall, in several pinned to one block: the calls asked are read at
- * one block. With `Call.direct`, each call asked is a request of its own, sent concurrently: at
- * a tag that moves, as `"latest"`, two of them can be read at two blocks. With a reader of your
- * own, as its `callMany` makes them, else as its `call` does. A block named, `Call.block(n)`,
- * gives one block with any reader.
+ * one block. With `from`, `gas`, an override, `batch: false` or `Call.direct`, each call asked is
+ * a request of its own, sent concurrently: at a tag that moves, as `"latest"`, two of them can be
+ * read at two blocks. With a reader of your own, as its `callMany` makes them, else as its `call`
+ * does. A block named, `Call.block(n)`, gives one block with any reader.
  *
  * At a tag that moves, an answer taken from memory or from a read on its way can be of an
  * earlier block than the calls asked. A read of the state of the chain among the calls
  * (`Call.blockNumber` and the others) asks again every other call whose key has a block, so
- * that what it gives is the block of every answer; a call kept for `"Infinity"` is still taken
- * from memory. At a number or a hash, every answer is of that block.
+ * that what it gives is the block of every answer read with it. At a number or a hash, every
+ * answer is of that block. A call kept for `"Infinity"` has no block in its key: it is taken from
+ * memory in both cases.
  *
  * ```text
  * service   Call.Reader, Transport
