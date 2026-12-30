@@ -177,6 +177,7 @@ jobs:
           replay: ${{ inputs.replay }}
           keep: ${{ !inputs.night }}
       - uses: ./.github/actions/foundry
+        if: matrix.tasks == 'app' # it signs and sends on anvils
       - name: Chromium
         run: node_modules/.bin/playwright install --only-shell chromium
         working-directory: examples/devnet
