@@ -110,7 +110,7 @@ Every one is optional. Those of the cookie are `Connection.CookieOptions`, which
 | `maxAge` | `Duration.Input` | a year | how long the browser keeps it |
 | `path` | `string` | `"/"` | the pages that read it |
 | `domain` | `string` | the host of the page | give it for subdomains to share the connection |
-| `secure` | `boolean` | `false` | only sent over HTTPS |
+| `secure` | `boolean` | on a page of `https:` | only sent over HTTPS. `false` for a site that is on `http:` [too](/reference/connection/cookie/#optionssecure-optional) |
 | `sameSite` | `"strict" \| "lax" \| "none"` | `"lax"` | whether it is sent from another site |
 | `partitioned` | `boolean` | where the page needs it | a cookie for a page in a frame of another site: see below |
 

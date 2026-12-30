@@ -29,7 +29,8 @@ const persist = Connection.changes.pipe(
   Stream.runForEach((state) =>
     Effect.sync(() => {
       document.cookie = Connection.toCookie(state);
-      // "connection=%7B%22v%22…%7D; Path=/; Max-Age=31536000; SameSite=Lax"
+      // "connection=%7B%22v%22…%7D; Path=/;
+      // Max-Age=31536000; SameSite=Lax; Secure"
     }),
   ),
 );
@@ -56,7 +57,8 @@ const Server = (request: Request) =>
 ```
 
 A server that writes the cookie itself sends the same text as a `Set-Cookie` header:
-`headers.append("Set-Cookie", Connection.toCookie(state))`.
+`headers.append("Set-Cookie", Connection.toCookie(state, { secure: true }))`. A server has no page to look at, so it
+says itself that the site is on `https:`.
 
 ### Another name, another lifetime
 
@@ -128,7 +130,7 @@ that value to [`Connection.fromJson`](/reference/connection/json/#fromjson).
 | `Domain` | left out: the host that set the cookie, and not its subdomains | `domain` |
 | `Max-Age` | `31536000`: a year | `maxAge` |
 | `SameSite` | `Lax` | `sameSite` |
-| `Secure` | left out | `secure` |
+| `Secure` | on a page of `https:` | `secure` |
 | `Partitioned` | left out | `partitioned` |
 | `HttpOnly` | never | |
 
@@ -198,9 +200,16 @@ cookie is for the host that set it.
 ### options.secure (optional)
 
 - **Type:** `boolean`
-- **Default:** `false`
+- **Default:** whether the page is on `https:`
 
-Whether the cookie is only sent over HTTPS.
+Whether the cookie is only sent over HTTPS, and only written there. On a server there is no page to look at, and the
+default is `false`: give `true` for a site on `https:`.
+
+Give `false` for a site that is served on `http:` as well. A page on `http:` does not see a `Secure` cookie, and cannot
+write over it: its user would connect again at each visit.
+
+With `secure: true` and the name `"__Host-connection"`, a browser takes the cookie from your host alone: no other site of
+your domain can write one in its place.
 
 ### options.sameSite (optional)
 
@@ -267,7 +276,7 @@ Nothing is sent, and no wallet is asked: these are two pure functions.
 toCookie(state, options)
   name = percent-encoded toJson(state)
   ; Path ; Domain, if given ; Max-Age, in seconds ; SameSite
-  ; Secure, if asked or SameSite=None ; Partitioned, if asked
+  ; Secure, if asked, on https: or SameSite=None ; Partitioned, if asked
 
 fromCookie(cookies, options)
   the text is split at each ";"

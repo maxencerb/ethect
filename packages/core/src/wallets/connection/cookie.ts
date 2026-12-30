@@ -4,6 +4,7 @@
  *
  * ```text
  * toCookie(state)      connection=%7B%22v%22%3A1%2C…%7D; Path=/; Max-Age=31536000; SameSite=Lax
+ *                      and `; Secure` on a page of https
  * fromCookie(text)     the first cookie named `connection` in `a=1; connection=…; b=2`,
  *                      decoded, and read as `fromJson` reads it
  *                      no such cookie, or a value that is not percent-encoded → disconnected
@@ -106,12 +107,18 @@ const seconds = (maxAge: Duration.Input | undefined): number => {
   return Math.floor(Duration.toSeconds(lifetime));
 };
 
+/** Whether this is a page of https. A server has no page, and says `secure` itself. */
+const isOnHttps = (): boolean =>
+  (globalThis as { readonly location?: { readonly protocol?: string } }).location?.protocol ===
+  "https:";
+
 const SAME_SITE = { strict: "Strict", lax: "Lax", none: "None" } as const;
 
 /**
  * Writes the connection as the text of a cookie, with its attributes: to give to `document.cookie`,
- * or to send as a `Set-Cookie` header. Never throws. Of a wallet with more accounts than a browser
- * keeps in a cookie, about 78, it has the first ones.
+ * or to send as a `Set-Cookie` header. Never throws. On a page of https it is `Secure`: a server, which
+ * has no page to look at, gives `secure: true`. Of a wallet with more accounts than a browser keeps in
+ * a cookie, about 78, it has the first ones.
  */
 export const toCookie = (state: State, options: CookieOptions = {}): string => {
   const partitioned = options.partitioned === true;
@@ -125,7 +132,7 @@ export const toCookie = (state: State, options: CookieOptions = {}): string => {
     `Max-Age=${seconds(options.maxAge)}`,
     `SameSite=${sameSite}`,
     // A browser refuses `SameSite=None` on a cookie that is not `Secure`.
-    ...(options.secure === true || sameSite === SAME_SITE.none ? ["Secure"] : []),
+    ...((options.secure ?? isOnHttps()) || sameSite === SAME_SITE.none ? ["Secure"] : []),
     ...(partitioned ? ["Partitioned"] : []),
   ].join("; ");
 };

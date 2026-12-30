@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Schema } from "effect";
+import { Duration, Effect, Schema } from "effect";
 import { type Address, Connection } from "../../src/index.ts";
 
 const alice = `0x${"a1".repeat(20)}` as Address.Address;
@@ -26,6 +26,13 @@ const attributes = (cookie: string) => cookie.split("; ").slice(1);
 
 /** The value of a stored connection, percent-encoded as `toCookie` writes it. */
 const value = encodeURIComponent(Connection.toJson(connected));
+
+/** Puts the `location` of a page of that protocol on `globalThis`, for as long as the scope. */
+const at = (protocol: string | undefined) =>
+  Effect.acquireRelease(
+    Effect.sync(() => Object.assign(globalThis, { location: { protocol } })),
+    () => Effect.sync(() => void Reflect.deleteProperty(globalThis, "location")),
+  );
 
 describe("Connection.toCookie", () => {
   it("is toJson, percent-encoded, under `connection`, kept a year by the whole site", () => {
@@ -100,6 +107,26 @@ describe("Connection.toCookie", () => {
     // what is none of the three is the default
     assert.include(Connection.toCookie(connected, { sameSite: "None" as never }), "SameSite=Lax");
   });
+
+  it.effect("is Secure on a page of https, unless the app says otherwise", () =>
+    Effect.gen(function* () {
+      const isSecure = (options?: Connection.CookieOptions) =>
+        attributes(Connection.toCookie(connected, options)).includes("Secure");
+      // a server has no page: it says so itself
+      assert.isFalse(isSecure());
+      yield* at("https:");
+      assert.isTrue(isSecure());
+      assert.isTrue(isSecure({ secure: undefined as never }));
+      // a site that is served on http too: a browser gives that page no Secure cookie
+      assert.isFalse(isSecure({ secure: false }));
+      assert.isTrue(isSecure({ secure: false, sameSite: "none" }));
+      for (const protocol of ["http:", "file:", "about:", undefined]) {
+        yield* at(protocol);
+        assert.isFalse(isSecure(), protocol);
+        assert.isTrue(isSecure({ secure: true }), protocol);
+      }
+    }).pipe(Effect.scoped),
+  );
 
   it("leaves out a path or a domain that would break the cookie", () => {
     const broken = ["/app; HttpOnly", "/a b", "/app\r\nSet-Cookie: admin=1", "/caf\u00e9", ""];
