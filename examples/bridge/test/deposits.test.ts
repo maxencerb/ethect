@@ -39,7 +39,42 @@ describe.concurrent("deposits", () => {
   });
 });
 
+describe.concurrent("a transfer that is kept", () => {
+  test("is said when it cannot be read, and found by its hash", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await fill(app, l2.name, "ETH", "1.5");
+    await move(app, l2.name);
+    await app.approve();
+    await expect(step(app)).toContainText("Arrived");
+    // As a later version of the page, that writes another form.
+    await app.page.evaluate(() => {
+      const kept = Object.entries(localStorage).find(([key]) => key.startsWith("bridge:"))!;
+      localStorage.setItem(kept[0], JSON.stringify({ version: 2, ...JSON.parse(kept[1]), id: 1 }));
+    });
+    await app.page.reload();
+    await expect(card(app)).toContainText("kept here that this page cannot read");
+    await expect(card(app).getByLabel("Hash")).toHaveValue(/^0x[0-9a-f]{64}$/);
+    await act(app, "Find it");
+    await expect(card(app)).toContainText("1.5 ETH");
+    await expect(step(app)).toContainText("Arrived");
+    await expect(app.page.getByRole("article")).toHaveCount(1);
+  });
+});
+
 describe.runIf(process.env["NIGHT"]).concurrent("deposits, at night", () => {
+  test("asks for no signature when the browser keeps nothing", async ({ app }) => {
+    await connect(app, "Batching Wallet");
+    await app.page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("full", "QuotaExceededError");
+      };
+    });
+    await fill(app, l2.name, "ETH", "1");
+    await move(app, l2.name);
+    await expect(app.page.getByRole("alert")).toContainText("Your browser keeps nothing");
+    await expect(app.page.getByRole("article")).toHaveCount(0);
+  });
+
   test("moves a token of 6 decimals, with an approval first", async ({ app }) => {
     await connect(app, "Batching Wallet");
     await fill(app, l2.name, "USDC", "12.345678");
