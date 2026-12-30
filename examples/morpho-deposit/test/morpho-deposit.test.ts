@@ -23,6 +23,7 @@ const choose = async (app: App, wallet: string) => {
   await app.page.getByRole("button", { name: "Connect wallet" }).click();
   await app.page.getByRole("dialog").getByRole("button", { name: wallet }).click();
   await app.approve();
+  await expect(app.page.getByRole("dialog")).toBeHidden(); // nothing behind it can be typed in
 };
 
 const connect = async (app: App, wallet: string) => {
