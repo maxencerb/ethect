@@ -20,6 +20,15 @@ describe("the page", () => {
     expect(html).not.toContain("<script>alert(1)");
   });
 
+  test("has nothing at another path", async ({ server }) => {
+    expect((await fetch(`${server}no/such/page`)).status).toBe(404);
+  });
+
+  test("shows once an account typed as a name and as its address", async ({ page }) => {
+    await page.goto("/?of=bob.eth,0x70997970C51812dc3A010C7d01b50e0d17dc79C8");
+    await expect(page.getByRole("region")).toHaveCount(1);
+  });
+
   test("tells no visitor where its nodes are", async ({ server }) => {
     for (const path of ["?of=alice.eth", "api/portfolio?of=alice.eth"]) {
       const text = await (await fetch(server + path)).text();
@@ -74,6 +83,18 @@ describe.runIf(process.env["NIGHT"])("the page, at night", () => {
     await page.goto("/?of=alice.eth");
     expect((await read).ok()).toBe(true);
     await expect(page.getByRole("row", { name: "USDC Ethereum 2,501 $2,501.00" })).toBeVisible();
+  });
+
+  test("says that it is old when the server takes a request and never answers", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await page.goto("/?of=alice.eth");
+    await page.waitForLoadState("networkidle");
+    await page.route("**/api/portfolio?**", () => {}); // until the page goes
+    await page.clock.runFor(16_000);
+    await page.clock.runFor(20_000);
+    await expect(page.getByText("These amounts may be old")).toBeVisible({ timeout: 5_000 });
   });
 
   test("keeps the columns apart on a phone", async ({ page }) => {

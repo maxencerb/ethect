@@ -34,16 +34,16 @@ The server keeps nothing, and logs nothing. The account of the last visit is in 
 
 |                               | Minified | Gzipped |
 | ----------------------------- | -------- | ------- |
-| The script, with every wallet | 1,080 kB | 388 kB  |
+| The script, with every wallet | 1,106 kB | 397 kB  |
 | The styles                    | 44 kB    | 11 kB   |
 | The landscape                 | 21 kB    | 5 kB    |
 | Three fonts                   | 65 kB    | 64 kB   |
 
-`effect` is 48 % of the script, `@ethect/core` 27 %, and `@ethect/ui`, which is the button, 9 %.
+`effect` is 49 % of the script, `@ethect/core` 27 %, and `@ethect/ui`, which is the button, 9 %.
 
 ## What it leaves out
 
-- **An answer at once.** The page is there after 0.25 s, and its script has run after 0.6 s on a computer,
+- **An answer at once.** The page is there after 0.3 s, and its script has run after 0.6 s on a computer,
   0.9 s on a phone, and 3 s on a slow one. A press that comes before is answered then. Of two boxes of
   "What it shows" that are changed before, the page takes the last in the row.
 - **Names that a server gives**, as those of `base.eth`. The page asks no server that a name chooses, so

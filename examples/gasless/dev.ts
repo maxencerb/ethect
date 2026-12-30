@@ -12,13 +12,13 @@ const chain = () => Devnet.layer({ contracts: gasless, blockTime: 2 });
 const friend = `
   const button = document.createElement("button");
   button.textContent = "A friend sends me 100 USDC";
-  button.style.cssText = "position: fixed; bottom: 1rem; right: 1rem";
+  button.style.cssText = "display: block; margin: 2rem auto";
   button.onclick = () => {
     const { owner } = JSON.parse(localStorage.getItem("device") ?? "{}");
     if (owner) void fetch("/dev/friend/" + owner.address, { method: "POST" });
     else alert("Create an account first");
   };
-  document.body.append(button);`;
+  document.documentElement.append(button); // below the page: it hides nothing`;
 
 /** `vp dev` with a chain, the server of the app and a gas service. It keeps nothing when it stops. */
 export const local = (): Plugin => {

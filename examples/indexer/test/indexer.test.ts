@@ -43,6 +43,11 @@ layer(TwoChains, { buildPerTest: true, excludeTestServices: true })("the indexer
           },
         ]);
         assert.strictEqual(yield* Erc20(usdc.address).balanceOf(ALICE), 115n);
+
+        const { status } = yield* Indexer;
+        const [stands] = yield* status;
+        assert.strictEqual(stands?.headBlock, yield* Eth.blockNumber());
+        assert.isDefined(stands?.savedAt);
       }).pipe(Effect.provide(indexing([usdc], yield* temporaryDatabase)));
     }).pipe(Transport.on(first)),
   );

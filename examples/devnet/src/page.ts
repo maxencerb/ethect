@@ -1,5 +1,6 @@
 // Runs in the page, before the app: the wallets of the devnet, as two extensions would be. Each
 // announces itself (EIP-6963), and shows its window when it asks the person in front of the page.
+import { addToBar } from "./bar.ts";
 import type { Announced, Asked } from "./wallets.ts";
 
 type Request = { readonly method: string; readonly params?: unknown };
@@ -119,15 +120,12 @@ announce();
 
 // What a person does in the window of a real wallet. A test calls `setAccounts`.
 if (url === "/__wallets") {
-  const bar = document.createElement("div");
-  bar.style.cssText = "position: fixed; bottom: 1rem; right: 1rem; display: flex; gap: .5rem";
   for (const { id, name } of wallets) {
     const button = document.createElement("button");
     button.textContent = `${name}: next account`;
     button.addEventListener("click", () => void fetch(`${url}/${id}/next`, { method: "POST" }));
-    bar.append(button);
+    addToBar(button);
   }
-  document.body.append(bar);
 }
 
 new EventSource(`${url}/events`).addEventListener("message", ({ data }) => {

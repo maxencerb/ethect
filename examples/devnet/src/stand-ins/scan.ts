@@ -1,4 +1,6 @@
 // Runs in the page: the phone. It scans a code when one clicks its link, copies it, or opens an app with it.
+import { addToBar } from "../bar.ts";
+
 const scan = (code: string) =>
   void fetch("/__stand-ins/scan", { method: "POST", body: code }).catch(() => {});
 
@@ -20,6 +22,5 @@ if (window === top) {
   const note = document.createElement("small");
   note.innerHTML = `Press “Copy link”: the test phone scans the code.<br />
     <a href="/stand-ins/safe.html">Open the page inside a Safe</a>`;
-  note.style.cssText = "position: fixed; bottom: 1rem; left: 1rem";
-  document.body.append(note);
+  addToBar(note);
 }
