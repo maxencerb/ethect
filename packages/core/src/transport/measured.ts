@@ -10,7 +10,8 @@
  * ```
  *
  * What is written of a request is its method, the id of its chain and the name of its
- * transport. Never the URL, which can hold a key, and never the params.
+ * transport. Never the URL, which can hold a key, and never the params: they are there only when
+ * the node repeats them in its error, which is the failure of the span.
  */
 import { Cause, Clock, Duration, Effect, Exit, Metric, Option } from "effect";
 import { duration, failures, requests } from "./metrics.ts";
@@ -59,7 +60,8 @@ const seriesOf = (about: Readonly<Record<string, string>>) => {
  * metric, as `ethect_transport_requests`, its `attributes` and its `state`.
  *
  * `transport` is the name of where the request goes, the host of a URL, or `<redacted:RPC_URL>` for a
- * secret one that this variable says: neither the URL nor the params are written anywhere.
+ * secret one that this variable says. Neither the URL nor the params are written: only what a node
+ * repeats of the params in its error is in the failure of the span.
  *
  * Around one member of a `Transport.fallback` it measures that node: a request that fell
  * back shows once for each member asked. Around the fallback it measures each request of

@@ -56,6 +56,9 @@ state read such as `Call.blockNumber`.
 - **A `bigint` is written as a string.** So is the value of the call.
 - **A struct is written by the names of its fields, in the order of the names.** Two objects
   with the same fields have the same key, in whatever order they were written.
+- **An argument of a type of your own is written as JSON has it.** Two that JSON writes alike have
+  one key: any two `Map`s, `Set`s or `Redacted`. [`Call.cacheKey`](/reference/call/cache/#cachekey)
+  is made of the encoded arguments, and tells them apart.
 - **A raw call is named by its bytes**, where a call of a function is named by its signature.
   A [deployment](/reference/deploy/) is named by its bytecode, then its arguments.
 - **The key does not hold the options of a read.** Two reads of one call at two blocks have one
