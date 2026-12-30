@@ -924,6 +924,21 @@ describe("Connection.remembered: what another page did meanwhile", () => {
     }),
   );
 
+  it.effect("or has it once the wallet that is still asked was given its time", () =>
+    Effect.gen(function* () {
+      yield* jar;
+      const silent = scripted({ eth_accounts: () => Effect.never, eth_chainId: gives("0x1") });
+      const two = listed("two", willing([wire.bob]));
+      const first = yield* open(listed("one", silent), two);
+      const second = yield* open(two);
+      yield* second.run(Connection.connect(two));
+      yield* first.show(true);
+      assert.deepInclude(yield* first.state, { _tag: "Reconnecting", wallet: "two" });
+      yield* TestClock.adjust("2 seconds");
+      assert.deepInclude(yield* first.state, { _tag: "Connected", wallet: "two", accounts: [bob] });
+    }),
+  );
+
   it.effect("a page that comes back to the same wallet asks it nothing", () =>
     Effect.gen(function* () {
       yield* jar;

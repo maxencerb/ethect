@@ -209,7 +209,9 @@ wallet is on mainnet, [brings the wallet to Base first](#a-wallet-on-another-cha
 with `ChainMismatch` under `"fail"`.
 
 `signTransaction` asks for `eth_signTransaction`, which most browser wallets do not have: it
-then fails with `TxUnsupported` `Signing`.
+then fails with `TxUnsupported` `Signing`. What the wallet signed is read back. For another chain it is
+`ChainMismatch`. With another address, amount or data it is `Unknown`. Who signed it is not checked:
+[`Transaction.senderResult`](/reference/transaction/sender/) says it.
 
 ## Returns
 
@@ -278,13 +280,13 @@ receipt has the same shape whatever sent the transaction.
 | --- | --- |
 | a status from 100 to 199 | `{ _tag: "Pending" }` |
 | 200 to 299 | `{ _tag: "Included", hashes }`, the transaction hashes of its receipts, each once |
-| 500 to 699, with receipts | `{ _tag: "Reverted", hashes }`. A wait fails with `TxReverted` when one of them reverted on your node, and with `TxLost` when none did |
-| 500 to 699, with none | none: it fails with `SignerError` `UnknownBatch`, a [`TxLost`](/reference/tx/failures/#txlost) from a wait |
-| 400 to 499 | the same |
+| 400 to 699, with receipts | `{ _tag: "Reverted", hashes }`. A wait fails with `TxReverted` when one of them reverted on your node, and with `TxLost` when none did |
+| 400 to 699, with none | none: it fails with `SignerError` `UnknownBatch`, a [`TxLost`](/reference/tx/failures/#txlost) from a wait |
 | another status | none: it fails with `SignerError` `Unknown` |
 | the error 5730, or -32602: it does not know the id | none: it fails with `SignerError` `UnknownBatch`, a `TxLost` from a wait |
 | -32601, -32004 or 4200: it has no such method | the same |
 | an answer that cannot be read | none: it fails with `SignerError` `Unknown`, the `CodecError` as `cause` |
+| the id of another batch, with any status | none: it fails with `SignerError` `Unknown`. It says nothing of yours, and a wait asks again |
 
 An answer is read as [`CallsStatus`](/rpc/types/calls-status/#behavior) reads it, whenever
 what the wallet means is unambiguous: `"PENDING"` and `"CONFIRMED"` are 100 and 200, an `id`
@@ -295,7 +297,7 @@ numbers. An answer without a `status`, or with a receipt that lacks one of
 A wallet that does not know the batch proves nothing: it is not the wallet that took it,
 or it has forgotten it, and the batch may still be mined.
 
-A wallet that says it gave up proves nothing either. Ambire answers 400 for a batch that was not
+A wallet that says it gave up, and names no transaction, proves nothing either. Ambire answers 400 for a batch that was not
 mined in 30 minutes. MetaMask answers 500 for one whose transaction was sped up, and mined under
 another hash. A person who signs again on that answer may pay twice. See
 [Tx.Lost](/reference/tx/failures/#txlost).
@@ -407,7 +409,7 @@ What the wallet answers, by its error code.
 | `SignerError` | `Unauthorized` | `4100`: the account is not connected to the app. Also a Rabby that holds no account |
 | `SignerError` | `Disconnected` | `4900`, `4901`: the wallet has lost the chain |
 | `SignerError` | `ChainMismatch` | the wallet is on another chain, and stays there. Or it refuses what it is asked to sign, because it is for another chain |
-| `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to |
+| `SignerError` | `UnknownChain` | `4902`, alone or inside a `-32603` (Rabby), or `-32600` (Rainbow): the wallet does not know the chain to switch to. Also `4902` to a signature |
 | `SignerError` | `UnknownBatch` | `5730`, or `-32602`: the wallet does not know the batch it is asked about. Or it says that it gave up on it, or it has no `wallet_getCallsStatus`, or the handle is not one a wallet gives |
 | `SignerError` | `RequestPending` | the wallet has a request open. It answers `-32002`, or says so in its message. Rabby's message comes with `4001`. Or the wallet would change chain under a request that waits |
 | `SignerError` | `InsufficientFunds`, `FeeTooLow`, `GasTooLow`, `AlreadyKnown`, `ReplacementUnderpriced` | the node behind the wallet refused the transaction, and the wallet passed on why |
@@ -427,7 +429,7 @@ that failure as its `cause`: tell the person to look at the activity of their wa
 
 | Asked to send, the wallet answers | The failure |
 | --- | --- |
-| `4001`, `5000`, or a refusal of its node that is known: no funds, a fee too low | `SignerRejected`, `SignerError` |
+| `4001`, `5000`, or a refusal that is known: no funds, a fee too low, a page that changed chain meanwhile | `SignerRejected`, `SignerError` |
 | `4100`, `4200`, `4901`, `4902`, `-32004`, `-32600`, `-32601`, `-32602` | the request was not taken: `SignerError`, or `TxUnsupported` for a batch |
 | the revert of a call | [`TxReverted`](/reference/tx/failures/#txreverted) |
 | the revert of a transaction that it, or its node, saw mined | `TxLost` |

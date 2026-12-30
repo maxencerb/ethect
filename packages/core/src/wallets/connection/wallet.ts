@@ -22,17 +22,12 @@ import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerRejected, SignerError } from "../../signer/errors.ts";
 import type { Prompting } from "../../signer/wallet/chain.ts";
-import { type Link, listen } from "../../signer/wallet/link.ts";
 import { failure, orUnknownChain, refusal } from "../../signer/wallet/failures.ts";
+import { listen, over } from "../../signer/wallet/link.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import { requests } from "../../transport/requests.ts";
-import { Transport } from "../../transport/service.ts";
+import type { Transport } from "../../transport/service.ts";
 import type { Wallet as Listed } from "../service.ts";
 import type { Connected } from "./state.ts";
-
-/** Sends requests to a wallet. */
-export const over = (provider: Eip1193.Provider): Link =>
-  Effect.provideService(Transport, requests(provider));
 
 const chainId = Effect.mapError(Wallet.chainId(), failure("say which chain it is on"));
 

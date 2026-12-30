@@ -181,6 +181,15 @@ describe("Connection.toCookie", () => {
       assert.deepStrictEqual(some, accounts(count).slice(0, some.length));
       assert.strictEqual(read._tag, "Reconnecting");
     }
+    // the longest that a browser keeps is written whole, and one more character is not
+    const rest = 4096 - stored(70, "n").length;
+    for (const [longer, held] of [
+      [0, 70],
+      [1, 69],
+    ] as const) {
+      const { read } = stored(70, "n".repeat(1 + rest + longer));
+      assert.lengthOf("accounts" in read ? read.accounts : [], held);
+    }
   });
 
   it("forgets a wallet whose id alone is too long to keep, and never the text before it", () => {

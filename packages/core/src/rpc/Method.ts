@@ -54,9 +54,19 @@ export interface nullish<S extends Schema.Top> extends Schema.decodeTo<
 /** What calling a method can fail with. */
 export type Error = Service.Error | CodecError;
 
-/** The arguments of a call: the positional params spread out, or the one by-name object. */
+/**
+ * The arguments of a call: the positional params spread out, or the one value that all the params
+ * are, an object or a list of any length.
+ */
 export type Args<Params extends Codec> =
-  Params["Type"] extends ReadonlyArray<unknown> ? Params["Type"] : [params: Params["Type"]];
+  Params["Type"] extends ReadonlyArray<unknown>
+    ? // `unknown` for the length of `any`: the arguments of any method
+      unknown extends Params["Type"]["length"]
+      ? Params["Type"]
+      : number extends Params["Type"]["length"]
+        ? [params: Params["Type"]]
+        : Params["Type"]
+    : [params: Params["Type"]];
 
 /**
  * A JSON-RPC method.
@@ -134,8 +144,10 @@ export const make =
 
 /**
  * Defines a method whose params are one object sent by name, such as
- * `wallet_watchAsset`. The type argument names that object, as it names the
- * params of {@link make}; without it, the argument is `params`.
+ * `wallet_watchAsset`, or one list of any length, as
+ * `wallet_requestExecutionPermissions` takes. The type argument names that
+ * value, as it names the params of {@link make}; without it, the argument is
+ * `params`.
  */
 export const makeByName =
   <Names extends ReadonlyArray<unknown> = Unnamed>() =>

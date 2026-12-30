@@ -59,6 +59,7 @@ export * as TransactionPool from "./rpc/shapes/node/TransactionPool.ts";
 // What a wallet takes and answers.
 export * as Calls from "./rpc/shapes/wallet/Calls.ts";
 export * as CallsStatus from "./rpc/shapes/wallet/CallsStatus.ts";
+export * as ExecutionPermission from "./rpc/shapes/wallet/ExecutionPermission.ts";
 export * as Permission from "./rpc/shapes/wallet/Permission.ts";
 export * as PermissionGrant from "./rpc/shapes/wallet/PermissionGrant.ts";
 export * as SubAccount from "./rpc/shapes/wallet/SubAccount.ts";

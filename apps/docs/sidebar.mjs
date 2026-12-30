@@ -952,6 +952,7 @@ export const parts = [
             items: [
               { label: "WalletChain", slug: "rpc/types/wallet-chain" },
               { label: "WatchAsset", slug: "rpc/types/watch-asset" },
+              { label: "ExecutionPermission", slug: "rpc/types/execution-permission" },
               { label: "Permission", slug: "rpc/types/permission" },
               { label: "PermissionGrant", slug: "rpc/types/permission-grant" },
               { label: "Calls", slug: "rpc/types/calls" },

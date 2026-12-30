@@ -7,6 +7,7 @@ import { Schema } from "effect";
 import * as Address from "../../primitives/Address.ts";
 import * as Calls from "../shapes/wallet/Calls.ts";
 import * as CallsStatus from "../shapes/wallet/CallsStatus.ts";
+import * as ExecutionPermission from "../shapes/wallet/ExecutionPermission.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import type { _ } from "../../internal/names.ts";
@@ -107,7 +108,40 @@ export const revokePermissions = Method.make<[permissions: _]>()(
 );
 
 /**
- * Asks the user to let a session key or account act for them, within limits (ERC-7715, a draft).
+ * Asks the user to let another account act for them, within limits, without a prompt each time
+ * (ERC-7715, a draft). Returns what was granted, a permission for each one asked: its limits may be
+ * others than those asked.
+ */
+export const requestExecutionPermissions = Method.makeByName<[requests: _]>()(
+  "wallet_requestExecutionPermissions",
+  Schema.Array(ExecutionPermission.requestSchema),
+  Schema.Array(ExecutionPermission.schema),
+);
+
+/** The permissions the user granted and has not taken back (ERC-7715, a draft). */
+export const getGrantedExecutionPermissions = Method.make()(
+  "wallet_getGrantedExecutionPermissions",
+  [],
+  Schema.Array(ExecutionPermission.schema),
+);
+
+/** The permissions a wallet can grant, by type (ERC-7715, a draft). */
+export const getSupportedExecutionPermissions = Method.make()(
+  "wallet_getSupportedExecutionPermissions",
+  [],
+  ExecutionPermission.supportedSchema,
+);
+
+/** Takes back a permission, named by its `context` (ERC-7715, a draft). */
+export const revokeExecutionPermission = Method.makeByName<[permission: _]>()(
+  "wallet_revokeExecutionPermission",
+  Schema.Struct({ permissionContext: Hex.schema }),
+  Nothing,
+);
+
+/**
+ * Asks the user to let a session key or account act for them, in the first form of ERC-7715. The
+ * ERC has {@link requestExecutionPermissions} in its place.
  */
 export const grantPermissions = Method.make<[request: _]>()(
   "wallet_grantPermissions",
