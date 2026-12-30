@@ -50,11 +50,11 @@ const inTime: Through = (request) => {
  * the reason `Timeout`. What may ask a person has no limit: `Effect.timeout` around it gives one.
  *
  * Each request is logged at the Debug level once it is answered, with its
- * method, how long it took, its params, and the answer or the error as the
- * provider gave them. A wallet's requests never show in the Network tab of a
- * browser: this is where they show, with `References.MinimumLogLevel` set to
- * `"Debug"`. At the default level, nothing is logged. A provider has no URL,
- * and its requests carry no key: nothing secret is written.
+ * method, how long it took and how it ended. A wallet's requests never show in
+ * the Network tab of a browser: this is where they show, with
+ * `References.MinimumLogLevel` set to `"Debug"`. At the default level, nothing
+ * is logged. The params and the answer are not in the log: they may hold the
+ * URL of a node, a message or a signature.
  */
 export const layer = (provider: Eip1193.Provider): Layer.Layer<Transport | Subscriptions> =>
   Layer.effectContext(

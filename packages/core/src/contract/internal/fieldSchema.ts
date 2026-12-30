@@ -76,7 +76,7 @@ const checksummed = recased((text) => Address.checksum(text as Address.Address))
  * The field of a custom error for a Solidity type: the type itself, or, for a type that holds
  * an address, the type with its addresses written in EIP-55 and read in any case.
  */
-export const written = (type: Type<any, any>): Schema.Top => {
+export const fieldSchema = (type: Type<any, any>): Schema.Top => {
   const layout = layoutOf(type);
   if (!holdsAddress(layout)) return schema(type);
   return plain(layout).pipe(

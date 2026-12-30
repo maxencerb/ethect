@@ -565,6 +565,31 @@ describe("a group too large, or that fails", () => {
     }),
   );
 
+  it.effect.each(["safe", "finalized"] as const)(
+    "reads every piece at one block, when it is the %s one",
+    (block) =>
+      Effect.gen(function* () {
+        const node = FakeNode.make();
+        // the block of the tag is the seventh, and the next one a moment later
+        let last = 7;
+        const transport = Transport.Transport.of({
+          request: (method, params: any) =>
+            node.transport.request(
+              method,
+              params[0] === block ? [`0x${(last++).toString(16)}`, ...params.slice(1)] : params,
+            ),
+        });
+        yield* Call.all([height, ...reads(4)], { block }).pipe(
+          Effect.provide(Call.batching({ maxCalls: 2 })),
+          Effect.provideService(Transport.Transport, transport),
+        );
+        assert.deepStrictEqual(
+          callsOf(node).map(({ block }) => block),
+          ["0x7", "0x7", "0x7"],
+        );
+      }),
+  );
+
   it.effect.each([
     ["was not reached", { _tag: "Unreachable" }],
     ["did not answer in time", { _tag: "Timeout" }],
@@ -1863,6 +1888,23 @@ describe("a caller that gives up", () => {
         const read = yield* Effect.forkChild(echo(2n).at(TOKEN));
         yield* TestClock.adjust("6 millis");
         assert.lengthOf(node.requests, 0);
+        yield* TestClock.adjust("4 millis");
+        assert.strictEqual(yield* Fiber.join(read), 2n);
+      }).pipe(Effect.provide(Call.batching({ window: "10 millis" })), node.provide);
+    }),
+  );
+
+  it.effect("leaves the windows of other reads as they are", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      yield* Effect.gen(function* () {
+        const given = yield* Effect.forkChild(echo(1n).at(TOKEN));
+        // it does not wait as long for the node: it has a window of its own
+        const read = yield* Effect.forkChild(
+          echo(2n).at(TOKEN).pipe(Effect.provideService(Transport.Timeout, "3 seconds")),
+        );
+        yield* TestClock.adjust("6 millis");
+        yield* Fiber.interrupt(given);
         yield* TestClock.adjust("4 millis");
         assert.strictEqual(yield* Fiber.join(read), 2n);
       }).pipe(Effect.provide(Call.batching({ window: "10 millis" })), node.provide);

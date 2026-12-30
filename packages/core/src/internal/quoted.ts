@@ -4,7 +4,8 @@ const HIDDEN = /\p{C}/gu;
 /** What a terminal obeys, or turns a text around: not what ends a line, and not a tab. */
 const OBEYED = /[^\P{Cc}\n\t]|[\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
 
-const codeOf = (hidden: string): string =>
+/** A character that does not show, written as its code: `<U+202E>`. */
+export const coded = (hidden: string): string =>
   `<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`;
 
 /** A value as text: one that cannot be, such as an object with no prototype, by its type. */
@@ -24,7 +25,7 @@ export const textOf = (given: unknown): string => {
  */
 export const quoted = (given: unknown, most = 100): string => {
   const text = textOf(given);
-  return (text.length > most ? `${text.slice(0, most)}…` : text).replace(HIDDEN, codeOf);
+  return (text.length > most ? `${text.slice(0, most)}…` : text).replace(HIDDEN, coded);
 };
 
 /**
@@ -32,7 +33,7 @@ export const quoted = (given: unknown, most = 100): string => {
  * contract writes some of them: what a terminal would obey, or what turns a text around, is
  * written as its code.
  */
-export const plainly = (said: string): string => said.replace(OBEYED, codeOf);
+export const plainly = (said: string): string => said.replace(OBEYED, coded);
 
 /**
  * The words of a failure, to go on after them: without the periods and the spaces that end them. It

@@ -1,5 +1,7 @@
-import { Effect, Schema, SchemaAST } from "effect";
+import { Context, Effect, Schema, SchemaAST } from "effect";
 import { CodecError } from "../errors/CodecError.ts";
+import { nodeOf } from "../transport/nodes.ts";
+import { Transport } from "../transport/service.ts";
 import { placeOf } from "./place.ts";
 
 /** A schema that needs no services to decode or encode. */
@@ -47,20 +49,32 @@ const readable = (cause: Error): Error => {
 /**
  * Decodes what the node sent for `method`, failing with a {@link CodecError}.
  *
+ * The failure keeps the answer. One that repeats what the node was asked with, its URL or a header, is
+ * written without it, and read again: what Schema says of an answer holds a part of it.
+ *
  * A trace is a tree, which a node may make deeper than the stack: that is a {@link CodecError} too.
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
-  return (result: unknown): Effect.Effect<S["Type"], CodecError> => {
-    const refused = (cause: Error) =>
-      new CodecError({ method, on: "result", value: result, cause: readable(cause) });
-    return decode(result).pipe(
-      Effect.mapError(refused),
-      Effect.catchDefect((defect) =>
-        isTooDeep(defect) ? Effect.fail(refused(tooDeep())) : Effect.die(defect),
-      ),
+  const read = (answer: unknown): Effect.Effect<S["Type"], Error> =>
+    Effect.catchDefect(decode(answer), (defect) =>
+      isTooDeep(defect) ? Effect.fail(tooDeep()) : Effect.die(defect),
     );
-  };
+  const failing = (value: unknown, cause: Error) =>
+    Effect.fail(new CodecError({ method, on: "result", value, cause: readable(cause) }));
+  return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
+    Effect.catch(read(result), (cause) =>
+      Effect.withFiber(({ context }) => {
+        // the answer, without what the transport in context asked with
+        const transport = Context.getOrUndefined(context, Transport);
+        const said = (transport && nodeOf(transport).clean?.(result)) ?? result;
+        if (said === result) return failing(result, cause);
+        return Effect.matchEffect(read(said), {
+          onFailure: (cause) => failing(said, cause),
+          onSuccess: () => failing(said, new Error("It repeats what was asked with")),
+        });
+      }),
+    );
 };
 
 /**

@@ -107,6 +107,8 @@ export const sent: Call.Dehydrated = {
   its first read. A `uint256`, a struct, an array, several outputs: one hex string each.
 - **An answer is sent only when its bytes decode back to it**, with its function. `Erc20.symbol`
   of a token that answers 32 bytes travels as a `string`.
+- **A page may be of another release than its server.** What it does not know is dropped, and the node is
+  asked. It never fails.
 - **Both sides read with the same definitions.** A browser decodes an entry with whatever
   definition reads its key. Two definitions of one selector with different outputs read one key:
   one would be served the other's bytes.

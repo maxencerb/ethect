@@ -10,6 +10,15 @@ describe("a value as text", () => {
     assert.strictEqual(shown([1n, 2n], 66), '["1","2"]');
   });
 
+  it("ends, for a value that holds itself", () => {
+    const list: Array<unknown> = [1n];
+    list.push(list, { list });
+    assert.strictEqual(written(list), '["1",null,{"list":null}]');
+    // the same value twice, side by side, is written twice
+    const one = { a: 1n };
+    assert.strictEqual(written([one, one]), '[{"a":"1"},{"a":"1"}]');
+  });
+
   it("is between quotes in a message, unless it is hex", () => {
     assert.strictEqual(shown(""), '""');
     assert.strictEqual(shown("b, c"), '"b, c"');
@@ -29,11 +38,14 @@ describe("a value as text", () => {
       const text = `a${String.fromCodePoint(code)}b`;
       for (const written of [shown(text), shown([text]), shown({ [text]: 1 })]) {
         assert.isFalse(written.includes(text), code.toString(16));
-        const [back] = [JSON.parse(written) as unknown].flat();
-        assert.strictEqual(typeof back === "object" ? Object.keys(back!)[0] : back, text);
+        assert.include(written, `"a<U+${code.toString(16).toUpperCase().padStart(4, "0")}>b"`);
       }
     }
-    assert.strictEqual(inLine("a\nb"), "a\\nb");
+    assert.strictEqual(inLine("a\nb"), "a<U+000A>b");
+    // a quote ends no text, and a backslash that is there is no code of a character
+    assert.strictEqual(shown('a"b\\n\\u000a\n'), '"a\\"b\\\\n\\\\u000a<U+000A>"');
+    // half a character has no other form
+    assert.strictEqual(shown("a\ud83d"), '"a<U+D83D>"');
     // what people write stays: accents, other scripts, an emoji made of several
     assert.strictEqual(shown("été 日本 👩‍🚀"), '"été 日本 👩‍🚀"');
   });
