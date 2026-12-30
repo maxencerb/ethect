@@ -50,6 +50,8 @@ export interface Answer {
   readonly elsewhere: string | undefined;
   /** In how many seconds it takes more requests, when it says so. */
   readonly reset: number | undefined;
+  /** Makes what writes its texts without what is secret in the request it answers. */
+  readonly hiding: () => (text: string) => string;
 }
 
 /**
@@ -66,10 +68,10 @@ const cut = (text: string, most: number) =>
 
 /**
  * What the service says went wrong: a text, or one per field. A proxy before it answers with a
- * page. `hide` takes what is secret out before the text is cut: a part of a key is not found any
- * more.
+ * page. What is secret is taken out before the text is cut: a part of a key is not found any more.
  */
-const wordsOf = (body: unknown, hide: (text: string) => string): string => {
+const wordsOf = ({ body, hiding }: Answer): string => {
+  const hide = hiding();
   const said = ["detail", "error_msg"].flatMap((name) =>
     Predicate.hasProperty(body, name) && body[name] ? [body[name]] : [],
   );
@@ -137,16 +139,14 @@ export const asking = (
       },
       body === undefined ? undefined : JSON.stringify(body),
     );
-  /** The last request: the client of the program may add secrets of its own to each. */
-  let last: Sent | undefined;
-  // the URL of the service of Safe{Wallet} is everybody's
-  const hiding = () => {
-    const secrets = last?.secrets?.();
+  /** Hides what is secret in every request, and what the client of the program added to `sent`. */
+  const hiding = (sent?: Sent) => {
+    const secrets = sent?.secrets?.();
+    // the URL of the service of Safe{Wallet} is everybody's
     return hosted === undefined
       ? without(url, { ...headers, ...secrets })
       : withoutCarried(url, { ...secrets, ...(key !== undefined && { Authorization: key }) });
   };
-  const hidden = (text: string) => hiding()(text);
 
   const path = `${place?.base}/api/v1/multisig-transactions`;
 
@@ -154,7 +154,7 @@ export const asking = (
     reason: SafeQueueError["reason"],
     message: string,
     more: { readonly cause?: CodecError } = {},
-  ) => new SafeQueueError({ reason, message: hidden(message), ...more });
+  ) => new SafeQueueError({ reason, message: hiding()(message), ...more });
 
   /**
    * One request. `onLost` is told that no answer came, or one that says nothing of what was done:
@@ -163,7 +163,6 @@ export const asking = (
   const once = (request: Requested, onLost: () => void) =>
     Effect.suspend(() => {
       const sent: Sent = { times: 0 };
-      last = sent;
       return Effect.map(
         ask(requested(request), undefined, sent),
         ({ elsewhere, headers, status, text }): Answer => {
@@ -174,6 +173,7 @@ export const asking = (
             body: Option.getOrElse(parsed(text), () => text),
             elsewhere,
             reset: Number.isFinite(reset) && reset >= 0 ? reset : undefined,
+            hiding: () => hiding(sent),
           };
         },
       );
@@ -190,7 +190,7 @@ export const asking = (
           ? Effect.fail(
               failed(
                 { _tag: "Unavailable" },
-                `The queue service of the Safe answered with HTTP status ${answer.status}: ${wordsOf(answer.body, hidden)}`,
+                `The queue service of the Safe answered with HTTP status ${answer.status}: ${wordsOf(answer)}`,
               ),
             )
           : Effect.succeed(answer),
@@ -207,11 +207,11 @@ export const asking = (
     if (elsewhere !== undefined) {
       return yield* failed(
         { _tag: "Refused" },
-        `The queue service of the Safe redirects${status === 0 ? "" : ` with HTTP status ${status}`}${elsewhere && ` to ${elsewhere}`}: it is at another address than the one it was asked at, and nothing is sent there`,
+        `The queue service of the Safe redirects${status === 0 ? "" : ` with HTTP status ${status}`}${elsewhere && ` to ${answer.hiding()(elsewhere)}`}: it is at another address than the one it was asked at, and nothing is sent there`,
       );
     }
     if (status < 300 || status === 409) return answer;
-    const said = wordsOf(answer.body, hidden);
+    const said = wordsOf(answer);
     switch (status) {
       case 401:
       case 403:
@@ -263,7 +263,7 @@ export const asking = (
   return {
     failed,
     /** What the service answered, without what is secret in any text of it. */
-    clean: (body: unknown) => throughout(hiding())(body),
+    clean: ({ body, hiding }: Answer) => throughout(hiding())(body),
     get: (at: string) => answered({ at }, () => undefined),
     post: (at: string, body: unknown, onLost: () => void = () => undefined) =>
       answered({ at, body }, onLost),

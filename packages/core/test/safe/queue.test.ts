@@ -2,15 +2,16 @@ import { once } from "node:events";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it, vi } from "@effect/vitest";
-import { DateTime, Effect, Fiber, Layer, Redacted, Schedule, Tracer } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Layer, Redacted, Schedule, Tracer } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { TestClock } from "effect/testing";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { getAddress, hashTypedData } from "viem";
 import type { Address, Hex } from "../../src/index.ts";
 import { Safe, SafeQueue } from "../../src/safe.ts";
 import { endless } from "../harness/endless.ts";
 import { assertSealed, marker, observed } from "../harness/leaks.ts";
+import * as MockFetch from "../harness/mockFetch.ts";
 import * as Service from "../harness/safeService.ts";
 import { type Account, alice, bob, carol, nobody } from "./owners.ts";
 
@@ -939,6 +940,49 @@ describe("The queue of a service", () => {
       expect(service.received).toEqual([]);
       assertSealed(seen);
     }),
+  );
+
+  it.effect.each([200, 302, 400, 401, 404])(
+    "writes nowhere the token that a client gave to one of two requests at the same time: %d",
+    (status) =>
+      Effect.gen(function* () {
+        const transaction = yield* signedBy([alice]);
+        const secondIsOut = yield* Deferred.make<void>();
+        const tokens: Array<string> = [];
+        // it repeats the token of the first one, once it has the second one too
+        const service = MockFetch.make(({ headers }) =>
+          Effect.gen(function* () {
+            const token = headers["authorization"]!;
+            if (tokens.push(token) === 2) {
+              yield* Deferred.succeed(secondIsOut, undefined);
+              return yield* Effect.never;
+            }
+            yield* Deferred.await(secondIsOut);
+            return new Response(JSON.stringify({ detail: `${token} is refused` }), {
+              status,
+              headers: { location: `https://${token.slice("Bearer ".length)}.example.com` },
+            });
+          }),
+        );
+        // a client whose token is another one each time
+        let made = 0;
+        const client = Layer.effect(HttpClient.HttpClient)(
+          Effect.map(
+            HttpClient.HttpClient,
+            HttpClient.mapRequest((request) =>
+              HttpClientRequest.setHeader(request, "authorization", `Bearer ${marker}-${made++}`),
+            ),
+          ),
+        ).pipe(Layer.provide(service));
+        const seen = yield* Effect.gen(function* () {
+          const first = yield* Effect.forkChild(observed(getting(transaction)));
+          while (tokens.length === 0) yield* Effect.yieldNow;
+          yield* Effect.forkChild(Effect.exit(getting(transaction)));
+          return yield* Fiber.join(first);
+        }).pipe(Effect.provide(SafeQueue.at("https://queue.example.com")), Effect.provide(client));
+        expect(tokens).toEqual([`Bearer ${marker}-0`, `Bearer ${marker}-1`]);
+        assertSealed(seen);
+      }),
   );
 
   it.effect("says that it has no address, and asks nobody", () =>

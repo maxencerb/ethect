@@ -86,10 +86,10 @@ const layer = (options: Service): Layer.Layer<SafeQueue, never, HttpClient.HttpC
       const { clean, failed, get, post } = asking(spanned, options);
       const reading = <S extends Codec>(what: string, schema: S) => {
         const decode = decodeResult(what, schema);
-        return ({ body }: Answer): Effect.Effect<S["Type"], SafeQueueError> =>
-          Effect.catch(decode(body), () =>
+        return (answer: Answer): Effect.Effect<S["Type"], SafeQueueError> =>
+          Effect.catch(decode(answer.body), () =>
             // its cause holds the answer, which may repeat what the service was asked with
-            Effect.flatMap(Effect.option(Effect.flip(decode(clean(body)))), (cause) =>
+            Effect.flatMap(Effect.option(Effect.flip(decode(clean(answer)))), (cause) =>
               Effect.fail(
                 failed(
                   { _tag: "Unreadable" },
