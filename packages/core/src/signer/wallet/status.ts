@@ -32,6 +32,7 @@
  */
 import { Effect } from "effect";
 import type { RpcError } from "../../errors/RpcError.ts";
+import { idIn } from "../../internal/quoted.ts";
 import { unserved } from "../../internal/unserved.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import type * as Method from "../../rpc/Method.ts";
@@ -49,7 +50,7 @@ const unknown = (message: string) => new SignerError({ reason: { _tag: "Unknown"
 const unknownBatch = (id: string, why: string, cause?: RpcError) =>
   new SignerError({
     reason: { _tag: "UnknownBatch" },
-    message: `The wallet does not know the batch ${id}: ${why}. The batch may still be mined: only the wallet that took it can say`,
+    message: `The wallet does not know the batch ${idIn(id)}: ${why}. The batch may still be mined: only the wallet that took it can say`,
     ...(cause !== undefined && { cause }),
   });
 
@@ -61,7 +62,7 @@ const hashesOf = (
 const gaveUp = (id: string, status: number) =>
   new SignerError({
     reason: { _tag: "UnknownBatch" },
-    message: `The wallet says it gave up on the batch ${id} (status ${status}). Some wallets say so of one that is still on its way`,
+    message: `The wallet says it gave up on the batch ${idIn(id)} (status ${status}). Some wallets say so of one that is still on its way`,
   });
 
 /** What a wallet that gives no status answered: it does not know the batch, or could not say. */

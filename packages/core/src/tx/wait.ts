@@ -43,6 +43,7 @@ import { type Constructors, type Input, isCalls } from "../internal/calls.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
+import { idIn } from "../internal/quoted.ts";
 import { Synced } from "../internal/synced.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -185,13 +186,13 @@ interface Heard {
 const notNamed = ({ id }: Handle) =>
   new SignerError({
     reason: { _tag: "Unknown" },
-    message: `The signer says the calls of ${id} are in a block, and names no transaction: there is no receipt to read`,
+    message: `The signer says the calls of ${idIn(id)} are in a block, and names no transaction: there is no receipt to read`,
   });
 
 const notThere = ({ id }: Handle, by: Hash.Hash) =>
   new SignerError({
     reason: { _tag: "Unknown" },
-    message: `The signer says that the transaction ${by} took the place of the calls of ${id}, and the node has no receipt of it`,
+    message: `The signer says that the transaction ${idIn(by)} took the place of the calls of ${idIn(id)}, and the node has no receipt of it`,
   });
 
 /**

@@ -78,6 +78,7 @@ import * as Mark from "../internal/mark.ts";
 import { merge } from "../internal/merge.ts";
 import * as Now from "../internal/now.ts";
 import { onChain } from "../internal/onChain.ts";
+import { idIn } from "../internal/quoted.ts";
 import { Resends } from "../internal/resends.ts";
 import { Runs } from "../internal/runs.ts";
 import type * as Hash from "../primitives/Hash.ts";
@@ -538,7 +539,7 @@ const ownOf = Effect.fnUntraced(function* (
   if (taker === null || !isOf(replacedBy, taker.hash)) {
     return yield* new TransportError({
       reason: { _tag: "MalformedResponse", body: null },
-      message: `The node has a receipt of the transaction ${replacedBy}, and not the transaction: nothing says whether it is this payment`,
+      message: `The node has a receipt of the transaction ${idIn(replacedBy)}, and not the transaction: nothing says whether it is this payment`,
     });
   }
   const mark = "maxFeePerGas" in taker ? Mark.read(taker) : undefined;

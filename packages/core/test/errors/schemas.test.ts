@@ -1167,6 +1167,34 @@ describe("custom errors and reverts of a send, and their Schemas", () => {
     assert.include(back.message, "Nobody said how the batch 0x01 ended: Too poor");
   });
 
+  it("the id a wallet gave to a batch shows in a message, whatever is in it", () => {
+    const id = `0x${String.fromCodePoint(0x1b)}[2J${"ab".repeat(2_000)}`;
+    const shown = `0x<U+001B>[2J${"ab".repeat(97)}…`;
+    const pending = {
+      _tag: "Handle",
+      kind: "eip5792",
+      id,
+      from: Address.makeUnsafe(BOB),
+      chainId: 1,
+    } as const;
+    const lost = new Tx.Lost({ reason: { _tag: "Unanswered" }, pending, receipts: [] });
+    assert.include(lost.message, `Nobody said how the batch ${shown} ended`);
+    const dropped = new Tx.Dropped({
+      reason: { _tag: "Replaced" },
+      handle: { kind: "eip5792", id },
+      receipts: [],
+    });
+    assert.include(dropped.message, `What was submitted (eip5792 ${shown}) will not be mined`);
+    // a hash that a node said, read by its form
+    const replaced = new Tx.Dropped({
+      reason: { _tag: "Replaced" },
+      transaction: hash,
+      replacedBy: `0x${String.fromCodePoint(0x1b)}${"a".repeat(63)}`,
+      receipts: [],
+    });
+    assert.include(replaced.message, `was replaced by 0x<U+001B>${"a".repeat(63)}, which`);
+  });
+
   it("a failure of a deposit, as a Command declares it, reads each case as its class", () => {
     const DepositFailure = Schema.Union([
       Tx.Reverted.schema([Err.schema(ExceededMaxDeposit), Err.schema(EnforcedPause)]),
