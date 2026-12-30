@@ -1,5 +1,14 @@
 import { describe, expectTypeOf, it } from "@effect/vitest";
-import { Context, type Duration, Effect, Layer, type Pipeable, type Result, Stream } from "effect";
+import {
+  Context,
+  type DateTime,
+  type Duration,
+  Effect,
+  Layer,
+  type Pipeable,
+  type Result,
+  Stream,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import { base, mainnet } from "../../src/chains.ts";
 import {
@@ -31,6 +40,17 @@ describe("types of blocks and chains", () => {
       readonly baseFeePerGas?: bigint;
     }>();
     expectTypeOf(Block.Interval).toEqualTypeOf<Context.Reference<Duration.Input | "auto">>();
+  });
+
+  it("the block of a time says why there is none, and needs nothing but the transport", () => {
+    expectTypeOf(Block.at).toEqualTypeOf<
+      (
+        time: DateTime.DateTime,
+      ) => Effect.Effect<Block.Head, Block.NotFound | Transport.Error, Transport.Transport>
+    >();
+    expectTypeOf<Block.NotFound["reason"]["_tag"]>().toEqualTypeOf<
+      "BeforeFirst" | "NotYet" | "Unavailable"
+    >();
   });
 
   it("a refresh gives what each run ended with, and fails with nothing", () => {
