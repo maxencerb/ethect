@@ -5,7 +5,7 @@
  *
  * ```text
  * for each game, until one is right
- *   the block it is about     the one it names, or the last one at its time     blocks.ts
+ *   the block it is about     the one it names, or the last one at its time     chain/search.ts
  *   the state there           eth_getBlockByNumber, eth_getProof of the slot of the withdrawal
  *     another root            the game claims a state that is not: the next one
  *     the node has it not     too old or too new for this node: the next one
@@ -21,7 +21,10 @@ import { Effect, Result } from "effect";
 import type * as Call from "../../call/Call.ts";
 import * as Bytes from "../../crypto/bytes.ts";
 import * as Trie from "../../crypto/Trie.ts";
+import { latest } from "../../chain/heads.ts";
+import { lastUntil } from "../../chain/search.ts";
 import { ask } from "../../internal/ask.ts";
+import { noBlock } from "../../internal/noBlock.ts";
 import { onChain } from "../../internal/onChain.ts";
 import * as Hash from "../../primitives/Hash.ts";
 import type * as Hex from "../../primitives/Hex.ts";
@@ -33,7 +36,6 @@ import type { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import { type ProveError, proveWithdrawalTransaction } from "../OptimismPortal.ts";
 import { MESSAGE_PASSER } from "../predeploys.ts";
 import type { Game, Withdrawal } from "../Withdrawal.ts";
-import { lastBlockAt } from "./blocks.ts";
 import { WithdrawalNoGame, WithdrawalUndone } from "./errors.ts";
 
 /** 32 zero bytes: the version of an output root, and the place of the mapping of withdrawals. */
@@ -49,15 +51,28 @@ const hashOf = (...words: ReadonlyArray<Hex.Hex>): Hash.Hash =>
 const slotOf = ({ hash }: Withdrawal) => hashOf(hash, ZERO);
 
 /**
+ * The number of the last block of the L2 made at `time` or before it, for a withdrawal. None when
+ * the withdrawal is in a later one, and while the latest block is not past that time: a later one
+ * could still be the last.
+ */
+const lastBlockAt = Effect.fnUntraced(function* (time: bigint, withdrawal: Withdrawal) {
+  const { blockNumber, timestamp: from } = withdrawal;
+  if (time < from) return undefined;
+  const head = yield* latest;
+  if (head === undefined) return yield* Effect.fail(noBlock("latest"));
+  if (head.timestamp <= time) return undefined;
+  const start = { number: blockNumber, timestamp: from };
+  const [{ number, timestamp }] = yield* lastUntil(time, start, head);
+  return timestamp === undefined ? yield* Effect.fail(noBlock(number)) : number;
+});
+
+/**
  * The proof with one game. None when the node does not have the state the game claims, and the
  * block of that state when it is a later one than the withdrawal was in, and is without it.
  */
 const attempt = Effect.fnUntraced(function* (withdrawal: Withdrawal, { at, index, root }: Game) {
-  const { blockNumber, timestamp, portal } = withdrawal;
-  const number =
-    at._tag === "Block"
-      ? at.number
-      : yield* lastBlockAt(at.timestamp, { number: blockNumber, timestamp });
+  const { blockNumber, portal } = withdrawal;
+  const number = at._tag === "Block" ? at.number : yield* lastBlockAt(at.timestamp, withdrawal);
   if (number === undefined) return undefined;
   const slot = slotOf(withdrawal);
   const { block, proof } = yield* Effect.all(
