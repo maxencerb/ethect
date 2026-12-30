@@ -1316,6 +1316,59 @@ export const network = {
       },
     ],
   },
+  "reference/standards/erc165": {
+    question: "Why is one yes not enough?",
+    paths: [
+      {
+        label: "An ERC-721",
+        summary: "A contract that answers as the standard says passes.",
+        demo: {
+          api: "Erc165.supports(NFT, 0x80ac58cd)",
+          moves: [
+            ["pack", ["NFT", "0x80ac58cd"], "Data", "3 questions"],
+            ["Node", "3 questions", "Answers", "yes, no, yes"],
+            ["test", ["yes, no, yes", "yes, no, yes"], "Supports", "true"],
+          ],
+        },
+        names: ["Encode", "Ask", "Answer"],
+        steps: [
+          [
+            "Program",
+            "Put the contract and the id after the code that asks.",
+            "Code, NFT, 0x80ac58cd",
+          ],
+          [
+            "Node",
+            "Ask for ERC-165 itself, for `0xffffffff`, then for the id, with 30,000 gas each.",
+            "One eth_call",
+          ],
+          ["Program", "Read the one word that comes back.", "true"],
+        ],
+      },
+      {
+        label: "Yes to everything",
+        summary: "A contract that says yes to `0xffffffff`, the id of nothing, does not pass.",
+        demo: {
+          api: "Erc165.supports(LIAR, 0x80ac58cd)",
+          moves: [
+            ["pack", ["LIAR", "0x80ac58cd"], "Data", "3 questions"],
+            ["Node", "3 questions", "Answers", "yes, yes, yes"],
+            ["test", ["yes, yes, yes", "yes, no, yes"], "Supports", "false", true],
+          ],
+        },
+        names: ["Encode", "Ask", "Answer"],
+        steps: [
+          [
+            "Program",
+            "Put the contract and the id after the code that asks.",
+            "Code, LIAR, 0x80ac58cd",
+          ],
+          ["Node", "The contract answers yes three times.", "One eth_call"],
+          ["Program", "A yes to `0xffffffff` says nothing of the others.", "false"],
+        ],
+      },
+    ],
+  },
   "reference/standards/erc1155": {
     question: "How do several token IDs fit in one read or one transfer?",
     paths: [

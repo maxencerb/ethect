@@ -47,6 +47,7 @@
     "./Erc721": "./dist/standards/Erc721.mjs",
     "./Erc1155": "./dist/standards/Erc1155.mjs",
     "./Erc4626": "./dist/standards/Erc4626.mjs",
+    "./Erc165": "./dist/standards/Erc165.mjs",
     "./Call": "./dist/call/Call.mjs",
     "./Tx": "./dist/tx/Tx.mjs",
     "./Signer": "./dist/signer/Signer.mjs",

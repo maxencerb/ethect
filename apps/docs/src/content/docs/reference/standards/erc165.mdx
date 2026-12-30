@@ -1,0 +1,130 @@
+---
+title: Interfaces of a contract (Erc165)
+description: Whether a contract supports an interface, asked as ERC-165 says to ask it. A contract that says yes to everything, reverts, or has no code gets a false.
+---
+
+import { Phase, Request, Requests, Trace } from '~/components/docs';
+
+Whether a contract at an address supports an interface: is it an ERC-721, an ERC-1155, something
+else? Contracts of many standards say so themselves, through the `supportsInterface` of
+[ERC-165](https://eips.ethereum.org/EIPS/eip-165). `Erc165.supports` asks as the standard says to,
+so a contract that answers yes to everything does not pass.
+
+## Usage
+
+```ts
+import { Effect } from "effect";
+import { Address, Erc165 } from "@ethect/core";
+
+/** What a marketplace lists at an address that a person typed. */
+const kindOf = (typed: string) =>
+  Effect.gen(function* () {
+    const contract = yield* Address.make(typed);
+    if (yield* Erc165.supports(contract, "0x80ac58cd")) return "ERC-721";
+    if (yield* Erc165.supports(contract, "0xd9b67a26")) return "ERC-1155";
+    return "neither";
+  });
+```
+
+Import it from the root, `import { Erc165 } from "@ethect/core"`, or alone,
+`import { supports } from "@ethect/core/Erc165"`.
+
+| Export | Gives |
+| --- | --- |
+| [`Erc165.supports(contract, interfaceId)`](#returns) | an effect of a `boolean` |
+
+### Common ids
+
+An interface id is four bytes: the selectors of its functions, combined with an exclusive or.
+
+| Interface | Id |
+| --- | --- |
+| [ERC-721](/reference/standards/erc721/) | `0x80ac58cd` |
+| ERC-721, its metadata | `0x5b5e139f` |
+| ERC-721, its enumeration | `0x780e9d63` |
+| [ERC-1155](/reference/standards/erc1155/) | `0xd9b67a26` |
+| ERC-1155, its metadata | `0x0e89341c` |
+| [ERC-2981](https://eips.ethereum.org/EIPS/eip-2981), royalties | `0x2a55205a` |
+
+### Several contracts
+
+Each check is a request of its own. Run them side by side:
+
+```ts
+import { Effect } from "effect";
+import { Erc165, type Address } from "@ethect/core";
+
+const areErc721 = (contracts: ReadonlyArray<Address.Address>) =>
+  Effect.forEach(
+    contracts,
+    (contract) => Erc165.supports(contract, "0x80ac58cd"),
+    { concurrency: 10 },
+  );
+```
+
+For a contract that you know already, `Erc721(NFT).supportsInterface("0x780e9d63")` is one read,
+which merges with the others in a multicall.
+
+## Returns
+
+`Effect<boolean, Call.Error, Call.Reader | Transport>`
+
+| The contract | It gives |
+| --- | --- |
+| says yes to `0x01ffc9a7` (ERC-165 itself), no to `0xffffffff`, and yes to the id | `true` |
+| says anything else to one of the three | `false` |
+| reverts, or answers no `bool` | `false` |
+| needs more than 30,000 gas for one answer, the most that the standard allows | `false` |
+| has no code: an account, or a contract that is not deployed yet | `false` |
+
+## Parameters
+
+### contract
+
+- **Type:** `Address.Address`
+
+The address to ask about.
+
+### interfaceId
+
+- **Type:** `Hex.Hex`
+
+The id of the interface, four bytes. `0xffffffff` is the id of none, and always gives `false`.
+
+## Behavior
+
+- **It is what the contract says of itself.** A contract that lies gets a `true`: an ERC-721 by its
+  word can still refuse every transfer.
+- **A `false` is no proof either.** Contracts older than ERC-165 do not have it. No ERC-20 has to.
+- **The three questions are asked at one block**, the one piped with
+  [`Call.block`](/reference/call/options/#block), or the latest.
+- **It never goes in a multicall.** An unknown contract can burn all the gas it is given, and its
+  neighbours would fail with it. Each question has 30,000 gas and no more.
+- **Too little gas is a failure, never a `false`.** Under a
+  [`Call.gas`](/reference/call/options/#gas) that does not leave 200,000 to ask with, the node says
+  that it is out of gas.
+- **Nothing is kept.** Each run asks the node: an address with no code today can have some tomorrow.
+
+## Errors
+
+| Error | When |
+| --- | --- |
+| [`Transport.Error`](/reference/transport/) | the node cannot be reached, refuses, or runs out of gas |
+| [`AbiError`](/reference/abi/error/) | the id is not four bytes: nothing is sent. Or the node answers something that is no `bool`, as one that runs no code without a `to` |
+| [`Revert`](/reference/revert/) | the node says that the code that asks reverted. It never reverts by itself |
+
+## Under the hood
+
+<Trace />
+
+One `eth_call` with no `to`. It carries 138 bytes of code, then the contract and the id. The node runs
+them as a deployment that is never made. The code calls `supportsInterface` three times with
+`STATICCALL`, 30,000 gas each, and returns one word.
+
+<Requests>
+  <Phase when="`yield* Erc165.supports(contract, id)`">
+    <Request to="program" label="Call.Reader">looked up in the context of the fiber. No request</Request>
+    <Request to="node" method="eth_call({ data: code + contract + id }, block)">asks `0x01ffc9a7`, `0xffffffff` and the id, in this order</Request>
+    <Request to="program">the word: `true` or `false`. No request</Request>
+  </Phase>
+</Requests>

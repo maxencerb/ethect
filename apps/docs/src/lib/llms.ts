@@ -32,7 +32,7 @@ const DETAILS = [
   ].join("\n"),
   `\`${PACKAGE_NAME}\` holds:`,
   [
-    "- Contracts: Abi, Fn, Ev, Err and Contract define one, Deploy puts it on a chain. Erc20, Erc721, Erc1155 and Erc4626 are built in",
+    "- Contracts: Abi, Fn, Ev, Err and Contract define one, Deploy puts it on a chain. Erc20, Erc721, Erc1155 and Erc4626 are built in, and Erc165 asks a contract what it supports",
     "- Reading and sending: Call reads, Tx sends",
     "- Signing: Signer signs with a key or a wallet, TypedData declares what is signed, Signature checks what was signed, Transaction reads and writes the bytes of a transaction, Keystore opens a key kept in a file with a password, Delegation has an account run the code of a contract (EIP-7702), which batches the calls of a key, Blob writes, proves and reads blobs (EIP-4844)",
     "- In a browser: Wallets finds the wallets, Connection connects one",

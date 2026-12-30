@@ -285,6 +285,12 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     // a vault is its share token: ERC-4626 holds the functions of ERC-20
     assert.deepStrictEqual(holds(await using("Erc4626")), ["Erc20", "Erc4626"]);
     assert.deepStrictEqual(holds(await using("TypedData")), []);
+    // the check of ERC-165 is no contract: it ships none, and nobody else ships it
+    const asking = "6040608a606039";
+    const check = await using("Erc165");
+    assert.include(check, asking);
+    assert.deepStrictEqual(holds(check), []);
+    assert.notInclude(await using("Erc721"), asking);
   });
 
   it("a program ships the Schema of an amount when it names it, and only then", async () => {
