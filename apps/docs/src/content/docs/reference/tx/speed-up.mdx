@@ -1,6 +1,6 @@
 ---
 title: Speed up or cancel
-description: Tx.speedUp sends what waits to be mined again, with more fees. Tx.cancel sends nothing in its place. Both take the nonce of the first transaction, so one of them is mined and never two.
+description: Tx.speedUp sends what waits to be mined again, with more fees. Tx.cancel sends an empty transaction in its place. Both take the nonce of the first transaction, so one of them is mined and never two.
 ---
 
 import { Case, Phase, Request, Requests, Trace } from '~/components/docs';
@@ -13,7 +13,8 @@ They are for a signer that signs in your program, such as
 
 ## Usage
 
-A bot that raises its fees every three blocks, up to a price, and cancels after five tries.
+This bot waits 36 seconds between attempts. It caps the five raises at 200 gwei per unit of gas,
+then tries to cancel. The first send and the cancellation have no cap in this example.
 
 ```ts title="insist.ts" uses="reference/tx/failures/settled.ts"
 import { Effect, Option } from "effect";
@@ -37,7 +38,7 @@ const insist = <A, E>(call: Call.Call<A, E>) =>
         maxGasPrice: 200n * gwei,
       }).pipe(orAsBefore);
     }
-    // no maximum: it has to win
+    // the payment can still win
     return yield* settled(yield* Tx.cancel(pending).pipe(orAsBefore), [call]);
   });
 ```
@@ -188,17 +189,15 @@ more now, by the rule of [`Tx.Fees`](/reference/tx/fees/), it is that. A node ta
   gave the `fees`, you get the refusal: `ReplacementUnderpriced`.
 - **`maxGasPrice` is the most you pay for a unit of gas**, tip included. A raise that is over it pays the
   maximum. When the maximum is less than a tenth more, nothing is sent.
-- **`maxFee` is the most for all that the pending takes**, with what is raised in it. One of its transactions is mined
+- **`maxFee` caps the cost of the replacements together.** For a list, transactions already mined are left out. One of its transactions is mined
   at each nonce, so what is replaced is not counted twice. When a tenth more does not fit, nothing is signed:
   `Signer.Error` `FeeTooHigh`.
 - **`fees` of your own are never lowered.** Above a maximum they fail with `Signer.Error` `GasPriceTooHigh` or
   `FeeTooHigh`, and nothing is signed.
-- **There is no maximum unless you give one**, or a [piped one](/reference/tx/options/#maxfee) is around it. Ten presses, one
-  after the other, multiply the fees by 3.25.
+- **There is no maximum unless you give one**, or a [piped one](/reference/tx/options/#maxfee) is around it. Ten raises of an eighth multiply the fees by about 3.25.
 - **A payment under a key keeps its last digits.** They [say which payment it is](/reference/tx/send-once/#two-payments-alike),
   and add 0.017 gwei at the most to the cap.
-- **The gas limit and the `value` stay as they were.** Only the price of gas changes. A cancellation
-  has the same gas limit and uses a small part of it: what is not used is not paid. A limit measured
+- **A speed-up keeps the gas limit and the `value`.** A cancellation keeps the gas limit and sends no ether. A limit measured
   before the Glamsterdam fork may be too low after it: cancel, and send the call again.
 
 ## Tx.speedUp
@@ -235,7 +234,7 @@ The pending, for the same calls, with what was sent. Give it to
 | `maxFee` | `bigint`, in wei | none, or what [`Tx.maxFee`](/reference/tx/options/#maxfee) said around it |
 | `fees` | `maxFeePerGas`, `maxPriorityFeePerGas`, `gasPrice`: each a `bigint`, optional | [an eighth more](#the-fees), or what the node suggests. With one given, the other is an eighth higher, and the node is not asked |
 | `timeout` | `Duration.Input` | none, or what [`Tx.timeout`](/reference/tx/options/#timeout) said around it. Then it fails with a [`Tx.Lost`](/reference/tx/failures/#txlost) `TimedOut` |
-| `onSigned` | [`(signed, { call, kind }) => Effect<unknown, E, R>`](/reference/tx/submit/#optionsonsigned-optional) | none. It has the new transaction before it leaves. `kind` is `raise`, or `cancel` for one that pays nobody. When it fails, nothing is sent, and what waits stays |
+| `onSigned` | [`(signed, { call, kind }) => Effect<unknown, E, R>`](/reference/tx/submit/#optionsonsigned-optional) | none. It has the new transaction before it leaves. `kind` is `raise`, or `cancel` for one that pays nobody. When it fails, that replacement stays unsent. Earlier ones may have left |
 
 A transaction priced by `gasPrice` keeps its type, and has its `gasPrice` raised. With `fees`, it
 takes `gasPrice`, or `maxFeePerGas` when that is what you give.
@@ -304,7 +303,7 @@ const raise = (pending: Tx.Pending, maxGasPrice: bigint) =>
   Tx.speedUp(pending, { maxGasPrice }).pipe(
     Effect.catchReason("SignerError", "ReplacementUnderpriced", () =>
       Effect.as(
-        Effect.logWarning(`Still waiting, at ${maxGasPrice} wei`),
+        Effect.logWarning(`Still waiting. A cap of ${maxGasPrice} wei was too low`),
         pending,
       ),
     ),
@@ -320,13 +319,14 @@ A signer of your own says how, or that it cannot, with
 
 <Requests>
   <Phase when="`Tx.speedUp(pending)` or `Tx.cancel(pending)`">
+    <Case when="several transactions">
+      <Request to="signer" method="accounts">it has to hold the account</Request>
+      <Request to="node" method="eth_chainId">check the chain</Request>
+      <Request to="node" method='eth_getTransactionCount(from, "latest")'>beside the fees, to skip mined transactions</Request>
+    </Case>
     <Case when="no `fees` given">
       <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee</Request>
       <Request to="node" method="eth_maxPriorityFeePerGas">beside it: the tip. `eth_gasPrice` alone for a transaction priced by `gasPrice`</Request>
-    </Case>
-    <Case when="several transactions">
-      <Request to="signer" method="accounts">it has to hold the account, and the transport to be on its chain</Request>
-      <Request to="node" method='eth_getTransactionCount(from, "latest")'>beside them: which ones are mined</Request>
     </Case>
     <Request to="signer" method="replace({ call, from, chainId, fields, replaces })" repeat="once per transaction that is not mined" />
     <Request to="program">a signature, and `onSigned`</Request>

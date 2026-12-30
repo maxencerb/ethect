@@ -203,7 +203,7 @@ A "no" is a [`TxUnsupported`](/reference/tx/failures/#txunsupported) with this r
 | Failure | What happened | What to do |
 | --- | --- | --- |
 | `SignerRejected` | the user said no. Nothing was sent | let them click again |
-| `TxReverted` | the contract refused. With a key it is found before anything is sent | show `message`. `reason` is [the error of the contract](/guides/errors/) |
+| `TxReverted` | a call failed during estimation or in its block | show `message`. `reason` is [the error of the contract](/guides/errors/) |
 | `SignerError` | no wallet, another chain, not enough ether. Nothing was sent | show `message`: [Failed sends](/guides/send-errors/) has a sentence for each |
 | `RpcError`, `TransportError` | the node did not answer. Nothing was sent | send again |
 | `TxDropped` | another transaction took its place | it is over: send again if it is still wanted |

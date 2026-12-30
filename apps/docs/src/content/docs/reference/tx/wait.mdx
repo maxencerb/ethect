@@ -51,7 +51,7 @@ program signed, [the same bytes go again](/reference/signer/nonces/#what-the-nod
 
 ### How a wait ends
 
-A transaction signed twice pays twice. The wait says that one is over only when the chain proves
+Signing again at a different nonce can pay twice. The wait says that one is over only when the chain proves
 it.
 
 | The wait | What became of it, and what to do |
@@ -82,7 +82,7 @@ nonce was taken. Give each wait 30 seconds or more, and it ends on its own clock
 The node has to say what is final. One that has no final block, or no longer has the state of that
 block, proves nothing at the first look. Then only the clock of the wait ends it.
 
-A loop of waits shorter than two minutes never says `TxLost`. Give each one more than that, or
+Waits shorter than two minutes cannot establish `TxLost` `UnknownTransaction`. Give each one more than that, or
 [ask where it stands](/reference/tx/receipt/) in between.
 
 ### What is waited for
@@ -99,7 +99,7 @@ its block is there, use [`Tx.preconfirmed`](/reference/tx/preconfirmed/).
 ### On the chain it was submitted on
 
 What a signer answered says its chain, and is waited for on a transport of that chain. On
-another one, the wait fails with `TransportUnknownChain` and asks nothing: a node of another chain
+another one, `TransportUnknownChain` stops the wait before it asks for receipts. Otherwise a node of another chain
 would say the transaction does not exist. A hash alone says no chain, and is waited for where
 the program is.
 
@@ -263,9 +263,8 @@ How deep the transactions must be.
 | a number `n` | `head.number - receipt.blockNumber + 1 >= n`. `1` is any block of the chain |
 | `"safe"`, `"finalized"` | the block the node gives for that tag is at or past the receipt's |
 
-A number counts blocks, and blocks are of any length: `3` is 36 seconds on Ethereum, and 0.6 on
-Base. On a layer 2, one sequencer makes them all, and more of its blocks say little. `"safe"` says
-there that the transaction is in what was written on Ethereum.
+Three confirmations means two blocks after the transaction, about 24 seconds on Ethereum. On a rollup,
+more blocks from one sequencer say little. On Base, `"safe"` means the batch has been posted to Ethereum.
 
 A number that is no whole number of at least 1 fails with a
 [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) `InvalidOption`, before anything is asked.
@@ -477,9 +476,9 @@ block the others do not ask again. With more than eight transactions waited for,
 | --- | --- |
 | [`Tx.Reverted`](/reference/tx/failures/#txreverted) | a transaction is in a block and reverted. `reason` is one of `errors`, a plain revert, or [`Tx.Unexplained`](/reference/tx/failures/#txunexplained) |
 | [`Tx.Dropped`](/reference/tx/failures/#txdropped) | another transaction took its nonce, and does something else |
-| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | the `timeout` is no duration. Nothing was asked |
+| [`Tx.Unsupported`](/reference/tx/failures/#txunsupported) | invalid `timeout` or `confirmations`. Nothing was asked |
 | [`Tx.Lost`](/reference/tx/failures/#txlost) | nobody has the transaction, or the node refuses it, what took its nonce was not found, or the wallet does not know the batch, gave up on it, or says that it reverted when the chain says that it did not |
-| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. Nothing was asked |
+| [`Transport.UnknownChain`](/reference/transport/chains/#unknownchain) | what a signer answered is on another chain than the transport in context. No receipt was requested |
 | [`Signer.Error`](/reference/signer/#failures) | a batch, and the signer could not say where it stands, for a minute |
 | [`RpcError`](/reference/errors/rpc-error/), [`TransportError`](/reference/errors/transport-error/) | the node refused, or could not be reached. With the reason `WrongChain`, the user moved the wallet it is asked through: the transaction can still be mined |
 

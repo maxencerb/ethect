@@ -57,7 +57,7 @@ Typed data that comes as JSON goes to `Signer.signTypedData` as it is.
 
 :::caution[Read what you sign]
 Typed data from elsewhere can be a permit that gives your tokens away. A wallet shows it to its
-user. A local key signs without asking: check `domain.verifyingContract`, `primaryType` and the
+user. A local key signs without asking: check `domain.chainId`, `domain.verifyingContract`, `primaryType` and the
 message first.
 :::
 
@@ -65,7 +65,7 @@ message first.
 
 `Effect<Hex, Signer.Rejected | Signer.Error, Signer.Signer>`
 
-The signature: `r ‖ s ‖ v`, 65 bytes, with `v` as 27 or 28.
+A local key gives `r ‖ s ‖ v`, 65 bytes, with `v` as 27 or 28. A contract account can return a different format.
 
 ## Parameters
 
@@ -116,7 +116,7 @@ after that, and a signature given there reaches nobody: see
   libraries do. Show and check only the fields of the declared types.
 - **A field whose name has a parenthesis or a comma is refused.** It could write the type of
   something else, such as an order that sells an NFT, under names that hide it.
-- **The same key and data give the same signature.**
+- **`Signer.privateKey` gives the same signature for the same key and data.**
 - **A wallet asks its user**, and shows the fields. A refusal fails with `Signer.Rejected`.
 
 ## Errors
@@ -138,6 +138,7 @@ after that, and a signature given there reaches nobody: see
   <Request to="program" label="a local key">signed in the process: no request</Request>
   <Request to="other" label="Signer.fromSign">one call of your `sign`, with the EIP-712 digest</Request>
   <Request to="other" label="Signer.make">one call of the account's `signTypedData`, with the data</Request>
-  <Request to="wallet" label="a wallet" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
+  <Request to="wallet" label="a wallet" method="eth_accounts">unless `from` is given</Request>
+  <Request to="wallet" label="then" method="eth_chainId">when the domain has a `chainId`: is the wallet on it?</Request>
   <Request to="wallet" label="then" method="eth_signTypedData_v4(account, data as JSON)" />
 </Requests>

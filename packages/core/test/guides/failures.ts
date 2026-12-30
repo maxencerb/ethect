@@ -13,7 +13,7 @@ export const settled = <E>(pending: Tx.Pending, calls: ReadonlyArray<Call.Call<u
     }),
   );
 
-/** The receipts, and the calls that are left to send. The `options` are those of the tests. */
+/** The same recovery for a key sending several transactions together, one per call. */
 export const sendAll = (
   calls: ReadonlyArray<Call.Call<unknown, unknown>>,
   options?: Tx.SendOptions,

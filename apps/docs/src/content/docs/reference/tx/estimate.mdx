@@ -77,8 +77,8 @@ const cost = (
 
 ### Who can pay
 
-A wallet may take [a paymaster of yours](/guides/no-eth/). When it takes none, the account needs ether. Ask both before
-the person clicks:
+For a call with no `value`, check whether the wallet supports [your paymaster](/guides/no-eth/) or the account
+holds enough ether for gas. The paymaster can still refuse.
 
 ```ts title="way.ts"
 import { Effect, Schema } from "effect";
@@ -105,7 +105,7 @@ export const way = (call: Call.Call<unknown, unknown>, me: Address.Address) =>
 
 ### Send at that price
 
-Give `maxFee` to the send, and it takes no more than that:
+With a key, give `maxFee` to the send to cap its gas fees. See
 [`Tx.maxFee`](/reference/tx/options/#maxfee). With the `fields` too, which hold the gas limits and the fee caps
 that `maxFee` is counted with, the send estimates nothing.
 
@@ -286,8 +286,8 @@ An account whose wallet picks its own fees keeps no maximum: the estimate gives 
 - **Type:** `bigint`, in wei
 - **Default:** that of [`Tx.maxFee`](/reference/tx/options/#maxfee) piped around it, else none
 
-The most that the calls may cost together. The caps in `fields` are lowered to it, as the send lowers them, and the
-estimate fails with `FeeTooHigh` where the send would.
+The most that the calls may cost together. The estimate lowers the caps it picks to fit.
+It keeps fees you set in `fields` and fails with `FeeTooHigh` if they cost too much.
 
 ## Behavior
 

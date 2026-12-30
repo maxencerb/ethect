@@ -113,10 +113,8 @@ export const settle = (signed: Signer.Signed, calls: Calls) =>
 
 ### Every field set
 
-What `fields` sets is used as it is, and nothing is asked for it. With the nonce, the gas and the
-fees set, two questions are left: the chain of the node, once for a transport, and whether there is a
-contract where the call goes. [`Call.encode`](/reference/call/encode/) gives bytes, for which the
-second is not asked.
+With nonce, gas and fees set and no fee caps piped around the call, a key checks the chain and the
+contract. Give it raw bytes from [`Call.encode`](/reference/call/encode/) to skip the contract check.
 
 With no network, a transport that says its chain is enough:
 
@@ -300,14 +298,14 @@ Signs for an address that has [no contract yet](#a-contract-that-the-bundle-depl
 
 <Trace />
 
-For a signer that signs here. Each line is skipped when `fields` sets what it is for.
+A key looks up the fields you leave out. A piped `Tx.maxGasPrice` also checks the latest base fee.
 
 <Requests>
   <Request to="node" method="eth_chainId">for a transport provided without a chain, once, and each time for a wallet given for no chain. The transport of a chain was asked with its first request</Request>
   <Request to="node" method='eth_getCode(to, "pending")'>is there a contract? For a function, the first time on this transport, and not with `deployedLater`. No code: twice more in a second. No answer in two seconds: it signs</Request>
   <Request to="node" method='eth_getBlockByNumber("latest")'>the base fee, and the limit of a block, read when either is needed</Request>
-  <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
   <Request to="node" method="eth_estimateGas(call)">the gas, and a fifth more</Request>
+  <Request to="node" method="eth_maxPriorityFeePerGas">the tip. The cap is twice the base fee plus the tip</Request>
   <Request to="node" method='eth_getTransactionCount(from, "pending")'>the nonce, when the signer has sent nothing yet</Request>
   <Request to="program">the transaction is signed, in the process: nothing is sent</Request>
 </Requests>
@@ -319,4 +317,4 @@ that runs the Glamsterdam fork, the limit has
 [35,190 more](/reference/tx/gas-margin/#the-limit) for the code that the account takes. The
 authorization is signed next, and the transaction last.
 
-A wallet is asked `eth_signTransaction`.
+A wallet is asked for `eth_accounts` unless `from` is given, then for `eth_chainId` before `eth_signTransaction`.

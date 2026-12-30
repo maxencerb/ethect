@@ -33,7 +33,7 @@ const atOnce = Tx.send(calls);
 | Export | Kind | Description |
 | --- | --- | --- |
 | [`Tx.send(calls, options?)`](/reference/tx/send/) | function | All of it: `plan`, then `submit` and `wait` for each signature. One call gives a receipt, several give one receipt per transaction, in order. |
-| [`Tx.sendOnce(calls, { key })`](/reference/tx/send-once/) | function | `Tx.send`, once under a key: a double click, a reload or a crash asks for no second signature. |
+| [`Tx.sendOnce(calls, { key })`](/reference/tx/send-once/) | function | `Tx.send`, once under a key: after a double click, reload or crash, look up what was sent before signing again. |
 | [`Tx.Once`](/reference/tx/send-once/#txonce) | service | What `Tx.sendOnce` keeps under each key: `Tx.Once.page` for a page, `Tx.Once.stored` for one process, `Tx.Once.make` for several servers. |
 | [`Tx.forget(key)`](/reference/tx/send-once/#txforget) | function | Frees a key of `Tx.sendOnce` when a person looked in their wallet, and the payment is not there. |
 | [`Tx.plan(calls, options?)`](/reference/tx/plan/) | function | How many signatures the calls take, and what is in each. Asks nothing of the user. |
@@ -85,22 +85,22 @@ const atOnce = Tx.send(calls);
 | [`Tx.Transactions`](/reference/tx/wait/#txtransactions) | type | Transaction hashes, one per call, with their sender and chain. With a local key, also their nonces, their gas and fees, the calls, and a hash of what each one does. |
 | [`Tx.Handle`](/reference/tx/wait/#txhandle) | type | An id only the signer can resolve, such as a wallet batch. [`Tx.Handle.Status`](/reference/signer/#where-a-handle-stands) is where it stands. |
 | [`Tx.PlanOptions`](/reference/tx/plan/#parameters) | type | `batch` and `from`. |
-| [`Tx.SubmitOptions`](/reference/tx/submit/#parameters) | type | `from`, `id`, `capabilities` and `fields`: the options for a step. |
+| [`Tx.SubmitOptions`](/reference/tx/submit/#parameters) | type | `from`, `id`, `capabilities`, `fields`, `timeout`, `maxFee` and `maxGasPrice` for a step. |
 | [`Tx.SubmitCallsOptions`](/reference/tx/submit/#parameters) | type | The same with `batch`: the options for calls. |
 | [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, `timeout`, and what a revert is read with: the `calls`, or their `errors`. |
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
 | [`Tx.Preconfirmed`](/reference/tx/preconfirmed/#txpreconfirmed) | type | What it gives: a status, the gas and the logs, with no block hash. It is no receipt. |
 | [`Tx.PreconfirmedOptions`](/reference/tx/preconfirmed/#parameters) | type | `every`: how often it asks. |
 | [`Tx.Maxima`](/reference/tx/options/#maxfee) | type | The most that a send pays: `maxFee` for all of it, `maxGasPrice` for a unit of gas. The options of the verbs have both. |
-| [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `maxFee`, the `maxGasPrice` and the `fees` of `speedUp` and `cancel`. |
+| [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | `fees`, `timeout`, `maxFee` and `maxGasPrice` for `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
 | [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key` and `onSent`, for `sendOnce`. |
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
 | [`Tx.SimulatedBlock`](/reference/tx/simulate-blocks/#blocks) | type | A block to simulate: its `calls`, `blockOverride` and `stateOverride`. |
 | [`Tx.SimulateBlocksOptions`](/reference/tx/simulate-blocks/#parameters) | type | `from`, `block` and `authorizationList`. |
-| [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |
-| [`Tx.Given`](/reference/tx/estimate/#optionsfrom-optional) | type | Options as they were given to `Tx.simulate`, `Tx.estimate` or `Tx.preview`: whether `from` is there says whether a signer is needed. |
+| [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from`, `fields`, `maxFee` and `maxGasPrice` for `estimate` and `prepare`. |
+| [`Tx.Given`](/reference/tx/estimate/#optionsfrom-optional) | type | Options as they were given to `Tx.simulate`, `Tx.estimate`, `Tx.prepare` or `Tx.preview`: whether `from` is there says whether a signer is needed. |
 | [`Tx.Cost`](/reference/tx/estimate/#returns) | type | What calls cost: `fee` now, `maxFee` at most, and the `fields` that hold a send to it. |
 | [`Tx.PreviewOptions`](/reference/tx/preview/#parameters) | type | `account`, `tokens` and `metadata`, with the options of `Tx.simulate`, but for `method`. |
 | [`Tx.Preview`](/reference/tx/preview/#returns) | type | What previewed calls did: `changes`, `approvals` and `unread`, with `results` and `gas`. |
@@ -137,26 +137,31 @@ page.
 
 <Requests>
   <Phase when="`Tx.plan(calls)`">
-    <Request to="wallet" method="wallet_getCapabilities">for several calls: whether the wallet runs them as one. A local key is asked nothing</Request>
+    <Request to="node" method="eth_chainId">once per transport, each time for a wallet given for no chain</Request>
+    <Request to="wallet" method="eth_accounts">unless `from` is given. A key knows its address</Request>
+    <Request to="wallet" method="wallet_getCapabilities">for several calls by default, unless already known</Request>
+    <Request to="node" method='eth_getCode(to, "pending")'>for the first contract function, unless already checked</Request>
   </Phase>
   <Phase when="`Tx.submit(step)`, with a wallet">
+    <Request to="node" method='eth_getCode(from, "latest")'>one plain call: is the sender a contract?</Request>
     <Request to="wallet" method="eth_chainId">is the wallet on the chain of the step?</Request>
     <Request to="wallet" method="eth_sendTransaction">one call: a hash</Request>
     <Request to="wallet" method="wallet_sendCalls">several calls: the id of a batch</Request>
   </Phase>
   <Phase when="`Tx.submit(step)`, with a local key">
     <Request to="node">the fees and the gas that are not set</Request>
-    <Request to="node" method='eth_getTransactionCount(from, "pending")'>beside them: the nonce, and whether an earlier one is missing. Every field set: the first time</Request>
+    <Request to="node" method='eth_getTransactionCount(from, "pending")'>beside them: the nonce, and whether an earlier one is missing. with gas and fees set: the first time, unless the nonce is set too</Request>
     <Request to="program">the transaction is signed</Request>
     <Request to="node" method="eth_sendRawTransaction" repeat="once per call" />
   </Phase>
   <Phase when="`Tx.wait(pending)`">
-    <Request to="node" method="eth_getTransactionReceipt">asked first, one per transaction. All in a block: no block is watched</Request>
-    <Request to="node" method="eth_getTransactionReceipt" repeat="at each head after the first">for a transaction that is in no block yet</Request>
-    <Request to="wallet" method="wallet_getCallsStatus" repeat="at each head while the batch is pending">for a batch, asked first: only its wallet knows the id</Request>
+    <Request to="wallet" method="wallet_getCallsStatus" repeat="at each head while pending">for a wallet batch known only by id</Request>
+    <Request to="node" method="eth_getTransactionReceipt" repeat="at each new head until found">one per transaction hash</Request>
+    <Request to="node" method="eth_getBlockByNumber(blockNumber)">check each block that holds a receipt</Request>
   </Phase>
   <Phase when="`Tx.receipt(hash)`">
-    <Request to="node" method="eth_getTransactionReceipt(hash)">once: the receipt, or none. Nothing is waited for</Request>
+    <Request to="node" method="eth_getTransactionReceipt(hash)">once: the receipt, or none</Request>
+    <Request to="node" method="eth_getBlockByNumber(blockNumber)">when there is a receipt, check its block</Request>
   </Phase>
 </Requests>
 

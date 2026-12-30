@@ -25,7 +25,7 @@ const insist = <A, E>(call: Call.Call<A, E>, patience: Duration.Input) =>
       if (Option.isSome(receipts)) return receipts.value;
       pending = yield* Tx.speedUp(pending, { maxGasPrice: 200n * gwei }).pipe(orAsBefore);
     }
-    // no limit: it has to win
+    // the payment can still win
     return yield* settled(yield* Tx.cancel(pending).pipe(orAsBefore), [call]);
   });
 
@@ -45,7 +45,10 @@ const raise = (pending: Tx.Pending, maxGasPrice: bigint) =>
   Tx.speedUp(pending, { maxGasPrice }).pipe(
     Effect.catchTag("SignerError", (error) =>
       error.reason._tag === "ReplacementUnderpriced"
-        ? Effect.as(Effect.logWarning(`Still waiting, at ${maxGasPrice} wei`), pending)
+        ? Effect.as(
+            Effect.logWarning(`Still waiting. A cap of ${maxGasPrice} wei was too low`),
+            pending,
+          )
         : Effect.fail(error),
     ),
   );
