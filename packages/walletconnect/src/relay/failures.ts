@@ -1,8 +1,14 @@
 /** What a relay over a WebSocket fails with, and what each failure says of the relay. */
+import { Schema } from "effect";
 import * as Read from "../protocol/read.ts";
 import { visible } from "../protocol/visible.ts";
 import { LONGEST } from "./bounds.ts";
 import { RelayError } from "./errors.ts";
+
+/** An error as a relay writes it. */
+const errorOf = Read.reading(
+  Schema.Struct({ message: Read.field(Schema.String), data: Read.field(Schema.String) }),
+);
 
 /** A message no relay would take, whichever it is. */
 export const tooLong = (length: number) =>
@@ -41,10 +47,8 @@ export const make = (name: string, hide: (said: string) => string) => {
     }),
     /** The relay answered a call with an error. `isAgain` is of a call it was sent before. */
     refused: (method: string, error: unknown, isAgain: boolean) => {
-      const { message, data } = Read.fields(error);
-      const said = hide(
-        [Read.text(message), Read.text(data)].filter((text) => text !== "").join(", "),
-      );
+      const { message = "", data = "" } = errorOf(error);
+      const said = hide([message, data].filter((text) => text !== "").join(", "));
       // refused each time it comes: it was never taken
       if (/PayloadSize/.test(said)) {
         return new RelayError({

@@ -79,16 +79,17 @@ const DEAD = 10_000;
 const UNREAD = 2_000_000;
 const EACH = 1000;
 
-/** A number that is left out when a relay writes it in another way: the message counts for more. */
-const Count = Schema.optionalKey(Schema.Int.pipe(Schema.catchDecoding(() => Effect.succeedNone)));
-/** What a relay gives with `irn_subscription`. */
+/**
+ * What a relay gives with `irn_subscription`. A tag or a time that it writes in another way is left out,
+ * and the message is still read.
+ */
 const givenIn = Schema.decodeUnknownOption(
   Schema.Struct({
     data: Schema.Struct({
       topic: Schema.String,
       message: Schema.String,
-      tag: Count,
-      publishedAt: Count,
+      tag: Read.field(Schema.Int),
+      publishedAt: Read.field(Schema.Int),
     }),
   }),
 );

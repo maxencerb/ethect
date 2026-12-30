@@ -6,7 +6,6 @@ import { Effect, Result, Schema } from "effect";
 import type { KeyValueStore } from "effect/persistence/KeyValueStore";
 import * as Messages from "../protocol/messages.ts";
 import { noted } from "../protocol/noted.ts";
-import * as Read from "../protocol/read.ts";
 import { collection, nameIn } from "../protocol/store.ts";
 import { internal } from "./codes.ts";
 import { reads } from "./methods.ts";
@@ -48,14 +47,13 @@ export const LATE = 60;
  * takes any time that is not over, and so does this.
  */
 export const expiryOf = (
-  request: { readonly [key: string]: unknown },
+  { expiry, expiryTimestamp }: { readonly expiry?: number; readonly expiryTimestamp?: number },
   id: Messages.Id,
   now: number,
 ): number => {
-  const named = Read.count(request["expiryTimestamp"]) ?? Read.count(request["expiry"]);
   const written = Math.floor((Messages.orderOf(id) ?? 0) / 1_000_000);
   const made = written > now - 52 * LONGEST && written <= now ? written : now;
-  return Math.min(named ?? made + UNTIMED, made + LONGEST);
+  return Math.min(expiryTimestamp ?? expiry ?? made + UNTIMED, made + LONGEST);
 };
 
 /** The record of a request that is done: its answer, in place of what it asked. */

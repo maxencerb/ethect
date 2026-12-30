@@ -46,6 +46,7 @@ import * as Messages from "../protocol/messages.ts";
 import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import { noted } from "../protocol/noted.ts";
+import * as Params from "../protocol/params.ts";
 import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
 import { closed, type Session as KeptSession, type Sessions } from "../protocol/sessions.ts";
@@ -230,9 +231,7 @@ export const make = ({
       offer: Offer,
     ) {
       const own = yield* Keys.pair;
-      const theirs = bytes32(
-        Read.text(Read.fields(Read.fields(request.params)["proposer"])["publicKey"]),
-      );
+      const theirs = bytes32(Params.propose(request.params).proposer?.publicKey ?? "");
       const key = theirs === undefined ? undefined : Keys.agree(own.secret, theirs);
       if (key === undefined) {
         const why = "The app proposed no public key a session can be made with";
@@ -347,14 +346,14 @@ export const make = ({
       kept: Code,
       request: Messages.Request,
     ) {
-      const { optionalNamespaces, proposer, requiredNamespaces } = Read.fields(request.params);
+      const { optionalNamespaces, proposer, requiredNamespaces } = Params.propose(request.params);
       const asked = Namespaces.asked(requiredNamespaces, optionalNamespaces);
       if (Result.isFailure(asked)) {
         yield* Deferred.fail(code.proposed, unsupported(asked.failure.message));
         yield* answer(code.room, request, Result.fail(new Messages.Refusal(asked.failure)));
         return yield* close(code);
       }
-      const app = Read.metadata(Read.fields(proposer)["metadata"]);
+      const app = Read.metadata(proposer?.metadata);
       const { chains, methods, required } = asked.success;
       /** Why the last offer that was looked at makes no session. */
       let unfit: Namespaces.Problem | undefined;

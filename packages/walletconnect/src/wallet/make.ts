@@ -30,7 +30,7 @@ import { unsupported, type WalletConnectError } from "../protocol/errors.ts";
 import * as Messages from "../protocol/messages.ts";
 import type { Metadata } from "../protocol/metadata.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
-import * as Read from "../protocol/read.ts";
+import * as Params from "../protocol/params.ts";
 import { seconds } from "../protocol/seconds.ts";
 import * as Sessions from "../protocol/sessions.ts";
 import { Relay } from "../relay/service.ts";
@@ -97,7 +97,7 @@ export const make = ({
       },
       answered: (session, id) => requested(({ answered }) => answered(session, id)),
       deleted: (session, { params }) => {
-        if (Read.fields(params)["message"] !== disconnected.message) ends.set(session, "App");
+        if (Params.end(params).message !== disconnected.message) ends.set(session, "App");
       },
       changed: (session, last, after) => {
         if (after === undefined) Queue.offerUnsafe(ended, { session, last });

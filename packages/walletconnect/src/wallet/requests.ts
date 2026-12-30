@@ -55,6 +55,7 @@ import type { Channel } from "../protocol/channel.ts";
 import * as Messages from "../protocol/messages.ts";
 import * as Namespaces from "../protocol/namespaces.ts";
 import { noted } from "../protocol/noted.ts";
+import * as Params from "../protocol/params.ts";
 import * as Read from "../protocol/read.ts";
 import { seconds } from "../protocol/seconds.ts";
 import type * as Sessions from "../protocol/sessions.ts";
@@ -490,13 +491,11 @@ export const make = ({
       const state = yield* Effect.option(sessions.current(session));
       if (state._tag === "None") return;
 
-      const { chainId: chain, request } = Read.fields(message.params);
-      const fields = Read.fields(request);
-      const { params = null } = fields;
-      const method = Read.text(fields["method"]);
+      const { chainId: chain, request = {} } = Params.request(message.params);
+      const { method = "", params = null } = request;
       const since = yield* Clock.currentTimeMillis;
       const now = Math.floor(since / 1000);
-      const expiry = expiryOf(fields, id, now);
+      const expiry = expiryOf(request, id, now);
       const read =
         expiry <= now
           ? Result.fail(refusal(codes.expired, "Session request expired"))
