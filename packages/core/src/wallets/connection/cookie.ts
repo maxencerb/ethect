@@ -4,18 +4,20 @@
  *
  * ```text
  * toCookie(state)      connection=%7B%22v%22%3A1%2C…%7D; Path=/; Max-Age=31536000; SameSite=Lax
+ *                      and `; Secure` on a page of https
  * fromCookie(text)     the first cookie named `connection` in `a=1; connection=…; b=2`,
  *                      decoded, and read as `fromJson` reads it
  *                      no such cookie, or a value that is not percent-encoded → disconnected
  * ```
  *
  * A browser keeps no cookie longer than 4,096 bytes, and says nothing of one it drops: a wallet that
- * gives more accounts than fit has the first ones written.
+ * gives more accounts than fit has the first ones written. One whose id alone does not fit is not
+ * remembered: the cookie of the wallet before it would stay.
  */
 import { Array as Arr, Duration, Option } from "effect";
 import type { CookieOptions, Disconnected, Reconnecting, State } from "../Connection.ts";
 import { fromJson, toJson } from "./json.ts";
-import { restored } from "./state.ts";
+import { disconnected, restored } from "./state.ts";
 
 const NAME = "connection";
 const YEAR = Duration.days(365);
@@ -45,9 +47,12 @@ const pair = (name: string, state: State): string => {
   // The text of `toJson` is always well formed: it encodes.
   const write = (stored: State) => `${name}=${Option.getOrElse(encode(toJson(stored)), () => "")}`;
   const whole = write(connection);
-  if (whole.length <= LONGEST || connection._tag === "Disconnected") return whole;
+  if (whole.length <= LONGEST) return whole;
+  if (connection._tag === "Disconnected") return write(disconnected);
   const kept = connection.accounts.length - Math.ceil((whole.length - LONGEST) / ACCOUNT);
-  return write({ ...connection, accounts: connection.accounts.slice(0, Math.max(1, kept)) });
+  return kept < 1
+    ? write(disconnected)
+    : write({ ...connection, accounts: connection.accounts.slice(0, kept) });
 };
 
 /** What percent-encoding writes, and nothing else: a value with a quote or a brace was not. */
@@ -102,12 +107,18 @@ const seconds = (maxAge: Duration.Input | undefined): number => {
   return Math.floor(Duration.toSeconds(lifetime));
 };
 
+/** Whether this is a page of https. A server has no page, and says `secure` itself. */
+const isOnHttps = (): boolean =>
+  (globalThis as { readonly location?: { readonly protocol?: string } }).location?.protocol ===
+  "https:";
+
 const SAME_SITE = { strict: "Strict", lax: "Lax", none: "None" } as const;
 
 /**
  * Writes the connection as the text of a cookie, with its attributes: to give to `document.cookie`,
- * or to send as a `Set-Cookie` header. Never throws. Of a wallet with more accounts than a browser
- * keeps in a cookie, about 78, it has the first ones.
+ * or to send as a `Set-Cookie` header. Never throws. On a page of https it is `Secure`: a server, which
+ * has no page to look at, gives `secure: true`. Of a wallet with more accounts than a browser keeps in
+ * a cookie, about 78, it has the first ones.
  */
 export const toCookie = (state: State, options: CookieOptions = {}): string => {
   const partitioned = options.partitioned === true;
@@ -121,7 +132,7 @@ export const toCookie = (state: State, options: CookieOptions = {}): string => {
     `Max-Age=${seconds(options.maxAge)}`,
     `SameSite=${sameSite}`,
     // A browser refuses `SameSite=None` on a cookie that is not `Secure`.
-    ...(options.secure === true || sameSite === SAME_SITE.none ? ["Secure"] : []),
+    ...((options.secure ?? isOnHttps()) || sameSite === SAME_SITE.none ? ["Secure"] : []),
     ...(partitioned ? ["Partitioned"] : []),
   ].join("; ");
 };

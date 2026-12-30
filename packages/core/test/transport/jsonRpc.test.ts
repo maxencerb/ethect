@@ -71,7 +71,7 @@ describe("the answers to a batch", () => {
               unanswered: () => JsonRpc.malformed(""),
             }),
           failing: (_method, _sent, failure) => failure,
-          seal: (failure) => (made++, failure),
+          sealed: () => (failure) => (made++, failure),
         },
       );
       const [first, second] = yield* Effect.all([Effect.exit(receipt), Effect.exit(receipt)], {

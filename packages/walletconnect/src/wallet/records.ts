@@ -39,10 +39,10 @@ const LONGEST = 7 * UNTIMED;
 export const LATE = 60;
 
 /**
- * When a request is over, in seconds. One that names no time counts from its id, which holds the
- * milliseconds it was made at: counted from now, a relay that gives an old one again would have the
- * person asked twice. The specification asks for five minutes at least: the SDK takes any time that
- * is not over, and so does this.
+ * When a request is over, in seconds. One that names no time, or one too far ahead, counts from its
+ * id, which holds the milliseconds it was made at: counted from now, a relay that gives an old one
+ * again would have the person asked twice. The specification asks for five minutes at least: the SDK
+ * takes any time that is not over, and so does this.
  */
 export const expiryOf = (
   request: { readonly [key: string]: unknown },
@@ -50,9 +50,9 @@ export const expiryOf = (
   now: number,
 ): number => {
   const named = Read.count(request["expiryTimestamp"]) ?? Read.count(request["expiry"]);
-  const made = typeof id === "number" ? Math.floor(id / 1_000_000) : 0;
-  const isTime = made > now - 52 * LONGEST && made <= now;
-  return Math.min(named ?? (isTime ? made : now) + UNTIMED, now + LONGEST);
+  const written = Math.floor((Messages.orderOf(id) ?? 0) / 1_000_000);
+  const made = written > now - 52 * LONGEST && written <= now ? written : now;
+  return Math.min(named ?? made + UNTIMED, made + LONGEST);
 };
 
 /** The record of a request that is done: its answer, in place of what it asked. */

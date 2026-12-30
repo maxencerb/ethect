@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { Cache, Cause, Context, Duration, Effect, Exit, Fiber, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { TestClock } from "effect/testing";
-import { Abi, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
+import { Abi, Address, Call, Contract, Err, Fn, type Transport } from "../../../src/index.ts";
 import { Caching } from "../../../src/call/cache/configuration.ts";
 import { TypeId } from "../../../src/contract/internal/function.ts";
 import { register } from "../../../src/internal/chain.ts";
@@ -625,6 +625,39 @@ describe("Call.cacheOf", () => {
         callsOf(node).map(({ block }) => block),
         ["latest", { blockHash: hash }],
       );
+    }),
+  );
+
+  it.effect("reads a key as the read it is of: its sender, and a hash that must be canonical", () =>
+    Effect.gen(function* () {
+      const node = FakeNode.make();
+      const fn = echo({ timeToLive: () => "Infinity" });
+      const from = "0x00000000000000000000000000000000000000f0" as Address.Address;
+      const block = { blockHash: node.chain.at(3).hash, requireCanonical: true } as const;
+      yield* Effect.gen(function* () {
+        const cache = yield* Call.cacheOf(fn);
+        for (const options of [{ from }, { block }])
+          yield* Cache.get(cache, yield* Call.cacheKey(fn(5n).at(TOKEN), options));
+      }).pipe(node.provide);
+      const [sent, canonical] = node.requests
+        .filter(({ method }) => method === "eth_call")
+        .map(({ params }) => params);
+      assert.strictEqual((sent![0] as { from: string }).from, Address.checksum(from));
+      assert.isUndefined((canonical![0] as { from?: string }).from);
+      assert.deepStrictEqual(canonical![1], block);
+    }),
+  );
+
+  it.effect("reads a key it does not have in the store first", () =>
+    Effect.gen(function* () {
+      const node = onChain();
+      const fn = echo({ timeToLive: "Infinity" });
+      const key = yield* Call.cacheKey(fn(5n).at(TOKEN));
+      const store = { get: () => Effect.succeed(`0:${FakeNode.word(6)}`), set: () => Effect.void };
+      const read = Effect.flatMap(Call.cacheOf(fn), (cache) => Cache.get(cache, key));
+      const stored = Call.caching({ store: Effect.succeed(store) });
+      assert.strictEqual(yield* read.pipe(Effect.provide(stored), node.provide), 6n);
+      assert.strictEqual(ran(node), 0);
     }),
   );
 

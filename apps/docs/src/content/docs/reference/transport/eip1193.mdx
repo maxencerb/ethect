@@ -131,7 +131,7 @@ const provider = MockProvider.make([
 const chainId = Eth.chainId().pipe(Effect.provide(Eip1193.layer(provider)));
 ```
 
-### Seeing what the wallet answers
+### Seeing what the wallet is asked
 
 A wallet's requests never show in the Network tab of a browser. Each one is logged at the
 Debug level once it is answered: set the minimum level to `"Debug"` to see them.
@@ -149,7 +149,7 @@ declare const id: string;
 const status = Wallet.getCallsStatus(id).pipe(
   Effect.provide(Eip1193.layer(provider)),
   // timestamp=… level=DEBUG fiber=#1
-  // message=wallet_getCallsStatus ms=12 params=["0x…"] answer={…}
+  // message=wallet_getCallsStatus ms=12 outcome=answered
   Effect.provideService(References.MinimumLogLevel, "Debug"),
 );
 ```
@@ -157,12 +157,16 @@ const status = Wallet.getCallsStatus(id).pipe(
 | Annotation | Holds |
 | --- | --- |
 | `ms` | how long the provider took to answer |
-| `params` | the params, as they were sent |
-| `answer` | the answer, as the provider gave it, before anything reads it |
-| `error` | what the provider rejected with, instead of `answer` |
-| `interrupted` | `true` when the request was given up before an answer, such as by a timeout |
+| `outcome` | `answered`, `refused`, or `interrupted` when the request was given up before an answer, such as by a timeout |
+| `reason` | why it was refused: the tag of the [`reason`](/reference/errors/rpc-error/#reasons) of the failure, such as `UserRejectedRequest` |
+| `code` | the code of the refusal, such as `4001` |
 
 The method is the message. Signers and connections built on a wallet log the same way.
+
+What was sent and what the wallet answered are not in the log: they may hold the URL of a node, a
+message to sign or a signature. A failure has what it needs of them: the words of the wallet in its
+`message`, or the answer that could not be read in the `value` of a
+[`CodecError`](/reference/errors/codec-error/).
 
 ## Returns
 
@@ -217,8 +221,8 @@ const Injected = Eip1193.layer(provider);
 - **A provider without events still answers calls.** When `provider.on` is missing or throws,
   calls work and every subscription fails with a `TransportError`, reason `Unreachable`.
 - **Each request is logged at the Debug level**, once answered or given up. At the default
-  level nothing is logged. A provider has no URL and its requests carry no key, so the log
-  holds nothing secret.
+  level nothing is logged. The log has the method and the outcome, and never the params or the
+  answer.
 - **A member of a merged transport is named `eip1193`.** See
   [`Transport.routed`](/reference/transport/fallback/#routed).
 - **No reconnection.** The provider owns its connection. Watch
