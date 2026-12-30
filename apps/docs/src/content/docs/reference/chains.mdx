@@ -181,18 +181,17 @@ const Mine = Transport.layer(mine.pipe(Transport.http())).pipe(
 
 ### Change a field
 
-A chain is plain data: spread it into `Chain.make`.
+A chain is plain data: spread it.
 
 ```ts
-import { Chain } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
 // Base, with another node first:
 // the one that `Transport.http()` asks
-const mine = Chain.make({
+const mine = {
   ...base,
   rpc: { http: ["https://base.example", ...base.rpc.http] },
-});
+};
 ```
 
 [Change a chain](/reference/chain/#change-a-chain) does the same with its explorer and its Multicall3.

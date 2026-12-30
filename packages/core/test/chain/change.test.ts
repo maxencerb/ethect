@@ -10,12 +10,12 @@ const ELSEWHERE = "0x00000000000000000000000000000000000e15e3" as Address.Addres
 const TOKEN = "0x5fbdb2315678afecb367f032d93f642f64180aa3" as Address.Address;
 const OWNER = "0x00000000000000000000000000000000000000aa" as Address.Address;
 
-const moved = Chain.make({
+const moved = {
   ...base,
   rpc: { http: ["https://base.example"] },
   explorers: [{ name: "Mine", url: "https://explorer.example" }],
   contracts: { ...base.contracts, multicall3: { address: ELSEWHERE, blockCreated: 5n } },
-});
+};
 
 const reads = Effect.all(
   [Call.blockNumber, Call.balance(OWNER), Erc20(TOKEN).balanceOf(OWNER)] as const,
@@ -67,17 +67,21 @@ describe("a chain made of another", () => {
   it("keeps the fields that are not written again, its type and `pipe`", () => {
     assert.strictEqual(moved.id, base.id);
     assert.strictEqual(moved.opStack, base.opStack);
-    expectTypeOf(moved).toEqualTypeOf<Chain.OpStack>();
-    expectTypeOf(Chain.make({ ...mainnet, name: "Mine" })).toEqualTypeOf<Chain.Chain>();
+    expectTypeOf(moved).toExtend<Chain.OpStack>();
+    expectTypeOf({ ...mainnet, name: "Mine" }).toExtend<Chain.Chain>();
+    // `Chain.make` gives the same chain, with the short type
+    expectTypeOf(Chain.make(moved)).toEqualTypeOf<Chain.OpStack>();
+    assert.deepStrictEqual<Chain.Chain>(Chain.make(moved), moved);
 
     const connected = moved.pipe(Transport.http());
     assert.strictEqual(connected.explorers?.[0]?.name, "Mine");
     // changed once it has its node, it has it still
-    const renamed = Chain.make({ ...connected, name: "Mine" });
-    assert.strictEqual(renamed.id, base.id);
-  });
-
-  it("does not pipe when it is a spread alone", () => {
-    assert.notProperty({ ...base }, "pipe");
+    const renamed = { ...connected, name: "Mine" };
+    expectTypeOf(Transport.layer(renamed)).toEqualTypeOf(Transport.layer(connected));
+    assert.strictEqual(renamed.transport, connected.transport);
+    // and is given another one
+    const again = renamed.pipe(Transport.http("https://other.example"));
+    assert.strictEqual(again.name, "Mine");
+    assert.notStrictEqual(again.transport, connected.transport);
   });
 });

@@ -62,13 +62,13 @@ It is still the chain, with every field, so it goes wherever a chain goes:
 
 ## Change a chain
 
-Spread it into `Chain.make`, and write the fields that differ:
+Spread it, and write the fields that differ:
 
 ```ts
-import { Address, Chain } from "@ethect/core";
+import { Address } from "@ethect/core";
 import { base } from "@ethect/core/chains";
 
-const mine = Chain.make({
+const mine = {
   ...base,
   // the node that `Transport.http()` asks
   rpc: { http: ["https://base.example"] },
@@ -80,12 +80,12 @@ const mine = Chain.make({
       blockCreated: 1_000_000n,
     },
   },
-});
+};
 ```
 
-A field that is written replaces the whole of it: `...base.contracts` keeps the other contracts.
-`mine` has the type of `base`, a [`Chain.OpStack`](#opstack). Keep `Chain.make` around the spread: a
-spread alone compiles as a chain, and has no `pipe` when the program runs.
+A field that is written replaces the whole of it: `...base.contracts` keeps the other contracts. `mine`
+is a chain as `base` is, with `pipe`, and a [`Chain.OpStack`](#opstack) too. For one that you export,
+`Chain.make({ ...base, … })` gives the short type.
 
 ## A chain and its node
 
@@ -138,7 +138,7 @@ What reads each field:
 | `sourceId`, `opStack` | [`Deposit`, `Withdrawal`](/reference/op-stack/) | where deposits go in, and where withdrawals come out |
 
 The other fields are for your application: nothing in the library reads them. The chains of
-`@ethect/core/chains` have no `icon`: `Chain.make({ ...base, icon })` is Base with yours.
+`@ethect/core/chains` have no `icon`: `{ ...base, icon }` is Base with yours.
 
 ### A local chain
 
@@ -153,7 +153,7 @@ import { Chain } from "@ethect/core";
 import { anvil } from "@ethect/core/chains";
 
 // Hardhat's node: chain 31337 too
-const hardhat = Chain.make({ ...anvil, name: "Hardhat" });
+const hardhat = { ...anvil, name: "Hardhat" };
 
 // a node of your own for development
 const devnet = Chain.make({
@@ -174,7 +174,7 @@ const devnet = Chain.make({
   [`Call.hydrate`](/reference/call/dehydrate/#hydrate) gives them nothing: a key holds the chain
   id, and that id names every node started under it.
 - **To share by chain anyway**, as to try a page that hydrates against anvil, give a chain that
-  is not local: `Chain.make({ ...anvil, local: false })`.
+  is not local: `{ ...anvil, local: false }`.
 
 ## Deployment
 

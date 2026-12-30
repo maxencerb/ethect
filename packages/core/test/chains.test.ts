@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
-import { Duration, Pipeable } from "effect";
+import { Duration, Equal, Hash, Pipeable } from "effect";
 import * as viem from "viem/chains";
 import { address as MULTICALL3 } from "../src/call/batching/multicall3.ts";
 import * as chains from "../src/chains.ts";
@@ -578,19 +578,31 @@ describe("the chains of @ethect/core/chains", () => {
     const said = Object.entries({ ...ported(viem[name]), ...beside[name] });
     // a field that is `undefined` beside is one that viem has and this package has not
     const fields = Object.fromEntries(said.filter(([, value]) => value !== undefined));
-    assert.deepStrictEqual<unknown>({ ...chain }, fields);
+    assert.deepStrictEqual<unknown>({ ...chain }, { ...fields, ...Pipeable.Prototype });
   });
 
   it.each(names)("%s is plain data that pipes", (name) => {
     const chain = chains[name];
-    assert.strictEqual(Object.getPrototypeOf(chain), Pipeable.Prototype);
     assert.strictEqual(
       chain.pipe((given) => given.id),
       chain.id,
     );
-    // nothing of it is a function, a class or a layer: it is copied and compared as data
-    assert.deepStrictEqual(Chain.make({ ...chain }), chain);
-    assert.doesNotThrow(() => structuredClone({ ...chain, blockTime: undefined }));
+    // a copy of it is one too, and equal to it
+    const copy = { ...chain };
+    assert.deepStrictEqual(copy, chain);
+    assert.isTrue(Equal.equals(copy, chain));
+    assert.strictEqual(Hash.hash(copy), Hash.hash(chain));
+    assert.strictEqual(
+      copy.pipe((given) => given.id),
+      chain.id,
+    );
+    // `pipe` is all it has that is no data, and JSON leaves it out
+    const data = { ...chain, pipe: undefined, blockTime: undefined };
+    assert.doesNotThrow(() => structuredClone(data));
+    assert.notInclude(
+      Object.keys(JSON.parse(JSON.stringify({ ...chain, contracts: null }))),
+      "pipe",
+    );
   });
 
   it("have each an id of their own, and URLs that need no key", () => {
