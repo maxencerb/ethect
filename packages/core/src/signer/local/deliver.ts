@@ -60,12 +60,13 @@
  *   what is sent again goes with eth_sendRawTransaction
  * ```
  */
-import { Cause, Context, Data, Duration, Effect, Schedule } from "effect";
+import { Cause, Context, Data, Effect, Schedule } from "effect";
 import { latest } from "../../chain/heads.ts";
 import type { CodecError } from "../../errors/CodecError.ts";
 import type { RpcError } from "../../errors/RpcError.ts";
 import { TransportError } from "../../errors/TransportError.ts";
 import { ask } from "../../internal/ask.ts";
+import { growing } from "../../internal/growing.ts";
 import * as Now from "../../internal/now.ts";
 import { Synced } from "../../internal/synced.ts";
 import type * as Address from "../../primitives/Address.ts";
@@ -82,12 +83,7 @@ import * as Refusals from "../refusals.ts";
 
 const SEND = "eth_sendRawTransaction";
 
-/** 200 ms, then twice as long each time up to 5 s. */
-const pauses = Schedule.exponential("200 millis").pipe(
-  Schedule.modifyDelay(({ duration }) =>
-    Effect.succeed(Duration.min(duration, Duration.seconds(5))),
-  ),
-);
+const pauses = growing("200 millis", "5 seconds");
 
 /** For a node that does not answer, or that says to wait. */
 export const again = pauses.pipe(Schedule.upTo({ duration: "2 minutes" }), Now.counted);
