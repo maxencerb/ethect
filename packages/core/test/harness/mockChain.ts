@@ -35,6 +35,21 @@ const block = (number: number, fork: number, parentHash: Hash.Hash, timestamp: n
   transactions: [],
 });
 
+/**
+ * The block of a receipt, as a node sends it: a wait asks for it, since a receipt may come while its
+ * block is still being built.
+ */
+export const blockOf = ({
+  blockHash,
+  blockNumber,
+}: {
+  blockHash: string;
+  blockNumber: string;
+}) => ({
+  ...block(Number(blockNumber), 0, zeros(32) as Hash.Hash, 0),
+  hash: blockHash,
+});
+
 /** A block of the chain as `Block.watch` gives it. Its header has no base fee, as before London. */
 export const head = (wire: WireBlock): Block.Head => ({
   number: BigInt(wire.number),

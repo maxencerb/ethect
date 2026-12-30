@@ -25,6 +25,7 @@ import { SignatureError } from "./errors.ts";
 import * as Message from "./Message.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
 import * as Der from "./signature/der.ts";
+import { saysHowToDeploy, takenApart } from "./signature/erc6492.ts";
 import * as Written from "./signature/hex.ts";
 import { recoverable } from "./signature/recoverable.ts";
 import * as Validator from "./signature/validator.ts";
@@ -88,6 +89,48 @@ export const fromDerResult = (der: Hex.Hex | Uint8Array): Result.Result<Hex.Hex,
 export const fromDer = (der: Hex.Hex | Uint8Array): Effect.Effect<Hex.Hex, SignatureError> =>
   Effect.suspend(() => Effect.fromResult(fromDerResult(der)));
 
+/**
+ * What {@link unwrap} gives: the signature of the account, and what deploys the account when the
+ * bytes say it.
+ */
+export type Unwrapped =
+  | {
+      /** The contract to call, so that the account is there. */
+      readonly factory: Address.Address;
+      /** What to call it with. */
+      readonly factoryData: Hex.Hex;
+      /** What the account takes once it is there: the signature to give to a contract. */
+      readonly signature: Hex.Hex;
+    }
+  | {
+      readonly factory?: undefined;
+      readonly factoryData?: undefined;
+      readonly signature: Hex.Hex;
+    };
+
+/**
+ * Takes apart the signature of an account that is not deployed yet (ERC-6492). A contract asks the
+ * account by ERC-1271, and refuses the whole: deploy the account, then give the contract the
+ * `signature` inside.
+ *
+ * ```ts
+ * const { factory, factoryData, signature } = Signature.unwrap(signed);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * Any other signature is given back as it is, without a `factory`. So are bytes that end as such a
+ * signature and hold none: no account takes them.
+ *
+ * Whoever sent the signature chose `factory` and `factoryData`. Never send that call from an account
+ * of yours before you compared `factory` with one you know. `verify` runs it in an `eth_call` alone.
+ */
+export const unwrap = (signature: Hex.Hex): Unwrapped =>
+  (saysHowToDeploy(signature) ? takenApart(signature) : undefined) ?? { signature };
+
 const messageDigest = (message: string | { readonly raw: Hex.Hex }) =>
   Result.mapError(Message.digest(message), unsigned);
 
@@ -108,14 +151,17 @@ export const hashMessage = (
 export const hashTypedData = (data: Signer.TypedData): Effect.Effect<Hash.Hash, SignatureError> =>
   Effect.fromResult(typedDataDigest(data));
 
+/** The parts of a signature given in either form. */
+const partsOf = (signature: Hex.Hex | Signature): Result.Result<Signature, SignatureError> =>
+  Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature);
+
 /** {@link recover} as a `Result`. */
 export const recoverResult = (
   digest: Hash.Hash,
   signature: Hex.Hex | Signature,
 ): Result.Result<Address.Address, SignatureError> =>
-  Result.flatMap(
-    Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature),
-    (signature) => Result.mapError(Secp256k1.recover(digest, signature), unsigned),
+  Result.flatMap(partsOf(signature), (signature) =>
+    Result.mapError(Secp256k1.recover(digest, signature), unsigned),
   );
 
 /**
@@ -127,6 +173,41 @@ export const recover = (
   signature: Hex.Hex | Signature,
 ): Effect.Effect<Address.Address, SignatureError> =>
   Effect.fromResult(recoverResult(digest, signature));
+
+/** {@link recoverPublicKey} as a `Result`. */
+export const recoverPublicKeyResult = (
+  digest: Hash.Hash,
+  signature: Hex.Hex | Signature,
+): Result.Result<Hex.Hex, SignatureError> =>
+  Result.flatMap(partsOf(signature), (signature) =>
+    Result.mapBoth(Secp256k1.recoverPublicKey(digest, signature), {
+      onFailure: unsigned,
+      onSuccess: Hex.fromBytes,
+    }),
+  );
+
+/**
+ * The public key that signed a digest, to encrypt for an account or to register its key: 65 bytes,
+ * uncompressed, `04` then the two coordinates. A chain knows the address of an account alone, which
+ * is the end of the hash of this key: it takes one signature to know the key.
+ *
+ * ```ts
+ * const publicKey = yield* Signature.recoverPublicKey(digest, signature);
+ * ```
+ *
+ * ```text
+ * service   none: it is arithmetic
+ * RPC       none
+ * ```
+ *
+ * Any signature gives a key for any digest: compare the address of the account with what
+ * {@link recover} gives before you trust the key.
+ */
+export const recoverPublicKey = (
+  digest: Hash.Hash,
+  signature: Hex.Hex | Signature,
+): Effect.Effect<Hex.Hex, SignatureError> =>
+  Effect.fromResult(recoverPublicKeyResult(digest, signature));
 
 /** {@link recoverMessage} as a `Result`. */
 export const recoverMessageResult = (
@@ -212,6 +293,9 @@ const signedBy = (
  * - A signature that says how to deploy its account (ERC-6492) holds a call its
  *   sender chose. It is made only when there is no code at the address: a
  *   deployed account is asked as it is, with the signature alone.
+ * - A signature that carries the delegation of its account (ERC-8010, a draft)
+ *   is held to the same rule. An account with no code has the code it signed
+ *   for, and the call of the sender, for the length of the `eth_call`.
  * - A signature of less than 32 bytes is asked of the account itself. An empty
  *   one is what a Safe has for a message its owners signed on chain.
  *
@@ -228,7 +312,8 @@ const signedBy = (
  * RPC       none when the signature recovers to the address, else one eth_call
  *           with no `to`, at the block piped with Call.block or "latest". It is to
  *           the account for less than 32 bytes. When the signature says how to deploy
- *           the account, eth_getCode comes first, and the call is to an account that is there.
+ *           the account, or carries its delegation, eth_getCode comes first, and the call is
+ *           to an account that is there.
  *           A call to the account that ends in an error that is no revert: one eth_call more,
  *           which says whether the account crashed
  * ```

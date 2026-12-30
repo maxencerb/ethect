@@ -229,6 +229,8 @@ reads `Block.Retry` itself, or ends.
 - **With `confirmations`, it is [`Ev.pages`](/reference/ev/pages/), one event after the other.** A
   reorg deeper than them gives the events of the new blocks, and takes none back: use the pages when
   that can happen, or `"finalized"`. With `Infinity`, no event ever comes.
+- **A key it does not know does not compile**, in options kept in a variable too. `toBlock` is one:
+  the stream does not end. [`Ev.pages`](/reference/ev/pages/#up-to-a-block) stops at a block.
 - **A list of no value matches nothing.** `args: { to: [] }` gives a stream that never gives an
   event, and the node is not asked.
 

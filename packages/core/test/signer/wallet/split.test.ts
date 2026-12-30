@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Eip1193, Signer, Tx } from "../../../src/index.ts";
+import * as MockChain from "../../harness/mockChain.ts";
 import { alice, asked, bob, gives, HASH, on, paramsOf } from "./scripted.ts";
 
 // A page whose node is its wallet, given for no chain: the wallet is asked for its chain each time,
@@ -28,6 +29,7 @@ describe("a wallet that refuses a batch, and is on another chain by then", () =>
         eth_accounts: gives([alice]),
         eth_getCode: gives("0x"),
         eth_getTransactionReceipt: gives(receipt),
+        eth_getBlockByNumber: gives(MockChain.blockOf(receipt)),
         wallet_getCapabilities: gives({ "0x1": { atomic: { status: "ready" } } }),
         wallet_sendCalls: () =>
           Effect.suspend(() => {

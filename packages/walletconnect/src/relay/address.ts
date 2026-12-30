@@ -61,6 +61,9 @@ export const withoutSecrets = (url: Url, projectId = ""): ((said: string) => str
   };
 };
 
+/** The host of a relay, with its port. That of a `Redacted` one is a secret too. */
+export const hostOf = (url: Url): string => parsed(url)?.host ?? "";
+
 /** The relay as a token names it: its URL with no query and no slash at the end. */
 export const audienceOf = (url: Url): string | undefined => {
   const address = parsed(url);

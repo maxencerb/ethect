@@ -33,12 +33,10 @@
  */
 import { BigInt as BigInts, Effect, Option } from "effect";
 import { between } from "../events/range.ts";
-import { ask } from "../internal/ask.ts";
-import { isOf } from "../internal/isOf.ts";
+import { receiptOf } from "../internal/inChain.ts";
 import type { SafeError } from "../internal/safeError.ts";
 import type * as Address from "../primitives/Address.ts";
 import type * as Hash from "../primitives/Hash.ts";
-import { getTransactionReceipt } from "../rpc/namespaces/eth/transactions.ts";
 import type * as Log from "../rpc/shapes/chain/Log.ts";
 import type * as Transport from "../transport/service.ts";
 import { SETTLED } from "../tx/wait/signs.ts";
@@ -175,8 +173,8 @@ const undone = (of: Sent, sent: Outcome): Asked =>
  * it.
  */
 const inReceipt: (of: Sent, hash: Hash.Hash) => Asked = Effect.fnUntraced(function* (of, hash) {
-  const receipt = yield* ask(getTransactionReceipt(hash));
-  if (receipt === null || !isOf(hash, receipt.transactionHash)) return yield* unseen(of);
+  const receipt = yield* receiptOf(hash);
+  if (receipt === undefined) return yield* unseen(of);
   if (receipt.status === "reverted") return yield* undone(of, { _tag: "Reverted", hash });
   const own = executions(of.safe, receipt.logs);
   const found = own.find((execution) => execution.of === of.safeTxHash);

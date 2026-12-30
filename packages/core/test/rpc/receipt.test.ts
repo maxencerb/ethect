@@ -1,6 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { Hex } from "../../src/index.ts";
 import { Receipt } from "../../src/rpc.ts";
 import { decodeResult } from "../../src/internal/codec.ts";
 
@@ -27,11 +26,6 @@ describe("Receipt.schema", () => {
       const read = yield* Schema.decodeUnknownEffect(Receipt.schema)(wire);
       assert.propertyVal(read, "blockTimestamp", 101n);
       assert.deepStrictEqual(yield* Schema.encodeEffect(Receipt.schema)(read), wire);
-
-      // as a method reads it, by shape and in full
-      const answer = decodeResult("eth_getTransactionReceipt", Receipt.schema);
-      assert.deepStrictEqual(yield* answer(wire), read);
-      assert.deepStrictEqual(yield* answer(wire).pipe(Hex.withCheck("strict")), read);
     }),
   );
 

@@ -76,6 +76,8 @@ const whyOf = Effect.fnUntraced(function* (
 
 const found = [
   "eth_getTransactionReceipt",
+  // the chain has the block of the receipt
+  "eth_getBlockByNumber",
   "eth_getTransactionByHash",
   "eth_getBlockByHash",
   "eth_call",

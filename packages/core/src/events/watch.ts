@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Stream, type Types } from "effect";
 import { asked } from "../chain/retry.ts";
 import * as Ev from "../contract/Ev.ts";
 import type { AbiError } from "../errors/AbiError.ts";
@@ -17,14 +17,17 @@ import { Source } from "./Source.ts";
  * and asked at each new block, and a node with no filters is asked for the logs of each block.
  * `Ev.Source` forces one of them. A failure ends the stream, unless `retry` says to go on.
  */
-export const watch: <const E extends Ev.Events>(
+export const watch: <
+  const E extends Ev.Events,
+  O extends Types.NoExcessProperties<Ev.WatchOptions<E>, O> = Ev.WatchOptions<E>,
+>(
   events: E,
-  options?: Ev.WatchOptions<E>,
+  options?: O,
 ) => Stream.Stream<
   Ev.Of<E>,
   Transport.Error | Ev.Replaced | AbiError | Ev.FilterError<E>,
   Transport.Transport
-> = (events, options = {}) => {
+> = <const E extends Ev.Events>(events: E, options: Ev.WatchOptions<E> = {}) => {
   // Events that are deep enough are the pages, one event after the other.
   const { confirmations = 0 } = options;
   if (typeof confirmations === "string" || confirmations > 0) {

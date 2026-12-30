@@ -423,6 +423,82 @@ describe("a relay over a WebSocket", () => {
     );
   }
 
+  it.effect("goes on after a frame it cannot read, of an answer or of a message", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const heard = yield* listening(relay);
+      const [socket] = live.sockets;
+      const nested = JSON.parse(`${"[".repeat(5_000)}${"]".repeat(5_000)}`) as unknown;
+      for (const id of [{ toString: 1 }, nested]) {
+        socket!.say({ id, jsonrpc: "2.0", result: true });
+        socket!.say({ id, jsonrpc: "2.0", method: "irn_subscription", params: {} });
+        yield* settled;
+      }
+      yield* (yield* client(live)).publish(message("one"));
+      yield* until(() => heard.length === 1);
+      yield* relay.publish(message("two"));
+      assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
+  it.effect("leaves with the relay what comes faster than it is read, and misses none of it", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const reads = Latch.makeUnsafe(false);
+      const heard: Array<string> = [];
+      yield* relay.subscribe(topic, ({ message }) =>
+        Effect.andThen(
+          reads.await,
+          Effect.sync(() => void heard.push(message.slice(0, 2))),
+        ),
+      );
+      const others = yield* listening(relay, other);
+      const one = yield* client(live);
+      const names = Array.from({ length: 40 }, (_, i) => String(10 + i));
+      for (const name of names) yield* one.publish(message(name + "a".repeat(99_998)));
+      // another topic has nobody to wait for
+      yield* one.publish(message("one", { topic: other }));
+      yield* until(() => others.length === 1);
+      const asked = () =>
+        live.asked("irn_subscribe").filter(({ params }) => params.topic === topic);
+      assert.strictEqual(asked().length, 1);
+      const refreshed = yield* Effect.forkChild(relay.refresh(topic));
+      yield* settled;
+      yield* reads.open;
+      yield* until(() => live.unread(topic) === 0);
+      yield* Fiber.join(refreshed);
+      assert.deepStrictEqual(heard, names);
+      assert.isAbove(asked().length, 2);
+      assert.strictEqual(live.dialed.length, 2);
+    }),
+  );
+
+  it.effect("reads no frame that is longer than any of a relay, and goes on", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const relay = yield* client(live);
+      const heard = yield* listening(relay);
+      const [socket] = live.sockets;
+      const say = (message: string, id: number) =>
+        socket!.say({
+          id,
+          jsonrpc: "2.0",
+          method: "irn_subscription",
+          params: { id: "x", data: { topic, message, tag: 1108, publishedAt: 1 } },
+        });
+      say("a".repeat(1_000_000), 1);
+      say("b".repeat(900_000), 2);
+      yield* until(() => heard.length > 0);
+      yield* settled;
+      assert.deepStrictEqual(
+        heard.map((text) => [text[0], text.length]),
+        [["b", 900_000]],
+      );
+    }),
+  );
+
   it.effect("goes on after a reader that died", () =>
     Effect.gen(function* () {
       const live = yield* LiveRelay.make;
@@ -1142,7 +1218,39 @@ describe("the identity", () => {
       const id = yield* one.id;
       assert.strictEqual(yield* (yield* client(live, { store: kept })).id, id);
       assert.notStrictEqual(yield* (yield* client(live)).id, id);
-      assert.deepStrictEqual(yield* Effect.orDie(kept.keys), ["walletconnect/relay"]);
+      assert.lengthOf(yield* Effect.orDie(kept.keys), 1);
+    }),
+  );
+
+  it.effect("is another one at each relay, and the same however one relay is written", () =>
+    Effect.gen(function* () {
+      const live = yield* LiveRelay.make;
+      const kept = yield* store;
+      const idAt = (url: string | URL | Redacted.Redacted<string>) =>
+        Effect.flatMap(client(live, { store: kept, url }), ({ id }) => id);
+      const id = yield* idAt("wss://relay.example.com");
+      assert.notStrictEqual(yield* idAt("wss://relay.example.org"), id);
+      assert.notStrictEqual(yield* idAt("wss://relay.example.com:8443"), id);
+      for (const same of [
+        new URL("wss://relay.example.com:443/"),
+        "wss://relay.example.com/v1?key=one",
+        // a key that is changed for another one ends no session
+        Redacted.make("wss://user:secret@relay.example.com/secret?key=two"),
+      ]) {
+        assert.strictEqual(yield* idAt(same), id);
+      }
+      const reown = yield* Layer.build(
+        Relay.reown({ projectId: "abc" }).pipe(
+          Layer.provide([live.layer, Layer.succeed(KeyValueStore.KeyValueStore)(kept)]),
+        ),
+      );
+      assert.notStrictEqual(yield* Context.get(reown, Relay.Relay).id, id);
+      const names = yield* Effect.orDie(kept.keys);
+      assert.lengthOf(names, 4);
+      // where it was before there was a name for each: the sessions on Reown's relay go on
+      assert.include(names, "walletconnect/relay");
+      // a store says the name of what it could not keep, and a URL may be a secret
+      assert.notMatch(names.join(), /example|secret|one|two/);
     }),
   );
 

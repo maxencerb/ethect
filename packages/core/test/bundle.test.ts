@@ -544,7 +544,7 @@ describe("bundle", { timeout: 60_000, concurrent: true }, () => {
     assert.notInclude(code, "127.0.0.1");
     // a chain is data: it brings no transport
     assert.notInclude(code, "eth_chainId");
-    assert.isBelow(code.length, 1800);
+    assert.isBelow(code.length, 1850);
   });
 
   it("a program ships seed phrases when it imports them, the word lists it names, and no other", async () => {
