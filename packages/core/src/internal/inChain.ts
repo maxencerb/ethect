@@ -41,17 +41,28 @@ export const saidOf = (
 export const hashAt = (number: bigint): Effect.Effect<Hash.Hash | undefined, Error, Transport> =>
   Effect.map(givenFor(number), (block) => block?.hash ?? undefined);
 
+const withBlock = new WeakSet<Receipt.Receipt>();
+
+/**
+ * Whether {@link receiptOf} gave this very receipt: its block was asked for with it. A signer that has
+ * just read one hands it to the wait, which does not ask for the block again. A receipt from anywhere
+ * else says nothing of the chain.
+ */
+export const isReadWithBlock = (receipt: Receipt.Receipt): boolean => withBlock.has(receipt);
+
 /** The receipt of a transaction, once the chain has its block. None before that. */
 export const receiptOf: (
   hash: Hash.Hash,
 ) => Effect.Effect<Receipt.Receipt | undefined, Error, Transport> = Effect.fnUntraced(
   function* (hash) {
     const read = saidOf(hash);
-    const receipt = yield* read;
+    let receipt = yield* read;
     if (receipt === undefined) return undefined;
     const block = yield* hashAt(receipt.blockNumber);
-    if (block === undefined || block === receipt.blockHash) return block && receipt;
-    const again = yield* read;
-    return again?.blockHash === block ? again : undefined;
+    if (block === undefined) return undefined;
+    if (block !== receipt.blockHash) receipt = yield* read;
+    if (receipt?.blockHash !== block) return undefined;
+    withBlock.add(receipt);
+    return receipt;
   },
 );

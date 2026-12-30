@@ -76,28 +76,35 @@ export const placed = (receipt: Receipt.Receipt): Effect.Effect<void, Error, Tra
 
 /**
  * The transactions whose receipts are of blocks that the chain has. The others are on their way: their
- * receipt is forgotten, and read again at the next head.
+ * receipt is forgotten, and read again at the next head. The block of a receipt that `isKnown` is not
+ * asked for.
  */
 export const inBlocks: (
   txs: ReadonlyArray<Followed>,
   waited: number,
-) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(
-  function* (txs, waited) {
-    const numbers = new Set(txs.flatMap(({ receipt }) => receipt?.blockNumber ?? []));
-    const hashes = new Map<bigint, Hash.Hash | undefined>();
-    yield* Effect.forEach(
-      numbers,
-      (number) => Effect.map(hashAt(number), (hash) => hashes.set(number, hash)),
-      { ...AT_ONCE, discard: true },
-    );
-    const holds = ({ receipt }: Followed) =>
-      receipt === undefined || hashes.get(receipt.blockNumber) === receipt.blockHash;
-    if (txs.every(holds)) return txs;
-    return yield* Effect.forEach(txs, (tx) =>
-      holds(tx) ? Effect.succeed(tx) : misplaced(tx, tx.receipt!, waited),
-    );
-  },
-);
+  isKnown?: (receipt: Receipt.Receipt) => boolean,
+) => Effect.Effect<ReadonlyArray<Followed>, Error, Transport> = Effect.fnUntraced(function* (
+  txs,
+  waited,
+  isKnown = () => false,
+) {
+  const asked = txs.flatMap(({ receipt }) => (receipt && !isKnown(receipt) ? receipt : []));
+  const numbers = new Set(asked.map(({ blockNumber }) => blockNumber));
+  const hashes = new Map<bigint, Hash.Hash | undefined>();
+  yield* Effect.forEach(
+    numbers,
+    (number) => Effect.map(hashAt(number), (hash) => hashes.set(number, hash)),
+    { ...AT_ONCE, discard: true },
+  );
+  const holds = ({ receipt }: Followed) =>
+    receipt === undefined ||
+    isKnown(receipt) ||
+    hashes.get(receipt.blockNumber) === receipt.blockHash;
+  if (txs.every(holds)) return txs;
+  return yield* Effect.forEach(txs, (tx) =>
+    holds(tx) ? Effect.succeed(tx) : misplaced(tx, tx.receipt!, waited),
+  );
+});
 
 /**
  * One whose receipt is of another block than the one the chain has there: on its way again. When that
