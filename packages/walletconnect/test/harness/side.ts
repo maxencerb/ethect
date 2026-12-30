@@ -9,7 +9,7 @@ import { settled } from "./clock.ts";
 import type { LiveRelay } from "./liveRelay.ts";
 
 /** Runs an effect while the clock of the test moves: what opens waits for the relay, and what closes too. */
-const moving = Effect.fnUntraced(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
+export const moving = Effect.fnUntraced(function* <A, E, R>(effect: Effect.Effect<A, E, R>) {
   const fiber = yield* Effect.forkChild(effect);
   for (let second = 0; second < 60 && fiber.pollUnsafe() === undefined; second++) {
     yield* settled;
