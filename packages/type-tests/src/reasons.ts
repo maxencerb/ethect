@@ -4,7 +4,10 @@ import {
   type Address,
   Delegation,
   type Hash,
+  type Hex,
+  Rlp,
   type RpcError,
+  Signature,
   type Signer,
   Tx,
 } from "@ethect/core";
@@ -148,6 +151,18 @@ expectType<
   >
 >();
 expectType<Same<Extract<Effect.Error<typeof program>, { _tag: "RpcError" }>, RpcError.RpcError>>();
+
+// --- a signature that does not say which account signed, and the bytes of an item ---
+export const signerOf = (digest: Hash.Hash, signature: Hex.Hex) =>
+  Signature.recover(digest, signature).pipe(
+    Effect.catchReason("SignatureError", "MissingParity", () => Effect.succeed(undefined)),
+  );
+expectType<Same<Effect.Error<ReturnType<typeof signerOf>>, Signature.Error>>();
+export const item = Rlp.decode("0xc0").pipe(
+  Effect.catchReason("RlpError", "TooDeep", () => Effect.succeed("deep" as const)),
+);
+// @ts-expect-error a word that no reason has
+Rlp.decode("0xc0").pipe(Effect.catchReason("RlpError", "Cut", () => Effect.succeed(0)));
 
 // --- in a function that takes any errors: the effect first, or several reasons at once ---
 export const anyErrors = <A, E, R>(work: Effect.Effect<A, E | Signer.Error, R>) => ({

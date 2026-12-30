@@ -14,6 +14,8 @@ import {
   Err,
   Hex,
   Keystore,
+  Rlp,
+  Signature,
   Signer,
   Transaction,
   Tx,
@@ -98,6 +100,17 @@ failure<Abi.Error>(
   },
   Err.schema(Abi.Error),
 );
+failure<Signature.Error>((reason) => new Signature.Error({ reason, message }), {
+  InvalidSignature: bare,
+  MissingParity: bare,
+  NoSigner: bare,
+  InvalidMessage: bare,
+});
+failure<Rlp.Error>((reason) => new Rlp.Error({ reason, message }), {
+  InvalidItem: bare,
+  InvalidBytes: bare,
+  TooDeep: bare,
+});
 failure<Signer.Error>(
   (reason) => new Signer.Error({ reason, message }),
   {

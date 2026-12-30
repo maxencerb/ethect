@@ -21,7 +21,7 @@ import type * as Signer from "../signer/Signer.ts";
 import type * as Transport from "../transport/Transport.ts";
 import * as Signed from "./authorization.ts";
 import * as Bytes from "./bytes.ts";
-import { SignatureError } from "./errors.ts";
+import type { SignatureError } from "./errors.ts";
 import * as Message from "./Message.ts";
 import * as Secp256k1 from "./Secp256k1.ts";
 import * as Der from "./signature/der.ts";
@@ -39,10 +39,6 @@ export interface Signature {
   /** The parity of the `y` of the point that signed: what a transaction carries, and `v - 27`. */
   readonly yParity: 0 | 1;
 }
-
-/** What cannot be hashed, or is no digest, as a failure of this module. */
-const unsigned = (error: { readonly message: string }) =>
-  new SignatureError({ message: error.message });
 
 /** The 65 bytes of a signature, `r ‖ s ‖ v`, with `v` as 27 or 28: what a signer gives. */
 export const toHex = (signature: Signature): Hex.Hex => Written.toHex(signature);
@@ -89,10 +85,10 @@ export const fromDer = (der: Hex.Hex | Uint8Array): Effect.Effect<Hex.Hex, Signa
   Effect.suspend(() => Effect.fromResult(fromDerResult(der)));
 
 const messageDigest = (message: string | { readonly raw: Hex.Hex }) =>
-  Result.mapError(Message.digest(message), unsigned);
+  Result.mapError(Message.digest(message), Written.unsigned);
 
 const typedDataDigest = (data: Signer.TypedData) =>
-  Result.mapError(TypedData.digest(data), unsigned);
+  Result.mapError(TypedData.digest(data), Written.unsigned);
 
 /**
  * The digest of a message as `Signer.signMessage` and `personal_sign` sign it (EIP-191): a text
@@ -115,7 +111,7 @@ export const recoverResult = (
 ): Result.Result<Address.Address, SignatureError> =>
   Result.flatMap(
     Predicate.isString(signature) ? fromHexResult(signature) : Result.succeed(signature),
-    (signature) => Result.mapError(Secp256k1.recover(digest, signature), unsigned),
+    (signature) => Result.mapError(Secp256k1.recover(digest, signature), Written.unsigned),
   );
 
 /**

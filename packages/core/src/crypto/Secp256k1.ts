@@ -111,6 +111,10 @@ export const recover = (
             .toBytes(false),
         ),
       // the curve refuses an `r` or an `s` out of its range, and an `r` no point of it has
-      catch: () => new SignatureError({ message: "No key gave this signature for this digest" }),
+      catch: () =>
+        new SignatureError({
+          reason: { _tag: "NoSigner" },
+          message: "No key gave this signature for this digest",
+        }),
     }),
   );

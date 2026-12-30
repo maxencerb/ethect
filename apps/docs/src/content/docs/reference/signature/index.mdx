@@ -116,8 +116,15 @@ no failure. Read a compact signature with
 
 ## Failures
 
-`recover*`, `hash*` and `from*` fail with `Signature.Error`. It has a
-`message`, which says what was wrong: the bytes are no signature, no key gave them, or what was signed cannot be hashed.
+`recover*`, `hash*` and `from*` fail with `Signature.Error`. Its `message` says what was wrong, and
+its `reason` which of these it is:
+
+| `reason._tag` | When |
+| --- | --- |
+| `InvalidSignature` | the bytes are no signature, or no chain takes its numbers |
+| `MissingParity` | it is [64 bytes, `r` and `s`](#64-bytes), which two accounts can have signed |
+| `NoSigner` | no key gave it for what was signed |
+| `InvalidMessage` | the message, the typed data or the digest cannot be read or hashed |
 
 ```ts
 import { Effect } from "effect";
