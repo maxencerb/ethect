@@ -63,7 +63,7 @@ import type * as Address from "../../primitives/Address.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import { SignerError } from "../../signer/errors.ts";
 import * as Chains from "../../signer/wallet/chain.ts";
-import { listen } from "../../signer/wallet/link.ts";
+import { listen, over } from "../../signer/wallet/link.ts";
 import { nextId, noted } from "../../signer/wallet/waiting.ts";
 import { type Wallet as Listed, Wallets } from "../service.ts";
 import { type Asking, type Kept, leaving, type Open, settle, shown } from "./kept.ts";
@@ -77,15 +77,7 @@ import {
   restored,
   type State,
 } from "./state.ts";
-import {
-  accountsOf,
-  type Answer,
-  answer,
-  type Asks,
-  over,
-  soonChainId,
-  switchTo,
-} from "./wallet.ts";
+import { accountsOf, type Answer, answer, type Asks, soonChainId, switchTo } from "./wallet.ts";
 import { waiting } from "./waiting.ts";
 
 /**

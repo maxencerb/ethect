@@ -1,8 +1,6 @@
 import { Effect, type Scope } from "effect";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Eip1193 from "../../transport/Eip1193.ts";
-import { requests } from "../../transport/requests.ts";
-import { Transport } from "../../transport/service.ts";
 import { irreplaceable } from "../irreplaceable.ts";
 import type { Both, Signer } from "../service.ts";
 import type { WalletOptions } from "../Signer.ts";
@@ -10,7 +8,7 @@ import * as Account from "./account.ts";
 import * as Capabilities from "./capabilities.ts";
 import * as Chain from "./chain.ts";
 import { failure } from "./failures.ts";
-import type { Link, Prompt, Shares } from "./link.ts";
+import { over, type Prompt, type Shares } from "./link.ts";
 import * as Signing from "./signing.ts";
 import * as Status from "./status.ts";
 import * as Submit from "./submit.ts";
@@ -31,7 +29,7 @@ const linked = (
   { told, shares = () => Effect.void }: Followed = {},
 ) =>
   Effect.gen(function* () {
-    const wallet: Link = Effect.provideService(Transport, requests(provider));
+    const wallet = over(provider);
     const chain = yield* Chain.make(provider, wallet, onWrongChain, told);
     const accounts = wallet(Wallet.accounts()).pipe(Effect.mapError(failure("give its accounts")));
     const prompt: Prompt = (account, chainId, what, sign) =>

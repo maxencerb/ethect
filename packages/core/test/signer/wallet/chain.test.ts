@@ -3,7 +3,7 @@ import { Effect, Fiber, Scheduler } from "effect";
 import { TestClock } from "effect/testing";
 import { isNight } from "../../harness/night.ts";
 import * as Chain from "../../../src/signer/wallet/chain.ts";
-import { over as linked } from "../../../src/wallets/connection/wallet.ts";
+import { over as linked } from "../../../src/signer/wallet/link.ts";
 import {
   alice,
   asked,
