@@ -201,6 +201,27 @@ describe("Ev.pages", () => {
     }),
   );
 
+  it.effect("does not read the first block of all again when it still stands after a reorg", () =>
+    Effect.gen(function* () {
+      const node = MockNode.make({ length: 3 });
+      yield* Effect.gen(function* () {
+        const { seen, has } = yield* noting(pages({ fromBlock: 3n }));
+        for (const count of [1, 2, 3]) {
+          node.emit();
+          yield* poll;
+          yield* has(count);
+        }
+        assert.deepStrictEqual(seen.map(shown), ["3..3 +1@3", "4..4 +2@4", "5..5 +3@5"]);
+
+        node.reorg(2, 2);
+        node.emit();
+        yield* poll;
+        yield* has(4);
+        assert.deepStrictEqual(seen.slice(3).map(shown), ["again 4..6 +4@6"]);
+      }).pipe(over(node));
+    }),
+  );
+
   it.effect(
     "after a reorg that follows the past at once, gives a page that goes back far enough",
     () =>
