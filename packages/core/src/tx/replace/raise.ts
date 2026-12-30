@@ -5,8 +5,9 @@
  * a node takes it for a tenth more on the fee cap and on the tip, rounded up: geth, reth, Erigon,
  * Nethermind. Besu asks for a tenth on what is paid, base fee included: `raiseMore`
  *
- * the fees given       as they are. One that is not is an eighth higher than it was
- * none given           each an eighth higher and 1 wei, or what `Tx.Fees` gives now if that is more
+ * the fees given                  as they are. One that is not is an eighth higher than it was
+ * none given                      each an eighth higher and 1 wei, or what `Tx.Fees` gives now if
+ *                                 that is more
  * one given is over `maxGasPrice` `GasPriceTooHigh`: what was given is never changed
  * one picked here is over it      `maxGasPrice`. When it is no tenth more, nothing is sent
  * all of them are over `maxFee`   the caps picked here are lowered to what fits: `under`

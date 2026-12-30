@@ -307,7 +307,8 @@ const replacing = (
  * Each fee is an eighth higher, or what the node suggests now if that is more, and never above
  * `maxGasPrice` or `maxFee`. `fees` of your own that are above one fail with a `Signer.Error`, and so
  * does a raise that has no room under `maxFee`: nothing is signed, and what was sent stands. Since one
- * of the two is mined, `maxFee` is for the new one alone. After a {@link cancel}, it is the cancellation that is sped up.
+ * of the two is mined, `maxFee` is for the new one alone. After a {@link cancel}, it is the
+ * cancellation that is sped up.
  */
 export const speedUp: <E = never, R = never>(
   pending: Pending,

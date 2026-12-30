@@ -85,6 +85,7 @@ type Submit = Parameters<Sender["Service"]["submit"]>[0];
 
 /** What a program does with a signed transaction before it leaves. */
 type OnSigned = Parameters<Sender["Service"]["replace"]>[0]["onSigned"];
+
 /** A transaction that was signed, as a pending names it. */
 interface Out {
   readonly hash: Hash.Hash;
@@ -240,6 +241,7 @@ export const sender = (
         if (doubt !== undefined) Counter.doubt(counter);
         return { hash, nonce, content, doubt };
       });
+
   /**
    * An empty transaction of the account to itself: what takes a nonce nothing else will. Its gas is
    * measured. It is not 21,000 on every chain: Arbitrum adds the price of the bytes on Ethereum.

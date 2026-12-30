@@ -33,7 +33,10 @@ const no = Effect.succeed(false);
 /** What the program failed with, by the failure that stands for it. */
 const causes = new WeakMap<SignerError, Cause.Cause<unknown>>();
 
-/** What a signer runs in the place of what the program gave: with its services, and a failure it knows. */
+/**
+ * What a signer runs in the place of what the program gave: with its services, and a failure it
+ * knows.
+ */
 export const saving = (onSigned: Given | undefined): Effect.Effect<Saving | undefined> =>
   onSigned === undefined
     ? Effect.undefined

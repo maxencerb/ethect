@@ -466,9 +466,9 @@ const hasCode = (data: Any["data"]): boolean =>
     : data !== undefined && data !== null && data !== "0x";
 
 /**
- * A call that goes nowhere, among those given: no address, and no code to deploy. A chain takes it, makes
- * a contract with no code, and leaves the ether there for good. The types refuse one too, but not
- * what JavaScript gives, nor an address that a wider type says is there.
+ * A call that goes nowhere, among those given: no address, and no code to deploy. A chain takes it,
+ * makes a contract with no code, and leaves the ether there for good. The types refuse one too, but
+ * not what JavaScript gives, nor an address that a wider type says is there.
  */
 export const nowhereAmong = (calls: ReadonlyArray<Any>): TxUnsupported | undefined => {
   const index = calls.findIndex(({ to = null, data }) => to === null && !hasCode(data));
