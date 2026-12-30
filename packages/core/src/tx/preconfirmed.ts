@@ -78,8 +78,8 @@ const paused = (every: Duration.Input): Effect.Effect<Duration.Duration, TxUnsup
 };
 
 /**
- * What a transaction did, as soon as the node shows it: on some chains while its block is still being
- * built. It asks the node for the receipt every 200 ms, or `every` so often, until there is one.
+ * Gives what a transaction did, as soon as the node shows it: on some chains while its block is still
+ * being built. It asks the node for the receipt every 200 ms, or `every` so often, until there is one.
  *
  * Show it, and act on what {@link wait} gives: a block that is being built may be made again without
  * the transaction. A revert is no failure here: its `status` is `"reverted"`. On a chain that shows
