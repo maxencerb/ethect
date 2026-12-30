@@ -79,6 +79,7 @@ const proofOf = (address: Address.Address, slots: ReadonlyArray<Hex.Hex>) =>
         for (const key of left) return refused(`it has not the slot ${key}, which was asked`);
         const storageProof = slots.map((slot) => {
           const key = inFull(slot);
+          // each is there: a slot that was asked and not given is refused above
           return { ...given.get(key)!, key };
         });
         return Effect.succeed({ ...proof, storageProof });
