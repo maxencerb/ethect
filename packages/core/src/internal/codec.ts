@@ -1,7 +1,5 @@
 import { Effect, Schema, SchemaAST } from "effect";
 import { CodecError } from "../errors/CodecError.ts";
-import * as Hex from "../primitives/Hex.ts";
-import * as Decoder from "./decoder.ts";
 import { placeOf } from "./place.ts";
 
 /** A schema that needs no services to decode or encode. */
@@ -10,9 +8,6 @@ export type Codec = Schema.Codec<any, any, never, never>;
 /**
  * Encodes the params of `method`, failing with a {@link CodecError}. `said` puts the schema's
  * message in the words of the method.
- *
- * To encode is to decode with the schema turned around: a decoder does it, built on the first call
- * and checking every digit. What it does not take is encoded by Schema, which says what is wrong.
  */
 export const encodeParams = <S extends Codec>(
   method: string,
@@ -20,19 +15,14 @@ export const encodeParams = <S extends Codec>(
   said?: (message: string, params: S["Type"]) => string,
 ) => {
   const encode = Schema.encodeEffect(schema);
-  let write: Decoder.Decoder | undefined;
-  return (params: S["Type"]): Effect.Effect<S["Encoded"], CodecError> => {
-    write ??= Decoder.read(SchemaAST.flip(schema.ast), "strict");
-    const value = write(params);
-    if (value !== Decoder.invalid) return Effect.succeed(value);
-    return Effect.mapError(encode(params), (cause) => {
+  return (params: S["Type"]): Effect.Effect<S["Encoded"], CodecError> =>
+    Effect.mapError(encode(params), (cause) => {
       if (said !== undefined) {
         // `message` is a getter of the class: the issue stays as Schema made it
         Object.defineProperty(cause, "message", { value: said(cause.message, params) });
       }
       return new CodecError({ method, on: "params", value: params, cause });
     });
-  };
 };
 
 /**
@@ -42,41 +32,35 @@ export const encodeParams = <S extends Codec>(
 const isTooDeep = (defect: unknown): boolean =>
   defect instanceof Error && /call stack|too much recursion/i.test(defect.message);
 
+const tooDeep = () => new Error("It nests deeper than can be read");
+
+/** `cause`, whose message can be written: Schema writes one from the place, which may be as deep. */
+const readable = (cause: Error): Error => {
+  try {
+    // written once, here: the program that reads it may be deeper in the stack
+    return Object.defineProperty(cause, "message", { value: cause.message });
+  } catch {
+    return tooDeep();
+  }
+};
+
 /**
  * Decodes what the node sent for `method`, failing with a {@link CodecError}.
- *
- * The decoder read off the schema takes what it can, and is built on the first
- * answer: a program that never calls `method` builds none. What it does not
- * take is decoded by Schema, which says what is wrong with it.
- *
- * The hex of the answer is checked as `Hex.Check` says where the answer is
- * decoded: there is a decoder for each way, built on the first answer checked
- * that way. Schema reads every digit, so an answer it decodes alone is
- * checked in full whatever the reference says.
  *
  * A trace is a tree, which a node may make deeper than the stack: that is a {@link CodecError} too.
  */
 export const decodeResult = <S extends Codec>(method: string, schema: S) => {
   const decode = Schema.decodeUnknownEffect(schema);
-  const readers: { [Check in Hex.Check]?: Decoder.Decoder } = {};
-  return (result: unknown): Effect.Effect<S["Type"], CodecError> =>
-    Effect.withFiber((fiber) => {
-      const check = fiber.getRef(Hex.Check);
-      const refused = (cause: Error) =>
-        new CodecError({ method, on: "result", value: result, cause });
-      const tooDeep = (defect: unknown) =>
-        isTooDeep(defect)
-          ? Effect.fail(refused(new Error("It nests deeper than can be read")))
-          : Effect.die(defect);
-      let value: S["Type"];
-      try {
-        value = (readers[check] ??= Decoder.read(schema.ast, check))(result);
-      } catch (defect) {
-        return tooDeep(defect);
-      }
-      if (value !== Decoder.invalid) return Effect.succeed(value);
-      return Effect.catchDefect(Effect.mapError(decode(result), refused), tooDeep);
-    });
+  return (result: unknown): Effect.Effect<S["Type"], CodecError> => {
+    const refused = (cause: Error) =>
+      new CodecError({ method, on: "result", value: result, cause: readable(cause) });
+    return decode(result).pipe(
+      Effect.mapError(refused),
+      Effect.catchDefect((defect) =>
+        isTooDeep(defect) ? Effect.fail(refused(tooDeep())) : Effect.die(defect),
+      ),
+    );
+  };
 };
 
 /**
