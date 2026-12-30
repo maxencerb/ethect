@@ -1,0 +1,105 @@
+.my-wallet {
+  font:
+    16px/1.4 Georgia,
+    serif;
+}
+.my-wallet :is(button, a, input) {
+  box-sizing: border-box;
+  min-height: 48px; /* what a thumb can hit */
+  padding: 11px 20px;
+  border: 1px solid #1d5c40;
+  background: none;
+  color: #1d5c40;
+  font: inherit;
+  text-align: center;
+  text-decoration: none;
+}
+.my-wallet .main {
+  background: #1d5c40;
+  color: #fff;
+}
+.my-wallet input {
+  text-align: start;
+}
+.my-wallet button:disabled {
+  opacity: 0.6;
+}
+
+.shade {
+  position: fixed;
+  inset: 0;
+  background: #0006;
+}
+.panel {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(400px, 100%);
+  height: fit-content;
+  max-height: 100dvh;
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+  background: #fffdf6;
+}
+.panel section {
+  display: grid;
+  gap: 12px;
+}
+.panel :is(h2, p) {
+  margin: 0;
+}
+.panel h2 {
+  outline: none; /* it has the focus, for a screen reader */
+}
+.panel .row {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  text-align: start;
+}
+.panel img {
+  width: 32px;
+  height: 32px;
+}
+.panel .row[aria-pressed="true"] {
+  border-width: 2px; /* the network that the wallet is on */
+}
+
+.code {
+  display: grid;
+  place-items: center;
+}
+.code img {
+  grid-area: 1 / 1; /* the logo goes in the middle of the code */
+}
+.code img:first-child {
+  width: 100%;
+  height: auto;
+}
+
+.waiting:not(:empty) {
+  position: fixed;
+  inset: auto 16px 16px auto;
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid;
+  background: #fffdf6;
+}
+.waiting p {
+  margin: 0;
+}
+
+.spoken {
+  position: absolute;
+  clip-path: inset(50%); /* read aloud, and not seen */
+}
+
+/* a sheet, on a phone */
+@media (width <= 580px) {
+  .panel {
+    margin-block-end: 0;
+  }
+}

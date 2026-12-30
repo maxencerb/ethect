@@ -20,6 +20,8 @@ export interface Extension extends Person {
   readonly announce: () => void;
   /** Its person goes to another network in the wallet itself. */
   readonly goes: (chainId: number) => void;
+  /** Its person picks another account in the wallet itself. */
+  readonly becomes: (account: string) => void;
   /** Its person takes the site away in the wallet. */
   readonly forgets: () => void;
 }
@@ -90,6 +92,10 @@ export const extension = (name: string, id: string, account: string, color: stri
     goes: (to) => {
       chainId = to;
       says("chainChanged", `0x${to.toString(16)}`);
+    },
+    becomes: (other) => {
+      localStorage.setItem(known, other);
+      says("accountsChanged", accounts());
     },
     forgets: () => {
       localStorage.removeItem(known);
