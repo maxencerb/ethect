@@ -15,13 +15,11 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Bytes from "../../crypto/bytes.ts";
 import { typed } from "../../internal/quoted.ts";
 import * as Hex from "../../primitives/Hex.ts";
-import { SignerError, SignerRejected } from "../../signer/errors.ts";
+import { type SignerError, SignerRejected, unknown } from "../../signer/errors.ts";
 import { oneDomain } from "./excluded.ts";
 import { exists, type PasskeyExists } from "./exists.ts";
 import { Passkey } from "./service.ts";
 import { publicKeyIn, publicKeyOf, scalarsOf } from "./webauthn.ts";
-
-const failed = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
 
 /** ES256 in COSE: ECDSA on the P-256 curve, the one that contracts check. */
 const ES256 = -7;
@@ -48,7 +46,7 @@ const asked = <Response extends AuthenticatorResponse, E = never>(
     const credentials = globalThis.navigator?.credentials;
     if (credentials === undefined) {
       return Effect.fail(
-        failed("There are no passkeys here: they need a browser, and a page over HTTPS"),
+        unknown("There are no passkeys here: they need a browser, and a page over HTTPS"),
       );
     }
     return Effect.tryPromise({
@@ -58,7 +56,7 @@ const asked = <Response extends AuthenticatorResponse, E = never>(
         const name = Predicate.hasProperty(error, "name") ? String(error.name) : "";
         if (name === "NotAllowedError") return rejected(what);
         if (Object.hasOwn(others, name)) return others[name]!();
-        return failed(
+        return unknown(
           `No passkey was ${what}: ${error instanceof globalThis.Error ? error.message : String(error)}`,
         );
       },
@@ -77,7 +75,7 @@ const known = (id: string): Effect.Effect<PublicKeyCredentialDescriptor, SignerE
     Result.mapBoth(Base64Url.decode(id), {
       onSuccess: (bytes) => ({ type: "public-key", id: new Uint8Array(bytes) }),
       onFailure: () =>
-        failed(`The id of a passkey is in base64 for URLs, and this one is not: ${typed(id)}`),
+        unknown(`The id of a passkey is in base64 for URLs, and this one is not: ${typed(id)}`),
     }),
   );
 
@@ -121,7 +119,9 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
       ? publicKeyOf(bytesOf(spki))
       : publicKeyIn(bytesOf(response.attestationObject));
     if (publicKey === undefined) {
-      return yield* failed("The browser made a passkey, and says no public key of the P-256 curve");
+      return yield* unknown(
+        "The browser made a passkey, and says no public key of the P-256 curve",
+      );
     }
     return { id, publicKey, ...(rpId !== undefined && { rpId }) };
   }),
@@ -154,7 +154,7 @@ export const browser: Layer.Layer<Passkey> = Layer.succeed(Passkey)({
     );
     const scalars = scalarsOf(bytesOf(response.signature));
     if (scalars === undefined) {
-      return yield* failed("The passkey answered with bytes that are no signature");
+      return yield* unknown("The passkey answered with bytes that are no signature");
     }
     return {
       authenticatorData: Hex.fromBytes(bytesOf(response.authenticatorData)),

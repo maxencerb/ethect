@@ -77,9 +77,7 @@ const asked = Effect.fnUntraced(function* (counter: Counter) {
   const has = yield* Effect.forEach(
     open,
     (cut) => Effect.mapError(isThere(cut), (error) => reworded(error, unsaid(cut))),
-    {
-      concurrency: "unbounded",
-    },
+    { concurrency: "unbounded" },
   );
   return { count, gone: open.filter((_, index) => !has[index]) };
 });

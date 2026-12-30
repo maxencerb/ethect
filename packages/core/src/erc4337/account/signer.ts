@@ -31,7 +31,7 @@ import type * as Address from "../../primitives/Address.ts";
 import type * as Hash from "../../primitives/Hash.ts";
 import * as Hex from "../../primitives/Hex.ts";
 import { blockNumber } from "../../rpc/namespaces/eth/client.ts";
-import { SignerError, type SignerRejected } from "../../signer/errors.ts";
+import { type SignerError, type SignerRejected, unknown } from "../../signer/errors.ts";
 import { irreplaceable } from "../../signer/irreplaceable.ts";
 import type { Reverted } from "../../signer/Estimate.ts";
 import { failed, holds } from "../../signer/local/signs.ts";
@@ -171,7 +171,7 @@ const asSigner = <A, E, R>(
 ): Effect.Effect<A, Exclude<E, UserOperationRefused | AbiError> | SignerError, R> =>
   Effect.mapError(effect, (error) => {
     if (Predicate.isTagged(error, "UserOperationRefused")) return asSignerError(error);
-    if (Predicate.isTagged(error, "AbiError")) return failed({ _tag: "Unknown" }, error.message);
+    if (Predicate.isTagged(error, "AbiError")) return unknown(error.message);
     return error as Exclude<E, UserOperationRefused | AbiError>;
   });
 
@@ -440,13 +440,9 @@ const make = Effect.fnUntraced(function* (
             ),
           )
         : statusOf(account, { lanes: seen, over, unknown, others }, handle).pipe(
+            asSigner,
+            Effect.mapError((error) => (error._tag === "SignerError" ? error : unanswered(error))),
             Effect.provideService(Bundler, bundler),
-            Effect.mapError((error) => {
-              if (error._tag === "SignerError") return error;
-              return error._tag === "AbiError"
-                ? failed({ _tag: "Unknown" }, error.message)
-                : unanswered(error);
-            }),
           ),
     signTransaction: () => Effect.fail(unsigned()),
   };

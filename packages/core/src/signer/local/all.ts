@@ -4,11 +4,7 @@ import type * as Address from "../../primitives/Address.ts";
 import { SignerError } from "../errors.ts";
 import { Authorizer, type Both, Digests, Sender, Signer } from "../service.ts";
 import { delegates } from "../undelegated.ts";
-
-/** What holds accounts: any of the services of a signer. */
-interface Holds {
-  readonly accounts: Effect.Effect<ReadonlyArray<Address.Address>, SignerError>;
-}
+import type { Holds } from "./sender.ts";
 
 /**
  * Several services of one kind as one. `ask` runs what is asked of an account on the service

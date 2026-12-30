@@ -7,7 +7,8 @@
  *                                  for a step of Tx.plan that was looked at there
  * capabilities asked as optional   Sender.capabilities: one the signer does not have is left out
  * every call is encoded            → AbiError: nothing was asked of the signer
- * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, maxGasPrice, maxFee, delegate, onSigned })
+ * Sender.submit({ calls, atomic, from, chainId, id, capabilities, fields, maxGasPrice, maxFee,
+ *                 delegate, onSigned })
  * with a `timeout`                 all of it within that: limited.ts
  *   a call would revert            → TxReverted, read with the errors of that call first, when
  *                                    the signer says which, then with those of the others.

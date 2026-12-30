@@ -43,13 +43,11 @@ import type * as Hash from "../../primitives/Hash.ts";
 import type * as Method from "../../rpc/Method.ts";
 import * as Wallet from "../../rpc/namespaces/Wallet.ts";
 import type * as Tx from "../../tx/Tx.ts";
-import { SignerError } from "../errors.ts";
+import { SignerError, unknown } from "../errors.ts";
 import type { Sender } from "../service.ts";
 import { failure } from "./failures.ts";
 import type { Link } from "./link.ts";
 import { KIND } from "./submit.ts";
-
-const unknown = (message: string) => new SignerError({ reason: { _tag: "Unknown" }, message });
 
 /** The wallet has no batch of that id. Nothing is said of the batch itself. */
 const unknownBatch = (id: string, why: string, cause?: RpcError) =>

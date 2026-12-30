@@ -320,8 +320,9 @@ const ofCalls = Effect.fnUntraced(function* (
  * its account (EIP-7702) has an authorization that only looks like one: `sign` puts the real one
  * in.
  *
- * With a `maxFee` or a `maxGasPrice`, in the options or piped around it, the cap of the bundler is lowered to
- * what fits. When it does not fit it fails with a `Signer.Error`, `FeeTooHigh` or `GasPriceTooHigh`.
+ * With a `maxFee` or a `maxGasPrice`, in the options or piped around it, the cap of the bundler is
+ * lowered to what fits. When it does not fit it fails with a `Signer.Error`, `FeeTooHigh` or
+ * `GasPriceTooHigh`.
  *
  * It fails with `UserOperation.Refused` for an operation the entry point would not run. When its
  * calls revert, it fails with `Tx.Reverted`, as `Tx.send` does, with the error the contract declares.

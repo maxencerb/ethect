@@ -57,7 +57,7 @@ export const read = (text: string, now: number): Result.Result<Pairing, WalletCo
   const expiry = Number.isSafeInteger(written) && written > 0 ? written : now + PROPOSAL_TTL;
   return expiry <= now
     ? invalid(
-        "This WalletConnect code is too old: show a new one in the app, and scan that. If a new one is too old as well, the clock of this device is wrong",
+        "This WalletConnect code is too old: show a new one in the app, and scan that. If a new one is too old as well, one of the two clocks is wrong: that of this device, or that of the app's",
       )
     : Result.succeed({ topic: topic.toLowerCase(), key, expiry });
 };
