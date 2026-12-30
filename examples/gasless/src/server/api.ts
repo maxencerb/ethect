@@ -50,7 +50,7 @@ const found = (known: Known | undefined, message: string) =>
   known ? Effect.succeed(known) : refuse(404, message);
 
 const code = Effect.map(HttpRouter.params, ({ code = "" }) => code);
-const NO_CODE = "No device shows this code. Look at it again: it has ten letters";
+const NO_CODE = "No device shows this code. Look at it again: it has 15 letters";
 
 /** Keeps the passkey of a device, before anybody sees the address that comes from it. */
 const add = Effect.gen(function* () {
