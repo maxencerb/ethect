@@ -19,9 +19,9 @@ export interface Definition {
   readonly name: string;
   /** `Transfer(address,address,uint256)` */
   readonly signature: string;
-  /** The hash of the signature: the first topic of its logs. */
-  readonly topic: Hash.Hash;
-  /** The fields stored in topics, in order. A log has one topic for each, after the first. */
+  /** The hash of the signature: the first topic of its logs. An anonymous event has none. */
+  readonly topic: Hash.Hash | undefined;
+  /** The fields stored in topics, in order. A log has one topic for each, after that hash. */
   readonly indexed: Part;
   /** The fields stored in the data of a log, in order. */
   readonly data: Part;
@@ -39,7 +39,7 @@ const isIndexed = (type: Type<any, any>): type is Indexed<any, any> =>
 const declared = (type: Type<any, any>): Type<any, any> => (isIndexed(type) && type.hashed) || type;
 
 /** The definition of the event `name`, from its fields as they are written. */
-export const define = (name: string, written: Written): Definition => {
+export const define = (name: string, written: Written, anonymous: boolean): Definition => {
   const { names, types, refused } = fieldsOf(written);
   const only = (indexed: boolean): Part => {
     const kept = names.filter((_, index) => isIndexed(types[index]!) === indexed);
@@ -50,7 +50,7 @@ export const define = (name: string, written: Written): Definition => {
     name,
     signature: known.text,
     get topic() {
-      return known.topic;
+      return anonymous ? undefined : known.topic;
     },
     indexed: only(true),
     data: only(false),
@@ -70,16 +70,20 @@ const inBlock = (log: Wire.Log): Ev.Log | undefined => {
     : { ...log, blockHash, blockNumber, transactionHash, logIndex, removed: log.removed ?? false };
 };
 
+/** How many topics the logs of an event have before those of its fields: the hash, or none. */
+const named = ({ topic }: Definition): number => (topic === undefined ? 0 : 1);
+
 /**
- * The fields of an event, from a log of it: the topics after the first hold
- * the indexed ones, one word each. None when the log is not one of it.
+ * The fields of an event, from a log of it: the topics after the hash of the
+ * signature hold the indexed ones, one word each. None when the log is not one of it.
  */
 const fieldsIn = (
-  { indexed, data, refused }: Definition,
+  definition: Definition,
   log: Wire.Log,
 ): { [name: string]: unknown } | undefined => {
+  const { indexed, data, refused } = definition;
   if (refused !== undefined) return undefined;
-  const words = wordsOf(log.topics, 1);
+  const words = wordsOf(log.topics, named(definition));
   if (words === undefined) return undefined;
   const topics = decodeParameters(indexed.types, words);
   if (Result.isFailure(topics)) return undefined;
@@ -104,6 +108,10 @@ const fieldsIn = (
  * that tells apart two events of one signature. It is given to the first of
  * them it decodes as, with the place of that event in `events`. A log that is
  * none of the events, or that is not in a block, is left out.
+ *
+ * No topic names an anonymous event: a log whose first topic is that of no
+ * event given is one when it has as many topics as the event has indexed
+ * fields, and decodes.
  */
 export const decode = <Place>(
   events: ReadonlyArray<readonly [place: Place, event: unknown]>,
@@ -111,7 +119,7 @@ export const decode = <Place>(
   emit: (place: Place, event: object) => void,
 ): void => {
   type Candidate = readonly [Place, new (value: object) => object, Definition];
-  const byTopic = new Map<string, Array<Candidate>>();
+  const byTopic = new Map<string | undefined, Array<Candidate>>();
   for (const [place, event] of events) {
     const definition = definitionOf(event);
     if (definition === undefined) continue;
@@ -119,15 +127,16 @@ export const decode = <Place>(
     candidates.push([place, event as Candidate[1], definition]);
     byTopic.set(definition.topic, candidates);
   }
+  const anonymous = byTopic.get(undefined) ?? [];
   for (const log of logs) {
     const topic = log.topics[0] ?? "";
     // what a node answered is in lowercase already; a log from elsewhere may be in either case
-    const candidates = byTopic.get(topic) ?? byTopic.get(topic.toLowerCase());
-    if (candidates === undefined) continue;
+    const candidates = byTopic.get(topic) ?? byTopic.get(topic.toLowerCase()) ?? anonymous;
+    if (candidates.length === 0) continue;
     const where = inBlock(log);
     if (where === undefined) continue;
     for (const [place, Event, definition] of candidates) {
-      if (definition.indexed.names.length !== log.topics.length - 1) continue;
+      if (definition.indexed.names.length + named(definition) !== log.topics.length) continue;
       const fields = fieldsIn(definition, log);
       if (fields === undefined) continue;
       // last, as it always came: it takes the place of a field named `log`

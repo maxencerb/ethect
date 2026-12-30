@@ -49,7 +49,8 @@ export const confirmations = (depth: number | "safe" | "finalized") =>
  * ```text
  * RPC   eth_sendRawTransactionSync(raw, within), in the place of eth_sendRawTransaction and of the
  *       first eth_getTransactionReceipt. Of several transactions, for the last one: the receipts of
- *       the others are asked for once it is mined
+ *       the others are asked for once it is mined. Then eth_getBlockByNumber: does the chain have
+ *       the block of each?
  * ```
  */
 export const sync = (within: Duration.Input = "5 seconds") => said({ sync: within });

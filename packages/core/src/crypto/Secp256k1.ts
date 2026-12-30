@@ -97,20 +97,29 @@ export const sign = (
     return { r, s, yParity: recovery === 1 ? 1 : 0 };
   });
 
+/** The public key that gave `signature` for `digest`: 65 bytes, uncompressed. */
+export const recoverPublicKey = (
+  digest: Hash.Hash,
+  signature: Signature,
+): Result.Result<Uint8Array, SignatureError | Hex.Error> =>
+  Result.flatMap(sized("a digest", digest, 32), (message) =>
+    Result.try({
+      try: () =>
+        new secp256k1.Signature(signature.r, signature.s, signature.yParity)
+          .recoverPublicKey(message)
+          .toBytes(false),
+      // the curve refuses an `r` or an `s` out of its range, and an `r` no point of it has
+      catch: () =>
+        new SignatureError({
+          reason: { _tag: "NoSigner" },
+          message: "No key gave this signature for this digest",
+        }),
+    }),
+  );
+
 /** The address whose key gave `signature` for `digest`. */
 export const recover = (
   digest: Hash.Hash,
   signature: Signature,
 ): Result.Result<Address.Address, SignatureError | Hex.Error> =>
-  Result.flatMap(sized("a digest", digest, 32), (message) =>
-    Result.try({
-      try: () =>
-        ofPublicKey(
-          new secp256k1.Signature(signature.r, signature.s, signature.yParity)
-            .recoverPublicKey(message)
-            .toBytes(false),
-        ),
-      // the curve refuses an `r` or an `s` out of its range, and an `r` no point of it has
-      catch: () => new SignatureError({ message: "No key gave this signature for this digest" }),
-    }),
-  );
+  Result.map(recoverPublicKey(digest, signature), ofPublicKey);

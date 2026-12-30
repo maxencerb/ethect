@@ -281,7 +281,8 @@ export interface CcipRead {
    * Only `https` is asked, but for a gateway on the program's own machine: `localhost`,
    * `127.0.0.1` or `[::1]`, once named here.
    *
-   * Of two layers that follow lookups, one over the other, a server is asked only when both allow it.
+   * They are those of the reads of the program. The lookups of names have the `hosts` of
+   * `Ens.layer`, also over this layer.
    */
   readonly hosts?: ReadonlyArray<string> | undefined;
 }
@@ -305,6 +306,8 @@ export interface Request {
   readonly weight?: bigint;
   /** Set for `Call.blockNumber` and its kind: lets a reader use the plain `eth_` method. */
   readonly state?: State;
+  /** `false`: who asks follows offchain lookups itself. `Call.ccipRead` below leaves them to it. */
+  readonly follow?: false;
 }
 
 /**

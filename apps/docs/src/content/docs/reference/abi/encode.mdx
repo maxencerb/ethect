@@ -69,6 +69,9 @@ const data = Abi.encode(Abi.uint8, 256).pipe(
 // succeeds with "Cannot encode uint8: 256 does not fit in uint8"
 ```
 
+To handle a number that is too large and nothing else, match on its
+[reason](/reference/abi/error/#reasons): `Effect.catchReason("AbiError", "OutOfRange", …)`.
+
 ## encodeResult
 
 `Abi.encodeResult(type, value)` is the same encoding as a `Result`, for code that is no effect: the id

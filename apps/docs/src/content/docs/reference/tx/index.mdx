@@ -41,7 +41,8 @@ const atOnce = Tx.send(calls);
 | [`Tx.wait(pending, options?)`](/reference/tx/wait/) | function | Waits for what was submitted to be in a block, as deep as asked. Fails if it reverted. |
 | [`Tx.speedUp(pending, options?)`](/reference/tx/speed-up/#txspeedup) | function | Sends what is not mined yet again, with more fees, at the same nonce. |
 | [`Tx.cancel(pending, options?)`](/reference/tx/speed-up/#txcancel) | function | Sends an empty transaction in the place of what is not mined yet. `Tx.wait` says which one was mined. |
-| [`Tx.receipt(hash, options?)`](/reference/tx/receipt/) | function | Where one transaction stands now, in one request: its receipt, or none when it is in no block. Waits for nothing. |
+| [`Tx.receipt(hash, options?)`](/reference/tx/receipt/) | function | Where one transaction stands now: its receipt, or none when it is in no block of the chain. Waits for nothing. |
+| [`Tx.preconfirmed(pending, options?)`](/reference/tx/preconfirmed/) | function | What a transaction did in a block that is still being built, on the chains that show it. For a screen. |
 | [`Tx.toJson(pending)`](/reference/tx/storing/#txtojson) | function | What a signer answered, as text: for local storage, a database, a [small cookie](/reference/tx/storing/#in-a-cookie). |
 | [`Tx.fromJson(text)`](/reference/tx/storing/#txfromjson) | function | The pending that a text holds, or none when nothing is stored. A text that cannot be read is a `Tx.Lost`. |
 | [`Tx.id(pending)`](/reference/tx/storing/#txid) | function | What to show of a pending, and to look it up by: a transaction hash, or the id the signer gave. |
@@ -53,6 +54,7 @@ const atOnce = Tx.send(calls);
 | [`Tx.delegate(delegate)`](/reference/tx/options/#delegate) | function | The account that sends takes the code of a contract in the same transaction (EIP-7702). It needs a key. |
 | [`Tx.value(wei)`](/reference/tx/options/#value) | function | The call of a payable function, with ether. Piped before the verb. |
 | [`Tx.simulate(calls, options?)`](/reference/tx/simulate/) | function | Runs the calls in order, each seeing the ones before it, from the account that would send them. Sends nothing. |
+| [`Tx.simulateBlocks(blocks, options?)`](/reference/tx/simulate-blocks/) | function | Runs calls in several blocks to come, each block after the one before it, at a time you name. Sends nothing. |
 | [`Tx.estimate(calls, options?)`](/reference/tx/estimate/) | function | What the calls cost to send. It works even when the account cannot pay. Sends nothing. |
 | [`Tx.prepare(calls, options?)`](/reference/tx/prepare/) | function | The whole transaction of a call, for somebody else to sign. Signs nothing, sends nothing. |
 | [`Tx.Prepared`](/reference/tx/prepare/#txprepared) | type | What it gives: a `Transaction.Unsigned` with its nonce, its chain and its gas. |
@@ -87,11 +89,15 @@ const atOnce = Tx.send(calls);
 | [`Tx.SubmitCallsOptions`](/reference/tx/submit/#parameters) | type | The same with `batch`: the options for calls. |
 | [`Tx.WaitOptions`](/reference/tx/wait/#parameters) | type | `confirmations`, `timeout`, and what a revert is read with: the `calls`, or their `errors`. |
 | [`Tx.ReceiptOptions`](/reference/tx/receipt/#parameters) | type | The `errors` a revert may be. |
+| [`Tx.Preconfirmed`](/reference/tx/preconfirmed/#txpreconfirmed) | type | What it gives: a status, the gas and the logs, with no block hash. It is no receipt. |
+| [`Tx.PreconfirmedOptions`](/reference/tx/preconfirmed/#parameters) | type | `every`: how often it asks. |
 | [`Tx.ReplaceOptions`](/reference/tx/speed-up/#txreplaceoptions) | type | The `limit` and the `fees` of `speedUp` and `cancel`. |
 | [`Tx.SendOptions`](/reference/tx/send/#parameters) | type | The options of the three, for `send`. |
 | [`Tx.SendOnceOptions`](/reference/tx/send-once/#parameters) | type | The same without `sync`, and with a `key` and `onSent`, for `sendOnce`. |
 | [`Tx.SimulateOptions`](/reference/tx/simulate/#parameters) | type | `from`, `block`, `stateOverride`, `blockOverride`, `authorizationList` and `method`. |
 | [`Tx.Simulation`](/reference/tx/simulate/#returns) | type | What simulated calls did: `results`, and `gas` when the node gave it. |
+| [`Tx.SimulatedBlock`](/reference/tx/simulate-blocks/#blocks) | type | A block to simulate: its `calls`, `blockOverride` and `stateOverride`. |
+| [`Tx.SimulateBlocksOptions`](/reference/tx/simulate-blocks/#parameters) | type | `from`, `block` and `authorizationList`. |
 | [`Tx.EstimateOptions`](/reference/tx/estimate/#parameters) | type | `from` and `fields`. |
 | [`Tx.Given`](/reference/tx/estimate/#optionsfrom-optional) | type | Options as they were given to `Tx.simulate`, `Tx.estimate` or `Tx.preview`: whether `from` is there says whether a signer is needed. |
 | [`Tx.Cost`](/reference/tx/estimate/#returns) | type | What calls cost: `fee` now, `maxFee` at most, and the `fields` that hold a send to it. |

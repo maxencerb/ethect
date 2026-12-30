@@ -97,7 +97,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 |                         | Reads and sends: `Call`, `Tx`, `Signer`, `Signature`, `Transaction`, `Delegation`, `Blob`, `Block`  |
 |                         | Keys and wallets: `Keystore`, `Wallets`, `Connection`, `Chain`                                      |
 |                         | The base: `Transport`, the errors, `Amount`, `Address`, `Hex`, `Hash`, `Quantity`                   |
-| `@ethect/core/chains`   | more than thirty chains, `mainnet` and `base` among them, with their public URLs and Multicall3     |
+| `@ethect/core/chains`   | more than seventy chains, `mainnet` and `base` among them, with their public URLs and Multicall3    |
 | `@ethect/core/coinbase` | `CoinbaseWallet`, `Popup`: the passkey wallet of Coinbase                                           |
 | `@ethect/core/ens`      | `Ens`: names                                                                                        |
 | `@ethect/core/mnemonic` | `Mnemonic`: seed phrases, and ten word lists, each an import of its own                             |
@@ -107,7 +107,7 @@ issued together in one multicall. `Effect.runPromise` runs it and gives a `Promi
 | `@ethect/core/safe`     | `Safe`: send from a Safe. `SafeQueue`: what waits for its owners. `SafeApp`: an app in Safe{Wallet} |
 | `@ethect/core/siwe`     | `Siwe`: Sign in with Ethereum, in a browser and on a server. `Recap`: what a sign-in grants         |
 | `@ethect/core/testing`  | `AnvilNode`, `MockProvider`, `TestWallet`, `TestSafe`, `TestCoinbase`, `TestSigner`, `TestBundler`, |
-|                         | `TestPaymaster`, `TestPasskey`                                                                      |
+|                         | `TestPaymaster`, `TestPasskey`, `TestEns`                                                           |
 
 ## Documentation
 

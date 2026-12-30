@@ -267,7 +267,8 @@ const run = Effect.fnUntraced(function* (options: Asked, input: Input, at: At) {
  *             wallet_getCapabilities, wallet_sendCalls, wallet_getCallsStatus
  *   the wait  what Tx.wait asks: eth_getTransactionReceipt, then at each head until it is in a
  *             block. With `Tx.sync`, the last one of a key goes with eth_sendRawTransactionSync,
- *             and its receipt is in the answer
+ *             and its receipt is in the answer. Then
+ *             eth_getBlockByNumber: does the chain have their blocks?
  * ```
  */
 export const send: <

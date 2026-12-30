@@ -25,7 +25,17 @@ import { TransportUnknownChain } from "../../transport/unknownChain.ts";
 import * as Revert from "../Revert.ts";
 
 export const abiError = once<typeof AbiError>(() =>
-  ofClass(AbiError, "AbiError", { message: Schema.String }),
+  ofClass(AbiError, "AbiError", {
+    reason: bare<AbiError["reason"]["_tag"]>([
+      "OutOfRange",
+      "InvalidValue",
+      "InvalidData",
+      "NoData",
+      "InvalidDefinition",
+      "NotFound",
+    ]),
+    message: Schema.String,
+  }),
 );
 
 export const evReplaced = once<typeof EvReplaced>(() =>

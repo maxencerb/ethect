@@ -366,6 +366,7 @@ as those of a function. The node runs it, and what it returns is the code of the
     <Request to="node" method="eth_estimateGas">the constructor runs here first: a revert stops before the signature</Request>
     <Request to="node" method="eth_sendRawTransaction">no `to`. `data` is `bytecode ‖ abi(token, cap)`</Request>
     <Request to="node" method="eth_getTransactionReceipt">`contractAddress` is what `Deploy.deployed` gives</Request>
+    <Request to="node" method="eth_getBlockByNumber">does the chain have its block?</Request>
   </Phase>
   <Phase when="the same through `Deploy.deterministic(salt)`">
     <Request to="node">the same requests. `to` is the factory, and `data` is `salt ‖ bytecode ‖ abi(token, cap)`</Request>

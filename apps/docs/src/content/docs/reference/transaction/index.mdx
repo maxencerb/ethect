@@ -85,7 +85,7 @@ The first byte says the type: `0x01` for `"eip2930"` to `0x04` for `"eip7702"`, 
 table. A `"legacy"` transaction has none, and starts with its list.
 
 Types that only one chain has, such as OP Stack deposits, are not read: they fail with
-`UnsupportedType`.
+`UnsupportedType`. [`Deposit.parse`](/reference/op-stack/deposit/#parse) reads those deposits.
 
 ## Failures
 

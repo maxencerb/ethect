@@ -35,7 +35,7 @@ A [`Safe.Status`](/reference/safe/#safestatus): `Confirming`, `Confirmed`, `Nonc
 
 ### Safe.Missing
 
-The queue does not have the transaction, and the Safe did not run it. Its answer was lost when it was
+The queue does not have the transaction, and the Safe did not run it. It never arrived when it was
 proposed, or an owner deleted it. It has the fields of a [`Safe.Progress`](/reference/safe/#safeprogress),
 and the `_tag` `"Missing"`.
 
@@ -140,6 +140,7 @@ count while it is `Confirming`.
     </Case>
     <Case when="an owner sent it at once">
       <Request to="node" method="eth_getTransactionReceipt">of that transaction. When it reverted, the logs say if the Safe ran it later</Request>
+      <Request to="node" method="eth_getBlockByNumber">does the chain have its block?</Request>
     </Case>
   </Phase>
   <Phase when="then, for the owners who did not sign">

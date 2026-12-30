@@ -224,8 +224,12 @@ describe("Tx.timeout, with a key", () => {
         node.mine();
         yield* TestClock.adjust("50 seconds");
         assert.strictEqual(lostOf(yield* Fiber.join(waiting)).receipts.length, 1);
-        silent.add("eth_getBlockByNumber");
+        // its block is there, and the node does not say how deep
+        silent.add("eth_blockNumber");
         assert.strictEqual(lostOf(yield* after(Tx.wait(pending, deep))).receipts.length, 1);
+        // it does not say that the chain has the block: that receipt may be of one that is being built
+        silent.add("eth_getBlockByNumber");
+        assert.strictEqual(lostOf(yield* after(Tx.wait(pending, deep))).receipts.length, 0);
       }),
     ),
   );

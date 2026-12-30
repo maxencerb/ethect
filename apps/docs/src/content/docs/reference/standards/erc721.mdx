@@ -63,6 +63,9 @@ The nine functions and the three events of the EIP, the `supportsInterface` of t
 [ERC-165](https://eips.ethereum.org/EIPS/eip-165) it requires, and its two optional
 extensions: metadata and enumeration.
 
+No later version adds a name to `Erc721`: in `Contract.extend(yours, Erc721)`, what you declare under
+any other name stays.
+
 ```solidity
 function balanceOf(address owner) view returns (uint256)
 function ownerOf(uint256 tokenId) view returns (address)

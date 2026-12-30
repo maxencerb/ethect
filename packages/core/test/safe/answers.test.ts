@@ -6,7 +6,7 @@ import { encodeAbiParameters } from "viem";
 import * as Message from "../../src/crypto/Message.ts";
 import { Address, Hash, type Tx } from "../../src/index.ts";
 import { make } from "../../src/safe/app/messages.ts";
-import { FAILURE, SUCCESS } from "../../src/safe/app/taken.ts";
+import { FAILURE, SUCCESS } from "../../src/safe/executions.ts";
 import { Contract } from "../../src/safe/contract.ts";
 import { hash as messageHash } from "../../src/safe/message.ts";
 import * as SafeApp from "../../src/safe/SafeApp.ts";

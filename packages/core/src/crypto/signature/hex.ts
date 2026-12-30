@@ -22,7 +22,15 @@ const SIGNATURE_REGEXP = /^0x([0-9a-fA-F]{64})([0-9a-fA-F]{64})([0-9a-fA-F]{2})?
 /** What `v` says of the parity: 0 and 1 are the parity itself, 27 and 28 are the parity plus 27. */
 const parities: Readonly<Record<string, 0 | 1>> = { "00": 0, "01": 1, "1b": 0, "1c": 1 };
 
-export const fail = (message: string) => Result.fail(new SignatureError({ message }));
+/** The failure of a signature: which of the reasons, and the words. */
+export const fail = (_tag: SignatureError["reason"]["_tag"], message: string) =>
+  Result.fail(new SignatureError({ reason: { _tag }, message }));
+
+/** What cannot be hashed, or is no digest, as the failure of a signature. One of a signature is as it is. */
+export const unsigned = (error: { readonly message: string }): SignatureError =>
+  error instanceof SignatureError
+    ? error
+    : new SignatureError({ reason: { _tag: "InvalidMessage" }, message: error.message });
 
 /**
  * The same signature with `s` in the lower half of the order, the only half a
@@ -43,13 +51,19 @@ export const inRange = (r: bigint, s: bigint): boolean =>
   [r, s].every((scalar) => scalar > 0n && scalar < Secp256k1.order);
 
 export const outOfRange = () =>
-  fail("The r and the s of a signature are above zero and below the order of the curve");
+  fail(
+    "InvalidSignature",
+    "The r and the s of a signature are above zero and below the order of the curve",
+  );
 
 /** Reads 64 or 65 bytes. `r` and `s` have to be in the curve's range. */
 const parse = (signature: unknown): Result.Result<Parsed, SignatureError> => {
   const [, r, s, v] = (Predicate.isString(signature) && SIGNATURE_REGEXP.exec(signature)) || [];
   if (r === undefined || s === undefined) {
-    return fail("Expected a signature: 65 bytes of 0x-prefixed hex, r ‖ s ‖ v, or 64 without v");
+    return fail(
+      "InvalidSignature",
+      "Expected a signature: 65 bytes of 0x-prefixed hex, r ‖ s ‖ v, or 64 without v",
+    );
   }
   const parsed = { r: BigInt(`0x${r}`), s: BigInt(`0x${s}`), v: v?.toLowerCase() };
   return inRange(parsed.r, parsed.s) ? Result.succeed(parsed) : outOfRange();
@@ -59,12 +73,16 @@ const parse = (signature: unknown): Result.Result<Parsed, SignatureError> => {
 const withParity = ({ r, s, v }: Parsed): Result.Result<Signature, SignatureError> => {
   if (v === undefined) {
     return fail(
+      "MissingParity",
       "A signature of 64 bytes is r and s, which two accounts can have signed: v says which. A compact one (EIP-2098) is read by Signature.fromCompact",
     );
   }
   const yParity = parities[v];
   return yParity === undefined
-    ? fail("Expected a signature of 65 bytes whose last one, v, is 0, 1, 27 or 28")
+    ? fail(
+        "InvalidSignature",
+        "Expected a signature of 65 bytes whose last one, v, is 0, 1, 27 or 28",
+      )
     : Result.succeed(canonical({ r, s, yParity }));
 };
 
@@ -94,7 +112,10 @@ export const toCompact = (signature: Signature): Hex.Hex => {
 export const fromCompact = (compact: unknown): Result.Result<Signature, SignatureError> => {
   const [, first, second] = (Predicate.isString(compact) && COMPACT_REGEXP.exec(compact)) || [];
   if (first === undefined || second === undefined) {
-    return fail("Expected a compact signature: 64 bytes of 0x-prefixed hex, as EIP-2098 writes it");
+    return fail(
+      "InvalidSignature",
+      "Expected a compact signature: 64 bytes of 0x-prefixed hex, as EIP-2098 writes it",
+    );
   }
   const r = BigInt(`0x${first}`);
   const packed = BigInt(`0x${second}`);
