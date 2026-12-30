@@ -53,8 +53,9 @@ const onProposal = Effect.fnUntraced(function* (proposal: Wallet.Proposal) {
 What the session would have if you approved with this offer now: `{ accounts, methods, events, expiresAt }`. Show it
 before the user says yes. Nothing is sent.
 
-It fails as [`approve`](#approve) would, with `Unsupported` or `Ended`. The app is not told yet: offer something else,
-or [`reject`](#reject), which tells it why.
+It checks the chains, accounts and methods. If they do not fit, it fails with `Unsupported`. Offer something else,
+or [`reject`](#reject), which tells the app why. A proposal that is over gives `Ended`.
+Only [`approve`](#approve) checks the app's key and writes the properties as JSON.
 
 ## approve
 
@@ -79,7 +80,7 @@ first, and sends through your node, never through the app's.
 | `Unsupported` | You have no chain in common, or the app requires a chain or a method you do not offer. The app is told, and the proposal is over. |
 | `Unsupported` | A property of the offer holds what JSON cannot write, such as a `bigint`. The app is told nothing: write it as text, and call `approve` again. |
 | `Ended` | The proposal was answered already, or its time is over. |
-| a `Relay.Error` | The app was not told. Nothing is kept, and `approve` can be called again. |
+| a `Relay.Error` | Call `approve` again. With `Unconfirmed`, the app may have heard the first yes. The wallet takes that session back. |
 
 Once called, `approve` finishes even if the screen that called it closes. If the whole wallet closes before the app was
 told, the next start tells it: the user is not asked again.
