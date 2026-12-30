@@ -189,12 +189,15 @@ const chainsIn = (name: string, namespace: unknown): ReadonlyArray<unknown> => {
   return NAME.exec(name)?.[2] === undefined ? chains : [name, ...chains];
 };
 
+/** The events that change a session: an app asks for them, and a wallet tells them. */
+export const EVENTS: ReadonlyArray<string> = ["chainChanged", "accountsChanged"];
+
 /**
  * The longest name of an event that is read, and how many are: a wallet approves them all, and
  * keeps them.
  */
 const LONGEST = 100;
-const EVENTS = 50;
+const MOST = 50;
 
 const isEvent = (name: string) => name.trim() !== "" && name.length <= LONGEST;
 
@@ -209,7 +212,7 @@ const scopeOf = (namespaces: unknown): Scope => {
   return {
     chains: [...new Set(chains)],
     methods: all("methods"),
-    events: all("events").filter(isEvent).slice(0, EVENTS),
+    events: all("events").filter(isEvent).slice(0, MOST),
   };
 };
 
@@ -310,7 +313,7 @@ export const agreed = (
     methods: anything
       ? [...new Set(has.methods)]
       : methods.filter((name) => has.methods.includes(name)),
-    events: anything ? ["chainChanged", "accountsChanged"] : events,
+    events: anything ? EVENTS : events,
   });
 };
 
