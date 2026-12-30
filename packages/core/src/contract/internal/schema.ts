@@ -31,8 +31,9 @@ import * as Tx from "../../tx/schemas.ts";
 import type * as Err from "../Err.ts";
 import * as Revert from "../Revert.ts";
 import { definitionOf } from "./error.ts";
+import { fieldSchema } from "./fieldSchema.ts";
 import * as Known from "./known.ts";
-import { written } from "./written.ts";
+
 import type { Reverted } from "../../tx/Tx.ts";
 
 /**
@@ -106,7 +107,7 @@ const build = (error: Function): Schema.Top => {
   if (definition !== undefined) {
     const { names, types } = definition.fields;
     const fields = Object.fromEntries(
-      names.flatMap((name, index) => (name === "_tag" ? [] : [[name, written(types[index]!)]])),
+      names.flatMap((name, index) => (name === "_tag" ? [] : [[name, fieldSchema(types[index]!)]])),
     );
     return ofClass(error as Tagged, definition.name, fields);
   }
