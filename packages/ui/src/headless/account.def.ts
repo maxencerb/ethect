@@ -1,17 +1,15 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { balanceArgs, GetBalance } from "../balances.ts";
-import { capabilitiesArgs, GetCapabilities } from "../capabilities.ts";
-import { State } from "../data.ts";
-import { type Look, look, type Placed, placed } from "../props.ts";
+import { balanceArgs, GetBalance } from "../internal/balances.ts";
+import { capabilitiesArgs, GetCapabilities } from "../internal/capabilities.ts";
+import { State } from "../internal/data.ts";
+import { type Inside, inside } from "../internal/props.ts";
+import { inButton } from "../internal/panels.ts";
 
 /** What `WalletAccount` is given. All of it can be left out. */
-export interface WalletAccountProps extends Look, Placed {}
-export const WalletAccountProps: Schema.Codec<WalletAccountProps> = Schema.Struct({
-  ...look,
-  ...placed,
-});
+export interface WalletAccountProps extends Inside {}
+export const WalletAccountProps: Schema.Codec<WalletAccountProps> = Schema.Struct(inside);
 
 /** What `WalletAccount` reports. */
 export const WalletAccountEvents = UiSchema.TaggedEnum({
@@ -21,9 +19,9 @@ export const WalletAccountEvents = UiSchema.TaggedEnum({
   RequestedNetworks: {},
   /** There is no account any more: they disconnected, here or in the wallet. */
   Disconnected: {},
-  /** The person asks to close it: `canClose` draws the button. */
+  /** The person asks to close it: a press on `close`. */
   RequestedClose: {},
-  /** The person asks for what was there before it: `canGoBack` draws the arrow. */
+  /** The person asks for what was there before it: a press on `back`. */
   RequestedBack: {},
 });
 export type WalletAccountEvents = typeof WalletAccountEvents.Type;
@@ -39,8 +37,9 @@ export const WalletAccountMessage = UiSchema.TaggedEnum({
   ClickedNetwork: {},
   ClickedSwitchWallet: {},
   ClickedDisconnect: {},
-  ClickedClose: {},
+  /** The arrow, to what was there before the panel. */
   ClickedBack: {},
+  ClickedClose: {},
 });
 export type WalletAccountMessage = typeof WalletAccountMessage.Type;
 
@@ -60,6 +59,7 @@ export const WalletAccountDef = Html.component({
   model: WalletAccountModel,
   message: WalletAccountMessage,
   events: WalletAccountEvents,
+  reads: inButton,
   queries: {
     // what is of another account, or of another network, is not shown while this one's is read
     balance: {

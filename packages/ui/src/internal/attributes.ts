@@ -1,7 +1,7 @@
 /** What `<ethect-wallet>` says of its button: its attributes, and the language of the page around it. */
 import { Exit, Schema, Struct } from "effect";
 import type { ElementOptions } from "../WalletUi.ts";
-import { WalletButtonProps } from "./button/def.ts";
+import { WalletButtonProps } from "./button/view.ts";
 import { around } from "./reach.ts";
 import { en } from "./text/en.ts";
 import type { Language } from "./text/language.ts";

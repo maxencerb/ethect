@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 /** What a program asks of the page: the connection, and the panels of its buttons. */
 import { afterEach, assert, describe, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
+import { Effect, Exit, Fiber, Layer, Queue, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Connection, type Signer, Wallets } from "@ethect/core";
+import { Connection, Wallets } from "@ethect/core";
 import * as WalletUi from "../src/WalletUi.ts";
-import { alice, page, place, showing, state, turn, wallet } from "./app.ts";
+import { alice, page, place, showing, state, told, turn, waiting, wallet } from "./app.ts";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -17,22 +17,7 @@ const pick = (id: string) =>
     turn,
   );
 
-/** A program that waits for the connection. */
-const waiting = Effect.gen(function* () {
-  const fiber = yield* Effect.forkScoped(WalletUi.connect);
-  yield* turn;
-  return fiber;
-});
-
-/** What a program that waited was told: nothing yet, a wallet, or a refusal. */
-const told = (fiber: Fiber.Fiber<Connection.Connected, Signer.Rejected>) => {
-  const exit = fiber.pollUnsafe();
-  if (exit === undefined) return "waits";
-  if (Exit.isSuccess(exit)) return exit.value.wallet;
-  return Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : Cause.squash(exit.cause);
-};
-const isRefusal = (what: unknown) =>
-  assert.strictEqual((what as Signer.Rejected)._tag, "SignerRejected");
+const isRefusal = (what: string) => assert.strictEqual(what, "SignerRejected");
 
 describe("WalletUi.connect", () => {
   it.effect("is the connection there is, and opens nothing", () => {
@@ -367,17 +352,22 @@ describe("WalletUi.open", () => {
         document.body.append(element);
         return element;
       };
-      const [seen, closed, inert] = [section(), section(), section()];
+      const [seen, closed, faded, inert] = [section(), section(), section(), section()];
       closed.style.display = "none";
+      faded.style.opacity = "0";
       inert.setAttribute("inert", "");
       const first = yield* place("Button", seen);
       const second = yield* place("Button", seen);
-      const others = [yield* place("Button", closed), yield* place("Button", inert)];
+      const others = [
+        yield* place("Button", closed),
+        yield* place("Button", faded),
+        yield* place("Button", inert),
+      ];
       yield* WalletUi.open("wallets");
       yield* turn;
       assert.deepStrictEqual(
         [first, second, ...others].map(({ panel }) => panel),
-        [null, "wallets", null, null],
+        [null, "wallets", null, null, null],
       );
       // one that is open is the one, whichever is last
       yield* second.close;
@@ -404,6 +394,25 @@ describe("WalletUi.open", () => {
       yield* WalletUi.open("wallets");
       yield* turn;
       assert.deepStrictEqual([inside.panel, behind.panel], [null, "wallets"]);
+    }).pipe(page({ wallets: [] })),
+  );
+
+  it.effect("opens the button of the dialog that has the focus, when two are open", () =>
+    Effect.gen(function* () {
+      const dialog = () => {
+        const element = document.createElement("div");
+        element.setAttribute("aria-modal", "true");
+        element.tabIndex = -1;
+        document.body.append(element);
+        return element;
+      };
+      const [front, back] = [dialog(), dialog()];
+      const inFront = yield* place("Button", front);
+      const inBack = yield* place("Button", back);
+      front.focus();
+      yield* WalletUi.open("wallets");
+      yield* turn;
+      assert.deepStrictEqual([inFront.panel, inBack.panel], ["wallets", null]);
     }).pipe(page({ wallets: [] })),
   );
 
@@ -504,6 +513,18 @@ describe("a button that draws later than it is told", () => {
     }).pipe(page({ wallets: [] })),
   );
 
+  it.effect("keeps the list that was opened before a program asked for it", () =>
+    Effect.gen(function* () {
+      const button = yield* slow;
+      yield* WalletUi.open("wallets");
+      const program = yield* waiting;
+      yield* button.says("wallets");
+      yield* Fiber.interrupt(program);
+      yield* turn;
+      assert.notInclude(button.told, "Close");
+    }).pipe(page({ wallets: [] })),
+  );
+
   it.effect("and goes from the page before that: the list opens elsewhere", () =>
     Effect.gen(function* () {
       const scope = yield* Scope.make();
@@ -599,7 +620,7 @@ describe("a server", () => {
         Effect.sync(() => Reflect.deleteProperty(globalThis, "document")),
         () => Effect.sync(() => Object.assign(globalThis, { document: page_ })),
       );
-      isRefusal(yield* Effect.flip(WalletUi.connect));
+      isRefusal((yield* Effect.flip(WalletUi.connect))._tag);
       yield* WalletUi.open("wallets");
       yield* Effect.scoped(Layer.build(WalletUi.element()));
     }).pipe(page({ wallets: Wallets.of([]) }));

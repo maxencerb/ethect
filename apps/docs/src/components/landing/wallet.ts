@@ -1,26 +1,37 @@
 import { Effect, Layer } from "effect";
 import { HtmlServer } from "effect/ui/html";
 import { Connection, Transport, Wallets } from "@ethect/core";
-import { WalletButton, WalletList, type WalletListProps, WalletUi } from "@ethect/ui";
+import { Headless, WalletButton, WalletUi } from "@ethect/ui";
 import { metaMask, rabby, rainbow, zerion } from "@ethect/walletconnect/apps";
+// the sources of the drawn list: a program has no way to say which wallets were found
+import { Step, WalletListDef } from "../../../../../packages/ui/src/headless/list.def.ts";
+import { walletListParts } from "../../../../../packages/ui/src/headless/list.parts.ts";
+import { anyDevice } from "../../../../../packages/ui/src/internal/data.ts";
+import { walletListOver } from "../../../../../packages/ui/src/internal/list/view.ts";
 
-// The server knows no browser wallets. Give the list the same message it gets after discovery.
+// The server knows no browser wallets. This list starts with those that a browser would have found.
 const wallets = [metaMask, rabby, rainbow, zerion].map(({ id, name, icon }) => ({
   id,
   name,
   icon,
 }));
-const PreviewList = {
-  ...WalletList,
-  init(props: WalletListProps) {
-    const { model } = WalletList.init(props);
-    return WalletList.update(
-      model,
-      { _tag: "ChangedState", state: { ...model.state, wallets } },
-      props,
-    );
-  },
-};
+const Found = WalletListDef.make({
+  init: () => ({
+    state: { ...Headless.start(), wallets },
+    device: anyDevice,
+    step: Step.Wallets(),
+    from: "Wallets",
+    isBack: false,
+    search: "",
+    order: wallets.map(({ id }) => id),
+    pressed: null,
+    isLong: false,
+    isCopied: false,
+  }),
+  update: ($) => $.model,
+  parts: walletListParts,
+});
+const PreviewList = walletListOver(Found);
 
 // No providers or nodes are needed to draw the disconnected state.
 const Page = WalletUi.layer().pipe(

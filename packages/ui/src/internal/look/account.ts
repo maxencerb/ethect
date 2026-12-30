@@ -1,10 +1,6 @@
 import type { Address, Wallets } from "@ethect/core";
-import type { Html } from "effect/ui/html";
 import type { Profile, State } from "../data.ts";
 import { heldOf } from "../reading.ts";
-import { addressOf } from "./icons.ts";
-import { landscape } from "./landscape.ts";
-import { Picture } from "./picture.ts";
 import { walletOf } from "./wallets.ts";
 
 /** The account that is shown, and all that is known of it. */
@@ -45,11 +41,3 @@ export const readOf = (state: State): Account | undefined => {
   const account = accountOf(state);
   return state.networks.some(({ id }) => id === account?.chainId) ? account : undefined;
 };
-
-/** View: the picture of an account, or its landscape. The owner of a name says where its picture is. */
-export const Avatar = <M>(h: Html.H<M>, { address, profile }: Account) =>
-  Picture(h, {
-    src: profile?.picture,
-    instead: addressOf(landscape(address)),
-    referrerpolicy: "no-referrer",
-  }).class("ethect-avatar");

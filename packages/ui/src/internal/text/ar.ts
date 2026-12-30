@@ -1,7 +1,7 @@
 import type { Language } from "./language.ts";
 
 /** Arabic, which is written from right to left. */
-export const ar: Language = {
+export const ar: Required<Language> = {
   locale: "ar",
 
   "button.connect": "ربط محفظة",

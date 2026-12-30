@@ -49,7 +49,14 @@ const build = async (mode: Mode): Promise<ReadonlyMap<string, string>> => {
       reportCompressedSize: false,
       modulePreload: false,
       rolldownOptions: {
-        input: { tag: "tag.ts", react: "react.tsx", hydrate: "hydrate.ts", form: "form.ts" },
+        input: {
+          tag: "tag.ts",
+          react: "react.tsx",
+          hydrate: "hydrate.ts",
+          form: "form.ts",
+          own: "own.ts",
+          "own-react": "own-react.tsx",
+        },
         output: { entryFileNames: "[name].js", assetFileNames: "[name][extname]" },
       },
     },
@@ -67,10 +74,13 @@ const build = async (mode: Mode): Promise<ReadonlyMap<string, string>> => {
 const files: Partial<Record<Mode, ReturnType<typeof build>>> = {};
 let browser: Promise<Browser> | undefined;
 
+/** The apps that bring the styles of their button. */
+const STYLED = { hydrate: "hydrate.css", form: "hydrate.css", own: "own.css" };
+
 /** What a page is made of. */
 export interface Html {
   /** The script of the app, one of `pages/`. */
-  readonly app?: "tag" | "react" | "hydrate" | "form";
+  readonly app?: "tag" | "react" | "hydrate" | "form" | "own" | "own-react";
   readonly head?: string;
   readonly body?: string;
   readonly lang?: string;
@@ -88,7 +98,7 @@ const write = ({
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Orchard</title>
-    ${app === "hydrate" || app === "form" ? '<link rel="stylesheet" href="/hydrate.css">' : ""}
+    ${app in STYLED ? `<link rel="stylesheet" href="/${STYLED[app as keyof typeof STYLED]}">` : ""}
     ${head}
     <script type="module" src="/${app}.js"></script>
   </head>

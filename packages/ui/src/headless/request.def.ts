@@ -1,12 +1,12 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Device, State } from "../data.ts";
-import { type Look, look } from "../props.ts";
+import { Device, State } from "../internal/data.ts";
+import { type Speaks, speaks } from "../internal/props.ts";
 
 /** What `WalletRequest` is given. All of it can be left out. */
-export interface WalletRequestProps extends Look {}
-export const WalletRequestProps: Schema.Codec<WalletRequestProps> = Schema.Struct(look);
+export interface WalletRequestProps extends Speaks {}
+export const WalletRequestProps: Schema.Codec<WalletRequestProps> = Schema.Struct(speaks);
 
 /** What `WalletRequest` reports. */
 export const WalletRequestEvents = UiSchema.TaggedEnum({
@@ -24,10 +24,8 @@ export const WalletRequestMessage = UiSchema.TaggedEnum({
   PassedAtOnce: { id: Schema.Number },
   /** It was asked some seconds ago: the hint comes. */
   PassedLong: { id: Schema.Number },
-  /** The link that opens the app of the wallet was followed. */
-  FollowedLink: {},
-  /** The window that the browser refused: this click opens it. */
-  ClickedOpenWindow: {},
+  /** The window that the browser refused, or the app of the wallet: this press opens it. */
+  ClickedOpenWallet: {},
   ClickedClose: {},
 });
 export type WalletRequestMessage = typeof WalletRequestMessage.Type;
