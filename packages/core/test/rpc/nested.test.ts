@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { Transport } from "../../src/index.ts";
-import { Debug } from "../../src/rpc.ts";
+import { CallFrame, Debug, Method } from "../../src/rpc.ts";
 
 const call = {
   type: "CALL",
@@ -49,6 +49,54 @@ describe("an answer that nests", () => {
         error.message,
         "Invalid result for debug_traceTransaction: It nests deeper than can be read",
       );
+    }),
+  );
+
+  it.effect("is refused with a CodecError: something else where the calls of the EVM end", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(trace.pipe(answering(nested(1025, [7]))));
+      assert(error._tag === "CodecError");
+      assert.include(error.message, "Invalid result for debug_traceTransaction: ");
+    }),
+  );
+
+  it.effect("is refused with a CodecError by a method of your own", () =>
+    Effect.gen(function* () {
+      interface Node {
+        readonly calls: ReadonlyArray<Node>;
+      }
+      const node: Schema.Codec<Node> = Schema.Struct({
+        calls: Schema.Array(Schema.suspend((): Schema.Codec<Node> => node)),
+      });
+      const own = Method.make()("own_tree", [], node);
+      assert.lengthOf((yield* own().pipe(answering(nested(3, [])))).calls, 1);
+      const error = yield* Effect.flip(own().pipe(answering(nested(100_000, []))));
+      assert(error._tag === "CodecError");
+      assert.strictEqual(
+        error.message,
+        "Invalid result for own_tree: It nests deeper than can be read",
+      );
+    }),
+  );
+
+  it.effect("a call that made calls is read as it is, and written back", () =>
+    Effect.gen(function* () {
+      const wire = {
+        ...call,
+        calls: [
+          { ...call, calls: [] },
+          { ...call, gas: "0x2" },
+        ],
+      };
+      const frame = yield* Schema.decodeUnknownEffect(CallFrame.schema)(wire);
+      assert.deepStrictEqual(
+        frame.calls?.map(({ gas, calls }) => [gas, calls]),
+        [
+          [1n, []],
+          [2n, undefined],
+        ],
+      );
+      assert.deepStrictEqual(yield* Schema.encodeEffect(CallFrame.schema)(frame), wire);
     }),
   );
 });

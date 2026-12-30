@@ -120,11 +120,10 @@ export const node: Readonly<Record<string, Job>> = {
   logs: {
     title: "read and decode 5,000 transfers",
     contenders: {
-      ethect: () => ethect.runPromise(Ev.logs(Erc20.Transfer, { address: USDC, ...range })),
-      viem: () => viem.provider.getLogs({ address: USDC, event: transfer, ...range }),
+      ethect: () => ethect.runPromise(Ev.logs(Erc20.Transfer, range)),
+      viem: () => viem.provider.getLogs({ event: transfer, ...range }),
       ethers: async () => {
         const logs = await ethers.provider.getLogs({
-          address: USDC,
           topics: [transfers.getEvent("Transfer")!.topicHash],
           ...range,
         });

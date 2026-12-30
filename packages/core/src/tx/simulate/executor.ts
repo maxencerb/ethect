@@ -14,7 +14,6 @@ import { ask } from "../../internal/ask.ts";
 import { runtime } from "../../internal/bytecode/Executor.ts";
 import { refused } from "../../internal/unserved.ts";
 import type * as Address from "../../primitives/Address.ts";
-import * as Hex from "../../primitives/Hex.ts";
 import { call } from "../../rpc/namespaces/eth/execution.ts";
 import type * as StateOverride from "../../rpc/shapes/execution/StateOverride.ts";
 import type { Error, Transport } from "../../transport/service.ts";
@@ -60,7 +59,6 @@ export const run: (simulated: Simulated) => Effect.Effect<Answer, NotServed | Er
     const answer = yield* ask(
       call(request, block, withExecutor(from, stateOverride), blockOverride),
     ).pipe(
-      Hex.withCheck("strict"),
       Effect.catchIf(refused, (error) =>
         Effect.fail(
           new NotServed({

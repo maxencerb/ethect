@@ -75,6 +75,9 @@ export const supportsInterface = Fn.view<[id: _]>()("supportsInterface", {
   outputs: Abi.bool,
 });
 
+/** ERC-165: `text(bytes32,string)`, which a resolver of ENSv1 that keeps text records has. */
+export const TEXT_BY_NODE = "0x59d1d43c";
+
 /** Several calls of a resolver in one. Asked with none, it says whether the resolver has it. */
 export const multicall = Fn.view<[calls: _]>()("multicall", {
   inputs: [Abi.array(Abi.bytes)],
