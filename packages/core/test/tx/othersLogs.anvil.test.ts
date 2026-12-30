@@ -282,7 +282,7 @@ anvil("A wallet whose account is a contract, and more than one bundler", (it) =>
       assert.strictEqual(asked, 1);
       return error;
     });
-    return { from, nonce, first, again, looks, clock, told };
+    return { me, from, nonce, first, again, looks, clock, told };
   });
 
   it.effect("one that bundles anew: the payment is in its next transaction", () =>
@@ -309,6 +309,25 @@ anvil("A wallet whose account is a contract, and more than one bundler", (it) =>
       const { message, reason } = yield* told;
       assert.deepStrictEqual(reason, { _tag: "UnknownBatch" });
       assert.include(message, "look in the wallet before you sign again");
+    }).pipe(Effect.provide([Layer.provideMerge(Mine(0), Manual), Kept])),
+  );
+
+  it.effect("nor did a batch in that transaction, whatever its wallet says of it", () =>
+    Effect.gen(function* () {
+      const { again, first, me, told } = yield* paying;
+      yield* again({ from: bob });
+      yield* mine();
+      const whole = yield* mined(first);
+      yield* told;
+      for (const status of [500, 200]) {
+        const waiting = Tx.wait(batchOf(me)).pipe(Effect.provide(walletOf(me, whole, status)));
+        const error = yield* Effect.flip(waiting);
+        assert.instanceOf(error, Tx.Lost, `${status}: ${error.message}`);
+        assert.isFalse(Tx.isOutcome(error));
+        assert.deepStrictEqual(error.reason, { _tag: "UnknownBatch" });
+        assert.include(error.message, `${first} of its bundler reverted before it ran any call`);
+        assert.deepStrictEqual(error.receipts, [whole]);
+      }
     }).pipe(Effect.provide([Layer.provideMerge(Mine(0), Manual), Kept])),
   );
 });

@@ -268,6 +268,7 @@ the wallet forgot its batch, or when another one is connected.
 | it reverted, from a [Safe that another account pays for](#from-a-safe-that-another-account-pays-for) | stays: the next call asks the Safe first |
 | a receipt | stays: the same call gives the same receipt |
 | a list of calls, where one was made and one reverted | stays |
+| refused here, while another server sends the same signed bytes | stays: the next call waits for them |
 | `Tx.Lost`, `Tx.Partial`, interrupted later, or the program crashed | stays |
 
 **A signer of your own is asked from the moment it is called.** When it asks one of these first, and pays in
@@ -456,10 +457,12 @@ silent for ten seconds, fails nothing: the log has a warning, and the receipt is
     <Request to="node">only then, `eth_sendRawTransaction`</Request>
   </Phase>
   <Phase when="what was signed is under the key">
-    <Request to="node">`eth_getTransactionByHash`. When the node has it not, `eth_sendRawTransaction` with the same bytes</Request>
+    <Request to="node">`eth_getTransactionByHash`. The node has it: nothing more</Request>
+    <Request to="program">else `swap` puts the id of this run beside it: the one that signed it may still be sending it, and no longer frees the key when it is refused</Request>
+    <Request to="node">`eth_sendRawTransaction`, with the same bytes</Request>
   </Phase>
   <Phase when="the operation of a smart account is under the key, and the bundler does not know it">
-    <Request to="other" label="the bundler" method="eth_sendUserOperation">the same bytes, at the first look of a program that did not send it, and each time it was unknown for two minutes. Refused: `Tx.Lost`, and the key stays</Request>
+    <Request to="other" label="the bundler" method="eth_sendUserOperation">after the same `swap`, the same bytes, at the first look of a program that did not send it, and each time it was unknown for two minutes. Refused: `Tx.Lost`, and the key stays</Request>
   </Phase>
   <Phase when="then, each time">
     <Request to="program">`onSent`, with what was sent</Request>

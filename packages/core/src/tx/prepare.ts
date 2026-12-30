@@ -53,9 +53,9 @@ const unnumbered = (index: number) =>
   });
 
 /**
- * Gives the whole transaction of a call, for somebody else to sign: a cold wallet, or a service
- * that holds the key. The nonce, the chain, the gas and the fees are in it. A list gives one for each
- * call, with nonces in a row. Nothing is signed, and nothing is sent.
+ * Gives the whole transaction of a call, for somebody else to sign: a cold wallet that is offline, or
+ * a service that holds the key. The nonce, the chain, the gas and the fees are in it. A list gives one
+ * for each call, with nonces in a row. Nothing is signed, and nothing is sent.
  *
  * The nonce is the next one of the account at this moment, and nobody holds it. Whatever the account
  * sends before this one is signed and sent takes it: this one can then never be mined, and is prepared

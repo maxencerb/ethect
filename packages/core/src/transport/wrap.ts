@@ -22,10 +22,17 @@ import type { Needs, Provides, Request, Self, Wrap } from "./Transport.ts";
 export type { Self, Wrap } from "./Transport.ts";
 
 /**
- * Wrap: around the requests of a transport: a function of a chain that gives the chain with its
- * transport wrapped. It pipes after a transport: `base.pipe(Transport.http(url), logged)`.
+ * Wrap: a rule of your own around the requests of a transport: a limit of requests a second, a log of
+ * which node answered, a cache. It pipes after a transport, `base.pipe(Transport.http(url), logged)`,
+ * and gives the chain with its transport wrapped.
  *
  * ```ts
+ * // Which node answered: `flow(Transport.http(url), logged)` is a member of a `Transport.fallback`.
+ * const logged = Transport.wrap({
+ *   request: (request, next, { transport }) =>
+ *     next(request).pipe(Effect.tap(() => Effect.log(`${transport} answered ${request.method}`))),
+ * });
+ *
  * // At most 8 requests at a time to each node.
  * const limited = Transport.wrap({
  *   init: () => Semaphore.make(8),

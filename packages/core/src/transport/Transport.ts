@@ -246,7 +246,7 @@ export interface Request {
 export interface Member {
   /** Its place in the list. */
   readonly index: number;
-  /** Where it goes: the host of its URL, or `<redacted>` for a secret one. */
+  /** Where it goes: the host of its URL, or `<redacted:RPC_URL>` for one that this variable says. */
   readonly name: string;
   /** Sends a request to this member alone. */
   readonly request: (request: Request) => Effect.Effect<unknown, Error>;
@@ -278,8 +278,8 @@ export interface Self<Model> {
   /** The chain the transport is for. */
   readonly chain: Chain.Chain;
   /**
-   * Where the transport goes, and never its URL: the host of the URL, `<redacted>` for a
-   * secret one, `ipc`, `eip1193`, `custom` for a transport you wrote, and
+   * Where the transport goes, and never its URL: the host of the URL, `<redacted:RPC_URL>` for a
+   * secret one that this variable says, `ipc`, `eip1193`, `custom` for a transport you wrote, and
    * `fallback(a.example, b.example)` for a merged one.
    */
   readonly transport: string;

@@ -123,7 +123,7 @@ const ofHashes = (
   return Effect.flatMap(follow(transactions, confirmations), (found) => {
     // The transaction of a bundler or a relayer: the calls may be in another one.
     const lost = isOthers(found, from)
-      ? (goneOf(hashes, found)?.lost ?? unrun(found.receipts))
+      ? (goneOf(hashes, found)?.lost ?? unrun(found.receipts, from))
       : undefined;
     const ended = lost === undefined ? found : { ...found, lost };
     // of calls run as one, what the account gave says which reverted
@@ -330,7 +330,7 @@ const bySigner = Effect.fnUntraced(function* (
       }),
     );
     const gone = goneOf(hashes, ended);
-    if (gone === undefined) return yield* settledAs(status, ended, source, handle.from);
+    if (gone === undefined) return yield* settledAs(status, ended, source, handle);
     mined = gone.lost.receipts;
     status = yield* atHeads({}, gone);
   }
@@ -345,9 +345,9 @@ const bySigner = Effect.fnUntraced(function* (
 }, Effect.scoped);
 
 /** A bundle that reverted before it ran anything. Whoever signed again on it could pay twice. */
-const unrun = (places: Ended["receipts"]): TxLost | undefined => {
+const unrun = (places: Ended["receipts"], from: Address.Address): TxLost | undefined => {
   const receipts = places.flatMap((receipt) => receipt ?? []);
-  const found = receipts.find(isUnrun);
+  const found = receipts.find((receipt) => isUnrun(receipt, from));
   if (found === undefined) return undefined;
   const message = `the transaction ${found.transactionHash} of its bundler reverted before it ran any call, and another one may have run them`;
   const cause = new SignerError({ reason: { _tag: "Unknown" }, message });
@@ -371,7 +371,7 @@ const settledAs = Effect.fnUntraced(function* (
   status: Exclude<Settled, { readonly _tag: "Dropped" }>,
   ended: Ended,
   source: Source,
-  from: Address.Address,
+  { from, kind }: Handle,
 ) {
   // The logs of others in the same transaction are not those of these calls.
   const { logs } = status;
@@ -383,13 +383,16 @@ const settledAs = Effect.fnUntraced(function* (
         : { receipt: { ...receipt, logs: receipt.logs.slice(logs.from, logs.to) } }),
   );
   const found = own.map((one) => one?.receipt);
+  const why = own.find((one) => one?.why !== undefined)?.why;
+  // A wallet knows no more than the chain of a bundle that reverted as a whole. A Safe says it once it
+  // has looked at what it ran.
+  const lost = kind === "eip5792" && why === undefined ? unrun(found, from) : undefined;
+  if (lost !== undefined) return yield* lost;
   // Its transactions are not one per call: which call reverted is the signer's to say, or that of
   // the account that ran them. What a wallet does not say, the chain may.
   const said: Known = status._tag === "Reverted" ? status : {};
   const { call, data, undone }: Known =
-    said.call === undefined && said.data === undefined
-      ? { ...said, ...own.find((one) => one?.why !== undefined)?.why }
-      : said;
+    said.call === undefined && said.data === undefined ? { ...said, ...why } : said;
   // A signer that says what it reverted with is believed, and nothing is run again.
   const receipts =
     data === undefined
@@ -449,7 +452,7 @@ const ofNamed = Effect.fnUntraced(function* (
       if (isOthers(ended, handle.from)) return yield* signer;
       const gone = goneOf(hashes, ended);
       if (gone === undefined) {
-        return yield* settledAs({ _tag: "Included", hashes }, ended, source, handle.from);
+        return yield* settledAs({ _tag: "Included", hashes }, ended, source, handle);
       }
       if (gone.lost.reason._tag === "NonceTaken") {
         const another = yield* Effect.timeoutOption(Deferred.await(elsewhere), LAST_WORD);
